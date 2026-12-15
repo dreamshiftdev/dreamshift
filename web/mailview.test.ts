@@ -9,6 +9,14 @@ test("parseAddrs keeps quoted commas and bare addresses", () => {
   ]);
 });
 
+test("parseAddrs reads a quoted name with escaped quotes (a nickname)", () => {
+  assert.deepEqual(parseAddrs(String.raw`"Robert \"Bob\" Smith" <bob@example.com>, Jane <jane@example.com>`), [
+    { name: 'Robert "Bob" Smith', email: "bob@example.com" },
+    { name: "Jane", email: "jane@example.com" },
+  ]);
+  assert.deepEqual(parseAddrs('"Jane <jane@example.com>'), [{ name: "Jane", email: "jane@example.com" }]);
+});
+
 test("recipientsLine: first names, me last, like Superhuman", () => {
   const to = '"Stecher, Stefanie - LBV-Unternehmensberatungsdienste" <s@example.com>, Reiner Oslislo <r@example.com>';
   assert.equal(recipientsLine(to, "Me Person <me@example.com>", ["me@example.com"], "Me"), "Stefanie, Reiner & Me");
@@ -78,4 +86,8 @@ test("proxyCss: remote url()s through Taskdesk, unknown ones emptied; matchLabel
   assert.deepEqual(matchLabels(all, "offen kun").map((l) => l.id), ["Label_1"]);
   assert.deepEqual(matchLabels(all, "").length, 2);
   assert.deepEqual(matchLabels([{ id: "a", name: "Contracts" }, { id: "b", name: "Travel" }], "tra").map((l) => l.id), ["b", "a"]);
+  const accented = [{ id: "f", name: "Facturación" }, { id: "m", name: "Kunden/Müller" }];
+  assert.deepEqual(matchLabels(accented, "facturacion").map((l) => l.id), ["f"], "typed without accents");
+  assert.deepEqual(matchLabels(accented, "FACTURACIÓN").map((l) => l.id), ["f"], "typed with accents");
+  assert.deepEqual(matchLabels(accented, "muller kun").map((l) => l.id), ["m"]);
 });

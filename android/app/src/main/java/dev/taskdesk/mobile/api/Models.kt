@@ -65,6 +65,10 @@ data class TaskItem(
     /** Pending "limit" because Claude rejected the login (else a usage limit): the chat's row says "Sign in again". */
     val limitLogin: Boolean? = null,
     val limitNoModel: Boolean? = null,
+    /** The limit wait follows a failed turn: the name of the provider that could not finish it, for the banner. */
+    val limitFailed: String? = null,
+    /** The task's provider was removed in Settings: its id, the only name left, for the banner. */
+    val limitRemoved: String? = null,
     /** Multiplayer: a Bot offered to someone on its team (server handover.ts); theirs once they take it over. */
     val ownerOffer: OwnerOffer? = null,
     /** A side chat: its main chat's id (server Task.sideOf); a project holds it with its main chat (Projects.kt). */
@@ -179,6 +183,8 @@ data class ChatEvent(
     val chosen: Int? = null,
     val chosenMany: List<Int>? = null,
     val action: String? = null,
+    /** orchestrator notes: why it acted (shown only when the note is opened) */
+    val reason: String? = null,
     val label: String? = null,
     val command: String? = null,
     val exitCode: Int? = null,
@@ -287,9 +293,33 @@ data class ChatEvent(
 /** GET /api/mesh: is the Taskdesk network on, and the person's devices on it (server/mesh.ts). */
 @Serializable data class MeshPage(val on: Boolean = false, val devices: List<MeshDevice> = emptyList())
 /** `place`: the place id when the server found this device to be the person's computer running tasks (shown once, as that place; DeviceGroups.kt). */
-@Serializable data class MeshDevice(val id: String = "", val name: String = "", val ip: String? = null, val online: Boolean = false, val lastSeen: String? = null, val place: String? = null)
+@Serializable data class MeshDevice(val id: String = "", val name: String = "", val ip: String? = null, val online: Boolean = false, val lastSeen: String? = null, val place: String? = null, val kind: String? = null, val self: Boolean? = null)
 /** POST /api/mesh/join: a one-time code (valid once, until `expires`). */
 @Serializable data class MeshJoin(val code: String = "", val expires: String = "")
+/** GET /api/mobile/pair (routes/mobile.ts): the person's own Tailscale pairing link (taskdesk://pair?host&port&token)
+ *  for another phone to scan while the Taskdesk network is off; no `url`: no Tailscale on the server. */
+@Serializable data class MobilePair(val url: String? = null, val mesh: Boolean = false)
+
+/** Settings › Environments › Load (GET /api/system/history, server/loadhistory.ts; web/Load.tsx's LoadHistory): the last
+ *  1, 7 or 30 days of one-minute samples as chart buckets, the stats and the verdict. */
+@Serializable data class LoadHistory(
+    val days: Int = 7,
+    val buckets: List<Bucket> = emptyList(),
+    val stats: Stats = Stats(),
+    val advice: Advice = Advice(),
+    /** A server with a paired computer: its name (`machine=computer` gives its history); null without one. */
+    val computer: Computer? = null,
+) {
+    @Serializable data class Bucket(val at: Double = 0.0, val cpu: Double = 0.0, val mem: Double = 0.0, val busy: Double = 0.0)
+    @Serializable data class Stats(
+        val minutes: Double = 0.0, val cpuBusyShare: Double = 0.0, val memTightShare: Double = 0.0, val cpuP95: Double = 0.0,
+        val loadP95: Double = 0.0, val tasksMax: Double = 0.0, val disk: Double = 0.0, val cores: Double = 0.0, val memGb: Double = 0.0,
+    )
+    @Serializable data class Reason(val kind: String = "", val share: Double? = null, val pct: Double? = null)
+    @Serializable data class Suggest(val cores: Double? = null, val memGb: Double? = null, val disk: Boolean? = null)
+    @Serializable data class Advice(val verdict: String = "collecting", val reasons: List<Reason> = emptyList(), val suggest: Suggest = Suggest())
+    @Serializable data class Computer(val name: String = "")
+}
 
 /** Who the phone acts as (GET /api/me), with the person's own switches the phone may change. */
 @Serializable data class Me(
@@ -324,9 +354,41 @@ data class ChatEvent(
 /** Settings › Voice (GET /api/speech, server/routes/speech.ts): the person's own languages, dictionary and snippets. */
 @Serializable data class SpeechWord(val term: String = "", val aliases: List<String> = emptyList(), val learned: Boolean? = null)
 @Serializable data class SpeechSnippet(val cue: String = "", val text: String = "")
-@Serializable data class SpeechPrefs(val languages: List<String> = emptyList(), val words: List<SpeechWord> = emptyList(), val snippets: List<SpeechSnippet> = emptyList())
+/** The person's dictation choices (server/speech/prefs.ts). `engine` (auto, local, apple, cloud, off), `model`, `cloud` and the
+ *  Advanced switches are null from a server before the phone's Speech service. */
+@Serializable data class SpeechPrefs(
+    val languages: List<String> = emptyList(), val words: List<SpeechWord> = emptyList(), val snippets: List<SpeechSnippet> = emptyList(),
+    val engine: String? = null, val model: String? = null, val cloud: SpeechCloudPref? = null,
+    val filterSilence: Boolean? = null, val removeFillers: Boolean? = null, val cleanup: SpeechCleanup? = null,
+)
+/** The cloud service speech goes to (`custom`: an OpenAI-compatible address of the person's own). */
+@Serializable data class SpeechCloudPref(val provider: String = "", val model: String? = null, val url: String? = null)
+/** A provider's model, for the clean-up. */
+@Serializable data class SpeechModelRef(val provider: String = "", val model: String = "")
+@Serializable data class SpeechCleanup(val on: Boolean = true, val model: SpeechModelRef? = null)
 /** `appLanguage`: the language dictation expects while no languages are picked. */
 @Serializable data class SpeechState(val prefs: SpeechPrefs = SpeechPrefs(), val appLanguage: String? = null)
+
+/** GET /api/speech: Settings › Voice as the web shows it (server/routes/speech.ts): what speech goes to now, the local
+ *  models of the server or computer (`state`: downloadable, downloading, verifying, installed; `role`: recommended,
+ *  faster, accurate), the cloud services (`key`: the key's name in the server's env file) and the clean-up's models. */
+@Serializable data class SpeechStatus(
+    val supported: Boolean = false, val canDownload: Boolean = false, val prefs: SpeechPrefs = SpeechPrefs(), val appLanguage: String? = null,
+    val route: Route = Route(), val models: List<Model> = emptyList(), val apple: Apple? = null, val cloud: List<Cloud> = emptyList(),
+    val keysHere: Boolean = false, val cleanupChoices: List<Choice> = emptyList(), val cleanupDefault: SpeechModelRef? = null,
+) {
+    @Serializable data class Route(val engine: String = "none", val label: String = "", val slow: Boolean? = null)
+    @Serializable data class Model(
+        val id: String = "", val name: String = "", val size: Double = 0.0, val languages: List<String> = emptyList(), val state: String = "downloadable",
+        val downloaded: Double? = null, val error: String? = null, val active: Boolean = false, val role: String? = null,
+    )
+    @Serializable data class Apple(val available: Boolean = false)
+    @Serializable data class Cloud(val id: String = "", val label: String = "", val key: String = "", val hasKey: Boolean = false)
+    @Serializable data class Choice(val provider: String = "", val name: String = "", val kind: String = "", val models: List<String> = emptyList())
+}
+
+/** POST /api/speech/test: a test recording's text before and after the clean-up, and how long each took. */
+@Serializable data class SpeechTestResult(val raw: String = "", val text: String = "", val ms: Double = 0.0, val cleanupMs: Double = 0.0, val engine: String = "", val language: String? = null)
 @Serializable data class SpeechSaved(val prefs: SpeechPrefs = SpeechPrefs())
 
 /** One model of a provider (GET /api/models). */
@@ -344,18 +406,73 @@ data class ChatEvent(
     val name: String = "",
     /** An ACP provider's agent (its own logo in the model picker). */
     val agent: String? = null,
+    val email: String? = null,
+    val emailReported: Boolean? = null,
+    val baseUrl: String? = null,
+    val keyless: Boolean? = null,
+    val models: List<String> = emptyList(),
+    val editableUrl: Boolean? = null,
+    val loginCommand: String? = null,
     val ready: Boolean = false,
     val status: String = "",
     val usage: List<Window>? = null,
     val limitedUntil: Double? = null,
     /** The name of its key (OpenRouter, an API endpoint); null: it needs none. */
     val key: String? = null,
-    /** Signs in with an account of its own ("ChatGPT", "Google") in a terminal instead of a key. */
+    /** Signs in with an account of its own ("ChatGPT", "Google") instead of a key. */
     val signIn: String? = null,
+    /** A shared server: the people's own accounts of this provider and who may use each (Sharing, admins only). */
+    val accountGrants: List<AccountGrant>? = null,
+    /** My order of those accounts (the first one my tasks use). */
+    val accountOrder: List<String>? = null,
+    /** The person whose account my tasks use here, when it is not my own. */
+    val sharedFrom: String? = null,
 ) {
+    /** One account of a provider on a shared server: whose it is (`source`), its owner (a person or "company") and who it is shared with ("*": everyone). */
+    @Serializable data class AccountGrant(val id: String = "", val source: String = "", val owner: String = "", val sharedWith: List<String> = emptyList(), val email: String? = null)
     @Serializable data class Window(val group: String = "", val window: String = "", val pct: Double = 0.0, val resetsAt: Double? = null)
 }
 @Serializable data class ProvidersPage(val providers: List<ProviderUsage> = emptyList())
+
+@Serializable data class CatalogEntry(
+    val kind: String = "",
+    val agent: String? = null,
+    val label: String = "",
+    val hint: String = "",
+    val vendor: String? = null,
+    val docs: String? = null,
+    val installed: Boolean? = null,
+    val install: String? = null,
+    val multi: Boolean = false,
+    val account: Boolean? = null,
+) {
+    val entryId: String get() = if (kind == "acp") "acp:${agent.orEmpty()}" else kind
+}
+
+@Serializable data class ProviderStub(
+    val id: String = "",
+    val kind: String = "",
+    val name: String = "",
+    val agent: String? = null,
+)
+
+@Serializable data class ProviderCatalog(
+    val entries: List<CatalogEntry> = emptyList(),
+    val existing: List<ProviderStub> = emptyList(),
+    val admin: Boolean = false,
+    val canEdit: Boolean = true,
+    val server: Boolean = false,
+    val shared: Boolean = false,
+)
+
+@Serializable data class ProviderSignInState(
+    val url: String? = null,
+    val code: String? = null,
+    val pasteCode: Boolean = false,
+    val done: Boolean = false,
+    val ok: Boolean = false,
+    val error: String? = null,
+)
 
 /** One "add a Claude account" sign-in on a shared server (accounts.ts `SetupView`, the web's `AddFlow`).
  *  `state`: starting | url | code-sent | done | failed | cancelled. */
@@ -381,9 +498,22 @@ data class ChatEvent(
     val rank: Int? = null,
     val checkedAt: Double? = null,
     val tasks: List<TaskRef>? = null,
+    /** A shared server: a person id or "company", and who it is shared with (person ids, "*": everyone). */
+    val owner: String? = null,
+    val sharedWith: List<String>? = null,
+    /** Its usage cap per window (%): tasks stop using it there; null: none. */
+    val cap: Cap? = null,
+    /** A full login of its owner: their tasks get their claude.ai connectors. */
+    val connectors: Boolean? = null,
+    val org: String? = null,
+    /** Whether a token is stored for it; null from an older server. */
+    val hasToken: Boolean? = null,
 ) {
     @Serializable data class TaskRef(val id: String = "", val title: String = "")
-    @Serializable data class Usage(val fiveHour: Win? = null, val sevenDay: Win? = null, val noFiveHour: Boolean? = null, val at: Double? = null)
+    @Serializable data class Cap(val fiveHour: Int? = null, val sevenDay: Int? = null)
+    /** Extra usage on claude.ai: on or off and, when known, what it used and its limit (in the currency's minor unit). */
+    @Serializable data class Extra(val enabled: Boolean = false, val usedMinor: Long? = null, val limitMinor: Long? = null, val currency: String? = null)
+    @Serializable data class Usage(val fiveHour: Win? = null, val sevenDay: Win? = null, val noFiveHour: Boolean? = null, val at: Double? = null, val extra: Extra? = null)
     @Serializable data class Win(val pct: Double = 0.0, val resetsAt: Double? = null)
     val title: String get() = name ?: email
     /** ok | limited | problem | rejected | no-token: as a shared server says it, else from the other fields (a single computer). */
@@ -466,7 +596,7 @@ data class ChatEvent(
     val stuck: Stuck? = null,
     val working: Boolean = false,
     val channel: String? = null,
-    /** Claude use this week, information only. */
+    /** AI use this week, information only. */
     val aiCost: Double? = null,
 ) {
     /** `company` and `unit` (its team in the org, "Engineering / Platform") group the Bots; on a shared server `team`
@@ -535,13 +665,28 @@ data class ChatEvent(
     val perPerson: List<Share> = emptyList(),
     val perTask: List<Share> = emptyList(),
     val otherAgents: List<String> = emptyList(),
+    val actual: Breakdown? = null,
+    val plansPending: Boolean = false,
 ) {
+    @Serializable data class Breakdown(val perDay: List<Day>, val perPerson: List<Share>, val perTask: List<Share>)
+
+    fun showing(showActual: Boolean): UsageSummary {
+        val split = actual ?: return this
+        if (showActual) return copy(perDay = split.perDay, perPerson = split.perPerson, perTask = split.perTask)
+        val listProviders = providers.map { p ->
+            p.copy(cost = p.value, share = if (total.cost > 0) p.value / total.cost else 0.0)
+        }.sortedWith(compareBy<Provider> { it.paidAs == "local" }.thenByDescending { it.cost })
+        return copy(providers = listProviders)
+    }
+
     @Serializable data class Share(val id: String = "", val label: String = "", val person: String? = null, val cost: Double = 0.0, val share: Double = 0.0)
     @Serializable data class Total(val cost: Double = 0.0, val paid: Double = 0.0, val perUse: Double = 0.0, val subscriptions: Double = 0.0, val calls: Double = 0.0)
     /** `source`: api (the vendor says the plan) or manual (picked by hand, maybe out of date); `monthly` null: unknown. */
-    @Serializable data class Fee(val id: String = "", val vendor: String? = null, val label: String = "", val plan: String? = null, val planName: String? = null, val source: String? = null, val monthly: Double? = null, val inPeriod: Double = 0.0)
-    /** `stale`: the list is older than 3 days (every refresh failed); its last prices still count, with a note. */
-    @Serializable data class PlanList(val source: String = "", val fetched: Double? = null, val error: String? = null, val stale: Boolean = false)
+    @Serializable data class Fee(val id: String = "", val vendor: String? = null, val label: String = "", val plan: String? = null, val planName: String? = null, val source: String? = null, val setAt: Double? = null, val monthly: Double? = null, val inPeriod: Double = 0.0)
+    /** `stale`: the list is older than 3 days (every refresh failed); its last prices still count, with a note. `list`:
+     *  the vendor's plans (server/fees.ts), what Pick plan offers. */
+    @Serializable data class PlanList(val source: String = "", val fetched: Double? = null, val error: String? = null, val stale: Boolean = false, val list: List<Plan> = emptyList())
+    @Serializable data class Plan(val id: String = "", val name: String = "", val monthly: Double = 0.0)
     /** One provider (server/usagelog.ts `ProviderCost`): `paidAs` subscription, perUse, mixed or local. */
     @Serializable data class Provider(val kind: String = "", val label: String = "", val paidAs: String = "subscription", val cost: Double = 0.0, val share: Double = 0.0, val calls: Double = 0.0, val value: Double = 0.0)
     @Serializable data class Day(val day: String = "", val cost: Double = 0.0, val byProvider: Map<String, Double> = emptyMap())

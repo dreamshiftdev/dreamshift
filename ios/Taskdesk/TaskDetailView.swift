@@ -313,7 +313,7 @@ struct TaskChat: View {
                                                       voiceCancel: { voiceAction("voice-cancel", e) },
                                                       voiceRetry: { voiceAction("voice-retry", e) },
                                                       reply: d.quotable.contains(e.id) ? { startQuote(e) } : nil,
-                                                      showQuote: { q in showQuoted(q) })
+                                                      showQuote: { q in showQuoted(q, reply: e.id) })
                             .equatable()
                         case let .tools(list): ToolGroup(tools: list)
                         }
@@ -321,10 +321,10 @@ struct TaskChat: View {
                     // The agent's text while it writes (the push stream's `delta`): where its message will be. Only the
                     // bubble observes it; it follows the text to the end while the person is at the newest part.
                     StreamingBubble(live: model.live) {
-                        if layout.atNewest(card: !dockIds.isEmpty) { scrollToNewest(proxy) }
+                        if layout.atNewest(card: !dockIds.isEmpty) { proxy.scrollTo("bottom", anchor: .bottom) }
                     }
                     if isWorking { workingLine }
-                    if let t = task, t.pending == "limit", t.status == "input" { limitRow(login: t.limitLogin == true, noModel: t.limitNoModel == true) }
+                    if let t = task, t.pending == "limit", t.status == "input" { limitRow(login: t.limitLogin == true, noModel: t.limitNoModel == true, failed: t.limitFailed, removed: t.limitRemoved) }
                     if let t = task, !t.busy, t.status == "input", t.pending == "error" || t.pending == "stopped" { resumeLine(error: t.pending == "error") }
                     if dockIds.isEmpty, replyArchive { replyArchiveRow }
                     // The open card, at the end of the chat: it scrolls with the messages like any of them. Folded to one
@@ -375,9 +375,9 @@ struct TaskChat: View {
             }
             .background(Palette.bg)
             .scrollDismissesKeyboard(.interactively)
-            // Once, after the first layout: the newest part (the card's top when the card is taller than the screen),
-            // without animation.
-            .onAppear { DispatchQueue.main.async { scrollToNewest(proxy) } }
+            // Once, after the first layout: the very bottom, also under a tall card, without animation. Opened higher
+            // up, the chat counted as scrolled up and every new message showed the pill.
+            .onAppear { DispatchQueue.main.async { proxy.scrollTo("bottom", anchor: .bottom) } }
             .onChange(of: ScrollTrigger(rows: allRows.count, dock: dockIds, working: isWorking, sent: model.sent, loaded: loaded)) { old, new in
                 autoScroll(proxy, from: old, to: new)
             }
@@ -713,9 +713,10 @@ struct TaskChat: View {
         if focus { focused = true }
     }
 
-    /// A tap on a quote: the chat scrolls to that message (by id, else the newest message with that excerpt).
-    private func showQuoted(_ q: Quote, id: String? = nil) {
-        let target = id.flatMap { i in events.contains { $0.id == i } ? i : nil } ?? Quotes.source(events.filter { $0.kind == "user" || $0.kind == "assistant" }, q)?.id
+    /// A tap on a quote: the chat scrolls to that message (by id, else the newest message with that excerpt before the
+    /// reply `reply` that carries it).
+    private func showQuoted(_ q: Quote, id: String? = nil, reply: String? = nil) {
+        let target = id.flatMap { i in events.contains { $0.id == i } ? i : nil } ?? Quotes.source(events.filter { $0.kind == "user" || $0.kind == "assistant" }, q, reply: reply)?.id
         guard let target else { return }
         quoteJump = (target, (quoteJump?.n ?? 0) + 1)
     }
@@ -780,12 +781,14 @@ struct TaskChat: View {
     }
 
     /// The task waits for a usage limit or an expired Claude login: the same row as the web's, with the account switch.
-    private func limitRow(login: Bool, noModel: Bool = false) -> some View {
+    private func limitRow(login: Bool, noModel: Bool = false, failed: String? = nil, removed: String? = nil) -> some View {
         Notice(tone: .danger) { VStack(alignment: .leading, spacing: 10) {
-            Label(noModel ? tr("No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.")
+            Label(noModel ? tr("No AI model is connected yet. Connect one, then reply to go on.")
                   : login ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
-                        : tr("The Claude account hit its usage limit. Switch the account and the task goes on."),
-                  systemImage: login ? "person.crop.circle.badge.exclamationmark" : "gauge.with.dots.needle.100percent")
+                  : removed.map { tr("{provider} was removed. Pick another model to go on.", ["provider": $0]) }
+                        ?? failed.map { tr("{provider} could not finish the turn. Taskdesk goes on when another subscription has room.", ["provider": $0]) }
+                        ?? tr("The Claude account hit its usage limit. Switch the account and the task goes on."),
+                  systemImage: login ? "person.crop.circle.badge.exclamationmark" : failed != nil && removed == nil ? "exclamationmark.circle" : "gauge.with.dots.needle.100percent")
                 .font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
             Button { showAccounts = true } label: {
                 Text(noModel ? tr("Connect a model") : login ? tr("Sign in again") : tr("Switch account")).font(.subheadline.weight(.semibold))
@@ -843,7 +846,8 @@ struct TaskChat: View {
         seenAtLeave = v ? nil : events.count
     }
 
-    /// The newest part of the chat: the card's top when the card is taller than the visible chat, else the end.
+    /// A card that just opened: its top when it is taller than the visible chat, else the end (ChatScroll.cardTop on
+    /// the web and Android). Only for a new card: once it is open, the chat follows the bottom like any other row.
     private func scrollToNewest(_ proxy: ScrollViewProxy) {
         if !dockIds.isEmpty, layout.dockHeight > layout.viewHeight - layout.insetHeight - 24 {
             proxy.scrollTo("card", anchor: .top)
@@ -859,12 +863,15 @@ struct TaskChat: View {
         let mine = new.sent != old.sent
         let wasEmpty = old.rows == 0
         guard mine || wasEmpty || layout.atNewest(card: !old.dock.isEmpty) else { return }
-        if wasEmpty || (old.loaded != new.loaded && !mine) { scrollToNewest(proxy); return }
-        // A new card is laid out first (its height decides where to go).
+        // Opening the chat (its first rows, or the load over the saved copy): the very bottom, like onAppear.
+        if wasEmpty || (old.loaded != new.loaded && !mine) { proxy.scrollTo("bottom", anchor: .bottom); return }
+        // A new card is laid out first (its height decides where to go). Only a card that just opened shows from its
+        // top: a tall card already open sent the chat back up to its top on every new row, the agent stopping or the
+        // person's own send, far away from the bottom the person was reading (as on the web and Android).
         if !new.dock.isEmpty, new.dock != old.dock {
             DispatchQueue.main.async { withAnimation { scrollToNewest(proxy) } }
         } else {
-            withAnimation { scrollToNewest(proxy) }
+            withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
         }
     }
 
@@ -1265,9 +1272,9 @@ struct TaskChat: View {
                 } else {
                     Button(tr("Resume"), systemImage: "play.circle") { Task { await store.run(taskId, "resume") } }
                 }
-                // A Claude session that got long: summarize it now and go on from the summary (/compact in Claude Code).
+                // A session that got long: summarize it now and go on from the summary (every engine can, server/engines.ts).
                 // Developer detail, as on the web (its Compact button is `dev-only`).
-                if store.developer, (t.provider ?? "claude") == "claude", t.incognito != true, !t.busy, t.status != "working" {
+                if store.developer, t.incognito != true, !t.busy, t.status != "working" {
                     Button(tr("Compact session"), systemImage: "arrow.down.right.and.arrow.up.left") { Task { await store.run(taskId, "compact") } }
                 }
                 if store.me?.caps?.bots == true, own, let b = store.bot(taskId), !b.isAssistant {
@@ -1731,6 +1738,7 @@ struct ActivityRow: View {
         case "resume": return "play"
         case "rename": return "pencil"
         case "access": return "lock"
+        case "clipboard": return "doc.on.clipboard"
         default: return "clock"
         }
     }
@@ -1866,9 +1874,9 @@ struct EventView: View {
                 Spacer(minLength: 48)
                 if sending { Image(systemName: "clock").font(.caption2).foregroundStyle(Palette.inkFaint).padding(.bottom, 10) }
                 VStack(alignment: .trailing, spacing: 3) {
-                    if event.by == "orchestrator" { Text(tr("Orchestrator")).font(.caption2).foregroundStyle(Palette.inkFaint) }
-                    if event.by == "coordinator" { Label(tr("from Coordinator"), systemImage: "safari").font(.caption2.weight(.semibold)).foregroundStyle(Palette.info) }
-                    if let author { Text(author).font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkMuted) }
+                    if event.by == "orchestrator" { Text(tr("Orchestrator")).font(.caption).foregroundStyle(Palette.inkFaint) }
+                    if event.by == "coordinator" { Label(tr("from Coordinator"), systemImage: "safari").font(.caption.weight(.semibold)).foregroundStyle(Palette.info) }
+                    if let author { Text(author).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted) }
                     let whole = Attachments.split(event.text ?? "")
                     // A reply to an earlier message (Quote.swift): the quote shows as a block above the text.
                     let split = Quotes.split(whole.body)
@@ -1901,7 +1909,7 @@ struct EventView: View {
                     ForEach(msg.files.filter { !Media.isMedia($0) }, id: \.self) { f in
                         Label((f as NSString).lastPathComponent, systemImage: "doc").font(.caption).foregroundStyle(Palette.inkMuted)
                     }
-                    if event.mode == "wait" { Text(tr("Agent waits")).font(.caption2).foregroundStyle(Palette.inkFaint) }
+                    if event.mode == "wait" { Text(tr("Agent waits")).font(.caption).foregroundStyle(Palette.inkFaint) }
                     if let notSent { VoiceNotSent(message: notSent, retry: retry, discard: discard) }
                     if event.queued == true, !sending { QueuedBar(sendingNow: sendingNow || event.sendingNow == true, sendNow: sendNow, cancel: cancelQueued) }
                 }
@@ -1928,14 +1936,10 @@ struct EventView: View {
         case "compact":
             CompactRow(event: event)
         case "orchestrator":
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "arrow.triangle.branch").font(.caption2)
-                Text(tr("Orchestrator") + " · " + (event.text ?? "")).font(.caption).lineLimit(3)
-            }
-            .foregroundStyle(Palette.inkFaint)
+            OrchestratorRow(event: event)
         case "command":
             Label((event.label ?? tr("Command")) + " · " + tr("exit {code}", ["code": event.exitCode.map(String.init) ?? "…"]), systemImage: "terminal")
-                .font(.caption).foregroundStyle(event.exitCode.map { $0 != 0 } ?? false ? Palette.danger : Palette.inkFaint)
+                .font(.callout).foregroundStyle(event.exitCode.map { $0 != 0 } ?? false ? Palette.danger : Palette.inkFaint)
         case "error":
             Notice(tone: .danger) { Label(event.text ?? "", systemImage: "exclamationmark.triangle").font(.callout) }
         default:
@@ -1976,7 +1980,7 @@ struct ToolGroup: View {
             Button { withAnimation(.snappy) { open.toggle() } } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
-                    Text(title).font(.footnote).lineLimit(1)
+                    Text(title).font(.callout).lineLimit(1)
                     if tools.contains(where: { $0.isError == true }) { Dot(tone: .bad, size: .sm) }
                 }
                 .foregroundStyle(Palette.inkFaint)
@@ -1986,7 +1990,7 @@ struct ToolGroup: View {
             if open {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(tools) { t in
-                        Text(t.summary ?? t.name ?? "").font(.caption).foregroundStyle(t.isError == true ? Palette.danger : Palette.inkMuted).lineLimit(2)
+                        Text(t.summary ?? t.name ?? "").font(.callout).foregroundStyle(t.isError == true ? Palette.danger : Palette.inkMuted).lineLimit(2)
                     }
                 }
                 .padding(.leading, 15)

@@ -28,6 +28,14 @@ export function newSince(events: readonly Ev[], seen: number | null): number {
   return n;
 }
 
+/** `seen` for `newSince`: right after `last`, the newest event when the person left the bottom. Found by id, not kept
+ *  as a count: a chat opened with only its end (chattail.ts) gets its older events in above afterwards. */
+export function seenUpTo(events: readonly { id: string }[], last: string | null): number | null {
+  if (last == null) return null;
+  const i = events.findIndex((e) => e.id === last);
+  return i < 0 ? events.length : i + 1;
+}
+
 export function pillText(n: number): string {
   return n === 1 ? "1 new message" : `${n} new messages`;
 }
@@ -37,4 +45,20 @@ export function pillText(n: number): string {
 export function cardTop(cardOffsetTop: number, cardHeight: number, clientHeight: number, gap = 12): number | null {
   if (cardHeight + gap <= clientHeight) return null;
   return Math.max(0, cardOffsetTop - gap);
+}
+
+/** The first index whose bottom is below `top` (n when none), for rows in page order; rows without a box take the
+ *  answer of the nearest row before them. Pure; tested in chatscroll.test.ts. */
+export function firstBelow(n: number, bottom: (i: number) => number | null, top: number): number {
+  let lo = 0;
+  let hi = n;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    let j = mid;
+    let b = bottom(j);
+    while (b == null && j > lo) b = bottom(--j);
+    if (b != null && b > top) hi = j;
+    else lo = mid + 1;
+  }
+  return lo;
 }

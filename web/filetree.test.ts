@@ -13,6 +13,9 @@ test("filterPaths: every word, own name first, then shorter", () => {
   const paths = ["web/App.tsx", "web/apps/list.ts", "server/app.ts", "docs/x.md"];
   assert.deepEqual(filterPaths(paths, ["app"]), ["web/App.tsx", "server/app.ts", "web/apps/list.ts"]);
   assert.deepEqual(filterPaths(paths, ["web", "tsx"]), ["web/App.tsx"]);
+  // A Turkish İ in a file's name counts as i, as in the sidebar search (find.ts): "istanbul" finds it.
+  assert.deepEqual(readQuery("İSTANBUL"), { kind: "name", words: ["istanbul"] });
+  assert.deepEqual(filterPaths(["src/İstanbul.ts", "src/plain.ts"], ["istanbul"]), ["src/İstanbul.ts"]);
 });
 
 test("groupHits keeps the files' order", () => {
@@ -58,6 +61,12 @@ test("chatPath: paths of the folder, with lines; not commands, URLs or words", (
   assert.equal(chatPath("../x.ts", cwd), null);
   assert.equal(chatPath("~/.zshrc", cwd), null);
   assert.equal(chatPath("a/b", cwd), null);
+});
+
+test("chatPath: a range of lines opens at its first line", () => {
+  const cwd = "/home/u/proj";
+  assert.deepEqual(chatPath("web/App.tsx:120-135", cwd), { path: "web/App.tsx", line: 120 });
+  assert.equal(chatPath("web/App.tsx:120-", cwd), null);
 });
 
 test("shortUrl: folder files, preview files and web pages", async () => {

@@ -1,6 +1,7 @@
 // How one mail looks in the Inbox's thread view (docs/inbox.md, "Reading"), like Superhuman and Gmail: "Jakob to
 // Reiner, Stefanie & Me" in the head, links instead of raw `<mailto:…>`, and the sign-off's tail (signature, quoted
 // mail, footers) folded behind "···". Pure and tested (mailview.test.ts); the HTML side is in MailBody.tsx.
+import { norm } from "./inboxsearch.ts";
 
 export type Addr = { name: string; email: string };
 
@@ -35,8 +36,9 @@ export function parseAddrs(v: string | undefined): Addr[] {
   for (const entry of splitAddressList(String(v ?? ""))) {
     const s = entry.trim();
     if (!s) continue;
-    const m = s.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
-    if (m) out.push({ name: m[1].trim(), email: m[2].trim() });
+    // A quoted name may hold escaped quotes ("Robert \"Bob\" Smith" <bob@x>); anything else reads as before.
+    const m = s.match(/^\s*(?:"((?:[^"\\]|\\.)*)"|"?([^"<]*?)"?)\s*<([^>]+)>\s*$/);
+    if (m) out.push({ name: (m[1]?.replace(/\\(.)/g, "$1") ?? m[2]).trim(), email: m[3].trim() });
     else out.push({ name: "", email: s.replace(/^"|"$/g, "") });
   }
   return out.filter((a) => a.email || a.name);
@@ -222,10 +224,10 @@ export function proxyCss(css: string, via: (u: string) => string | null): string
 
 export type MailLabel = { id: string; name: string; color?: string };
 
-/** Labels whose name holds every typed word (any order, any case); names where each word starts a word come first. Pure. */
+/** Labels whose name holds every typed word (any order; case and accents do not count); names where each word starts a word come first. Pure. */
 export function matchLabels(all: MailLabel[], q: string): MailLabel[] {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = norm(q).split(/\s+/).filter(Boolean);
   const starts = (name: string, w: string) => name === w || name.startsWith(w) || name.split(/[\s/._-]+/).some((p) => p.startsWith(w));
-  const hit = all.filter((l) => words.every((w) => l.name.toLowerCase().includes(w)));
-  return [...hit.filter((l) => words.every((w) => starts(l.name.toLowerCase(), w))), ...hit.filter((l) => !words.every((w) => starts(l.name.toLowerCase(), w)))];
+  const hit = all.filter((l) => words.every((w) => norm(l.name).includes(w)));
+  return [...hit.filter((l) => words.every((w) => starts(norm(l.name), w))), ...hit.filter((l) => !words.every((w) => starts(norm(l.name), w)))];
 }

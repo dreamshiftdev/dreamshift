@@ -27,6 +27,7 @@ import { listProviders, type Provider } from './providers.ts';
 import { modelFor } from './routes/accounts.ts';
 import { activity } from './activity.ts';
 import { addEvent, createTask, listTasks, ownSessionIds, updateTask, type CreatedBy, type Task } from './store.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type Source = { id: string; name: string; computer: boolean; sessions: SessionMeta[]; error?: string };
 export type Pick = { from: string; engine: Engine; id: string };
@@ -143,7 +144,7 @@ async function importOne(person: string | null, pick: Pick, sources: Map<string,
   const run = provider ?? providerFor('claude') ?? listProviders()[0];
   const model = (await modelFor(run, undefined)) ?? '';
   const from = sources.get(pick.from) ?? (computer ? 'your computer' : 'this computer');
-  const task = createTask({ prompt: s.messages.find((m) => m.role === 'user')?.text ?? s.title, cwd, model, provider: run.id, title: s.title.slice(0, 90), ...(person ? { owner: person } : {}), ...(createdBy ? { createdBy } : {}) });
+  const task = createTask({ prompt: s.messages.find((m) => m.role === 'user')?.text ?? s.title, cwd, model, provider: run.id, title: clip(s.title, 90), ...(person ? { owner: person } : {}), ...(createdBy ? { createdBy } : {}) });
   const head = `Brought in from ${ENGINE_NAMES[pick.engine]} on ${from}${s.cut ? ` (its last ${s.messages.length} messages; ${s.cut} older ones stay in the session)` : ''}.`;
   activity(task.id, 'import', head);
   for (const m of s.messages) addEvent(task.id, m.role === 'user' ? { kind: 'user', text: m.text, by: 'person', mode: 'continue' } : { kind: 'assistant', text: m.text });
@@ -160,17 +161,22 @@ async function importOne(person: string | null, pick: Pick, sources: Map<string,
   return { task };
 }
 
+/** Picks one request brings in at most (each reads a whole session and makes a task). The app sends more in batches
+ *  (`PICKS_PER_REQUEST` in web/sessionpick.ts); picks past it are answered as failed, never dropped unanswered. */
+export const MAX_PICKS = 100;
+
 /** The picked sessions → tasks, one after the other. */
 export async function importSessions(person: string | null, picks: Pick[], createdBy?: CreatedBy): Promise<{ imported: { id: string; taskId: string }[]; failed: { id: string; error: string }[] }> {
   const names = new Map<string, string>([[HERE, isMultiplayer() ? 'this server' : 'this computer']]);
   for (const m of macStatus(person).macs) names.set(m.id, m.host ?? m.name);
   const imported: { id: string; taskId: string }[] = [];
   const failed: { id: string; error: string }[] = [];
-  for (const p of picks.slice(0, 100)) {
+  for (const p of picks.slice(0, MAX_PICKS)) {
     const r = await importOne(person, p, names, createdBy);
     if (r.task) imported.push({ id: p.id, taskId: r.task.id });
     else failed.push({ id: p.id, error: r.error ?? 'failed' });
   }
+  for (const p of picks.slice(MAX_PICKS)) failed.push({ id: p.id, error: `not brought in: at most ${MAX_PICKS} per request` });
   return { imported, failed };
 }
 

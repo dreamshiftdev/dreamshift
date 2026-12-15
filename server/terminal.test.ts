@@ -10,7 +10,7 @@ import path from 'node:path';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-terminal-'));
 process.env.TASKDESK_DATA = dir;
 process.env.SHELL = '/bin/bash';
-const { openTerminal, attachTerminal, killTerminal, runningTerminals, setTerminalGrace, clampResize, MAX_COLS, MAX_ROWS } = await import('./terminal.ts');
+const { openTerminal, attachTerminal, killTerminal, runningTerminals, setTerminalGrace, clampResize, terminalOutput, writeTerminal, MAX_COLS, MAX_ROWS } = await import('./terminal.ts');
 const store = await import('./store.ts');
 
 /** A stand-in for the pane's WebSocket. */
@@ -85,6 +85,21 @@ test('the requester can attach to an account sign-in terminal', async () => {
   const id = openAccountTerminal(requester, { cwd: dir, command: 'true' });
   assert.equal(canAttachTerminal(requester, id), true);
   assert.equal(canAttachTerminal({ person: 'bob', actor: { kind: 'person', person: 'bob' } }, id), false);
+});
+
+test('writeTerminal types into a running terminal (a sign-in code from the phone), not into one that ended', async () => {
+  const { until } = await import('./testuntil.ts');
+  setTerminalGrace(60_000);
+  let id = '';
+  const exited = new Promise<number>((resolve) => {
+    id = openTerminal({ cwd: dir, command: 'echo ready; read -r x; echo "got:$x"', onExit: (code) => resolve(code) });
+  });
+  await until('terminal ready', () => /ready/.test(terminalOutput(id)?.output ?? ''), 5_000);
+  assert.equal(writeTerminal(id, '4/0AbCd\r'), true);
+  await within(exited, 10_000);
+  assert.match(terminalOutput(id)?.output ?? '', /got:4\/0AbCd/);
+  assert.equal(writeTerminal(id, 'more\r'), false);
+  assert.equal(writeTerminal('nope', 'x'), false);
 });
 
 test('clampResize: validates finite positive integers and clamps to safe PTY bounds', () => {

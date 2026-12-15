@@ -14,7 +14,9 @@
 // files open as a page too (docview.ts).
 //
 // Multiplayer: a task's files are its owner's. A file is served only when that person's Linux user owns it, so a
-// token can never show another person's file (the service can read some through the people's shared groups).
+// token can never show another person's file (the service can read some through the people's shared groups). The
+// whole folder is the owner's alone, like Files and Changes: a teammate who may read the task gets only the files the
+// agent opened (`opened`), no listing and nothing next to them (`previewAccess`).
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -23,10 +25,12 @@ import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { Marked } from 'marked';
 import { pickInPage } from '../web/picker.ts';
+import { quietInPage } from '../web/quiet.ts';
 import { DOC_KINDS, LIB_SEGMENT, MAX_DOC, docxPage, documentPage, libFile, pdfPage } from './docview.ts';
-import { personHome } from './authz.ts';
+import { can, personHome } from './authz.ts';
+import type { Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { DATA_DIR, getEvents } from './store.ts';
+import { DATA_DIR, getEvents, getTask } from './store.ts';
 import { WIDGET_CSP, widgetDoc, type WidgetTheme } from '../web/widget.ts';
 
 export const PREVIEW_PREFIX = '/preview/';
@@ -42,8 +46,18 @@ export function fileTarget(url?: string, p?: string): string | undefined {
   return undefined;
 }
 
-/** `widget`: the root is not a folder but the task's `widget` pages (chat events); its files are `<event id>.widget.html`. */
-export type PreviewRoot = { token: string; task: string; owner?: string; root: string; at: number; widget?: true };
+/** `widget`: the root is not a folder but the task's `widget` pages (chat events); its files are `<event id>.widget.html`.
+ *  `opened`: the paths under the root the agent opened (`''` the root itself), all a teammate may see of it. */
+export type PreviewRoot = { token: string; task: string; owner?: string; root: string; at: number; widget?: true; opened?: string[] };
+
+/** What the asker may see of a root: everything (the task's owner, or single-user), only the opened files (a teammate
+ *  who may read the task; the folder's other files are the owner's, like Files), or nothing. */
+export type PreviewAccess = boolean | 'opened';
+export function previewAccess(ctx: Ctx, root: PreviewRoot): PreviewAccess {
+  const t = getTask(root.task);
+  if (!t || !can(ctx, t, 'read')) return false;
+  return can(ctx, t, 'terminal') ? true : 'opened';
+}
 
 const MIME: Record<string, string> = {
   '.html': 'text/html', '.htm': 'text/html', '.svg': 'image/svg+xml', '.xml': 'application/xml', '.xhtml': 'application/xhtml+xml',
@@ -53,7 +67,7 @@ const MIME: Record<string, string> = {
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif', '.ico': 'image/x-icon',
-  '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg',
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4',
   '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf',
   '.txt': 'text/plain', '.csv': 'text/csv', '.log': 'text/plain',
 };
@@ -102,6 +116,7 @@ export function resetPreviews() {
 }
 
 const MAX_ROOTS = 500;
+const MAX_OPENED = 100;
 
 /**
  * The preview address of a file or folder for a task: `/preview/<token>/<path>`. A file's folder becomes the root,
@@ -137,8 +152,10 @@ export function previewUrlFor(task: { id: string; owner?: string; cwd: string; h
     hit = { token: crypto.randomBytes(16).toString('base64url'), task: task.id, ...(task.owner ? { owner: task.owner } : {}), root, at: Date.now() };
     list.push(hit);
   } else hit.at = Date.now();
-  save(list.sort((a, b) => b.at - a.at).slice(0, MAX_ROOTS));
   const tail = root === real && !st.isDirectory() ? '' : rel.split('/').map(encodeURIComponent).join('/');
+  const opened = root === real && !st.isDirectory() ? '' : rel;
+  hit.opened = [opened, ...(hit.opened ?? []).filter((o) => o !== opened)].slice(0, MAX_OPENED);
+  save(list.sort((a, b) => b.at - a.at).slice(0, MAX_ROOTS));
   return `${PREVIEW_PREFIX}${hit.token}/${tail}`;
 }
 
@@ -254,17 +271,20 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 /**
  * The first script of every served page: storage in memory (the sandbox has none), the page's title and address
- * for the pane, and the element picker on the pane's request. It talks only to its parent window. (Anyone who
+ * for the pane, the element picker on the pane's request, and quiet while the pane is hidden (web/quiet.ts: its
+ * sound pauses). It talks only to its parent window. (Anyone who
  * frames the page needs its token; what it hears is the page's own title, address and the elements picked in it.)
  */
 export function shimOf(): string {
   const pick = pickInPage.toString();
+  const quiet = quietInPage.toString();
   return `<script>(function(){
 function mem(){var d={};return{getItem:function(k){return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}
 ["localStorage","sessionStorage"].forEach(function(n){try{window[n].length}catch(e){try{Object.defineProperty(window,n,{value:mem(),configurable:true})}catch(_){}}});
 try{document.cookie}catch(e){try{Object.defineProperty(document,"cookie",{get:function(){return""},set:function(){},configurable:true})}catch(_){}}
 if(window.parent===window)return;
 var P=${pick};
+var Q=${quiet};
 function say(m){try{window.parent.postMessage(Object.assign({taskdesk:1},m),"*")}catch(e){}}
 var last="";function info(){var k=document.title+"\\n"+location.href;if(k===last)return;last=k;say({kind:"page",title:document.title,url:location.href})}
 addEventListener("DOMContentLoaded",info);addEventListener("load",function(){last="";info()});addEventListener("hashchange",info);
@@ -275,17 +295,19 @@ addEventListener("message",function(e){
   if(d.kind==="pick"){Promise.resolve(P(d.opts||{})).then(function(p){say({kind:"picked",id:d.id,pick:p})},function(){say({kind:"picked",id:d.id,pick:null})})}
   else if(d.kind==="stop"){try{P({stop:true})}catch(_){}}
   else if(d.kind==="focus"){try{window.focus()}catch(_){}}
+  else if(d.kind==="quiet"){try{Q(!!d.on)}catch(_){}}
 });
 })();</script>`;
 }
 
 /** Puts the shim first into an HTML page (before the page's own scripts), whatever shape its head has. */
 export function withShim(html: string, shim: string): string {
-  const m = /<head[^>]*>/i.exec(html);
+  // [^<>]: a page full of '<head' without a closing '>' stays linear (each try stops at the next '<').
+  const m = /<head\b[^<>]*>/i.exec(html);
   if (m) return html.slice(0, m.index + m[0].length) + shim + html.slice(m.index + m[0].length);
-  const h = /<html[^>]*>/i.exec(html);
+  const h = /<html\b[^<>]*>/i.exec(html);
   if (h) return html.slice(0, h.index + h[0].length) + shim + html.slice(h.index + h[0].length);
-  const d = /<!doctype[^>]*>/i.exec(html);
+  const d = /<!doctype\b[^<>]*>/i.exec(html);
   if (d) return html.slice(0, d.index + d[0].length) + shim + html.slice(d.index + d[0].length);
   return shim + html;
 }
@@ -309,6 +331,16 @@ export function markdownPage(name: string, md: string, shim: string): string {
   const html = md2html.parse(md, { async: false }) as string;
   const title = /^#\s+(.+)$/m.exec(md)?.[1]?.trim() || name;
   return page(title, html, shim);
+}
+
+/** Video and sound files the pane shows in a player of its own (`mediaPage`). */
+const MEDIA_KIND: Record<string, 'video' | 'audio'> = { '.mp4': 'video', '.webm': 'video', '.mov': 'video', '.mp3': 'audio', '.wav': 'audio', '.ogg': 'audio', '.m4a': 'audio' };
+
+/** A video or sound file in a player: controls, no autoplay; the file itself comes from `?raw=1`. */
+export function mediaPage(name: string, kind: 'video' | 'audio', shim: string): string {
+  const src = `${encodeURIComponent(name)}?raw=1`;
+  const player = kind === 'video' ? `<video controls playsinline preload="metadata" src="${esc(src)}" style="max-width:100%;max-height:80vh"></video>` : `<audio controls preload="metadata" src="${esc(src)}" style="width:100%"></audio>`;
+  return page(name, `<h1>${esc(name)}</h1>${player}`, shim);
 }
 
 export function textPage(name: string, text: string, shim: string): string {
@@ -348,7 +380,7 @@ function documentPageTooBig(name: string, shim: string): string {
 
 /** Answers a /preview/ request. The caller has checked the Host; `allow` says whether the asker may see the
  *  task's files (the web: whoever may read the task; the phone listener checks its own way). */
-export function servePreview(req: http.IncomingMessage, res: http.ServerResponse, url: URL, allow: (root: PreviewRoot) => boolean = () => true) {
+export function servePreview(req: http.IncomingMessage, res: http.ServerResponse, url: URL, allow: (root: PreviewRoot) => PreviewAccess = () => true) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { allow: 'GET, HEAD' }).end();
     return;
@@ -384,7 +416,9 @@ export function servePreview(req: http.IncomingMessage, res: http.ServerResponse
     return;
   }
   let r = resolvePreview(url.pathname);
-  if (r.kind !== 'missing' && !allow(r.root)) {
+  const access = r.kind === 'missing' ? false : allow(r.root);
+  // A teammate: only what the agent opened (a folder's index page, never its list), nothing next to it.
+  if (r.kind !== 'missing' && (!access || (access === 'opened' && !(r.root.opened ?? []).includes(r.rel.replace(/\/$/, ''))))) {
     if (r.kind === 'file') fs.closeSync(r.fd);
     r = { kind: 'missing' };
   }
@@ -406,6 +440,7 @@ export function servePreview(req: http.IncomingMessage, res: http.ServerResponse
       const index = resolvePreview(url.pathname + n);
       if (index.kind === 'file') return sendFile(req, res, index, shim);
     }
+    if (access === 'opened') return void notFound();
     let names: { name: string; dir: boolean }[] = [];
     try {
       names = fs
@@ -445,6 +480,13 @@ export function servePreview(req: http.IncomingMessage, res: http.ServerResponse
       () => notFound(),
     );
     return;
+  }
+  // A video or a sound as a page with a player that does not start by itself (the browser's own media page plays at
+  // once, also in a hidden pane after a restart) and has the shim, so a hidden pane can pause it.
+  const media = MEDIA_KIND[ext];
+  if (media && url.searchParams.get('raw') !== '1' && (!dest || dest === 'iframe' || dest === 'document')) {
+    fs.closeSync(r.fd);
+    return send('text/html', mediaPage(path.basename(r.file), media, shim));
   }
   // Code and text as a readable page when opened as a page; ?raw=1 and a page's own fetch get the file itself.
   if (url.searchParams.get('raw') !== '1' && (MARKDOWN.has(ext) || TEXT.has(ext)) && r.size <= MAX_RENDER && (!dest || dest === 'iframe' || dest === 'document')) {

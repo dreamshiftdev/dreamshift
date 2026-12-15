@@ -46,7 +46,8 @@ push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where
 
 A server that runs its own network (docs/mesh.md) pairs the phone with the code of Settings › Environments › Taskdesk network › Add a
 phone: `taskdesk://join?control=…&target=<name>:5272&key=…&token=…`, scanned or pasted on the pairing screen (or opened
-as a link). The app then needs neither the Tailscale app nor a VPN.
+as a link). The app then needs neither the Tailscale app nor a VPN. When the camera cannot scan, "Type the code
+instead" takes the server's address and the short code shown under the QR code (docs/phone-setup.md, "Type the code").
 
 - The node is the Go package `mesh/mobile`, built by `scripts/mesh-android.sh` with gomobile (pinned in
   `mesh/go.mod` as a `tool`) and the pinned NDK into `android/app/build/mesh/taskdesk-net.aar` (not in git; the

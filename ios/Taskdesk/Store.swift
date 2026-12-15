@@ -25,6 +25,8 @@ final class Store: ObservableObject {
     private var badgeDue = true
     /// The archive comes in pages as the person scrolls (GET /api/tasks/archive); the list leaves it out.
     @Published private(set) var archiveMore = true
+    /// How many tasks the whole archive holds, from its first page (nil: not loaded, or an older server).
+    @Published private(set) var archiveTotal: Int?
     private var archiveCursor: String?
     private var archiveStarted = false
     private var archiveLoading = false
@@ -661,6 +663,8 @@ final class Store: ObservableObject {
         async let projectsR = Store.projectsPoll(api, on: wantsProjects)
         let (t, i, b, p) = await (todosR, issuesR, botsR, projectsR)
         guard pairing == api.pairing else { return }
+        // An agent's text for the clipboard that waits for this phone (clipboard_set, AgentClipboard.swift).
+        await AgentClipboard.takePending(api)
         if case .success(let info)? = p {
             projectsAt = Date()
             if info != projects { withAnimation(.snappy) { projects = info } }
@@ -750,6 +754,7 @@ final class Store: ObservableObject {
         server = Store.mergeSome(server, page.tasks)
         archiveCursor = page.next
         archiveMore = page.next != nil
+        if let total = page.total { archiveTotal = total }
         withAnimation(.snappy) { publish() }
     }
 
@@ -762,6 +767,7 @@ final class Store: ObservableObject {
         archiveCursor = nil
         archiveStarted = false
         archiveMore = true
+        archiveTotal = nil
     }
 
     /// The lists the views read, worked out once per change instead of on every read (a list redraw read them about
@@ -1003,6 +1009,8 @@ enum ListCache {
     struct Saved: Codable { var key: String; var at: Date; var tasks: [TaskItem] }
     private static let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("task-list.json")
     private static let atKey = "listCacheAt"
+    /// Saves and the clear in order: a save queued before `clear()` never writes the list of the server before after it.
+    private static let disk = DispatchQueue(label: "dev.taskdesk.list-cache", qos: .utility)
 
     static func load(for key: String) -> Saved? {
         guard let data = try? Data(contentsOf: file), var s = try? JSONDecoder().decode(Saved.self, from: data), s.key == key else { return nil }
@@ -1013,7 +1021,7 @@ enum ListCache {
 
     static func save(_ tasks: [TaskItem], for key: String) {
         let s = Saved(key: key, at: Date(), tasks: tasks), url = file
-        Task.detached(priority: .utility) {
+        disk.async {
             guard let data = try? JSONEncoder().encode(s) else { return }
             try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
@@ -1023,7 +1031,11 @@ enum ListCache {
     static func touch() { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: atKey) }
 
     static func clear() {
-        try? FileManager.default.removeItem(at: file)
+        let url = file
+        disk.async { try? FileManager.default.removeItem(at: url) }
         UserDefaults.standard.removeObject(forKey: atKey)
     }
+
+    /// Waits for the saves queued so far (tests).
+    static func flush() { disk.sync {} }
 }

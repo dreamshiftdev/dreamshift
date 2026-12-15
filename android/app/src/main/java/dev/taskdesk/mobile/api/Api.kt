@@ -297,6 +297,11 @@ class Api(private val pairing: Pairing) {
     /** `kind`: "desktop" (a code to paste into the desktop app) or "phone" (a QR code another phone app scans). */
     suspend fun meshJoin(kind: String): MeshJoin = json.decodeFromString(MeshJoin.serializer(), send("/api/mesh/join", "POST", mapOf("kind" to kind)))
     suspend fun meshRemove(id: String) { send("/api/mesh/devices/$id", "DELETE") }
+    /** Add a phone while the Taskdesk network is off: the person's own pairing link (only theirs; the server refuses agents). */
+    suspend fun mobilePair(): MobilePair = json.decodeFromString(MobilePair.serializer(), send("/api/mobile/pair"))
+    /** Settings › Environments › Load: `computer` for the paired computer's history. */
+    suspend fun loadHistory(days: Int, computer: Boolean): LoadHistory =
+        json.decodeFromString(LoadHistory.serializer(), send("/api/system/history?days=$days" + if (computer) "&machine=computer" else ""))
 
     /** A reply: `continue` lets the agent go on (the task goes back to Working). `askId`: the card it answers.
      *  `voice`: a recording from `voice()`; `text` is then only the typed part (may be empty). */
@@ -321,22 +326,59 @@ class Api(private val pairing: Pairing) {
         json.decodeFromString(ListSerializer(AccountUsage.serializer()), sendRaw(if (refresh) "/api/accounts?refresh=1" else "/api/accounts", "GET", null, slow = refresh))
     /** Adding a Claude account on a shared server (accounts.ts `startAddAccount`, the web's AddAccount in Team.tsx):
      *  start with its email, ask for the state until Claude's sign-in link is there, then send the code that page shows. */
-    suspend fun addAccount(email: String): AddAccountFlow = json.decodeFromString(AddAccountFlow.serializer(), send("/api/accounts/add", "POST", mapOf("email" to email)))
+    suspend fun addAccount(email: String): AddAccountFlow = addAccount(mapOf("email" to email))
+    /** The same with the web's whole body: `email`, or `account` (sign an account here in again), and `connectors` (a full
+     *  login that brings the person's claude.ai connectors). */
+    suspend fun addAccount(body: Map<String, Any?>): AddAccountFlow = json.decodeFromString(AddAccountFlow.serializer(), send("/api/accounts/add", "POST", body))
     suspend fun addAccountStatus(id: String): AddAccountFlow = json.decodeFromString(AddAccountFlow.serializer(), send("/api/accounts/add/${enc(id)}", "POST", emptyMap()))
     suspend fun addAccountCode(id: String, code: String): AddAccountFlow =
         json.decodeFromString(AddAccountFlow.serializer(), sendRaw("/api/accounts/add/${enc(id)}/code", "POST", encode(mapOf("code" to code)).toString().toRequestBody(JSON_TYPE), slow = true))
     suspend fun addAccountCancel(id: String) { send("/api/accounts/add/${enc(id)}/cancel", "POST", emptyMap()) }
     /** The first provider of a fixed kind with its default address and key name (the route's `addsDefault`). */
-    suspend fun addProvider(kind: String): ProviderUsage =
-        json.decodeFromString(ProviderUsage.serializer(), sendRaw("/api/providers", "POST", encode(mapOf("kind" to kind)).toString().toRequestBody(JSON_TYPE), slow = true))
+    suspend fun addProvider(kind: String): ProviderUsage = addProvider(mapOf("kind" to kind))
+    /** Adds a provider with custom fields (POST /api/providers). */
+    suspend fun addProvider(body: Map<String, Any?>): ProviderUsage =
+        json.decodeFromString(ProviderUsage.serializer(), sendRaw("/api/providers", "POST", encode(body).toString().toRequestBody(JSON_TYPE), slow = true))
+    /** Add-provider wizard catalog (GET /api/providers/catalog). */
+    suspend fun providerCatalog(): ProviderCatalog =
+        json.decodeFromString(ProviderCatalog.serializer(), send("/api/providers/catalog"))
+    /** One provider's live status (GET /api/providers/<id>/status). */
+    suspend fun providerStatus(id: String): ProviderUsage =
+        json.decodeFromString(ProviderUsage.serializer(), sendRaw("/api/providers/${enc(id)}/status", "GET", null, slow = true))
+    /** Edits a provider's name, address, key name, keyless flag, or favourite models (POST /api/providers/<id>). */
+    suspend fun updateProvider(id: String, body: Map<String, Any?>): ProviderUsage =
+        json.decodeFromString(ProviderUsage.serializer(), sendRaw("/api/providers/${enc(id)}", "POST", encode(body).toString().toRequestBody(JSON_TYPE), slow = true))
+    /** Removes a provider (POST /api/providers/<id>/delete). */
+    suspend fun removeProvider(id: String) { send("/api/providers/${enc(id)}/delete", "POST", emptyMap()) }
+    /** Sets the account email shown for a provider (POST /api/providers/<id>/email). */
+    suspend fun providerEmail(id: String, email: String) { send("/api/providers/${enc(id)}/email", "POST", mapOf("email" to email)) }
+    /** Sets the person's preferred order among shared accounts of a provider (POST /api/providers/<id>/account-order). */
+    suspend fun providerAccountOrder(id: String, order: List<String>) { send("/api/providers/${enc(id)}/account-order", "POST", mapOf("order" to order)) }
+    /** Starts a Codex or Antigravity sign-in without a terminal (POST /api/providers/<id>/login). */
+    suspend fun providerLogin(id: String): String {
+        val raw = send("/api/providers/${enc(id)}/login", "POST", emptyMap())
+        return org.json.JSONObject(raw).optString("terminalId", "")
+    }
+    /** Polls a terminal-less provider sign-in (GET /api/providers/<id>/login/<terminalId>). */
+    suspend fun providerLoginStatus(id: String, terminalId: String): ProviderSignInState =
+        json.decodeFromString(ProviderSignInState.serializer(), send("/api/providers/${enc(id)}/login/${enc(terminalId)}"))
+    /** Sends the pasted code to an Antigravity sign-in (POST /api/providers/<id>/login/<terminalId>/code). */
+    suspend fun providerLoginCode(id: String, terminalId: String, code: String) {
+        send("/api/providers/${enc(id)}/login/${enc(terminalId)}/code", "POST", mapOf("code" to code))
+    }
     /** The person's own key for a provider on a shared server (the token store; never sent back). */
     suspend fun setProviderKey(id: String, value: String): ProviderUsage =
         json.decodeFromString(ProviderUsage.serializer(), sendRaw("/api/providers/${enc(id)}/key", "POST", encode(mapOf("value" to value)).toString().toRequestBody(JSON_TYPE), slow = true))
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
     /** Settings › AI cost of the web (read only); slow client: the server asks the vendors for the plans first. */
-    suspend fun usage(days: Int): UsageSummary = json.decodeFromString(UsageSummary.serializer(), sendRaw("/api/usage?days=$days", "GET", null, slow = true))
-    /** The same for one calendar month (`YYYY-MM`, UTC like the ledger's days). */
-    suspend fun usage(month: String): UsageSummary = json.decodeFromString(UsageSummary.serializer(), sendRaw("/api/usage?month=$month", "GET", null, slow = true))
+    suspend fun usage(days: Int, month: String? = null, waitPlans: Boolean = false): UsageSummary {
+        val period = if (month == null) "days=$days" else "month=$month"
+        val path = "/api/usage?$period&report=1" + if (waitPlans) "&waitPlans=1" else ""
+        return json.decodeFromString(UsageSummary.serializer(), sendRaw(path, "GET", null, slow = waitPlans))
+    }
+    /** Settings › AI cost › By provider › Pick plan: a Claude account's plan (null: unknown again). Admins, or the
+     *  single person outside a shared server (the route checks). */
+    suspend fun setUsagePlan(account: String, plan: String?) { send("/api/usage/plan", "POST", mapOf("account" to account, "plan" to plan)) }
     suspend fun bots(): List<BotStats> = json.decodeFromString(ListSerializer(BotStats.serializer()), send("/api/bots"))
 
     suspend fun todos(): TodosPage = json.decodeFromString(TodosPage.serializer(), send("/api/todos"))
@@ -360,6 +402,10 @@ class Api(private val pairing: Pairing) {
         json.decodeFromString(Issue.serializer(), send("/api/issues/" + java.net.URLEncoder.encode(key, "UTF-8"), "POST", body))
 
     suspend fun setWorkingChip(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/working-chip", "POST", mapOf("on" to on))).on
+    /** clipboard_set (server/clipboard.ts): the newest clip no device copied yet, one clip by id, and "copied". */
+    suspend fun clipboardPending(): Clip? = json.decodeFromString(ClipOne.serializer(), send("/api/clipboard")).clip
+    suspend fun clipboard(id: String): Clip? = json.decodeFromString(ClipOne.serializer(), send("/api/clipboard/" + java.net.URLEncoder.encode(id, "UTF-8"))).clip
+    suspend fun clipboardCopied(id: String) { send("/api/clipboard/" + java.net.URLEncoder.encode(id, "UTF-8") + "/copied", "POST", mapOf("on" to "android")) }
     suspend fun setVoice(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/voice", "POST", mapOf("on" to on))).on
     /** The UI language, the person's own setting on the server (settings.ts), the same one the web uses. */
     /** Settings › Profile › Your name (POST /api/settings/name {name}): what agents call the person; the saved name back. */
@@ -376,6 +422,20 @@ class Api(private val pairing: Pairing) {
     /** Settings › Voice: the person's languages, words and snippets (GET /api/speech/prefs), saved with POST /api/speech/prefs. */
     suspend fun speech(): SpeechState = json.decodeFromString(SpeechState.serializer(), send("/api/speech/prefs"))
     suspend fun saveSpeech(patch: Map<String, Any?>): SpeechPrefs = json.decodeFromString(SpeechSaved.serializer(), send("/api/speech/prefs", "POST", patch)).prefs
+    /** Settings › Voice as the web shows it (GET /api/speech): engines, models, cloud services, clean-up models. */
+    suspend fun speechStatus(): SpeechStatus = json.decodeFromString(SpeechStatus.serializer(), send("/api/speech"))
+    /** Speech goes to this local model; the server downloads it when it is not there yet (an admin's pick on a shared server). */
+    suspend fun useSpeechModel(id: String) { send("/api/speech/models/" + java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20") + "/use", "POST", emptyMap()) }
+    /** The person's own key for a cloud speech service: the server tries it with one second of quiet audio and keeps it only
+     *  when the service takes it (422 with the reason); an empty value removes it. The key goes only into this call: the
+     *  app never keeps, shows or logs it. Whether a key is saved now. */
+    suspend fun setSpeechKey(provider: String, value: String, url: String?): Boolean {
+        val body = buildMap<String, Any?> { put("provider", provider); put("value", value); if (!url.isNullOrBlank()) put("url", url) }
+        return json.parseToJsonElement(sendRaw("/api/speech/key", "POST", encode(body).toString().toRequestBody(JSON_TYPE), slow = true)).jsonObject["hasKey"]?.jsonPrimitive?.booleanOrNull == true
+    }
+    /** A test recording (16 kHz mono WAV) through the person's speech engine and clean-up, with the timings. */
+    suspend fun speechTest(wav: ByteArray): SpeechTestResult =
+        json.decodeFromString(SpeechTestResult.serializer(), sendRaw("/api/speech/test", "POST", wav.toRequestBody(WAV), slow = true))
     suspend fun setLanguage(code: String) { send("/api/settings/language", "POST", mapOf("language" to code)) }
 
     suspend fun setTimeZone(timeZone: String) { send("/api/settings/time-zone", "POST", mapOf("timeZone" to timeZone)) }
@@ -385,6 +445,9 @@ class Api(private val pairing: Pairing) {
     /** The report exactly as it would leave, as JSON text (`report` of the answer). */
     suspend fun bugPreview(body: Map<String, Any?>): JsonElement =
         json.parseToJsonElement(sendRaw("/api/bug-reports/preview", "POST", encode(body).toString().toRequestBody(JSON_TYPE), slow = true)).jsonObject["report"] ?: JsonObject(emptyMap())
+    /** The report as a GitHub issue (`issue` of the preview answer: title, body, prefilled url), for the fallback. */
+    suspend fun bugIssue(body: Map<String, Any?>): JsonObject =
+        json.parseToJsonElement(sendRaw("/api/bug-reports/preview", "POST", encode(body).toString().toRequestBody(JSON_TYPE), slow = true)).jsonObject["issue"]?.jsonObject ?: JsonObject(emptyMap())
     suspend fun sendBugReport(body: Map<String, Any?>): BugSent =
         json.decodeFromString(BugSent.serializer(), sendRaw("/api/bug-reports", "POST", encode(body).toString().toRequestBody(JSON_TYPE), slow = true))
     /** "Take it to GitHub": a new task opens the issue (and the fix); the answer's new task id. */
@@ -452,7 +515,7 @@ class Api(private val pairing: Pairing) {
     /** A new task's Idempotency-Key: from its id, the same on every try (the iPhone's API.newTaskKey). */
     fun newTaskKey(id: String) = "new-task:$id"
 
-    /** The server browser: is there one with a profile of mine (GET /api/browser; the Browser tab shows only then). */
+    /** The server browser: is there one with a profile of mine (GET /api/browser; the globes show only then). */
     suspend fun hasBrowser(): Boolean {
         val o = json.parseToJsonElement(send("/api/browser")).jsonObject
         val on = o["enabled"]?.jsonPrimitive?.content == "true"

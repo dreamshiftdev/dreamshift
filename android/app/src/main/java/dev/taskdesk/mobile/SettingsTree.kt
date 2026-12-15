@@ -32,7 +32,7 @@ object SettingsTree {
     val groups = listOf("Preferences", "AI agents", "Connections", "Taskdesk")
 
     val sections = listOf(
-        Section("behavior", "Sessions", "Preferences"),
+        Section("behavior", "Chats", "Preferences"),
         Section("notifications", "Notifications", "Preferences"),
         Section("voice", "Voice", "Preferences"),
         Section("app", "App", "Preferences"),
@@ -72,20 +72,20 @@ object SettingsTree {
         )
     }
 
-    /** Settings › Sessions (BehaviorPage): the task list, what needs you, and how new tasks start. */
+    /** Settings › Chats (BehaviorPage): the task list, what needs you, and how new tasks start. */
     object Behavior {
-        const val TASK_LIST = "Task list"
-        const val WORKING_SEPARATELY = "Working tasks in their own tab"
+        const val TASK_LIST = "Chat list"
+        const val WORKING_SEPARATELY = "Working chats in their own tab"
         const val SHOW_BOTS = "Show Bots"
-        const val ONLY_MINE = "Only my tasks"
+        const val ONLY_MINE = "Only my chats"
         const val NEEDS_YOU = "Needs you"
         const val SORT_URGENCY = "Sort by urgency"
-        const val NEXT_TASK = "Open the next task after a decision"
+        const val NEXT_TASK = "Open the next chat after a decision"
         const val QUIET_FYI = "Scheduled runs decide what needs you"
-        const val NEW_TASKS = "New tasks"
+        const val NEW_TASKS = "New chats"
         const val DEFAULT_FOLDER = "Default folder"
-        const val SAME_TASK = "Follow-ups in the same task"
-        const val NAMES_IN_APP_LANGUAGE = "Task names in the app's language"
+        const val SAME_TASK = "Follow-ups in the same chat"
+        const val NAMES_IN_APP_LANGUAGE = "Chat names in the app's language"
         val groups = listOf(
             Group(TASK_LIST, listOf(WORKING_SEPARATELY, SHOW_BOTS, ONLY_MINE)),
             Group(NEEDS_YOU, listOf(SORT_URGENCY, NEXT_TASK, QUIET_FYI)),
@@ -112,10 +112,16 @@ object SettingsTree {
         const val LIVE_TEXT = "Live text"
         const val DICTIONARY = "Your dictionary"
         const val SNIPPETS = "Your snippets"
+        const val ADVANCED = "Advanced"
+        const val SKIP_SILENCE = "Skip silence"
+        const val REMOVE_FILLERS = "Remove filler words"
+        const val CLEANUP = "Clean up transcripts"
+        const val CLEANUP_MODEL = "Clean-up model"
         val groups = listOf(
             Group("", listOf(VOICE_INPUT, TRANSCRIBE_WITH, TEST, LANGUAGES, LIVE_TEXT)),
             Group(DICTIONARY, emptyList()),
             Group(SNIPPETS, emptyList()),
+            Group(ADVANCED, listOf(SKIP_SILENCE, REMOVE_FILLERS, CLEANUP, CLEANUP_MODEL)),
         )
     }
 
@@ -265,30 +271,27 @@ object SettingsTree {
         )
     }
 
-    /** Settings › Environments (DevicesScreen): the map or list of the machines, where new tasks run, then the network
-     *  blocks (`networkBlocks` in ui/ServerPage.kt): the Taskdesk network, the Connection (the server and your servers)
-     *  and the shared links. SSH over the Taskdesk network is the desktop app's (web only). */
+    /** Settings › Environments (DevicesScreen): Add, the network map and grouped list, placement, and shared links. */
     object Places {
-        const val ADD_ENVIRONMENT = "Add environment"
-        const val SERVER = "Server"
-        const val MY_DEVICES = "My devices"
+        const val ADD_PHONE = "Add phone"
+        const val ADD_COMPUTER = "Add computer"
+        const val ADD_SERVER = "Add server"
+        const val ADD_SSH = "Add SSH environment"
+        const val SERVERS = "Servers"
+        const val COMPUTERS = "Computers"
+        const val PHONES = "Phones"
+        const val SSH_ENVIRONMENTS = "SSH environments"
         const val WHERE_NEW_TASKS = "Where new tasks run"
         const val USE_MAC = "Use my computer for tasks"
         const val TASKS_AT_ONCE = "Tasks on my computer at once"
-        const val MESH = "Taskdesk network"
-        const val ADD_PHONE = "Add a phone"
-        const val ADD_COMPUTER = "Add a computer"
-        const val CONNECTION = "Connection"
-        const val ADDRESS = "Address"
-        const val YOUR_SERVERS = "Your servers"
         const val SHARED_LINKS = "Shared links"
         val groups = listOf(
-            Group("", listOf(ADD_ENVIRONMENT)),
-            Group(SERVER, emptyList()),
-            Group(MY_DEVICES, emptyList()),
+            Group("", listOf(ADD_PHONE, ADD_COMPUTER, ADD_SERVER, ADD_SSH)),
+            Group(SERVERS, emptyList()),
+            Group(COMPUTERS, emptyList()),
+            Group(PHONES, emptyList()),
+            Group(SSH_ENVIRONMENTS, emptyList()),
             Group(WHERE_NEW_TASKS, listOf(USE_MAC, TASKS_AT_ONCE)),
-            Group(MESH, listOf(ADD_PHONE, ADD_COMPUTER)),
-            Group(CONNECTION, listOf(ADDRESS, YOUR_SERVERS)),
             Group(SHARED_LINKS, emptyList()),
         )
     }
@@ -315,7 +318,7 @@ object SettingsTree {
         const val NEW_NOTE = "New note"
         const val NOTES = "Notes"
         const val ADVANCED = "Advanced"
-        const val IMPORT = "Import from Claude Code"
+        const val IMPORT = "Import the models' own memories"
         const val CLEAN_UP = "Notes to clean up"
         const val TRASH = "Trash"
         val groups = listOf(
@@ -375,28 +378,24 @@ object SettingsTree {
         const val LIVE_VIEW = "Live view"
         const val EXITS = "Network exit per site"
         const val SIGN_OUT = "Sign out after each task"
+        // On the child pages Network exit per site and Sign out after each task (not in the spec).
         const val ADD_SITE = "Add a site"
         const val YOUR_CHROME = "Your Chrome"
         const val RETRY_ON_COMPUTER = "Retry failed browser steps on my computer"
         // On the child page Network exit per site (not in the spec, like the web's `browser-sites`).
         const val ALL_OTHER = "All other sites"
         val groups = listOf(
-            Group("", listOf(LIVE_VIEW, EXITS)),
-            Group(SIGN_OUT, listOf(ADD_SITE)),
+            Group("", listOf(LIVE_VIEW, EXITS, SIGN_OUT)),
             Group(YOUR_CHROME, listOf(YOUR_CHROME, RETRY_ON_COMPUTER)),
         )
     }
 
     /** Settings › Team (PeoplePage), admins of a shared server. */
+    // Add person is the button at the top right: its row opens at the top of this list.
     object People {
         const val ON_SERVER = "People on this server"
-        const val ADD = "Add a person"
-        const val NAME = "Name"
-        const val LOGIN = "Tailscale login"
-        const val ADMIN = "Admin"
         val groups = listOf(
             Group(ON_SERVER, emptyList()),
-            Group(ADD, listOf(NAME, LOGIN, ADMIN)),
         )
     }
 

@@ -22,7 +22,7 @@ export type Bot = {
   face: string;
   /** One or two sentences: the outcome it owns. bot.md in its folder holds the whole job. */
   job: string;
-  /** USD per month of real company spend the Bot may decide on (domains, mailboxes, tools); not its Claude use.
+  /** USD per month of real company spend the Bot may decide on (domains, mailboxes, tools); not its AI use.
    *  0 = every payment is a card first. Each payment still needs the person's approval (card_fill). */
   budget: number;
   /** What it spent: one row per payment, recorded by its agent (POST /api/tasks/:id/bot {"spend": {...}}). */
@@ -52,8 +52,7 @@ export type Spend = { at: number; usd: number; what: string };
 const FACES = ['g:ghost:blue', 'g:bolt:orange', 'g:flask:purple', 'g:planet:teal', 'g:bulb:yellow', 'g:owl:green', 'g:atom:pink', 'g:star:red', 'g:cloud:blue', 'g:brush:teal'];
 export { slugOf };
 
-/** Whether an agent's change would raise a Bot's budget. Agents may change every other field of a Bot (also their
- *  own), also its level; a new Bot starts with no budget. */
+/** Whether an agent's change would raise a Bot's budget. A new Bot starts with no budget. */
 export function raisesBudget(prev: Pick<Bot, 'budget'> | null | undefined, next: Pick<Bot, 'budget'>): boolean {
   return next.budget > (prev?.budget ?? 0);
 }
@@ -163,7 +162,7 @@ export function familyOf(taskId: string, tasks: Pick<Task, 'id' | 'parentTaskId'
   return ids;
 }
 
-/** Dollars of Claude use of the Bot and its workers in `rows` (list-price equivalent): shown, never capped. */
+/** Dollars of AI use of the Bot and its workers in `rows` (list-price equivalent): shown, never capped. */
 export function spentOf(ids: Set<string>, rows: UsageRow[]): number {
   let c = 0;
   for (const r of rows) if (r.task && ids.has(r.task)) c += costOf(r);
@@ -193,7 +192,7 @@ export type BotStats = {
   spent: number;
   budget: number;
   budgetState: BudgetState;
-  /** Claude use of the Bot and its workers this week (list-price equivalent, Settings › AI cost); information only. */
+  /** AI use of the Bot and its workers this week (list-price equivalent, Settings › AI cost); information only. */
   aiCost: number;
   /** All its routines: checks, runs started and runs that ended quiet (WorkflowJob.tally). */
   tally?: { checks: number; runs: number; quiet: number };
@@ -337,7 +336,7 @@ Your job: ${b.job}${companyLine(b.company)}${unitNote}
 
 1. Read your folder ${b.dir}: bot.md (your full job, rules and how to report), memory.md (what you learned), threads.md (your detail notes on open work), and the last 40 lines of journal.md. When the folder or bot.md is missing, make it: write bot.md from your job above (outcome, what good looks like, what you never do, how you report) and tell ${n} on a card that it is ready to read.
 2. Call \`mcp__taskdesk__run_input\`: what woke you (the gate's output), your company budget left this month, cards still open for ${n}, and your work list.
-3. Work toward the outcome. Your level is ${b.level} (${LEVELS[b.level]}): ${levelRule(b.level)} Standing approvals of ${n} in bot.md (e.g. an email text ${n} approved once) count as approved; follow them exactly. Anything else above your level: one ask_user card with your recommendation first. Big or parallel work you may split over several wake-ups: keep its details in threads.md. ${workRule(t.id, n)} Money: your budget is for real company spend (domains, mailboxes, tools), not your Claude use. A payment within what is left this month you may start (card_fill still asks ${n} on the phone); above it, a card first. Record every payment at once: POST /api/tasks/${t.id}/bot {"spend": {"usd": <dollars>, "what": "<what, from whom>"}}.
+3. Work toward the outcome. Your level is ${b.level} (${LEVELS[b.level]}): ${levelRule(b.level)} Standing approvals of ${n} in bot.md (e.g. an email text ${n} approved once) count as approved; follow them exactly. Anything else above your level: one ask_user card with your recommendation first. Big or parallel work you may split over several wake-ups: keep its details in threads.md. ${workRule(t.id, n)} Money: your budget is for real company spend (domains, mailboxes, tools), not your AI use. A payment within what is left this month you may start (card_fill still asks ${n} on the phone); above it, a card first. Record every payment at once: POST /api/tasks/${t.id}/bot {"spend": {"usd": <dollars>, "what": "<what, from whom>"}}.
 4. Before you end: add one line to journal.md (\`YYYY-MM-DD HH:MM · what you did · result\`), update threads.md and your work list, put real lessons (corrections from ${n}, facts you had to find out) into memory.md (short, no logs; keep it under about 3 KB: merge and drop old lines), and set your status line with the \`api\` tool: POST /api/tasks/${t.id}/bot {"metric": "<state of your outcome in a few words>"}.
 Cards (ask_user) and report_done land in the Bot's thread; ${n}'s answer to your card comes back to this session.${connectors ? ` Connectors in this wake-up: ${connectors.length ? connectors.join(', ') : 'none'} (plus Taskdesk's tools); when you need another one, call \`schedule\` again with the same cron and prompt and add it to \`connectors\`.` : ''}${teamNote}]\n\n`;
 }

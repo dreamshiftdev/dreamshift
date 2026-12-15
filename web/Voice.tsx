@@ -163,6 +163,8 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
     rec.current = r;
     try {
       await r.start();
+      // Cancelled or stopped while the mic opened: the recorder closed it again.
+      if (rec.current !== r) return;
       setStarted(r.started);
       setRecording(true);
       if (canLive) {
@@ -181,8 +183,9 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
           .catch(() => {});
       }
     } catch (e) {
-      rec.current = null;
       r.cancel();
+      if (rec.current !== r) return;
+      rec.current = null;
       void stopLive();
       setError(micErrorHere(e, (s) => translate(getLang(), s)));
     }
@@ -236,8 +239,9 @@ export const isVoiceCancelKey = (e: { ctrlKey: boolean; altKey: boolean; metaKey
 /** ⌘K "Cancel the transcription". */
 export const VOICE_CANCEL = "taskdesk:voice-cancel";
 
-/** The mic in the box's bar: starts a voice message. */
-export function VoiceMic({ voice }: { voice: Voice }) {
+/** The mic in the box's bar: starts a voice message. `onStart`: what must happen first, e.g. the closed reply box
+ *  opens (and takes the focus) so one click on its mic dictates, no click into the field first (#24). */
+export function VoiceMic({ voice, onStart }: { voice: Voice; onStart?: () => void }) {
   const tr = useT();
   if (voice.setup && !voice.recording)
     return (
@@ -259,7 +263,10 @@ export function VoiceMic({ voice }: { voice: Voice }) {
       className="voice-mic"
       data-hint="voice"
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => void voice.start()}
+      onClick={() => {
+        onStart?.();
+        void voice.start();
+      }}
       tip={voice.error ?? tr("Dictate: talk, the text comes into the box to edit · ⌃⌥R")}
       label={tr("Dictate")}
     >
@@ -362,7 +369,7 @@ function StillWave({ id, seconds, done = 0 }: { id: string; seconds: number; don
   return (
     <span className="voice-still" aria-hidden="true">
       {bars.map((b, i) => (
-        <i key={i} className={done > 0 && i / bars.length < done ? "played" : undefined} style={{ height: `${Math.round(b * 100)}%` }} />
+        <i key={i} className={done > 0 && i / bars.length < done ? "vbar played" : "vbar"} style={{ height: `${Math.round(b * 100)}%` }} />
       ))}
     </span>
   );

@@ -50,6 +50,7 @@ export type SettingsId =
   | "chats"
   | "browser"
   | "browser-sites"
+  | "browser-signout"
   | "reports"
   | "care"
   | "profile"
@@ -95,8 +96,8 @@ const ICON: Record<SettingsId, keyof typeof I> = {
   slack: "message",
   discord: "message",
   email: "mailUnread",
-  logins: "unplugged",
-  connectors: "unplugged",
+  logins: "plug",
+  connectors: "plug",
   folders: "folder",
   "connector-github": "github",
   passwords: "lock",
@@ -104,6 +105,7 @@ const ICON: Record<SettingsId, keyof typeof I> = {
   webhooks: "external",
   browser: "globe",
   "browser-sites": "globe",
+  "browser-signout": "lock",
   mac: "laptop",
   import: "download",
   phone: "phone",
@@ -155,6 +157,7 @@ export function Settings({
   sections,
   section,
   onSection,
+  onPreload,
   onClose,
   ctx,
   jump,
@@ -165,6 +168,8 @@ export function Settings({
   sections: SettingsSection[];
   section: SettingsId;
   onSection: (id: SettingsId) => void;
+  /** Prefetch a lazy Settings section chunk on hover/focus so opening it feels instant. */
+  onPreload?: (id: SettingsId) => void;
   onClose: () => void;
   /** What this app is, for which rows the search may show. */
   ctx: SearchCtx;
@@ -188,8 +193,8 @@ export function Settings({
   // with a back button to the list. Beside the chat keeps its strip of sections above the page.
   const narrow = useNarrow();
   const phone = narrow && !beside;
-  // Wide screens: Settings is a window over the app (the app stays visible behind a dimmed backdrop; esc or a click
-  // on the backdrop closes it); a phone keeps the full screen.
+  // Wide screens: Settings fills the whole app window, edge to edge, over the app (esc or the close button closes it;
+  // web/css/settings-popup.css); a phone keeps its own full screen with a list first.
   const popup = !beside && !phone;
   // The window keeps Tab inside it (the app behind is not reachable while it is open) and gives the focus back to
   // where it was when it closes. A dialog over Settings (`.scrim`) keeps its own focus.
@@ -378,7 +383,6 @@ export function Settings({
   }
   return (
     <>
-    {popup && <div className="settings-scrim" aria-hidden="true" onMouseDown={(e) => e.target === e.currentTarget && onClose()} />}
     <div ref={rootRef} className={`${beside ? "settings beside preview" : "settings"}${phone ? (paged ? " phone-page" : " phone-list") : ""}${popup ? " popup" : ""}`} role={beside ? "complementary" : "dialog"} aria-modal={popup || undefined} aria-label={tr("Settings")}>
       <div className="settings-top">
         {/* A phone's page: the bar's back goes up one level (the parent page, or the list), as in a phone's settings. */}
@@ -455,7 +459,10 @@ export function Settings({
                   role="option"
                   aria-selected={i === active}
                   className={`settings-hit ${i === active ? "on" : ""} ${h.section === current.id && (h.isSection || i === active) ? "here" : ""}`}
-                  onMouseMove={() => setActive(i)}
+                  onMouseMove={() => {
+                    setActive(i);
+                    onPreload?.(h.section);
+                  }}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => open(i)}
                 >
@@ -481,6 +488,8 @@ export function Settings({
                   className={`settings-item ${s.id === marked ? "sel" : ""}`}
                   aria-current={s.id === marked ? "page" : undefined}
                   aria-keyshortcuts={ariaKeys(s.keys)}
+                  onMouseEnter={() => onPreload?.(s.id)}
+                  onFocus={() => onPreload?.(s.id)}
                   onClick={() => pick(s.id)}
                   tip={s.keys ? `${tr(s.label)} · ${s.keys}` : undefined}
                 >
@@ -703,8 +712,9 @@ export function LinkWhere() {
   };
   const opts: [LinkHow | null, string][] = [
     [null, "Ask each time"],
+    ["app", "Preview"],
     ["server", "Server browser"],
-    ["here", "This device"],
+    ["here", "Standard Browser on Device"],
   ];
   return (
     <Segmented label={tr("Open links")} value={how ?? "ask"} options={opts.map(([h, label]) => ({ value: h ?? "ask", label: tr(label) }))} onChange={(v) => pick(v === "ask" ? null : (v as LinkHow))} />
