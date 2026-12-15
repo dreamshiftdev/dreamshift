@@ -230,7 +230,7 @@ struct PwImportView: View {
                 if shown.isEmpty { Text(tr("No match. Pick Other (CSV) when your app exports a CSV file.")).font(.subheadline).foregroundStyle(.secondary) }
             } header: { Text(tr("Which password manager do you use?")) }
         }
-        .searchable(text: $q, prompt: tr("Search password managers"))
+        .resettableSearchable(text: $q, prompt: Text(tr("Search password managers")))
         .onSubmit(of: .search) { if let first = shown.first { choose(first) } }
     }
 

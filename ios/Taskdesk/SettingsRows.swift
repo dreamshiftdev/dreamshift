@@ -135,7 +135,7 @@ struct FolderSearchView: View {
             }
             if rows.isEmpty && !q.isEmpty { Text(tr("No folder matches.")).foregroundStyle(.secondary) }
         }
-        .searchable(text: $q, prompt: tr("Search folders, or type a path"))
+        .resettableSearchable(text: $q, prompt: Text(tr("Search folders, or type a path")))
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .navigationTitle(tr(SettingsTree.Behavior.defaultFolder))
@@ -304,7 +304,7 @@ struct DictationLanguagesView: View {
                 }
             } header: { Text(searching ? tr("Add a language") : tr("All languages")) }
         }
-        .searchable(text: $query, prompt: tr("Search languages"))
+        .resettableSearchable(text: $query, prompt: Text(tr("Search languages")))
         .navigationTitle(tr(SettingsTree.Voice.languages))
         .navigationBarTitleDisplayMode(.inline)
     }

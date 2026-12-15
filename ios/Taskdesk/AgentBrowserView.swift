@@ -649,6 +649,6 @@ private struct SiteSearch: ViewModifier {
     @Binding var query: String
     let prompt: String
     @ViewBuilder func body(content: Content) -> some View {
-        if on { content.searchable(text: $query, prompt: prompt) } else { content }
+        if on { content.resettableSearchable(text: $query, prompt: Text(prompt)) } else { content }
     }
 }

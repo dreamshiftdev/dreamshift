@@ -346,7 +346,10 @@ alert (iPhone) or a toast (web).
   Duo they were left behind as empty glass circles at the bottom (#464 brought the swap; #546 and #563 patched single
   triggers and it came back). `scripts/duo-poses.sh` (Mac, Duo simulator) folds, unfolds and partly folds around an
   open task and the ways it closes, and checks that nothing is left behind: run it after every change to the task
-  pages' navigation or bars.
+  pages' navigation or bars. The chat's leading bar button is one item in both postures, with only its title, icon and
+  action changing; a tab switch or a size-class change dismisses any active search and clears its query (`resettableSearchable`
+  in `SearchReset.swift`), so a search bar laid out for the old posture cannot stay as empty glass over the list or
+  the reply box (#2712).
 - iPad: the same two columns, and one page in a narrow window (Slide Over, a third of Split View, a small Stage
   Manager window); the same split view collapses and expands as the window crosses the size-class line. The chat
   and its reply box keep a readable width (`Readable.width`, 820 pt) in the middle of a wider column. A keyboard:

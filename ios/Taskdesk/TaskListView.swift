@@ -41,6 +41,45 @@ private struct LastOpenTracking: ViewModifier {
 /// `tasks` is the Chats tab (the raw value stays: LastOpen saved it).
 enum MainTab: String, Hashable { case tasks, bots, todos, issues, settings }
 
+/// The chat's one leading bar button. It keeps the same identity across a Duo pose change (the old code created one
+/// button when folded and another when unfolded; swapping them at the size-class boundary could leave an empty glass
+/// circle at the old position). Only the values change with the pose.
+struct DuoLeadingButton: Equatable {
+    enum Action: Equatable { case back, toggleList }
+    let title: String
+    let systemImage: String
+    let action: Action
+    let shortcutKey: Character
+    let shortcutModifiers: EventModifiers
+
+    static func make(
+        split: Bool,
+        columns: NavigationSplitViewVisibility,
+        pageTitle: String,
+        chats: String,
+        showList: String,
+        chatFullWidth: String
+    ) -> Self {
+        if split {
+            let showingList = columns != .detailOnly
+            return Self(
+                title: showingList ? chatFullWidth : showList,
+                systemImage: showingList ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left",
+                action: .toggleList,
+                shortcutKey: "s",
+                shortcutModifiers: [.control, .command]
+            )
+        }
+        return Self(
+            title: pageTitle.isEmpty ? chats : pageTitle,
+            systemImage: "chevron.backward",
+            action: .back,
+            shortcutKey: "[",
+            shortcutModifiers: .command
+        )
+    }
+}
+
 struct TaskListView: View {
     @EnvironmentObject var store: Store
     /// The open tab: Chats, Bots, To-dos (Issues) or Settings.
@@ -130,13 +169,32 @@ struct TaskListView: View {
     private var botsOn: Bool { store.me?.caps?.bots == true }
     private func unpinned(_ l: [TaskItem]) -> [TaskItem] { pins.isEmpty ? l : l.filter { !store.isPinned($0) } }
     private var taskOpen: Bool { selected != nil }
+    /// The chat's leading bar button, one identity in both postures (#2712).
+    private var leadingButton: DuoLeadingButton {
+        DuoLeadingButton.make(
+            split: split,
+            columns: columns,
+            pageTitle: onTilePage ? pageTitle(section) : "",
+            chats: tr("Chats"),
+            showList: tr("Show the list"),
+            chatFullWidth: tr("Chat full width")
+        )
+    }
 
     /// The To-dos tab: the board (Issues.swift) while the server has it, else the plain list.
     private var todosTab: MainTab { store.issueList != nil ? .issues : .todos }
 
     var body: some View {
         // The tab bar's own taps go through this binding (a tab switched in code does not): only they tick.
-        TabView(selection: Binding(get: { tab }, set: { t in if t != tab { Haptics.selection() }; tab = t })) {
+        TabView(selection: Binding(get: { tab }, set: { t in
+            if t != tab {
+                Haptics.selection()
+                // An active search in the old tab is kept alive by UIKit; on the Duo it can be left as glass over
+                // the chat after the switch, so close it here (#2712).
+                SearchReset.shared.clear()
+            }
+            tab = t
+        })) {
             tasksPage
                 .tabItem { Label(tr("Chats"), systemImage: "bubble.left") }
                 .badge(store.needsInput.count)
@@ -195,7 +253,12 @@ struct TaskListView: View {
         // The tab bar stays under an open chat, as in Apple's apps. It does not shrink on scroll
         // (`tabBarMinimizeBehavior`): on the closed iPhone Duo the bar lives in the side strip, and the shrunk bar left
         // two empty glass capsules under the reply box.
-        .onChange(of: split) { _, on in if !on { beside = nil } }
+        .onChange(of: split) { _, on in
+            // The system moves bars into the Duo's side strip at this boundary; a search bar laid out for the old
+            // pose must not survive it (#2712).
+            SearchReset.shared.clear()
+            if !on { beside = nil }
+        }
         // A task's previews belong to it: another task picked closes them.
         .onChange(of: selected) { _, _ in if beside?.preview == true { beside = nil } }
         // Opening a task goes full width when that is the default; no open task shows the list again.
@@ -467,23 +530,19 @@ struct TaskListView: View {
                         // of our own always go there (scripts/duo-poses.sh checks it).
                         .navigationBarBackButtonHidden(!split)
                         .toolbar {
-                            if !split {
-                                ToolbarItem(placement: .topBarLeading) {
-                                    Button { selected = nil } label: { Label(onTilePage ? pageTitle(section) : tr("Chats"), systemImage: "chevron.backward") }
-                                        .keyboardShortcut("[", modifiers: .command)
-                                }
-                            }
-                            if split {
-                                ToolbarItem(placement: .topBarLeading) {
-                                    Button {
+                            // One item in both postures: changing the values of a button is safe; creating a different
+                            // toolbar item as the size class crosses could leave an empty glass circle behind (#2712).
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button {
+                                    if leadingButton.action == .back {
+                                        selected = nil
+                                    } else {
                                         withAnimation(.snappy) { columns = columns == .detailOnly ? .all : .detailOnly }
-                                    } label: {
-                                        Label(columns == .detailOnly ? tr("Show the list") : tr("Chat full width"),
-                                              systemImage: columns == .detailOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                                     }
-                                    // ⌃⌘S, the shortcut iPad apps use to show and hide the sidebar.
-                                    .keyboardShortcut("s", modifiers: [.control, .command])
+                                } label: {
+                                    Label(leadingButton.title, systemImage: leadingButton.systemImage)
                                 }
+                                .keyboardShortcut(KeyEquivalent(leadingButton.shortcutKey), modifiers: leadingButton.shortcutModifiers)
                             }
                         }
                 } else {
@@ -1204,6 +1263,8 @@ struct TaskListView: View {
                     let t = FileManager.default.temporaryDirectory.appendingPathComponent("demoTabNow")
                     if let name = try? String(contentsOf: t, encoding: .utf8) {
                         try? FileManager.default.removeItem(at: t)
+                        // The pose harness switches tabs this way; it must take the same search path as a tap.
+                        SearchReset.shared.clear()
                         switch name.trimmingCharacters(in: .whitespacesAndNewlines) {
                         case "todos": tab = todosTab
                         case "bots": tab = botsOn ? .bots : .tasks
