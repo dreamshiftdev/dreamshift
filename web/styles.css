@@ -1706,11 +1706,15 @@ label.set-row { cursor: pointer; }
   .settings-nav:has(.settings-hits) .settings-search { flex: 1 0 100%; margin: 0 0 4px; }
   .settings-nav:has(.settings-hits) .settings-hits { flex: 1 0 100%; }
 }
-/* Phone reading size: chat text one step above the desktop's, like the list titles; no key hints on buttons. */
+/* Phone reading size: chat text one step above the desktop's, like the list titles; no key hints on buttons, no voice shortcuts on a phone. */
 @media (max-width: 700px) {
   .phone .md, .phone .msg-user, .phone .tgroup-line, .phone .trow-line, .phone .orch { font-size: var(--fs-base); }
   .phone .md { line-height: 24px; }
   .btn:not(.kb-key) kbd { display: none; }
+  html:not(.electron) .settings.phone-page .voice-shortcuts { display: none; }
+}
+@media (pointer: coarse) {
+  .voice-shortcuts { display: none; }
 }
 
 /* Setup checklist marks and steps (web/SetupChecklist.tsx) */
@@ -2322,14 +2326,15 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 ::highlight(taskdesk-find) { background-color: rgb(250 204 21 / 0.45); color: inherit; }
 ::highlight(taskdesk-find-now) { background-color: rgb(249 115 22 / 0.75); color: inherit; }
 
-/* GitHub star prompt (StarPrompt.tsx), a card top right like T3 Code's. */
-.star-card { position: fixed; top: 54px; right: 14px; z-index: 85; box-sizing: border-box; width: 340px; display: flex; align-items: flex-start; gap: 10px; padding: 12px 10px 12px 14px; border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgba(0, 0, 0, 0.16); font-size: var(--fs-sm); line-height: 18px; animation: td-enter var(--dur-slow) var(--ease) both; -webkit-app-region: no-drag; }
+/* GitHub star prompt (StarPrompt.tsx): a card at the foot of the sidebar, above the account row, while it asks. Part of
+   the sidebar, not fixed over the page, so it covers no list (#1196); framed like the setup box (.apps-box) above it. */
+.star-card { box-sizing: border-box; margin: 0 12px 8px; display: flex; align-items: flex-start; gap: 10px; padding: 12px 10px 12px 14px; border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-sm); line-height: 18px; animation: td-enter var(--dur-slow) var(--ease) both; -webkit-app-region: no-drag; }
 .star-icon { flex: none; display: inline-flex; margin-top: 1px; color: #d97706; }
 .star-icon svg { fill: #fbbf24; }
 .star-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .star-text strong { font-weight: 600; }
 .star-text > span { color: var(--ink-muted); }
-.star-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
+.star-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 10px; }
 .star-actions button { height: 28px; border: 0; box-shadow: none; padding: 0 12px; border-radius: 7px; font-size: var(--fs-xs); font-weight: 600; }
 .star-actions .star-ghost { color: var(--ink); }
 .star-actions .star-ghost:hover { background: var(--surface-hover); }

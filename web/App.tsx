@@ -7522,6 +7522,7 @@ export function App() {
       onDiscardUnsent={(evId) => discardUnsent(task.id, evId)}
       onArchive={() => void archive()}
       onUndo={() => void undo()}
+      onCloseStack={(stackId) => patchNow(task.id, stackId, { closed: tr("Closed by you") }, () => api.stackClose(task.id, stackId))}
       onBack={phone ? () => setPhoneChat(false) : undefined}
       onNext={(i, note) => void pickNext(i, note)}
       onPick={pick}
@@ -7653,6 +7654,7 @@ export function App() {
       onDiscardUnsent={(evId) => discardUnsent(sideChat.id, evId)}
       onArchive={() => archiveSideChat(sideChat)}
       onUndo={() => void undo()}
+      onCloseStack={(stackId) => patchNow(sideChat.id, stackId, { closed: tr("Closed by you") }, () => api.stackClose(sideChat.id, stackId))}
       onNext={(i, note) => void pickNext(i, note, sideChat)}
       onPick={(r, askId, note) => pick(r, askId, note, sideChat)}
       onRemind={(until, from) => void setReminder(until, from, sideChat)}
@@ -8911,11 +8913,14 @@ export function App() {
           );
         })()}
         {/* In developer mode the machine list (one short line per machine) shows while the
-            pointer is on it or it has focus; a red notice shows for everyone when something is near its limit (`sysProblem`). */}
+            pointer is on it or it has focus; a red notice shows for everyone when something is near its limit (`sysProblem`).
+            While it asks, the GitHub star prompt sits above the account row: part of the sidebar, so it covers no page
+            (#1196); with the sidebar hidden it waits here until the sidebar shows again. */}
         <div className="side-bottom">
         {connected && sys && devOn && !sysProblem(sys) && (
           <SystemLine dev quiet sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} hub={hubName} />
         )}
+        <StarPrompt />
         <div className="side-foot">
           <AccountRow
             person={mp && me ? me.person : null}
@@ -9298,7 +9303,6 @@ export function App() {
         />
       )}
       {reconnect && <ReconnectBanner key={reconnect.since} state={reconnect} onRetry={() => retryNowRef.current()} />}
-      <StarPrompt />
       <KeyHint below={!!toast} />
       <RecordingPill onOpen={openRecordingBox} />
       <Peek

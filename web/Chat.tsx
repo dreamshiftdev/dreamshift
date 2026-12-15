@@ -1489,6 +1489,8 @@ export function Chat(props: {
   onDiscardUnsent?: (eventId: string) => string | null;
   onArchive: () => void;
   onUndo: () => void;
+  /** Close a decision stack (Dock.tsx `onCloseStack`). */
+  onCloseStack: (stackId: string) => Promise<unknown>;
   /** Phone width: the chat is a page of its own; this goes back to the list (the back chevron). */
   onBack?: () => void;
   /** `note`: the reply box's text along with the step ("option + note"). */
@@ -2954,6 +2956,7 @@ export function Chat(props: {
               onRemind={props.onRemind}
               onArchive={props.onArchive}
               onUndo={props.onUndo}
+              onCloseStack={props.onCloseStack}
               onNext={(i, note) => {
                 if (note) {
                   setDraft("");
