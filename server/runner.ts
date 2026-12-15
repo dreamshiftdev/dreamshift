@@ -1106,7 +1106,8 @@ type Run = {
   lastUuid: string | null | undefined;
   /** Tool calls of the main thread that started and have no result yet (drain waits until none is open). */
   tools: Set<string>;
-  /** The service stops (drain): the session was ended at a safe point and goes on after the restart (no afterTurn). */
+  /** The service stops (drain): the session was ended at a safe point and goes on after the restart, or the person
+   *  stopped it meanwhile and the task already says so (stopInDrain). No afterTurn. */
   parked?: boolean;
   /** This run attached again to a session that outlived a restart of the service (reattach). */
   reattached?: boolean;
@@ -5526,6 +5527,7 @@ export function stop(taskId: string, by?: ActBy) {
   }
   crashTries.delete(taskId);
   judging.get(taskId)?.abort();
+  if (draining && getTask(taskId)?.busy) return stopInDrain(taskId, after);
   const run = running.get(taskId);
   if (!run) {
     keepUnread(taskId, after);
@@ -6218,7 +6220,7 @@ async function park(taskId: string, run: Run): Promise<void> {
   run.parked = true;
   const t = getTask(taskId);
   const pending = run.inbox.left();
-  if (t) updateTask(taskId, { busy: true, queue: [...t.queue, ...pending.map((p) => ({ text: p.text, mode: run.mode }))] });
+  if (t) updateTask(taskId, { busy: true, queue: [...t.queue, ...pending.map((p) => ({ text: p.text, mode: run.mode, evIds: p.evIds }))] });
   run.inbox.settle();
   run.inbox.unread.clear();
   run.inbox.late.length = 0;
@@ -6226,6 +6228,33 @@ async function park(taskId: string, run: Run): Promise<void> {
   run.inbox.close();
   run.abort.abort();
   if (run.unit) await stopRunAs(run.unit).catch((e) => console.error(String(e)));
+}
+
+/**
+ * A Stop while the service shuts down. The turn's own end does not write it: it is skipped for a session the drain let
+ * go of or ended, and may come after the exit for the others. So the task is stopped here, and what park or detach
+ * saved goes, or recover() would go on with it.
+ */
+function stopInDrain(taskId: string, after: Pushed[] = []) {
+  const run = running.get(taskId);
+  const t = getTask(taskId)!;
+  const snap = (t.relay ?? null) as RelaySnap | null;
+  const unit = run?.unit ?? snap?.unit;
+  // A Codex run is gone once let go: what it had not read is in the snapshot then.
+  const given = run ? run.inbox.left(run.firstUuid ?? undefined) : (snap?.run.unread ?? []).map(([, p]) => p);
+  const unread = [...after, ...given, ...t.queue.map((q) => ({ text: q.text, evIds: q.evIds ?? [] }))];
+  if (run) {
+    run.parked = true;
+    run.sendNow = false;
+    run.inbox.close();
+    run.abort.abort();
+  }
+  if (unit) ends.push(stopRunAs(unit).catch(() => {}));
+  updateTask(taskId, { busy: false, relay: null, queue: [] });
+  keepUnread(taskId, unread);
+  endSubagents(taskId);
+  stoppedRow(taskId);
+  updateTask(taskId, { status: 'input', pending: 'stopped', macWait: null });
 }
 
 /** The turn's state a detach keeps in `Task.relay.run`, for the reattach after the restart. */
@@ -6319,10 +6348,11 @@ async function detach(taskId: string, run: Run): Promise<void> {
   if (relay) {
     relay.hold();
     const until = Date.now() + 15_000;
-    while (Date.now() < until && relay.openRequests().length) await wait(100);
+    while (Date.now() < until && !run.parked && relay.openRequests().length) await wait(100);
     // Quiet for a moment: readSession has what the SDK read, and what the SDK wrote went through the attach.
     const quiet = Date.now() + 3_000;
     while (Date.now() < quiet && Date.now() - Math.max(run.lastMsgAt ?? 0, relay.lastWriteAt) < 300) await wait(50);
+    if (run.parked) return; // stopped meanwhile (stopInDrain)
     if (relay.exitCode !== null || relay.gone) {
       // Ended meanwhile: the turn finishes as usual (or the restart resumes it).
       run.detaching = false;
@@ -6377,6 +6407,13 @@ export async function drain(maxMs: number): Promise<{ parked: number; forced: nu
     if (run.tools.size) forced++;
     ends.push(park(id, run));
   };
+  for (const [id, run] of running) {
+    if (!isStopped(run)) continue;
+    // Stopped just before. Messages sent after that Stop start the next turn (settleTurn): here after the restart.
+    const late = run.inbox.late.splice(0);
+    stopInDrain(id);
+    if (late.length) void runTurn(getTask(id)!, late.map((p) => p.text).join('\n\n'), run.mode, 'person', undefined, true, undefined, late.flatMap((p) => p.evIds));
+  }
   const detaching = [...running].filter(([, run]) => detachable(run));
   const detaches = Promise.all(detaching.map(([id, run]) => detach(id, run).catch((e) => console.error(`[${id}] detach: ${String(e)}`))));
   // Idle sessions (a turn ended, a background subagent works) and the ones between tool calls end now.

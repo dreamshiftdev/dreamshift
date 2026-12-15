@@ -196,6 +196,47 @@ for (const fresh of [false, true]) {
   });
 }
 
+// The shutdown saves each task as still working: a Stop around that moment must win (#3399). In a process of its own, as
+// a drain cannot be taken back.
+test('Stop while the service shuts down ends the agent for good', () => {
+  execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import fs from 'node:fs';
+    import { send, stop, drain, recover } from './runner.ts';
+    import * as store from './store.ts';
+    import { unitForTask } from './runas.ts';
+    import { until } from './testuntil.ts';
+    const held = ${JSON.stringify(path.join(log, 'held'))};
+    const calls = () => fs.readFileSync(${JSON.stringify(path.join(log, 'calls'))}, 'utf8');
+    const working = async () => {
+      const t = store.createTask({ prompt: 'p', cwd: ${JSON.stringify(work)}, model: '', provider: 'kiro', owner: 'sam' });
+      void send(t.id, 'hold until restart', 'continue', 'person', undefined, { person: 'sam' });
+      await until('the prompt', () => fs.existsSync(held), 20_000);
+      fs.rmSync(held);
+      return t.id;
+    };
+    // Given: three agents at work, and a message that waits for the third.
+    const [before, during, after] = [await working(), await working(), await working()];
+    await send(after, 'and also this', 'continue', 'person', undefined, { person: 'sam' });
+    // When
+    stop(before);
+    const drained = drain(5000);
+    stop(during);
+    await drained;
+    stop(after);
+    recover();
+    // Then
+    for (const [when, id] of Object.entries({ before, during, after })) {
+      const { busy, status, pending, relay, queue } = store.getTask(id);
+      const rows = store.getEvents(id).filter((e) => e.kind === 'activity' && e.text === 'Stopped').length;
+      assert.deepEqual({ busy, status, pending, relay, queue, rows }, { busy: false, status: 'input', pending: 'stopped', relay: null, queue: [], rows: 1 }, when);
+      await until('the unit stops: ' + when, () => calls().includes('stop ' + unitForTask(id)));
+    }
+    assert.ok(store.getEvents(after).find((e) => e.kind === 'user' && e.text === 'and also this').queued, 'the message stays Queued');
+    process.exit(0);
+  `], { cwd: import.meta.dirname, timeout: 60_000 });
+});
+
 test('recover: an ACP agent whose relay is gone resumes its session instead', async () => {
   fs.writeFileSync(path.join(log, 'gone'), '');
   fs.rmSync(path.join(log, 'prompts'), { force: true });
