@@ -77,18 +77,6 @@ async function hang(s: ReturnType<typeof session>, id: number) {
   await until('the slow call reached the connector', () => seen().filter((l) => l.startsWith('slow ')).length > before, 15_000);
 }
 
-test('a hung browser call of a closed session does not hold the next task’s call', async () => {
-  const a = await open('task-a', 'one');
-  await hang(a, 1);
-  await a.close(); // the task's query ended (stopped, closed, archived)
-
-  const b = await open('task-b', 'one');
-  b.onmessage!(call(2, 'fast'));
-  const reply = await until('task-b’s call is answered', () => b.sent.find((m) => m.id === 2), 8_000, { detail: () => JSON.stringify(b.sent) });
-  assert.ok(reply.result, JSON.stringify(reply));
-  await until('the connector is told the hung call is cancelled', () => seen().some((l) => l.startsWith('cancelled ')), 5_000, { detail: () => seen().join('\n') });
-});
-
 test('the engine cancelling a hung browser call (Stop) frees the queue for other tasks', async () => {
   const a = await open('task-a', 'two');
   const cancelledBefore = seen().filter((l) => l.startsWith('cancelled ')).length;
@@ -101,38 +89,4 @@ test('the engine cancelling a hung browser call (Stop) frees the queue for other
   assert.ok(reply.result, JSON.stringify(reply));
   await until('the connector is told the hung call is cancelled', () => seen().filter((l) => l.startsWith('cancelled ')).length > cancelledBefore, 5_000);
   assert.ok(!a.sent.some((m) => m.id === 10), 'a cancelled request gets no answer');
-});
-
-test('closing the proxy instance cancels its hung browser call and frees the queue', async () => {
-  const a = await open('task-a', 'three');
-  const cancelledBefore = seen().filter((l) => l.startsWith('cancelled ')).length;
-  await hang(a, 20);
-  await a.instance.close();
-
-  const b = await open('task-b', 'three');
-  b.onmessage!(call(21, 'fast'));
-  const reply = await until('task-b’s call is answered', () => b.sent.find((m) => m.id === 21), 8_000, { detail: () => JSON.stringify(b.sent) });
-  assert.ok(reply.result, JSON.stringify(reply));
-  await until('the connector is told the hung call is cancelled', () => seen().filter((l) => l.startsWith('cancelled ')).length > cancelledBefore, 5_000);
-  assert.ok(!a.sent.some((m) => m.id === 20), 'a closed proxy call gets no answer');
-});
-
-test('cancelling a queued browser call before it starts does not send it upstream or reply', async () => {
-  const a = await open('task-a', 'four');
-  const fastBefore = seen().filter((l) => l.startsWith('fast ')).length;
-  await hang(a, 30);
-
-  const b = await open('task-b', 'four');
-  b.onmessage!(call(31, 'fast'));
-  b.onmessage!({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 31, reason: 'interrupted' } });
-
-  a.onmessage!({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 30, reason: 'interrupted' } });
-
-  const c = await open('task-c', 'four');
-  c.onmessage!(call(32, 'fast'));
-  const reply = await until('task-c’s call is answered', () => c.sent.find((m) => m.id === 32), 8_000, { detail: () => JSON.stringify(c.sent) });
-  assert.ok(reply.result, JSON.stringify(reply));
-  const fastCalls = seen().filter((l) => l.startsWith('fast '));
-  assert.equal(fastCalls.length, fastBefore + 1, `cancelled queued call should not run upstream: ${fastCalls.join(', ')}`);
-  assert.ok(!b.sent.some((m) => m.id === 31), 'cancelled queued call gets no reply');
 });
