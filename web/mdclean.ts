@@ -8,8 +8,9 @@
 /** Elements that are dropped; their text stays. */
 export const FORBID_TAGS = ['style', 'form', 'button', 'textarea', 'select', 'dialog'];
 
-/** Attributes that are dropped on every element. */
-export const FORBID_ATTR = ['style'];
+/** Attributes that are dropped on every element. `overflow` and `transform` let an <svg> draw over the whole window
+ *  (overflow="visible" with a large shape, transform="scale(80)"), `role="dialog"` turns a card's keys off (Stack.tsx). */
+export const FORBID_ATTR = ['style', 'overflow', 'transform', 'role'];
 
 /** The chat's own chips, which Chat.tsx writes into a message's text (`withRefChips`): an image and a picked element. */
 const CHIPS = new Set(['img-ref', 'pick-ref', 'pick-ico']);

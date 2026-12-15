@@ -120,6 +120,9 @@ export function ownResource(resource, serverUrl) {
     return false
   }
   const base = r.pathname.replace(/\/+$/, '')
+  // Only a plain address goes out as the resource, written the way the URL parser reads it (no user, query, fragment,
+  // dot segments, tabs or other case): the sign-in server must not read another address in it than the one checked here.
+  if (resource !== `${r.origin}${base}` && resource !== `${r.origin}${base}/`) return false
   return r.origin === u.origin && (u.pathname === base || u.pathname.startsWith(`${base}/`))
 }
 /**
@@ -279,7 +282,9 @@ export function accessToken(store, name, c, { force = false, failedToken = null,
       if (!now.refreshToken || !now.clientId) throw new Error('no refresh token')
       // The token endpoint the sign-in used (pinned at finishLogin): a refresh token never follows changed metadata.
       // Older logins have none and look it up, held to https by tokenRequest.
-      const m = now.tokenEndpoint ? { token_endpoint: now.tokenEndpoint, resource: now.resource } : await authServer(now.serverUrl ?? c.url, f)
+      // A resource kept by an older sign-in counts only when it is the connector's own (`ownResource`), else its address.
+      const at = now.serverUrl ?? c.url
+      const m = now.tokenEndpoint ? { token_endpoint: now.tokenEndpoint, resource: now.resource && ownResource(now.resource, at) ? now.resource : at } : await authServer(at, f)
       // An own OAuth app's secret is read from the key store each time (a rotated one counts), never from a copy.
       const own = ownClientSecret(c, store.secret)
       const t = await tokenRequest(m.token_endpoint, { grant_type: 'refresh_token', refresh_token: now.refreshToken, resource: m.resource }, own === undefined ? now : { ...now, clientSecret: own }, f)

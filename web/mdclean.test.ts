@@ -20,6 +20,6 @@ test('of the form controls only a task list\'s check box stays', () => {
 });
 
 test('styles and forms are on the lists md.tsx hands to the sanitizer', () => {
-  assert.ok(FORBID_ATTR.includes('style'));
+  for (const a of ['style', 'overflow', 'transform', 'role']) assert.ok(FORBID_ATTR.includes(a), a);
   for (const tag of ['style', 'form', 'button', 'textarea', 'select', 'dialog']) assert.ok(FORBID_TAGS.includes(tag), tag);
 });

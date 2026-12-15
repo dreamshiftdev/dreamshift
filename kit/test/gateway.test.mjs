@@ -424,8 +424,10 @@ test('authServer: the resource the server names wins over its URL; else the URL'
 
 test('ownResource: the connector\'s address or a parent of it on the same origin', () => {
   const own = r => gw.ownResource(r, 'https://mcp.example.com/v1/mcp')
-  for (const r of ['https://mcp.example.com/v1/mcp', 'https://mcp.example.com/v1/mcp/', 'https://mcp.example.com/v1', 'https://mcp.example.com', 'https://MCP.example.com:443/']) assert.equal(own(r), true, r)
-  for (const r of ['https://api.example.com', 'https://mcp.example.com.evil.example.net', 'http://mcp.example.com', 'https://mcp.example.com:8443', 'https://mcp.example.com/v', 'https://mcp.example.com/v1/mcp2', 'https://mcp.example.com/other', 'not an address', ''])
+  for (const r of ['https://mcp.example.com/v1/mcp', 'https://mcp.example.com/v1/mcp/', 'https://mcp.example.com/v1', 'https://mcp.example.com', 'https://mcp.example.com/']) assert.equal(own(r), true, r)
+  for (const r of ['https://api.example.com', 'https://mcp.example.com.evil.example.net', 'http://mcp.example.com', 'https://mcp.example.com:8443', 'https://mcp.example.com/v', 'https://mcp.example.com/v1/mcp2', 'https://mcp.example.com/other', 'not an address', '',
+    // Read as the connector's own here, but written so that another parser may read another address: never sent.
+    'https://MCP.example.com:443/', 'https://mcp.example.com/v1/mcp?aud=https://api.example.net', 'https://mcp.example.com/#x', 'https://user@mcp.example.com/', 'https://evil.example.net\t@mcp.example.com', 'https://mcp.example.com/v1/mcp/../', 'https://mcp.example.com/v1//mcp'])
     assert.equal(own(r), false, r)
 })
 
