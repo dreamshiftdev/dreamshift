@@ -384,6 +384,9 @@ function ChatLogo({ id }: { id: "whatsapp" | "telegram" | "slack" | "discord" | 
   );
 }
 
+/** The project of Taskdesk's fixed Bots in the sidebar's Bots view (an id, kept in English like All Bots' group). */
+const PERSONAL_PROJECT = "Personal"; // i18n-ignore: an id, shown with tr()
+
 export function App() {
   const [serverTasks, setTasks] = useState<Task[]>([]);
   // Every action shows at once; the service gets it in the background (web/optimistic.ts).
@@ -3037,14 +3040,28 @@ export function App() {
   const botPool = mp && who === "mine" ? myBots : bots;
   const activeBotTasks = useMemo(() => {
     const byId = new Map(tasks.map((t) => [t.id, t]));
-    const fromStats = botPool.map((b) => byId.get(b.id)).filter((x): x is Task => !!x && !x.channel && !isEndedBot(x));
+    const fromStats = botPool.map((b) => byId.get(b.id)).filter((x): x is Task => !!x && !x.channel);
     const seen = new Set(fromStats.map((t) => t.id));
-    const extra = filterTasks(tasks, who).filter((t) => !!t.bot && !t.channel && !isEndedBot(t) && !seen.has(t.id));
+    // A Bot the live list does not have yet (just hired or unarchived); an archived one there is an ended Bot (archivedBots).
+    const extra = filterTasks(tasks, who).filter((t) => !!t.bot && !t.channel && t.status !== "archived" && !seen.has(t.id));
     return [...fromStats, ...extra];
   }, [botPool, tasks, who]);
+  // Taskdesk's fixed Bots (the Personal Assistant, the Inbox manager): their chats are not in the lists (`tasks`), so the
+  // Bots view takes them from all tasks, with the name and face All Bots shows; they lead the Personal project.
+  const fixedBotTasks = useMemo(() => {
+    const byId = new Map(tasksAll.map((t) => [t.id, t]));
+    return bots
+      .filter((b) => b.channel)
+      .sort((a, b) => (a.channel === "whatsapp" ? -1 : 0) - (b.channel === "whatsapp" ? -1 : 0))
+      .flatMap((b) => {
+        const t = byId.get(b.id);
+        return t && t.status !== "archived" ? [{ ...t, bot: { ...b.bot, company: PERSONAL_PROJECT, unit: "" } }] : [];
+      });
+  }, [bots, tasksAll]);
+  // Ended Bots: the same rule and the same people as All Bots' "Ended Bots" (web/botlist.ts), so both list the same.
   const archivedBotTasks = useMemo(
-    () => filterTasks(tasks, who).filter((t) => !t.channel && isEndedBot(t)),
-    [tasks, who],
+    () => archivedBots(tasks, botPool, mp && who === "mine" ? myBot : undefined),
+    [tasks, botPool, mp, who],
   );
   const botsNeedCount = activeBotTasks.filter((t) => needsYou(t)).length;
   const botsMode = phone ? phoneTab === "bots" : sideMode === "bots";
@@ -7672,7 +7689,7 @@ export function App() {
       const face = t.bot?.face?.trim();
       // A Bot's row always carries the Bot's name (its tasks' own titles change with each wake-up).
       const title = t.bot?.name?.trim() || (face && shown.title.startsWith(face) ? shown.title.slice(face.length).trim() : shown.title);
-      const botDrag = !drawer && botsMode && !!t.bot && !isEndedBot(t);
+      const botDrag = !drawer && botsMode && !!t.bot && !t.channel && !isEndedBot(t);
       const rowDrop = botDrag && botDrop?.kind === "row" && botDrop.id === t.id ? ` drop-${botDrop.pos}` : "";
       return (
         <Fragment key={t.id}>
@@ -7774,7 +7791,7 @@ export function App() {
               );
             })()}
           </span>
-          {mp && who === "all" && t.owner && (
+          {mp && who === "all" && t.owner && (!botsMode || theirs) && (
             <span className="srow-col srow-own">
               <Avatar person={t.owner} size={18} title={theirs ? personName(t.owner) : tr("You")} />
             </span>
@@ -8289,7 +8306,7 @@ export function App() {
               <div />
             </div>
           ) : botsMode && !query.trim() ? (
-            activeBotTasks.length === 0 ? (
+            activeBotTasks.length + fixedBotTasks.length === 0 ? (
               <Empty className="side-empty">
                 {tr("No active Bots yet.")}
               </Empty>
@@ -8304,7 +8321,7 @@ export function App() {
                 const pinnedBots = sortedActiveBots.filter((t) => isPinned(t, pinWho()));
                 const restBots = sortedActiveBots.filter((t) => !isPinned(t, pinWho()));
                 // One list: every Bot, pinned first, no folders.
-                if (botSort === "list") return <>{[...pinnedBots, ...restBots].map((t) => rowFor(t, null, false, botPathOf(t)))}</>;
+                if (botSort === "list") return <>{[...pinnedBots, ...fixedBotTasks, ...restBots].map((t) => rowFor(t, null, false, botPathOf(t)))}</>;
                 // One folder tree: projects (bot.company), their subfolders (bot.unit), Bots in each.
                 type BotFolder = { path: string; name: string; rows: Task[]; kids: BotFolder[] };
                 const nodes = new Map<string, BotFolder>();
@@ -8317,17 +8334,18 @@ export function App() {
                   if (parts.length > 1) nodeFor(parts.slice(0, -1).join(" / ")).kids.push(n);
                   return n;
                 };
-                for (const t of restBots) nodeFor(botPathOf(t)).rows.push(t);
+                for (const t of [...fixedBotTasks, ...restBots]) nodeFor(botPathOf(t)).rows.push(t);
                 for (const f of botFolders) if (nodes.has(f.split(" / ")[0])) nodeFor(f);
                 const projOrder = [
+                  ...(nodes.has(PERSONAL_PROJECT) && !sidebarSort.projects.some((p) => p.name === PERSONAL_PROJECT) ? [PERSONAL_PROJECT] : []),
                   ...sidebarSort.projects.map((p) => p.name).filter((n) => nodes.has(n)),
-                  ...[...nodes.keys()].filter((k) => !k.includes(" / ") && k !== NO_FOLDER && !sidebarSort.projects.some((p) => p.name === k)).sort((a, b) => a.localeCompare(b)),
+                  ...[...nodes.keys()].filter((k) => !k.includes(" / ") && k !== NO_FOLDER && k !== PERSONAL_PROJECT && !sidebarSort.projects.some((p) => p.name === k)).sort((a, b) => a.localeCompare(b)),
                   ...(nodes.has(NO_FOLDER) ? [NO_FOLDER] : []),
                 ];
                 const countOf = (n: BotFolder): number => n.rows.length + n.kids.reduce((a, k) => a + countOf(k), 0);
                 const folderNode = (n: BotFolder, depth: number): ReactNode => {
                   const open = !shutBotProjects.includes(n.path);
-                  const label = n.path === NO_FOLDER ? tr(NO_FOLDER) : n.name;
+                  const label = n.path === NO_FOLDER ? tr(NO_FOLDER) : n.path === PERSONAL_PROJECT ? tr("Personal") : n.name;
                   const isProjDrop = botDrop?.kind === "project" && botDrop.name === n.path;
                   const kids = [...n.kids].sort((a, b) => a.name.localeCompare(b.name));
                   return (
