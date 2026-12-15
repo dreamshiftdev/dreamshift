@@ -56,6 +56,9 @@ test('German: exact texts, templates and translated parts', () => {
   // The push of a text an agent put into the clipboard (server/clipsend.ts).
   assert.equal(serverTextIn('de', 'Copy: Wifi password'), 'Kopieren: Wifi password');
   assert.equal(serverTextIn('de', 'Tap Copy to put the text into your clipboard. hunt… (24 characters)'), 'Tippe auf „Kopieren“, um den Text in deine Zwischenablage zu legen. hunt… (24 Zeichen)');
+  // The push of a decision stack that waits (server/push.ts message).
+  assert.equal(serverTextIn('de', '2 decisions wait: PR round 2'), '2 Entscheidungen warten: PR round 2');
+  assert.equal(serverTextIn('de', '1 decision waits: PR round 2'), '1 Entscheidung wartet: PR round 2');
   // The app's note of a login that broke (web/App.tsx): the reason is a server text of its own.
   assert.equal(serverTextIn('de', 'Login needs you: files: Not signed in · ⇧M'), 'Login braucht dich: files: Nicht angemeldet · ⇧M');
   assert.equal(serverTextIn('de', 'Login needs you: bank: Sign-in broken: invalid_grant (and 2 more) · ⇧M'), 'Login braucht dich: bank: Anmeldung kaputt: invalid_grant (und 2 weitere) · ⇧M');

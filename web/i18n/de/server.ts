@@ -343,6 +343,9 @@ export const DE_SERVER: Record<string, string> = {
   'Error: {text}': 'Fehler: {text}',
   '{label} waits for your passkey': '{label} wartet auf deinen Passkey',
   'Recommended: {label}': 'Empfohlen: {label}',
+  // A decision stack that waits (push.ts message): the singular needs its own key, the template is plural
+  '1 decision waits: {title}': '1 Entscheidung wartet: {title}',
+  '{n} decisions wait: {title}': '{n} Entscheidungen warten: {title}',
   // To-do reminders (server/todos.ts noteText): whole titles, so the German keeps the dative ("in 2 Tagen"); the
   // singular steps need their own key, the templates are plural
   'To-do due now': 'To-do jetzt fällig',
@@ -356,10 +359,13 @@ export const DE_SERVER: Record<string, string> = {
   'Use your Mac?': 'Deinen Mac nutzen?',
   'Access to {connector}?': 'Zugriff auf {connector}?',
   'Write access to {connector}?': 'Schreibzugriff auf {connector}?',
+  '{task}: {reason} · read only, {n} min': '{task}: {reason} · nur lesen, {n} Min.',
+  '{task}: {reason} · read and write, {n} min': '{task}: {reason} · lesen und schreiben, {n} Min.',
   'a protected connector': 'einen geschützten Konnektor',
   'Change in 1Password?': 'Änderung in 1Password?',
   'Pay on {sites}?': 'Auf {sites} bezahlen?',
   'Login for {sites}?': 'Login für {sites}?',
+  'Use {sites}?': '{sites} nutzen?',
   'SMS code for {site}?': 'SMS-Code für {site}?',
   // The same approval again on the iPhone (routes/sitelogins.ts, ask-phone)
   'Connector access?': 'Zugriff auf Connector?',
