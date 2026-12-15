@@ -909,7 +909,7 @@ test('a site that locks server sign-ins (Meta): a warning card first, the fill o
   assert.equal(opCalls.length, 0, 'not even the password manager was asked');
   assert.equal(cards().length, 1);
   assert.equal((cards()[0].proposal as { site?: string }).site, 'facebook.com');
-  assert.deepEqual(cards()[0].options.map((o) => o.reply), ['risky-yes', 'risky-no']);
+  assert.deepEqual(cards()[0].options.map((o) => o.reply), ['risky-yes', 'risky-setup', 'risky-no']);
 
   // Asked again while the card is open: no second card.
   const again = await flow.loginFill(c, { reason: 'Post the update' }, 'login', server);
@@ -936,10 +936,21 @@ test('a site that locks server sign-ins (Meta): a warning card first, the fill o
   assert.equal(store.getEvents(other.id).filter((e) => e.kind === 'ask').length, 0);
 
   // Other sites are not on the list.
-  const { riskyOf } = await import('./riskylogins.ts');
+  const { riskyOf } = await import('./hardsites.ts');
   assert.equal(riskyOf('github.com'), null);
   assert.equal(riskyOf('instagram.com'), 'Meta');
   assert.equal(riskyOf('linkedin.com'), 'LinkedIn');
   assert.equal(riskyOf('paypal.com'), 'PayPal');
   assert.equal(riskyOf('whatsapp.com'), null);
+
+  // A server with a home IP (here its own settings name the careful exit, like Taskdesk Cloud) never warns again.
+  process.env.TASKDESK_BROWSER_EXITS = 'careful=http://127.0.0.1:9';
+  try {
+    const later = store.createTask({ prompt: 'x', cwd: os.tmpdir(), model: 'sonnet' });
+    const lr = await flow.loginFill({ ...ctx, taskId: later.id }, { reason: 'x' }, 'login', server);
+    assert.doesNotMatch(lr.text, /Not filled/);
+    assert.equal(store.getEvents(later.id).filter((e) => e.kind === 'ask').length, 0);
+  } finally {
+    delete process.env.TASKDESK_BROWSER_EXITS;
+  }
 });

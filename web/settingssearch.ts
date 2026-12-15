@@ -55,6 +55,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   email: "email mail mailbox imap smtp gmail icloud app password assistant",
   "browser-sites": "proxy exit vpn country careful residential ip cloudflare bot check route sites",
   "browser-signout": "sensitive sites wipe cookies sign out production dashboard",
+  "home-ip": "home ip residential proxy isp iproyal careful ban locked account blocked facebook instagram linkedin tiktok amazon paypal",
   browser: "browser chrome live view server browser taskdesk chrome agent browser proxy exit careful sensitive sites sign out",
   webhooks: "webhooks incoming webhook trigger url token ci sentry form funnel api post",
   memory: "memory remember notes forget facts what agents know",
@@ -337,6 +338,12 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "browser", label: "Live view", words: "server browser chrome watch sign in paste key", only: ["server"] }, // i18n-ignore
   { section: "browser", label: "Network exit per site", words: "proxy exit vpn country careful residential ip cloudflare bot check route", only: ["server"] }, // i18n-ignore
   { section: "browser", label: "Sign out after each task", words: "sensitive sites wipe cookies sign out production dashboard", only: ["server"] }, // i18n-ignore
+  { section: "browser", label: "Home IP", words: "residential proxy isp iproyal careful ban locked account blocked meta linkedin", only: ["server"] }, // i18n-ignore
+  { section: "home-ip", label: "Home IP", words: "residential proxy isp iproyal careful remove", only: ["server"] }, // i18n-ignore
+  { section: "home-ip", label: "Set up", group: "Home IP", words: "residential proxy isp iproyal buy login", only: ["server"] }, // i18n-ignore
+  { section: "home-ip", label: "Recommended provider", words: "iproyal residential isp proxy buy", only: ["server"] }, // i18n-ignore
+  { section: "home-ip", label: "Proxy address", words: "proxy login user password host port paste", only: ["server"] }, // i18n-ignore
+  { section: "home-ip", label: "Every site through the home IP", words: "always all sites residential proxy default exit", only: ["server"] }, // i18n-ignore
   { section: "browser-sites", label: "All other sites", words: "proxy exit vpn country careful residential ip cloudflare bot check captcha route", only: ["server"] }, // i18n-ignore
   { section: "browser-sites", label: "Find a site", words: "search filter site list careful", only: ["server"] }, // i18n-ignore
   { section: "browser-sites", label: "Add a site", words: "proxy exit careful route move site", only: ["server"] }, // i18n-ignore

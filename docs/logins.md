@@ -137,13 +137,36 @@ is then the provider's account, so it is the one to keep in a vault:
 Other sites do the same: LinkedIn, TikTok and X restrict or lock accounts, Amazon and PayPal can put the whole account
 (orders, money) on hold for review.
 
-Taskdesk warns before it happens: `login_fill` and `login_otp` do not fill these sites (Meta: `facebook.com` with
+Taskdesk warns before it happens, but only until the server has a home IP. One fixed list in `server/hardsites.ts`
+(`HARD_SITES`) names the sites that lock accounts signed in from a server (Meta: `facebook.com` with
 `business.facebook.com`, `instagram.com`, `meta.com`, `threads.net`, `threads.com`, `messenger.com`; `linkedin.com`,
-`tiktok.com`, `x.com`, `twitter.com`, `amazon.com`, `amazon.de`, `paypal.com`; the list is `RISKY_SITES` in
-`server/riskylogins.ts`) in the server browser until the person saw a warning card in the task and chose **Sign in anyway**. Only the person can pick it (an
-agent's click gets 403), and it holds for that site in that task. **Not from the server** allows nothing; the agent is
-told to use `browser_mac` or ask the person to do the step in their own browser. Fills in the person's own Chrome
-(`browser_mac`) get no warning.
+`tiktok.com`, `x.com`, `twitter.com`, `amazon.com`, `amazon.de`, `paypal.com`) and the sites that block or keep
+checking a server's address (Reddit, Discord, Uber, Shopify, Claude, Lufthansa, Miles & More, Deutsche Bahn, Vodafone,
+Indeed, ZipRecruiter, Glassdoor, Wellfound).
+
+Before a home IP exists:
+
+- `login_fill` and `login_otp` do not fill a site on the list in the server browser until the person saw a warning card
+  in the task and chose **Sign in anyway**. Only the person can pick it (an agent's click gets 403), and it holds for
+  that site in that task. **Not from the server** allows nothing; the agent is told to use `browser_mac` or ask the
+  person to do the step in their own browser. **Set up a home IP** opens Settings › Agent browser › Home IP.
+- An agent's first visit to a site on the list puts up a hint card once per task (no wait; **Set up a home IP** or
+  **Not now**).
+- Fills in the person's own Chrome (`browser_mac`) never get a warning.
+
+The home IP (`server/homeip.ts`, Settings › Agent browser › Home IP, admins only) is a residential or ISP proxy (IPRoyal's
+static residential proxies are the recommended provider) as the server browser's `careful` exit. The admin pastes its
+address with the login (`http://user:pass@host:port`, `socks5://…`, or IPRoyal's `host:port:user:pass`); Taskdesk checks
+it through a TLS request to a "what is my IP" page, keeps it in `<data>/browser/home-ip.json` (mode 600, never shown
+again; the local proxy `server/browserproxy.ts` sends the login upstream: `Proxy-Authorization` for HTTP, RFC 1929 for
+SOCKS5) and puts the whole list (plus `challenges.cloudflare.com`) on it, with careful pacing (`server/careful.ts`). Each
+site can be taken off again (it stays off when the list grows, `off`), or **Every site through the home IP** sends
+everything there. A careful exit from the server's own settings (`TASKDESK_BROWSER_EXITS`, e.g. Taskdesk Cloud's
+dedicated ISP proxy) counts as set up too and gets the same list once per list version (`HARD_LIST_VERSION`). Tasks
+whose card waited for it are told when it is set up.
+
+Once a home IP exists, Taskdesk never warns again: the sites on it go through it, and a site the admin took off it is
+their choice.
 
 ## On-request vaults
 

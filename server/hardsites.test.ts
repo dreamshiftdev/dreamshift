@@ -1,4 +1,4 @@
-// The warning card before a sign-in that may lock the account (riskylogins.ts, answerProposal in routes/tasks.ts):
+// The warning card before a sign-in that may lock the account (hardsites.ts, answerProposal in routes/tasks.ts):
 // only the task's owner, by their own click, chooses Sign in anyway; the task's agent and other people get 403 and
 // nothing is allowed. Not from the server allows nothing either.
 import { test } from 'node:test';
@@ -20,7 +20,7 @@ fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [perso
 
 const store = await import('./store.ts');
 const { callApi } = await import('./tools.ts');
-const risky = await import('./riskylogins.ts');
+const risky = await import('./hardsites.ts');
 const ctx = (p: string) => ({ person: p, actor: { kind: 'person' as const, person: p } });
 
 test('only the owner, by their own click, chooses Sign in anyway', async () => {
