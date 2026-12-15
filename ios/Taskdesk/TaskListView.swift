@@ -69,9 +69,6 @@ struct TaskListView: View {
     @State private var showVault = false
     @State private var showMac = false
     @State private var showBrowser = false
-    /// The quick link (Settings › App › This device › Quick link, e.g. the team intranet): opens in an in-app Safari view, not the server browser.
-    @AppStorage(QuickLink.key) private var quickLink = QuickLink.fallback
-    @State private var showQuickLink = false
     /// "Add server…" in the server switcher: the pairing screen as a sheet (Servers.swift).
     @State private var addServer = false
     /// The page the server browser opens on (nil: what is open there).
@@ -82,6 +79,8 @@ struct TaskListView: View {
     @State private var columns: NavigationSplitViewVisibility = .all
     /// Settings › App › This device: a task opens with the chat full width (the list hidden), e.g. for the Duo turned.
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
+    /// Settings › App › Sidebar: sections hidden on this device (SideHide.swift).
+    @AppStorage(SideHide.key) private var hiddenSectionsRaw = ""
     /// Two columns: the server browser in the detail column; the open task's chat then moves to the list column.
     @State private var beside: Beside?
     /// Two columns side by side (regular width: the open iPhone Duo, an iPad). The split view decides it itself;
@@ -129,8 +128,12 @@ struct TaskListView: View {
     /// My Pinned group (web/pins.ts): on top of Chats; its tasks are left out below it. The tile pages list their view's
     /// tasks as they are.
     private var pins: [TaskItem] { section == .input ? store.pinnedTasks : [] }
-    /// Bots are on for the person (`caps.bots`): the Bots tab shows.
+    /// Bots are on for the person (`caps.bots`): the Bots tab shows unless hidden in Settings › App › Sidebar.
     private var botsOn: Bool { store.me?.caps?.bots == true }
+    private var hiddenSections: Set<SideRow> { SideHide.read(hiddenSectionsRaw) }
+    private func sideShown(_ row: SideRow) -> Bool { SideHide.isShown(hiddenSections, row) }
+    private var showBotsTab: Bool { botsOn && sideShown(.bots) }
+    private var showTodosTab: Bool { sideShown(.todos) }
     private func unpinned(_ l: [TaskItem]) -> [TaskItem] { pins.isEmpty ? l : l.filter { !store.isPinned($0) } }
     private var taskOpen: Bool { selected != nil }
 
@@ -146,22 +149,24 @@ struct TaskListView: View {
                 .tabItem { Label(tr("Chats"), systemImage: "bubble.left").environment(\.symbolVariants, .none) }
                 .badge(store.needsInput.count)
                 .tag(MainTab.tasks)
-            // Bots (docs/bots.md): the folder tree of the Bots, only while Bots are on for the person.
-            if botsOn {
+            // Bots (docs/bots.md): the folder tree of the Bots, only while Bots are on for the person and not hidden on this device.
+            if showBotsTab {
                 NavigationStack { botsPage }
                     .tabItem { Label { Text(tr("Bots")) } icon: { BotTabIcon.image } }
                     .tag(MainTab.bots)
             }
             // To-dos: the board and list of Issues.swift while the server has it, else the plain list (older servers).
-            if store.issueList != nil {
-                NavigationStack { IssuesView(openTask: { id in tab = .tasks; openFromTodo(id) }) }
-                    .tabItem { Label(tr("To-dos"), systemImage: "checklist").environment(\.symbolVariants, .none) }
-                    .tag(MainTab.issues)
-            } else {
-                NavigationStack { todosList }
-                    .tabItem { Label(tr("To-dos"), systemImage: "checklist").environment(\.symbolVariants, .none) }
-                    .badge(store.todoEntries.count)
-                    .tag(MainTab.todos)
+            if showTodosTab {
+                if store.issueList != nil {
+                    NavigationStack { IssuesView(openTask: { id in tab = .tasks; openFromTodo(id) }) }
+                        .tabItem { Label(tr("To-dos"), systemImage: "checklist").environment(\.symbolVariants, .none) }
+                        .tag(MainTab.issues)
+                } else {
+                    NavigationStack { todosList }
+                        .tabItem { Label(tr("To-dos"), systemImage: "checklist").environment(\.symbolVariants, .none) }
+                        .badge(store.todoEntries.count)
+                        .tag(MainTab.todos)
+                }
             }
             NavigationStack { SettingsView(inTab: true) }
                 .tabItem { Label(tr("Settings"), systemImage: "gearshape").environment(\.symbolVariants, .none) }
@@ -199,9 +204,9 @@ struct TaskListView: View {
             push.priorityCard = nil
             Task { await store.refresh() }
         }
-        // A tab whose content went away (the tracker on an older server, Bots turned off): another tab instead of an empty
-        // one. One modifier, so this long chain stays quick for the type checker.
-        .modifier(TabFallbacks(hasIssues: store.issueList != nil, botsOn: botsOn, tab: $tab))
+        // A tab whose content went away (the tracker on an older server, Bots turned off, or a section hidden on this device):
+        // another tab instead of an empty one. One modifier, so this long chain stays quick for the type checker.
+        .modifier(TabFallbacks(hasIssues: store.issueList != nil, botsOn: showBotsTab, todosOn: showTodosTab, laterOn: sideShown(.later), scheduledOn: sideShown(.scheduled), tab: $tab, section: $section))
         .background { keyboardShortcuts }
         // The shortcut hint after a tap on a main action with a keyboard connected (PhoneKeys.swift).
         .overlay(alignment: .bottom) { KeyHintPill().padding(.bottom, 96) }
@@ -265,7 +270,6 @@ struct TaskListView: View {
             if selected != nil { selected = nil }
             if beside != nil { beside = nil }
         })
-        .fullScreenCover(isPresented: $showQuickLink) { if let u = QuickLink.url(quickLink) { SafariView(url: u).ignoresSafeArea() } }
         .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: browserURL) } }
         .sheet(isPresented: $showLogins) { NavigationStack { LoginsView().toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { showLogins = false } } } } }
         .sheet(isPresented: $showVault) { NavigationStack { VaultView().toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { showVault = false } } } } }
@@ -350,11 +354,13 @@ struct TaskListView: View {
     /// A keyboard on an iPad: ⌘1–⌘4 switch the tabs in their order, ⌘R loads again. Holding ⌘ lists them (the
     /// buttons' titles). Invisible buttons only carry the shortcuts; the tabs and the list stay the way to reach the same.
     private var keyboardShortcuts: some View {
-        Group {
+        let todosKey: KeyEquivalent = showBotsTab ? "3" : "2"
+        let settingsKey: KeyEquivalent = showBotsTab && showTodosTab ? "4" : (showBotsTab || showTodosTab ? "3" : "2")
+        return Group {
             Button(tr("Chats")) { tab = .tasks }.keyboardShortcut("1")
-            if botsOn { Button(tr("Bots")) { tab = .bots }.keyboardShortcut("2") }
-            Button(tr("To-dos")) { tab = todosTab }.keyboardShortcut(botsOn ? "3" : "2")
-            Button(tr("Settings")) { tab = .settings }.keyboardShortcut(botsOn ? "4" : "3")
+            if showBotsTab { Button(tr("Bots")) { tab = .bots }.keyboardShortcut("2") }
+            if showTodosTab { Button(tr("To-dos")) { tab = todosTab }.keyboardShortcut(todosKey) }
+            Button(tr("Settings")) { tab = .settings }.keyboardShortcut(settingsKey)
             Button(tr("Refresh")) { Task { await store.refresh() } }.keyboardShortcut("r")
             // The web's main keys (PhoneKeys.swift, web/phonekeys.cases.json); a chat's own keys are TaskDetailView's.
             // ⌘N is the list's New task button.
@@ -941,15 +947,21 @@ struct TaskListView: View {
         }
     }
 
-    /// The end of Chats: one row of three tiles, Later · Scheduled · Archived, each opens its page (the views that were
-    /// the segments). A tile's count hides at 0; the tile stays.
+    /// The end of Chats: one row of tiles (Later · Scheduled · Archived, respecting Settings › App › Sidebar), each opens its page
+    /// (the views that were the segments). A tile's count hides at 0; the tile stays.
     private var viewTiles: some View {
-        Section {
+        let showLater = sideShown(.later)
+        let showScheduled = sideShown(.scheduled)
+        return Section {
             HStack(spacing: 0) {
-                viewTile(.reminders, icon: "clock", count: store.reminders.count)
-                Divider().frame(height: 40)
-                viewTile(.workflows, icon: "calendar", count: store.workflows.count, dot: store.workflows.contains(where: \.needsYou))
-                Divider().frame(height: 40)
+                if showLater {
+                    viewTile(.reminders, icon: "clock", count: store.reminders.count)
+                    Divider().frame(height: 40)
+                }
+                if showScheduled {
+                    viewTile(.workflows, icon: "calendar", count: store.workflows.count, dot: store.workflows.contains(where: \.needsYou))
+                    Divider().frame(height: 40)
+                }
                 viewTile(.archived, icon: "archivebox", count: max(store.archiveTotal ?? 0, store.archived.count))
             }
             .listRowInsets(EdgeInsets())
@@ -1176,11 +1188,6 @@ struct TaskListView: View {
                     // The server browser's live view (no tab of its own): beside the list on two columns, else full screen.
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { openBrowser() } label: { Label(tr("Server browser"), systemImage: "globe") }
-                    }
-                }
-                if let u = QuickLink.url(quickLink) {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { showQuickLink = true } label: { Label(u.host ?? tr("Quick link"), systemImage: "building.2") }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -1803,18 +1810,6 @@ struct FlashBar: View {
     }
 }
 
-/// One web page a tap away in the list's toolbar (Settings › App › This device › Quick link). It opens in Safari's in-app view, which keeps
-/// its sign-ins (Cloudflare Access, Google) between openings, unlike a login in the server browser.
-enum QuickLink {
-    static let key = "quickLink"
-    static let fallback = "" // none: no button until the person sets one
-    static func url(_ s: String) -> URL? {
-        let t = s.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty, let u = URL(string: t.contains("://") ? t : "https://" + t), u.scheme == "https" || u.scheme == "http", u.host != nil else { return nil }
-        return u
-    }
-}
-
 struct SafariView: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> SFSafariViewController {
@@ -1988,12 +1983,19 @@ struct WhoFilter: View {
 private struct TabFallbacks: ViewModifier {
     let hasIssues: Bool
     let botsOn: Bool
+    let todosOn: Bool
+    let laterOn: Bool
+    let scheduledOn: Bool
     @Binding var tab: MainTab
+    @Binding var section: Section4
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: hasIssues) { _, has in if !has && tab == .issues { tab = .todos } else if has && tab == .todos { tab = .issues } }
+            .onChange(of: hasIssues) { _, has in if !has && tab == .issues { tab = todosOn ? .todos : .tasks } else if has && tab == .todos { tab = todosOn ? .issues : .tasks } }
             .onChange(of: botsOn) { _, on in if !on && tab == .bots { tab = .tasks } }
+            .onChange(of: todosOn) { _, on in if !on && (tab == .todos || tab == .issues) { tab = .tasks } }
+            .onChange(of: laterOn) { _, on in if !on && section == .reminders { section = .input } }
+            .onChange(of: scheduledOn) { _, on in if !on && section == .workflows { section = .input } }
     }
 }
 
