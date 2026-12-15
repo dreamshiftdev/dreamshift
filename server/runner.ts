@@ -4472,20 +4472,16 @@ async function afterTurn(taskId: string, run: Run) {
   // A question on a card the agent answered in the chat instead of with card_answer: that text goes into the card.
   if (!run.outcome.error) fillFromChat(taskId);
   await settleTurn(taskId, run);
-  if (run.fresh && !run.keepFresh && !running.has(taskId)) endFreshRun(taskId);
-  // Taken over with its Bot while it worked (handover.ts): it moves to the new owner now.
-  afterTurnHandover(taskId);
-}
-
-/** A fresh run that ended (quiet, with a card, done, an error, a Stop): the task's next turn is its own session again. */
-function endFreshRun(taskId: string) {
+  // A fresh run that ended (quiet, with a card, done, an error): the task's next turn is its own session again.
   const fr = getTask(taskId)?.freshRun;
-  if (!fr) return;
-  // Its card still waits: the answer goes on in this session. Added onto freshCards, not overwriting it (#1812):
-  // another fresh run's card from earlier may still be open and waiting for its own answer.
-  const card = fr.sessionId && openAsks(taskId).some((a) => a.freshSession === fr.sessionId);
-  const prior = (getTask(taskId)?.freshCards ?? []).filter((c) => c.sessionId !== fr.sessionId);
-  updateTask(taskId, { freshRun: null, freshCards: card ? [...prior, fr] : prior.length ? prior : null });
+  if (run.fresh && !run.keepFresh && !running.has(taskId) && fr) {
+    // Its card still waits: the answer goes on in this session. Added onto freshCards, not overwriting it (#1812):
+    // another fresh run's card from earlier may still be open and waiting for its own answer.
+    const card = fr.sessionId && openAsks(taskId).some((a) => a.freshSession === fr.sessionId);
+    const prior = (getTask(taskId)?.freshCards ?? []).filter((c) => c.sessionId !== fr.sessionId);
+    updateTask(taskId, { freshRun: null, freshCards: card ? [...prior, fr] : prior.length ? prior : null });
+  }  // Taken over with its Bot while it worked (handover.ts): it moves to the new owner now.
+  afterTurnHandover(taskId);
 }
 
 /** A newer turn of the task started while this one was ending (a message came during an await of afterTurn): that
@@ -6200,15 +6196,6 @@ let draining = false;
 export const isDraining = () => draining;
 /** The ends of the sessions parked by the drain (their processes stop). */
 const ends: Promise<void>[] = [];
-/** The ends of the units a Stop asked for while the service shuts down. */
-const stops: Promise<void>[] = [];
-/** Before the exit: a Stop may come after the drain, and its wrapper call would end with the service. */
-export async function stopsDone() {
-  for (let n = -1; n !== stops.length; ) {
-    n = stops.length;
-    await Promise.all(stops);
-  }
-}
 
 /**
  * Open tool calls of the main thread: a tool_use of the assistant opens one, its tool_result closes it. Subagents'
@@ -6233,7 +6220,7 @@ async function park(taskId: string, run: Run): Promise<void> {
   run.parked = true;
   const t = getTask(taskId);
   const pending = run.inbox.left();
-  if (t) updateTask(taskId, { busy: true, queue: [...t.queue, ...pending.map((p) => ({ text: p.text, mode: run.mode, evIds: p.evIds }))] });
+  if (t) updateTask(taskId, { busy: true, queue: [...t.queue, ...pending.map((p) => ({ text: p.text, mode: run.mode }))] });
   run.inbox.settle();
   run.inbox.unread.clear();
   run.inbox.late.length = 0;
@@ -6259,14 +6246,16 @@ function stopInDrain(taskId: string, after: Pushed[] = []) {
   if (run) {
     run.parked = true;
     run.sendNow = false;
+    run.inbox.unread.clear(); // taken above: a second Stop must not take them again
+    run.inbox.late.length = 0;
+    run.inbox.held.length = 0;
     run.inbox.close();
     run.abort.abort();
   }
-  if (unit) stops.push(stopRunAs(unit).catch(() => {}));
+  if (unit) ends.push(stopRunAs(unit).catch(() => {}));
   updateTask(taskId, { busy: false, relay: null, queue: [] });
   keepUnread(taskId, unread);
   endSubagents(taskId);
-  if ((run ?? snap?.run)?.fresh) endFreshRun(taskId);
   if (t.status === 'archived') return;
   stoppedRow(taskId);
   updateTask(taskId, { status: 'input', pending: 'stopped', macWait: null });
@@ -6363,7 +6352,7 @@ async function detach(taskId: string, run: Run): Promise<void> {
   if (relay) {
     relay.hold();
     const until = Date.now() + 15_000;
-    while (Date.now() < until && !run.parked && relay.openRequests().length) await wait(100);
+    while (Date.now() < until && relay.openRequests().length) await wait(100);
     // Quiet for a moment: readSession has what the SDK read, and what the SDK wrote went through the attach.
     const quiet = Date.now() + 3_000;
     while (Date.now() < quiet && Date.now() - Math.max(run.lastMsgAt ?? 0, relay.lastWriteAt) < 300) await wait(50);
@@ -6428,7 +6417,7 @@ export async function drain(maxMs: number): Promise<{ parked: number; forced: nu
     // Stopped just before. Messages sent after that Stop start the next turn (settleTurn): here after the restart.
     const late = run.inbox.late.splice(0);
     stopInDrain(id);
-    if (late.length && t.status !== 'archived') void runTurn(t, late.map((p) => p.text).join('\n\n'), run.mode, 'person', undefined, true, undefined, late.flatMap((p) => p.evIds));
+    if (late.length) void runTurn(t, late.map((p) => p.text).join('\n\n'), run.mode, 'person', undefined, true, undefined, late.flatMap((p) => p.evIds));
   }
   const detaching = [...running].filter(([, run]) => detachable(run));
   const detaches = Promise.all(detaching.map(([id, run]) => detach(id, run).catch((e) => console.error(`[${id}] detach: ${String(e)}`))));

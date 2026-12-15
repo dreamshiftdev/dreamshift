@@ -202,49 +202,32 @@ test('Stop while the service shuts down ends the agent for good', () => {
   execFileSync(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict';
     import fs from 'node:fs';
-    import { send, stop, drain, recover, runJobNow, stopsDone } from './runner.ts';
-    import * as store from './store.ts';
+    import { send, stop, drain } from './runner.ts';
     import { unitForTask } from './runas.ts';
+    import * as store from './store.ts';
     import { until } from './testuntil.ts';
     const held = ${JSON.stringify(path.join(log, 'held'))};
-    const calls = () => fs.readFileSync(${JSON.stringify(path.join(log, 'calls'))}, 'utf8');
-    const working = async (job) => {
+    const working = async () => {
       const t = store.createTask({ prompt: 'p', cwd: ${JSON.stringify(work)}, model: '', provider: 'kiro', owner: 'sam' });
-      if (job) {
-        store.updateTask(t.id, { workflow: { jobs: [{ id: 'watch', cron: '0 * * * *', prompt: 'hold until restart', nextRunAt: Date.now() + 3600000, fresh: true }] } });
-        runJobNow(t.id, 'watch');
-      } else void send(t.id, 'hold until restart', 'continue', 'person', undefined, { person: 'sam' });
+      void send(t.id, 'hold until restart', 'continue', 'person', undefined, { person: 'sam' });
       await until('the prompt', () => fs.existsSync(held), 20_000);
       fs.rmSync(held);
       return t.id;
     };
-    // Given: agents at work (the second in a scheduled run's own session), a message that waits for the third, and two whose task was deleted or archived just now.
-    const [before, during, after, deleted, archived] = [await working(), await working(true), await working(), await working(), await working()];
+    const [deleted, before, after] = [await working(), await working(), await working()];
     await send(after, 'and also this', 'continue', 'person', undefined, { person: 'sam' });
     stop(deleted);
     store.deleteTask(deleted);
-    stop(archived);
-    store.updateTask(archived, { status: 'archived', pending: null });
-    // When
     stop(before);
-    const drained = drain(5000);
-    stop(during);
-    await drained;
-    await send(after, 'one more', 'continue', 'person', undefined, { person: 'sam' });
+    await drain(5000);
     stop(after);
-    await stopsDone();
-    const stopped = calls();
-    recover();
-    // Then
-    for (const [when, id] of Object.entries({ before, during, after })) {
-      const { busy, status, pending, relay, queue, freshRun = null } = store.getTask(id);
-      const rows = store.getEvents(id).filter((e) => e.kind === 'activity' && e.text === 'Stopped').length;
-      assert.deepEqual({ busy, status, pending, relay, queue, freshRun, rows }, { busy: false, status: 'input', pending: 'stopped', relay: null, queue: [], freshRun: null, rows: 1 }, when);
-      assert.ok(stopped.includes('stop ' + unitForTask(id)), 'the unit stopped before the exit: ' + when);
+    for (const id of [before, after]) {
+      const { busy, status, pending, relay, queue } = store.getTask(id);
+      const rows = store.getEvents(id).filter((e) => e.text === 'Stopped').length;
+      assert.deepEqual({ busy, status, pending, relay, queue, rows }, { busy: false, status: 'input', pending: 'stopped', relay: null, queue: [], rows: 1 });
     }
-    assert.equal(store.getTask(archived).status, 'archived');
-    for (const text of ['and also this', 'one more'])
-      assert.ok(store.getEvents(after).find((e) => e.kind === 'user' && e.text === text).queued, 'stays Queued: ' + text);
+    assert.ok(store.getEvents(after).find((e) => e.text === 'and also this').queued);
+    await until('the unit stops', () => fs.readFileSync(${JSON.stringify(path.join(log, 'calls'))}, 'utf8').includes('stop ' + unitForTask(after)));
     process.exit(0);
   `], { cwd: import.meta.dirname, timeout: 60_000 });
 });

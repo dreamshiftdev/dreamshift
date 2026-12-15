@@ -28,7 +28,7 @@ import type net from 'node:net';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { WebSocketServer } from 'ws';
-import { recover, startTimers, handleMcp, drain, stopsDone, nameJobs, careSweep } from './runner.ts';
+import { recover, startTimers, handleMcp, drain, nameJobs, careSweep } from './runner.ts';
 import { startGithubRefresh } from './github.ts';
 import { handleVaultMcp } from './vaultmcp.ts';
 import { handleEngineMcp } from './enginemcp.ts';
@@ -863,8 +863,6 @@ if (isServer()) {
       .then(() => Promise.race([stopBrowsers().catch(() => {}), new Promise((r) => setTimeout(r, 8_000))]))
       // Local connectors (chrome-devtools-mcp, …) end before the service does, not in its cgroup after it (issue #249).
       .then(() => stopConnectors().catch(() => 0))
-      // The service answers until here: a Stop pressed meanwhile ends its unit first, at most 10 s.
-      .then(() => Promise.race([stopsDone(), new Promise((r) => setTimeout(r, 10_000))]))
       .finally(() => {
         flushUsage();
         // op's helpers are in sessions of their own; ended here, they cannot trip systemd's final kill (issue #249).
