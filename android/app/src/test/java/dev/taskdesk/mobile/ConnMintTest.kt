@@ -6,6 +6,7 @@ import dev.taskdesk.mobile.secure.Sealed
 import dev.taskdesk.mobile.vault.ConnMint
 import dev.taskdesk.mobile.vault.LoginMint
 import dev.taskdesk.mobile.vault.LoginMintMoveTo
+import dev.taskdesk.mobile.vault.MintFetch
 import dev.taskdesk.mobile.vault.PwKeys
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
@@ -88,7 +89,7 @@ class ConnMintTest {
         val mint = LoginMint("connector-sign-ins", item, box, dummyKeep, "Google (alice)")
 
         val seenRts = mutableListOf<String>()
-        val fetch: ConnMint.Fetch = { _, form ->
+        val fetch: MintFetch = { _, form ->
             seenRts += form["refresh_token"].orEmpty()
             if (seenRts.size == 1) 200 to """{"access_token":"AT-1","expires_in":3600,"refresh_token":"RT-2"}"""
             else 200 to """{"access_token":"AT-2","expires_in":1800}"""

@@ -40,6 +40,8 @@ data class LoginMint(
     val reveal: Boolean? = null,
 )
 
+typealias MintFetch = suspend (url: String, form: Map<String, String>) -> Pair<Int, String>
+
 /**
  * The phone's half of a sealed connector's approval (docs/security-model.md "Connector sign-ins: the device mints the
  * access token", port of electron/connmint.cjs): opens the sealed sign-in with the vault's key (from this phone's
@@ -61,8 +63,6 @@ object ConnMint {
 
     data class MintOutcome(val answer: Map<String, Any?>, val held: Held?)
 
-    typealias Fetch = suspend (url: String, form: Map<String, String>) -> Pair<Int, String>
-
     private val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
@@ -71,7 +71,7 @@ object ConnMint {
             .build()
     }
 
-    val defaultFetch: Fetch = { url, form ->
+    val defaultFetch: MintFetch = { url, form ->
         withContext(Dispatchers.IO) {
             val body = FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build()
             val req = Request.Builder().url(url).header("Accept", "application/json").post(body).build()
@@ -108,7 +108,7 @@ object ConnMint {
     }
 
     /** Refreshes at the provider; a static sign-in hands over its token as it is. */
-    suspend fun refresh(mint: JsonObject, fetch: Fetch = defaultFetch, now: Long = System.currentTimeMillis()): RefreshResult {
+    suspend fun refresh(mint: JsonObject, fetch: MintFetch = defaultFetch, now: Long = System.currentTimeMillis()): RefreshResult {
         if (str(mint, "kind") == "static") {
             val tok = str(mint, "accessToken").orEmpty()
             val exp = (mint["expiresAt"] as? JsonPrimitive)?.doubleOrNull?.toLong() ?: 0L
@@ -199,7 +199,7 @@ object ConnMint {
         mint: LoginMint,
         vaultToken: String,
         targetToken: String? = null,
-        fetch: Fetch = defaultFetch,
+        fetch: MintFetch = defaultFetch,
         now: Long = System.currentTimeMillis(),
     ): MintOutcome {
         val k = PwKeys.parse(vaultToken)
@@ -226,7 +226,7 @@ object ConnMint {
     }
 
     /** A refresh with what this phone holds in memory (the first one, and each later one in the same approval). */
-    suspend fun mintHeld(held: Held, fetch: Fetch = defaultFetch, now: Long = System.currentTimeMillis()): Map<String, Any?> {
+    suspend fun mintHeld(held: Held, fetch: MintFetch = defaultFetch, now: Long = System.currentTimeMillis()): Map<String, Any?> {
         val m = mintPart(held.bundle)
         val got = refresh(m, fetch, now)
         var resealed: Map<String, Any?>? = null
