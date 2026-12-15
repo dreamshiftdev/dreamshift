@@ -9,6 +9,7 @@ import net from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { openCodexBroker } from './codexbroker.ts';
+import { until } from './testuntil.ts';
 
 const LAUNCH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'codexlaunch.ts');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'td-cxb-'));
@@ -63,8 +64,7 @@ test('a stopped launcher ends the process there', async (t) => {
   const b = await openCodexBroker(tmp(), () => (child = spawn('sleep', ['30'])));
   t.after(b.close);
   const c = spawn(process.execPath, ['--no-warnings', LAUNCH, 'exec'], { env: { PATH: process.env.PATH!, TASKDESK_CODEX_LAUNCH: b.path, TASKDESK_CODEX_LAUNCH_TOKEN: b.token } });
-  for (let i = 0; i < 100 && !child; i++) await new Promise((r) => setTimeout(r, 20));
-  assert.ok(child);
+  await until('the broker starts the process', () => child, 2000);
   const ended = new Promise((r) => child!.once('close', r));
   c.kill('SIGTERM');
   await ended;
