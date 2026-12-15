@@ -79,3 +79,16 @@ test('picks are checked', () => {
   assert.equal(typeof readPicks({ picks: [{ from: 'here', engine: 'claude', id: '../x' }] }), 'string');
   assert.deepEqual(readPicks({ picks: [{ from: 'here', engine: 'codex', id: 'aaaaaaaa-1' }] }), [{ from: 'here', engine: 'codex', id: 'aaaaaaaa-1' }]);
 });
+
+test('a failed import can retry, but concurrent imports create only one task', async () => {
+  const id = 'cccccccc-3333';
+  const picks = [{ from: HERE, engine: 'claude' as const, id }];
+  const missing = await importSessions(null, picks);
+  assert.deepEqual(missing.failed, [{ id, error: 'not found' }]);
+
+  fs.copyFileSync(path.join(proj, 'aaaaaaaa-1111.jsonl'), path.join(proj, id + '.jsonl'));
+  const results = await Promise.all([importSessions(null, picks), importSessions(null, picks)]);
+  assert.equal(results.flatMap((r) => r.imported).length, 1);
+  assert.deepEqual(results.flatMap((r) => r.failed), [{ id, error: 'already in Taskdesk' }]);
+  assert.equal(store.listTasks().filter((t) => t.sessionId === id).length, 1);
+});

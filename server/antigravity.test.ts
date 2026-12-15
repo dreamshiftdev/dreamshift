@@ -349,6 +349,18 @@ test('permissionCall names the call as Claude Code would; guardedPermission reje
   assert.deepEqual(await guardedPermission(bash, async () => { throw new Error('x'); }), { outcome: { outcome: 'selected', optionId: 'yes' } });
 });
 
+test('Updates ignores pi-acp extension notifications tagged with _meta.piAcp.notify', () => {
+  const texts: string[] = [];
+  const u = new Updates({ text: (t) => texts.push(t), tool: () => {}, context: () => {} });
+  u.on({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Extension toast' }, _meta: { piAcp: { notify: { level: 'info' } } } });
+  u.on({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Extension error' }, _meta: { piAcp: { notify: { level: 'error' } } } });
+  u.on({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Real reply.' } });
+  u.on({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' Still real.' }, _meta: { other: true } });
+  u.flush();
+  assert.deepEqual(texts, ['Real reply. Still real.']);
+  assert.equal(u.last, 'Real reply. Still real.');
+});
+
 test('guardedPermission allows a checked call once, so the next one is asked (and checked) again', async () => {
   const opts = [{ optionId: 'always', kind: 'allow_always' }, { optionId: 'once', kind: 'allow_once' }, { optionId: 'no', kind: 'reject_once' }];
   const bash = { options: opts, toolCall: { kind: 'execute', title: 'gh pr view 1', rawInput: { CommandLine: 'gh pr view 1' } } };
