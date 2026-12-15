@@ -54,7 +54,7 @@ import { ROW_WORD_TEXT, rowKind, rowMark, rowMarkLabel, rowWord } from "./rowsta
 import { BotFace } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
 import { splitIssueKey } from "./issuekey.ts";
-import { cronText, Panel, schedTitle } from "./Panel.tsx";
+import { cronText, nextRunText, Panel, schedTitle } from "./Panel.tsx";
 import { Connectors } from "./Connectors.tsx";
 import { PlacesDialog } from "./Places.tsx";
 import { APP_LINK, LINK_EVENT, PREVIEW_LINK, linkChoice, linksInServerBrowser, localhostIsMac, openExternal, openLinkAs, previewable, safeHref, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
@@ -314,6 +314,17 @@ const nextRun = (t: Task) =>
   t.workflow?.jobs.length
     ? Math.min(...t.workflow.jobs.map((j) => j.nextRunAt))
     : null;
+/** A Scheduled row's next run, short: "in 25 min", "14:30" today, "Tue 09:00" this week, else "Dec 22". */
+function runAtShort(at: number, now: number) {
+  const left = at - now;
+  if (left <= 60_000) return tr("now");
+  if (left < 3600_000) return tr("in {n} min", { n: Math.floor(left / 60_000) });
+  const d = new Date(at);
+  const time = d.toLocaleTimeString(uiLocale() ?? [], { hour: "2-digit", minute: "2-digit", hour12: false });
+  if (d.toDateString() === new Date(now).toDateString()) return time;
+  if (left < 6 * 86400_000) return `${d.toLocaleDateString(uiLocale() ?? [], { weekday: "short" })} ${time}`;
+  return d.toLocaleDateString(uiLocale() ?? [], { day: "numeric", month: "short" });
+}
 /** One word for a row's state (the sidebar's status dot, chip or edge bar). */
 /** How long a working task's turn has run (like T3 Code's timer): ticks once a second, only on rows that work. */
 function RowTimer({ since }: { since: number }) {
@@ -7714,7 +7725,7 @@ export function App() {
     return () => window.removeEventListener(SLASH_RUN, on);
   }, []);
   // One sidebar row: the main list and the folded sections use the same layout.
-  const rowFor = (t: Task, head: string | null, drawer = false, botProject?: string) => {
+  const rowFor = (t: Task, head: string | null, drawer = false, botProject?: string, drawerId?: string) => {
       const v = viewOf(t, now);
       const run = nextRun(t);
       const theirs = mp && !isMine(t);
@@ -7857,6 +7868,13 @@ export function App() {
             >
               <I.clock />
               {shortIn(t.remindAt - now)}
+            </span>
+          )}
+          {drawer && drawerId === "workflows" && nextRun(t) !== null && Number.isFinite(nextRun(t)) && (
+            // A Scheduled row shows when it runs next (the soonest of its jobs).
+            <span className="srow-when srow-when-run" data-tip={tr("Next run {when}", { when: nextRunText(nextRun(t)!, now) })}>
+              <I.clock />
+              {runAtShort(nextRun(t)!, now)}
             </span>
           )}
           {((!t.bot && t.status === "archived") || isEndedBot(t)) && !t.channel && !(drawer && !t.bot && t.workflow?.jobs.length) && (
@@ -8640,7 +8658,7 @@ export function App() {
                       <span className="side-drawer-chev"><I.chevron /></span>
                       <span className="side-drawer-label">{tr(g.label)}</span>
                       {g.thin ? (
-                        <span className="side-drawer-n thin">{g.count ?? g.rows.length}</span>
+                        <span className="side-drawer-n">{g.count ?? g.rows.length}</span>
                       ) : (
                         g.rows.length > 0 && <span className="side-drawer-n">{g.rows.length}</span>
                       )}
@@ -8648,7 +8666,7 @@ export function App() {
                     <div className="side-drawer-body" aria-hidden={!open}>
                       <div className="side-drawer-inner">
                         <div className="side-drawer-list">
-                          {g.rows.length === 0 ? <div className="side-drawer-empty">{tr("Nothing here")}</div> : g.rows.map((t) => rowFor(t, null, true))}
+                          {g.rows.length === 0 ? <div className="side-drawer-empty">{tr("Nothing here")}</div> : g.rows.map((t) => rowFor(t, null, true, undefined, g.id))}
                           {open && g.more && archiveNext && !query.trim() && <ArchiveMore key={archiveNext} onMore={() => loadArchive(archiveNext)} />}
                         </div>
                       </div>
