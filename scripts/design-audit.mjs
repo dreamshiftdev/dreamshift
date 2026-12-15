@@ -204,7 +204,7 @@ export async function startTaskdesk() {
   const home = path.join(data, 'home')
   fs.mkdirSync(home, { recursive: true })
   seedDemoTasks(data)
-  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), TASKDESK_DATA: data, TASKDESK_PORT: String(port), TASKDESK_MODE: 'mac', TASKDESK_BROWSER: 'off', TASKDESK_WHATSAPP: 'off', TASKDESK_RETRO: 'off', TASKDESK_RELOGIN: 'off', TASKDESK_INBOX_SYNC: 'off', TASKDESK_PRICES: 'off', TASKDESK_VERSION_CHECK: 'off', TASKDESK_PUSH_RELAY: 'off', TASKDESK_REPORT_URL: 'off', TASKDESK_CLEANUP: 'off', TASKDESK_PRIVATE: '0' }
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), TASKDESK_DATA: data, TASKDESK_PORT: String(port), TASKDESK_MODE: 'mac', TASKDESK_BROWSER: 'off', TASKDESK_WHATSAPP: 'off', TASKDESK_RETRO: 'off', TASKDESK_RELOGIN: 'off', TASKDESK_INBOX_SYNC: 'off', TASKDESK_PRICES: 'off', TASKDESK_VERSION_CHECK: 'off', TASKDESK_PUSH_RELAY: 'off', TASKDESK_REPORT_URL: 'off', TASKDESK_CLEANUP: 'off' }
   delete env.TASKDESK_SOCKET
   for (const k of Object.keys(env)) if (/^(CLAUDE_|ANTHROPIC_|TASKDESK_ACCOUNT_|TASKDESK_SECRET_)/.test(k)) delete env[k]
   delete env.TASKDESK_ADMIN_SOCKET

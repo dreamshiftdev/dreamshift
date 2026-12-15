@@ -8,7 +8,7 @@ import { ProviderWizard } from './ProviderWizard.tsx';
 import { mergeProvider } from './providerwizard.ts';
 import { I } from './icons.tsx';
 import { Badge, Button, Empty, InfoTip, Notice, Progress, Shimmer, Skeleton, Kbd } from './ui.tsx';
-import { api, logoKey, signsIn, type Account, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
+import { api, logoKey, signsIn, type Account, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type Task, type Use, type UsageWindow } from './api.ts';
 import { record, recordCant } from './undo.ts';
 import { ModelPicker } from './ModelPicker.tsx';
 import { AUTO_PICK, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
@@ -192,11 +192,8 @@ export function AccountSwitch({
   onStartTerminal,
   server = false,
   providersOnly = false,
-  privateSide = false,
 }: {
   server?: boolean;
-  /** The private window: the Taskdesk server's Claude accounts come first (shown, not picked); this computer's own after them. */
-  privateSide?: boolean;
   /** Shared server: the Claude accounts have their own page (Team.tsx); this one shows only the other providers. */
   providersOnly?: boolean;
   waiting: number;
@@ -212,7 +209,6 @@ export function AccountSwitch({
 }) {
   const tr = useT();
   const [accounts, setAccounts] = useState<Account[] | null>(null);
-  const [fromServer, setFromServer] = useState<{ on: boolean; reachable: boolean; accounts: ServerAccount[] } | null>(null);
   const [stubs, setStubs] = useState<ProviderStub[] | null>(null);
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [loadedIds, setLoadedIds] = useState<Set<string>>(() => new Set());
@@ -342,7 +338,6 @@ export function AccountSwitch({
     setError(null);
     setAccountsLoading(true);
     loadProviders();
-    if (privateSide) api.serverAccounts().then(setFromServer).catch(() => setFromServer(null));
     api
       .accounts()
       .finally(() => setAccountsLoading(false))
@@ -586,7 +581,7 @@ export function AccountSwitch({
     <>
       {(shownAccounts.length > 0 || newEmail !== null) && (
         <div className="acct-section pcards-vendor">
-          <span>{privateSide && fromServer?.on ? tr('On this computer') : 'Claude'}</span>
+          <span>Claude</span>
           {canAddAccount && newEmail === null && (
             <Button variant="ghost" size="sm" icon={<I.plus />} kbd="N" onClick={() => setNewEmail('')} tip={tr('Sign in in the browser · N')}>
               {tr('Add a Claude account')}
@@ -843,34 +838,6 @@ export function AccountSwitch({
             ))}
           </div>
         )}
-        {privateSide && fromServer?.on && !providersOnly && (
-          <>
-            <div className="acct-section pcards-vendor">{tr('From your Taskdesk server')}</div>
-            {!fromServer.reachable ? (
-              <p className="acct-note acct-server-note">{tr("The server is not reachable right now. Private chats use this computer's accounts below until it is back.")}</p>
-            ) : !fromServer.accounts.length ? (
-              <p className="acct-note acct-server-note">{tr("The server has no Claude account for you. Private chats use this computer's accounts below.")}</p>
-            ) : (
-              fromServer.accounts.map((a) => (
-                <ProviderCard
-                  key={a.id}
-                  className="server-acct"
-                  logo={<Logo kind="claude" />}
-                  name={a.name}
-                  badges={
-                    <>
-                      {a.state === 'problem' && <Badge tone="bad" tip={a.problem ?? undefined}>{tr('Not usable')}</Badge>}
-                      {a.state === 'limited' && <Badge tone="bad">{tr('Limited')}{a.until ? ` · ${resetText(a.until)}` : ''}</Badge>}
-                    </>
-                  }
-                  sub={a.plan}
-                  note={a.usage ? undefined : tr('Usage shows after its first chat')}
-                  bars={a.usage ? <UsageBars usage={a.usage} /> : undefined}
-                />
-              ))
-            )}
-          </>
-        )}
         {claudeBlock()}
         {providerBlock()}
         {accounts && !providersLoading && !rows.length && !vendorSections.length && newEmail === null && (
@@ -916,7 +883,7 @@ export function AccountSwitch({
           </span>
         </div>
       )}
-      {!providersOnly && !privateSide && (
+      {!providersOnly && (
         <SubscriptionOrder section ref={orderRef} providers={providers} claudeReady={!!accounts?.some((a) => !a.expired)} rev={providers} initialSubs={fastSubs} initialFallback={fastFallback} onSaved={onSwitched} onError={(e) => setError((e as Error).message)} />
       )}
       <div className="dialog-bar">
@@ -926,7 +893,7 @@ export function AccountSwitch({
           <span className="hint-item"><Kbd>A</Kbd> {tr('add a provider')}</span>
           {!server && (<><span className="hint-item"><Kbd>S</Kbd> {tr('sign in again')}</span><span className="hint-item"><Kbd>N</Kbd> {tr('new account')}</span></>)}
           <span className="hint-item"><Kbd>R</Kbd> {tr('refresh')}</span>
-          {!providersOnly && !privateSide && <span className="hint-item"><Kbd>O</Kbd> {tr('next subscription')}</span>}
+          {!providersOnly && <span className="hint-item"><Kbd>O</Kbd> {tr('next subscription')}</span>}
         </span>
         <span style={{ flex: 1 }} />
         <CloseButton onClose={() => !busy && onClose()} />

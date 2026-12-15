@@ -263,8 +263,6 @@ export type Account = {
   /** Single computer: added with setup-token in the app (also the phone); only Taskdesk's tasks use it, and it can be removed here. */
   token?: boolean;
 };
-/** Private window: a Claude account of the Taskdesk server its sessions use first (server/accounts.ts MacAccountView). */
-export type ServerAccount = { id: string; name: string; plan: string; usage: Account['usage']; state: 'ok' | 'limited' | 'problem'; until: number | null; problem: string | null };
 /** `options`: what the model lets the person set besides itself (reasoning, speed, …; web/modeloptions.ts). */
 export type Model = { provider: string; id: string; label: string; isDefault?: boolean; options?: OptionDescriptor[] };
 /** What an agent engine can do: the same shape as server/engines.ts `EngineCaps`. */
@@ -816,7 +814,6 @@ const rawApi = {
   folderInfo: (cwd: string) => call<GitInfo & { exists: boolean; instructions?: boolean }>('GET', `/api/folder-info?cwd=${encodeURIComponent(cwd)}`),
   build: () => call<{ build: string }>('GET', '/api/build'),
   accounts: () => list<Account>('/api/accounts', 'account list'),
-  serverAccounts: () => call<{ on: boolean; reachable: boolean; accounts: ServerAccount[] }>('GET', '/api/accounts/server'),
   switchAccount: (email: string, chrome: boolean) => call<{ ok: boolean; message: string; resumed: number }>('POST', '/api/accounts/switch', { email, chrome }),
   /** Single computer: forget an account added with setup-token, with its token (a saved login of the kit stays). */
   removeAccount: (email: string) => call('POST', `/api/accounts/${encodeURIComponent(email)}/delete`, {}),
@@ -1607,8 +1604,6 @@ export type SetupInfo = {
   mode?: 'mac' | 'server';
   /** "This Mac", or the server's hostname. */
   hub?: string;
-  /** The Mac's own Taskdesk while a server is set up: its sessions stay on this Mac (server/private.ts). */
-  private?: boolean;
   /** This server can run incognito tasks (server/incognito.ts): New task shows the switch. */
   incognito?: boolean;
   /** At least one provider can run for this person (Claude, Codex, OpenRouter, local models, …; server/modelready.ts). */

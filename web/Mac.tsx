@@ -413,7 +413,7 @@ export function PendingComputerNotice({ onOpen }: { onOpen: () => void }) {
     try {
       localStorage.setItem(HIDDEN_PENDING, p.id);
     } catch {
-      // private window: hidden for this session only
+      // private browsing: hidden for this session only
     }
   };
   return (
@@ -650,7 +650,7 @@ let logWish = false;
 export const openMacLog = () => void (logWish = true);
 
 /** ⇧D: the Mac channel. */
-export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: () => void; onImport?: () => void; /** right under the paired computers: Computer use */ top?: ReactNode; /** this computer's own rows (the desktop app's private side) */ thisComputer?: ReactNode }) {
+export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: () => void; onImport?: () => void; /** right under the paired computers: Computer use */ top?: ReactNode; /** this computer's own rows (keep awake) */ thisComputer?: ReactNode }) {
   const tr = useT();
   const tn = useTN();
   const mac = useMac();

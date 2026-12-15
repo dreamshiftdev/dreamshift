@@ -169,7 +169,6 @@ export const DE_CORE: Record<string, string> = {
   'Per kind': 'Pro Art',
   'Per person': 'Pro Person',
   'Privacy': 'Datenschutz',
-  'Private chats, only on this computer': 'Private Chats, nur auf diesem Computer',
   'Protected accounts and website logins': 'Geschützte Konten und Website-Logins',
   'Repair failures at once': 'Fehler sofort reparieren',
   'Report a bug or share an idea': 'Fehler melden oder Idee teilen',

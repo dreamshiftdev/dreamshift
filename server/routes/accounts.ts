@@ -4,7 +4,6 @@ import { openModel, openState, refreshOpenModels } from '../openmodels.ts';
 import { AUTO_MODEL, AUTO_PROVIDER, isAuto } from '../modelroute.ts';
 import os from 'node:os';
 import type { Router } from './router.ts';
-import { serverAccountsHere } from '../privatelogin.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, allowedOrigin, json, readBody, route } from './router.ts';
 import { noteProviderStatus, providerLimitedUntil, resumeAfterSignIn, resumeLimited, resumeOnServerAccount } from '../runner.ts';
 import { agentSpec } from '../acpagents.ts';
@@ -296,8 +295,6 @@ export function register(router: Router) {
       ]);
     }
     if (parts[1] === 'accounts' && parts.length === 2 && method === 'GET') return json(res, 200, await listAccounts(url.searchParams.get('refresh') === '1'));
-    // Private window (privatelogin.ts): the Claude accounts of the Taskdesk server its sessions use first.
-    if (parts[1] === 'accounts' && parts[2] === 'server' && parts.length === 3 && method === 'GET') return json(res, 200, await serverAccountsHere());
     // Single computer: add a Claude account with setup-token through the API (the phone, the app), as on a shared server.
     if (parts[1] === 'accounts' && method === 'POST' && !isServer() && (parts[2] === 'add' || parts[3] === 'delete')) {
       if (DEMO) return json(res, 400, { error: 'Adding accounts is not available in demo mode.' });
