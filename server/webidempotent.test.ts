@@ -9,6 +9,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { until } from './testuntil.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -35,8 +36,7 @@ test('a web reply sent again with the same Idempotency-Key reaches the task once
   child.stdout.on('data', (d) => (log += d));
   child.stderr.on('data', (d) => (log += d));
   try {
-    for (let i = 0; i < 200 && !log.includes(`127.0.0.1:${port}`); i++) await new Promise((r) => setTimeout(r, 50));
-    assert.ok(log.includes(`127.0.0.1:${port}`), `service did not start:\n${log}`);
+    await until('the service to start', () => log.includes(`127.0.0.1:${port}`), 10_000, { detail: () => log });
     const base = `http://127.0.0.1:${port}/api/tasks/aaaa0001`;
     const send = (key: string) =>
       fetch(`${base}/reply`, { method: 'POST', headers: { 'x-taskdesk': '1', 'content-type': 'application/json', 'idempotency-key': key }, body: JSON.stringify({ text: 'Only once please', mode: 'wait' }) });
