@@ -45,7 +45,9 @@ export function askOnMac(g: LoginGrant): boolean {
     // and swap the helper there.
     if (!computerTrusted(g.person, m)) continue;
     const a = macAskOf(g, m.publicKey);
-    if (a && guardNotify(macPerson(g.person), { t: 'logins-ask', ...a }, 'logins-ask', m.node ?? null)) any = true;
+    // A sealed connector's sign-in only to a computer that mints (its hello says `logins-mint`): an app from before
+    // would show a dialog whose yes the server refuses.
+    if (a && guardNotify(macPerson(g.person), { t: 'logins-ask', ...a }, g.mint ? MINT_CAP : 'logins-ask', m.node ?? null)) any = true;
   }
   return any;
 }
@@ -75,6 +77,9 @@ onLoginGrantChange((g, change) => {
   }
 });
 
+/** The cap of a computer that mints a sealed connector's access token itself (connmint.cjs). */
+export const MINT_CAP = 'logins-mint';
+
 /** How a computer is named as the device that claimed a mint request (sitelogins.ts claimLogin). */
 export const computerWho = (m: MacKey) => `computer:${m.publicKey}`;
 
@@ -92,7 +97,7 @@ async function onMintMessage(p: string, g: LoginGrant, m: Record<string, unknown
       ok = false;
       error = (e as Error).message;
     }
-    guardNotify(macPerson(p), { t: 'logins-claimed', id: g.id, ok, ...(error ? { error } : {}) }, 'logins-ask', macId ?? null);
+    guardNotify(macPerson(p), { t: 'logins-claimed', id: g.id, ok, ...(error ? { error } : {}) }, MINT_CAP, macId ?? null);
     return;
   }
   if (m.t === 'logins-minted') return void answerRemint(p, g.id, who, m);
@@ -165,8 +170,8 @@ onMintEvent((g, change) => {
   if (change === 'claimed') {
     for (const m of computersOf(g.person)) if (computerWho(m) !== g.claimedBy) guardNotify(macPerson(g.person), { t: 'logins-dismiss', id: g.id }, 'logins-ask', m.node ?? null);
   } else if (change === 'remint') {
-    if (target) guardNotify(macPerson(g.person), { t: 'logins-remint', id: g.id }, 'logins-ask', target.node ?? null);
+    if (target) guardNotify(macPerson(g.person), { t: 'logins-remint', id: g.id }, MINT_CAP, target.node ?? null);
   } else if (change === 'forget') {
-    if (target) guardNotify(macPerson(g.person), { t: 'logins-forget', id: g.id }, 'logins-ask', target.node ?? null);
+    if (target) guardNotify(macPerson(g.person), { t: 'logins-forget', id: g.id }, MINT_CAP, target.node ?? null);
   }
 });
