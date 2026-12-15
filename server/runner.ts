@@ -1960,8 +1960,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
 
   // The step list's rule before each message, as Claude Code gets it from its prompt hook (stepListHooks): the other
   // engines have no such hook, so it goes in front of the message the engine reads (not the one the chat shows).
+  // Not in front of a slash command: the engines find `/compact` only at the start of the message.
   const planTool = PLAN_TOOL[engineOf(provider)];
-  if (planTool && !isChat(task) && !task.incognito) message = `[Taskdesk: ${stepListNote(task.id, planTool)}]\n\n${message}`;
+  if (planTool && !command && !isChat(task) && !task.incognito) message = `[Taskdesk: ${stepListNote(task.id, planTool)}]\n\n${message}`;
 
   await driveTurn(task, run, provider, async () => {
     providerOf(task);
@@ -2034,6 +2035,8 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
   run.engineKind = engineOf(provider);
   try {
     await go();
+    // An engine may also return without an error after a stop (the Codex lookups, a turn attached again).
+    if (run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
   } catch (err) {
     // A Send now that had to end the session (sendNowWatchdog) is no stop: the messages sent now start the next turn.
     if (run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
