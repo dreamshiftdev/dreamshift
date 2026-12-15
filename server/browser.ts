@@ -21,7 +21,7 @@ import path from 'node:path';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
-import { CdpMux, PipeTransport, SocketTransport, type CdpCaller, type MuxClient } from './cdpmux.ts';
+import { CdpMux, PipeTransport, SocketTransport, webUrl, type CdpCaller, type MuxClient } from './cdpmux.ts';
 import { blockedSite, cookiesForSite, normSite, storageForSite, type Cookie, type StorageEntry } from './sitefilter.ts';
 import { isMultiplayer, listPeople, type Person, type PersonId } from './people.ts';
 import type { Ctx } from './ctx.ts';
@@ -902,18 +902,11 @@ export function uaOverride(major: number, mobile: boolean, os: 'mac' | 'linux' =
       : { userAgent: desktopUA(major, 'linux'), platform: 'Linux x86_64', userAgentMetadata: { brands, fullVersion: `${major}.0.0.0`, platform: 'Linux', platformVersion: '', architecture: 'x86', model: '', mobile: false } };
 }
 
-/** What the address bar may open: http(s) only (no javascript:, file:, chrome:). "stripe.com" → https://stripe.com. */
+/** What the address bar may open: http(s) only (no javascript:, file:, chrome:; webUrl in cdpmux.ts, the rule agents' CDP calls get too). "stripe.com" → https://stripe.com. */
 export function navUrl(input: string): string | null {
   const s = input.trim();
   if (!s) return null;
-  if (s === 'about:blank') return s;
-  if (/^https?:\/\//i.test(s)) {
-    try {
-      return new URL(s).href;
-    } catch {
-      return null;
-    }
-  }
+  if (s === 'about:blank' || /^https?:\/\//i.test(s)) return webUrl(s);
   if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[a-z0-9.-]+:\d+/i.test(s)) return null;
   if (/\s/.test(s) || !/^[^/]+\.[^/]+|^localhost(:\d+)?(\/|$)/i.test(s)) return null;
   try {

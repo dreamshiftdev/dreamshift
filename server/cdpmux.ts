@@ -85,6 +85,25 @@ export class SocketTransport extends EventEmitter {
 /** Methods an agent may not call: closing or crashing the shared browser (the service owns its life). Extensions.* too:
  * only Taskdesk loads extensions (its live video, livevideo.ts), and an agent may not read their storage. */
 const AGENT_BLOCKED = new Set(['Browser.close', 'Browser.crash', 'Browser.crashGpuProcess', 'Target.exposeDevToolsProtocol']);
+/**
+ * A URL the server browser may open: http(s) or about:blank, the address bar's rule (navUrl in browser.ts). Nothing
+ * else (file:, chrome:, devtools:, view-source:, data:, javascript:, extension pages): Chrome runs as the service's
+ * user, so a file: page would show an agent files its own Linux user may not read. Checked on the raw text: Chrome
+ * drops leading spaces before it parses, so " file:" must not pass. Chrome itself refuses a page's own navigation or
+ * window.open to these schemes, so the calls that load a URL by CDP (AGENT_NAV) are the way in.
+ */
+export function webUrl(s: string): string | null {
+  if (s === 'about:blank') return s;
+  if (!/^https?:\/\//i.test(s)) return null;
+  try {
+    const u = new URL(s);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+/** Agent calls that load the URL in their `url` (when given and not empty: a new tab without one is blank); it must pass webUrl. */
+const AGENT_NAV = new Set(['Page.navigate', 'Target.createTarget', 'Fetch.continueRequest', 'Network.continueInterceptedRequest', 'Network.loadNetworkResource']);
 /** Agent calls that use a tab (navigate, input, look at it, bring it to the front), not the setup on attach. */
 export const USES_TAB = /^(Page\.(navigate|reload|navigateToHistoryEntry|captureScreenshot|bringToFront|printToPDF)|Input\.\w+|Accessibility\.getFullAXTree|Target\.activateTarget|Emulation\.setDeviceMetricsOverride)$/;
 /** An agent message within this window counts as "the agent is using this tab". */
@@ -541,6 +560,8 @@ export class CdpMux extends EventEmitter {
     }
     const answer = (error: string) => c.sink(JSON.stringify({ id: m.id, error: { code: -32000, message: error }, ...(m.sessionId ? { sessionId: m.sessionId } : {}) }));
     if (c.kind === 'agent' && (AGENT_BLOCKED.has(m.method) || m.method.startsWith('Extensions.'))) return answer(`${m.method} is not allowed here: Taskdesk owns this browser.`);
+    const url = m.params?.url;
+    if (c.kind === 'agent' && AGENT_NAV.has(m.method) && typeof url === 'string' && url !== '' && !webUrl(url)) return answer(`${m.method}: only http(s) pages and about:blank open in this browser.`);
     let sessionId = m.sessionId;
     if (!sessionId) sessionId = c.browserSession;
     else if (sessionId !== c.browserSession && !c.sessions.has(sessionId)) return answer('Session not found');
