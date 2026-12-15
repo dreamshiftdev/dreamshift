@@ -144,7 +144,8 @@ import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { archivedBots, botsBehind } from "./botlist.ts";
 import type { BuildExtra } from "./HireBot.tsx";
-import { Badge, Button, CloseX, Dot, Empty, IconButton, Segmented, SkeletonRows, Kbd } from "./ui.tsx";
+import { Badge, Button, CloseX, Dot, Empty, IconButton, Segmented, Select, SkeletonRows, Kbd } from "./ui.tsx";
+import { CHAT_STEPS, chatStepsMode, chatStepsOf, type ChatSteps } from "./turnfold.ts";
 import { Input } from "./components/ui/input.tsx";
 import { FolderHead, MAX_FOLDER_DEPTH } from "./BotFolders.tsx";
 import { builderPrompt } from "./botdir.ts";
@@ -899,6 +900,8 @@ export function App() {
   // Side products as modules (features.ts, Settings › Optional features): off until in use, or as the person set them.
   const [featureSet, setFeatureSet] = useState<FeatureSettings>({});
   const [featuresLoaded, setFeaturesLoaded] = useState(false);
+  // "Steps in the chat" (web/turnfold.ts): the person's own choice (null: by the Developer switch).
+  const [chatStepsSet, setChatStepsSet] = useState<ChatSteps | null>(null);
   // A task of the person ran in a git folder (settings `gitSeen`): Developer shows by itself.
   const [gitSeen, setGitSeen] = useState(false);
   const [pwCount, setPwCount] = useState(0);
@@ -923,6 +926,12 @@ export function App() {
   const passwordsOn = server && featOn("passwords");
   // Developer (features.ts): folders, branches, the terminal, changes, places and model details. Off for everyday use.
   const devOn = featOn("developer");
+  const stepsMode = chatStepsMode(chatStepsSet, featureSet.developer);
+  const setChatSteps = (m: ChatSteps) => {
+    const was = chatStepsSet;
+    setChatStepsSet(m);
+    api.saveSettings({ chatSteps: m }).catch((e: Error) => (setChatStepsSet(was), flash(e.message)));
+  };
   useEffect(() => {
     document.documentElement.dataset.dev = devOn ? "1" : "0";
   }, [devOn]);
@@ -1129,6 +1138,7 @@ export function App() {
         setNamesInAppLang(!!s.namesInAppLanguage);
         setFeatureSet(s.features ?? {});
         setFeaturesLoaded(true);
+        setChatStepsSet(chatStepsOf(s.chatSteps));
         setGitSeen(s.gitSeen === true);
         setFullContext(s.fullContext === true);
         setBringToFront(s.bringToFront === true);
@@ -5981,6 +5991,14 @@ export function App() {
         hint: undefined,
         run: () => setTour(true),
       },
+      // "Steps in the chat" (Settings › App): one command per mode, the one in effect marked.
+      ...CHAT_STEPS.map((c) => ({
+        id: `chat-steps-${c.id}`,
+        label: tr("Steps in the chat: {mode}", { mode: tr(c.label) }),
+        group: "Taskdesk",
+        hint: c.id === stepsMode ? tr("On") : undefined,
+        run: () => setChatSteps(c.id),
+      })),
     ];
     // Groups stay English above (they order the list); the palette shows them in the person's language.
     return c.filter((x) => x.when !== false).map((x) => ({ ...x, group: tr(x.group) }));
@@ -6068,6 +6086,7 @@ export function App() {
     phone,
     lang,
     changeLanguage,
+    stepsMode,
   ]);
   const runCmd = useCallback(
     (id: string) => {
@@ -6968,6 +6987,9 @@ export function App() {
                 <Segmented as="span" label={tr("Language")} value={lang} options={[{ value: "en", label: "English" }, { value: "de", label: "Deutsch" }]} onChange={(v) => changeLanguage(v as Lang)} /> {/* i18n-ignore: each language names itself */}
               </SetRow>
               {featureSwitch("developer")}
+              <SetRow label={tr("Steps in the chat")} tip={tr("How much of the agent's work the chat shows: a finished turn as one line, every step, or only messages and cards")}>
+                <Select ariaLabel={tr("Steps in the chat")} value={stepsMode} onChange={(v) => setChatSteps(v as ChatSteps)} options={CHAT_STEPS.map((c) => ({ value: c.id, label: tr(c.label) }))} />
+              </SetRow>
               <SetSwitch label={tr("Agents may use the clipboard")} tip={tr("An agent puts text you will paste (a command, a draft, an address) into the clipboard of the device you use: at once in the desktop app and the phone app, with a Copy button (⌥⇧C) in a browser; never passwords or codes; all your devices")} on={clipboardOn} onChange={toggleClipboard} />
             </SetGroup>
             <SetGroup title={tr("Sidebar")} note={tr("These switches control which rows can appear in the sidebar on this device.")}>
@@ -7379,6 +7401,7 @@ export function App() {
   };
   const chatEl = task ? (
     <Chat
+      stepsMode={stepsMode}
       key={task.id}
       task={task}
       setupSession={setupTaskOpen}
@@ -7510,6 +7533,7 @@ export function App() {
   // person works in it (chatowner.ts). Mounted only while the tab shows.
   const sideChatEl = sideChat && mainTask ? (
     <Chat
+      stepsMode={stepsMode}
       key={sideChat.id}
       embedded
       task={sideChat}

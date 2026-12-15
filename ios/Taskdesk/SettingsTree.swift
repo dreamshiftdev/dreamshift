@@ -131,6 +131,7 @@ enum SettingsTree {
     enum App {
         static let language = "Language" // i18n-ignore
         static let developer = "Developer tools" // i18n-ignore
+        static let chatSteps = "Steps in the chat" // i18n-ignore
         static let links = "Links" // i18n-ignore
         static let openLinks = "Open links in" // i18n-ignore
         static let thisDevice = "This device" // i18n-ignore
@@ -141,7 +142,7 @@ enum SettingsTree {
         static let welcomeTour = "Welcome tour" // i18n-ignore
         static let privacy = "Privacy policy" // i18n-ignore
         static let groups = [
-            Group(title: "", rows: [language, developer]),
+            Group(title: "", rows: [language, developer, chatSteps]),
             Group(title: links, rows: [openLinks]),
             Group(title: thisDevice, rows: [fullWidth, haptics, quickLink]),
             Group(title: help, rows: [welcomeTour, privacy]),

@@ -269,7 +269,12 @@ internal fun AppPage(offline: Boolean, demo: Boolean, actions: SettingsActions, 
             item { RadioRow("Deutsch", I18n.lang == Lang.DE) { setLanguage(ctx, "de") } } // i18n-ignore: language names stay as written
             // Developer tools: the module's switch (web/features.ts "developer"); not in the demo.
             actions.call?.let { c -> item { Column { FeatureSwitch(c, "developer", offline) } } }
-            item { SetFoot(tr("On all your devices.")) }
+            // Steps in the chat (TurnFold.kt, web/turnfold.ts): how much of the agent's work the chat shows.
+            actions.chatSteps?.let { mode ->
+                item { Text(tr(a.CHAT_STEPS), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
+                dev.taskdesk.mobile.TurnFold.Mode.entries.forEach { m -> item { RadioRow(tr(m.label), mode == m.id) { if (!offline) actions.setChatSteps(m.id) } } }
+            }
+            item { SetFoot(tr("On all your devices.") + (if (actions.chatSteps != null) " " + tr(a.CHAT_STEPS) + ": " + tr("How much of the agent's work the chat shows: a finished turn as one line, every step, or only messages and cards") + "." else "")) }
 
             item { Head(tr(a.LINKS)) }
             item { Text(tr(a.OPEN_LINKS), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }

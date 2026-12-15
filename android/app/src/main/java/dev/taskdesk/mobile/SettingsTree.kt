@@ -129,6 +129,7 @@ object SettingsTree {
     object App {
         const val LANGUAGE = "Language"
         const val DEVELOPER = "Developer tools"
+        const val CHAT_STEPS = "Steps in the chat"
         const val LINKS = "Links"
         const val OPEN_LINKS = "Open links in"
         const val THIS_DEVICE = "This device"
@@ -139,7 +140,7 @@ object SettingsTree {
         const val WELCOME_TOUR = "Welcome tour"
         const val PRIVACY = "Privacy policy"
         val groups = listOf(
-            Group("", listOf(LANGUAGE, DEVELOPER)),
+            Group("", listOf(LANGUAGE, DEVELOPER, CHAT_STEPS)),
             Group(LINKS, listOf(OPEN_LINKS)),
             Group(THIS_DEVICE, listOf(FULL_WIDTH, HAPTICS, QUICK_LINK)),
             Group(HELP, listOf(WELCOME_TOUR, PRIVACY)),

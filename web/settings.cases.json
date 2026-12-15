@@ -85,6 +85,7 @@
       { "title": "", "rows": [
         { "label": "Language", "on": ["web", "ios", "android"] },
         { "label": "Developer tools" },
+        { "label": "Steps in the chat" },
         { "label": "Agents may use the clipboard", "on": ["web"], "why": "later" }
       ] },
       { "title": "Sidebar", "on": ["web"], "why": "the desktop sidebar and its device-local visibility settings only exist in the web and desktop apps", "rows": [
