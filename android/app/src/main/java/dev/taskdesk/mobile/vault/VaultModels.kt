@@ -144,10 +144,14 @@ data class MacPage(
         /** Its caps and its own install's update channel (a Mac's service, the desktop app on Windows and Linux). */
         val info: Info? = null,
     ) {
-        @Serializable data class Info(val caps: List<String>? = null, val channel: String? = null)
+        /** `update`: the step of an update of its own install that runs there (server/computerupdate.ts); `available`: a
+         *  newer version of its channel is out (null: it cannot say). */
+        @Serializable data class Info(val caps: List<String>? = null, val channel: String? = null, val update: dev.taskdesk.mobile.UpdateFeed? = null, val available: Boolean? = null)
         val label: String get() = host?.takeIf { it.isNotBlank() } ?: hostName?.takeIf { it.isNotBlank() } ?: name?.takeIf { it.isNotBlank() } ?: dev.taskdesk.mobile.tr("A computer")
         /** Update settings › Your computers: only a connected computer whose Taskdesk knows the call. */
         val canSwitchChannel: Boolean get() = online == true && info?.caps?.contains("update-channel") == true
+        /** Your computers › Update now: a connected computer whose Taskdesk updates itself from here. */
+        val canUpdate: Boolean get() = online == true && info?.caps?.contains("update-now") == true
     }
     @Serializable data class Node(val name: String = "")
     @Serializable data class Switch(val on: Boolean = false)
