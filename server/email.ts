@@ -136,9 +136,6 @@ const SEPARATOR = /^(-{2,}\s*(Original Message|Ursprüngliche Nachricht|Forwarde
 const isQuote = (l: string) => /^>/.test(l);
 /** "Sent from my iPhone" and the like, that mail apps add at the end. */
 const SENT_FROM = /^(sent from (my )?|von meinem |gesendet von |get outlook for )/i;
-/** The same in any language, by the phone or app it names: "Enviado desde mi iPhone", "Trimis de pe iPhone-ul meu", "Obtener Outlook para Android". A short line, not a sentence. */
-const APP_LINE = /^[^.?!:]{0,40}\b(iPhone|iPad|Android|Galaxy|Outlook|Yahoo Mail)\b[^.?!:]{0,15}$/i;
-const sentFrom = (l: string) => SENT_FROM.test(l) || APP_LINE.test(l);
 /** Outlook's header fields of a quoted or forwarded mail, in any language by their shape: a short label and ":" ("From:", "Asunto:", "De :"). */
 const FIELD = /^\p{L}[\p{L} ]{0,20}\s?:\s/u;
 /** Whitespace and line wrapping do not count, nor the <…> a mail app puts around links. */
@@ -213,7 +210,7 @@ export function splitMail(mail: string, sent: string[] = []): { text: string; ow
   let trailer: string[] = [];
   for (let k = body.length - 1; k > 0; k--) {
     if (!body[k].trim()) continue;
-    if (!sentFrom(body[k].trim())) break;
+    if (!SENT_FROM.test(body[k].trim())) break;
     trailer = body.slice(k);
     body = body.slice(0, k);
   }
