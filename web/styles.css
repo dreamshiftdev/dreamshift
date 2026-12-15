@@ -1954,11 +1954,12 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .next-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; margin-right: 4px; border-radius: var(--radius-sm); font-size: var(--fs-xs); font-weight: 500; border: 0; background: none; color: var(--ink-muted); padding: 0 8px; }
 .next-btn:hover { color: var(--ink); background: var(--surface-hover); }
 .reply-stub { max-width: 704px; margin: 0 auto; display: flex; align-items: center; gap: 8px; }
-.reply-stub-field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px 0 14px; border: 0; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--ink-faint); font: inherit; font-size: var(--fs-md); text-align: left; cursor: text; justify-content: flex-start; font-weight: 400; }
-.reply-stub-field:hover { box-shadow: 0 0 0 1px var(--line-soft, var(--ink-faint)); }
+/* The closed reply box: one field with Attach on the left and the mic on the right, inside it. */
+.reply-stub-box { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 6px; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.reply-stub-box:hover { box-shadow: 0 0 0 1px var(--line-soft, var(--ink-faint)); }
+.reply-stub-box > button:not(.reply-stub-field) { flex: none; }
+.reply-stub-field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 100%; padding: 0 6px; border: 0; border-radius: 0; background: none !important; box-shadow: none; color: var(--ink-faint); font: inherit; font-size: var(--fs-md); text-align: left; cursor: text; justify-content: flex-start; font-weight: 400; }
 .reply-stub-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.reply-stub-ask { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 10px; border: 0; border-radius: var(--radius-md); background: none; color: var(--ink-muted); font: inherit; font-size: var(--fs-sm); font-weight: 400; }
-.reply-stub-ask:hover { color: var(--ink); background: var(--surface-hover); }
 .dock-card.done .dock-body, .dock-card.ask:not(.approval) .dock-body { padding-top: 14px; }
 .dock-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding-top: 2px; }
 .chat-body .note.danger { background: none; padding: 2px 0 2px 12px; border-radius: 0; box-shadow: inset 2px 0 0 var(--danger); font-size: var(--fs-xs); color: var(--ink-muted); overflow-wrap: anywhere; }
