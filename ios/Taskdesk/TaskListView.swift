@@ -901,11 +901,11 @@ struct TaskListView: View {
                     // Something on that page needs the person (a scheduled task with an open card).
                     if dot { Circle().fill(Palette.ink).frame(width: 6, height: 6) }
                 }
-                // The count sits under the name, so a big number never crowds the label.
-                if count > 0 {
-                    Text("\(count)").font(.footnote.monospacedDigit()).foregroundStyle(Palette.inkFaint)
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                }
+                // The count sits under the name, so a big number never crowds the label. At 0 it hides but keeps
+                // its line, so the three tiles stay aligned.
+                Text("\(count)").font(.footnote.monospacedDigit()).foregroundStyle(Palette.inkFaint)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .opacity(count > 0 ? 1 : 0)
             }
             .frame(maxWidth: .infinity, minHeight: 84)
             .contentShape(Rectangle())
