@@ -1,5 +1,5 @@
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
-import { pickCard, undoCard } from '../stackflow.ts';
+import { closeStack, pickCard, undoCard } from '../stackflow.ts';
 import path from 'node:path';
 import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
 import { projectChats } from '../projectcontext.ts';
@@ -338,6 +338,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return 'reply';
     case 'stack-pick': // a decision on a card of a decision stack (stackflow.ts): like answering a card
     case 'stack-undo':
+    case 'stack-close':
       return 'answer';
     case 'unschedule':
     case 'resume-job':
@@ -1185,13 +1186,17 @@ export function register(router: Router) {
           void sendAs(ctx, task.id, text, mode, typeof body.askId === 'string' && !found?.proposal ? body.askId : undefined);
           return json(res, 200, draftAnswer ?? { ok: true });
         }
-        if (action === 'stack-pick' || action === 'stack-undo') {
+        if (action === 'stack-pick' || action === 'stack-undo' || action === 'stack-close') {
           // A decision stack's card (docs/cards.md "Decision stack"): the person's own decision, never an agent's.
           if (ctx.actor.kind === 'agent') return json(res, 403, { error: 'Only a person decides the cards of a decision stack.' });
           const stackId = String(body.stack ?? '');
           const cardId = String(body.card ?? '');
           const person = actorPerson(ctx) ?? task.owner ?? undefined;
           const who = userName(person ?? currentPerson());
+          if (action === 'stack-close') {
+            const r = closeStack(task.id, stackId, who, !!body.reopen);
+            return r.ok ? json(res, 200, r) : json(res, r.status, r);
+          }
           if (action === 'stack-undo') {
             const r = await undoCard(task.id, stackId, cardId, who);
             return r.ok ? json(res, 200, r) : json(res, r.status, r);

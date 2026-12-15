@@ -546,6 +546,9 @@ export const DE_CHAT: Record<string, string> = {
   "Try again": "Erneut versuchen",
   // The decision stack (web/Stack.tsx)
   "Decided {card}: {label}": "{card} entschieden: {label}",
+  "Closed {title}": "{title} geschlossen",
+  "Close decision stack": "Entscheidungsstapel schließen",
+  "Close without deciding the rest": "Schließen, ohne den Rest zu entscheiden",
   "Decision stack": "Entscheidungsstapel",
   "{n} of {of}": "{n} von {of}",
   "{n} wait": "{n} offen",
