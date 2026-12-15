@@ -295,7 +295,7 @@
     "cardW": 158,
     "cardH": 56,
     "nodes": {
-     "place:mac": {
+     "device:2": {
       "x": 96,
       "y": 69
      },
@@ -315,19 +315,19 @@
       "x": 190,
       "y": 325
      },
-     "device:2": {
+     "place:mac": {
       "x": 190,
       "y": 148
      }
     },
     "lines": [
      {
-      "id": "place:mac",
+      "id": "device:2",
       "x1": 190,
       "y1": 148,
       "x2": 96,
       "y2": 69,
-      "state": "working"
+      "state": "online"
      },
      {
       "id": "device:3",
@@ -387,7 +387,7 @@
     "cardW": 176,
     "cardH": 56,
     "nodes": {
-     "place:mac": {
+     "device:2": {
       "x": 130,
       "y": 100
      },
@@ -407,19 +407,19 @@
       "x": 770,
       "y": 190
      },
-     "device:2": {
+     "place:mac": {
       "x": 316,
       "y": 190
      }
     },
     "lines": [
      {
-      "id": "place:mac",
+      "id": "device:2",
       "x1": 316,
       "y1": 190,
       "x2": 130,
       "y2": 100,
-      "state": "working"
+      "state": "online"
      },
      {
       "id": "device:3",
@@ -794,18 +794,18 @@
     "cardW": 158,
     "cardH": 56,
     "nodes": {
-     "place:mac": {
+     "this": {
       "x": 96,
       "y": 69
      },
-     "this": {
+     "place:mac": {
       "x": 190,
       "y": 148
      }
     },
     "lines": [
      {
-      "id": "place:mac",
+      "id": "this",
       "x1": 190,
       "y1": 148,
       "x2": 96,
@@ -832,18 +832,18 @@
     "cardW": 176,
     "cardH": 56,
     "nodes": {
-     "place:mac": {
+     "this": {
       "x": 130,
       "y": 100
      },
-     "this": {
+     "place:mac": {
       "x": 316,
       "y": 100
      }
     },
     "lines": [
      {
-      "id": "place:mac",
+      "id": "this",
       "x1": 316,
       "y1": 100,
       "x2": 130,
@@ -1148,7 +1148,7 @@
     "cardW": 158,
     "cardH": 56,
     "nodes": {
-     "place:mac": {
+     "this": {
       "x": 96,
       "y": 69
      },
@@ -1172,14 +1172,14 @@
       "x": 284,
       "y": 298
      },
-     "this": {
+     "place:mac": {
       "x": 190,
       "y": 224
      }
     },
     "lines": [
      {
-      "id": "place:mac",
+      "id": "this",
       "x1": 190,
       "y1": 224,
       "x2": 96,
@@ -1246,7 +1246,7 @@
     "cardW": 176,
     "cardH": 56,
     "nodes": {
-     "place:mac": {
+     "this": {
       "x": 110,
       "y": 100
      },
@@ -1270,14 +1270,14 @@
       "x": 522,
       "y": 280
      },
-     "this": {
+     "place:mac": {
       "x": 316,
       "y": 190
      }
     },
     "lines": [
      {
-      "id": "place:mac",
+      "id": "this",
       "x1": 316,
       "y1": 190,
       "x2": 110,
@@ -1409,18 +1409,18 @@
     "cardW": 158,
     "cardH": 56,
     "nodes": {
-     "place:mac": {
+     "this": {
       "x": 96,
       "y": 69
      },
-     "this": {
+     "place:mac": {
       "x": 190,
       "y": 148
      }
     },
     "lines": [
      {
-      "id": "place:mac",
+      "id": "this",
       "x1": 190,
       "y1": 148,
       "x2": 96,
@@ -1447,18 +1447,18 @@
     "cardW": 176,
     "cardH": 56,
     "nodes": {
-     "place:mac": {
+     "this": {
       "x": 130,
       "y": 100
      },
-     "this": {
+     "place:mac": {
       "x": 316,
       "y": 100
      }
     },
     "lines": [
      {
-      "id": "place:mac",
+      "id": "this",
       "x1": 316,
       "y1": 100,
       "x2": 130,

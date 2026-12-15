@@ -129,3 +129,12 @@ test("gmailQuery and slackQuery: what the channels' own search gets", () => {
   assert.equal(slackQuery('price "next week" -spam from:jane is:unread'), 'price "next week" -spam');
   assert.equal(slackQuery("is:unread"), "");
 });
+
+test("matchThread: a plain search finds the sender's address, also when the sender has a display name (#2229)", () => {
+  const msg = (id: string, from: string, addr: string) => ({ id, from, addr, at: now - 1000, text: "Your invoice is attached." });
+  const nov = th("nov", { subject: "Invoice November", people: ["billing@example.com"], messages: [msg("nov-1", "billing@example.com", "billing@example.com")] });
+  const dec = th("dec", { subject: "Invoice December", people: ["Accounts Team"], messages: [msg("dec-1", "Accounts Team", "billing@example.com")] });
+  assert.ok(matchThread(dec, parseSearch("from:billing@example.com"), now), "from: checks the address");
+  assert.ok(matchThread(dec, parseSearch("billing@example.com"), now), "a plain search checks the address too");
+  assert.deepEqual(searchThreads([nov, dec], "billing@example.com", now).map((t) => t.id).sort(), ["dec", "nov"]);
+});
