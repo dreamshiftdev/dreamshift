@@ -555,9 +555,14 @@ it, also not one that runs as the same person (an agent with a shell there):
   start (no dismiss for good), and a sidebar notice stays until it is done (elsewhere it says to open Taskdesk on that
   computer). "Switch now" runs the steps one after the other and shows each: the vaults only that computer holds go to
   the phone first (Give phone N vaults, approved there with Touch ID; no phone or not linked: the dialog says what is
-  needed, since the old key's copies would be lost), then the new bound key (`key --rebind`,
-  `setUpComputer(replace)`, Touch ID), then the phone pairs again (it seals its vaults to the key the pairing covers);
-  the dialog follows the pairing and says when it is done. Settings › Passwords and keys › Your devices › Computers ›
+  needed, since the old key's copies would be lost; the step shows only when there are such vaults), then the new
+  bound key (`key --rebind`, `setUpComputer(replace)`, Touch ID), then the phone pairs again (it seals its vaults to
+  the key the pairing covers). For that last step the dialog sends the phone a notification by itself
+  (`POST /api/passwords/switch-phone`, `notifyVault` with `grant: relink-<computer>`, "Send again" repeats it); its tap
+  opens Your computer and starts linking at once, so the person only compares the code and clicks Trust on the
+  computer, then confirms on the phone. Without the tap the phone apps ask by themselves: `relink` in GET /api/vault
+  (`relinkOf` in sitelogins.ts: a bound key no phone signed yet) opens Your computer at the app's start (at most every
+  10 minutes) with one "Link again" block on top. The dialog follows the pairing and says when it is done. Settings › Passwords and keys › Your devices › Computers ›
   Bind key (C; on the web only) opens the same dialog. The phone apps only say it on Your devices (`switchKey`: "needs a
   one-time security switch; open Taskdesk on it"), with no button: the switch needs Touch ID on that computer.
 - Left open: the dialog's text comes from whoever starts the helper, so an agent could show a request that reads

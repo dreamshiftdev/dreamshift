@@ -177,6 +177,8 @@ export type Task = {
   limitNoModel?: boolean | null;
   /** The wait is for another provider's sign-in (Codex, Antigravity, an ACP agent): signed out, not out of quota. */
   limitSignedOut?: boolean | null;
+  /** Google rejected a prompt even though the CLI can still list models. */
+  googleVerificationAt?: number | null;
   /** The wait follows a failed turn (settleTurn): the name of the provider that could not finish it, for the banner. */
   limitFailed?: string | null;
   /** The task's provider was removed in Settings (#1369): its id, the only name left, for the banner. */
