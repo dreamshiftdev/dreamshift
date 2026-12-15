@@ -628,7 +628,7 @@ export const DE_APP: Record<string, string> = {
   'Still off: {what}. The Allow window shows each switch.': 'Noch aus: {what}. Das Fenster „Erlauben“ zeigt jeden Schalter.',
   'Screen Recording': 'Bildschirmaufnahme',
   'Agents click and type in apps in the background with Cua Driver.': 'Agenten klicken und tippen mit Cua Driver im Hintergrund in Apps.',
-  'Cua Driver is not on this computer yet. The setup checklist installs it and asks for its two permissions there.': 'Cua Driver ist noch nicht auf diesem Computer. Die Einrichtungs-Checkliste installiert ihn und fragt dort nach seinen zwei Berechtigungen.',
+  'Taskdesk could not check Cua Driver permissions. It will try again automatically.': 'Taskdesk konnte die Berechtigungen von Cua Driver nicht prüfen und versucht es automatisch erneut.',
   'Your subscriptions': 'Deine Abos',
   'Claude accounts': 'Claude-Konten',
   'Add a provider': 'Anbieter hinzufügen',

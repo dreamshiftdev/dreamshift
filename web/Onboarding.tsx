@@ -33,7 +33,8 @@ import { t, useT, useTN } from './i18n.ts';
 import { SetupFrame, WizardScreen, footKey, type Foot } from './SetupShell.tsx';
 import { ServerWizard } from './ServerWizard.tsx';
 import { setupApp } from './setupapp.ts';
-import { END, back as flowBack, begin, forward, isScreen, isShown, jump as flowJump, phaseStates, screenDef, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
+import { isServerMode } from './mode.ts';
+import { END, menuTourContext, back as flowBack, begin, forward, isScreen, isShown, jump as flowJump, phaseStates, screenDef, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
 const onMac = /Mac/.test(navigator.platform || navigator.userAgent);
@@ -46,7 +47,7 @@ const COMPUTER: { on: boolean; key: string; title: string; about: string; rec?: 
 ];
 /** The yes where no permissions screen follows (the desktop app on a server): the setup chat installs Cua Driver. */
 // i18n-ignore (English key, translated where it shows)
-const COMPUTER_YES_LATER = 'Agents can also finish work in desktop apps, not only on websites. They click and type in the background with Cua Driver, so you keep your mouse and keyboard. The setup chat installs it on this computer with you and turns on what it needs.';
+const COMPUTER_YES_LATER = 'Agents can also finish work in desktop apps, not only on websites. They click and type in the background with Cua Driver, so you keep your mouse and keyboard. If needed, the setup chat helps you install Cua Driver and grant permissions.';
 /** What the setup chat goes through after the tour (the launch screen's chips). */
 // i18n-ignore (English keys, translated where they show)
 const SETUP_TOPICS = ['GitHub', 'Your apps', 'Where agents run', 'Phone app', 'Your preferences'];
@@ -76,7 +77,7 @@ export function Onboarding({
   const tr = useT();
   const tn = useTN();
   const [setup, setSetup] = useState<SetupInfo | null>(null);
-  const server = setup?.mode === 'server';
+  const server = setup ? setup.mode === 'server' : isServerMode();
   // Sessions of Claude Code, Codex or Antigravity on this computer to bring along (null: not known yet).
   const [hasSessions, setHasSessions] = useState<boolean | null>(null);
   useEffect(() => {
@@ -88,7 +89,7 @@ export function Onboarding({
   // (not a server). ⌘K › Welcome tour: the computer-use question and the three things only.
   // The tour from the menu needs nothing of the setup info: it starts at once, also while /api/setup is slow or fails.
   const ctx = useMemo<Ctx | null>(() => {
-    if (!firstRun) return { app: false, onServer: false, canLocal: false, computer: mac, mac, bring: false, keys: true };
+    if (!firstRun) return menuTourContext(mac, server);
     if (!setup) return null;
     const app = !!setupApp()?.joinServer && !server;
     return { app, onServer: server, canLocal: app, computer: server ? inElectron : mac, mac, bring: server || hasSessions !== false, keys: true };
