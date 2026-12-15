@@ -697,7 +697,6 @@ export const DE_APP: Record<string, string> = {
   'Preview, changes, files, terminal and more in tabs; Details shows while it is closed': 'Vorschau, Änderungen, Dateien, Terminal und mehr in Tabs; solange er zu ist, zeigen sich die Details',
   'Preview, browser, changes, files, terminal': 'Vorschau, Browser, Änderungen, Dateien, Terminal',
   'Side panel · ⇧⌘\\': 'Seitenbereich · ⇧⌘\\',
-  'Side panel: preview, changes, files, terminal': 'Seitenbereich: Vorschau, Änderungen, Dateien, Terminal',
   'Its tabs come back with the next tool you open': 'Seine Tabs kommen mit dem nächsten Werkzeug zurück, das du öffnest',
   'No background jobs': 'Keine Hintergrundjobs',
   'Subagents the agent starts show here while they run.': 'Subagenten, die der Agent startet, stehen hier, solange sie laufen.',

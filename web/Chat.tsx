@@ -43,7 +43,7 @@ import { widgetVersions } from "./widget.ts";
 import { appPage, linkChoice, openExternal, openLink, openLinkAs, previewLink, safeHref } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
-import { providerCliName, useModels } from "./Models.tsx";
+import { useModels } from "./Models.tsx";
 import { creditBalance, creditFallbacks, freeFallbacks } from "./defaultModel.ts";
 import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
@@ -1630,7 +1630,6 @@ export function Chat(props: {
   onShell: () => void;
   /** The side panel offers the terminal (developer view): the ⋯ menu then leaves it out. */
   shellInPanel?: boolean;
-  onOpenClaude: () => void;
   onTogglePanel: () => void;
   onExport?: () => void;
   /** The tabbed side panel (RightPanel.tsx) is open: it and Details take turns in the right column. */
@@ -2986,16 +2985,13 @@ export function Chat(props: {
                 run: props.onArchive,
                 off: !canDo(task, task.status === "archived" ? "unarchive" : "archive"),
               },
-              ...(props.onToggleSidePanel ? [{ icon: I.sidePanel, label: props.sidePanelOpen ? tr("Hide the side panel") : tr("Side panel: preview, changes, files, terminal"), keys: "⇧⌘\\", run: props.onToggleSidePanel }] : []),
-              // Details (the header's button), the server browser and, in the developer view, the terminal are in the side
-              // panel's tools, not repeated here. An incognito task has no folder on the server: no terminal, no CLI TUI
+              // The side panel (its own header button, ⇧⌘\\), Details, the server browser and, in the developer view, the
+              // terminal are in the header or the side panel's tools, not repeated here. No "Open in <CLI>" entry: Taskdesk
+              // does not point people out of the app. An incognito task has no folder on the server: no terminal
               // (server/incognito.ts).
               ...(!task.incognito
                 ? [
                     ...(!props.shellInPanel ? [{ icon: I.terminal, label: tr("Terminal in the task folder"), keys: "T", run: props.onShell, off: !canDo(task, "terminal") }] : []),
-                    ...(providerCliName(task.provider)
-                      ? [{ icon: I.code, label: tr("Open in {cli}", { cli: providerCliName(task.provider)! }), hint: tr("stops the background run"), run: props.onOpenClaude, off: !canDo(task, "open-claude") }]
-                      : []),
                   ]
                 : []),
               ...(props.onExport ? [{ icon: I.download, label: tr("Export as Markdown"), keys: "M", run: props.onExport }] : []),
