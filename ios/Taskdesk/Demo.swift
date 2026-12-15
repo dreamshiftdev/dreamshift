@@ -22,12 +22,15 @@ enum Demo {
         let issueGroups: [Obj] = [["id": "ig1", "name": "Web app", "color": "#2b6cb0", "key": "WA", "shared": true], ["id": "ig2", "name": "Infra", "color": "#c05621", "key": "INF", "shared": true], ["id": "ig3", "name": "Company", "color": "#2f855a", "key": "CO", "shared": true]]
         let issueLabels: [Obj] = [["name": "bug", "color": "#e53e3e"], ["name": "ui", "color": "#2b6cb0"], ["name": "ios", "color": "#d69e2e"], ["name": "in person", "color": "#10b981"], ["name": "post", "color": "#f59e0b"]]
         let groups: [Obj] = [["id": "g1", "name": "Home", "color": "#2f855a"], ["id": "g2", "name": "Work", "color": "#2b6cb0"]]
-        var me: Obj = ["person": "demo", "name": "Alice", "multiplayer": false, "workingChip": false, "voice": false, "chatSteps": "fold",
+        var me: Obj = ["person": "demo", "name": "Alice", "multiplayer": false, "workingChip": false, "voice": false,
                        "caps": ["vault": true, "logins": false, "bots": false]]
         /// `-demoTeam 1` (simulator shots, SHOTS_ONLY=bots): a shared server with two more people and two Bots, one of
         /// them offered to Alice (the takeover card, Bot settings' Owner and People). Never in the demo people try.
         var people: [Obj] = [["id": "demo", "name": "Alice"]]
         var workUntil: [String: Double] = [:]
+        /// `-demoIncoming <seconds>` with `-demoLong 1` (ChatHoldTests): the long chat gets new rows while it is open,
+        /// one batch each time: when each comes in (first a tool step, then the agent's message, then a short one).
+        var incoming: [Double] = []
         var bugOffers = true
         var reports: [Obj] = []
         // Approvals (Settings › Passwords and keys and the popup): the card payment of "Renew the domain" asks once its chat
@@ -165,7 +168,17 @@ enum Demo {
                     long.append(k % 3 == 0 ? user("l\(k)u", "Good. Keep it short for \(area).") : said("l\(k)n", "Section \(k + 1) of 16 is written."))
                 }
                 long.append(said("lend", "That is the whole release, ready for a read."))
+                // `-demoTallCard 1` (ChatHoldTests): the long chat ends with an open card taller than the screen.
+                if UserDefaults.standard.bool(forKey: "demoTallCard") {
+                    let parts = areas.map { "**\($0.prefix(1).uppercased() + $0.dropFirst()):** the notes for \($0) are written and checked against the merged pull requests. Nothing in them needs a decision from you." }
+                    long.append(["id": "ltall", "at": 3, "kind": "ask", "question": "Publish the v2.5 release notes now?",
+                                 "context": parts.joined(separator: "\n\n"),
+                                 "options": [option("Publish now", ["description": "The notes go live on the changelog page"]),
+                                             option("Wait for the migration notes", ["description": "They come tomorrow"])]])
+                }
                 events["t9"] = long
+                let wait = UserDefaults.standard.double(forKey: "demoIncoming")
+                if wait > 0 { incoming = [now + wait * 1000, now + (wait + 4) * 1000, now + (wait + 8) * 1000] }
                 tasks.insert(["id": "t9", "title": "Write the v2.5 release notes", "cwd": Demo.dir + "web-app", "status": "input", "busy": false,
                               "updatedAt": now - 20_000, "preview": "That is the whole release, ready for a read."], at: 0)
                 let jobs = ["Check the invoices", "Answer the support mail", "Update the docs", "Review the pull request", "Plan the sprint"]
@@ -326,11 +339,6 @@ enum Demo {
         case "/api/push", "/api/push/remove": return ok
         case "/api/settings/working-chip": s.me["workingChip"] = b["on"] as? Bool == true; return encode(["on": s.me["workingChip"]!])
         case "/api/settings/voice": return encode(["on": false])
-        case "/api/settings/chat-steps":
-            let m = b["mode"] as? String
-            s.me["chatSteps"] = m ?? "fold"
-            if let m { s.me["chatStepsSet"] = m } else { s.me.removeValue(forKey: "chatStepsSet") }
-            return encode(["mode": m.map { $0 as Any } ?? NSNull(), "effective": s.me["chatSteps"]!])
         case "/api/settings/favorites": s.me["favorites"] = b["favorites"] ?? [Any](); return encode(["favorites": s.me["favorites"]!])
         case "/api/settings/language": s.me["language"] = b["language"] as? String ?? "en"; return encode(["language": s.me["language"]!])
         // Bug reports: nothing leaves the demo; a sent one shows in the list as kept.
@@ -520,6 +528,16 @@ enum Demo {
 
     /// A task whose demo work is over comes back with a done card, as an agent would.
     private static func finishWork(_ s: State, _ now: Double) {
+        while let at = s.incoming.first, at <= now {
+            s.incoming.removeFirst()
+            s.n += 1
+            let k = s.incoming.count
+            let row: Obj = k == 2 ? ["id": "in\(s.n)", "at": now, "kind": "tool", "name": "Bash", "summary": "git log --oneline -5", "args": "git log --oneline -5", "result": "a1b2c3d Fix"]
+                : k == 1 ? ["id": "in\(s.n)", "at": now, "kind": "assistant", "text": "## Follow-up\n\nOne more change came in: **exports** now keep the column order.\n\n- Faster CSV export\n- A clearer error when a file is too big"]
+                : ["id": "in\(s.n)", "at": now, "kind": "assistant", "text": "Added it to the notes."]
+            s.events["t9", default: []].append(row)
+            if let i = s.index("t9") { s.tasks[i]["updatedAt"] = now }
+        }
         for (id, until) in s.workUntil where until <= now {
             s.workUntil[id] = nil
             guard let i = s.index(id), s.tasks[i]["busy"] as? Bool == true else { continue }

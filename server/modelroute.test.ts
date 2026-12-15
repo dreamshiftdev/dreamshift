@@ -1,7 +1,7 @@
 // Automatic model routing: the start pick, moving up to Opus, the models of scheduled runs and the orchestrator.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { combinePicks, deliveryOptions, isAuto, judgeModel, runModelFor, parsePick, pickText, routePrompt, runModelOf, upgradeReason, upText, wantsOpus } from './modelroute.ts';
+import { combinePicks, isAuto, judgeModel, runModelFor, parsePick, pickText, routePrompt, runModelOf, upgradeReason, upText, wantsOpus } from './modelroute.ts';
 
 test('parsePick: Sonnet or Opus from the small model, Opus when unclear', () => {
   assert.deepEqual(parsePick('{"model":"sonnet","reason":"A copy change."}'), { model: 'sonnet', reason: 'A copy change.' });
@@ -154,7 +154,10 @@ test('runModelFor: a scheduled run on another provider runs on its fast model', 
   assert.equal(runModelFor('codex', null, 'x'), null);
 });
 
-test('deliveryOptions: argv on the person\'s own Claude Code, initialize on the pinned server binary', () => {
-  assert.deepEqual(deliveryOptions(true), { mcpServersDelivery: 'argv', settingsDelivery: 'argv' });
-  assert.deepEqual(deliveryOptions(false), { mcpServersDelivery: 'initialize', settingsDelivery: 'initialize' });
+test("taskRouteMode: a task's own mode wins over the person's setting", async () => {
+  const { taskRouteMode } = await import('./modelroute.ts');
+  assert.equal(taskRouteMode({ mode: 'quality' }, 'economy'), 'quality');
+  assert.equal(taskRouteMode({}, 'economy'), 'economy');
+  assert.equal(taskRouteMode(null, undefined), 'balanced');
+  assert.equal(taskRouteMode({ mode: 'bogus' }, 'economy'), 'economy');
 });

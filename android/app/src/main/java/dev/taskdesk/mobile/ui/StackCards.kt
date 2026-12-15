@@ -98,7 +98,7 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
     var leftOut by rememberSaveable(stack.id) { mutableStateOf(listOf<Int>()) }
     // The card on screen stays there while the stack changes under it (an answer brings another card back to its place).
     var pin by rememberSaveable(stack.id) { mutableStateOf<String?>(null) }
-    // The question field: an option's index, CARD for the whole card, null closed.
+    // The question field of an option, by index; null closed.
     var asking by rememberSaveable(stack.id) { mutableStateOf<Int?>(null) }
     // "Asked about x. It comes back with the answer.", shown on the next card (`first`: the card it was asked on).
     var info by rememberSaveable(stack.id) { mutableStateOf<Pair<String, String>?>(null) }
@@ -194,7 +194,6 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
                     Text(l.label, color = p.ink, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clickable { a.openUrl(l.url) }.padding(vertical = 2.dp))
                 }
                 QuestionThread(card.qa, null)
-                if (asking == CARD) AskField(onSend = { ask(it, null) }, onClose = { asking = null }, placeholder = tr("Your question on this card"), emptyOk = false, key = stack.id + ":" + card.id)
                 card.items?.takeIf { it.isNotEmpty() }?.let { items ->
                     Column {
                         items.forEachIndexed { i, it ->
@@ -226,7 +225,7 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                                    Text(if (note.isNotBlank()) tr("{label} + note", "label" to o.label) else o.label, fontWeight = FontWeight.Medium, color = if (first) p.onInk else p.ink)
+                                    Text(if (note.isNotBlank()) tr("{label} + instructions", "label" to o.label) else o.label, fontWeight = FontWeight.Medium, color = if (first) p.onInk else p.ink)
                                     o.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (first) p.onInk.copy(alpha = 0.72f) else p.inkMuted) }
                                 }
                                 if (first) Text(tr("Recommended"), style = MaterialTheme.typography.labelSmall, color = p.onInk.copy(alpha = 0.72f))
@@ -238,7 +237,6 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
                             QuestionThread(card.qa, k)
                         }
                     }
-                    if (noteOpen) OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), placeholder = { Text(tr("A note with your pick (optional)")) }, maxLines = 4)
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(card.decision?.let { tr("Your answer: {label}", "label" to it.label) } ?: tr(Stacks.word(card.state)), color = p.ink, style = MaterialTheme.typography.bodyMedium)
@@ -249,20 +247,28 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
                         }
                     }
                 }
+                // Custom Instructions (web Stack.tsx, ⌘I there): Send gives them to the agent now, a pick takes them along.
+                // Closing empties the field, so no hidden text goes with a pick (the options say "+ instructions" while it has text).
+                if (noteOpen) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedTextField(
+                        note, { note = it }, Modifier.fillMaxWidth(),
+                        placeholder = { Text(if (waits) tr("Send instructions or pick an option to attach them") else tr("Write instructions")) }, maxLines = 4,
+                    )
+                    OutlinedButton(onClick = {
+                        val text = note.trim()
+                        if (text.isNotEmpty()) { note = ""; noteOpen = false; ask(text, null) }
+                    }, enabled = note.isNotBlank()) { Text(tr("Send instructions")) }
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { plain = !plain }) { Text(if (plain) tr("Hide plain words") else tr("Plain words")) }
-                    TextButton(onClick = { asking = if (asking == CARD) null else CARD }) { Text(tr("Ask")) }
+                    TextButton(onClick = { if (noteOpen) note = ""; noteOpen = !noteOpen }) { Text(tr("Custom Instructions")) }
                     TextButton(onClick = ::skip) { Text(tr("Skip")) }
                     TextButton(onClick = ::back) { Text(tr("Back")) }
-                    if (waits && !noteOpen) TextButton(onClick = { noteOpen = true }) { Text(tr("Note")) }
                 }
             }
         }
     }
 }
-
-/** `asking` for a question on the whole card (the options use their index). */
-private const val CARD = -1
 
 @Composable
 private fun Banner(text: String, fill: Color) {

@@ -20,6 +20,8 @@ import { flashNote } from "./shot.ts";
 import { ariaKeys, modKey } from "./keys.ts";
 import { stepOf, stepText } from "./keymap.ts";
 import { STACK_INSTRUCTIONS_KEY } from "./keymap.data.ts";
+import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceMic } from "./Voice.tsx";
+import { around, dictate } from "./voicetext.ts";
 import { askingCard, countsOf, currentOf, nextAfter, positionOf, shownCards, stackLine, STATE_WORD, undoKind, waitingCard, waitsFor, type StackEv } from "./stack.ts";
 
 /** A number key (1–9) for the open card (App.tsx sends it; Dock.tsx exports the same name). */
@@ -60,6 +62,11 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
   const [explaining, setExplaining] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
   const commentButton = useRef<HTMLButtonElement>(null);
+  const commentBox = useRef<HTMLTextAreaElement>(null);
+  // Dictation into the Custom Instructions field, the same mic as the reply box (Voice.tsx): the words come into the field.
+  const dictBox = `stack:${stack.id}`;
+  const voice = useVoice((rec) => rec && dictate(dictBox, rec, around(commentBox.current, document.activeElement === commentBox.current)));
+  const dictation = useDictationBox(dictBox, commentBox, setComment);
   const [leftOut, setLeftOut] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
   // The cards whose pick is on its way: only the same card waits for its answer, the next one can be picked at once.
@@ -163,6 +170,7 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
     go(last ? null : next);
     setSkipped((s) => s.filter((x) => x !== card.id));
     try {
+      // Only what the open field holds goes out: closing it (⌘I) empties it (closeComment), so nothing hidden is attached.
       const note = commentOpen ? comment.trim() : "";
       const undoneId = card.id;
       await api.stackPick(task.id, stack.id, undoneId, k, card.rev, { ...(note ? { note } : {}), ...(leftOut.length ? { skip: leftOut } : {}) });
@@ -201,10 +209,13 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
     if (commentOpen) closeComment();
     else setCommentOpen(true);
   };
+  // Closing the field empties it (Tim, 15.12.2026): text the person can no longer see never goes with a pick.
   const closeComment = () => {
+    setComment("");
     setCommentOpen(false);
     commentButton.current?.focus();
   };
+  const canUndo = stack.cards.some((c) => !!undoKind(c));
   const handleUndo = () => {
     if (undoHistory.size() === 0 && card && undoKind(card)) void undo();
     else onUndo();
@@ -445,6 +456,7 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
           {commentOpen && (
             <form className="stack-comment" onSubmit={(e) => { e.preventDefault(); void sendComment(); }}>
               <Textarea
+                ref={commentBox}
                 rows={2}
                 value={comment}
                 readOnly={sendingComment}
@@ -466,9 +478,14 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
                   }
                 }}
               />
-              <Button type="submit" size="sm" kbd="↵" disabled={!comment.trim() || sendingComment}>
-                {tr("Send instructions")}
-              </Button>
+              <VoiceError voice={voice} />
+              <div className="stack-comment-bar">
+                <Button type="submit" size="sm" kbd="↵" disabled={!comment.trim() || sendingComment || dictation.working > 0}>
+                  {tr("Send instructions")}
+                </Button>
+                {voice.recording ? <VoiceBar voice={voice} /> : <DictationState box={dictBox} />}
+                {!dictation.working && <VoiceMic voice={voice} />}
+              </div>
             </form>
           )}
         </div>
@@ -482,9 +499,12 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
             <Button ref={commentButton} size="sm" variant="ghost" onClick={toggleComment} kbd={STACK_INSTRUCTIONS_KEY} aria-expanded={commentOpen} tip={tr("Add instructions for this decision")}>
               {tr("Custom Instructions")}
             </Button>
-            <Button size="sm" variant="ghost" onClick={handleUndo} kbd="Z" tip={tr("Undo the last action")}>
-              {tr("Undo")}
-            </Button>
+            {/* Only once something on the stack was decided: before that there is nothing here to take back. */}
+            {canUndo && (
+              <Button size="sm" variant="ghost" onClick={handleUndo} kbd="Z" tip={tr("Undo the last action")}>
+                {tr("Undo")}
+              </Button>
+            )}
           </>
         )}
         <Button size="sm" variant="ghost" className="stack-overview-toggle" onClick={() => setOverview((v) => !v)} kbd="B" aria-expanded={overview} tip={tr("Every card with its state")}>

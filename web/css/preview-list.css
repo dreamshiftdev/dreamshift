@@ -1,8 +1,12 @@
 /* preview-list: the Preview tab's list of pages and dev servers (PreviewList.tsx). One line per row, rows grouped in a
    stack of outline buttons (shadcn's outline), like the panel's tabs. */
 .pl { display: flex; flex-direction: column; min-height: 100%; }
-.pl-title { font-weight: 600; font-size: var(--fs-sm); }
-.pl-sec { padding: 10px 10px 2px; }
+/* The address bar on top, as on a page (Artifact.tsx): an address opens in the preview, words search Google. */
+.pl .sp-bar { padding-left: 8px; }
+.pl .sp-bar .preview-address { flex: 1; min-width: 80px; }
+.pl .sp-bar .preview-address .omnibox-input { height: 28px; font-size: var(--fs-sm); }
+/* The rows stop at a readable width in a wide or full-screen panel; centered under the bar. */
+.pl-sec { box-sizing: border-box; width: 100%; max-width: 720px; margin: 0 auto; padding: 10px 10px 2px; }
 .pl-sec h3 { display: flex; align-items: center; gap: 6px; margin: 0 4px 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-muted); }
 .pl-count { padding: 0 5px; border-radius: 999px; background: var(--surface-strong); color: var(--ink-muted); font-size: var(--fs-xs); font-weight: 500; line-height: 16px; font-variant-numeric: tabular-nums; }
 .pl-group { display: flex; flex-direction: column; gap: 6px; }

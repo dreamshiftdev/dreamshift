@@ -4,7 +4,7 @@ import SwiftUI
 // rules are web/stack.ts ported one to one; StackTests runs every case of web/stack.cases.json (change them together).
 // The card: tap an option to pick (the next card shows at once), swipe left or Skip to decide later, Back for the card
 // before (also a decided one, to change it), the header's Overview for every card with its state. Its media (before and
-// after) and the person's questions with the agent's answers (CardQA.swift): "?" next to an option or Ask in the foot
+// after) and the person's questions with the agent's answers (CardQA.swift): "?" next to an option or Custom Instructions in the foot
 // sends one, and the next card shows while this one waits for the answer at the end of the queue.
 
 struct StackItem: Codable, Equatable { var label: String; var url: String? }
@@ -261,9 +261,6 @@ struct StackDockCard: View {
         if let media = c.media, !media.isEmpty { MediaList(paths: media, captions: c.captions) }
         if let links = c.links, !links.isEmpty { LinkChips(links: links) }
         QuestionThread(qa: c.qa, option: nil)
-        if askOn == .card {
-            AskField(placeholder: tr("Your question on this card"), emptyOk: false, onSend: { text in askNow(c, text, nil) }, onClose: { askOn = nil })
-        }
         if let items = c.items, !items.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(items.enumerated()), id: \.offset) { i, it in
@@ -281,7 +278,8 @@ struct StackDockCard: View {
             VStack(spacing: 0) {
                 ForEach(Array(c.options.enumerated()), id: \.offset) { k, o in
                     HStack(spacing: 4) {
-                        DockOption(label: o.label, description: o.description, primary: k == 0, tag: k == 0 ? tr("Recommended") : nil, note: !note.isEmpty) {
+                        DockOption(label: o.label, description: o.description, primary: k == 0, tag: k == 0 ? tr("Recommended") : nil, note: !noteText.isEmpty,
+                                   noteLabel: tr("{label} + instructions", ["label": o.label])) {
                             choose(c, k)
                         }
                         ExplainButton(onDark: k == 0, asked: !CardQA.questions(c.qa, option: k).isEmpty) {
@@ -298,10 +296,6 @@ struct StackDockCard: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
-            if noteOpen {
-                TextField(tr("A note with your pick (optional)"), text: $note, axis: .vertical).lineLimit(1...4)
-                    .textFieldStyle(.roundedBorder).font(.callout)
-            }
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 Text(c.decision.map { tr("Your answer: {label}", ["label": $0.label]) } ?? tr(Stacks.word(c.state))).font(.callout)
@@ -313,14 +307,34 @@ struct StackDockCard: View {
                 }
             }
         }
+        if noteOpen { instructions(c, waits: waits) }
         HStack(spacing: 16) {
             Button(plain ? tr("Hide plain words") : tr("Plain words")) { withAnimation(Motion.tap) { plain.toggle() } }
-            Button(tr("Ask")) { withAnimation(Motion.tap) { askOn = askOn == .card ? nil : .card } }
+            // Custom Instructions (web Stack.tsx, ⌘I there): closing empties the field, so no hidden text goes with a pick.
+            Button(tr("Custom Instructions")) { withAnimation(Motion.tap) { if noteOpen { note = "" }; noteOpen.toggle() } }
             Button(tr("Skip")) { skip() }
             Button(tr("Back")) { back() }
-            if waits, !noteOpen { Button(tr("Note")) { noteOpen = true } }
         }
         .font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+    }
+
+    private var noteText: String { note.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// The Custom Instructions field: Send gives them to the agent now (like a question on the card), a pick takes
+    /// them along (the options say "+ instructions"). Closing the field empties it.
+    @ViewBuilder private func instructions(_ c: StackCard, waits: Bool) -> some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            TextField(waits ? tr("Send instructions or pick an option to attach them") : tr("Write instructions"), text: $note, axis: .vertical)
+                .lineLimit(1...4).textFieldStyle(.roundedBorder).font(.callout)
+                .accessibilityLabel(tr("Custom Instructions"))
+            Button(tr("Send instructions")) {
+                let text = noteText
+                guard !text.isEmpty else { return }
+                note = ""; noteOpen = false
+                askNow(c, text, nil)
+            }
+            .font(.callout.weight(.semibold)).buttonStyle(.bordered).disabled(noteText.isEmpty)
+        }
     }
 
     @ViewBuilder private func plainWords(_ c: StackCard) -> some View {
@@ -382,7 +396,7 @@ struct StackDockCard: View {
 
     private func choose(_ c: StackCard, _ k: Int) {
         guard finishing == nil else { return }
-        let n = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let n = noteText
         let out = leftOut
         let next = Stacks.next(cards, skipped: skipped, from: c.id)
         let last = next == nil || next == c.id
