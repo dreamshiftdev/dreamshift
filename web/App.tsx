@@ -605,9 +605,14 @@ export function App() {
     const o = olderOf(id);
     if (!o?.from) return Promise.resolve();
     const from = o.from;
+    const atRequest = storedChat(id);
     const p = api.eventsBefore(id, from, CHAT_PAGE)
       .then((page) => {
-        updateChat(id, (list) => (list ? prependPage(list, from, page.events) : list));
+        if (olderOf(id)?.from !== from) return;
+        const live = versionsRef.current.get(id);
+        // A page at or beyond the live revision already includes those changes.
+        const keepChanges = !page.version || !live || newerVersion(live, page.version);
+        updateChat(id, (list) => (list ? prependPage(list, from, page.events, keepChanges ? atRequest : undefined) : list));
         setOlder(id, { older: page.older, from: page.from });
       })
       .finally(() => olderLoads.current.delete(id));
