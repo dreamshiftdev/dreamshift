@@ -176,8 +176,14 @@ export function runModelOf(job: { model?: string; fresh?: boolean }, _routed: bo
   return job.fresh ? 'sonnet' : null;
 }
 
-/** The orchestrator's model: Sonnet on Claude (never the task's Opus or Fable). Other providers: the task's model. */
-export const judgeModel = (kind: string, taskModel: string) => (kind === 'claude' ? 'sonnet' : taskModel);
+/** The orchestrator's model: Sonnet on Claude (never the task's Opus or Fable); other providers their fast model
+ *  (`fast`, tierModelsFor), else the task's model. */
+export const judgeModel = (kind: string, taskModel: string, fast = '') => (kind === 'claude' ? 'sonnet' : fast || taskModel);
+
+/** A scheduled run's model on the task's provider: Claude takes it as it is; another provider takes Claude's "sonnet"
+ *  (the fast tier, runModelOf) as its own fast model (`fast`). Null: the task's model. */
+export const runModelFor = (kind: string, runModel: string | null | undefined, fast = ''): string | null =>
+  !runModel ? null : kind === 'claude' ? runModel : runModel === 'sonnet' ? fast || null : null;
 
 /** How a model shows in an activity row: Claude's by name, others by id ('' = the provider's default model). */
 export const modelWords = (model: string) => ({ opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5' })[model] ?? (model || 'default model');

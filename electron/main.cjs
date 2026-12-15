@@ -1264,6 +1264,7 @@ async function load() {
     if (!win) return;
     if (!verifyLocalOwner()) throw new Error('Local service is not ready');
     answered = true;
+    ownPage = ''; // the server's pages are never the app's own (onOwnPage), also not a wizard URL on its origin
     const openTask = takeOpen();
     await withTimeout(win.loadURL(watch.withTask(meshNode ? mesh.firstPage(URL, meshNode.secret) : URL, openTask)), connect.loadTimeout(attempt), () => win?.webContents.stop());
     attempt = 0;
@@ -1377,33 +1378,19 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
-    // The start page's "Set up a new server" (connect.cjs): the tour's server wizard. Only from the app's own page.
-    if (url.startsWith('taskdesk-setup://')) {
+    // The start page's buttons (connect.cjs): Retry, "Set up a new server" (the tour's server wizard), Connect (a server
+    // address or join code the person typed), "Change server" (the same as File › Server › Add Server…) and the local
+    // window when the server is down. All but Retry only from the app's own page (connect.pageAction): a server's page
+    // cannot switch the app to another server or network.
+    const action = connect.pageAction(url, onOwnPage());
+    if (action) {
       e.preventDefault();
-      if (onOwnPage() && url.startsWith(connect.SETUP_URL)) openNewServer();
-      else console.log('[setup] ignored a setup action from a page that is not the app’s own');
-      return;
-    }
-    if (url.startsWith(connect.RETRY_URL)) {
-      e.preventDefault();
-      retryNow();
-      return;
-    }
-    if (url.startsWith(connect.SERVER_URL)) {
-      e.preventDefault();
-      setServer(url);
-      return;
-    }
-    // The server cannot be reached: the offline page's "Change server" (the same as File › Server › Add Server…).
-    if (url.startsWith(connect.CHANGE_URL)) {
-      e.preventDefault();
-      changeServer();
-      return;
-    }
-    // The server is down: the Mac's own Taskdesk (the private window) keeps the local tasks going.
-    if (url.startsWith(connect.LOCAL_URL)) {
-      e.preventDefault();
-      openPrivate();
+      if (action === 'retry') retryNow();
+      else if (action === 'setup') openNewServer();
+      else if (action === 'server') setServer(url);
+      else if (action === 'change') changeServer();
+      else if (action === 'local') openPrivate();
+      else console.log('[setup] ignored a start page action from a page that is not the app’s own');
       return;
     }
     if (!sameOrigin(url) && !url.startsWith('data:')) {
@@ -2151,6 +2138,24 @@ function openShareWindow(shareId) {
       cb({ requestHeaders: mesh.withSecret(d.requestHeaders, d.url, shareUrl, meshNode?.secret) }),
     );
   }
+  // The shared page stays on its share: a new window (target=_blank, window.open) and a link elsewhere open in the
+  // default browser, like the main window's links, never as another app window without an address bar.
+  shareWin.webContents.setWindowOpenHandler(({ url }) => {
+    openInBrowser(url);
+    return { action: 'deny' };
+  });
+  shareWin.webContents.on('will-navigate', (e, url) => {
+    if (mesh.staysInShare(url, URL, shareId, shareWin.webContents.getURL())) return;
+    e.preventDefault();
+    openInBrowser(url);
+  });
+  // A redirect does not fire will-navigate: the shared app's 30x to another site would show it here without an address
+  // bar. The share's own redirect to its tailnet address (meshshare.ts shareTailnetRedirect) stays.
+  shareWin.webContents.on('will-redirect', (e) => {
+    if (!e.isMainFrame || mesh.staysInShare(e.url, URL, shareId, shareWin.webContents.getURL()) || mesh.shareTailnetHop(e.url, URL)) return;
+    e.preventDefault();
+    openInBrowser(e.url);
+  });
   void shareWin.loadURL(shareUrl ? `${shareUrl}/` : `${URL.replace(/\/$/, '')}/s/${shareId}/`);
 }
 
