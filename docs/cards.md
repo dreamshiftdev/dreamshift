@@ -39,18 +39,18 @@ happened. There is no pinned dock and no Questions column: the open card is the 
   answer it.
 - **Questions and answers** show in the chat like every message: the person's question (tagged "question only"), what
   the agent looked at, then its answer as plain text. An Explain click shows as a short message ("Explain “EU”").
-- **The open card folds once the person sends something while it stays open** (an Explain click, a question with Q,
-  a question the agent only answered on a done card): it becomes one line at the end of the stream ("Done · <first
+- **The open card folds once the person sends something while it stays open** (an Explain click, a question the agent only answered on a done card): it becomes one line at the end of the stream ("Done · <first
   line>", the question, "Taskdesk suggests · …"), and the person's message and the agent's answer show right above it,
   so the person sees at once that it went out and then the answer. A click on the line (or a number key) shows the card
   whole again, until the next such message folds it again; a new card comes in open. An Explain folds it at once, before
   the service has the click. `sentAfterCard`/`cardFolded` in `web/dock.ts`, `FoldedOpenCard` in `web/Dock.tsx`; the
   iPhone (`CardFold` in `Dock.swift`, the folded `DockLine`) and Android (`Cards.sentAfterCard`, `FoldedOpenCard`) do
   the same and run the cases of `web/cardfold.cases.json`.
-- **Q** (or "Ask" next to the closed reply box) opens the reply box as a question field: it sends `wait` (the agent
-  only answers, the task stays where it was). ↵ opens it as the normal reply box, which sends `continue`.
-- **Web: the closed reply box** is one quiet field ("Reply", or the draft's first line) with ↵, and "Ask" with Q next
-  to it; no row of key hints (E, H, J/K, ? are in the header's tooltips and the ? help). Open, its placeholder is
+- **There is no separate question field:** a question typed into the reply box is answered as a question (the agent
+  answers in plain text, `asksSomething` puts the task back where it was). ↵ opens the reply box, which sends `continue`.
+- **Web: the closed reply box** is one quiet field ("Reply", or the draft's first line) with ↵, Attach inside it on the
+  left and the mic inside it on the right (both work at once and open the box); the model picker shows only once the
+  box is open. No row of key hints (E, H, J/K, ? are in the header's tooltips and the ? help). Open, its placeholder is
   "Your answer…" while a question card is open.
 - **Web task header:** title, folder (and branch) as quiet text, then Next (J/K), Later (H), Archive (E), a ⋯ menu
   (terminal T, export M, Rename; the side panel has its own header button, ⇧⌘\) and the details panel (⌘\). The details
@@ -287,8 +287,7 @@ Answer cards are gone):
 - any other plain-text stop still goes to the orchestrator, which is told that plain text is a normal reply: it sends
   the agent on only when it clearly stopped in the middle of work. When it escalates, Taskdesk puts up no card of its
   own: the text waits as a reply;
-- Q on the web opens the reply box as a question field that sends `wait` (the agent only answers, the task stays where
-  it was); the reply box sends `continue`;
+- the reply box sends `continue`;
 - whenever the agent is idle (the task waits for the person, whatever its last turn was: a reply, also one that asks
   something like "Which demo do you mean?", a stop, an error, a card that is not shown) and no card is open, the agent's
   last text gets a small Archive under it (web `replyArchiveOf` in `dock.ts`, iPhone `replyArchive`, Android
@@ -383,4 +382,4 @@ on." and the row keeps the gauge with "No model". The web opens ⇧A; the phone 
 
 ### Decision stack on the web
 
-`web/Stack.tsx` draws the stack's waiting card as the last thing in the chat (`OpenCards` in `Dock.tsx`, when no question card is open; `dockOf` in `web/dock.ts` picks it with `openStackOf`), with a compact footer (`Explain` W, `Custom Instructions` ⌘I (Ctrl+I), `Undo` Z, and `Overview` B on the left, `Back` ← and `Skip` → on the right) and the card state squares below it. Keys: 1–9 pick (the server checks `rev`), W the prepared plain words and risks, ⌘I (Ctrl+I) custom instructions (↵ sends them to the agent, or picking an option attaches them as a note), → the next card and ← the previous card (including decided cards, wrapping at both ends), B the overview of every card with its state, Z undoes the last pick (`record` in `web/undo.ts`). Skip moves a waiting card to the end of the queue used after a pick. The focused side-panel tabs keep their arrow navigation. While the stack is open, Next task in a toast remains a button. Where the stack was put up, the chat shows one line with the counts (`StackRow`), a click shows the overview. The order rules are `web/stack.ts`, with the cases in `web/stack.cases.json` that the phone apps run too.
+`web/Stack.tsx` draws the stack's waiting card as the last thing in the chat (`OpenCards` in `Dock.tsx`, when no question card is open; `dockOf` in `web/dock.ts` picks it with `openStackOf`), with a compact footer (`Explain` W, `Custom Instructions` ⌘I (Ctrl+I), `Undo` Z once a card of the stack is decided, and `Overview` B on the left, `Back` ← and `Skip` → on the right) and the card state squares below it. Keys: 1–9 pick (the server checks `rev`), W the prepared plain words and risks, ⌘I (Ctrl+I) custom instructions (↵ sends them to the agent, or picking an option attaches them as a note; ⌘I again closes the field and empties it, so no hidden text goes with a pick; the options say "+ instructions" while the open field has text). The iPhone and Android apps have the same `Custom Instructions` button in the card's foot, with the same field, Send and attach rules, → the next card and ← the previous card (including decided cards, wrapping at both ends), B the overview of every card with its state, Z undoes the last pick (`record` in `web/undo.ts`). Skip moves a waiting card to the end of the queue used after a pick. The focused side-panel tabs keep their arrow navigation. While the stack is open, Next task in a toast remains a button. Where the stack was put up, the chat shows one line with the counts (`StackRow`), a click shows the overview. The order rules are `web/stack.ts`, with the cases in `web/stack.cases.json` that the phone apps run too.

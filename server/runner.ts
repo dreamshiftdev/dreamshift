@@ -30,7 +30,8 @@ import { toolItem } from '../web/toolitem.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
 import { markResearching, readInbox, threadOfTask } from './inbox.ts';
 import { isManagerTask, managerTurnEnded } from './inboxmanager.ts';
-import { combinePicks, deliveryOptions, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
+import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routePrompt, routeSystemFor, runModelFor, runModelOf, sessionOptions, taskRouteMode, upgradeReason, upText } from './modelroute.ts';
+import type { RouteMode } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
 import { streamedLine, type Streamed } from './streamed.ts';
 import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
@@ -1076,13 +1077,29 @@ function chatHooks(task: Task, fresh: boolean): Options['hooks'] | undefined {
         matcher: 'compact',
         hooks: [
           async () => ({
-            hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'compact', Date.now(), isMultiplayer() ? homeOf(task) : undefined, personZone(task.owner)) },
+            hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: compactChatContext(task) },
           }),
         ],
       },
     ],
   };
 }
+
+/** What a chat task's session gets after a compaction: its open threads and the last two days (chatlog.ts). Claude Code
+ *  through chatHooks, Codex through its own SessionStart hook (kit/hooks/chat-context.mjs → `chatContextFor`). */
+function compactChatContext(task: Task): string {
+  return chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'compact', Date.now(), isMultiplayer() ? homeOf(task) : undefined, personZone(task.owner));
+}
+
+/** The chat context for the Codex hook's request (index.ts, `/mcp/<task>/.chat-context`, task token checked there);
+ *  null for a task that is no chat. */
+export function chatContextFor(taskId: string): string | null {
+  const task = getTask(taskId);
+  return task && isChat(task) ? compactChatContext(task) : null;
+}
+
+/** The address of that request for a Codex turn (codexHooks). */
+export const CHAT_CONTEXT = '.chat-context';
 
 /** The step list's rule next to each message: the same rule in the long system prompt (`agentAppend`) alone was not
  *  enough, Sonnet made no list for any of four messages with 2–3 tasks; with this line beside the message it did. */
@@ -1949,18 +1966,15 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
 
 /** The SDKs' words for an engine that is missing or too old, as one plain sentence. "is not installed" / "is too old"
  *  keep these out of bug report offers (`notABug`), and none is retried. */
-const TOO_OLD = 'Claude Code is too old, Taskdesk needs 2.1.327 or newer. Update it (claude update, or: curl -fsSL https://claude.ai/install.sh | bash), then press Resume.';
 const ENGINE_MISSING: [RegExp, string][] = [
   [/^Claude Code native binary not found\b/, 'Claude Code is not installed here, so the agent cannot start. Install it (curl -fsSL https://claude.ai/install.sh | bash), then press Resume.'],
   [/^Unable to locate Codex CLI binaries\b/, 'The Codex CLI is not installed here, so the agent cannot start. Pick another model for this task or install Taskdesk again, then press Resume.'],
-  [/^This Claude Code is too old to read MCP servers over stdin\b/, TOO_OLD],
-  // Settings in the initialize request (2.1.327+): an older Claude Code does not confirm them, or does not know the flag.
-  [/^Claude Code did not confirm the (\w+ )?settings sent in the initialize request\b|unknown option '--(await-initialize|initialize-fields)/, TOO_OLD],
+  [/^This Claude Code is too old to read MCP servers over stdin\b/, 'Claude Code is too old, Taskdesk needs 2.1.326 or newer. Update it (claude update, or: curl -fsSL https://claude.ai/install.sh | bash), then press Resume.'],
 ];
 
 /** The error a turn ends with: a missing engine in plain words, else the error with the run-as wrapper's refusal. */
 export function turnErrorText(error: string, refusal: string | null, stderrTail?: string | null): string {
-  const missing = ENGINE_MISSING.find(([re]) => re.test(error.trim()) || (!!stderrTail && re.test(stderrTail)));
+  const missing = ENGINE_MISSING.find(([re]) => re.test(error.trim()));
   return missing ? missing[1] : withStderrTail(withRefusal(error, refusal), stderrTail);
 }
 
@@ -2336,7 +2350,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   const memSettings = !incog && !remote && !onMac ? claudeMemorySettings(memWho) : null;
   const memText = incog ? '' : remote || onMac ? await memoryText(task, memWho) : memSettings ? claudeMemoryNote(ownerName(task)) : '';
   if (!incog) Object.assign(env, claudeMemoryEnv(memWho));
-  const { advisorModel, ...sessionOpts } = sessionOptions(provider.kind, routeModeOf(getSettings().routeMode), task.model, !!task.route);
+  const { advisorModel, ...sessionOpts } = sessionOptions(provider.kind, taskRouteMode(task.route, getSettings().routeMode), task.model, !!task.route);
   const q = query({
     prompt: run.inbox,
     options: {
@@ -2360,7 +2374,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       mcpServers: incog ? {} : { ...servers, ...(remote || onMac ? {} : limitServers(vaultServers(task), only)), taskdesk: taskdeskServer(task.id, run.outcome) },
       // SDK 0.3.333 sends the servers in the initialize request, which needs Claude Code 2.1.326+. The person's Mac and
       // SSH places run their own Claude Code (a Mac had 2.1.278): there the old --mcp-config flag, which every version reads.
-      ...deliveryOptions(remote || onMac),
+      ...(remote || onMac ? { mcpServersDelivery: 'argv' as const } : {}),
       // On the Mac its own MCP servers (~/.claude.json, the project's) come in too.
       strictMcpConfig: incog ? true : onMac ? false : only ? true : personMcp ? personMcp.strict : true,
       disallowedTools: ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', ...(computerUseOn(getSettings(owner?.id ?? null).features) ? [] : CUA_OFF_TOOLS)],
@@ -2794,7 +2808,8 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     ...(incog ? {} : { project_doc_fallback_filenames: ['CLAUDE.md'] }),
     // The checks Claude Code runs before a tool call (the Bot's level, the person's and the project's PreToolUse hooks):
     // Codex runs them as its own hook (codexhooks.ts, kit/hooks/engine-guard.mjs). Not in an incognito box.
-    ...(incog || away ? {} : { hooks: codexHooks(process.execPath, kitDir(), task.bot ? (task.bot.level ?? 1) : null) }),
+    // A chat task (WhatsApp) also gets its context back after Codex compacts, like Claude Code's chatHooks.
+    ...(incog || away ? {} : { hooks: codexHooks(process.execPath, kitDir(), task.bot ? (task.bot.level ?? 1) : null, isChat(task) && !run.fresh ? `http://127.0.0.1:${PORT}/mcp/${task.id}/${CHAT_CONTEXT}` : undefined) }),
     // Heavy-job slots (heavy.ts): Codex has no hook that can change a command, so its shell reads kit/bin/heavy-env
     // (BASH_ENV), which takes a slot for a heavy command. Set through its own config, so it reaches every shell. Not on
     // another place: its shell has no kit and its commands use that machine, not this one.
@@ -4961,9 +4976,6 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
       persistSession: false,
       env: owner ? sdkEnv() : providerEnv(p, model, fromServer?.env),
       ...(settings ? { settings } : {}),
-      // The settings (another provider's endpoint) on stdin, off the command line every local user can read; another
-      // place runs its own Claude Code, which may be too old for that.
-      ...deliveryOptions(remote),
       ...(o.abort ? { abortController: o.abort } : {}),
     },
   });
@@ -5069,7 +5081,7 @@ async function routeStart(taskId: string, first = '') {
   const t0 = getTask(taskId);
   const t = t0 && !t0.prompt.trim() && first.trim() ? { ...t0, prompt: first } : t0;
   if (!t || t.route?.pick !== 'pending') return;
-  const mode = routeModeOf(getSettings().routeMode);
+  const mode = taskRouteMode(t.route, getSettings().routeMode);
   const calls = routeCalls(mode);
   // A slow status check (Antigravity can take seconds) never holds the first turn long: then it stays where it started.
   const where = orElse(pickSubscription(t, null), 20_000, null);
@@ -5114,7 +5126,7 @@ async function routeStart(taskId: string, first = '') {
   const now = getTask(taskId);
   // The person picked a model by hand meanwhile (route cleared): theirs wins.
   if (!now || now.route?.pick !== 'pending') return;
-  updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, route: { pick: p.model, reason: p.reason, errors: 0, turns: 0 } });
+  updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, route: { pick: p.model, reason: p.reason, errors: 0, turns: 0, ...(now.route.mode ? { mode: now.route.mode } : {}) } });
   if (!now.brief) void summarize(taskId);
   activity(taskId, 'provider', pickText(to.name, model, p.reason));
   logRoute({ task: taskId, owner: now.owner ?? null, event: 'pick', model: p.model, provider: to.id, mode, reason: p.reason, title: now.title });
@@ -5131,7 +5143,17 @@ async function routeUp(taskId: string, why: string): Promise<boolean> {
   if (!now || now.route?.pick !== 'sonnet' || now.provider !== t.provider) return false;
   updateTask(taskId, { model, route: { ...now.route, pick: 'opus', up: true, errors: 0 } });
   activity(taskId, 'provider', upText(p.name, model, why));
-  logRoute({ task: taskId, owner: t.owner ?? null, event: 'up', model: 'opus', provider: p.id, mode: routeModeOf(getSettings().routeMode), reason: why, title: t.title });
+  logRoute({ task: taskId, owner: t.owner ?? null, event: 'up', model: 'opus', provider: p.id, mode: taskRouteMode(t.route, getSettings().routeMode), reason: why, title: t.title });
+  return true;
+}
+
+/** This task's own Automatic mode (the reply box's model picker), from its next turn. Quality on a task that runs on
+ *  the fast model moves it up to the strong one (Quality runs every task there). False: not an Automatic task. */
+export async function setTaskRouteMode(taskId: string, mode: RouteMode): Promise<boolean> {
+  const t = getTask(taskId);
+  if (!t?.route) return false;
+  updateTask(taskId, { route: { ...t.route, mode } });
+  if (mode === 'quality' && t.route.pick === 'sonnet') await routeUp(taskId, 'you picked Quality for this task');
   return true;
 }
 
@@ -5149,7 +5171,7 @@ async function routeTurnDone(taskId: string) {
   const now = getTask(taskId);
   if (!now?.route || now.route.pick !== 'sonnet') return;
   if (r.up) await routeUp(taskId, `early check: ${r.reason}`);
-  else if (text) logRoute({ task: taskId, owner: now.owner ?? null, event: 'early-keep', model: 'sonnet', provider: now.provider || 'claude', mode: routeModeOf(getSettings().routeMode), reason: 'early check kept the fast model', title: now.title });
+  else if (text) logRoute({ task: taskId, owner: now.owner ?? null, event: 'early-keep', model: 'sonnet', provider: now.provider || 'claude', mode: taskRouteMode(now.route, getSettings().routeMode), reason: 'early check kept the fast model', title: now.title });
 }
 
 /** Counts turn errors in a row on a routed Sonnet task; two in a row move it up to Opus (the retry runs there). */
@@ -5416,7 +5438,6 @@ async function withSession<T>(task: Task, fn: (q: ReturnType<typeof query>) => P
       mcpServers: {},
       env: { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task), ...sessionZoneEnv(task) },
       ...(settings ? { settings } : {}),
-      ...deliveryOptions(remote || onMac),
       ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(place, cwd, secrets, (d) => /error/i.test(d) && console.error(`[${task.id}@${place.id}] ${d.trim()}`)) } : {}),
       ...(onMac ? { spawnClaudeCodeProcess: macSpawner(owner?.id ?? null, task.id, cwd, provider.kind === 'claude' ? (login.env.CLAUDE_CODE_OAUTH_TOKEN ?? null) : null, login.env.ANTHROPIC_API_KEY ?? null) } : {}),
       ...(spawner ? { spawnClaudeCodeProcess: spawner.spawn } : {}),
