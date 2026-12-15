@@ -11,6 +11,7 @@ import { isMultiplayer, myId } from "./team.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
 import { canNotify } from "./notify.ts";
 import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
+import { NOTIFY_KINDS, withKind } from "./notifykinds.ts";
 import { I } from "./icons.tsx";
 import { Embedded, keyAway } from "./surface.tsx";
 import { catalogEntries, findRow, hitWhere, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
@@ -50,6 +51,7 @@ export type SettingsId =
   | "chats"
   | "browser"
   | "browser-sites"
+  | "browser-signout"
   | "reports"
   | "care"
   | "profile"
@@ -95,8 +97,8 @@ const ICON: Record<SettingsId, keyof typeof I> = {
   slack: "message",
   discord: "message",
   email: "mailUnread",
-  logins: "unplugged",
-  connectors: "unplugged",
+  logins: "plug",
+  connectors: "plug",
   folders: "folder",
   "connector-github": "github",
   passwords: "lock",
@@ -104,6 +106,7 @@ const ICON: Record<SettingsId, keyof typeof I> = {
   webhooks: "external",
   browser: "globe",
   "browser-sites": "globe",
+  "browser-signout": "lock",
   mac: "laptop",
   import: "download",
   phone: "phone",
@@ -191,8 +194,8 @@ export function Settings({
   // with a back button to the list. Beside the chat keeps its strip of sections above the page.
   const narrow = useNarrow();
   const phone = narrow && !beside;
-  // Wide screens: Settings is a window over the app (the app stays visible behind a dimmed backdrop; esc or a click
-  // on the backdrop closes it); a phone keeps the full screen.
+  // Wide screens: Settings fills the whole app window, edge to edge, over the app (esc or the close button closes it;
+  // web/css/settings-popup.css); a phone keeps its own full screen with a list first.
   const popup = !beside && !phone;
   // The window keeps Tab inside it (the app behind is not reachable while it is open) and gives the focus back to
   // where it was when it closes. A dialog over Settings (`.scrim`) keeps its own focus.
@@ -381,7 +384,6 @@ export function Settings({
   }
   return (
     <>
-    {popup && <div className="settings-scrim" aria-hidden="true" onMouseDown={(e) => e.target === e.currentTarget && onClose()} />}
     <div ref={rootRef} className={`${beside ? "settings beside preview" : "settings"}${phone ? (paged ? " phone-page" : " phone-list") : ""}${popup ? " popup" : ""}`} role={beside ? "complementary" : "dialog"} aria-modal={popup || undefined} aria-label={tr("Settings")}>
       <div className="settings-top">
         {/* A phone's page: the bar's back goes up one level (the parent page, or the list), as in a phone's settings. */}
@@ -766,9 +768,13 @@ export function BrowserNotify({ onChange }: { onChange: (on: boolean) => void })
 
 /** Web Push of this browser (web/webpush.ts): notifications also with no Taskdesk tab open. Shown once the browser's
  *  notifications are on. */
-export function WebPushRow() {
+export function WebPushRow({ onEndpoint }: { /** this browser's subscription as it changes (null: none) */ onEndpoint?: (endpoint: string | null) => void } = {}) {
   const tr = useT();
-  const [endpoint, setEndpoint] = useState<string | null | undefined>(undefined);
+  const [endpoint, setEndpointHere] = useState<string | null | undefined>(undefined);
+  const setEndpoint = (ep: string | null) => {
+    setEndpointHere(ep);
+    onEndpoint?.(ep);
+  };
   // A short state ("Sending…") shows as text; a failure as a warning sign with the reason on hover, so the row keeps
   // one line and its button stays on the right.
   const [note, setNote] = useState<{ text: string; warn?: boolean } | null>(null);
@@ -825,6 +831,46 @@ export function WebPushRow() {
         </Button>
       )}
     </SetRow>
+  );
+}
+
+/** What reaches this browser (like the phones' Settings › Notifications): one switch per kind of notification
+ *  (web/notifykinds.ts, server/push.ts `wants`), kept by the server with this browser's Web Push subscription, so each
+ *  browser has its own. Shown only while this browser has a subscription. */
+export function WebPushKinds({ endpoint }: { endpoint: string }) {
+  const tr = useT();
+  const [off, setOff] = useState<string[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .webPush(endpoint)
+      .then((r) => live && setOff(r.off ?? []))
+      .catch((e) => live && setError((e as Error).message));
+    return () => {
+      live = false;
+    };
+  }, [endpoint]);
+  const flip = (id: string, on: boolean) => {
+    if (!off) return;
+    const before = off;
+    const next = withKind(off, id, on);
+    setOff(next);
+    setError(null);
+    api
+      .webPushKinds(endpoint, next)
+      .then((r) => setOff(r.off))
+      .catch((e) => {
+        setOff(before);
+        setError((e as Error).message);
+      });
+  };
+  return (
+    <SetGroup title={tr("What reaches this device")} foot={error ?? tr("What you turn off still waits in the app. This browser only.")}>
+      {NOTIFY_KINDS.map((k) => (
+        <SetSwitch key={k.id} label={k.title} tip={k.detail} on={!!off && !off.includes(k.id)} disabled={!off} onChange={(on) => flip(k.id, on)} />
+      ))}
+    </SetGroup>
   );
 }
 

@@ -16,7 +16,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./component
 
 const MODES: [MemoryMode, string, string][] = [
   ["taskdesk", "Taskdesk memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"],
-  ["native", "Each model its own", "Claude Code keeps its own memory; the other models get none from Taskdesk"],
+  ["native", "Each model its own", "Each agent keeps its own memory, if it has one; Taskdesk adds none"],
   ["off", "Off", "No memory: agents start every session without notes"],
 ];
 const TYPES: MemoryType[] = ["user", "feedback", "project", "reference"];
@@ -94,7 +94,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
       .importMemory()
       .then((r) => {
         const n = r.imported.length + r.updated.length;
-        flash(n ? (n === 1 ? tr("{n} note from Claude Code imported.", { n }) : tr("{n} notes from Claude Code imported.", { n })) : tr("Nothing new in Claude Code's memory."));
+        flash(n ? (n === 1 ? tr("{n} note imported from the models' own memories.", { n }) : tr("{n} notes imported from the models' own memories.", { n })) : tr("Nothing new in the models' own memories."));
         return load();
       })
       .catch((e) => flash((e as Error).message))
@@ -145,7 +145,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
         </Button>
       </SetTitle>
       <SetGroup>
-        <SetRow label={tr("How agents remember")} tip={tr("Taskdesk memory: one store in your home folder (~/.taskdesk/memory) that every model uses. Claude Code reads it as its own memory; the other models through Taskdesk's memory tools.")}>
+        <SetRow label={tr("How agents remember")} tip={tr("Taskdesk memory: one store in your home folder (~/.taskdesk/memory) that every model reads and writes through Taskdesk.")}>
           <Select
             className="mem-mode"
             ariaLabel={tr("How agents remember")}
@@ -229,7 +229,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
         )}
       </SetGroup>
       <SetAdvanced>
-        <SetRow label={tr("Import from Claude Code")} tip={tr("Bring in what Claude Code saved in its own memory folders (also runs every 6 hours)")}>
+        <SetRow label={tr("Import the models' own memories")} tip={tr("Bring in what Claude Code, Codex and Antigravity kept in their own memories (also runs every 6 hours)")}>
           <Button busy={busy} size="sm" onClick={importNow} disabled={busy}>
             {busy ? tr("Importing…") : tr("Import")}
           </Button>

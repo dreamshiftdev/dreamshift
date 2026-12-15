@@ -89,7 +89,7 @@ async function userId(name: string, create: boolean): Promise<string | null> {
   return String(made.id);
 }
 
-export type JoinResult = { ok: true; code: string; control: string; target: string; expires: string } | { ok: false; status: number; error: string };
+export type JoinResult = { ok: true; code: string; control: string; target: string; expires: string; keyId?: string } | { ok: false; status: number; error: string };
 
 /** An invite link for one new device of the person. `kind`: which server address the device needs (the phone apps
  *  talk to the phone listener). */
@@ -105,7 +105,7 @@ export async function joinCode(ctx: Ctx, kind: 'desktop' | 'phone' = 'desktop', 
   if (key.id != null) rememberKey(String(key.id), { user, kind, at: now });
   const target = kind === 'phone' ? cfg.mobileTarget : cfg.target;
   const q = new URLSearchParams({ control: cfg.control, target, key: key.key });
-  return { ok: true, code: `taskdesk://join?${q.toString()}`, control: cfg.control, target, expires: new Date(now + 30 * 60_000).toISOString() };
+  return { ok: true, code: `taskdesk://join?${q.toString()}`, control: cfg.control, target, expires: new Date(now + 30 * 60_000).toISOString(), ...(key.id != null ? { keyId: String(key.id) } : {}) };
 }
 
 /**
@@ -195,6 +195,17 @@ export async function joinedWithOwnCode(person: string | null, nodeId: string): 
   return !!note && note.user === user && note.kind === 'desktop' && Date.now() - Number(note.at) < KEEP_MS;
 }
 
+/** A node registered with the one-time key `keyId` already (the code was scanned or typed and used). Headscale away
+ *  or no answer: true, so a typed code behind it is refused rather than handed out (paircodes.ts). */
+export async function keyUsed(keyId: string): Promise<boolean> {
+  try {
+    const nodes = ((await headscale(['nodes', 'list'])) as HsNode[] | null) ?? [];
+    return nodes.some((n) => String((n.pre_auth_key ?? n.preAuthKey)?.id ?? '') === keyId);
+  } catch {
+    return true;
+  }
+}
+
 /** What a device of the network is: the phone apps, a desktop app's computer, or another Taskdesk server. */
 export type DeviceKind = 'phone' | 'computer' | 'server';
 export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null; kind: DeviceKind };
@@ -214,6 +225,23 @@ export function deviceKind(name: string, joinedWith?: 'desktop' | 'phone' | null
   return 'computer';
 }
 
+/**
+ * How long a phone counts as online after its node was last seen. The phone apps run their node only while the app
+ * is open (ios MeshNet, android MeshNode) and end it in the background, so Headscale's own flag is false almost all
+ * the time for a phone in use: Settings › Environments showed "Offline · Last seen just now". A phone seen within
+ * this time is online (it gets its notifications and connects as soon as it opens); an older one (a node of an
+ * earlier install) stays offline with its date.
+ */
+export const PHONE_ONLINE_MS = 24 * 60 * 60 * 1000;
+
+/** Online as a person means it: Headscale's flag, or for a phone, seen within PHONE_ONLINE_MS. */
+export function deviceOnline(kind: DeviceKind, online: boolean, lastSeen: string | null, now = Date.now()): boolean {
+  if (online) return true;
+  if (kind !== 'phone' || !lastSeen) return false;
+  const at = Date.parse(lastSeen);
+  return Number.isFinite(at) && now - at < PHONE_ONLINE_MS;
+}
+
 /** The person's own devices on the mesh. */
 export async function meshDevices(ctx: Ctx): Promise<MeshDevice[]> {
   const user = userFor(ctx);
@@ -228,7 +256,8 @@ export async function meshDevices(ctx: Ctx): Promise<MeshDevice[]> {
       const name = n.given_name ?? n.givenName ?? n.name ?? '';
       const keyId = (n.pre_auth_key ?? n.preAuthKey)?.id;
       const note = keyId != null ? keys[String(keyId)] : undefined;
-      return { id: String(n.id), name, ip: (n.ip_addresses ?? n.ipAddresses ?? [])[0] ?? null, online: n.online === true, lastSeen, kind: deviceKind(name, note?.user === user ? note.kind : null) };
+      const kind = deviceKind(name, note?.user === user ? note.kind : null);
+      return { id: String(n.id), name, ip: (n.ip_addresses ?? n.ipAddresses ?? [])[0] ?? null, online: deviceOnline(kind, n.online === true, lastSeen), lastSeen, kind };
     });
 }
 

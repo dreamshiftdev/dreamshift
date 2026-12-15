@@ -30,6 +30,7 @@ export const DE_SERVER: Record<string, string> = {
   'No more bug report offers (⌘K turns them on again)': 'Keine Angebote für Fehlerberichte mehr (⌘K schaltet sie wieder ein)',
   'Model: Automatic': 'Modell: Automatisch',
   'Model: {model}': 'Modell: {model}',
+  'Model: {model}; back to {home} when it has room': 'Modell: {model}; zurück zu {home}, sobald dort Platz ist',
   'Priority: pinned at the top, its questions pop up': 'Priorität: oben angeheftet, ihre Fragen springen auf',
   'Priority for {left}: pinned at the top, its questions pop up': 'Priorität für {left}: oben angeheftet, ihre Fragen springen auf',
   'Priority off': 'Priorität aus',
@@ -37,7 +38,7 @@ export const DE_SERVER: Record<string, string> = {
   'Context window: 1M, compacts only near it from the next message': 'Kontextfenster: 1M, komprimiert erst kurz davor, ab der nächsten Nachricht',
   'Context window: {k}k': 'Kontextfenster: {k}k',
   'Context window: {k}k from the next message': 'Kontextfenster: {k}k ab der nächsten Nachricht',
-  'Conversation cleared: the next message starts a new session': 'Unterhaltung geleert: die nächste Nachricht startet eine neue Sitzung',
+  'Conversation cleared: the next message starts a new chat': 'Unterhaltung geleert: die nächste Nachricht startet einen neuen Chat',
   'Archived': 'Archiviert',
   'Unarchived': 'Aus dem Archiv geholt',
   'Unarchived (undo)': 'Aus dem Archiv geholt (rückgängig)',
@@ -206,7 +207,7 @@ export const DE_SERVER: Record<string, string> = {
   'Taskdesk chose the folder {dir}: {reason}.': 'Taskdesk hat den Ordner {dir} gewählt: {reason}.',
   'Taskdesk chose {place}: {reason}.': 'Taskdesk hat {place} gewählt: {reason}.',
   'Forked from “{title}” before “{text}”.': 'Abgezweigt von „{title}“ vor „{text}“.',
-  "Private session: without the server's connectors ({list})": 'Private Sitzung: ohne die Konnektoren des Servers ({list})',
+  "Private chat: without the server's connectors ({list})": 'Private Chat: ohne die Konnektoren des Servers ({list})',
   'Same work stream as “{title}”? {reason}. Taskdesk asks there whether to merge the two.': 'Derselbe Arbeitsstrang wie „{title}“? {reason}. Taskdesk fragt dort, ob die beiden zusammengeführt werden.',
 
   // Orchestrator reasons (server/runner.ts)
@@ -253,6 +254,9 @@ export const DE_SERVER: Record<string, string> = {
 
   // Place names and provider statuses (server/places.ts, server/mode.ts, server/providers.ts)
   'This computer': 'Dieser Computer',
+  // The server's default name (server/servername.ts).
+  'Server by {name}': 'Server von {name}',
+  'Your server': 'Dein Server',
   'This Mac': 'Dieser Mac',
   'Claude account': 'Claude-Konto',
   'Signed in with ChatGPT': 'Mit ChatGPT angemeldet',
@@ -357,10 +361,18 @@ export const DE_SERVER: Record<string, string> = {
   'Pay on {sites}?': 'Auf {sites} bezahlen?',
   'Login for {sites}?': 'Login für {sites}?',
   'SMS code for {site}?': 'SMS-Code für {site}?',
+  // The same approval again on the iPhone (routes/sitelogins.ts, ask-phone)
+  'Connector access?': 'Zugriff auf Connector?',
+  'SMS code?': 'SMS-Code?',
   'Take over {bot}?': '{bot} übernehmen?',
   '{from} hands this Bot over to you. Open its chat to take it over or say no.': '{from} übergibt dir diesen Bot. Öffne seinen Chat, um ihn zu übernehmen oder abzulehnen.',
+  '{from} hands this task over to you. Open its chat to take it over or say no.': '{from} übergibt dir diese Aufgabe. Öffne ihren Chat, um sie zu übernehmen oder abzulehnen.',
   '{name} wants to connect': '{name} möchte sich verbinden',
   'Allow it to run your tasks, or refuse it.': 'Erlaube ihm, deine Aufgaben auszuführen, oder lehne ab.',
+  // A text an agent put into the clipboard while no window is open (clipsend.ts); the phone's action is "Kopieren"
+  'Copy: {title}': 'Kopieren: {title}',
+  'Tap Copy to put the text into your clipboard. {preview} ({n} characters)': 'Tippe auf „Kopieren“, um den Text in deine Zwischenablage zu legen. {preview} ({n} Zeichen)',
+  'Tap Copy to put the text into your clipboard. {preview} (1 character)': 'Tippe auf „Kopieren“, um den Text in deine Zwischenablage zu legen. {preview} (1 Zeichen)',
   // The test notification (push.ts notifyTest, routes/notify.ts), a login that broke (logins.ts: the reason is
   // translated again, the kit's own error text stays) and a sealed sign-in back to "Fills at once" (connseal.ts)
   'Notifications work.': 'Benachrichtigungen funktionieren.',
@@ -452,7 +464,14 @@ export const DE_SERVER: Record<string, string> = {
   '"new" (as the whole mail) starts a fresh chat, "stop" stops what I am doing, "help" shows this': '„new“ (als ganze Mail) startet einen neuen Chat, „stop“ stoppt, was ich gerade tue, „help“ zeigt das hier',
   'OK, the next message starts a fresh chat.': 'OK, die nächste Nachricht startet einen neuen Chat.',
   'Stopped.': 'Gestoppt.',
+  // The command menus Telegram (setMyCommands, language_code de) and Discord (description_localizations) show
+  'Start a fresh chat': 'Einen neuen Chat starten',
+  'Stop what the agent does': 'Stoppen, was der Agent tut',
+  'Stop what the agent is doing': 'Stoppen, was der Agent gerade tut',
+  'What I can do': 'Was ich kann',
+  'What you can write here': 'Was du hier schreiben kannst',
   'That question is closed already.': 'Diese Frage ist schon geschlossen.',
+  '⚠️ Taskdesk could not load a file from your message (a bot gets files up to 20 MB).': '⚠️ Taskdesk konnte eine Datei aus deiner Nachricht nicht laden (ein Bot bekommt Dateien bis 20 MB).',
   '⚠️ Taskdesk could not take this message ({error}).': '⚠️ Taskdesk konnte diese Nachricht nicht annehmen ({error}).',
   '⚠️ Taskdesk could not start the chat ({error}).': '⚠️ Taskdesk konnte den Chat nicht starten ({error}).',
   'Linked. This chat is your Taskdesk agent now. Write to start. /help shows the commands.': 'Verknüpft. Dieser Chat ist jetzt dein Taskdesk-Agent. Schreib, um zu starten. /help zeigt die Befehle.',

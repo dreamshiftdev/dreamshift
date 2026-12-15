@@ -43,7 +43,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', (line) => {
   const m = JSON.parse(line);
   if (m.type === 'control_request') {
-    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { settings_applied: true } } });
     return;
   }
   if (m.type !== 'user') return;

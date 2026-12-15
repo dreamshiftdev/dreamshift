@@ -389,21 +389,30 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
     const hasDate = /[dy]/i.test(bare) || (/m/i.test(bare) && !/[hs]/i.test(bare));
     const hasTime = /[hs]/i.test(bare);
     const date = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
-    const secs = /s/i.test(bare);
-    const time = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}${secs ? `:${pad(d.getUTCSeconds())}` : ''}`;
+    const hour = d.getUTCHours();
+    const amPm = /(\s*)AM\/PM/i.exec(bare);
+    const hours = amPm ? pad(hour % 12 || 12, /hh/i.test(bare) ? 2 : 1) : pad(hour);
+    const minutes = !amPm || /h[^a-z]*m/i.test(bare) ? `:${pad(d.getUTCMinutes())}` : '';
+    const seconds = /s/i.test(bare) ? `:${pad(d.getUTCSeconds())}` : '';
+    const period = amPm ? amPm[1] + (hour < 12 ? 'AM' : 'PM') : '';
+    const time = hours + minutes + seconds + period;
     return hasDate && hasTime ? `${date} ${time}` : hasTime ? time : date;
   }
   const pct = bare.includes('%');
   const sci = /E[+-]/i.test(bare);
   // Decimals: as many as the format has 0s after the point; `#`s after them are shown only when not zero ("0.0#":
-  // 1.25 is 1.25, 1.5 is 1.5).
+  // 1.25 is 1.25, 1.5 is 1.5; "000.##": 5.5678 is 005.57, 5 is 005). Capped at 100: toFixed throws above, and one such
+  // cell would fail the whole workbook.
   const frac = /\.([0#]+)/.exec(bare)?.[1] ?? '';
-  const dec = /^0+/.exec(frac)?.[0].length ?? (frac ? -1 : 0);
-  const maxDec = dec < 0 ? dec : Math.max(dec, frac.length);
+  const dec = Math.min(100, /^0+/.exec(frac)?.[0].length ?? 0);
+  const maxDec = Math.min(100, Math.max(dec, frac.length));
   const thousands = /[#0],[#0]/.test(bare);
   // "00000" (a zip code), "000.0": the integer part has at least as many digits as the format has 0s before the point.
   const minInt = (/^[^.E]*/i.exec(bare)?.[0].match(/0/g) ?? []).length;
-  const n = Math.abs(v) * (pct ? 100 : 1);
+  // A comma right after the last digit of a part divides by 1,000 each ("#,##0," shows thousands, "0.0,," millions);
+  // a comma between digits only separates thousands.
+  const scale = [...bare.matchAll(/[0#?](,+)(?![0#?,])/g)].reduce((k, m) => k + m[1]!.length, 0);
+  const n = (Math.abs(v) * (pct ? 100 : 1)) / 1000 ** scale;
   let s: string;
   if (sci) {
     // The exponent has as many digits as the format's 0s after E (1.23E+04 for "0.00E+00"); a + shows only with "E+".
@@ -416,10 +425,9 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
     }
     const expDigits = /E[+-](0+)/i.exec(bare)?.[1]?.length ?? 1;
     s = `${mant.toFixed(Math.max(0, dec))}E${exp < 0 ? '-' : /E\+/i.test(bare) ? '+' : ''}${pad(Math.abs(exp), expDigits)}`;
-  } else if (dec < 0) s = String(Number(n.toPrecision(11)));
-  else {
+  } else {
     s = roundShown(n, maxDec).toFixed(maxDec);
-    if (maxDec > dec) s = s.replace(new RegExp(`(\\.\\d{${dec}}\\d*?)0+$`), '$1');
+    if (maxDec > dec) s = s.replace(new RegExp(`(\\.\\d{${dec}}\\d*?)0+$`), '$1').replace(/\.$/, '');
     if (minInt > 1) {
       const [i, f] = s.split('.');
       s = i!.padStart(minInt, '0') + (f ? `.${f}` : '');

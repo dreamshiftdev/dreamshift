@@ -9,7 +9,7 @@ import path from 'node:path';
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mesh-'));
 after(() => fs.rmSync(data, { recursive: true, force: true }));
 process.env.TASKDESK_DATA = data;
-const { joinCode, joinedWithOwnCode, meshConfig, meshDevices, removeDevice, removePersonDevices, personOfMeshLogin, setHeadscaleForTest, meshLogin, notAPersonText, deviceKind, selfDeviceId } = await import('./mesh.ts');
+const { joinCode, joinedWithOwnCode, meshConfig, meshDevices, removeDevice, removePersonDevices, personOfMeshLogin, setHeadscaleForTest, meshLogin, notAPersonText, deviceKind, selfDeviceId, deviceOnline, PHONE_ONLINE_MS } = await import('./mesh.ts');
 const { reloadPeople, personByLogin } = await import('./people.ts');
 
 const person = (id: string, logins: string[], port: number) => ({
@@ -154,6 +154,19 @@ test('deviceKind: the join code says it, else the phone apps\' names; everything
   assert.equal(deviceKind('iphoneish'), 'computer');
 });
 
+test('deviceOnline: a phone seen within a day is online (its app ends its node in the background); a computer only by Headscale', () => {
+  const now = Date.parse('2026-12-14T19:11:00Z');
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+  assert.equal(deviceOnline('phone', false, ago(20_000), now), true); // "Offline · Last seen just now" before
+  assert.equal(deviceOnline('phone', false, ago(PHONE_ONLINE_MS - 60_000), now), true);
+  assert.equal(deviceOnline('phone', false, ago(PHONE_ONLINE_MS + 60_000), now), false); // an earlier install's node
+  assert.equal(deviceOnline('phone', false, null, now), false);
+  assert.equal(deviceOnline('phone', false, 'not a date', now), false);
+  assert.equal(deviceOnline('computer', false, ago(20_000), now), false); // a computer's node runs while it is awake
+  assert.equal(deviceOnline('server', false, ago(20_000), now), false);
+  assert.equal(deviceOnline('computer', true, null, now), true);
+});
+
 test('selfDeviceId: the device whose network address made the request; none without one', () => {
   const devs = [
     { id: '2', name: 'alex-macbook', ip: '100.64.0.2', online: true, lastSeen: null, kind: 'computer' as const },
@@ -285,4 +298,66 @@ test('notAPersonText: on the Taskdesk network the way in is an invite link, Tail
   }
   assert.equal(notAPersonText(true, false), 'Forbidden: sign in with a Tailscale login of this server.');
   assert.equal(notAPersonText(false, false), 'Forbidden: open Taskdesk through its Tailscale name with a login of this server.');
+});
+
+test('keyUsed: true once a node registered with the key, and when Headscale does not answer', async () => {
+  const { keyUsed } = await import('./mesh.ts');
+  fakeHeadscale();
+  assert.equal(await keyUsed('42'), true);
+  assert.equal(await keyUsed('43'), false);
+  setHeadscaleForTest(async () => {
+    throw new Error('down');
+  });
+  assert.equal(await keyUsed('43'), true);
+});
+
+test('POST /api/mesh/join (phone): the typed code only once the sign-in address was reached; DELETE drops it', async () => {
+  fakeHeadscale();
+  const { Readable } = await import('node:stream');
+  const { Router } = await import('./routes/router.ts');
+  const { register } = await import('./routes/mesh.ts');
+  const S = await import('./signinreturn.ts');
+  const P = await import('./paircodes.ts');
+  P.resetPairCodes();
+  const router = new Router();
+  register(router);
+  const call = async (method: string, body: unknown, ctx: unknown = alice) => {
+    const req = Object.assign(Readable.from([JSON.stringify(body ?? {})]), { method, url: '/api/mesh/join', headers: { 'content-type': 'application/json' }, socket: { remoteAddress: '127.0.0.1' } });
+    let status = 0;
+    let out = '';
+    const res = { writeHead: (s: number) => void (status = s), setHeader: () => {}, end: (c?: string) => void (c && (out += c)) };
+    await router.handle(ctx as never, req as never, res as never, new URL('http://127.0.0.1/api/mesh/join'));
+    return { status, body: out ? JSON.parse(out) : null };
+  };
+  const listener = { cfg: { host: '192.0.2.10.sslip.io', port: 8444, addr: '0.0.0.0', cert: '' }, l: { tick: async () => {}, stop: async () => {}, port: () => 8444, problem: () => null } };
+  try {
+    // Listening but never reached from outside: no code, the port to open (N2).
+    S.setSigninReturn(listener, null, null);
+    let r = await call('POST', { kind: 'phone' });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.short, undefined);
+    assert.equal(r.body.shortPort, 8444);
+    assert.equal(P.pairCodeCount(), 0);
+    // Reached: the address and the code; a second click replaces the first code (S2, S3).
+    S.setSigninReturn(listener, null, Date.now());
+    r = await call('POST', { kind: 'phone' });
+    assert.deepEqual(r.body.short.address, '192.0.2.10');
+    assert.match(r.body.short.code, /^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+    const first = r.body.short.code;
+    r = await call('POST', { kind: 'phone' });
+    assert.notEqual(r.body.short.code, first);
+    assert.equal(P.pairCodeCount(), 1);
+    // A computer's code has none.
+    r = await call('POST', { kind: 'desktop' });
+    assert.equal(r.body.short, undefined);
+    assert.equal(P.pairCodeCount(), 1);
+    // The box closed: the code goes; an agent may not.
+    assert.equal((await call('DELETE', null, aliceAgent)).status, 403);
+    assert.equal(P.pairCodeCount(), 1);
+    assert.equal((await call('DELETE', null)).status, 200);
+    assert.equal(P.pairCodeCount(), 0);
+  } finally {
+    S.setSigninReturn(null);
+    P.resetPairCodes();
+  }
 });

@@ -3,7 +3,7 @@
   "groups": ["Preferences", "AI agents", "Connections", "Taskdesk"],
   "profile": { "id": "profile", "label": "Profile settings", "sub": "", "on": ["web", "ios", "android"] },
   "sections": [
-    { "id": "behavior", "label": "Sessions", "group": "Preferences", "on": ["web", "ios", "android"] },
+    { "id": "behavior", "label": "Chats", "group": "Preferences", "on": ["web", "ios", "android"] },
     { "id": "notifications", "label": "Notifications", "group": "Preferences", "on": ["web", "ios", "android"] },
     { "id": "voice", "label": "Voice", "group": "Preferences", "on": ["web", "ios", "android"] },
     { "id": "app", "label": "App", "group": "Preferences", "on": ["web", "ios", "android"] },
@@ -32,26 +32,29 @@
       ] }
     ],
     "behavior": [
-      { "title": "Session list", "rows": [
-        { "label": "Working sessions in their own tab", "on": ["web", "ios", "android"] },
+      { "title": "Chat list", "rows": [
+        { "label": "Working chats in their own tab", "on": ["web", "ios", "android"] },
         { "label": "Show Bots" },
-        { "label": "Only my sessions" }
+        { "label": "Only my chats" }
+      ] },
+      { "title": "In the chat", "rows": [
+        { "label": "Steps in the chat" }
       ] },
       { "title": "Needs you", "rows": [
         { "label": "Sort by urgency" },
-        { "label": "Open the next session after a decision", "on": ["web", "ios", "android"] },
+        { "label": "Open the next chat after a decision", "on": ["web", "ios", "android"] },
         { "label": "Scheduled runs decide what needs you" }
       ] },
-      { "title": "New sessions", "rows": [
+      { "title": "New chats", "rows": [
         { "label": "Default folder" },
-        { "label": "Follow-ups in the same session" },
-        { "label": "Session names in the app's language", "on": ["web", "ios", "android"] }
+        { "label": "Follow-ups in the same chat" },
+        { "label": "Chat names in the app's language", "on": ["web", "ios", "android"] }
       ] },
       { "title": "Inbox", "on": ["web"], "why": "the Inbox is on the computer only", "rows": [
         { "label": "Inbox" },
         { "label": "Undo send" }
       ] },
-      { "title": "Bring in sessions", "on": ["web"], "why": "sessions on the computer", "rows": [] }
+      { "title": "Bring in chats", "on": ["web"], "why": "sessions on the computer", "rows": [] }
     ],
     "notifications": [
       { "title": "", "rows": [
@@ -61,7 +64,7 @@
         { "label": "Sound when a task needs you", "on": ["web"], "why": "a phone uses its own notification sound" },
         { "label": "Notifications", "on": ["ios", "android"], "why": "push to this phone" }
       ] },
-      { "title": "What reaches this device", "on": ["ios", "android"], "why": "the kinds of push for this phone", "rows": [] }
+      { "title": "What reaches this device", "rows": [] }
     ],
     "voice": [
       { "title": "", "rows": [
@@ -69,17 +72,23 @@
         { "label": "Speech service", "on": ["web", "ios", "android"] },
         { "label": "Test dictation" },
         { "label": "Languages" },
-        { "label": "Live text", "on": ["ios", "android"], "why": "the phone's own quick preview while you speak" }
+        { "label": "Live text" }
       ] },
-      { "title": "Microphone", "on": ["web"], "why": "the phone has one microphone", "rows": [] },
+      { "title": "Microphone", "on": ["web"], "why": "the phone picks the connected headset or its own microphone by itself", "rows": [] },
       { "title": "Your dictionary", "rows": [] },
-      { "title": "Your snippets", "rows": [] }
+      { "title": "Your snippets", "rows": [] },
+      { "title": "Advanced", "rows": [
+        { "label": "Skip silence" },
+        { "label": "Remove filler words" },
+        { "label": "Clean up transcripts" },
+        { "label": "Clean-up model" }
+      ] }
     ],
     "app": [
       { "title": "", "rows": [
         { "label": "Language", "on": ["web", "ios", "android"] },
         { "label": "Developer tools" },
-        { "label": "Agents may use the clipboard", "on": ["web"], "why": "later" }
+        { "label": "Agents may use the clipboard", "on": ["web", "ios", "android"] }
       ] },
       { "title": "Sidebar", "on": ["web"], "why": "the desktop sidebar and its device-local visibility settings only exist in the web and desktop apps", "rows": [
         { "label": "Later", "on": ["web"] },
@@ -125,7 +134,7 @@
       { "title": "New note", "rows": [] },
       { "title": "Notes", "rows": [] },
       { "title": "Advanced", "rows": [
-        { "label": "Import from Claude Code" },
+        { "label": "Import the models' own memories" },
         { "label": "Notes to clean up" },
         { "label": "Trash" }
       ] }
@@ -177,10 +186,8 @@
     "browser": [
       { "title": "", "rows": [
         { "label": "Live view" },
-        { "label": "Network exit per site" }
-      ] },
-      { "title": "Sign out after each task", "rows": [
-        { "label": "Add a site" }
+        { "label": "Network exit per site" },
+        { "label": "Sign out after each task" }
       ] },
       { "title": "Your Chrome", "rows": [
         { "label": "Your Chrome" },
@@ -217,12 +224,13 @@
       ] },
       { "title": "This computer", "on": ["web"], "why": "power and windows of the computer itself", "rows": [
         { "label": "Keep the computer awake while tasks work" },
-        { "label": "Private sessions, only on this computer" }
+        { "label": "Private chats, only on this computer" }
       ] },
       { "title": "Security", "on": ["web", "ios", "android"], "rows": [
         { "label": "Run on my computer without asking", "on": ["web", "ios", "android"] },
         { "label": "Approve commands first", "on": ["web", "ios", "android"] },
-        { "label": "One approval lasts", "on": ["ios", "android"], "why": "approvals happen on the phone" }
+        { "label": "One approval lasts", "on": ["ios", "android"], "why": "approvals happen on the phone" },
+        { "label": "One approval on the computer lasts", "on": ["web"], "why": "the computer's own Touch ID setting; each phone has its own" }
       ] },
       { "title": "Asks for your computer", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
       { "title": "Computer access now", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },

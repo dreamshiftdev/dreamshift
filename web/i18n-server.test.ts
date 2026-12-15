@@ -53,6 +53,9 @@ test('German: exact texts, templates and translated parts', () => {
   assert.equal(serverTextIn('de', 'Free up disk and memory on this server'), 'Speicherplatz und Arbeitsspeicher auf diesem Server freigeben');
   assert.equal(serverTextIn('de', 'Budget stays $40/month'), 'Budget bleibt bei $40/Monat');
   assert.equal(serverTextIn('de', 'Error: Claude rejected the token of this account.'), 'Fehler: Claude hat das Token dieses Kontos abgelehnt.');
+  // The push of a text an agent put into the clipboard (server/clipsend.ts).
+  assert.equal(serverTextIn('de', 'Copy: Wifi password'), 'Kopieren: Wifi password');
+  assert.equal(serverTextIn('de', 'Tap Copy to put the text into your clipboard. hunt… (24 characters)'), 'Tippe auf „Kopieren“, um den Text in deine Zwischenablage zu legen. hunt… (24 Zeichen)');
   // The app's note of a login that broke (web/App.tsx): the reason is a server text of its own.
   assert.equal(serverTextIn('de', 'Login needs you: files: Not signed in · ⇧M'), 'Login braucht dich: files: Nicht angemeldet · ⇧M');
   assert.equal(serverTextIn('de', 'Login needs you: bank: Sign-in broken: invalid_grant (and 2 more) · ⇧M'), 'Login braucht dich: bank: Anmeldung kaputt: invalid_grant (und 2 weitere) · ⇧M');

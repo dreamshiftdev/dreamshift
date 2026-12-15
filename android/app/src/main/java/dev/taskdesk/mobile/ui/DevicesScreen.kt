@@ -134,8 +134,6 @@ fun DevicesScreen(
                     if (mesh?.on == true) {
                         DropdownMenuItem(text = { Text(tr("Add phone")) }, onClick = { addMenu = false; net.add("phone") })
                         DropdownMenuItem(text = { Text(tr("Add computer")) }, onClick = { addMenu = false; net.add("desktop") })
-                    } else if (mesh != null && !pairing.isDemo) {
-                        DropdownMenuItem(text = { Text(tr("Add phone")) }, onClick = { addMenu = false; net.pairPhone() })
                     }
                     if (servers != null) DropdownMenuItem(text = { Text(tr("Add server")) },
                         onClick = { addMenu = false; servers.onAdd() })
@@ -196,7 +194,7 @@ fun DevicesScreen(
         AlertDialog(
             onDismissRequest = { removingPlace = null },
             title = { Text(tr("Remove {name}?", "name" to pl.name)) },
-            text = { Text(tr("New sessions no longer run there. Add it again any time.")) },
+            text = { Text(tr("New chats no longer run there. Add it again any time.")) },
             confirmButton = { TextButton(onClick = { removingPlace = null; placeAction { api.removePlace(pl.id) } }) { Text(tr("Remove"), color = p.danger) } },
             dismissButton = { TextButton(onClick = { removingPlace = null }) { Text(tr("Cancel")) } },
         )
@@ -256,7 +254,7 @@ private fun EnvDeviceRows(
     val p = LocalPalette.current
     var menu by remember { mutableStateOf(false) }
     fun label(action: String): String = when (action) {
-        "use" -> if (device.isDefault) tr("Used for new sessions") else tr("Use for new sessions")
+        "use" -> if (device.isDefault) tr("Used for new chats") else tr("Use for new chats")
         "switch" -> tr("Switch to {name}", "name" to device.name)
         else -> tr("Remove")
     }

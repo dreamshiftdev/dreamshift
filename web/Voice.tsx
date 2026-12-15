@@ -10,6 +10,7 @@ import { Button, IconButton } from "./ui/parts.tsx";
 import { askSpeechAgain, clock, micErrorHere, Recorder, voiceBubble, type Recording } from "./voice.ts";
 import { clearError, dropWorking, errorOf, insertAt, previewOf, showBox, watch as watchDictation, working } from "./voicetext.ts";
 import { getLang, translate, useT } from "./i18n.ts";
+import { installLive, liveLocale, liveStatus, loadLiveLanguage, localRecognition, LivePreview } from "./livetext.ts";
 
 /** Speech to text for this person: works (`ready`), not set up anywhere yet (`setup`: the mic leads to Settings › Voice),
  *  or voice input turned off (`off`: no mic). Apple Speech in the desktop app on a Mac counts as ready even when the
@@ -97,7 +98,8 @@ export type Voice = {
   recording: boolean;
   started: number;
   levels: number[];
-  /** Live on-device Apple Speech partial transcription while recording (grey preview in the box). */
+  /** Live text while recording (grey preview in the box): Apple Speech in the desktop app on a Mac, else the browser's
+   *  own recognition when it runs on this computer (web/livetext.ts). */
   live: string;
   error: string | null;
   start: () => Promise<void>;
@@ -119,6 +121,7 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
   const liveIdRef = useRef<number | null>(null);
   const liveGenRef = useRef(0);
   const liveBufRef = useRef<ArrayBuffer[]>([]);
+  const browserLiveRef = useRef<LivePreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [started, setStarted] = useState(0);
   const stopRef = useRef(onToggleStop);
@@ -136,6 +139,8 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
 
   const stopLive = useCallback(async () => {
     liveGenRef.current += 1;
+    browserLiveRef.current?.stop();
+    browserLiveRef.current = null;
     const id = liveIdRef.current;
     liveIdRef.current = null;
     liveBufRef.current = [];
@@ -163,6 +168,8 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
     rec.current = r;
     try {
       await r.start();
+      // Cancelled or stopped while the mic opened: the recorder closed it again.
+      if (rec.current !== r) return;
       setStarted(r.started);
       setRecording(true);
       if (canLive) {
@@ -179,10 +186,29 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
             liveBufRef.current = [];
           })
           .catch(() => {});
+      } else {
+        // Settings › Voice › Live text: the browser's on-device recognition. A language not downloaded yet is fetched
+        // now (this click started it) and shows from the next recording; nothing goes to a speech server.
+        const C = localRecognition();
+        const lang = liveLocale(loadLiveLanguage(), navigator.language || "en");
+        const gen = ++liveGenRef.current;
+        if (C)
+          void liveStatus(lang, C).then((st) => {
+            if (st === "downloadable") void installLive(lang, C);
+            if (st !== "available" || liveGenRef.current !== gen || rec.current !== r) return;
+            const p = new LivePreview(C, lang, (text) => {
+              if (browserLiveRef.current !== p) return;
+              liveRef.current = text;
+              setLive(text);
+            });
+            browserLiveRef.current = p;
+            p.start(r.track);
+          });
       }
     } catch (e) {
-      rec.current = null;
       r.cancel();
+      if (rec.current !== r) return;
+      rec.current = null;
       void stopLive();
       setError(micErrorHere(e, (s) => translate(getLang(), s)));
     }
@@ -236,8 +262,9 @@ export const isVoiceCancelKey = (e: { ctrlKey: boolean; altKey: boolean; metaKey
 /** ⌘K "Cancel the transcription". */
 export const VOICE_CANCEL = "taskdesk:voice-cancel";
 
-/** The mic in the box's bar: starts a voice message. */
-export function VoiceMic({ voice }: { voice: Voice }) {
+/** The mic in the box's bar: starts a voice message. `onStart`: what must happen first, e.g. the closed reply box
+ *  opens (and takes the focus) so one click on its mic dictates, no click into the field first (#24). */
+export function VoiceMic({ voice, onStart }: { voice: Voice; onStart?: () => void }) {
   const tr = useT();
   if (voice.setup && !voice.recording)
     return (
@@ -259,7 +286,10 @@ export function VoiceMic({ voice }: { voice: Voice }) {
       className="voice-mic"
       data-hint="voice"
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => void voice.start()}
+      onClick={() => {
+        onStart?.();
+        void voice.start();
+      }}
       tip={voice.error ?? tr("Dictate: talk, the text comes into the box to edit · ⌃⌥R")}
       label={tr("Dictate")}
     >
@@ -362,7 +392,7 @@ function StillWave({ id, seconds, done = 0 }: { id: string; seconds: number; don
   return (
     <span className="voice-still" aria-hidden="true">
       {bars.map((b, i) => (
-        <i key={i} className={done > 0 && i / bars.length < done ? "played" : undefined} style={{ height: `${Math.round(b * 100)}%` }} />
+        <i key={i} className={done > 0 && i / bars.length < done ? "vbar played" : "vbar"} style={{ height: `${Math.round(b * 100)}%` }} />
       ))}
     </span>
   );

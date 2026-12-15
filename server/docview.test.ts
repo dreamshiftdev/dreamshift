@@ -105,6 +105,34 @@ test('number formats: dates, times, decimals, thousands, percent, currency', () 
   assert.equal(formatNumber(12345, '0.00E+00'), '1.23E+04');
   assert.equal(formatNumber(0.000123, '0.00E+00'), '1.23E-04');
   assert.equal(formatNumber(9.995, '0.00E+00'), '1.00E+01');
+  // Only #s after the point (#2829 follow-up): pad and group like fixed decimals; over 100 decimals no longer throws.
+  assert.equal(formatNumber(5.5678, '000.##'), '005.57');
+  assert.equal(formatNumber(1234.5, '#,##0.##'), '1,234.5');
+  assert.doesNotThrow(() => formatNumber(1.5, `0.${'0'.repeat(120)}`));
+});
+
+test('Excel preview shows AM and PM for 12-hour clocks', () => {
+  assert.equal(formatNumber(0, 'h:mm AM/PM'), '12:00 AM');
+  assert.equal(formatNumber(0.25, 'h:mm AM/PM'), '6:00 AM');
+  assert.equal(formatNumber(0.5, 'h:mm AM/PM'), '12:00 PM');
+  assert.equal(formatNumber(0.75, 'h:mm AM/PM'), '6:00 PM');
+  assert.equal(formatNumber((18 * 3600 + 5 * 60 + 9) / 86400, 'h:mm:ss AM/PM'), '6:05:09 PM');
+  assert.equal(formatNumber(46023.75, 'yyyy-mm-dd hh:mm AM/PM'), '2026-01-01 06:00 PM');
+  assert.equal(formatNumber(0.75, 'h AM/PM'), '6 PM');
+  assert.equal(formatNumber(0.75, 'h:mm "AM/PM"'), '18:00');
+  assert.equal(formatNumber(0.75, 'h:mm'), '18:00');
+});
+
+test('number formats: a comma after the last digit shows thousands or millions (a report "in thousands")', () => {
+  // Each comma that ends the digits divides by 1,000; one between digits stays the thousands separator.
+  assert.equal(formatNumber(1234567, '#,##0,'), '1,235');
+  assert.equal(formatNumber(1234567, '#,##0,"K"'), '1,235');
+  assert.equal(formatNumber(1234567, '0.0,,'), '1.2');
+  assert.equal(formatNumber(-1234567, '#,##0.0,,;(#,##0.0,,)'), '(1.2)');
+  assert.equal(formatNumber(987654321, '#,##0,,'), '988');
+  assert.equal(formatNumber(1500, '0,'), '2');
+  assert.equal(formatNumber(1234567, '#,##0'), '1,234,567', 'a comma between digits only separates');
+  assert.equal(formatNumber(1234567, '#,##0.00'), '1,234,567.00');
 });
 
 test('columns, CSV and links', () => {

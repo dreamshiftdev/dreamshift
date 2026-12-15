@@ -26,8 +26,8 @@ import { Acp, AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, goo
 import { deleteProviderKey } from './tokenstore.ts';
 import { setAside } from './setaside.ts';
 import { deleteSecret } from '../kit/lib/secrets.mjs';
-import { noteSecretCheck, putSecret, pw, removeSecret, secretKnown, serverSecret } from './secrets.ts';
-import { accountLoginCommand, activeAccount, accountOf as claudeAccountOf, claudeConfigured } from './accounts.ts';
+import { findSecret, noteSecretCheck, putSecret, pw, removeSecret, secretKnown, serverSecret } from './secrets.ts';
+import { accountLoginCommand, activeAccount, accountOf as claudeAccountOf, claudeConfigured, claudeSignedInQuiet } from './accounts.ts';
 import { agentEnvOf, agentKeyNames, agentStoreKey, loginMethodsOf, type LoginMethod, type MethodCommands } from './loginmethods.ts';
 import { tierModels, type TierModel } from './fallback.ts';
 import { openModel } from './openmodels.ts';
@@ -73,6 +73,9 @@ export type ProviderStatus = Provider & {
   signIn?: string;
   /** The person may set the address (local servers, custom endpoints); fixed for OpenRouter, Codex, Antigravity. */
   editableUrl: boolean;
+  /** Places where its agent cannot run now, with the reason in words (the person's computer: not installed or signed
+   *  in there, agentready.ts). Missing: it can run wherever its engine may (`caps`). */
+  places?: Record<string, string>;
   ready: boolean;
   status: string;
   keyCommand?: string;
@@ -1253,6 +1256,31 @@ function commandsOf(p: Provider, spec: AcpAgentSpec | undefined, person: string 
   }
   if (spec) return { acp: acpLoginCommand(spec) ?? null, acpStart: acpStart(spec), acpAuth: authMethodsOf(spec.id, person) };
   return {};
+}
+
+/** A provider's sign-in commands here, from its static methods (nothing run, nothing probed): a card watch matches a
+ *  card's command against them (cardwatch.ts). */
+export function loginCommandsOf(p: Provider, person: string | null | undefined): string[] {
+  const spec = p.kind === 'acp' ? agentSpec(p.agent) : undefined;
+  try {
+    return loginMethodsOf(p, place(), commandsOf(p, spec, person)).flatMap((m) => (m.command ? [m.command] : []));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Whether a provider is signed in for this person, for a card watch (cardwatch.ts): from what Taskdesk keeps only, no
+ * key value read, no network, no agent run, and never through another member's grant. null: cannot tell (a ChatGPT or
+ * Google sign-in of Codex, Antigravity, an ACP agent, a local server): such a card needs the agent's own `watch`.
+ */
+export function signedInQuiet(p: Provider, person: string | null): boolean | null {
+  if (p.kind === 'claude') return claudeSignedInQuiet(person);
+  const own = (name: string) => !!findSecret(pw(person), name);
+  // Signs in with an account of its own; its key is only one way in: a key there says yes, none says nothing.
+  if (p.kind === 'codex' || p.kind === 'antigravity' || p.kind === 'acp') return p.key && own(p.key) ? true : null;
+  if (!needsKey(p) || !p.key) return null;
+  return own(p.key);
 }
 
 /** Deduplicates concurrent live status checks for the same provider and person (e.g. several tasks hitting a limit at once). */

@@ -14,7 +14,7 @@ process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
-const { nextCron, jobZone, personZone, zoneOrNull, replanJobs } = await import('./cronzone.ts');
+const { nextCron, jobZone, personZone, sessionZoneEnv, zoneOrNull, replanJobs } = await import('./cronzone.ts');
 const { addJob, checkCron } = await import('./addjob.ts');
 const store = await import('./store.ts');
 const { callApi } = await import('./tools.ts');
@@ -56,6 +56,15 @@ test('*/1 in a day field is still a star, so the other day field alone decides (
   assert.equal(iso(nextCron('0 9 15 * */1', at('2026-12-16T10:00:00Z'), 'UTC')), '2027-01-15T09:00:00.000Z');
   // Both day fields unrestricted is still daily.
   assert.equal(iso(nextCron('0 9 */1 * */1', at('2026-12-14T10:00:00Z'), 'UTC')), '2026-12-15T09:00:00.000Z');
+});
+
+test('a day field that starts with * keeps its own step: both day fields must match (crontab(5))', () => {
+  // Odd days that are Mondays: not Tuesday the 15th, but Monday the 21st.
+  assert.equal(iso(nextCron('0 9 */2 * 1', at('2026-12-14T10:00:00Z'), 'UTC')), '2026-12-21T09:00:00.000Z');
+  // The 1st of a month on a Sunday, Tuesday, Thursday or Saturday: 1 Apr 2027 (a Thursday), not every such weekday.
+  assert.equal(iso(nextCron('0 9 1 * */2', at('2026-12-14T10:00:00Z'), 'UTC')), '2027-04-01T09:00:00.000Z');
+  // `1-31/2` does not start with *, so it is a restriction and the OR rule stays: odd days or Mondays.
+  assert.equal(iso(nextCron('0 9 1-31/2 * 1', at('2026-12-14T10:00:00Z'), 'UTC')), '2026-12-15T09:00:00.000Z');
 });
 
 test('across daylight saving time it stays 9:00 in Los Angeles', () => {
@@ -203,4 +212,12 @@ test("the agent's schedule tool: next run 9:00 in the person's zone (#1183)", as
   assert.equal(job.tz, LA);
   assert.match(cronWords(job.cron), /9:00/);
   assert.equal(laTime(job.nextRunAt), '09:00');
+});
+
+test("an agent turn gets the person's zone as TZ (#2864); none without a known zone or in an incognito task", () => {
+  saveSettings({ timeZone: LA });
+  assert.deepEqual(sessionZoneEnv({ owner: null }), { TZ: LA });
+  assert.deepEqual(sessionZoneEnv({ owner: null, incognito: true }), {});
+  saveSettings({ timeZone: null });
+  assert.deepEqual(sessionZoneEnv({ owner: null }), {});
 });

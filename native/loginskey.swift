@@ -151,8 +151,11 @@ func touchReason(_ title: String, _ info: String, fallback: String) -> String {
   if let first = head.first { head = first.lowercased() + String(head.dropFirst()) }
   if head.hasPrefix("login for ") { head = "approve " + head }
   let summary = head.isEmpty ? fallback : head
-  let details = info.trimmingCharacters(in: .whitespacesAndNewlines)
-  return details.isEmpty ? summary : "\(summary)\n\n\(details.prefix(1500))"
+  var details = info.trimmingCharacters(in: .whitespacesAndNewlines)
+  if details.count > 600 { details = String(details.prefix(600)) + "…" }
+  // macOS ends the sheet's text with a period of its own.
+  while details.hasSuffix(".") { details.removeLast() }
+  return details.isEmpty ? summary : "\(summary)\n\n\(details)"
 }
 
 /// Shows macOS's native Touch ID (or Mac password) sheet directly — no extra pre-dialog click.

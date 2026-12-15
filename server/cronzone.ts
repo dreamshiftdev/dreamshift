@@ -61,9 +61,10 @@ export function nextCron(expr: string, from: number, tz?: string | null): number
   const dow7 = parse(f[4], 0, 7, 6, true);
   const dow = dow7 && new Set([...dow7].map((v) => v % 7));
   if (!min || !hour || !dom || !mon || !dow) return null;
-  // `*/1` is still a star field, not a restriction: with a restricted other day field, that field alone decides.
-  // Only two restricted day fields use cron's OR rule below.
-  const anyDay = (field: string) => field === '*' || /^\*\/0*1$/.test(field);
+  // A day field that starts with `*` (`*`, `*/1`, `*/2`) is a star field, not a restriction (crontab(5)): with it the
+  // two day fields must both match, so `*/2` still keeps only every other day. Only two restricted day fields use
+  // cron's OR rule below.
+  const anyDay = (field: string) => field.startsWith('*');
   const domAny = anyDay(f[2]);
   const dowAny = anyDay(f[4]);
   const zone = zoneOrNull(tz) ?? undefined;
@@ -83,7 +84,7 @@ export function nextCron(expr: string, from: number, tz?: string | null): number
       d.setUTCHours(0, 0, 0, 0);
       continue;
     }
-    const dayOk = domAny && dowAny ? true : domAny ? dow.has(d.getUTCDay()) : dowAny ? dom.has(d.getUTCDate()) : dom.has(d.getUTCDate()) || dow.has(d.getUTCDay());
+    const dayOk = domAny || dowAny ? dom.has(d.getUTCDate()) && dow.has(d.getUTCDay()) : dom.has(d.getUTCDate()) || dow.has(d.getUTCDay());
     if (!dayOk) {
       d.setUTCDate(d.getUTCDate() + 1);
       d.setUTCHours(0, 0, 0, 0);
@@ -113,6 +114,18 @@ export function personZone(owner?: string | null): string | null {
     // Not a person of this server (any more).
     return null;
   }
+}
+
+/** A zone name as TZ reads it. Node also takes an offset such as "+05:30" as a zone, which TZ reads otherwise. */
+const ZONE_NAME = /^[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+)*$/;
+
+/** The TZ of an agent turn of this task (#2864): the person's zone, so the engine's "today" and `date` in its shell are
+ *  theirs, on every engine and place. Nothing without a known zone (the machine's own, as before) and nothing in an
+ *  incognito task (it knows nothing of the person). */
+export function sessionZoneEnv(task: { owner?: string | null; incognito?: boolean }): Record<string, string> {
+  if (task.incognito) return {};
+  const tz = personZone(task.owner);
+  return tz && ZONE_NAME.test(tz) ? { TZ: tz } : {};
 }
 
 /** The time zone a job of this task runs in: its own (set when it was made or edited in the app), else the person's

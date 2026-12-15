@@ -78,7 +78,7 @@ below do not change. Details: [care.md, "Report upstream"](care.md#4-report-upst
 | `GET /api/bug-reports/<id>` | an offered report of the person: `{id, status, task, report}` |
 | `POST /api/bug-reports/offer` | `{task ('self' for an agent), summary}`: puts the offer card up; with `{kind, title, text}` the agent's draft card with Send |
 | `POST /api/settings/bug-offers` | `{on: boolean}` |
-| `POST /api/tasks/<id>/reply` | a draft card: `{askId, text: 'report-send'|'report-no'}` (the owner only; Send answers `{ok, newTaskId}`). An offer card: `{askId, text: 'bug-github'|'bug-send'|'bug-look'|'bug-no'|'bug-never', note?, client?}`; `bug-github` answers `{ok, newTaskId}` |
+| `POST /api/tasks/<id>/reply` | a draft card: `{askId, text: 'report-send'\|'report-no'}` (the owner only; Send answers `{ok, newTaskId}`). An offer card: `{askId, text: 'bug-github'\|'bug-send'\|'bug-look'\|'bug-no'\|'bug-never', note?, client?}`; `bug-github` answers `{ok, newTaskId}` |
 
 Input: `{kind: 'bug'|'idea', text, task?, include?: {system, errors, steps, screenshot}, client?: {platform, version,
 device, screen, userAgent}, clientErrors?: string[], screenshot?: <data:image/png|jpeg;base64,…> or the path an
@@ -97,7 +97,7 @@ optional contact address, versions (Taskdesk version and commit, mode, Claude Co
 the task's engine, model, place kind, state, the last error and its technical steps (tool names, failed steps with
 their message, errors, statuses, the orchestrator's reasons; never what the person or the agent wrote), the client's
 and the service's last error lines about the task (with stacks), and the screenshot. Every text is masked before it is
-stored or sent: keys and tokens, `key=value` secrets, email addresses, phone numbers, IP addresses, home folders, the
+stored or sent: keys and tokens, `key=value` secrets, secret flags in commands (`--password x`, `--token x`, `curl -u name:password`), email addresses, phone numbers, IP addresses, home folders, the
 people's names, logins and Linux users, this machine's host name and tailnet names.
 
 ## Where it goes
