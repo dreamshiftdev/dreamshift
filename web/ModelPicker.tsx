@@ -459,7 +459,10 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
   const opts = optionsOf(models, providers, real);
   // An Automatic task with its own mode shows the mode ("Quality") instead of the routed model's reasoning level.
   const ownMode = task.route && !task.provider ? task.route.mode : undefined;
-  const detail = ownMode ? ROUTE_MODE_INFO[ownMode].label : triggerDetail(opts, task.traits);
+  // While Automatic is still picking ("Automatic · picking…") there is no model yet, so no level either: it shows once
+  // the pick is made.
+  const picking = task.route?.pick === 'pending' && (!task.provider || task.provider === 'claude');
+  const detail = ownMode ? ROUTE_MODE_INFO[ownMode].label : picking ? '' : triggerDetail(opts, task.traits);
   const detailParts = detail?.split(' · ') ?? [];
   const iconOnlyDetails = new Set(['Fast', 'Ultracode']);
   const visibleDetail = detailParts.filter((w) => !iconOnlyDetails.has(w)).map((w) => tr(w)).join(' · ');
