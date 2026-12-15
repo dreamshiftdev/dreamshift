@@ -30,7 +30,7 @@ import { toolItem } from '../web/toolitem.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
 import { markResearching, readInbox, threadOfTask } from './inbox.ts';
 import { isManagerTask, managerTurnEnded } from './inboxmanager.ts';
-import { combinePicks, deliveryOptions, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routePrompt, routeSystemFor, runModelFor, runModelOf, sessionOptions, taskRouteMode, upgradeReason, upText } from './modelroute.ts';
+import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routePrompt, routeSystemFor, runModelFor, runModelOf, sessionOptions, taskRouteMode, upgradeReason, upText } from './modelroute.ts';
 import type { RouteMode } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
 import { streamedLine, type Streamed } from './streamed.ts';
@@ -103,7 +103,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
-import { type Provider, KINDS, accountOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor, sharedSourceUser } from './providers.ts';
+import { type Provider, KINDS, accountOf, baseIdOf, orderedAccountsOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor, sharedSourceUser } from './providers.ts';
 import { requestCodexRelogin } from './relogin.ts';
 import { LimitBook, byRoom, exhaustedUntil, quotaText, resetsIn, roomOf, sameKindFirst, signedOutError } from './fallback.ts';
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
@@ -325,6 +325,28 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
     }
   }
   return null;
+}
+
+/**
+ * One provider per agent with several accounts (providers.ts accountsOf, like Claude's accounts): a task on Codex or
+ * Antigravity that starts a session takes the owner's first account in their order that is ready, fits where the task
+ * runs and is not limited (the limits Taskdesk saw and the last status checks, no live check here; a limit the turn
+ * hits moves it on, pickSubscription). A session lives in its account's own folder, so a task keeps its account while
+ * it has one there.
+ */
+function pickAccount(task: Task): Task {
+  const current = getProvider(task.provider);
+  if (task.incognito || !task.provider || current.id !== task.provider) return task;
+  const person = task.owner ?? null;
+  const accounts = orderedAccountsOf(baseIdOf(current.id), person);
+  if (accounts.length < 2) return task;
+  const fr = getTask(task.id)?.freshRun;
+  if ((task.sessionId && (task.sessionProvider ?? '') === current.id) || (fr?.sessionId && (fr.sessionProvider ?? '') === current.id)) return task;
+  const next = accounts.find((a) => !providerLimits.limited(person, a.id) && !probeExhausted.limited(person, a.id) && !skips(task, a.id) && fitsTask(a, task) && looksReady(a, person));
+  if (!next || next.id === current.id) return task;
+  updateTask(task.id, { provider: next.id });
+  activity(task.id, 'account', `${getProvider(baseIdOf(next.id)).name} account ${next.name}`);
+  return { ...task, provider: next.id };
 }
 
 /**
@@ -826,7 +848,7 @@ async function closeOne(taskId: string, person: string | null, peers: Peer[]): P
 type Pushed = { text: string; evIds: string[]; keep?: Pushed[]; note?: boolean };
 
 /** Messages for a running session. The person's replies go in while the agent works; the CLI acknowledges each one it reads. */
-class Inbox implements AsyncIterable<SDKUserMessage> {
+export class Inbox implements AsyncIterable<SDKUserMessage> {
   private items: SDKUserMessage[] = [];
   private waiter: ((r: IteratorResult<SDKUserMessage>) => void) | null = null;
   closed = false;
@@ -927,6 +949,32 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
   /** A message an earlier service gave the CLI and the CLI has not acknowledged yet (a reattach). */
   restore(uuid: string, p: Pushed) {
     this.unread.set(uuid, p);
+    this.restored.add(uuid);
+  }
+  /** Messages an earlier service wrote to the CLI (restore): this attach never writes them itself. */
+  private readonly restored = new Set<string>();
+  /** The SDK took this message but has not written it to the CLI under the relay yet (it holds it until Claude Code
+   *  answers `initialize`): nobody can take it back, and the CLI does not have it either. */
+  heldBySdk(uuid: string, relay: Pick<RelayChild, 'gaveUser'> | undefined): boolean {
+    return !!relay && this.unread.has(uuid) && !this.restored.has(uuid) && !relay.gaveUser(uuid) && !this.items.some((m) => (m as { uuid?: string }).uuid === uuid);
+  }
+  /**
+   * A detach of a session under the relay: takes out every message the CLI was never given (`given` false), in the
+   * order they were pushed, with the ones the SDK has not taken yet. The SDK takes a message from the inbox before it
+   * writes it: while Claude Code has not answered `initialize` it holds them in its own memory (its prompt hold), and
+   * those die with this service. Counted as "given", they were restored after the restart as unread, never sent again,
+   * and kept the session open for good (a session that answered `initialize` only after 7 minutes).
+   */
+  takeNotGiven(given: (uuid: string) => boolean): Pushed[] {
+    const out: Pushed[] = [];
+    for (const [uuid, p] of [...this.unread]) {
+      if (this.restored.has(uuid) || given(uuid)) continue;
+      this.unread.delete(uuid);
+      out.push(p);
+    }
+    // Not taken by the SDK yet, so never given either: their entries were taken above, in order.
+    this.items.splice(0);
+    return out;
   }
   /** The messages no session will read (a stop, an error): they lose their "Queued" mark. */
   settle() {
@@ -1077,13 +1125,29 @@ function chatHooks(task: Task, fresh: boolean): Options['hooks'] | undefined {
         matcher: 'compact',
         hooks: [
           async () => ({
-            hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'compact', Date.now(), isMultiplayer() ? homeOf(task) : undefined, personZone(task.owner)) },
+            hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: compactChatContext(task) },
           }),
         ],
       },
     ],
   };
 }
+
+/** What a chat task's session gets after a compaction: its open threads and the last two days (chatlog.ts). Claude Code
+ *  through chatHooks, Codex through its own SessionStart hook (kit/hooks/chat-context.mjs → `chatContextFor`). */
+function compactChatContext(task: Task): string {
+  return chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'compact', Date.now(), isMultiplayer() ? homeOf(task) : undefined, personZone(task.owner));
+}
+
+/** The chat context for the Codex hook's request (index.ts, `/mcp/<task>/.chat-context`, task token checked there);
+ *  null for a task that is no chat. */
+export function chatContextFor(taskId: string): string | null {
+  const task = getTask(taskId);
+  return task && isChat(task) ? compactChatContext(task) : null;
+}
+
+/** The address of that request for a Codex turn (codexHooks). */
+export const CHAT_CONTEXT = '.chat-context';
 
 /** The step list's rule next to each message: the same rule in the long system prompt (`agentAppend`) alone was not
  *  enough, Sonnet made no list for any of four messages with 2–3 tasks; with this line beside the message it did. */
@@ -1620,11 +1684,11 @@ export const agentDevices = (task: Pick<Task, 'owner'>) => ({
   language: getSettings(task.owner ?? currentPerson()).language,
 });
 
-/** A scheduled run's model (runModelOf: Claude's names) on the task's provider: Claude as it is, another provider its
- *  own fast model for "sonnet" (modelroute.ts runModelFor). {} keeps the task's model. */
+/** A scheduled run's model (runModelOf) on the task's provider: Claude as it is, another provider its own fast model
+ *  for "sonnet" and "haiku", its own model id as it is (modelroute.ts runModelFor). {} keeps the task's model. */
 async function runModelOn(p: Provider, runModel: string | null | undefined, owner: string | null | undefined): Promise<{ model?: string }> {
   if (!runModel) return {};
-  const fast = p.kind === 'claude' || runModel !== 'sonnet' ? '' : (await tierModelsFor(p, owner ?? null).catch(() => ({ fast: '' }))).fast;
+  const fast = p.kind === 'claude' || (runModel !== 'sonnet' && runModel !== 'haiku') ? '' : (await tierModelsFor(p, owner ?? null).catch(() => ({ fast: '' }))).fast;
   const m = runModelFor(p.kind, runModel, fast);
   return m ? { model: m } : {};
 }
@@ -1651,7 +1715,8 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     if (t)
       updateTask(t.id, {
         busy: true,
-        queue: [...t.queue, { text: text + note, mode }, ...after.map((p) => ({ text: p.text, mode }))],
+        // With their chat rows: a reattach after the start pushes them into the session like any queued message.
+        queue: [...t.queue, { text: text + note, mode, evIds }, ...after.map((p) => ({ text: p.text, mode, evIds: p.evIds }))],
         ...(answers && !openAsks(t.id).length ? { status: mode === 'continue' ? 'working' : 'input', pending: mode === 'continue' ? null : 'reply' } : {}),
       });
     for (const id of [...evIds, ...after.flatMap((p) => p.evIds)]) patchEvent(task0.id, id, { queued: false });
@@ -1770,6 +1835,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   const turnText = own;
   const ownIds = evIds;
   let taken: Pushed[] = [];
+  task = pickAccount(task);
   const provider = getProvider(task.provider);
   const removed = !!task.provider && provider.id !== task.provider;
   // Fresh scheduled runs (WorkflowJob.fresh): the run and its own follow-ups go on in the run's session. The person
@@ -1894,8 +1960,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
 
   // The step list's rule before each message, as Claude Code gets it from its prompt hook (stepListHooks): the other
   // engines have no such hook, so it goes in front of the message the engine reads (not the one the chat shows).
+  // Not in front of a slash command: the engines find `/compact` only at the start of the message.
   const planTool = PLAN_TOOL[engineOf(provider)];
-  if (planTool && !isChat(task) && !task.incognito) message = `[Taskdesk: ${stepListNote(task.id, planTool)}]\n\n${message}`;
+  if (planTool && !command && !isChat(task) && !task.incognito) message = `[Taskdesk: ${stepListNote(task.id, planTool)}]\n\n${message}`;
 
   await driveTurn(task, run, provider, async () => {
     providerOf(task);
@@ -1950,18 +2017,15 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
 
 /** The SDKs' words for an engine that is missing or too old, as one plain sentence. "is not installed" / "is too old"
  *  keep these out of bug report offers (`notABug`), and none is retried. */
-const TOO_OLD = 'Claude Code is too old, Taskdesk needs 2.1.327 or newer. Update it (claude update, or: curl -fsSL https://claude.ai/install.sh | bash), then press Resume.';
 const ENGINE_MISSING: [RegExp, string][] = [
   [/^Claude Code native binary not found\b/, 'Claude Code is not installed here, so the agent cannot start. Install it (curl -fsSL https://claude.ai/install.sh | bash), then press Resume.'],
   [/^Unable to locate Codex CLI binaries\b/, 'The Codex CLI is not installed here, so the agent cannot start. Pick another model for this task or install Taskdesk again, then press Resume.'],
-  [/^This Claude Code is too old to read MCP servers over stdin\b/, TOO_OLD],
-  // Settings in the initialize request (2.1.327+): an older Claude Code does not confirm them, or does not know the flag.
-  [/^Claude Code did not confirm the (\w+ )?settings sent in the initialize request\b|unknown option '--(await-initialize|initialize-fields)/, TOO_OLD],
+  [/^This Claude Code is too old to read MCP servers over stdin\b/, 'Claude Code is too old, Taskdesk needs 2.1.326 or newer. Update it (claude update, or: curl -fsSL https://claude.ai/install.sh | bash), then press Resume.'],
 ];
 
 /** The error a turn ends with: a missing engine in plain words, else the error with the run-as wrapper's refusal. */
 export function turnErrorText(error: string, refusal: string | null, stderrTail?: string | null): string {
-  const missing = ENGINE_MISSING.find(([re]) => re.test(error.trim()) || (!!stderrTail && re.test(stderrTail)));
+  const missing = ENGINE_MISSING.find(([re]) => re.test(error.trim()));
   return missing ? missing[1] : withStderrTail(withRefusal(error, refusal), stderrTail);
 }
 
@@ -1971,6 +2035,8 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
   run.engineKind = engineOf(provider);
   try {
     await go();
+    // An engine may also return without an error after a stop (the Codex lookups, a turn attached again).
+    if (run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
   } catch (err) {
     // A Send now that had to end the session (sendNowWatchdog) is no stop: the messages sent now start the next turn.
     if (run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
@@ -2029,6 +2095,13 @@ function keepUnread(taskId: string, msgs: Pushed[]) {
 function heldMessages(taskId: string): Pushed[] {
   const shown = shownIds(taskId);
   return (getTask(taskId)?.unread ?? []).filter((m) => !m.evIds.length || m.evIds.some((id) => shown.has(id)));
+}
+/** The texts of the held messages, for another task that reads them in this one's place (a merge): they wait here no more. */
+export function takeUnread(taskId: string): string[] {
+  const held = heldMessages(taskId);
+  if (getTask(taskId)?.unread?.length) updateTask(taskId, { unread: [] });
+  for (const m of held) for (const id of m.evIds) patchEvent(taskId, id, { queued: false, sendingNow: false });
+  return held.map((m) => m.text);
 }
 const shownIds = (taskId: string) => new Set(getEvents(taskId).filter((e) => !e.hidden).map((e) => e.id));
 
@@ -2361,7 +2434,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       mcpServers: incog ? {} : { ...servers, ...(remote || onMac ? {} : limitServers(vaultServers(task), only)), taskdesk: taskdeskServer(task.id, run.outcome) },
       // SDK 0.3.333 sends the servers in the initialize request, which needs Claude Code 2.1.326+. The person's Mac and
       // SSH places run their own Claude Code (a Mac had 2.1.278): there the old --mcp-config flag, which every version reads.
-      ...deliveryOptions(remote || onMac),
+      ...(remote || onMac ? { mcpServersDelivery: 'argv' as const } : {}),
       // On the Mac its own MCP servers (~/.claude.json, the project's) come in too.
       strictMcpConfig: incog ? true : onMac ? false : only ? true : personMcp ? personMcp.strict : true,
       disallowedTools: ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', ...(computerUseOn(getSettings(owner?.id ?? null).features) ? [] : CUA_OFF_TOOLS)],
@@ -2795,7 +2868,8 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     ...(incog ? {} : { project_doc_fallback_filenames: ['CLAUDE.md'] }),
     // The checks Claude Code runs before a tool call (the Bot's level, the person's and the project's PreToolUse hooks):
     // Codex runs them as its own hook (codexhooks.ts, kit/hooks/engine-guard.mjs). Not in an incognito box.
-    ...(incog || away ? {} : { hooks: codexHooks(process.execPath, kitDir(), task.bot ? (task.bot.level ?? 1) : null) }),
+    // A chat task (WhatsApp) also gets its context back after Codex compacts, like Claude Code's chatHooks.
+    ...(incog || away ? {} : { hooks: codexHooks(process.execPath, kitDir(), task.bot ? (task.bot.level ?? 1) : null, isChat(task) && !run.fresh ? `http://127.0.0.1:${PORT}/mcp/${task.id}/${CHAT_CONTEXT}` : undefined) }),
     // Heavy-job slots (heavy.ts): Codex has no hook that can change a command, so its shell reads kit/bin/heavy-env
     // (BASH_ENV), which takes a slot for a heavy command. Set through its own config, so it reaches every shell. Not on
     // another place: its shell has no kit and its commands use that machine, not this one.
@@ -4962,9 +5036,6 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
       persistSession: false,
       env: owner ? sdkEnv() : providerEnv(p, model, fromServer?.env),
       ...(settings ? { settings } : {}),
-      // The settings (another provider's endpoint) on stdin, off the command line every local user can read; another
-      // place runs its own Claude Code, which may be too old for that.
-      ...deliveryOptions(remote),
       ...(o.abort ? { abortController: o.abort } : {}),
     },
   });
@@ -5427,7 +5498,6 @@ async function withSession<T>(task: Task, fn: (q: ReturnType<typeof query>) => P
       mcpServers: {},
       env: { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task), ...sessionZoneEnv(task) },
       ...(settings ? { settings } : {}),
-      ...deliveryOptions(remote || onMac),
       ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(place, cwd, secrets, (d) => /error/i.test(d) && console.error(`[${task.id}@${place.id}] ${d.trim()}`)) } : {}),
       ...(onMac ? { spawnClaudeCodeProcess: macSpawner(owner?.id ?? null, task.id, cwd, provider.kind === 'claude' ? (login.env.CLAUDE_CODE_OAUTH_TOKEN ?? null) : null, login.env.ANTHROPIC_API_KEY ?? null) } : {}),
       ...(spawner ? { spawnClaudeCodeProcess: spawner.spawn } : {}),
@@ -5900,8 +5970,9 @@ async function sendNowOne(taskId: string, eventId: string) {
   for (const [i, [uuid, p]] of list.entries()) {
     const ok = back[i];
     if (!ok) {
-      // The CLI has it already (read, or held through a compaction): it no longer waits in the queue.
-      if (at < 0 || i <= at) markTaken(taskId, p);
+      // The CLI has it already (read, or held through a compaction): it no longer waits in the queue. One the SDK still
+      // holds (Claude Code has not answered `initialize`) stays queued: it goes in once Claude Code is up.
+      if ((at < 0 || i <= at) && !inbox.heldBySdk(uuid, run.relay)) markTaken(taskId, p);
       continue;
     }
     inbox.unread.delete(uuid);
@@ -6114,7 +6185,8 @@ async function detach(taskId: string, run: Run): Promise<void> {
   }
   const engine = run.engine?.snap() ?? undefined;
   const t = getTask(taskId);
-  const unsent = [...run.inbox.takeUnsent(), ...run.inbox.late, ...run.inbox.held];
+  // Under the relay only what reached Claude Code's stdin stays unread for the next service; the rest waits in the queue.
+  const unsent = [...(relay ? run.inbox.takeNotGiven((uuid) => relay.gaveUser(uuid)) : run.inbox.takeUnsent()), ...run.inbox.late, ...run.inbox.held];
   run.inbox.late.length = 0;
   run.inbox.held.length = 0;
   // Codex and agy reach Taskdesk's MCP endpoint with the task's token, and so does a Claude session through its
@@ -6967,12 +7039,28 @@ export async function nameJobs(taskId?: string): Promise<void> {
   }
 }
 
+/** One quick answer from a given provider and model without a task (the dictation clean-up on a Codex or Antigravity
+ *  subscription): a throwaway task in the home folder, owned by `person`, read-only, one turn. */
+export async function askProviderOnce(provider: string, model: string, system: string, prompt: string, person: string | null | undefined): Promise<string> {
+  const p = getProvider(provider);
+  const now = Date.now();
+  const scratch = { id: `small-${randomUUID().slice(0, 8)}`, title: '', prompt, cwd: os.homedir(), createdAt: now, updatedAt: now, provider: p.id, model: model || (p.models.find(Boolean) ?? ''), ...(person ? { owner: person } : {}) } as unknown as Task;
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 20_000);
+  try {
+    return await oneShot(scratch, { system, prompt, small: true, maxTurns: 1, abort: ac, ...(model ? { model } : {}) });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * One short answer from a small Claude model (Taskdesk's own decisions). Single-user: on this machine with its login.
  * Multiplayer: about a task it runs as the task's owner on their account (like the orchestrator); without a task it
- * uses the first usable account the company owns or shares with everyone, and gives no answer when there is none.
+ * uses the first usable account the company owns or shares with everyone; with none, `opts.person`'s own other
+ * provider (Codex, Gemini, OpenRouter, …), else no answer.
  */
-export async function askSmall(system: string, prompt: string, task?: Task, opts: { model?: string } = {}): Promise<string> {
+export async function askSmall(system: string, prompt: string, task?: Task, opts: { model?: string; person?: string | null } = {}): Promise<string> {
   // The Claude model: haiku for Taskdesk's own quick decisions; a caller may ask for another (the dictation clean-up: sonnet).
   const small = opts.model ?? 'haiku';
   const other = async (t: Task) => {
@@ -7010,7 +7098,12 @@ export async function askSmall(system: string, prompt: string, task?: Task, opts
     env = sdkEnv();
   } else if (mp) {
     const login = sharedLogin();
-    if (!login) return '';
+    if (!login) {
+      // No shared Claude account: the person's own other provider, as their throwaway one-shot (a server where people
+      // use ChatGPT or Gemini). No person known: no answer.
+      const use = opts.person ? smallAskProvider(opts.person) : null;
+      return use ? askProviderOnce(use.provider, use.model ?? '', system, prompt, opts.person) : '';
+    }
     env = providerEnv(p, small, login.secrets);
   } else {
     env = providerEnv(p, small, fromServer?.env);

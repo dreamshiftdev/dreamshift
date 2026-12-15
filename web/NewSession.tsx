@@ -25,7 +25,7 @@ import { getCaps } from './caps.ts';
 import { REPEAT_OFF, repeatWords, toCron, type Repeat } from './repeat.ts';
 import { PickPopover, RepeatPicker } from './Repeat.tsx';
 import { useT } from './i18n.ts';
-import { Notice, Empty, Chip, Button, IconButton, Kbd } from "./ui.tsx";
+import { Notice, Empty, Chip, Button, IconButton, Kbd, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { chipClass } from "./ui/classes.ts";
@@ -65,7 +65,7 @@ const AUTO_HINT = 'Picks the folder from the task, or makes one';
 const INSTRUCTIONS_PROMPT =
   'Write a short AGENTS.md for this folder: what the project is, how to build, test and run it, and the rules an agent must follow here. Read the code first; keep it under 60 lines. Then add a CLAUDE.md that holds only the line @AGENTS.md, so every agent reads the same instructions.';
 
-export function FolderPicker({ folders, current, onPick, onClose }: { folders: Folder[]; current: string; onPick: (p: string) => void; onClose: () => void }) {
+export function FolderPicker({ folders, current, onPick, onClose, loading = false }: { folders: Folder[]; current: string; onPick: (p: string) => void; onClose: () => void; /** the folder list is still on its way: rows shimmer, never "No folder matches." */ loading?: boolean }) {
   const tr = useT();
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
@@ -113,7 +113,8 @@ export function FolderPicker({ folders, current, onPick, onClose }: { folders: F
         }}
       />
       <div className="pick-list" ref={listRef}>
-        {rows.length === 0 && <Empty>{tr('No folder matches.')}</Empty>}
+        {rows.length === 0 && !loading && <Empty>{tr('No folder matches.')}</Empty>}
+        {loading && !q.trim() && <SkeletonRows rows={4} label={tr('Loading…')} />}
         {rows.map((r, i) => {
           const isAuto = r.path === AUTO_FOLDER;
           const section = r.typed || isAuto ? '' : r.recent ? 'Recent' : 'Repositories';
@@ -195,6 +196,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   /** Automatic's mode for this task only (none: the person's setting). */
   const [autoMode, setAutoMode] = useState<RouteMode | undefined>(undefined);
   const [folders, setFolders] = useState<Folder[]>([]);
+  const [foldersLoading, setFoldersLoading] = useState(true);
   const [info, setInfo] = useState<(GitInfo & { exists: boolean; instructions?: boolean }) | null>(null);
   const [picker, setPicker] = useState<'folder' | 'model' | 'place' | 'repeat' | 'project' | null>(() => (repeatNext ? ((repeatNext = false), 'repeat') : null));
   // Repeat (web/repeat.ts): the task starts now and runs again on this schedule (a job the service adds, server/addjob.ts).
@@ -236,7 +238,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   }, []);
 
   useEffect(() => {
-    api.folders().then(setFolders).catch(() => {}); // A failed list only leaves the folder picker empty.
+    api.folders().then(setFolders).catch(() => {}).finally(() => setFoldersLoading(false)); // A failed list only leaves the folder picker empty.
     api
       .setup()
       .then((s) => setCanIncognito(!!s.incognito))
@@ -475,6 +477,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   // Repeat (web/repeat.ts): a chip in both rows, folders (Developer) and projects.
   const repeatChip = !privateOn && (
                 <PickPopover
+                  below
                   open={picker === 'repeat'}
                   onOpenChange={(o) => (o ? setPicker('repeat') : closePicker())}
                   label={tr('Repeat')}
@@ -552,6 +555,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                   the row stays one line however many projects there are. Its last row makes a new project. */}
               {newProject === null ? (
                 <PickPopover
+                  below
                   open={picker === 'project'}
                   onOpenChange={(o) => (o ? setPicker('project') : closePicker())}
                   label={tr('Project')}
@@ -692,6 +696,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                   </IconButton>
                   {!incognito && developer && (
                     <PickPopover
+                      below
                       open={picker === 'folder'}
                       onOpenChange={(o) => (o ? setPicker('folder') : closePicker())}
                       frame={frame}
@@ -707,6 +712,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                     >
                       <FolderPicker
                         folders={folders}
+                        loading={foldersLoading}
                         current={cwd}
                         onClose={closePicker}
                         onPick={(p) => {
@@ -728,6 +734,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                 <span className="bar-right">
                   {!privateOn && !incognito && developer && places && places.length > 1 && (
                     <PickPopover
+                      below
                       open={picker === 'place'}
                       onOpenChange={(o) => (o ? setPicker('place') : closePicker())}
                       frame={frame}
@@ -756,6 +763,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                   {/* Developer off: every task on the default (Automatic); the model picker is Developer detail. */}
                   {developer && (
                     <PickPopover
+                      below
                       open={picker === 'model'}
                       onOpenChange={(o) => (o ? setPicker('model') : closePicker())}
                       frame={frame}

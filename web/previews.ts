@@ -1,4 +1,5 @@
 // Pure parts of the Previews rows (web/artifacts.ts, the Artifacts tab), tested in server/previews.test.ts.
+import { clip } from './imagerefs.ts';
 
 /** What a preview row says: the agent's label, else the page's host and path. A host name is cut to its first label
  *  (host.tailXXXX.ts.net: host); an IP address stays whole, or 127.0.0.1 would show as "127". */
@@ -17,6 +18,31 @@ export function previewName(p: { url: string; label: string }): string {
   } catch {
     return p.url;
   }
+}
+
+/** The Preview tab's name for the page it shows, short like a browser tab's: the agent's label without a trailing
+ *  "(…)" note or a file's extension; without a label, a site by its name ("Google" for www.google.com/search?…),
+ *  a page on this computer by host and port. At most TAB_NAME_MAX characters, then "…". */
+export const TAB_NAME_MAX = 24;
+export function previewTabName(p: { url: string; label: string }): string {
+  let name = p.label.trim().replace(/\s*\([^()]*\)$/, '').replace(/\.(html?|pdf|md|svg|png|jpe?g|webp|gif|docx?|xlsx?|pptx?|csv|txt)$/i, '');
+  if (!name) {
+    try {
+      const u = new URL(p.url);
+      const local = /^(localhost|127\.|\[|\d{1,3}(\.\d{1,3}){3}$)/.test(u.hostname);
+      if (/^https?:$/.test(u.protocol) && !local) {
+        const parts = u.hostname.replace(/^www\./, '').split('.');
+        // example.co.uk: the name is before the two-part ending.
+        const two = parts.length > 2 && parts[parts.length - 1].length === 2 && /^(co|com|org|net|gov|ac|edu)$/.test(parts[parts.length - 2]);
+        const site = parts[Math.max(0, parts.length - (two ? 3 : 2))];
+        name = site.charAt(0).toUpperCase() + site.slice(1);
+      } else name = local ? u.host : previewName(p);
+    } catch {
+      name = previewName(p);
+    }
+  }
+  // Never through an emoji: half a surrogate pair shows as a replacement character in the tab.
+  return name.length > TAB_NAME_MAX ? `${clip(name, TAB_NAME_MAX - 1).trimEnd()}…` : name;
 }
 
 /** How long ago, short: now, 5 min, 2 h, 3 d. */
@@ -91,4 +117,15 @@ export function previewDetail(url: string): string {
   } catch {
     return url;
   }
+}
+
+/** The widget page (the agent's `widget` tool) that should open beside the chat now: the task's newest page when it
+ *  is a widget this device has not shown yet (`seen`: the time of the newest one it opened for this task; `since`:
+ *  when this device started the rule, so widgets from before it stay in the chat). Null for anything else: a file
+ *  or a web page the agent opened is not shown again here (that is open_artifact's own message). Like the phone apps'
+ *  "unseen" page (ios/Taskdesk/Previews.swift `unseen`), so a widget opens wherever the person comes to its task. */
+export function widgetToOpen<P extends { url: string; at: number }>(previews: P[] | undefined, seen: number | undefined, since: number): P | null {
+  const p = previews?.[0];
+  if (!p || previewThumb(p.url) !== 'page') return null;
+  return p.at > Math.max(seen ?? 0, since) ? p : null;
 }

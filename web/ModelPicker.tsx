@@ -13,7 +13,8 @@ import { Logo } from './Logo.tsx';
 import { barOptions, claudeOptions, columnOptions, currentValue, nextTraits, reasoningOf, triggerDetail, validTraits, type OptionDescriptor, type Traits } from './modeloptions.ts';
 import { FAV, favKey, foldAccounts, foldPicks, forPlace, initialTab, kindTags, readRecents, routeModeOption, rowsFor, ROUTE_MODE_ID, ROUTE_MODE_INFO, saveRecent, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
 import { AUTO_PICK, isAutoPick, useModels, type Pick } from './Models.tsx';
-import { Badge, Chip, Segmented, Kbd } from './ui.tsx';
+import { Badge, Chip, Segmented, Kbd, SkeletonRows } from './ui.tsx';
+import { accountLabel, accountOf, agentIdOf, providerOf } from './provideraccount.ts';
 import { Button as UiButton } from './components/ui/button.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from './components/ui/popover.tsx';
@@ -80,9 +81,10 @@ function useFavorites(): [Fav[], (f: Fav) => void] {
 /** The options of a model: what the service says, else Claude's own table. */
 export function optionsOf(models: Model[], providers: ProviderStatus[], p: Pick): OptionDescriptor[] {
   if (isAutoPick(p)) return [];
-  const m = models.find((x) => x.provider === p.provider && x.id === p.model);
+  const prov = providerOf(p.provider, providers);
+  const m = models.find((x) => x.provider === (prov?.id ?? p.provider) && x.id === p.model);
   if (m?.options) return m.options;
-  const kind = providers.find((x) => x.id === p.provider)?.kind ?? (p.provider === 'claude' || !p.provider ? 'claude' : undefined);
+  const kind = prov?.kind ?? (p.provider === 'claude' || !p.provider ? 'claude' : undefined);
   return kind === 'claude' ? claudeOptions(p.model) : [];
 }
 
@@ -94,7 +96,7 @@ const OPEN_KEY = isMac ? OPEN_KEY_MAC : 'Ctrl+Shift+M'; // i18n-ignore: key name
 export function ModelPicker({
   models,
   providers: allProviders,
-  current,
+  current: given,
   onPick,
   onClose,
   only,
@@ -135,7 +137,11 @@ export function ModelPicker({
   onAutoMode?: (m: RouteMode, was: RouteMode) => void;
 }) {
   const tr = useT();
+  const { loaded: modelsLoaded } = useModels();
   const providers = useMemo(() => forPlace(allProviders, place), [allProviders, place]);
+  // A task on one of an agent's accounts (`codex-3`) picks within its agent (provideraccount.ts); picking the agent keeps the account.
+  const agentId = isAutoPick(given) ? given.provider : agentIdOf(given.provider, providers);
+  const current = useMemo(() => (agentId === given.provider ? given : { ...given, provider: agentId }), [given, agentId]);
   const [allFavs, toggleFav] = useFavorites();
   const [q, setQ] = useState('');
   const [allRecents] = useState(readRecents);
@@ -293,7 +299,8 @@ export function ModelPicker({
             />
           </div>
           <div className="mp-list" ref={list} role="listbox">
-            {rows.length === 0 && <div className="mp-empty">{tab === FAV && !q ? tr('No favorites yet') : tr('No models found')}</div>}
+            {rows.length === 0 && !modelsLoaded && <SkeletonRows rows={5} label={tr('Loading…')} className="px-3" />}
+            {rows.length === 0 && modelsLoaded && <div className="mp-empty">{tab === FAV && !q ? tr('No favorites yet') : tr('No models found')}</div>}
             {rows.map((r, i) => {
               if (r.kind === 'more')
                 return (
@@ -448,11 +455,16 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
   const btn = useRef<HTMLButtonElement>(null);
   const frame = useRef({ getBoundingClientRect: () => (btn.current?.closest('.composer') ?? btn.current)?.getBoundingClientRect() ?? new DOMRect() });
   const current: Pick = task.route && !task.provider ? AUTO_PICK : { provider: task.provider || 'claude', model: task.model };
-  const real: Pick = { provider: task.provider || 'claude', model: task.model };
+  // A task on one of an agent's accounts (`codex-3`) shows as its agent; the account's email is in the tooltip.
+  const real: Pick = { provider: agentIdOf(task.provider, providers), model: task.model };
+  const account = accountOf(task.provider, providers);
   const opts = optionsOf(models, providers, real);
   // An Automatic task with its own mode shows the mode ("Quality") instead of the routed model's reasoning level.
   const ownMode = task.route && !task.provider ? task.route.mode : undefined;
-  const detail = ownMode ? ROUTE_MODE_INFO[ownMode].label : triggerDetail(opts, task.traits);
+  // While Automatic is still picking ("Automatic · picking…") there is no model yet, so no level either: it shows once
+  // the pick is made.
+  const picking = task.route?.pick === 'pending' && (!task.provider || task.provider === 'claude');
+  const detail = ownMode ? ROUTE_MODE_INFO[ownMode].label : picking ? '' : triggerDetail(opts, task.traits);
   const detailParts = detail?.split(' · ') ?? [];
   const iconOnlyDetails = new Set(['Fast', 'Ultracode']);
   const visibleDetail = detailParts.filter((w) => !iconOnlyDetails.has(w)).map((w) => tr(w)).join(' · ');
@@ -484,7 +496,7 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
         <PopoverAnchor virtualRef={frame} />
         <PopoverTrigger asChild>
         <Btn ref={btn} className={`mp-trigger${open ? ' open' : ''}`} aria-label={triggerLabel}
-          data-tip={`${taskLabel(task)}${detail ? ` · ${tr(detail)}` : ''} · ${OPEN_KEY}`}>
+          data-tip={`${taskLabel(task)}${account ? ` · ${accountLabel(account)}` : ''}${detail ? ` · ${tr(detail)}` : ''} · ${OPEN_KEY}`}>
           <Logo kind={providerKind(task.provider) ?? (task.provider || 'claude')} size={16} />
           <span className="mp-trigger-name">{shortName}</span>{' '}
           {detail && (
@@ -512,7 +524,7 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
               onAutoMode={(m, was) => void api.setRouteMode(task.id, m, was).catch(() => {})}
               onClose={() => setOpen(false)}
               onPick={(p, t) => {
-                if (p.provider !== current.provider || p.model !== current.model) void api.setModel(task.id, p.provider, p.model).catch(() => {});
+                if (p.provider !== (isAutoPick(current) ? current.provider : real.provider) || p.model !== current.model) void api.setModel(task.id, p.provider, p.model).catch(() => {});
                 if (isAutoPick(p)) return;
                 if (t && JSON.stringify(t) !== JSON.stringify(task.traits ?? {})) void api.setTraits(task.id, t, task.traits ?? {}).catch(() => {});
               }}
