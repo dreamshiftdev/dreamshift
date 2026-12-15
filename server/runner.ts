@@ -4500,7 +4500,7 @@ async function settleTurn(taskId: string, run: Run) {
   }
   // Shortly after service startup, give an unexplained Codex exit one retry before provider fallback or an error card.
   const provider = getProvider(task.provider);
-  if (outcome.error && outcome.codexBareExit && engineOf(provider) === 'codex' && inRestartWindow() && !retryingRestart.has(taskId)) {
+  if (outcome.error && !run.compactOnly && outcome.codexBareExit && engineOf(provider) === 'codex' && inRestartWindow() && !retryingRestart.has(taskId)) {
     retryingRestart.add(taskId);
     run.keepFresh = true;
     // The messages Codex did not read wait in Task.unread (above); a fresh run's own prompt goes into its retry.
@@ -6190,6 +6190,7 @@ async function reattach(t: Task, snap: RelaySnap, queued: Task['queue'], asked: 
   updateTask(t.id, { busy: true });
   // With their chat rows, which lose "Queued" when the agent reads them.
   for (const q of queued) run.inbox.push(q.text, q.evIds);
+  if (queued.length) run.compactOnly = false;
   const provider = getProvider(t.provider);
   let fellBack = false;
   console.log(`[${t.id}] attaching again to its session (offset ${snap.offset}, ${snap.pending.length} open request(s))`);
