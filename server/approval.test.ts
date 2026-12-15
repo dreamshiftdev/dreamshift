@@ -143,3 +143,9 @@ test('approvedNote names what was approved and says to continue', () => {
   const a = ask() as Extract<ChatEvent, { kind: 'ask' }> & { approval: Approval };
   assert.match(approvedNote(a, 'Alex'), /Alex approved "Production release v0.2.7".*Continue\./);
 });
+
+test('parseApproval: a label cut at 120 never ends in half an emoji', () => {
+  const a = parseApproval({ url: 'https://example.com/ok', label: `${'a'.repeat(119)}🚀 deploy` });
+  assert.ok(typeof a !== 'string');
+  assert.equal(a.label, 'a'.repeat(119));
+});

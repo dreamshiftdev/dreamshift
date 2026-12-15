@@ -9,3 +9,5 @@ paths:
 Approval cards (passkey OKs on another site's page, e.g. a production guard): `approval` on ask_user, `server/approval.ts` (checks, the `check` poller run from `startTimers` in `runner.ts`), web `web/approval.ts` (popup) + the box in `Dock.tsx`, Mac app `electron/approval.cjs` (a small Chrome app window), iPhone `ApprovalButton` in `ios/Taskdesk/Dock.swift` (Safari sheet). Spec: docs/cards.md, "Approval cards".
 
 See also (notes that name the same files; read them before you change shared rules): `cards-iphone`.
+
+The label is cut at 120 with `clip` (`parseApproval`): never half an emoji, which the iPhone cannot decode. Test in `server/approval.test.ts`.
