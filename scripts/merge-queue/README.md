@@ -38,6 +38,11 @@ requests. The TestFlight decision also retries when GitHub drops a run that neve
 (`scripts/testflight-decide.sh`). The iOS simulator workflow (`ios.yml`) checks master hourly and skips hours
 without changes to app inputs.
 
+On a branch, a manual iOS or Android build checks for a newer manual request as soon as its runner starts. If one
+is already queued for the same branch and build scope, the older job returns the runner before checkout and
+build setup. iOS requests with different screenshot selections have separate concurrency groups. A build that
+already passed this check keeps running.
+
 ## Emergency
 
 Only in an emergency (a broken `master` that blocks everyone, a run that would ship something harmful) may an agent cancel running runs: label the fix `queue:hotfix` and cancel with `TASKDESK_EMERGENCY=1 gh run cancel <id>  # <the reason>`. Otherwise every run finishes.

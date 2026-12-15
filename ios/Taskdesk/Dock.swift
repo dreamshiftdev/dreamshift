@@ -14,6 +14,7 @@ struct RemindItem: Identifiable {
     let id: Int
     let label: String
     let at: String?
+    var atMs: Double? = nil
 }
 
 /// One option in the dock: the first (recommended) one dark, the others quiet. With text in the reply box it reads
@@ -71,14 +72,14 @@ struct BellChips: View {
         if !items.isEmpty {
             FlowLayout(spacing: 6) {
                 ForEach(items) { item in
-                    let when = RemindTime.tag(item.at)
+                    let when = RemindTime.tag(item.at, atMs: item.atMs)
                     Button { tap?(item.id) } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "bell").font(.system(size: 10, weight: .semibold))
-                            Text(when.isEmpty ? item.label : when).lineLimit(1)
+                            Text(when.isEmpty ? item.label : when).fixedSize(horizontal: false, vertical: true)
                         }
                         .font(.caption.weight(.medium))
-                        .padding(.horizontal, 10).frame(height: 28)
+                        .padding(.horizontal, 10).padding(.vertical, 4).frame(minHeight: 28)
                         .background(Palette.surfaceHover, in: Capsule())
                         .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
                         .foregroundStyle(Palette.ink)
@@ -120,7 +121,7 @@ struct DockAskCard: View {
     @State private var asking: Int?
 
     private var options: [Indexed<Option>] { (event.options ?? []).enumerated().filter { !$0.element.isRemind }.map { Indexed(id: $0.offset, value: $0.element) } }
-    private var reminds: [RemindItem] { (event.options ?? []).enumerated().filter { $0.element.isRemind }.map { RemindItem(id: $0.offset, label: $0.element.label, at: $0.element.at) } }
+    private var reminds: [RemindItem] { (event.options ?? []).enumerated().filter { $0.element.isRemind }.map { RemindItem(id: $0.offset, label: $0.element.label, at: $0.element.at, atMs: $0.element.atMs) } }
     /// Several questions (ask_user `more`): one page each, sent together (DockPages; web Dock.tsx `paged`).
     private var paged: Bool { answer != nil && MultiAsk.paged(event) }
     private var multi: Bool { !paged && event.multi == true && options.count > 1 }
@@ -266,7 +267,7 @@ struct DockDoneCard: View {
     @State private var asking: Int?
 
     private var steps: [Indexed<NextStep>] { (event.nextSteps ?? []).enumerated().filter { $0.element.kind != "remind" }.map { Indexed(id: $0.offset, value: $0.element) } }
-    private var reminds: [RemindItem] { (event.nextSteps ?? []).enumerated().filter { $0.element.kind == "remind" }.map { RemindItem(id: $0.offset, label: $0.element.label, at: $0.element.at) } }
+    private var reminds: [RemindItem] { (event.nextSteps ?? []).enumerated().filter { $0.element.kind == "remind" }.map { RemindItem(id: $0.offset, label: $0.element.label, at: $0.element.at, atMs: $0.element.atMs) } }
     private var todos: [TodoItem] { event.todos ?? [] }
     private var openTodos: Int { todos.filter { $0.done != true }.count }
 
@@ -352,27 +353,36 @@ struct DockDoneCard: View {
             let remindMain = steps.isEmpty && !reminds.isEmpty
             let archiveMain = steps.isEmpty && reminds.isEmpty
             if remindMain || canArchive {
-                HStack(spacing: 10) {
-                    if remindMain, let first = reminds.first {
-                        Button { remind?(first.id) } label: {
-                            Label(RemindTime.of(first.at ?? "").map { tr("Remind me {when}", ["when": RemindTime.text($0)]) } ?? first.label, systemImage: "bell").font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 16).frame(height: 38)
-                                .background(Palette.ink, in: Capsule())
-                                .foregroundStyle(Palette.onInk)
+                // The buttons wrap onto a new line where the card is narrow (an iPhone, the iPad's split view).
+                // Large text can wrap within a button too. The to-dos note gets its own line under them.
+                VStack(alignment: .leading, spacing: 6) {
+                    FlowLayout(spacing: 10) {
+                        if remindMain, let first = reminds.first {
+                            Button { remind?(first.id) } label: {
+                                Label(RemindTime.when(first.at, atMs: first.atMs).map { tr("Remind me {when}", ["when": RemindTime.text($0)]) } ?? first.label, systemImage: "bell")
+                                    .font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                                    .padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 38)
+                                    .background(Palette.ink, in: Capsule())
+                                    .foregroundStyle(Palette.onInk)
+                            }
+                            .buttonStyle(PressableStyle())
+                            .disabled(remind == nil)
+                            .accessibilityLabel(tr("{label}, remind {when}", ["label": first.label, "when": RemindTime.tag(first.at, atMs: first.atMs)]))
                         }
-                        .buttonStyle(PressableStyle())
-                        .disabled(remind == nil)
+                        if canArchive {
+                            Button(action: archive) {
+                                Label(ArchiveWord.shown(archiveLabel), systemImage: "archivebox").font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                                    .padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 38)
+                                    .background(archiveMain ? Palette.ink : Palette.surfaceHover, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(archiveMain ? .clear : Palette.line, lineWidth: 1))
+                                    .foregroundStyle(archiveMain ? Palette.onInk : Palette.ink)
+                            }
+                            .buttonStyle(PressableStyle())
+                        }
                     }
-                    if canArchive {
-                        Button(action: archive) {
-                            Label(ArchiveWord.shown(archiveLabel), systemImage: "archivebox").font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 16).frame(height: 38)
-                                .background(archiveMain ? Palette.ink : Palette.surfaceHover, in: Capsule())
-                                .overlay(Capsule().strokeBorder(archiveMain ? .clear : Palette.line, lineWidth: 1))
-                                .foregroundStyle(archiveMain ? Palette.onInk : Palette.ink)
-                        }
-                        .buttonStyle(PressableStyle())
-                        if openTodos > 0 { Text(tr("Open to-dos stay in Your to-dos.")).font(.caption).foregroundStyle(Palette.inkFaint) }
+                    if canArchive && openTodos > 0 {
+                        Text(tr("Open to-dos stay in Your to-dos.")).font(.caption).foregroundStyle(Palette.inkFaint)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }

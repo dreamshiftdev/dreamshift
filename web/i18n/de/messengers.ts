@@ -414,6 +414,8 @@ export const DE_MESSENGERS: Record<string, string> = {
   "Personal assistant channel.": "Kanal des persönlichen Assistenten.",
   "{title} The assistant has this mailbox for itself and writes here only with you and the people you allow. Not your own mailbox: agents that read your own mail and Slack and write drafts for you are set up in the {inbox} › Channels and style.": "{title} Der Assistent hat dieses Postfach für sich und schreibt hier nur mit dir und den Personen, die du erlaubst. Nicht dein eigenes Postfach: Agenten, die deine eigenen Mails und dein Slack lesen und Entwürfe für dich schreiben, richtest du im {inbox} › Kanäle und Stil ein.",
   "{title} The assistant has this account for itself and writes here only with you and the people you allow. Not your own accounts: agents that read your own mail and Slack and write drafts for you are set up in the {inbox} › Channels and style.": "{title} Der Assistent hat dieses Konto für sich und schreibt hier nur mit dir und den Personen, die du erlaubst. Nicht deine eigenen Konten: Agenten, die deine eigenen Mails und dein Slack lesen und Entwürfe für dich schreiben, richtest du im {inbox} › Kanäle und Stil ein.",
+  "{title} The assistant has this mailbox for itself and writes here only with you and the people you allow.": "{title} Der Assistent hat dieses Postfach für sich und schreibt hier nur mit dir und den Personen, die du erlaubst.",
+  "{title} The assistant has this account for itself and writes here only with you and the people you allow.": "{title} Der Assistent hat dieses Konto für sich und schreibt hier nur mit dir und den Personen, die du erlaubst.",
   "{name} linked.": "{name} verknüpft.",
   "{name} connected.": "{name} verbunden.",
   "{name} disconnected.": "{name} getrennt.",
