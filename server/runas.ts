@@ -58,7 +58,7 @@ const USER = /^td-[a-z0-9-]{1,30}$/;
 /** A task's /tmp key: the wrapper's valid_tmp. */
 const TMP_KEY = /^task-[a-z0-9-]{1,55}$/;
 /** Env keys the wrapper lets through (it sets HOME, USER, PATH, TMPDIR, LANG itself; TERM, COLUMNS, LINES for terminals). */
-export const ENV_KEY = /^(ANTHROPIC_MODEL|CLAUDE_CODE_[A-Z_]+|TASKDESK_[A-Z_]+|FORCE_COLOR|NO_COLOR|TERM|COLUMNS|LINES|TZ)$/;
+export const ENV_KEY = /^(ANTHROPIC_MODEL|CLAUDE_CODE_[A-Z_]+|TASKDESK_[A-Z_]+|FORCE_COLOR|NO_COLOR|TERM|COLUMNS|LINES|TZ|BASH_ENV)$/;
 /** A TZ value the wrapper takes (its valid_tz): a zone name, never a path (":/etc/…", "/…") or "..". */
 export const TZ_NAME = /^[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+)*$/;
 /** Keys that only travel as secrets on stdin. */
@@ -108,6 +108,11 @@ export const wrapperHasTaskTmp = (file = wrapperPath()) => wrapperKnows(file, '-
 /** The wrapper on this server takes `--env TZ` (#2864; an older one refuses the key: then sessions keep its zone). */
 export const wrapperHasTz = (file = wrapperPath()) => wrapperKnows(file, 'valid_tz');
 
+/** The wrapper on this server takes `--env BASH_ENV` with the kit's heavy-env (an older one refuses the key). */
+export const wrapperHasHeavyEnv = (file = wrapperPath()) => wrapperKnows(file, 'kit/bin/heavy-env');
+/** The one BASH_ENV the wrapper passes (same path as heavy.ts HEAVY_ENV; the wrapper checks it too). */
+const HEAVY_ENV = '/opt/taskdesk/kit/bin/heavy-env';
+
 /** The sudo command line and the stdin prefix for runAs (also for callers that spawn through node-pty). */
 export function runAsCommand(person: RunAsPerson, mode: RunAsMode, argv: string[], opts: RunAsOpts) {
   if (!USER.test(person.linuxUser)) throw new Error(`runAs: not an agent user: ${person.linuxUser}`);
@@ -126,13 +131,16 @@ export function runAsCommand(person: RunAsPerson, mode: RunAsMode, argv: string[
   if (opts.engine !== undefined && (mode !== 'incognito' || !(['claude', 'agy', 'codex'].includes(engine) || (WRAPPER_MODES as string[]).includes(engine)))) throw new Error(`runAs: bad engine ${opts.engine} for mode ${mode}`);
   const accountOk = ['codex', 'agy', 'pty'].includes(mode) || (mode === 'incognito' && engine === 'agy');
   if (opts.account !== undefined && (!accountOk || !(ACCOUNT_ID.test(opts.account) || (mode === 'codex' && SHARED_CODEX_HOME.test(opts.account))))) throw new Error(`runAs: bad account ${opts.account} for mode ${mode}`);
-  if (opts.sharedFrom !== undefined && (!['codex', 'agy'].includes(mode) || !USER.test(opts.sharedFrom))) throw new Error(`runAs: bad sharedFrom ${opts.sharedFrom} for mode ${mode}`);
+  if (opts.sharedFrom !== undefined && (!(mode === 'codex' || mode === 'agy' || mode.startsWith('acp-')) || !USER.test(opts.sharedFrom))) throw new Error(`runAs: bad sharedFrom ${opts.sharedFrom} for mode ${mode}`);
   const envArgs: string[] = [];
   for (const [k, v] of Object.entries(opts.env ?? {})) {
     if (SECRET_KEY.has(k) || SECRET_LIKE.test(k)) throw new Error(`runAs: ${k} is a secret: pass it in opts.secrets`);
     // The person's zone (#2864): dropped, never an error, when it is no zone name, in a box (it knows nothing of the
     // person) or with an older wrapper that refuses the key (the session then keeps the server's zone).
     if (k === 'TZ' && (boxed || !TZ_NAME.test(v) || v.length > 64 || !wrapperHasTz())) continue;
+    // The heavy-job slots' shell file (heavy.ts heavyEngineEnv): only the kit's fixed root-owned copy, never in a box
+    // (no /opt there), and dropped for an older wrapper that refuses the key (the turn then runs without slots).
+    if (k === 'BASH_ENV' && (boxed || v !== HEAVY_ENV || !wrapperHasHeavyEnv())) continue;
     if (!ENV_KEY.test(k)) throw new Error(`runAs: env key not allowed: ${k}`);
     if (/[\0\n]/.test(v)) throw new Error(`runAs: env value of ${k} has a newline`);
     envArgs.push('--env', `${k}=${v}`);

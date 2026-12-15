@@ -11,10 +11,11 @@ on:
         description: 'Only these screenshots (SHOTS_ONLY of scripts/ios-shots.sh, e.g. models); empty: all'
         required: false
         default: ''
-  # After the merge: every shot (PRs take only the checked ones, scripts/ios-shots.sh SHOTS_SET).
-  push:
-    branches: [master]
-    paths: ['ios/**', 'mesh/**', 'scripts/mesh-ios.sh', 'scripts/mesh-go.sh', 'web/view.cases.json', 'web/connection.cases.json', 'web/picker.cases.json', 'web/quote.cases.json', 'web/modelpicker.cases.json', 'web/Logo.tsx', 'web/multiask.cases.json', 'web/voicebubble.cases.json', 'web/serverinfo.cases.json', 'web/care.cases.json', 'web/plan.cases.json', 'web/toolgroup.cases.json', 'web/toolargs.cases.json', 'web/turnfold.cases.json', 'web/issues.cases.json', 'web/sharetargets.cases.json', 'web/takeover.cases.json', 'web/netlinks.cases.json', 'web/servers.cases.json', 'web/envmap.cases.json', 'web/settings.cases.json', 'web/setupflow.cases.json', 'server/pushsid.cases.json', 'server/shown.cases.json', 'server/mobile.ts', 'server/browser.ts', 'scripts/ios-shots.sh', 'scripts/ios-perf-summary.mjs', 'scripts/ios-test-failures.mjs', 'native/applespeech.swift', '.github/workflows/ios.yml']
+  # After the merge, at most once an hour (not at every merge: a run takes a macOS runner for about 40 minutes and
+  # the organization has 5): every shot (PRs take only the checked ones, scripts/ios-shots.sh SHOTS_SET). The job
+  # "pick" skips the run when nothing the app builds from changed on master since the last run.
+  schedule:
+    - cron: '47 * * * *'
 
 permissions:
   contents: read
@@ -37,10 +38,35 @@ jobs:
     timeout-minutes: 2
     permissions:
       issues: read
+      actions: read
     outputs:
       mac: ${{ steps.pick.outputs.mac }}
+      go: ${{ steps.new.outputs.go }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # the commit of the last run, for the change check below
+          filter: blob:none
+      - id: new
+        name: Anything new since the last run?
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          # The hourly run builds only when something the app is built from changed on master since the last run of
+          # this workflow on master (scheduled or by hand). A run by hand always builds.
+          paths=('ios/**' 'mesh/**' 'scripts/mesh-ios.sh' 'scripts/mesh-go.sh' 'web/view.cases.json' 'web/connection.cases.json' 'web/picker.cases.json' 'web/quote.cases.json' 'web/modelpicker.cases.json' 'web/Logo.tsx' 'web/multiask.cases.json' 'web/voicebubble.cases.json' 'web/serverinfo.cases.json' 'web/care.cases.json' 'web/plan.cases.json' 'web/toolgroup.cases.json' 'web/issues.cases.json' 'web/sharetargets.cases.json' 'web/takeover.cases.json' 'web/netlinks.cases.json' 'web/servers.cases.json' 'web/envmap.cases.json' 'web/settings.cases.json' 'web/setupflow.cases.json' 'server/pushsid.cases.json' 'server/shown.cases.json' 'server/mobile.ts' 'server/browser.ts' 'scripts/ios-shots.sh' 'scripts/ios-perf-summary.mjs' 'scripts/ios-test-failures.mjs' 'native/applespeech.swift' '.github/workflows/ios.yml')
+          if [ "$EVENT" = schedule ]; then
+            last="$(gh run list -R "$REPO" -w ios.yml -b master -s completed -L 1 --json headSha --jq '.[0].headSha // empty' || true)"
+            if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null && git diff --quiet "$last" HEAD -- "${paths[@]/#/:(glob)}"; then
+              echo "::notice::Nothing the app builds from changed since ${last:0:8}: no iOS run this time."
+              echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
       - id: pick
+        if: steps.new.outputs.go == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -55,6 +81,7 @@ jobs:
   build:
     name: Build and screenshots
     needs: pick
+    if: needs.pick.outputs.go == 'true'
     # A team Mac when pick found one (scripts/mac-runners/README.md); else Depot's macOS 26 runner (Xcode 26.6) in
     # the maintainers' repository, GitHub's macos-26 for fork PRs and with vars.RUNNERS = github.
     # The TestFlight upload stays on GitHub's Xcode 27 image (testflight.yml), so it still builds with the iOS 27 SDK.
