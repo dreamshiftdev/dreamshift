@@ -186,7 +186,10 @@ export function register(router: Router) {
       if (method === 'POST' && parts[2] === 'settings' && parts.length === 3) return json(res, 400, { error: 'Change the server and the SSH address in Taskdesk on your computer: Settings › Agent browser.' });
     }
     // The Taskdesk Chrome profile (Mac mode): send one site's login to the server, share it over a tunnel.
+    // The person only, never an agent, as on a server above: it holds the person's sign-ins, and an agent that set
+    // the server and pressed Send would carry a site's login cookies to an address it chose (macbrowseragent.test.ts).
     if (parts[1] === 'macbrowser' && caps.chromeLocal) {
+      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can use the Taskdesk Chrome, in Settings › Agent browser.' });
       // appServer: the desktop app shows a server, so the address may stay empty (sendTarget).
       const mbStatus = async () => ({ ...(await macBrowserStatus()), appServer: !!linkedServer() });
       try {
