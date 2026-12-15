@@ -7,8 +7,9 @@
 import { BotFace } from "./BotFace.tsx";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAttachments } from "./Attach.tsx";
-import { useVoice, VoiceBar, VoiceError, VoiceMic, isVoiceKey } from "./Voice.tsx";
+import { useVoice, VoiceBar, VoiceError, VoiceMic } from "./Voice.tsx";
 import type { Recording } from "./voice.ts";
+import { appendSaid, draftKey } from "./voicetext.ts";
 import { api } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Page } from "./Page.tsx";
@@ -63,7 +64,16 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const files = useAttachments();
-  const voice = useVoice((rec) => rec && void go(rec));
+  const voice = useVoice("hire", (rec) => rec && void go(rec), { label: tr("Hire a Bot") });
+  // A recording stopped from the recording pill while this page was closed: its text waits in the box's saved draft
+  // (voicetext.ts), and comes into the job field here.
+  useEffect(() => {
+    const key = draftKey("hire");
+    const saved = localStorage.getItem(key)?.trim();
+    if (!saved) return;
+    localStorage.removeItem(key);
+    setWant((w) => appendSaid(w, saved));
+  }, []);
   const focusJob = () =>
     setTimeout(() => {
       const el = document.querySelector<HTMLTextAreaElement>(".hire-job");
@@ -100,7 +110,7 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
   }, [wide, chosen]);
 
   // Keys: Esc closes an open picker, else deletes a recording, else goes back a step (two steps), else closes.
-  // ⌃⌥R records; ↵ while recording sends. ⌥↑ ⌥↓ pick the template above or below (wide), also while typing.
+  // ↵ while recording stops it. ⌥↑ ⌥↓ pick the template above or below (wide), also while typing.
   // ⌥C ⌥T ⌥F open the company, team and folder pickers.
   const keys = useRef({ voice, wide, chosen, tpl, onClose, pick, list, picker });
   keys.current = { voice, wide, chosen, tpl, onClose, pick, list, picker };
@@ -121,12 +131,6 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
         return;
       }
       if (k.voice.recording && e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        e.preventDefault();
-        e.stopPropagation();
-        k.voice.toggle();
-        return;
-      }
-      if (isVoiceKey(e) && k.voice.available) {
         e.preventDefault();
         e.stopPropagation();
         k.voice.toggle();

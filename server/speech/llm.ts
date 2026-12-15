@@ -3,6 +3,7 @@
 // model, or an Anthropic-compatible endpoint (OpenRouter, Ollama, LM Studio, a custom endpoint) asked directly. ACP
 // agents are whole agents without a quick call, so they are not offered.
 import { KINDS, accountOf, listProviders, readKeyFor, tierModelsFor, type Provider } from '../providers.ts';
+import { isMultiplayer } from '../people.ts';
 import { defaultProvider } from '../modelready.ts';
 import { openModel } from '../openmodels.ts';
 
@@ -74,11 +75,11 @@ export async function providerCleanup(choice: { provider: string; model: string 
   const maxTokens = Math.min(4096, Math.round(text.length / 2) + 128);
   const user = `<transcript>\n${text}\n</transcript>${context ? `\n\n${context}` : ''}`;
   let out: string;
-  if (p.kind === 'claude') {
+  if (p.kind === 'claude' && !(person && isMultiplayer())) {
     // Imported here: runner.ts imports this module's callers.
     const { askSmall } = await import('../runner.ts');
     out = await askSmall(system, user, undefined, { model: choice.model || 'haiku', person });
-  } else if (AGENT_KINDS.has(p.kind)) {
+  } else if (p.kind === 'claude' || AGENT_KINDS.has(p.kind)) {
     const { askProviderOnce } = await import('../runner.ts');
     out = await askProviderOnce(p.id, choice.model, system, user, person);
   } else out = await anthropicCompatible(p, choice.model || p.models.find(Boolean) || '', system, user, person, maxTokens);
