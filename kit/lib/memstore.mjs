@@ -27,7 +27,22 @@ export const RESTORE_MARGIN_MS = 5000
 
 const NOTE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/
 const sha1 = (s) => crypto.createHash('sha1').update(s).digest('hex')
-const today = (now = Date.now()) => new Date(now).toISOString().slice(0, 10)
+/** The calendar day (YYYY-MM-DD) at `now` where the person is: `tz`, their Settings time zone, else this computer's own
+ *  day. Never the UTC day: the Memory page shows the day as written, and the UTC day is tomorrow every evening west of
+ *  UTC and yesterday after midnight east of it. */
+function today(now = Date.now(), tz = null) {
+  const d = new Date(now)
+  if (tz) {
+    try {
+      const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d)
+      const v = (k) => p.find((x) => x.type === k)?.value
+      return `${v('year')}-${v('month')}-${v('day')}`
+    } catch {
+      // A zone this computer does not know: its own day.
+    }
+  }
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 export const expand = (d, home = os.homedir()) => d.replace(/^~(?=\/|$)/, home)
 /** The store of a person: TASKDESK_MEMORY_DIR, else ~/.taskdesk/memory. */
@@ -277,7 +292,7 @@ export class Store {
    * or pass `new: true`). Checks type, sizes, secrets, the Why line of feedback and project notes, and the note count.
    * Returns { name, created, updated }.
    */
-  save(input, { now = Date.now() } = {}) {
+  save(input, { now = Date.now(), tz = null } = {}) {
     const description = oneLine(input.description)
     const body = String(input.body ?? '').trim()
     const type = input.type
@@ -313,7 +328,7 @@ export class Store {
       name,
       description,
       type,
-      updated: today(now),
+      updated: today(now, tz),
       source: input.source ?? existing?.source ?? null,
       project: input.project === undefined ? (existing?.project ?? null) : input.project || null,
     }
@@ -546,7 +561,7 @@ export function claudeFolders(home = os.homedir(), store = storeDir(home)) {
  * changed stays forgotten. The index line Claude Code wrote comes along. State: .imported.json (path → sha1).
  * Returns { imported, updated, skipped, from }.
  */
-export function importClaude({ home = os.homedir(), store = new Store(storeDir(home), home), folders = claudeFolders(home, store.dir), now = Date.now() } = {}) {
+export function importClaude({ home = os.homedir(), store = new Store(storeDir(home), home), folders = claudeFolders(home, store.dir), now = Date.now(), tz = null } = {}) {
   fs.mkdirSync(store.dir, { recursive: true, mode: 0o700 })
   const stateFile = path.join(store.dir, '.imported.json')
   const state = readJson(stateFile, {})
@@ -613,7 +628,7 @@ export function importClaude({ home = os.homedir(), store = new Store(storeDir(h
       // matters there (its folder, when the encoded name still leads to one).
       const { meta, body } = parseNote(text)
       const project = meta.project ?? (projectDir ? projectPath(projectDir, home) : null)
-      const out = renderNote({ name: fname.slice(0, -3), description: meta.description || firstLine(body), type: TYPES.includes(meta.type) ? meta.type : 'reference', updated: meta.updated ?? today(mtime), source: meta.source ?? `claude-code${projectDir ? `:${projectDir}` : ''}`, project }, body)
+      const out = renderNote({ name: fname.slice(0, -3), description: meta.description || firstLine(body), type: TYPES.includes(meta.type) ? meta.type : 'reference', updated: meta.updated ?? today(mtime, tz), source: meta.source ?? `claude-code${projectDir ? `:${projectDir}` : ''}`, project }, body)
       writeAtomic(dest, out, mtime)
       owners[fname] = src
       taken.add(src)
@@ -720,7 +735,7 @@ export function runOp(op, input = {}, { home = os.homedir(), dir = null } = {}) 
     case 'brief':
       return store.brief({ project: input.project ?? null, budget: input.budget })
     case 'save':
-      return store.save(input)
+      return store.save(input, { tz: input.tz ?? null })
     case 'forget':
       return store.forget(input.name)
     case 'restore':
@@ -730,7 +745,7 @@ export function runOp(op, input = {}, { home = os.homedir(), dir = null } = {}) 
     case 'lint':
       return store.lint({ home })
     case 'import': {
-      const res = importClaude({ home, store })
+      const res = importClaude({ home, store, tz: input.tz ?? null })
       if (input.adopt) res.adopt = adoptClaude({ home, store: storeSetting() })
       return res
     }

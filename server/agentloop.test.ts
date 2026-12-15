@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { chatUrl, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
+import { chatUrl, complete, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
 import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, ollamaWindow, OLLAMA_DEFAULT_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
 import { loopGuard, matches, preToolHooks } from './loophooks.ts';
 import { until } from './testuntil.ts';
@@ -592,4 +592,58 @@ test('Glob: an absolute pattern lists the files where they are, not under the fo
   assert.equal((await runBuiltin('Glob', { pattern: 'src/*.ts' }, { cwd: base })).text, want);
   assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts') }, { cwd: base })).text, want);
   assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts'), path: os.tmpdir() }, { cwd: base })).text, want);
+});
+
+test('complete tries again when the connection drops mid-stream (#3251)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const run = <T,>(p: Promise<T>) => {
+    let done = false;
+    p.finally(() => (done = true)).catch(() => {});
+    return (async () => {
+      while (!done) {
+        await new Promise((r) => setImmediate(r));
+        t.mock.timers.tick(1000);
+      }
+      return p;
+    })();
+  };
+  const enc = new TextEncoder();
+  const sse = (parts: string[]) =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          for (const p of parts) c.enqueue(enc.encode(p));
+          c.close();
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'text/event-stream' } },
+    );
+  const broken = () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n'));
+          c.error(new TypeError('terminated'));
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'text/event-stream' } },
+    );
+
+  // Mid-stream drop on the first try succeeds on retry without keeping partial text from the failed stream.
+  let calls = 0;
+  const ans = await run(
+    complete(
+      {
+        baseUrl: 'http://127.0.0.1:1/v1',
+        model: 'fake/model',
+        fetch: (async () => (++calls === 1 ? broken() : sse(['data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n', 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n', 'data: [DONE]\n\n']))) as unknown as typeof fetch,
+      },
+      [{ role: 'user', content: 'hi' }],
+      [],
+    ),
+  );
+  assert.equal(ans.content, 'Hello');
+  assert.equal(ans.finish, 'stop');
+  assert.equal(calls, 2);
+
 });
