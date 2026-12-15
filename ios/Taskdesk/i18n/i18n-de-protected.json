@@ -560,5 +560,13 @@
   "local": "lokal",
   "gone": "weg",
   "Per folder": "Pro Ordner",
-  "Which connectors the sessions in a folder get": "Welche Konnektoren die Sitzungen in einem Ordner bekommen"
+  "Which connectors the sessions in a folder get": "Welche Konnektoren die Sitzungen in einem Ordner bekommen",
+  "Fill in other apps": "In anderen Apps ausfüllen",
+  "Use for AutoFill": "Für AutoFill verwenden",
+  "Open AutoFill settings": "AutoFill-Einstellungen öffnen",
+  "Set up website logins above first: the vaults open with this phone's own key.": "Richte zuerst oben die Website-Logins ein: Die Tresore öffnen sich mit dem eigenen Schlüssel dieses Handys.",
+  "On. Apps and Safari suggest your Taskdesk logins, passkeys and codes; each fill asks for {biometry}.": "An. Apps und Safari schlagen deine Taskdesk-Logins, Passkeys und Codes vor; jedes Ausfüllen fragt nach {biometry}.",
+  "Apps and Safari can fill logins, passkeys and codes from your Taskdesk vaults. Each fill asks for {biometry}.": "Apps und Safari können Logins, Passkeys und Codes aus deinen Taskdesk-Tresoren ausfüllen. Jedes Ausfüllen fragt nach {biometry}.",
+  "In iOS Settings: General › AutoFill & Passwords, then turn on Taskdesk.": "In den iOS-Einstellungen: Allgemein › Automatisch ausfüllen & Passwörter, dann Taskdesk einschalten.",
+  "In iOS Settings: Passwords › Password Options, then turn on Taskdesk.": "In den iOS-Einstellungen: Passwörter › Passwortoptionen, dann Taskdesk einschalten."
 }
