@@ -33,7 +33,7 @@ import { idempotent, IDEMPOTENT_SERVER_HEADER, tapBody } from './idempotency.ts'
 import { notePhoneOpen } from './clipboard.ts';
 import { forgetPhoneSeen, notePhoneSeen, notifyTest, previewOf, registerPhone, removeDevice } from './push.ts';
 import { quietAway, viewOf } from '../web/view.ts';
-import { allAccountsOf, approve, deny, end, fail as failGrant, grantsOf, providers, removeAccount, retry as retryGrant } from './vault.ts';
+import { allAccountsOf, approve, connectorResults, deny, end, fail as failGrant, grantsOf, providers, removeAccount, retry as retryGrant } from './vault.ts';
 import { readableConnectorError } from './vaulterrors.ts';
 import { kitText } from './kit.ts';
 import { isSealed } from './sealed.ts';
@@ -766,7 +766,10 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
         if (ok && typeof body.vault === 'string') forgetOnMac(person, [body.vault]);
         return json(res, 200, { ok });
       }
-      if (parts.length === 5 && parts[4] === 'approve') return json(res, 200, { grant: await approveOnPhone(person, parts[3], body as Record<string, unknown>) });
+      if (parts.length === 5 && parts[4] === 'approve') {
+        const grant = await approveOnPhone(person, parts[3], body as Record<string, unknown>);
+        return json(res, 200, { grant, connectors: grant.kind === 'secret' ? connectorResults(person, grant.id) : [] });
+      }
       if (parts.length === 5 && parts[4] === 'deny') return json(res, 200, { grant: denyLogin(person, parts[3]) });
       // Face ID passed but the phone could not do it (1Password, the network, the app): ended with why, never denied.
       if (parts.length === 5 && parts[4] === 'fail') {

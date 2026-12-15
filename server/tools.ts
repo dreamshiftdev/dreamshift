@@ -32,6 +32,7 @@ import { clockLabel, personZone, timeLabel } from './cronzone.ts';
 import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
 import { type AskEv, answerFirst, commandNotShown, writeTextNow, leftOutOfCard, leftOutText, replacedUnseen, sudoCardError } from './asks.ts';
+import { watchPreview } from './previewwatch.ts';
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addLocalBrowserPage, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval, renewOption } from './approval.ts';
@@ -113,7 +114,6 @@ export const resolveSelfPath = (apiPath: string, taskId: string) =>
     .replace(/^\/api\/tasks\/(?:self|this)(?=\/|\?|$)/, `/api/tasks/${taskId}`)
     .replace(/^\/api\/issues\/(?:self|this)(?=\/|\?|$)/, `/api/issues/task:${taskId}`).replace(/([?&]task=)(?:self|this)(?=&|$)/, `$1${taskId}`);
 
-/** A cron that fires on one date only (a fixed day of the month in a fixed month): a one-off timer, not a recurring run. */
 export { isOneDateCron } from './addjob.ts';
 
 /** How an agent writes the time of a "remind" step or option (remindAtOf in web/when.ts). */
@@ -917,7 +917,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'ui',
-      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId: another task shows ${n} a note with an Open it button, it never switches the window away from this task, so name the task in your answer too), "open_local_browser" (taskId default this task (another task's page waits in its local browser, with a note; the window stays on this task), url or path, label: opens the local browser next to the chat, the way to show ${n} a page you built (before your card or report); \`path\` (or an absolute path as the url): a file or folder of yours (HTML, SVG, PDF, Word, Excel, PowerPoint, CSV, images, Markdown, text; a folder opens its index.html): Taskdesk serves it itself with the files next to it, no server or port needed; \`url\`: claude.ai artifacts, ${pagesByUrl(n)}; other pages get an "Open in your browser" note; \`url\` "#/settings/<section>" (e.g. #/settings/behavior, connectors, accounts, places, memory) opens Taskdesk's own Settings on that section beside the chat, when ${n} must change a setting there while reading this task; it stays when ${n} switches tasks; when ${n} closes it, a Local browser chip in the task's header and V open the same page again until the next open_local_browser), "close_local_browser" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there; only when ${n} must act in it themselves (a sign-in only they can do, a captcha); a page to read, like a Google Doc or a dashboard, goes to ${n} as a link in your message instead), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: one of the view commands ${[...AGENT_COMMANDS].join(', ')}; they only open or close a view, ${n} then acts there; every other command (settings, approvals, sign-ins, archive, stop, …) is ${n}'s own and refused: use your own tools for your task, or ask ${n} on a card).`,
+      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId: another task shows ${n} a note with an Open it button, it never switches the window away from this task, so name the task in your answer too), "open_local_browser" (taskId default this task (another task's page waits in its local browser, with a note; the window stays on this task), url or path, label: opens the local browser next to the chat, the way to show ${n} a page you built (before your card or report); after each change to that page or file call it again with the same path or url: the local browser loads the new version at once; \`path\` (or an absolute path as the url): a file or folder of yours (HTML, SVG, PDF, Word, Excel, PowerPoint, CSV, images, Markdown, text; a folder opens its index.html): Taskdesk serves it itself with the files next to it, no server or port needed; \`url\`: claude.ai artifacts, ${pagesByUrl(n)}; other pages get an "Open in your browser" note; \`url\` "#/settings/<section>" (e.g. #/settings/behavior, connectors, accounts, places, memory) opens Taskdesk's own Settings on that section beside the chat, when ${n} must change a setting there while reading this task; it stays when ${n} switches tasks; when ${n} closes it, a Local browser chip in the task's header and V open the same page again until the next open_local_browser), "close_local_browser" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there; only when ${n} must act in it themselves (a sign-in only they can do, a captcha); a page to read, like a Google Doc or a dashboard, goes to ${n} as a link in your message instead), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: one of the view commands ${[...AGENT_COMMANDS].join(', ')}; they only open or close a view, ${n} then acts there; every other command (settings, approvals, sign-ins, archive, stop, …) is ${n}'s own and refused: use your own tools for your task, or ask ${n} on a card).`,
       {
         action: z.enum(['select_task', 'open_local_browser', 'close_local_browser', 'open_artifact', 'close_artifact', 'open_browser', 'close_browser', 'set_view', 'panel', 'command']),
         taskId: z.string().optional(),
@@ -962,13 +962,23 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         }
         // Taskdesk's own Settings (`#/settings/<section>`) opens beside the chat: no page to keep, no page card.
         const ownSettings = action === 'open_local_browser' && !!args.url?.startsWith('#/settings');
-        if (action === 'open_local_browser' && args.url && !ownSettings && target && (!multi || target.owner === owner))
-          updateTask(target.id, { localBrowserPages: addLocalBrowserPage(target.localBrowserPages, args.url, args.label ?? '', Date.now(), filePath) });
+        // `rev`: the same address opened again is a new version (the agent changed the page): every client loads it
+        // again (ArtifactPane, the phone apps). A file of this machine is watched from now on, so a later write of it
+        // reloads the open local browser even when the agent does not open it again (server/previewwatch.ts).
+        let rev: number | undefined;
+        if (action === 'open_local_browser' && args.url && !ownSettings && target && (!multi || target.owner === owner)) {
+          const fileRev = file ? watchPreview(target.id, args.url) : undefined;
+          const next = addLocalBrowserPage(target.localBrowserPages, args.url, args.label ?? '', Date.now(), filePath, fileRev);
+          rev = next[0]?.rev;
+          updateTask(target.id, { localBrowserPages: next });
+        }
         // A page card in the chat (C3, like Claude's): which page the agent opened and where, with Open. Older apps
         // show it as an activity row with the same text.
         if ((action === 'open_local_browser' || action === 'open_browser') && args.url && !ownSettings && target && (!multi || target.owner === owner))
           pageRow(target.id, args.url, args.label ?? '', action === 'open_browser' ? 'browser' : 'local-browser');
-        broadcast({ type: 'ui', ...args, taskId: args.taskId ?? taskId, from: taskId, ...(multi && owner ? { person: owner } : {}) });
+        broadcast({ type: 'ui', ...args, ...(rev ? { rev } : {}), taskId: args.taskId ?? taskId, from: taskId, ...(multi && owner ? { person: owner } : {}) });
+        if (action === 'open_local_browser' && args.url && !ownSettings)
+          return text(`Opened in the local browser${rev ? ' (newest version)' : ''}. While ${n} looks at another task, it waits in this task and shows when ${n} comes back.${file ? ' A later write of this file reloads it there too; still open it again after each change.' : ' Open it again after each change.'}`);
         return text(`Sent to the Taskdesk window. It acts only while ${n} has this task open; otherwise ${n} sees a short notice and nothing moves.`);
       },
     ),
@@ -1027,7 +1037,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const t = getTask(taskId);
         const url = widgetLocalBrowser(taskId, ev.id);
         if (!t || !url) return text('Shown in the chat.');
-        // It opens beside the chat from the local browser's page list (web/localbrowser.ts `widgetToOpen`, the phones' unseen page); the
+        // It opens beside the chat from the local browser's page list (web/localbrowser.ts `pageToOpen`, the phones' unseen page); the
         // message is for older apps.
         broadcast({ type: 'ui', action: 'open_local_browser', url, label: title, widget: true, taskId, from: taskId, ...(isMultiplayer() && t.owner ? { person: t.owner } : {}) });
         return text('Shown in the chat and in the local browser next to the chat (on a phone the app offers it as "Opened in the local browser"), and kept in the page list of the local browser.');
@@ -1063,7 +1073,12 @@ export function pageRow(taskId: string, url: string, label: string, where: 'loca
     host = new URL(url).host || url;
   } catch {}
   const last = getEvents(taskId).at(-1);
-  if (last?.kind === 'activity' && last.act === 'page' && last.url === url) return;
+  // The same page again right after it (a new version): the card keeps its place and takes the newest name.
+  if (last?.kind === 'activity' && last.act === 'page' && last.url === url) {
+    const name = clip(label, 120);
+    if (name && last.id && (last as { label?: string }).label !== name) patchEvent(taskId, last.id, { label: name });
+    return;
+  }
   addEvent(taskId, { kind: 'activity', act: 'page', text: `Opened ${host} in the ${where === 'browser' ? 'browser' : 'local browser'}`, url, label: clip(label, 120), where });
 }
 

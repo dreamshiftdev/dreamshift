@@ -22,8 +22,8 @@ test('addLocalBrowserPage: newest first, one per address, keeps the old label, a
   l = store.addLocalBrowserPage(l, 'https://b.example.com/', 'B', 2);
   l = store.addLocalBrowserPage(l, 'https://a.example.com/', '', 3);
   assert.deepEqual(l, [
-    { url: 'https://a.example.com/', label: 'A', at: 3 },
-    { url: 'https://b.example.com/', label: 'B', at: 2 },
+    { url: 'https://a.example.com/', label: 'A', at: 3, rev: 3 },
+    { url: 'https://b.example.com/', label: 'B', at: 2, rev: 2 },
   ]);
   for (let i = 0; i < 40; i++) l = store.addLocalBrowserPage(l, `https://x${i}.example.com/`, '', 10 + i);
   assert.equal(l.length, store.MAX_LOCAL_BROWSER_PAGES);
@@ -170,16 +170,17 @@ test('localBrowserThumb: a picture only for images and widget pages', async () =
   assert.equal(localBrowserDetail('/local-browser/abcdefghijklmnop/ev1.widget.html'), 'Page');
 });
 
-test('widgetToOpen: the newest page opens beside the chat once per device when it is a new widget', async () => {
-  const { widgetToOpen } = await import('../web/localbrowser.ts');
+test('pageToOpen: the newest page opens beside the chat once per device when it is a new widget', async () => {
+  const { pageToOpen } = await import('../web/localbrowser.ts');
   const w2 = { url: '/local-browser/abcdefghijklmnop/ev2.widget.html', label: 'Options', at: 300 };
   const w1 = { url: '/local-browser/abcdefghijklmnop/ev1.widget.html', label: 'Options', at: 200 };
   const file = { url: '/local-browser/qrstuvwxyzabcdef/report.html', label: 'Report', at: 400 };
-  assert.equal(widgetToOpen([w2, w1], undefined, 100), w2); // never shown here: opens
-  assert.equal(widgetToOpen([w2, w1], 300, 100), null); // shown (or closed by the person): stays closed
-  assert.equal(widgetToOpen([w2, w1], 200, 100), w2); // a newer version opens again
-  assert.equal(widgetToOpen([w2, w1], undefined, 500), null); // from before this device had the rule
-  assert.equal(widgetToOpen([file, w2], undefined, 100), null); // the newest page is a file: open_artifact's own rule
-  assert.equal(widgetToOpen([], undefined, 0), null);
-  assert.equal(widgetToOpen(undefined, undefined, 0), null);
+  assert.equal(pageToOpen([w2, w1], undefined, 100), w2); // never shown here: opens
+  assert.equal(pageToOpen([w2, w1], 300, 100), null); // shown (or closed by the person): stays closed
+  assert.equal(pageToOpen([w2, w1], 200, 100), w2); // a newer version opens again
+  assert.equal(pageToOpen([w2, w1], undefined, 500), null); // from before this device had the rule
+  assert.equal(pageToOpen([file, w2], undefined, 100), file); // a newer file opens too
+  assert.equal(pageToOpen([file, w2], 400, 100), null);
+  assert.equal(pageToOpen([], undefined, 0), null);
+  assert.equal(pageToOpen(undefined, undefined, 0), null);
 });

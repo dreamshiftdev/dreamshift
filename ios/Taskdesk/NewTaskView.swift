@@ -864,6 +864,17 @@ struct BehaviorView: View {
             } header: { Text(tr(B.taskList)) } footer: {
                 Text(chipError ?? tr("Working: its own chip next to Needs you. Bots: off hides them for you, your Bots keep waking up. Only my chats: no Mine / Everyone switch. On all your devices."))
             }
+            // To-dos (web/issues.ts todoStyle): a plain checklist or the advanced page; an older server does not send it.
+            if let style = personal?.todoStyle {
+                Section {
+                    Picker(tr(B.todoStyle), selection: Binding(get: { IssueRules.simpleStyle(style) ? "simple" : "advanced" }, set: { v in Task { await setPersonal("todoStyle", v) } })) {
+                        Text(tr("Simple")).tag("simple")
+                        Text(tr("Advanced")).tag("advanced")
+                    }
+                } header: { Text(tr(B.todos)) } footer: {
+                    Text(tr("Simple: a plain checklist by due date. Advanced: like Linear, with a board, status, priority and tags. Your own setting, on all your devices"))
+                }
+            }
             Section {
                 if personal != nil {
                     Toggle(tr(B.sortByUrgency), isOn: personalBinding(\.smartOrder, "smartOrder"))

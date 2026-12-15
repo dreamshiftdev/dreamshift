@@ -38,8 +38,11 @@ export type Status = 'working' | 'input' | 'archived';
 export type Pending = 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' | null;
 
 /** `path`: the file or folder on the server a local browser page shows (`ui` open_local_browser `path`), so the phone apps can
- *  open it in the local browser when the person taps that path as a link (#1413). */
-export type LocalBrowserPage = { url: string; label: string; at: number; path?: string };
+ *  open it in the local browser when the person taps that path as a link (#1413).
+ *  `rev`: the version of what the address shows (a file's mtime, else the time the agent opened it again). It grows when
+ *  the agent opens the same address again or its file changes (server/previewwatch.ts), so every client shows the newest
+ *  version: the address stays the same, so without it a page kept showing the version it loaded first. */
+export type LocalBrowserPage = { url: string; label: string; at: number; path?: string; rev?: number };
 
 export type Task = {
   id: string;
@@ -1296,8 +1299,19 @@ export const isPersonMessage = (ev: ChatEvent) => ev.kind === 'user' && ev.by ==
 export const MAX_LOCAL_BROWSER_PAGES = 30;
 
 /** A page the agent showed in the local browser: newest first, one entry per address, at most `MAX_LOCAL_BROWSER_PAGES`. */
-export function addLocalBrowserPage(list: LocalBrowserPage[] | undefined, url: string, label: string, at = Date.now(), file?: string): LocalBrowserPage[] {
+export function addLocalBrowserPage(list: LocalBrowserPage[] | undefined, url: string, label: string, at = Date.now(), file?: string, rev?: number): LocalBrowserPage[] {
   const old = (list ?? []).find((p) => p.url === url);
   const where = file ?? old?.path;
-  return [{ url, label: label || old?.label || '', at, ...(where ? { path: where } : {}) }, ...(list ?? []).filter((p) => p.url !== url)].slice(0, MAX_LOCAL_BROWSER_PAGES);
+  // Never lower: the clients reload a page whose rev grew, and the same address opened again is always news.
+  const r = Math.max(rev ?? at, (old?.rev ?? 0) + (old ? 1 : 0));
+  return [{ url, label: label || old?.label || '', at, ...(where ? { path: where } : {}), rev: r }, ...(list ?? []).filter((p) => p.url !== url)].slice(0, MAX_LOCAL_BROWSER_PAGES);
+}
+
+/** A shown file changed (server/previewwatch.ts): its entry gets the new `rev` and comes first again (newest), so the
+ *  open local browser reloads and the phone apps offer it again. Unchanged (the same list) when the address is not there or
+ *  the rev is not newer. */
+export function bumpLocalBrowserPage(list: LocalBrowserPage[] | undefined, url: string, rev: number, at = Date.now()): LocalBrowserPage[] | undefined {
+  const old = list?.find((p) => p.url === url);
+  if (!list || !old || (old.rev ?? 0) >= rev) return list;
+  return [{ ...old, at, rev }, ...list.filter((p) => p !== old)];
 }

@@ -1900,10 +1900,11 @@ struct EventView: View {
     var body: some View {
         switch event.kind {
         case "user":
+            // A teammate's message (author set) sits on the left with its name on top; mine stay on the right (web/Chat.tsx).
             HStack(alignment: .bottom, spacing: 6) {
-                Spacer(minLength: 48)
+                if author == nil { Spacer(minLength: 48) }
                 if sending { Image(systemName: "clock").font(.caption2).foregroundStyle(Palette.inkFaint).padding(.bottom, 10) }
-                VStack(alignment: .trailing, spacing: 3) {
+                VStack(alignment: author == nil ? .trailing : .leading, spacing: 3) {
                     if event.by == "orchestrator" { Text(tr("Orchestrator")).font(.caption).foregroundStyle(Palette.inkFaint) }
                     if event.by == "coordinator" { Label(tr("from Coordinator"), systemImage: "safari").font(.caption.weight(.semibold)).foregroundStyle(Palette.info) }
                     if let author { Text(author).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted) }
@@ -1944,6 +1945,7 @@ struct EventView: View {
                     if event.queued == true, !sending { QueuedBar(sendingNow: sendingNow || event.sendingNow == true, sendNow: sendNow, cancel: cancelQueued) }
                 }
                 .opacity(sending ? 0.55 : 1)
+                if author != nil { Spacer(minLength: 48) }
             }
         case "assistant":
             VStack(alignment: .leading, spacing: 10) {

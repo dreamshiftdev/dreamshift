@@ -1,4 +1,5 @@
 // Pure parts of the Local browser rows (web/artifacts.ts, the Artifacts tab), tested in server/localbrowser-list.test.ts.
+import { clip } from './imagerefs.ts';
 
 /** What a local browser row says: the agent's label, else the page's host and path. A host name is cut to its first label
  *  (host.tailXXXX.ts.net: host); an IP address stays whole, or 127.0.0.1 would show as "127". */
@@ -40,7 +41,8 @@ export function localBrowserTabName(p: { url: string; label: string }): string {
       name = localBrowserName(p);
     }
   }
-  return name.length > TAB_NAME_MAX ? `${name.slice(0, TAB_NAME_MAX - 1).trimEnd()}…` : name;
+  // Never through an emoji: half a surrogate pair shows as a replacement character in the tab.
+  return name.length > TAB_NAME_MAX ? `${clip(name, TAB_NAME_MAX - 1).trimEnd()}…` : name;
 }
 
 /** How long ago, short: now, 5 min, 2 h, 3 d. */
@@ -119,13 +121,15 @@ export function localBrowserDetail(url: string): string {
   }
 }
 
-/** The widget page (the agent's `widget` tool) that should open beside the chat now: the task's newest page when it
- *  is a widget this device has not shown yet (`seen`: the time of the newest one it opened for this task; `since`:
- *  when this device started the rule, so widgets from before it stay in the chat). Null for anything else: a file
- *  or a web page the agent opened is not shown again here (that is open_local_browser's own message). Like the phone apps'
- *  "unseen" page (ios/Taskdesk/LocalBrowser.swift `unseen`), so a widget opens wherever the person comes to its task. */
-export function widgetToOpen<P extends { url: string; at: number }>(pages: P[] | undefined, seen: number | undefined, since: number): P | null {
+/** The page that should open (or load again) beside the chat now: the task's newest page in `Task.localBrowserPages`, of any
+ *  kind (a widget, a file, a web page the agent opened), when this device has not shown that version yet (`seen`: the
+ *  time of the newest one it showed for this task; `since`: when this device started the rule, so pages from before it
+ *  stay where they are). An entry's `at` grows when the agent opens it again or writes its file
+ *  (server/previewwatch.ts), so a changed page comes back once more. The same rule as the phone apps' "unseen" page
+ *  (ios/Taskdesk/LocalBrowser.swift `unseen`), so a page shows wherever the person comes to its task: also after another
+ *  task, a reload or another device. */
+export function pageToOpen<P extends { url: string; at: number }>(pages: P[] | undefined, seen: number | undefined, since: number): P | null {
   const p = pages?.[0];
-  if (!p || localBrowserThumb(p.url) !== 'page') return null;
+  if (!p) return null;
   return p.at > Math.max(seen ?? 0, since) ? p : null;
 }

@@ -16,3 +16,8 @@ test('a Local browser tab is named short, like a browser tab', () => {
   assert.equal(long.length, TAB_NAME_MAX);
   assert.ok(long.endsWith('…'));
 });
+
+test('a long Preview tab name is never cut through an emoji', () => {
+  const name = localBrowserTabName({ url: '/local-browser/abc/x.html', label: '📊'.repeat(20) });
+  assert.doesNotMatch(name, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+});
