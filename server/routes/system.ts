@@ -294,7 +294,7 @@ export function register(router: Router) {
         chunks.push(chunk as Buffer);
       }
       if (!dictationStatus(ctx.person).installed) return json(res, 503, { error: 'Speech to text is not set up on this Taskdesk.' });
-      if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Sessions).' });
+      if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Voice).' });
       try {
         // `before`/`after`: the box's text around the cursor (dictation into a box), for the clean-up.
         return json(res, 200, saveVoice(Buffer.concat(chunks), ctx.person, url.searchParams.get('lang') ?? 'auto', boxDraftOf(url.searchParams.get('before'), url.searchParams.get('after'))));
@@ -318,7 +318,7 @@ export function register(router: Router) {
         return json(res, 200, { ...s, installed: s.installed && !off, off, languages: languagesOf(speechPrefs(ctx.person), getSettings(ctx.person).language) });
       }
       if (method === 'POST') {
-        if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Sessions).' });
+        if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Voice).' });
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of req) {

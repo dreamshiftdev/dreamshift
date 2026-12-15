@@ -83,7 +83,7 @@ Taskdesk itself sends **no telemetry** and no analytics. The desktop app does no
 | GitHub, the public `taskdeskdev/taskdesk` repository | the nightly care run with your own GitHub login, on by default: a public issue (or a comment on the same one) for a failure whose cause is in Taskdesk itself, written from the masked report. Your own scripts' failures are never reported. Settings › Maintenance › Send problems to the Taskdesk team › Off stops it ([care.md](care.md#4-report-upstream)) |
 | GitHub's public API | the version check: how far the running code is behind the newest release (at most twice an hour; `TASKDESK_VERSION_CHECK=off`). Also the star prompt: only when you click Star, with your own `gh` login |
 | OpenRouter, Anthropic, OpenAI, Google (public pages and lists) | price lists for the Usage page: OpenRouter's public model list and the vendors' public pricing pages, every 12 hours (`TASKDESK_PRICES=off`). No account data is sent |
-| OpenRouter, OpenAI | voice messages: the audio goes to the transcription models with the person's own OpenRouter key (Voxtral) and an OpenAI key; turn voice input off in Settings › Sessions |
+| OpenRouter, OpenAI | voice messages: the audio goes to the transcription models with the person's own OpenRouter key (Voxtral) and an OpenAI key; turn voice input off in Settings › Voice |
 | Google, Microsoft | only for connectors that ask you: the token exchange at sign-in and approval |
 | WhatsApp | only when you link a WhatsApp number (the WhatsApp chat). It uses the unofficial Baileys library, which WhatsApp does not allow: a linked number can be banned. Use a number you can lose. |
 | Hugging Face, npm, Homebrew, apt | at install time: the dictation models, packages |
