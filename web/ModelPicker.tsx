@@ -14,6 +14,7 @@ import { barOptions, claudeOptions, columnOptions, currentValue, levelLabel, nex
 import { providerRank } from './vendors.ts';
 import { FAV, favKey, foldAccounts, foldPicks, forPlace, initialTab, kindTags, readRecents, routeModeOption, rowsFor, ROUTE_MODE_ID, ROUTE_MODE_INFO, saveRecent, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
 import { AUTO_PICK, isAutoPick, useModels, type Pick } from './Models.tsx';
+import { shortModelName } from './defaultModel.ts';
 import { Badge, Chip, Count, Highlight, SearchEmpty, SearchField, Segmented, Kbd } from './ui.tsx';
 import { ModelPickerSkeleton } from './skeletons.tsx';
 import { accountLabel, accountOf, agentIdOf, providerOf } from './provideraccount.ts';
@@ -312,15 +313,20 @@ export function ModelPicker({
               const num = ++n;
               const sel = r.provider === current.provider && (r.id === current.model || (!current.model && r.isDefault));
               const fav = favs.some((f) => f.provider === r.provider && f.model === r.id);
+              const meta = [
+                r.isDefault ? (tab === FAV && !q ? tr('Recommended') : tr('Default')) : '',
+                r.recent && tab === FAV && !q && !r.isDefault ? tr('Last used') : '',
+                (q || tab === FAV) && r.provider !== 'auto' && !r.typed ? name(r.provider) : '',
+              ].filter(Boolean).join(' · ');
               return (
                 <div key={`${r.typed ? 't' : ''}${r.provider}/${r.id}`} className={`mp-row${i === active ? ' on' : ''}`} role="option" aria-selected={sel}
                   onMouseEnter={() => setActive(i)} onClick={() => pick(r)} aria-keyshortcuts={ariaKeys(num <= 9 && `⌘${num}`)}>
                   <span className="mp-row-icon">{r.provider === 'auto' ? <I.repeat /> : <Logo kind={kindOf(r.provider)} size={16} />}</span>
-                  <span className="mp-row-name" title={r.label}><Highlight text={r.provider === 'auto' ? tr(r.label) : r.label} query={q} /></span>
-                  {r.isDefault && <span className="mp-row-sub">{tab === FAV && !q ? tr('Recommended') : tr('Default')}</span>}
-                  {r.recent && tab === FAV && !q && !r.isDefault && <span className="mp-row-sub">{tr('Last used')}</span>}
+                  <span className="mp-row-main">
+                    <span className="mp-row-name" title={r.label}><Highlight text={r.provider === 'auto' ? tr(r.label) : shortModelName(r.label)} query={q} /></span>
+                    {meta && <span className="mp-row-meta"><Highlight text={meta} query={q} /></span>}
+                  </span>
                   {sel && <span className="mp-row-check"><I.check /></span>}
-                  {(q || tab === FAV) && r.provider !== 'auto' && !r.typed && <span className="mp-row-sub"><Highlight text={name(r.provider)} query={q} /></span>}
                   <span className="mp-row-end">
                     {r.provider !== 'auto' && !r.typed && (
                       <Btn className={`mp-star${fav ? ' fav' : ''}`} aria-label={fav ? tr('Remove from favorites') : tr('Add to favorites')} data-tip={fav ? tr('Remove from favorites') : tr('Add to favorites')}
@@ -394,7 +400,7 @@ function EffortColumn({ refEl, options, traits, modelLabel, onSet, onBack }: { r
     <div className="mp-effort" ref={refEl} onKeyDown={keys}>
       <div className="mp-effort-head">
         <span className="mp-effort-title">{title}</span>
-        <span className="mp-effort-model" title={modelLabel}>{modelLabel}</span>
+        <span className="mp-effort-model" title={modelLabel}>{shortModelName(modelLabel)}</span>
       </div>
       <div className="mp-effort-body">
         {r && r.type === 'select' && select(r)}
@@ -474,7 +480,7 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
   const visibleDetail = detailParts.filter((w) => !iconOnlyDetails.has(w)).map((w) => tr(w)).join(' · ');
   const iconDetail = detailParts.filter((w) => iconOnlyDetails.has(w)).map((w) => tr(w)).join(' · ');
   // The model's own name (the icon says the provider); Automatic keeps its "· Auto".
-  const shortName = task.route ? taskLabel(task) : (models.find((m) => m.provider === real.provider && m.id === real.model)?.label ?? taskLabel(task));
+  const shortName = task.route ? taskLabel(task) : shortModelName(models.find((m) => m.provider === real.provider && m.id === real.model)?.label ?? taskLabel(task));
 
   const triggerLabel = [shortName, visibleDetail, iconDetail].filter(Boolean).join(' ');
 

@@ -6,6 +6,7 @@ import {
   creditBalance,
   creditFallbacks,
   formatModelName,
+  shortModelName,
   freeFallbacks,
   isCreditOffer,
   limitOffers,
@@ -49,6 +50,14 @@ test('saved default round-trip and validation', () => {
   assert.equal(parseSavedDefault(''), null);
   assert.equal(parseSavedDefault('{bad'), null);
   assert.equal(parseSavedDefault(JSON.stringify({ use: { provider: '', model: 'x' } })), null);
+});
+
+test('shortModelName drops the vendor prefix of ACP model labels, leaving plain names as they are', () => {
+  assert.equal(shortModelName('opencode/DeepSeek V4.1 Flash 1214 Free'), 'DeepSeek V4.1 Flash 1214 Free');
+  assert.equal(shortModelName('opencode-go/DeepSeek V4 Pro'), 'DeepSeek V4 Pro');
+  assert.equal(shortModelName('openai/GPT-5.5'), 'GPT-5.5');
+  assert.equal(shortModelName('GPT-5.5'), 'GPT-5.5');
+  assert.equal(shortModelName('Opus 5.5'), 'Opus 5.5');
 });
 
 test('formatModelName uses saved metadata before lists arrive', () => {

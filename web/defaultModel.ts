@@ -60,6 +60,12 @@ export function serializeSavedDefault(
   };
 }
 
+/** A model's own name without the vendor prefix some providers put in their labels ("opencode/DeepSeek V4.1 Free" →
+ *  "DeepSeek V4.1 Free", "openai/GPT-5.5" → "GPT-5.5"); a label without '/' stays as it is. */
+export function shortModelName(raw: string): string {
+  return raw.includes('/') ? raw.split('/').slice(1).join('/') || raw : raw;
+}
+
 /** "Opus 5.5", "qwen3-coder · OpenRouter": what a task runs on, short. Falls back to `saved` before lists load. */
 export function formatModelName(
   models: Model[],
@@ -75,7 +81,7 @@ export function formatModelName(
   const savedLabel = !m && saved && saved.use.provider === pid && saved.use.model === p.model ? saved.modelLabel : undefined;
   const savedProv = !prov && saved && saved.use.provider === pid ? saved.providerName : undefined;
   const raw = m?.label ?? savedLabel ?? (p.model || t('Default model'));
-  const name = raw.includes('/') ? raw.split('/').slice(1).join('/') : raw;
+  const name = shortModelName(raw);
   return pid === 'claude' ? name : `${name} · ${prov?.name ?? savedProv ?? p.provider}`;
 }
 
