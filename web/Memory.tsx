@@ -16,7 +16,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./component
 
 const MODES: [MemoryMode, string, string][] = [
   ["taskdesk", "Taskdesk memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"],
-  ["native", "Each model its own", "Claude Code keeps its own memory; the other models get none from Taskdesk"],
+  ["native", "Each model its own", "Each agent keeps its own memory, if it has one; Taskdesk adds none"],
   ["off", "Off", "No memory: agents start every session without notes"],
 ];
 const TYPES: MemoryType[] = ["user", "feedback", "project", "reference"];
@@ -145,7 +145,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
         </Button>
       </SetTitle>
       <SetGroup>
-        <SetRow label={tr("How agents remember")} tip={tr("Taskdesk memory: one store in your home folder (~/.taskdesk/memory) that every model uses. Claude Code reads it as its own memory; the other models through Taskdesk's memory tools.")}>
+        <SetRow label={tr("How agents remember")} tip={tr("Taskdesk memory: one store in your home folder (~/.taskdesk/memory) that every model reads and writes through Taskdesk.")}>
           <Select
             className="mem-mode"
             ariaLabel={tr("How agents remember")}

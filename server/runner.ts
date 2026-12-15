@@ -6592,7 +6592,7 @@ function noteLast(taskId: string, jobId: string, lastText: string) {
   updateTask(taskId, { workflow: { jobs: wf.jobs.map((j) => (j.id === jobId ? { ...j, last } : j)) } });
 }
 
-/** A Bot's and its workers' Claude use this week (dollars, list-price equivalent): shown, never capped. */
+/** A Bot's and its workers' AI use this week (dollars, list-price equivalent): shown, never capped. */
 export function botSpent(taskId: string, now = Date.now()): number {
   return spentOf(familyOf(taskId, listTasks()), loadRows(weekStart(now, personZone(getTask(taskId)?.owner)), now));
 }

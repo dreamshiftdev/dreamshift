@@ -76,7 +76,7 @@ Both formats are read defensively (Codex documents only the folders, Antigravity
 Settings › Memory (⌘K "Memory"; agents: `POST /api/settings` with `{memory}`), each person's own:
 
 - **Taskdesk memory** (default): as above.
-- **Each model its own**: Claude Code keeps its own memory; the other models get none from Taskdesk; no memory tools.
+- **Each model its own**: each agent keeps its own memory, if it has one (Claude Code its auto memory); Taskdesk adds none and gives no memory tools.
 - **Off**: no memory, also Claude Code's own is off (`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`).
 
 Picking "each model its own" or "off" gives Claude Code its own folder back at once (`autoMemoryDirectory` as it was before, or unset; only while it still points at the store). Picking Taskdesk memory again imports and points it at the store again.

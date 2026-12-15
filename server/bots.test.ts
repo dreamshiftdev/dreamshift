@@ -173,11 +173,11 @@ test('statsOf: next wake-up, needs you, stuck over budget', () => {
   assert.equal(s.needsYou, true);
   assert.equal(s.spent, 12);
   assert.equal(s.budgetState, 'over');
-  assert.equal(s.aiCost, 2, 'Claude use is shown apart');
+  assert.equal(s.aiCost, 2, 'AI use is shown apart');
   assert.equal(s.stuck, null, 'company spend never stops a Bot');
 });
 
-test('tick: Claude use never stops a Bot; it wakes up with its budget line', () => {
+test('tick: AI use never stops a Bot; it wakes up with its budget line', () => {
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
   const b = bots.botFrom({ name: 'Busy', job: 'j', budget: 5 }, null, t.id);
   if ('error' in b) throw new Error(b.error);

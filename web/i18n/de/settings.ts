@@ -419,7 +419,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "Taskdesk picks per task: this computer when it needs your screen, browser or local files, else another place": "Taskdesk wählt pro Aufgabe: diesen Computer, wenn sie deinen Bildschirm, Browser oder lokale Dateien braucht, sonst einen anderen Ort",
   "Not reachable": "Nicht erreichbar",
   "Runs here": "Läuft hier",
-  "Your computer: its files, apps, Chrome and Claude setup": "Dein Computer: seine Dateien, Apps, Chrome und Claude-Einrichtung",
+  "Your computer: its files, apps, Chrome and agent setup": "Dein Computer: seine Dateien, Apps, Chrome und Agent-Einrichtung",
   "Same account and connectors as {where}": "Dasselbe Konto und dieselben Konnektoren wie {where}",
   "{free} of {total} GB free": "{free} von {total} GB frei",
   "{n} CPUs": "{n} CPUs",
