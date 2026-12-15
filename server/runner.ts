@@ -67,6 +67,7 @@ import { BROWSER_DIR, browserExpected, browserFor, browserReady, macOnline, onHa
 import { checkWatches, COMMAND_TIMEOUT_MS, seenConnectors, WATCH_POLL_MS, type ConnectorSeen, type WatchDeps } from './cardwatch.ts';
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, openTurnMcpToken, personHome, requiresMcpToken, restoreMcpToken } from './authz.ts';
 import { openMcpForward } from './mcpforward.ts';
+import { openCodexBroker, type BrokerChild } from './codexbroker.ts';
 import { afterTurnHandover } from './handover.ts';
 import { taskVaults } from './vaultmcp.ts';
 import { accountProblemHit, accountReadyFor, claudeRoomFor, accountWorked, checkCappedAccounts, claudeConfigured, claudeLogin, hasClaudeAccount, loginFor, placeClaudeToken, sharedLogin, placeGhToken, serverAccountReady, serverLimitHit, serverTokenRejected } from './accounts.ts';
@@ -91,13 +92,13 @@ import { loopGuard } from './loophooks.ts';
 import { codexHooks } from './codexhooks.ts';
 import { kitDir } from './github.ts';
 import { limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
-import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
+import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, sq, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
 import { serverLabel } from './servername.ts';
 import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
 import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { Acp, Updates, agyBin, allowPermission, guardedPermission, googleModels, bridgeServer, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
+import { Acp, Updates, agyBin, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, accountOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor, sharedSourceUser } from './providers.ts';
@@ -2566,9 +2567,15 @@ function codexTurnHome({ account, sharedFrom }: CodexAccount): CodexTurnHome {
 
 /** The Codex SDK for a task. On a shared server the CLI runs as the task's owner (codexas.ts through the run-as
  *  wrapper, in the unit `unit`), with the selected key or ChatGPT sign-in; elsewhere as this user. */
-function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {}, unit = unitForTask(task.id), relay = false, selected = codexAccount(task, p)) {
+function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {}, unit = unitForTask(task.id), relay = false, selected = codexAccount(task, p), broker?: { path: string; token: string }) {
   const { owner, key, sharedFrom, account } = selected;
   const env = codexEnv(!owner && !key, task);
+  if (broker) {
+    // Another place (codexAwayFor): the SDK starts codexlaunch.ts, which hands its CLI call to the broker; the CLI runs
+    // there with that machine's own Codex and sign-in. Nothing of this service's Codex home or hooks goes along.
+    const client = new Codex({ codexPathOverride: CODEX_LAUNCH, ...(p.baseUrl ? { baseUrl: p.baseUrl } : {}), env: { ...env, TASKDESK_CODEX_LAUNCH: broker.path, TASKDESK_CODEX_LAUNCH_TOKEN: broker.token }, config: extra as never });
+    return { client, metered: !!key };
+  }
   if (owner && task.incognito) {
     // Incognito (incognito.ts): Codex in the task's box with only the provider's API key; its ChatGPT sign-in is never
     // copied into a box (a refresh there would end the person's own). No connectors, so no token.
@@ -2616,6 +2623,9 @@ function codexRelogin(task: Task) {
 export const CODEX_SIGNED_OUT = /401 Unauthorized|Missing bearer or basic authentication|Not logged in/i;
 export const codexSignedOut = (p: Provider, name: string) =>
   `${p.name} is not signed in for ${name}. Sign in with ChatGPT once (⇧A → ${p.name} → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.`;
+
+/** Codex on another place without a sign-in there (codexAwayFor: that machine's own Codex login). */
+export const codexSignedOutThere = (placeName: string) => `Codex is not signed in on ${placeName}: run \`codex login\` there (or \`codex login --device-auth\`), then send the message again.`;
 
 /** Codex reports provider failures in JSONL. Its process can then exit 1 with only its stdin banner on stderr. */
 export function codexStreamFailure(outcome: Pick<TurnOutcome, 'error' | 'limit'>, text: string) {
@@ -2672,6 +2682,58 @@ export const agySignedOut = (p: Provider, name: string) =>
 /** The launcher that runs the Codex CLI as the task's owner (shared server). */
 const CODEX_AS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'codexas.ts');
 const CODEX_LOCAL = path.join(path.dirname(fileURLToPath(import.meta.url)), 'codexlocal.ts');
+const CODEX_LAUNCH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'codexlaunch.ts');
+
+/**
+ * Codex on another place: an SSH machine or the person's computer (macplace.ts), with that machine's own Codex install
+ * and sign-in, like Antigravity there. `spawn` starts the CLI there with `argv` (SSH: remoteAgent, the env on stdin;
+ * the computer: the channel, the task's token as the first line of stdin, since the channel passes no TASKDESK_* env).
+ * The task's Taskdesk tools and connectors come back as stdio bridges (BRIDGE) through SSH's forward or that computer's
+ * service, with this turn's token. Null: the task runs here. `op` names the call (a turn prepares the folder).
+ */
+type CodexAway = { place: Place; cwd: string; node: string; sock?: string; token: string; url: (n?: string) => string; spawn: (argv: string[], env: Record<string, string>, label: string, mcp: boolean) => BrokerChild; close: () => void };
+
+async function codexAwayFor(task: Task, op: string): Promise<CodexAway | null> {
+  if (task.incognito) return null;
+  const place = placeOf(task);
+  const log = (text: string) => addEvent(task.id, { kind: 'status', text });
+  if (isRemote(place)) {
+    const [cwd, sock] = await Promise.all([op === 'turn' ? prepareFolder(place, task.cwd, log) : remoteCwd(place, task.cwd), agentSocket(place, op === 'turn' ? task.id : `${task.id}-${op}`)]);
+    const fwd = await openMcpForward(task.id);
+    return {
+      place, cwd, sock, node: 'node', token: fwd.token, close: fwd.close,
+      url: (n) => (n ? engineUrl(task.id, n) : `http://127.0.0.1:${PORT}/mcp/${task.id}`),
+      spawn: (argv, env, _label, mcp) => remoteAgent(place, { cwd, sock, local: fwd.path, bin: 'codex', args: argv, env: { ...env, ...(mcp ? { TASKDESK_MCP_TOKEN: fwd.token } : {}) } }),
+    };
+  }
+  if (isMacPlace(place)) {
+    const person = task.owner ?? null;
+    const info = macStatus(person).info;
+    if (!info) throw new Error(`${place.name} is not connected.`);
+    if (!info.caps.includes('mcp-relay') || !info.port) throw new Error(`Update Taskdesk on ${place.name}: its version cannot pass Codex's Taskdesk tools to the server yet.`);
+    const cwd = op === 'turn' ? await prepareMacFolder(person, task.id, task.cwd, log) : macCwd(person, task.cwd);
+    const base = `http://127.0.0.1:${info.port}/servermcp/${task.id}`;
+    const turn = openTurnMcpToken(task.id);
+    const find = 'c=$(command -v codex 2>/dev/null) || c="$HOME/.local/bin/codex"; ';
+    return {
+      place, cwd, node: info.node ?? 'node', token: turn.token, close: turn.close,
+      url: (n) => (n ? `${base}/${encodeURIComponent(n)}` : base),
+      spawn: (argv, env, label, mcp) => {
+        if (!mcp) return spawnOnMac(person, { argv: ['codex', ...argv], cwd, env, taskId: task.id, label, kind: 'agent' });
+        const child = spawnOnMac(person, { script: `IFS= read -r TASKDESK_MCP_TOKEN; export TASKDESK_MCP_TOKEN; ${find}exec "$c" ${argv.map(sq).join(' ')}`, argv: [], cwd, env, taskId: task.id, label, kind: 'agent' });
+        child.stdin.write(`${turn.token}\n`);
+        return child;
+      },
+    };
+  }
+  return null;
+}
+
+/** A Codex MCP server entry for one Taskdesk endpoint on another place: the stdio bridge (antigravity.ts BRIDGE) with
+ *  the token from the CLI's own env (TASKDESK_MCP_TOKEN, never in its config, which is argv there). */
+function codexBridge(away: CodexAway, url: string, timeout: number) {
+  return { command: away.node, args: ['-e', BRIDGE, url], env_vars: ['TASKDESK_MCP_TOKEN'], ...(away.sock ? { env: { TASKDESK_MCP_SOCKET: away.sock } } : {}), tool_timeout_sec: 3600, startup_timeout_sec: timeout, default_tools_approval_mode: 'approve' };
+}
 
 /** Codex engine: one `codex exec` per turn, resumed by thread id. Messages that come while it works start the next turn. */
 
@@ -2685,7 +2747,14 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   const history = incog ? selected : { owner: selected.owner, key: null, ...home };
   // The same connectors as a Claude Code session of this task, through Taskdesk's endpoint, but for the names the
   // person's own Codex already loads (codexConnectors; listed once per session, codexServerNames).
-  const [names, own] = await Promise.all([incog ? [] : engineServers(task, run), incog ? null : codexServerNames(task, provider, history)]);
+  // Another place (an SSH machine, the person's computer): that machine's own Codex runs the turn (codexAwayFor).
+  const away = await codexAwayFor(task, 'turn');
+  let broker: Awaited<ReturnType<typeof openCodexBroker>> | undefined;
+  try {
+  // A Bot's level is checked by Taskdesk's hooks, which run only where this service is (codexhooks.ts).
+  if (away && task.bot && (task.bot.level ?? 1) < 3) throw new Error(`A Bot below level 3 runs ${provider.name} only on ${serverLabel()}: its level is checked there. Move it back (⌘K → Run this task on…), or pick another model.`);
+  // The person's own Codex config there is not read from here: every connector goes as a bridge of its own name.
+  const [names, own] = await Promise.all([incog ? [] : engineServers(task, run), incog || away ? null : codexServerNames(task, provider, history)]);
   // The SDK hands its config to the CLI as `--config` arguments, which every local user can read (ps, the unit's
   // ExecStart). So nothing private goes there on a shared server: the task's token reaches Codex as an env variable
   // (env_http_headers; codexas.ts passes it to the unit as a secret on stdin), and the instructions go into the first
@@ -2693,11 +2762,15 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   const shared = isMultiplayer();
   const auth = requiresMcpToken() ? { env_http_headers: { [MCP_TOKEN_HEADER]: 'TASKDESK_MCP_TOKEN' } } : {};
   const headers = { 'x-taskdesk': '1' };
-  const connectors = Object.fromEntries(codexConnectors(names, own).map((n) => [n, { url: engineUrl(task.id, n), http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
+  const connectors = Object.fromEntries(codexConnectors(names, own).map((n) => [n, away ? codexBridge(away, away.url(n), 30) : { url: engineUrl(task.id, n), http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
   run.unit = unitForTask(task.id);
-  const instructions = agentAppend(ownerName(task), agentDevices(task), CODEX_WORDS) + privateAppend(task) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + CODEX_NOTE;
+  const instructions = agentAppend(ownerName(task), agentDevices(task), CODEX_WORDS) + (away ? agentPlaceNote(away.place, task.cwd, away.cwd, 'Codex', ownerName(task)) : privateAppend(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + CODEX_NOTE;
   if (shared && !task.sessionId && !incog) message = `<developer_instructions>\n${instructions}\n</developer_instructions>\n\n${message}`;
-  const relayed = shared && engineRelayOn() && !incog;
+  const relayed = shared && engineRelayOn() && !incog && !away;
+  // The CLI there: the person's key (an API key provider) and zone in its env; its Taskdesk tools need the token.
+  broker = away
+    ? await openCodexBroker(path.join(DATA_DIR, 'fwd'), (argv) => away.spawn(argv, { ...sessionZoneEnv(task), ...(selected.key ? { CODEX_API_KEY: selected.key } : {}) }, 'Codex session', true))
+    : undefined;
   // The person's picks of the model's options (web/modeloptions.ts codexOptions): reasoning level and service tier.
   // Plain words only: the SDK puts the level into a `--config` argument as it is.
   const pick = (v: unknown) => (typeof v === 'string' && /^[a-z][a-z0-9_-]{0,39}$/i.test(v) ? v : undefined);
@@ -2716,15 +2789,15 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     ...(incog ? {} : { project_doc_fallback_filenames: ['CLAUDE.md'] }),
     // The checks Claude Code runs before a tool call (the Bot's level, the person's and the project's PreToolUse hooks):
     // Codex runs them as its own hook (codexhooks.ts, kit/hooks/engine-guard.mjs). Not in an incognito box.
-    ...(incog ? {} : { hooks: codexHooks(process.execPath, kitDir(), task.bot ? (task.bot.level ?? 1) : null) }),
+    ...(incog || away ? {} : { hooks: codexHooks(process.execPath, kitDir(), task.bot ? (task.bot.level ?? 1) : null) }),
     mcp_servers: incog ? {} : {
       ...connectors,
-      taskdesk: { url: `http://127.0.0.1:${PORT}/mcp/${task.id}`, http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 20, default_tools_approval_mode: 'approve' },
+      taskdesk: away ? codexBridge(away, away.url(), 20) : { url: `http://127.0.0.1:${PORT}/mcp/${task.id}`, http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 20, default_tools_approval_mode: 'approve' },
     },
-  }, run.unit, relayed, selected);
+  }, run.unit, relayed, selected, broker);
   const opts: ThreadOptions = {
     model: task.model || undefined,
-    workingDirectory: incog ? INCOGNITO_HOME : task.cwd,
+    workingDirectory: incog ? INCOGNITO_HOME : (away?.cwd ?? task.cwd),
     skipGitRepoCheck: true,
     sandboxMode: 'danger-full-access',
     approvalPolicy: 'never',
@@ -2758,14 +2831,20 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
       const exit = e instanceof Error ? e.message : String(e);
       // The task's unit from the turn before is still stopping (a queued message starts the next turn at once):
       // stop it and start once more, as for Antigravity.
-      if (!seen && attempt === 0 && shared && UNIT_BUSY.test(exit)) {
+      if (!seen && attempt === 0 && shared && !away && UNIT_BUSY.test(exit)) {
         await stopRunAs(run.unit).catch(() => {});
         continue;
       }
       const failure = codexExitFailure(run.outcome, exit, provider, ownerName(task));
+      // There it is that machine's own sign-in, not the one Taskdesk keeps here.
+      if (failure && away && failure === codexSignedOut(provider, ownerName(task))) throw new Error(codexSignedOutThere(away.place.name));
       if (failure) throw new Error(failure);
       return { metered, history };
     }
+  }
+  } finally {
+    broker?.close();
+    away?.close();
   }
 }
 
@@ -2777,7 +2856,7 @@ function endEngineTurn(task: Task, run: Run) {
   if (isServer() && !task.incognito) sensitiveAfterTurn(isMultiplayer() ? (task.owner ?? null) : null);
 }
 
-function codexAppServer(task: Task, provider: Provider, operation = 'context', selected = codexAccount(task, provider)) {
+async function codexAppServer(task: Task, provider: Provider, operation = 'context', selected = codexAccount(task, provider)) {
   const args = ['app-server', '--listen', 'stdio://', '-c', 'mcp_servers={}'];
   if (provider.baseUrl) args.push('-c', `openai_base_url=${JSON.stringify(provider.baseUrl)}`);
   if (task.model) args.push('-c', `model=${JSON.stringify(task.model)}`);
@@ -2786,7 +2865,17 @@ function codexAppServer(task: Task, provider: Provider, operation = 'context', s
 
 /** The Codex CLI with `args` for a task: as its owner on a shared server (in the unit `<operation>-<task>`), else as
  *  this user, in the task's folder and the Codex home of `selected`. */
-function codexProcess(task: Task, provider: Provider, args: string[], operation: string, selected: CodexAccount) {
+async function codexProcess(task: Task, provider: Provider, args: string[], operation: string, selected: CodexAccount) {
+  // A task on another place: that machine's Codex has the thread (codexAwayFor). None when it cannot be reached:
+  // never this service's own Codex home, which does not know the thread.
+  const where = placeOf(task);
+  if (!task.incognito && (isRemote(where) || isMacPlace(where))) {
+    const away = await codexAwayFor(task, operation).catch(() => null);
+    if (!away) return;
+    const child = away.spawn(args, { ...sessionZoneEnv(task), ...(selected.key ? { CODEX_API_KEY: selected.key } : {}) }, `Codex (${operation})`, false);
+    child.once('close', () => away.close());
+    return child as unknown as ChildProcess;
+  }
   // A task owner on a shared server runs the root-owned CLI through the wrapper (codexCli), not the vendored copy.
   const bin = isMultiplayer() && task.owner ? codexCli() : codexBin();
   if (!bin) return;
@@ -2846,7 +2935,7 @@ export function cachedServerNames(cache: Map<string, { session?: string; names: 
 async function codexServerNames(task: Task, provider: Provider, selected: CodexAccount): Promise<Set<string> | null> {
   const hit = cachedServerNames(codexServerCache, task.id, task.sessionId ?? undefined);
   if (hit) return hit;
-  const child = codexProcess(task, provider, ['mcp', 'list', '--json'], 'servers', selected);
+  const child = await codexProcess(task, provider, ['mcp', 'list', '--json'], 'servers', selected);
   const names = child ? await serverNamesFrom(child) : null;
   if (names) codexServerCache.set(task.id, { session: task.sessionId ?? undefined, names });
   else codexServerCache.delete(task.id);
@@ -2866,7 +2955,7 @@ async function refreshCodexContext(task: Task, provider: Provider, selected?: Co
   const sessionId = getTask(task.id)?.sessionId;
   if (!sessionId) return;
   try {
-    const child = codexAppServer(task, provider, 'context', selected);
+    const child = await codexAppServer(task, provider, 'context', selected);
     if (!child) return;
     const usage = await readCodexContext(child, sessionId);
     const current = getTask(task.id);
@@ -2881,7 +2970,7 @@ async function refreshCodexContext(task: Task, provider: Provider, selected?: Co
 // Codex exec ends with totals for the whole thread. Each response in the completed turn has its own
 // token counts and actual model in the rollout. On a shared server only the owner's kit reads that file.
 async function completedCodexTurn(task: Task, provider: Provider, selected: CodexAccount, threadId: string, kind: UsageKind, opts: { previous?: string; metered?: boolean; replay?: boolean }) {
-  const child = codexAppServer(task, provider, 'completed', selected);
+  const child = await codexAppServer(task, provider, 'completed', selected);
   const turn = child && await lastCodexTurn(child, threadId);
   if (!turn || turn.id === opts.previous) return;
   if (turn.rollout) {
@@ -2906,7 +2995,7 @@ async function compactCodex(task: Task, run: Run, provider: Provider, instructio
     run.outcome.error = 'Send a message to Codex before compacting this conversation.';
     return;
   }
-  const child = codexAppServer(task, provider, 'compact');
+  const child = await codexAppServer(task, provider, 'compact');
   const result = child && await compactCodexThread(child, current.sessionId, run.abort.signal);
   if (run.abort.signal.aborted) return;
   if (!result) {
@@ -2933,7 +3022,7 @@ async function runCodex(task: Task, run: Run, provider: Provider, message: strin
     const eventId = evIds.length === 1 && !task.incognito ? evIds[0] : undefined;
     let parentId: string | undefined;
     if (task.sessionId && eventId) {
-      const child = codexAppServer(task, provider, 'boundary');
+      const child = await codexAppServer(task, provider, 'boundary');
       parentId = child && (await lastCodexTurn(child, task.sessionId))?.id;
       if (parentId && !run.abort.signal.aborted) {
         patchEvent(task.id, eventId, { codexPosition: { threadId: task.sessionId, parentId } });
@@ -5466,7 +5555,7 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
     }
     const point = engine === 'codex' ? codexRewindPoint(ev.codexPosition, task.sessionId) : null;
     if (point) {
-      const child = codexAppServer(task, provider, 'rewind');
+      const child = await codexAppServer(task, provider, 'rewind');
       if (!child || !await revertCodexThread(child, point.threadId, point.beforeTurnId)) {
         throw new Error('Codex could not rewind its conversation.');
       }
@@ -5537,7 +5626,7 @@ export async function forkAt(taskId: string, eventId: string): Promise<{ session
       return { sessionId: null, lastUuid: null };
     }
     try {
-      const child = codexAppServer(task, provider, 'fork');
+      const child = await codexAppServer(task, provider, 'fork');
       const sessionId = child && await forkCodexThread(child, parent.threadId, parent.parentId);
       return { sessionId: sessionId ?? null, lastUuid: null };
     } catch {
