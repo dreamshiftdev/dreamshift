@@ -59,6 +59,33 @@ final class ChatHoldTests: XCTestCase {
         holdsStill(args: ["-demoTallCard", "1"], drag: 0.15)
     }
 
+    /// At the very bottom (under the open card too) the chat follows: the newest message shows, no pill.
+    func testAtTheBottomFollows() {
+        for args in [[String](), ["-demoTallCard", "1"]] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-demoApp", "1", "-demoLong", "1", "-demoIncoming", "40"] + args
+            app.launch()
+            let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title + ",")).firstMatch
+            XCTAssertTrue(until(row, "hittable == true", timeout: 30), "the long demo task is in the list")
+            row.tap()
+            let line = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", chatLine)).firstMatch
+            XCTAssertTrue(line.waitForExistence(timeout: 20), "the chat opened")
+            let newest = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Added it to the notes")).firstMatch
+            XCTAssertTrue(newest.waitForExistence(timeout: 80), "the newest message came in")
+            sleep(3)
+            let screen = app.windows.firstMatch.frame
+            if args.isEmpty {
+                XCTAssertTrue(newest.frame.maxY < screen.maxY && newest.frame.minY > screen.minY + 100, "the newest message is in view: \(newest.frame)")
+            } else {
+                // Under the card: the card's end is in view (new rows come in above it), the newest message too or above.
+                let end = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Wait for the migration notes")).firstMatch
+                XCTAssertTrue(end.exists && end.frame.maxY < screen.maxY, "the card's end is in view: \(end.frame)")
+            }
+            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'new message'")).firstMatch.exists, "no pill at the bottom")
+            app.terminate()
+        }
+    }
+
     private func holdsStill(args: [String], drag: CGFloat) {
         let app = XCUIApplication()
         app.launchArguments = ["-demoApp", "1", "-demoLong", "1", "-demoIncoming", "40"] + args
