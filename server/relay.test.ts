@@ -290,11 +290,9 @@ test('RelayChild: keeps the answer to initialize; a reattach answers its own ini
   const got = lines(r);
   const sent2: string[] = [];
   q.stdin.on('data', (d: Buffer) => sent2.push(d.toString()));
-  r.stdin.write('{"type":"control_request","request_id":"i2","request":{"subtype":"initialize","settings":{"env":{}}}}\n{"type":"user","x":1}\n');
+  r.stdin.write('{"type":"control_request","request_id":"i2","request":{"subtype":"initialize"}}\n{"type":"user","x":1}\n');
   await until('got.length === 1 && sent2.length > 0', () => got.length === 1 && sent2.length > 0, 5000);
-  // The settings it carries are confirmed (a session started before they went in the initialize request has no
-  // settings_applied in its answer, and the SDK would end it).
-  assert.deepEqual(JSON.parse(got[0]), { type: 'control_response', response: { subtype: 'success', request_id: 'i2', response: { commands: [1], settings_applied: true } } });
+  assert.deepEqual(JSON.parse(got[0]), { type: 'control_response', response: { subtype: 'success', request_id: 'i2', response: { commands: [1] } } });
   assert.equal(sent2.join(''), '{"type":"user","x":1}\n');
   assert.equal(r.offset, 50, 'the made-up answer is not counted');
   // Only the first one: a later initialize (none expected) goes through.
