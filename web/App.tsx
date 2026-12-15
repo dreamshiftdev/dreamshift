@@ -94,7 +94,7 @@ import { SideTabs } from "./SideTabs.tsx";
 import { Peek } from "./Peek.tsx";
 import { RESYNC_MS, loadRetryMs, mergeLoaded, mergeSome } from "./tasksync.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
-import { HANDOVER_EVENT, handoverShown } from "./takeover.ts";
+import { HANDOVER_EVENT, OFFER_HEAD, handoverShown, offeredToMe, withOffers } from "./takeover.ts";
 import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
 import { getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt } from "./i18n.ts";
@@ -2977,7 +2977,8 @@ export function App() {
       const v = viewFor(t, mp ? myId() : null, now);
       // A Bot lives in the Bots section; between its wake-ups it leaves Workflows. Whenever it needs the person (a card,
       // a result, a problem) it shows in Needs you like every task (web/Bots.tsx).
-      if (!q && botAway(t, v, !!getCaps().bots)) continue;
+      // A Bot handed over to me stays listed: it waits on top until I take it over (web/takeover.ts).
+      if (!q && botAway(t, v, !!getCaps().bots) && !offeredToMe(t, myId())) continue;
       // The nightly care task has no row in Needs you or Working while it has nothing for the person (Scheduled keeps it).
       if (!q && quietAway(t, v)) continue;
       out[v].push(t);
@@ -3414,7 +3415,9 @@ export function App() {
     // Pinned tasks (web/pins.ts, I) head every list but Archive, whatever list they are in.
     const tab = listTab;
     const rows = tab === "input" && !workingTab ? [...byTab.input, ...byTab.working] : byTab[tab];
-    const base = withPins(rows, [...byTab.input, ...byTab.working, ...byTab.workflows, ...byTab.reminders], tab === "archived", pinWho());
+    const every = [...byTab.input, ...byTab.working, ...byTab.workflows, ...byTab.reminders];
+    // A handover offered to me waits on top of every list, above the pins (web/takeover.ts).
+    const base = withOffers(withPins(rows, every, tab === "archived", pinWho()), every, tab === "archived", myId());
     // A search shows only its matches: the open task does not keep a row there.
     // A task the person just decided on (now in Working, Archive or Later) stays open in the chat, without a row here.
     // The WhatsApp chat opens from Bots only: it never gets a row.
@@ -3475,12 +3478,17 @@ export function App() {
       return groups.flatMap(([head, rows]) => rows.map((t, i) => ({ t, head: i === 0 ? (head === "Working" ? WORKING_HEAD : head) : null })));
     }
     const tab = listTab;
-    const out = pinSections(list, tab === "archived", pinWho(), (rest) => sectionize(rest, projSide, groupOfTask, issueGroups.names));
+    const offers = tab === "archived" ? [] : list.filter((t) => offeredToMe(t, myId()));
+    const out = pinSections(offers.length ? list.filter((t) => !offeredToMe(t, myId())) : list, tab === "archived", pinWho(), (rest) => sectionize(rest, projSide, groupOfTask, issueGroups.names));
+    if (offers.length) {
+      if (out.length && out[0].head === null) out[0] = { ...out[0], head: REST_HEAD };
+      out.unshift(...offers.map((t, i) => ({ t, head: i === 0 ? OFFER_HEAD : null })));
+    }
     // One Active tab, one plain list: a "Working" head above the first task an agent works on, when Needs you has
     // tasks above it.
     if (tab !== "input" || workingTab || sidebarSort.sort !== "list") return out;
-    const at = out.findIndex(({ t }) => !isPinned(t, pinWho()) && viewOf(t, now) === "working");
-    if (at > 0 && out.slice(0, at).some(({ t }) => !isPinned(t, pinWho())) && (out[at].head === null || out[at].head === REST_HEAD)) out[at] = { ...out[at], head: WORKING_HEAD };
+    const at = out.findIndex(({ t }) => !isPinned(t, pinWho()) && !offeredToMe(t, myId()) && viewOf(t, now) === "working");
+    if (at > 0 && out.slice(0, at).some(({ t }) => !isPinned(t, pinWho()) && !offeredToMe(t, myId())) && (out[at].head === null || out[at].head === REST_HEAD)) out[at] = { ...out[at], head: WORKING_HEAD };
     return out;
   }, [list, listTab, workingTab, now, sidebarSort, projSide, groupOfTask, issueGroups, phone, query, byTab]);
   const folderSort = projSide.sort === "folders" && projSide.projects.length > 0;
@@ -7998,8 +8006,9 @@ export function App() {
       const rowDrop = botDrag && botDrop?.kind === "row" && botDrop.id === t.id ? ` drop-${botDrop.pos}` : "";
       return (
         <Fragment key={t.id}>
+        {head === OFFER_HEAD && <div className="side-group side-offer"><I.handover />{tr("Waiting for you to take over")}</div>}
         {head && (head === PINNED_HEAD || head === REST_HEAD || head === WORKING_HEAD) && <div className="side-group">{tr(head === PINNED_HEAD ? "Pinned" : head === WORKING_HEAD ? "Working" : "Tasks")}</div>}
-        {head && head !== PINNED_HEAD && head !== REST_HEAD && head !== WORKING_HEAD && (
+        {head && head !== OFFER_HEAD && head !== PINNED_HEAD && head !== REST_HEAD && head !== WORKING_HEAD && (
           <div
             className={`side-group ${dropOn === head ? "drop" : ""}`}
             onDragOver={folderSort ? (e) => (e.preventDefault(), setDropOn(head)) : undefined}
@@ -8061,7 +8070,7 @@ export function App() {
             e.preventDefault();
             setRowMenu({ x: e.clientX, y: e.clientY, taskId: t.id });
           }}
-          className={`srow ${boldRow(t, pinWho(), t.id === rowSel) ? "unread" : ""} ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === rowSel && !creating && !botsBoard && !listPage ? "sel" : ""} ${!drawer && !botsMode && v !== listTab && !(listTab === "input" && v === "working" && !workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}${rowDrop}`}
+          className={`srow ${boldRow(t, pinWho(), t.id === rowSel) ? "unread" : ""} ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${offeredToMe(t, myId()) ? "offer" : ""} ${t.id === rowSel && !creating && !botsBoard && !listPage ? "sel" : ""} ${!drawer && !botsMode && v !== listTab && !(listTab === "input" && v === "working" && !workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}${rowDrop}`}
           data-k={rowKind(t, v, needsYou(t))}
           title={`${theirs ? personName(t.owner) + " · " : ""}${rowStatus(t, v, run) || tr("Done")}`}
           onClick={() => {
@@ -8073,7 +8082,7 @@ export function App() {
           }}
         >
           {botDrag && <span className="srow-grip" aria-hidden="true"><I.grip /></span>}
-          <RowMark mark={rowMark(t, v, needsYou(t))} />
+          {offeredToMe(t, myId()) ? <span className="srow-offer-mark" aria-hidden="true"><I.handover /></span> : <RowMark mark={rowMark(t, v, needsYou(t))} />}
           <span className="srow-text">
             <span className="srow-title">
               {t.bot && <span className="srow-face" aria-hidden="true"><BotFace face={face || "🤖"} /></span>}
@@ -8087,10 +8096,11 @@ export function App() {
             </span>
             {(() => {
               // Every row has a second line: one status word (web/rowstatus.ts), never empty. The coloured dot sits left of both lines.
-              const st = rowStatus(t, v, run) || tr("Done");
+              const offered = offeredToMe(t, myId());
+              const st = offered ? tr("From {name} · take it over?", { name: personName(t.ownerOffer?.from) }) : rowStatus(t, v, run) || tr("Done");
               return (
-                <span className="srow-st" title={st}>
-                  {theirs && <span className="srow-owner">{personName(t.owner)} · </span>}
+                <span className={`srow-st ${offered ? "srow-st-offer" : ""}`} title={st}>
+                  {theirs && !offered && <span className="srow-owner">{personName(t.owner)} · </span>}
                   <span className="srow-st-text">{st}</span>
                 </span>
               );
@@ -8812,6 +8822,7 @@ export function App() {
               }
               return sidebarRows.map((row) => {
                 if ("task" in row) return rowFor(row.task, null, false);
+                if (row.head === OFFER_HEAD) return <div key={`head-${row.head}`} className="side-group side-offer"><I.handover />{tr("Waiting for you to take over")}</div>;
                 if (row.head === PINNED_HEAD || row.head === REST_HEAD || row.head === WORKING_HEAD)
                   return <div key={`head-${row.head}`} className="side-group">{tr(row.head === PINNED_HEAD ? "Pinned" : row.head === WORKING_HEAD ? "Working" : "Tasks")}</div>;
                 const id = row.projectId;

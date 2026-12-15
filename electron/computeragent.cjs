@@ -652,7 +652,8 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     if (m.t === 'guard-pair' && id) return (later(device.pair(m.publicKey, m.nonce).then((r) => ({ ...r, guard: device.guardInfo() }))), true);
     if (m.t === 'guard-unpair' && id) return (result({ ...device.unpair(m.text, m.signature), guard: device.guardInfo() }), true);
     // The answer goes at once and nowhere else (no log): the opened tokens of an approval.
-    if (m.t === 'logins-ask') return (device.ask(m, (a) => sendNow({ t: 'logins-local', ...a })), true);
+    if (m.t === 'logins-ask') return (device.ask(m, (a) => sendNow({ t: 'logins-local', ...a }), sendNow), true);
+    if (device.mintMessage(m, sendNow)) return true;
     if (m.t === 'logins-dismiss') return (device.dismiss(m.id), true);
     return false;
   }

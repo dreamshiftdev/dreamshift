@@ -83,6 +83,7 @@ object TeamRule {
         where T : PeopleTask, T : ViewTask {
         if (!v.shared || who == Who.ALL) return tasks
         val p = v.person!!
+        // A handover offered to me shows in Mine too: the task is still its old owner's until I take it over.
         return tasks.filter { offeredTo(it, p) || if (it.isBot && ViewRule.viewOf(it, now) == View.INPUT) needsPerson(it, p) else isMine(it, v) }
     }
 
