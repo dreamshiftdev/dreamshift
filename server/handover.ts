@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { Ctx } from './ctx.ts';
 import { addEvent, getEvents, getTask, listTasks, patchEvent, updateTask, type Task } from './store.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { insideHome, isAdmin, personHome } from './authz.ts';
+import { dropMcpToken, insideHome, isAdmin, personHome } from './authz.ts';
 import { listPlaces } from './places.ts';
 import { MAC_PLACE } from './macplace.ts';
 import { activity, byOf } from './activity.ts';
@@ -15,6 +15,9 @@ import { botTitle } from './bots.ts';
 import { notifyPersonTask } from './push.ts';
 import { endTaskApprovals } from './taskapprovals.ts';
 import { moveCardTodos } from './issues.ts';
+import { killTaskTerminals } from './terminal.ts';
+import { stopTaskDevServers } from './devservers.ts';
+import { stopRunAs, unitForTask } from './runas.ts';
 import { TAKEOVER_NO, TAKEOVER_YES } from '../web/takeover.ts';
 
 type Fail = { error: string; status: number };
@@ -193,6 +196,11 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
     freshCards: null,
     runOn: null,
     accountPin: null,
+    // A relay snapshot holds the old sessions' connector token (runner.ts restoreMcpToken): never restored after a move.
+    relay: null,
+    // A reminder's follow-up was written by or for the old owner: it would start a turn as the new owner unseen. The
+    // reminder itself stays (the task only comes back to Needs input).
+    remindThen: null,
     ...(jobs?.length ? { workflow: { jobs: jobs.map((j) => (j.paused ? j : { ...j, paused: at })) } } : {}),
   });
   // The open to-dos of its done cards go with it to the new owner (a to-do someone else took stays theirs).
@@ -203,6 +211,15 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   // What the old owner approved for it (logins, cards, protected connectors, SMS codes, the Mac guard) ends now, and
   // their open requests close.
   endTaskApprovals(task.id);
+  // The task's connector token (/mcp, /vaultmcp; authz.ts mcpTokenFor) was in the old owner's sessions: a new one is
+  // made for the new owner's next turn, so a process of the old owner that kept it can no longer act as the task.
+  dropMcpToken(task.id);
+  // And what still runs for the task as the old owner ends: a session's unit Claude Code left alive, its rewind unit,
+  // the task's terminals and dev servers.
+  killTaskTerminals(task.id);
+  void stopTaskDevServers(task.id).catch((e) => console.error(String(e)));
+  const unit = unitForTask(task.id);
+  for (const u of [unit, `${unit}-ctl`]) void stopRunAs(u).catch(() => {});
   const text = `${getPerson(to)?.name ?? to} took it over from ${getPerson(from)?.name ?? from}${jobs?.some((j) => !j.paused) ? '; its scheduled jobs are paused until they review them' : ''}`;
   if (ctx) activity(task.id, 'schedule', text, { by: byOf(ctx, task.id) });
   else activity(task.id, 'schedule', text);
@@ -226,8 +243,8 @@ export function syncOfferCard(taskId: string): void {
   const from = getPerson(o.from)?.name ?? o.from;
   const subject = t.bot ? botTitle(t.bot) : t.title || 'task';
   const context = t.bot
-    ? `It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and ${from} leaves it. Its routines pause until you resume them.`
-    : `It keeps this conversation, but its next turn runs as you, with your accounts and logins. Its prior approvals end, and scheduled jobs pause until you review them.`;
+    ? `It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and ${from} leaves it. Follow-ups of its reminders end, and its routines pause until you resume them.`
+    : `It keeps this conversation, but its next turn runs as you, with your accounts and logins. Its prior approvals and the follow-ups of its reminders end, and scheduled jobs pause until you review them.`;
   addEvent(taskId, {
     kind: 'ask',
     question: `Take over ${subject}?`,
