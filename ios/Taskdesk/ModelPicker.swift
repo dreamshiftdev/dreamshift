@@ -32,18 +32,24 @@ struct ModelPicker: View {
     static func current(of task: TaskItem) -> ModelRows.Pick {
         task.route != nil ? .init(provider: "auto", model: "auto") : .init(provider: task.provider ?? "claude", model: task.model ?? "")
     }
+    /// The model in use with its provider as its agent: a task on one of an agent's accounts (`codex-3`) shows on
+    /// OpenAI Codex (ProviderUsage.agent, one provider per agent).
+    private var here: ModelRows.Pick {
+        current.provider == "auto" || current.provider.isEmpty ? current
+            : .init(provider: ProviderUsage.agentId(of: current.provider, in: providers), model: current.model)
+    }
     private var shown: [ModelRows.Provider] {
         let ids = Set((models ?? []).map(\.provider))
-        return providers.filter { $0.ready || $0.id == current.provider || ids.contains($0.id) }
+        return providers.filter { $0.ready || $0.id == here.provider || ids.contains($0.id) }
             .map { ModelRows.Provider(id: $0.id, name: $0.name, kind: $0.kind, ready: $0.ready, agent: $0.agent) }
     }
     private var rows: [ModelRows.Row] {
         guard let models else { return [] }
         let list = models.map { ModelRows.Model(provider: $0.provider, id: $0.id, label: $0.label, isDefault: $0.isDefault) }
-        return ModelRows.rows(models: list, providers: shown, favs: favs, recents: recents, tab: tab ?? ModelRows.fav, q: q, open: open, auto: true, current: current)
+        return ModelRows.rows(models: list, providers: shown, favs: favs, recents: recents, tab: tab ?? ModelRows.fav, q: q, open: open, auto: true, current: here)
     }
     /// The options of the task's model (Reasoning, Speed, Ultracode, …), from its row of `GET /api/models`.
-    private var options: [ModelOptions.Descriptor] { Self.options(models ?? [], current) }
+    private var options: [ModelOptions.Descriptor] { Self.options(models ?? [], here) }
 
     /// The options of a model (from its row of `GET /api/models`); none for Automatic and the default model.
     static func options(_ models: [ModelItem], _ current: ModelRows.Pick) -> [ModelOptions.Descriptor] {
@@ -82,7 +88,7 @@ struct ModelPicker: View {
         favs = (try? await f) ?? []
         if tab == nil, let startTab { tab = startTab }
         if tab == nil {
-            tab = ModelRows.initialTab(providers: shown, favs: favs, recents: recents, current: current, auto: true)
+            tab = ModelRows.initialTab(providers: shown, favs: favs, recents: recents, current: here, auto: true)
         }
     }
 
@@ -250,7 +256,7 @@ struct ModelPicker: View {
 
     private func modelRow(_ r: ModelRows.Row) -> some View {
         let isAuto = r.provider == "auto"
-        let sel = r.provider == current.provider && (r.id == current.model || (current.model.isEmpty && r.isDefault == true))
+        let sel = r.provider == here.provider && (r.id == here.model || (here.model.isEmpty && r.isDefault == true))
         let fav = favs.contains(.init(provider: r.provider, model: r.id))
         let inFav = tab == ModelRows.fav && !searching
         let name = providers.first { $0.id == r.provider }?.name ?? r.provider

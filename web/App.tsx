@@ -68,7 +68,7 @@ import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SecretsNeeds, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf, whenText } from "./when.ts";
-import { archiveKey, botAway, needsYou, needsYouShown, quietAway, viewOf, type View } from "./view.ts";
+import { archiveKey, botAway, fixedBotListed, needsYou, needsYouShown, quietAway, viewOf, type View } from "./view.ts";
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane } from "./TerminalLazy.tsx";
 import type { TermSpec } from "./Terminal.tsx";
@@ -414,7 +414,21 @@ export function App() {
   const togglesRef = useRef<Record<string, () => unknown>>({});
   // The WhatsApp chat (the Personal Assistant) opens from Bots only: never in the lists, Needs you or counts.
   // Side chats (web/sidechats.ts) are tabs of their main task: its row stands for them.
-  const tasks = useMemo(() => forLists(tasksAll.filter((t) => !t.channel || (t.channel === "inbox" && t.listed))), [tasksAll]);
+  // GET /api/bots: every Bot's stats, Taskdesk's fixed Bots (the assistant, the Inbox manager) with `channel`.
+  const [bots, setBots] = useState<BotStats[]>([]);
+  // Taskdesk's fixed Bots have a row only while they work or need the person, like every Bot (web/view.ts
+  // fixedBotListed), with the name and face Bots shows; their chats are hidden tasks otherwise.
+  const tasks = useMemo(() => {
+    const fixed = new Map(bots.filter((b) => b.channel).map((b) => [b.id, b]));
+    const now = Date.now();
+    return forLists(
+      tasksAll.flatMap((t) => {
+        if (!t.channel || (t.channel === "inbox" && t.listed)) return [t];
+        const b = fixed.get(t.id);
+        return b && t.status !== "archived" && fixedBotListed(t, now) ? [{ ...t, bot: { ...b.bot, company: "Personal" } }] : []; // i18n-ignore: a project id
+      }),
+    );
+  }, [tasksAll, bots]);
   // An Inbox row's mark (InboxList `markOf`): the session's own row mark once the person wrote to it (`listed`), the same
   // as in the task lists (the wave while it works, "?" when it is their turn); none for an untouched or archived session.
   const inboxMark = useCallback(
@@ -3077,7 +3091,6 @@ export function App() {
     [tasksAll],
   );
   // Bots (web/Bots.tsx): their stats from GET /api/bots, the All Bots board (G B), Hire (⇧N) and a Bot's settings (⇧G).
-  const [bots, setBots] = useState<BotStats[]>([]);
   const botsBoard = route.page === "bots";
   // Leaving the board (a task opens) is a step of its own: Back comes back to the board.
   const setBotsBoard = useCallback((v: boolean) => (v ? go({ page: "bots" }) : routeRef.current.page === "bots" && go({ page: "home" })), [go]);

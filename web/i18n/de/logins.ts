@@ -439,7 +439,7 @@ export const DE_LOGINS: Record<string, string> = {
   'Developer install on your computer': 'Entwickler-Installation auf deinem Computer',
   'Update & reload extension': 'Erweiterung aktualisieren und neu laden',
   'Reload extension': 'Erweiterung neu laden',
-  'Download extension (.zip, developer install)': 'Erweiterung herunterladen (.zip, Entwickler-Installation)',
+  'Developer install (load unpacked)': 'Entwickler-Installation (entpackt laden)',
   'Disconnect Chrome': 'Chrome trennen',
   'Your Chrome': 'Dein Chrome',
   'Install the Taskdesk extension from the Chrome Web Store': 'Taskdesk-Erweiterung aus dem Chrome Web Store installieren',
