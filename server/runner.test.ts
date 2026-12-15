@@ -401,6 +401,32 @@ test('a reply while a Codex turn works waits for the next turn: no second sessio
   }
 });
 
+// runCodex returns without an error when the person stops it during its lookup of the last turn (#3388).
+test('Stop before Codex has started ends in Stopped, not with the orchestrator', { timeout: 30_000 }, async (t) => {
+  codexFallback(t);
+  const home = path.join(log, 'td-sam');
+  const [appServer, asked, release] = ['app-server.cjs', 'lookup-asked', 'lookup-release'].map((f) => path.join(home, f));
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(appServer, `
+    const fs = require('node:fs');
+    process.stdin.once('data', () => fs.writeFileSync(${JSON.stringify(asked)}, ''));
+    setInterval(() => fs.existsSync(${JSON.stringify(release)}) && process.exit(), 20);
+  `);
+  t.after(() => {
+    for (const f of [appServer, asked, release]) fs.rmSync(f, { force: true });
+  });
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-fb', owner: 'sam' });
+  store.updateTask(task.id, { sessionId: randomUUID(), sessionProvider: 'codex-fb' });
+  const turn = send(task.id, 'go on', 'continue', 'person', undefined, { person: 'sam' });
+  await until('the lookup of the last turn', () => fs.existsSync(asked));
+  stop(task.id);
+  fs.writeFileSync(release, '');
+  await turn;
+  const after = store.getTask(task.id);
+  assert.deepEqual([after?.status, after?.pending], ['input', 'stopped']);
+  assert.equal(store.getEvents(task.id).filter((e) => e.kind === 'activity' && e.text === 'Stopped').length, 1);
+});
+
 test('Codex exit 1 preserves the turn failure and routes workspace credit exhaustion', async (t) => {
   const file = path.join(data, 'providers.json');
   fs.writeFileSync(file, JSON.stringify([{ id: 'codex-exit', kind: 'codex', name: 'Codex', models: [''] }]));
@@ -432,6 +458,26 @@ test('Codex exit 1 preserves the turn failure and routes workspace credit exhaus
     assert.ok(!events.some(e => e.kind === 'status' && e.text.includes('Trying again.')));
     store.deleteTask(task.id);
   }
+});
+
+test('/compact on a Codex task compacts and starts no normal turn (#3375)', async (t) => {
+  codexFallback(t);
+  const appServer = path.join(log, 'td-sam', 'app-server.cjs');
+  fs.mkdirSync(path.dirname(appServer), { recursive: true });
+  fs.writeFileSync(appServer, `
+    const reply = (data) => console.log(JSON.stringify(data));
+    require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+      const { id, method, params } = JSON.parse(line);
+      if (id) reply({ id, result: {} });
+      if (method === 'thread/compact/start') for (const event of ['started', 'completed']) reply({ method: 'turn/' + event, params: { threadId: params.threadId, turn: { id: 'compact', status: 'completed' } } });
+    });
+  `);
+  t.after(() => fs.rmSync(appServer, { force: true }));
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-fb', owner: 'sam' });
+  store.updateTask(task.id, { sessionId: randomUUID(), sessionProvider: 'codex-fb' });
+  await send(task.id, '/compact', 'continue');
+  assert.equal(store.getEvents(task.id).filter(e => e.kind === 'compact').length, 1);
+  assert.equal(starts(task.id, 'codex'), 0);
 });
 
 test('the startup retry window uses the Taskdesk process uptime', async () => {

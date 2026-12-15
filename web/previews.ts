@@ -1,4 +1,5 @@
 // Pure parts of the Previews rows (web/artifacts.ts, the Artifacts tab), tested in server/previews.test.ts.
+import { clip } from './imagerefs.ts';
 
 /** What a preview row says: the agent's label, else the page's host and path. A host name is cut to its first label
  *  (host.tailXXXX.ts.net: host); an IP address stays whole, or 127.0.0.1 would show as "127". */
@@ -40,7 +41,8 @@ export function previewTabName(p: { url: string; label: string }): string {
       name = previewName(p);
     }
   }
-  return name.length > TAB_NAME_MAX ? `${name.slice(0, TAB_NAME_MAX - 1).trimEnd()}…` : name;
+  // Never through an emoji: half a surrogate pair shows as a replacement character in the tab.
+  return name.length > TAB_NAME_MAX ? `${clip(name, TAB_NAME_MAX - 1).trimEnd()}…` : name;
 }
 
 /** How long ago, short: now, 5 min, 2 h, 3 d. */
@@ -115,4 +117,17 @@ export function previewDetail(url: string): string {
   } catch {
     return url;
   }
+}
+
+/** The page that should open (or load again) beside the chat now: the task's newest page in `Task.previews`, of any
+ *  kind (a widget, a file, a web page the agent opened), when this device has not shown that version yet (`seen`: the
+ *  time of the newest one it showed for this task; `since`: when this device started the rule, so pages from before it
+ *  stay where they are). An entry's `at` grows when the agent opens it again or writes its file
+ *  (server/previewwatch.ts), so a changed page comes back once more. The same rule as the phone apps' "unseen" page
+ *  (ios/Taskdesk/Previews.swift `unseen`), so a page shows wherever the person comes to its task: also after another
+ *  task, a reload or another device. */
+export function pageToOpen<P extends { url: string; at: number }>(previews: P[] | undefined, seen: number | undefined, since: number): P | null {
+  const p = previews?.[0];
+  if (!p) return null;
+  return p.at > Math.max(seen ?? 0, since) ? p : null;
 }

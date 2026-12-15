@@ -50,6 +50,9 @@ struct TaskListView: View {
     /// Where the person was is opened again once per launch (LastOpen), not each time this view comes back.
     private static var reopenTried = false
     @State private var section: Section4 = .input
+    /// Back from a tile page (Later, Scheduled, Archived) to Chats: Chats comes back scrolled to the tiles at its end,
+    /// where the person left it, instead of at its top (the tile pages share Chats' list, so its place is lost).
+    @State private var backToTiles = false
     @State private var showNew = false
     /// New task in a project (a project's header menu or its page): New task opens preset to it.
     @State private var newProject: ProjectsInfo.Project?
@@ -433,6 +436,11 @@ struct TaskListView: View {
                         guard got, UserDefaults.standard.bool(forKey: "demoScrollTiles") else { return }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { proxy.scrollTo(Self.tilesId, anchor: .bottom) }
                     }
+                    .onChange(of: section) { _, s in
+                        guard s == .input, backToTiles else { return }
+                        backToTiles = false
+                        DispatchQueue.main.async { proxy.scrollTo(Self.tilesId, anchor: .bottom) }
+                    }
             })
                 // The list's status (old copy, offline, an error, a slow update) stays out of the rows, so they never move.
                 .safeAreaInset(edge: .bottom, spacing: 0) { statusBar }
@@ -450,7 +458,10 @@ struct TaskListView: View {
     /// The right page: the open task's chat, or the server browser.
     @ViewBuilder private var rightPage: some View {
         if let b = beside, b.preview, let id = selected {
+            // A new Beside each time the agent opens a page or writes its file again (a newer `at`): a fresh page,
+            // so the same address shows its newest version (server/previewwatch.ts).
             PreviewPane(taskId: id, start: b.url, onClose: { beside = nil })
+                .id(b.id)
                 .transition(.move(edge: .trailing))
         } else if let b = beside, !b.preview, let api = store.api {
             LiveBrowserView(api: api, url: b.url, onClose: { beside = nil }, inline: true)
@@ -836,7 +847,7 @@ struct TaskListView: View {
     /// The end of the Archive while more pages wait: it loads the next one when it scrolls into view.
     @ViewBuilder private var archiveMore: some View {
         if section == .archived && store.archiveMore {
-            HStack { Spacer(); ProgressView(); Spacer() }
+            VStack(alignment: .leading, spacing: 10) { SkeletonRows(count: 2) }
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 .onAppear { Task { await store.loadArchive() } }
         }
@@ -965,8 +976,6 @@ struct TaskListView: View {
     @State private var showDone = false
     /// The to-do the editor shows (nil: closed); `newTodo` opens it empty.
     @State private var editingTodo: TodoEntry?
-    /// The to-do row being handed to an agent right now (one at a time).
-    @State private var handing: String?
     @State private var newTodo = false
     /// The group filter of the to-do list ("all" or a group id), on this device.
     @AppStorage("todoGroupFilter") private var todoFilter = "all"
@@ -1058,9 +1067,7 @@ struct TaskListView: View {
 
     private func todoRow(_ r: TodoEntry) -> some View {
         Button { editingTodo = r } label: {
-            TodoRowView(entry: r, group: store.todoGroup(r.group), agent: store.agentTask(of: r),
-                        handOff: handing == r.id ? nil : { handOff(r) },
-                        openAgent: { if let a = store.agentTask(of: r) { openFromTodo(a.id) } }) {
+            TodoRowView(entry: r, group: store.todoGroup(r.group)) {
                 Haptics.light()
                 withAnimation(.snappy) { _ = ticked.insert(r.id) }
                 Task {
@@ -1073,17 +1080,6 @@ struct TaskListView: View {
         .listRowBackground(Color.clear.raisedCard())
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 14))
-    }
-
-    /// "Let an agent do it" from a row: a new task does the to-do; its chat opens at once.
-    private func handOff(_ r: TodoEntry) {
-        guard handing == nil else { return }
-        handing = r.id
-        Haptics.light()
-        Task {
-            if let id = await store.handTodoToAgent(r) { openFromTodo(id) }
-            handing = nil
-        }
     }
 
     private func openFromTodo(_ id: String) { section = chipOf(store.task(id)?.view ?? .input); open(id) }
@@ -1113,6 +1109,7 @@ struct TaskListView: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
                             Haptics.selection()
+                            backToTiles = true
                             withAnimation(.snappy) { section = .input }
                         } label: { Label(tr("Chats"), systemImage: "chevron.backward") }
                     }

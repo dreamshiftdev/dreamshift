@@ -22,8 +22,8 @@ test('addPreview: newest first, one per address, keeps the old label, at most MA
   l = store.addPreview(l, 'https://b.example.com/', 'B', 2);
   l = store.addPreview(l, 'https://a.example.com/', '', 3);
   assert.deepEqual(l, [
-    { url: 'https://a.example.com/', label: 'A', at: 3 },
-    { url: 'https://b.example.com/', label: 'B', at: 2 },
+    { url: 'https://a.example.com/', label: 'A', at: 3, rev: 3 },
+    { url: 'https://b.example.com/', label: 'B', at: 2, rev: 2 },
   ]);
   for (let i = 0; i < 40; i++) l = store.addPreview(l, `https://x${i}.example.com/`, '', 10 + i);
   assert.equal(l.length, store.MAX_PREVIEWS);
@@ -168,4 +168,20 @@ test('previewThumb: a picture only for images and widget pages', async () => {
   assert.equal(previewThumb('/preview/abcdefghijklmnop/index.html'), null);
   assert.equal(previewThumb('https://example.com/a.png'), null);
   assert.equal(previewDetail('/preview/abcdefghijklmnop/ev1.widget.html'), 'Page');
+});
+
+test('pageToOpen: the newest page of any kind opens beside the chat once per device and version', async () => {
+  const { pageToOpen } = await import('../web/previews.ts');
+  const w2 = { url: '/preview/abcdefghijklmnop/ev2.widget.html', label: 'Options', at: 300 };
+  const w1 = { url: '/preview/abcdefghijklmnop/ev1.widget.html', label: 'Options', at: 200 };
+  const file = { url: '/preview/qrstuvwxyzabcdef/report.html', label: 'Report', at: 400 };
+  assert.equal(pageToOpen([w2, w1], undefined, 100), w2); // never shown here: opens
+  assert.equal(pageToOpen([w2, w1], 300, 100), null); // shown (or closed by the person): stays closed
+  assert.equal(pageToOpen([w2, w1], 200, 100), w2); // a newer version opens again
+  assert.equal(pageToOpen([w2, w1], undefined, 500), null); // from before this device had the rule
+  assert.equal(pageToOpen([file, w2], undefined, 100), file); // a file the agent opened: the same rule
+  // The agent wrote the file again (server/previewwatch.ts bumps its `at`): it comes back once more.
+  assert.equal(pageToOpen([{ ...file, at: 500 }, w2], 400, 100)?.at, 500);
+  assert.equal(pageToOpen([], undefined, 0), null);
+  assert.equal(pageToOpen(undefined, undefined, 0), null);
 });

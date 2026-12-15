@@ -137,6 +137,9 @@ class MainActivity : ComponentActivity() {
                 val waitingDrafts by store.waitingDrafts.collectAsState()
                 val places by store.places.collectAsState()
                 val models by store.models.collectAsState()
+                val todosLoaded by store.todosLoaded.collectAsState()
+                val modelsLoaded by store.modelsLoaded.collectAsState()
+                val newTaskLoading by store.newTaskLoading.collectAsState()
                 val offline by store.offline.collectAsState()
                 val me by store.me.collectAsState()
                 // The person's language from the server: the same setting the web uses.
@@ -164,7 +167,6 @@ class MainActivity : ComponentActivity() {
                     onDispose { if (LinkOpening.live === hook) LinkOpening.live = null }
                 }
                 val todos by store.todos.collectAsState()
-                val handingTodo by store.handingTodo.collectAsState()
                 val issues by store.issues.collectAsState()
                 /** The server's welcome tour: asked once per launch and server after the pairing (GET /api/onboarding). */
                 var tour by rememberSaveable { mutableStateOf(false) }
@@ -179,7 +181,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val issueView by store.issueView.collectAsState()
-                val startingAgent by store.startingAgent.collectAsState()
                 val bots by store.bots.collectAsState()
                 val hiddenRows by store.hidden.collectAsState()
                 val refreshing by store.refreshing.collectAsState()
@@ -188,6 +189,7 @@ class MainActivity : ComponentActivity() {
                 val providers by store.providers.collectAsState()
                 val favorites by store.favorites.collectAsState()
                 val usageRefreshing by store.usageRefreshing.collectAsState()
+                val usageLoaded by store.usageLoaded.collectAsState()
                 val shared by store.shared.collectAsState()
                 val sharePick by store.sharePick.collectAsState()
                 val sharedInto by store.sharedInto.collectAsState()
@@ -425,6 +427,7 @@ class MainActivity : ComponentActivity() {
                                 onBack = { usageReport = false },
                                 onOpenTask = { tid -> usageReport = false; store.setTab(Store.Tab.TASKS); store.open(tid) },
                                 onLimits = { usageReport = false; dev.taskdesk.mobile.ui.SettingsNav.page = "accounts" },
+                                people = people,
                             )
                         }
                         sub != null -> {
@@ -463,6 +466,8 @@ class MainActivity : ComponentActivity() {
                                 onOpenTask = { tid -> close(); store.refresh(); store.open(tid) },
                                 project = (newTaskProject ?: shared?.projectId)?.let { pid -> projectsInfo?.projects?.firstOrNull { it.id == pid } },
                                 moreWaiting = waitingDrafts.isNotEmpty(),
+                                loading = newTaskLoading,
+                                modelsLoaded = modelsLoaded,
                             )
                         }
                         open != null && (!frame || tab == Store.Tab.TASKS) -> {
@@ -524,6 +529,7 @@ class MainActivity : ComponentActivity() {
                                     offline = offline,
                                     voiceOn = voiceOn,
                                     models = models,
+                                    modelsLoaded = modelsLoaded,
                                     providers = providers,
                                     favorites = favorites,
                                     onToggleFavorite = store::toggleFavorite,
@@ -583,26 +589,24 @@ class MainActivity : ComponentActivity() {
                                             tick = { e -> if (e.ownId != null) store.setTodoDone(e.ownId, true) else if (e.taskId != null && e.index != null) store.action(e.taskId, "todo", mapOf("index" to e.index, "done" to true)) },
                                             delete = store::deleteTodo,
                                             openTask = { tid -> store.setTab(Store.Tab.TASKS); store.open(tid) },
-                                            handOff = store::todoToAgent,
                                             untick = { d -> if (d.ownId != null) store.setTodoDone(d.ownId, false) else if (d.taskId != null && d.index != null) store.action(d.taskId, "todo", mapOf("index" to d.index, "done" to false)) },
                                             addGroup = store::addTodoGroup,
                                             removeGroup = { store.deleteTodoGroup(it) },
                                         ),
-                                        agentStatus = { id -> tasks.firstOrNull { it.id == id }?.status },
-                                        handing = handingTodo,
                                         done = { f -> TodoRules.done(todos.todos, tasks, me?.person, f) },
+                                        loading = !todosLoaded,
                                     )
                                     Store.Tab.ISSUES -> issues?.let { list ->
                                         dev.taskdesk.mobile.ui.IssuesScreen(
-                                            list, tasks, issueView, offline, startingAgent,
+                                            list, tasks, issueView, offline, personal.todoSimple,
                                             dev.taskdesk.mobile.ui.IssueActions(
                                                 view = store::setIssueView,
                                                 edit = { i, f -> store.editIssue(i, f) },
                                                 done = store::issueDone,
                                                 add = store::addIssue,
-                                                startAgent = { i -> store.startAgent(i) },
                                                 openTask = { tid -> store.setTab(Store.Tab.TASKS); store.open(tid) },
                                                 refresh = store::loadIssues,
+                                                setStyle = store::setTodoStyle,
                                             ),
                                         )
                                     }
@@ -679,6 +683,7 @@ class MainActivity : ComponentActivity() {
                                         bugReports = bugReports,
                                         pairing = pairing,
                                         computerOnline = macPage?.online,
+                                        usageLoaded = usageLoaded,
                                     )
                                 }
                             }
