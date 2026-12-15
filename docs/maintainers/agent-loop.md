@@ -65,8 +65,9 @@ and its caps, so the UI hides what the engine cannot do.
 
 ## Hooks and Bot levels (`server/loophooks.ts`)
 
-Claude Code runs the PreToolUse hooks of the settings before each tool call; the team profile's kit hooks enforce Bot
-levels (merge-needs-green), no AI attribution, pinned installs and the private-data scan there. The loop does the same
+Claude Code runs the PreToolUse hooks of the settings before each tool call, and the PostToolUse hooks after it; the
+team profile's kit hooks enforce Bot levels (merge-needs-green), no AI attribution, pinned installs and the
+private-data scan there. The loop does the same
 before each of its tool calls (`guard` in `LoopOptions`, `loopGuard`):
 
 - The command hooks of `~/.taskdesk/settings.json` and `~/.claude/settings.json`, then for each folder from the task
@@ -86,6 +87,22 @@ before each of its tool calls (`guard` in `LoopOptions`, `loopGuard`):
 - A Bot's level always, also without the team profile: `levelBlock` from `kit/hooks/merge-needs-green.mjs` (below level
   2 no PR merge, below 3 no deploy or publish command).
 - On a Linux server the heavy-job slots wrap a heavy Bash command (`heavyInput`), as for Claude Code.
+- After a tool call that worked (not refused, failed or stopped), the PostToolUse command hooks of the same files, in
+  the same order and with the same matcher rules (`after` in `LoopOptions`, `loopAfter`): a formatter after Edit, a
+  linter that tells the agent what broke. Each gets the call as JSON on stdin like a PreToolUse hook, plus
+  `tool_response`, the result's text (the loop has no structured result). What a hook says goes to the model with the
+  result, under `[PostToolUse hook]`, as in Claude Code: exit 2's stderr, a JSON answer's `reason` with
+  `decision: block` and its `hookSpecificOutput.additionalContext`. Plain output, another exit or a timeout says nothing.
+  The tool already ran, so nothing is undone; the same timeout applies, and Stop starts no hook after it. A
+  `connectors.call_tool` call is matched by that name only (the guard before it also checks the tool it forwards to).
+- Before a turn's message goes to the model, the UserPromptSubmit command hooks of the same files, in the same order
+  (`prompt` in `LoopOptions`, `loopPrompt`; no matcher, as in Claude Code): the kit's status-reminder and
+  leftovers-reminder, a hook that adds the branch or refuses secrets. Each gets the JSON of a PreToolUse hook without
+  the tool, plus `prompt`, the message. Exit 2 (its stderr), a JSON answer with `decision: block` (its `reason`) or
+  `continue: false` (its `stopReason`) refuses the message: no model call, the session stays as it was, and the chat
+  says "The agent did not get your last message (…). Send it again.", the same words as on Claude Code. Else exit 0's
+  plain stdout and `hookSpecificOutput.additionalContext` go to the model after the message, under
+  `[UserPromptSubmit hook]`. Another exit or a timeout lets the message go. `/compact` runs no hook.
 
 ## Instructions files
 
@@ -135,8 +152,9 @@ OpenRouter counts as paid per use. OpenRouter's own cost (`usage.include`) also 
 
 - Shared servers: tools would need to run as the task's owner (the run-as wrapper has no plain shell mode for this; a
   `bash` mode plus file tools through it is the next step). Until then `ownLoop` is off in multiplayer.
-- Live messages during a turn, code rewind (file checkpoints), images in tool results (they become `[image]`), web search,
-  subagents, skills, a step list (TaskCreate).
-- Hooks: only PreToolUse command hooks (no PostToolUse, UserPromptSubmit, SessionStart, prompt hooks).
+- Live messages during a turn, images in tool results (they become `[image]`), web search,
+  subagents, skills (the step list is TodoWrite).
+- Hooks: only PreToolUse, PostToolUse and UserPromptSubmit command hooks (no PostToolUseFailure, SessionStart, Stop,
+  PreCompact, prompt hooks).
 - A turn does not survive a restart of the service in the middle: the next turn resumes the saved session.
 - No UI switch yet: the setting is the API (`loop` on the provider) or `TASKDESK_OWN_LOOP`.
