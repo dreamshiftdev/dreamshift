@@ -42,6 +42,7 @@ enum SettingsTree {
         Entry(id: "memory", label: "Memory", group: "AI agents", icon: "brain"), // i18n-ignore
         Entry(id: "usage", label: "AI cost", group: "AI agents", icon: "gauge.with.dots.needle.50percent"), // i18n-ignore
         Entry(id: "connectors", label: "Connectors", group: "Connections", icon: "point.3.connected.trianglepath.dotted"), // i18n-ignore
+        Entry(id: "connector-github", label: "GitHub", group: "Connections", icon: "chevron.left.forwardslash.chevron.right"), // i18n-ignore
         Entry(id: "passwords", label: "Passwords and keys", group: "Connections", icon: "lock.shield"), // i18n-ignore
         Entry(id: "secrets", label: "Keys", group: "Connections", icon: "key", parent: "passwords"), // i18n-ignore
         Entry(id: "browser", label: "Agent browser", group: "Connections", icon: "globe"), // i18n-ignore
@@ -214,6 +215,23 @@ enum SettingsTree {
             Group(title: accessNow, rows: []),
             Group(title: asksYou, rows: []),
             Group(title: earlier, rows: [earlierAccesses]),
+        ]
+    }
+
+    /// Settings › GitHub (`GithubSettingsView`): the sign-in, the GitHub App and its repositories, then a self-hoster's
+    /// own app.
+    enum Github {
+        static let signedIn = "Signed in" // i18n-ignore
+        static let app = "GitHub App" // i18n-ignore
+        static let repositories = "Repositories" // i18n-ignore
+        static let useOwn = "Use your own GitHub App" // i18n-ignore
+        static let ownApp = "Your own GitHub App" // i18n-ignore
+        static let slug = "App slug" // i18n-ignore
+        static let clientId = "Client ID" // i18n-ignore
+        static let backToDefault = "Back to Taskdesk Agents" // i18n-ignore
+        static let groups = [
+            Group(title: "", rows: [signedIn, app, repositories]),
+            Group(title: useOwn, rows: [ownApp, slug, clientId, backToDefault]),
         ]
     }
 
@@ -410,6 +428,7 @@ enum SettingsTree {
         "accounts": Accounts.groups,
         "memory": Memory.groups,
         "connectors": Connectors.groups,
+        "connector-github": Github.groups,
         "passwords": Passwords.groups,
         "secrets": Secrets.groups,
         "browser": Browser.groups,

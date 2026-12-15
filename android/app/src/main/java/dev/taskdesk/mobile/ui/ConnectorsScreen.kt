@@ -95,6 +95,8 @@ fun ConnectorsScreen(
     onOpenTask: (String) -> Unit = {},
     /** Connectors that ask you (asksYouSection in Protected.kt); null: the demo. */
     vault: dev.taskdesk.mobile.vault.VaultModel? = null,
+    /** The GitHub row's detail: Settings › GitHub (the GitHub App and the repositories); null: not offered. */
+    onGithub: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -432,6 +434,8 @@ fun ConnectorsScreen(
                                 github == false -> TextButton(onClick = { githubSignIn() }, enabled = !offline && busy == null && githubCode == null) { Text(tr("Sign in to GitHub"), fontWeight = FontWeight.SemiBold) }
                             }
                         }
+                        // The GitHub row's detail (the web's "GitHub App and repositories"): Settings › GitHub.
+                        if (onGithub != null) TextButton(onClick = onGithub) { Text(tr("GitHub App and repositories"), fontWeight = FontWeight.SemiBold) }
                     }
                 }
                 item { Foot(tr("Every connector that works now, by name; each row says how it gets in")) }
@@ -630,7 +634,7 @@ private fun CodeSignInPanel(name: String, s: dev.taskdesk.mobile.api.CodeSignIn?
 
 /** GitHub's sign-in: the one-time code (copy) and GitHub's device page, until it ends (the phones' first start too). */
 @Composable
-private fun GithubCodePanel(s: dev.taskdesk.mobile.api.GithubDevice?) {
+internal fun GithubCodePanel(s: dev.taskdesk.mobile.api.GithubDevice?) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current

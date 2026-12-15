@@ -146,6 +146,8 @@ struct LoginsView: View {
                         .buttonStyle(InkButtonStyle(small: true)).disabled(busy != nil || githubCode != nil)
                 }
             }
+            // The GitHub row's detail (Settings › GitHub, the web's "GitHub App and repositories").
+            NavigationLink { GithubSettingsView() } label: { Text(tr("GitHub App and repositories")) }
         } header: { Text(tr("Sign-ins")) }
     }
 

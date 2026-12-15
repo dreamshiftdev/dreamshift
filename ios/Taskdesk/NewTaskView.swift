@@ -475,6 +475,8 @@ struct SettingsView: View {
         // Only with a paired computer: pairing starts on the computer, and without one this row has nothing to do.
         case "mac": return Host.isServer && mac?.paired != nil
         case "connectors": return store.pairing != nil && !isDemo
+        // GitHub's sign-in and app live on the server; the demo has none.
+        case "connector-github": return store.pairing != nil && !isDemo
         // Keys is a page inside it (the spec's `parent`): listed whenever Keys can be read, or the server has protected
         // connectors or website logins.
         case "passwords": return store.showProtected || (store.pairing != nil && !isDemo)
@@ -508,6 +510,8 @@ struct SettingsView: View {
                     if store.brokenLogins > 0 { Text(tr("{n} need you", ["n": store.brokenLogins])).font(.caption.weight(.semibold)).foregroundStyle(.red) }
                 }
             }
+        case "connector-github":
+            NavigationLink { GithubSettingsView() } label: { rowLabel(e) }
         case "passwords":
             // A key that needs you shows on this row: Keys is a page inside Passwords and keys.
             NavigationLink { VaultView() } label: {

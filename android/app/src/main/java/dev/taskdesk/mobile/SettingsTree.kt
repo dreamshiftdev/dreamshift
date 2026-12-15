@@ -2,7 +2,7 @@ package dev.taskdesk.mobile
 
 /**
  * Android's Settings as a plain list: the profile entry, the root's groups and sections in their order, and for every
- * page (Profile, Sessions, Notifications, Voice, App, AI providers, Memory, Connectors, Passwords and keys (Keys inside it), Agent
+ * page (Profile, Sessions, Notifications, Voice, App, AI providers, Memory, Connectors, GitHub, Passwords and keys (Keys inside it), Agent
  * browser, Chat apps, Webhooks, Your computer, Environments, Maintenance, AI cost, Team) their group
  * titles and row labels in order. web/settings.cases.json
  * is the spec (the same Settings on web, iPhone and Android; web/settingstree.ts and ios/Taskdesk/SettingsTree.swift keep
@@ -40,6 +40,7 @@ object SettingsTree {
         Section("memory", "Memory", "AI agents"),
         Section("usage", "AI cost", "AI agents"),
         Section("connectors", "Connectors", "Connections"),
+        Section("connector-github", "GitHub", "Connections"),
         Section("passwords", "Passwords and keys", "Connections"),
         Section("secrets", "Keys", "Connections", parent = "passwords"),
         Section("browser", "Agent browser", "Connections"),
@@ -394,6 +395,22 @@ object SettingsTree {
         )
     }
 
+    /** Settings › GitHub (GithubPage): the sign-in, the GitHub App and its repositories, then a self-hoster's own app. */
+    object Github {
+        const val SIGNED_IN = "Signed in"
+        const val APP = "GitHub App"
+        const val REPOSITORIES = "Repositories"
+        const val USE_OWN = "Use your own GitHub App"
+        const val OWN_APP = "Your own GitHub App"
+        const val SLUG = "App slug"
+        const val CLIENT_ID = "Client ID"
+        const val BACK_TO_DEFAULT = "Back to Taskdesk Agents"
+        val groups = listOf(
+            Group("", listOf(SIGNED_IN, APP, REPOSITORIES)),
+            Group(USE_OWN, listOf(OWN_APP, SLUG, CLIENT_ID, BACK_TO_DEFAULT)),
+        )
+    }
+
     /** Settings › Team (PeoplePage), admins of a shared server. */
     // Add person is the button at the top right: its row opens at the top of this list.
     object People {
@@ -413,6 +430,7 @@ object SettingsTree {
         "accounts" to Accounts.groups,
         "memory" to Memory.groups,
         "connectors" to Connectors.groups,
+        "connector-github" to Github.groups,
         "passwords" to Passwords.groups,
         "secrets" to Secrets.groups,
         "browser" to Browser.groups,
