@@ -58,6 +58,7 @@ import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from '
 import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
 import { claudeRun, reasoningOf } from '../web/modeloptions.ts';
+import { parseRestore, parseSnapshot, restoreScript, snapshotScript } from './gitsnap.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
 import type { CardQRef } from './store.ts';
 import { fillFromChat } from './cardqaflow.ts';
@@ -85,6 +86,7 @@ import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE
 import { loopGuard } from './loophooks.ts';
 import { limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
 import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
+import { serverLabel } from './servername.ts';
 import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
 import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
@@ -490,7 +492,7 @@ export function macFailover(taskId: string) {
   if (left > 0) return armFailover(taskId, left); // after a service restart the Mac gets the full grace too
   moveToServer(taskId);
   macResuming.add(taskId);
-  void send(taskId, `Your computer went offline, so this task moved to ${hubName()}. Files that were not committed and pushed there are not here. Check where you stopped and continue.`, 'continue', 'system').finally(() => macResuming.delete(taskId));
+  void send(taskId, `Your computer went offline, so this task moved to ${serverLabel()}. Files that were not committed and pushed there are not here. Check where you stopped and continue.`, 'continue', 'system').finally(() => macResuming.delete(taskId));
 }
 
 function armFailover(taskId: string, ms: number) {
@@ -517,7 +519,7 @@ function waitForMac(taskId: string, person: string | null): boolean {
     addEvent(taskId, {
       kind: 'status',
       text: failover
-        ? `Your computer is not connected right now (a restart, sleep or a network drop). This task goes on there as soon as it connects again, or on ${hubName()} if it is not back within ${Math.round(macGraceMs() / 1000)} s.`
+        ? `Your computer is not connected right now (a restart, sleep or a network drop). This task goes on there as soon as it connects again, or on ${serverLabel()} if it is not back within ${Math.round(macGraceMs() / 1000)} s.`
         : 'Your computer is not connected right now (a restart, sleep or a network drop). This task goes on by itself as soon as it connects again.',
     });
   updateTask(taskId, { status: 'working', pending: null, macWait: task.macWait ?? Date.now() });
@@ -609,13 +611,13 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   );
   if (placing.get(task.id) !== attempt) return null;
   if (!failed) return d;
-  addEvent(task.id, { kind: 'status', text: `Your computer could not take this task (${failed}), so it goes on on ${hubName()}.` });
+  addEvent(task.id, { kind: 'status', text: `Your computer could not take this task (${failed}), so it goes on on ${serverLabel()}.` });
   return { where: 'server', reason: `${mac.name} could not get the folder` };
 }
 
 /** "Stays on <server>: <reason>" as an activity row, unless the task's last placement row says the same. */
 function noteStay(taskId: string, reason: string) {
-  const text = `Stays on ${hubName()}: ${reason}`;
+  const text = `Stays on ${serverLabel()}: ${reason}`;
   const last = getEvents(taskId).findLast((e) => e.kind === 'activity' && (e as { act?: string }).act === 'place');
   if ((last as { text?: string } | undefined)?.text !== text) activity(taskId, 'place', text);
 }
@@ -625,7 +627,7 @@ function moveToMac(taskId: string, reason: string): Task | undefined {
   const name = macPlace(getTask(taskId)?.owner ?? null)?.name ?? 'your computer';
   updateTask(taskId, { place: MAC_PLACE });
   activity(taskId, 'place', `Moved to ${name}: ${reason}`);
-  addEvent(taskId, { kind: 'status', text: `This task runs on your computer ${name}: ${reason}. It moves back to ${hubName()} by itself when your computer goes offline (work that is not pushed stays there), or with ⌘K › Run this task on….` });
+  addEvent(taskId, { kind: 'status', text: `This task runs on your computer ${name}: ${reason}. It moves back to ${serverLabel()} by itself when your computer goes offline (work that is not pushed stays there), or with ⌘K › Run this task on….` });
   return getTask(taskId);
 }
 
@@ -1929,6 +1931,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     const writers = getEvents(task.id).flatMap((e) => (e.kind === 'user' && evIds.includes(e.id) ? [e.person] : []));
     const ready = await uploadsForSession(task, place, owner, message, !!task.incognito, writers);
     if (run.abort.signal.aborted) throw new Error('aborted');
+    await snapshotBefore(task, place, engine, evIds);
     await ENGINE_TURNS[engine](task, run, provider, ready, evIds);
   });
 }
@@ -5198,7 +5201,8 @@ async function untilRewound(taskId: string) {
 }
 
 /** A user message the person can go back to. Claude Code uses file + conversation checkpoints; Codex uses thread
- *  revert when available; Antigravity, ACP and Loop rewind conversation history by resetting the session with a handover. */
+ *  revert when available; Antigravity, ACP and Loop rewind conversation history by resetting the session with a handover.
+ *  The code of every engine but Claude Code comes back from Taskdesk's git snapshot (gitsnap.ts, snapshotBefore). */
 function rewindable(task: Task, eventId: string): UserEv {
   const ev = getEvents(task.id).find((e) => e.id === eventId);
   if (!ev || ev.kind !== 'user' || ev.hidden || ev.queued) throw new Error('Taskdesk cannot go back to this message (the agent has not read it yet).');
@@ -5311,6 +5315,27 @@ async function parentOf(task: Task, ev: UserEv): Promise<string | null | undefin
 export type FilesPreview = { canRewind: boolean; error?: string; filesChanged?: string[]; insertions?: number; deletions?: number };
 export type RewindPreview = { files: FilesPreview; conversation: { ok: boolean; error?: string; later: number } };
 
+/** Engines without file checkpoints of their own (all but Claude Code): a git snapshot of the task's checkout before
+ *  the turn its messages start (gitsnap.ts), so a rewind can restore the code there too. Only on this machine (the
+ *  checkout of another place or the person's computer is not here); a folder that is not in git gets none. */
+async function snapshotBefore(task: Task, place: Place, engine: Engine, evIds: string[]) {
+  if (engine === 'claude' || task.incognito || isRemote(place) || isMacPlace(place)) return;
+  const ids = new Set(evIds);
+  const mine = getEvents(task.id).filter((e) => e.kind === 'user' && ids.has(e.id));
+  if (!mine.length) return;
+  const snap = parseSnapshot(await readSessionFile(task, snapshotScript(task.cwd, task.id), 'taskdesk-snapshot'));
+  if (snap) for (const e of mine) patchEvent(task.id, e.id, { snapshot: snap });
+}
+
+/** The code of a message's snapshot: what would change (`dry`), or restored. */
+async function snapshotRestore(task: Task, ev: UserEv, dry: boolean): Promise<FilesPreview> {
+  const provider = providerOf(task);
+  if (!ev.snapshot) return { canRewind: false, error: `There is no snapshot of the code for this message (the folder is not in git, it ran on another place, or it is from before ${provider.name} tasks kept them), so only the conversation can go back.` };
+  const place = placeOf(task);
+  if (isRemote(place) || isMacPlace(place)) return { canRewind: false, error: 'The snapshot of the code is on this machine, but the task now runs on another place.' };
+  return parseRestore(await readSessionFile(task, restoreScript(ev.snapshot.top, ev.snapshot.commit, dry), dry ? 'taskdesk-rewind-preview' : 'taskdesk-rewind'));
+}
+
 /** What going back to a message would do: the files that would change, and whether the conversation can go back. */
 export async function rewindPreview(taskId: string, eventId: string): Promise<RewindPreview> {
   const task = getTask(taskId);
@@ -5320,18 +5345,7 @@ export async function rewindPreview(taskId: string, eventId: string): Promise<Re
   const later = list.length - list.findIndex((e) => e.id === eventId);
   const provider = getProvider(task.provider);
   const engine = engineOf(provider);
-  if (engine === 'codex') {
-    return {
-      files: { canRewind: false, error: `${provider.name} can rewind conversation history only.` },
-      conversation: { ok: true, later },
-    };
-  }
-  if (engine !== 'claude') {
-    return {
-      files: { canRewind: false, error: `${provider.name} can rewind conversation history only.` },
-      conversation: { ok: true, later },
-    };
-  }
+  if (engine !== 'claude') return { files: await snapshotRestore(task, ev, true), conversation: { ok: true, later } };
   let files: FilesPreview;
   try {
     const live = running.get(taskId)?.q;
@@ -5369,12 +5383,29 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
   const provider = getProvider(task.provider);
   const engine = engineOf(provider);
   if (engine !== 'claude') {
-    if (opts.code) throw new Error(`${provider.name} can rewind conversation history only.`);
+    if (opts.code) {
+      const dry = await snapshotRestore(task, ev, true);
+      if (!dry.canRewind) throw new Error(dry.error ?? 'There is no snapshot of the code for this message.');
+    }
     if (running.has(taskId)) {
       stop(taskId);
       for (let i = 0; i < 150 && running.has(taskId); i++) await wait(100);
       if (running.has(taskId)) throw new Error('The agent did not stop. Try again.');
       task = getTask(taskId)!;
+    }
+    // The code first (gitsnap.ts), after the agent stopped, so no turn writes files meanwhile.
+    let files: FilesPreview | null = null;
+    if (opts.code) {
+      files = await snapshotRestore(task, ev, false);
+      if (!files.canRewind) throw new Error(files.error ?? 'Taskdesk could not restore the code.');
+    }
+    const n = files?.filesChanged?.length ?? 0;
+    const code = files ? (n ? `restored ${n} ${n === 1 ? 'file' : 'files'} (+${files.insertions ?? 0} −${files.deletions ?? 0})` : 'no file changed since then') : '';
+    const first = ev.text.split('\n')[0].slice(0, 80);
+    if (!opts.conversation) {
+      addEvent(taskId, { kind: 'status', text: `Restored the code to before “${first}”: ${code}. The conversation stays.` });
+      updateTask(taskId, { status: 'input', pending: 'reply', autoTurns: 0 });
+      return { text: ev.text, files };
     }
     const point = engine === 'codex' ? codexRewindPoint(ev.codexPosition, task.sessionId) : null;
     if (point) {
@@ -5385,9 +5416,9 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
       const list = getEvents(taskId);
       for (const later of list.slice(list.findIndex((e) => e.id === eventId))) patchEvent(taskId, later.id, { hidden: 'rewound' });
       updateTask(taskId, { reportedContext: undefined, status: 'input', pending: 'reply', autoTurns: 0 });
-      addEvent(taskId, { kind: 'status', text: 'Rewound the Codex conversation.' });
+      addEvent(taskId, { kind: 'status', text: `Rewound the Codex conversation${code ? `; ${code}` : ''}.` });
       await refreshCodexContext(task, provider);
-      return { text: ev.text, files: null };
+      return { text: ev.text, files };
     }
     // Antigravity, ACP, Loop, or a Codex message without a native turn checkpoint: hide the rewound messages and
     // reset the session so the next turn starts cleanly with a handover of the conversation before this message.
@@ -5395,9 +5426,8 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
     const from = list.findIndex((e) => e.id === eventId);
     if (from >= 0) for (const later of list.slice(from)) patchEvent(taskId, later.id, { hidden: 'rewound' });
     updateTask(taskId, { sessionId: null, sessionProvider: null, lostSession: true, reportedContext: undefined, contextUsed: undefined, status: 'input', pending: 'reply', autoTurns: 0 });
-    const first = ev.text.split('\n')[0].slice(0, 80);
-    addEvent(taskId, { kind: 'status', text: `Rewound to before “${first}”; the code stays as it is.` });
-    return { text: ev.text, files: null };
+    addEvent(taskId, { kind: 'status', text: `Rewound to before “${first}”; ${code || 'the code stays as it is'}.` });
+    return { text: ev.text, files };
   }
   const parent = opts.conversation ? await parentOf(task, ev) : null;
   if (opts.conversation && parent === undefined) throw new Error('Taskdesk does not know where this message sits in the session, so it cannot rewind the conversation. Restoring the code still works.');
