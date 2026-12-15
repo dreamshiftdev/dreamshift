@@ -144,7 +144,7 @@ struct TaskListView: View {
             // Bots (docs/bots.md): the folder tree of the Bots, only while Bots are on for the person.
             if botsOn {
                 NavigationStack { botsPage }
-                    .tabItem { Label(tr("Bots"), systemImage: "cpu") }
+                    .tabItem { Label { Text(tr("Bots")) } icon: { BotTabIcon.image } }
                     .tag(MainTab.bots)
             }
             // To-dos: the board and list of Issues.swift while the server has it, else the plain list (older servers).
@@ -473,17 +473,13 @@ struct TaskListView: View {
                                         .keyboardShortcut("[", modifiers: .command)
                                 }
                             }
-                            if split {
-                                ToolbarItem(placement: .topBarLeading) {
-                                    Button {
-                                        withAnimation(.snappy) { columns = columns == .detailOnly ? .all : .detailOnly }
-                                    } label: {
-                                        Label(columns == .detailOnly ? tr("Show the list") : tr("Chat full width"),
-                                              systemImage: columns == .detailOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                                    }
-                                    // ⌃⌘S, the shortcut iPad apps use to show and hide the sidebar.
-                                    .keyboardShortcut("s", modifiers: [.control, .command])
-                                }
+                            // Chat full width: a bar button on an iPad; on the open iPhone Duo an item of the chat's ⋯
+                            // menu, since the side strip holds every bar button and the tabs and has no room for one
+                            // more capsule (with a Live Activity in the strip they lay over the tab bar).
+                            if split && UIDevice.current.userInterfaceIdiom == .phone {
+                                ToolbarItemGroup(placement: .secondaryAction) { fullWidthButton }
+                            } else if split {
+                                ToolbarItem(placement: .topBarLeading) { fullWidthButton }
                             }
                         }
                 } else {
@@ -495,6 +491,18 @@ struct TaskListView: View {
             .environment(\.previewBeside, split ? { url in beside = Beside(url: url, fromTask: true, preview: true) } : nil)
             .transition(.move(edge: .leading))
         }
+    }
+
+    /// Chat full width / Show the list, on two columns.
+    private var fullWidthButton: some View {
+        Button {
+            withAnimation(.snappy) { columns = columns == .detailOnly ? .all : .detailOnly }
+        } label: {
+            Label(columns == .detailOnly ? tr("Show the list") : tr("Chat full width"),
+                  systemImage: columns == .detailOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+        }
+        // ⌃⌘S, the shortcut iPad apps use to show and hide the sidebar.
+        .keyboardShortcut("s", modifiers: [.control, .command])
     }
 
     /// Your to-dos: the To-dos tab.
@@ -1816,6 +1824,27 @@ struct RobotMark: View {
         .frame(width: 16, height: 16)
         .accessibilityHidden(true)
     }
+}
+
+/// The Bots tab's icon: the same Lucide robot as the Bot rows (SF Symbols has none; "cpu" looked like a chip). Drawn once
+/// into a template image so the tab bar tints it like its other icons.
+enum BotTabIcon {
+    @MainActor static let image: Image = {
+        let view = Canvas { ctx, size in
+            let k = min(size.width, size.height) / 24
+            var p = Path()
+            p.move(to: CGPoint(x: 12 * k, y: 8 * k)); p.addLine(to: CGPoint(x: 12 * k, y: 4 * k)); p.addLine(to: CGPoint(x: 8 * k, y: 4 * k))
+            p.addRoundedRect(in: CGRect(x: 4 * k, y: 8 * k, width: 16 * k, height: 12 * k), cornerSize: CGSize(width: 2 * k, height: 2 * k))
+            for (x1, y1, x2, y2) in [(2.0, 14.0, 4.0, 14.0), (20.0, 14.0, 22.0, 14.0), (15.0, 13.0, 15.0, 15.0), (9.0, 13.0, 9.0, 15.0)] {
+                p.move(to: CGPoint(x: x1 * k, y: y1 * k)); p.addLine(to: CGPoint(x: x2 * k, y: y2 * k))
+            }
+            ctx.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: 1.9 * k, lineCap: .round, lineJoin: .round))
+        }.frame(width: 26, height: 26)
+        let r = ImageRenderer(content: view)
+        r.scale = 3
+        guard let ui = r.uiImage else { return Image(systemName: "face.smiling") }
+        return Image(uiImage: ui.withRenderingMode(.alwaysTemplate))
+    }()
 }
 
 /// The views as a segmented control (Active · Later · Archive · Flows), as in iOS: "Share to…"'s (SharePicker.swift). The

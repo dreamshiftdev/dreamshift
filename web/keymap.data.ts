@@ -349,6 +349,7 @@ export const KEYMAP: KeyAction[] = [
   { id: 'settings.vault-import', group: 'Settings pages', label: 'Import passwords from another password manager', keys: ['I'], note: 'Passwords', where: PASSWORDS, feature: 'passwords' },
   { id: 'settings.vault-rename', group: 'Settings pages', label: 'Rename the vault', keys: ['R'], note: 'Passwords, a vault open', where: PASSWORDS, feature: 'passwords' },
   { id: 'settings.vault-computer', group: 'Settings pages', label: 'Set up this computer for your vaults (or give the linked phone its vaults)', keys: ['C'], note: 'Passwords', where: PASSWORDS, feature: 'passwords' },
+  { id: 'settings.live-end', group: 'Settings pages', label: 'End the access under the pointer (else the first)', keys: ['⌫'], note: 'Live accesses', where: `${LOGINS}, ${PASSWORDS}, ${COMPUTER}` },
   { id: 'settings.key-new', group: 'Settings pages', label: 'New key', keys: ['N'], note: 'Keys', where: SECRETS },
   { id: 'settings.key-filter', group: 'Settings pages', label: 'Filter the keys', keys: ['/', 'F'], note: 'Keys', where: SECRETS },
   { id: 'settings.key-replace', group: 'Settings pages', label: 'Replace key', keys: ['R'], note: 'Keys, a key open', where: SECRETS },

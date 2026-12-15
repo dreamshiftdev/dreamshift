@@ -204,7 +204,8 @@ export type Grant = {
   /** End of the access (the shorter of the requested minutes and the token's lifetime). */
   until?: number;
   /** task: the task was archived, deleted or handed to another person; replaced: too many open requests of the task. */
-  endedBy?: 'phone' | 'time' | 'restart' | 'error' | 'team' | 'task' | 'replaced' | 'off' | 'level' | 'moved';
+  /** app: End now in the app (web or desktop app, liveaccess.ts). */
+  endedBy?: 'phone' | 'app' | 'time' | 'restart' | 'error' | 'team' | 'task' | 'replaced' | 'off' | 'level' | 'moved';
   /** The phone could not make the access after Face ID (the provider refused the sign-in, no network): ended, not
    *  denied; the agent may ask again. */
   error?: string;
@@ -583,11 +584,11 @@ export function endForTask(taskId: string, keep: (person: string, accountId: str
   return n;
 }
 
-export function end(person: string, grantId: string): Grant {
+export function end(person: string, grantId: string, by: 'phone' | 'app' = 'phone'): Grant {
   const g = getGrant(grantId);
   if (!g || g.person !== person) throw new Error('No such access.');
   if (g.state === 'active') {
-    finish(g, 'ended', 'phone');
+    finish(g, 'ended', by);
     save();
   } else if (g.state === 'pending') {
     finish(g, 'denied', 'phone');

@@ -120,6 +120,8 @@ import { newSecret, OPEN_PASSWORDS, OPEN_SECRET } from "./secretlink.tsx";
 import { GithubSettings } from "./GithubSettings.tsx";
 import { ImportComputer } from "./ImportComputer.tsx";
 import { vaultAction } from "./PasswordVaults.tsx";
+import { LiveAccesses, endLive, useLiveAccesses } from "./LiveAccess.tsx";
+import { liveLine, liveName } from "./liveaccess.ts";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
@@ -4513,6 +4515,8 @@ export function App() {
     changePanel(t, (s) => showPanel(keepOnly(s, toolThereRef.current)));
   }, [hideTaskPanel, changePanel]);
 
+  // Live accesses (approved, still running): one ⌘K "End now" each (LiveAccess.tsx).
+  const liveNow = useLiveAccesses();
   const commands = useMemo(() => {
     // The open task's window: its own (⇧K), else the person's Compact at.
     const taskFull = task?.contextWindow ? task.contextWindow >= 1_000_000 : fullContext;
@@ -5993,6 +5997,14 @@ export function App() {
         hint: undefined,
         run: () => setTour(true),
       },
+      // End now for each live access (protected accounts, website logins, the computer): ending only takes rights away.
+      ...liveNow.map((a) => ({
+        id: `live-end-${a.id}`,
+        label: tr("End now: {what}", { what: liveName(a, tr) }),
+        group: "Taskdesk",
+        hint: liveLine(a, tr, (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })),
+        run: () => void endLive(a).then(() => flash(tr("Ended."))).catch((e) => flash((e as Error).message)),
+      })),
       // "Steps in the chat" (Settings › App): one command per mode, the one in effect marked.
       ...CHAT_STEPS.map((c) => ({
         id: `chat-steps-${c.id}`,
@@ -6005,6 +6017,7 @@ export function App() {
     // Groups stay English above (they order the list); the palette shows them in the person's language.
     return c.filter((x) => x.when !== false).map((x) => ({ ...x, group: tr(x.group) }));
   }, [
+    liveNow,
     sidebarSort.projects,
     sidebarSort.sort,
     route,
@@ -7268,6 +7281,7 @@ export function App() {
         return (
           <>
             <PasswordsPage flash={flash} top={<>{featureSwitch("passwords")}{keysRow}</>} />
+            <LiveAccesses kind="login" />
           </>
         );
       case "secrets":
