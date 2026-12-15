@@ -105,7 +105,7 @@ struct GithubSettingsView: View {
             Section {
                 LabeledContent(tr(G.signedIn)) {
                     if login == nil {
-                        ProgressView()
+                        ShimmerMark()
                     } else if let l = login, !l.isEmpty {
                         HStack(spacing: 10) {
                             Text(tr("Signed in as {login}", ["login": l])).foregroundStyle(.secondary).lineLimit(1)
@@ -121,7 +121,7 @@ struct GithubSettingsView: View {
                     if let app {
                         Text(app.own ? tr("{slug} (your own)", ["slug": app.slug]) : "Taskdesk Agents").foregroundStyle(.secondary) // i18n-ignore: the app's name
                     } else {
-                        ProgressView()
+                        ShimmerMark()
                     }
                 }
                 LabeledContent(tr(G.repositories)) {
@@ -200,9 +200,9 @@ struct GithubSettingsView: View {
                 if let u = URL(string: s.url.isEmpty ? "https://github.com/login/device" : s.url), u.scheme == "https" {
                     Button(tr("Open github.com/login/device")) { openURL(u) }.buttonStyle(InkButtonStyle(small: true))
                 }
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(tr("Waiting for GitHub…")).font(.footnote).foregroundStyle(.secondary) }
+                ShimmerText(tr("Waiting for GitHub…"), font: .footnote)
             } else {
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(tr("Starting…")).font(.footnote).foregroundStyle(.secondary) }
+                ShimmerText(tr("Starting…"), font: .footnote)
             }
         }
     }
