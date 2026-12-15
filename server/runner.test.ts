@@ -1974,3 +1974,39 @@ test('external verification resumes after the exact subscription becomes ready, 
     removeProvider(p.id);
   }
 });
+
+test('Google can list models throughout verification: wait for a successful prompt from that account', async () => {
+  const { checkWaitingSignIns, resumeAfterSignIn } = await import('./runner.ts');
+  const { addProvider, removeProvider } = await import('./providers.ts');
+  const p = addProvider({ kind: 'antigravity' });
+  const t = ownTask('sam');
+  const wait = (at: number) => store.updateTask(t.id, { provider: p.id, pending: 'limit', status: 'input', limitSignedOut: true, googleVerificationAt: at });
+  wait(1);
+  let attempts = 0;
+  const check = (ok: boolean, sharedFrom?: string, pct = 10) => checkWaitingSignIns(
+    async (provider, person) => ({ ready: provider.id === p.id && person === 'sam', sharedFrom, usage: [{ pct, group: 'Google', window: 'week', resetsAt: null }] }),
+    async (provider, person) => {
+      assert.equal(provider.id, p.id);
+      assert.equal(person, 'sam');
+      attempts++;
+      return ok;
+    },
+  );
+  try {
+    resumeAfterSignIn(p, 'sam');
+    await check(true, 'another');
+    await check(true, undefined, 100);
+    assert.equal(attempts, 0);
+    await check(false);
+    await check(true);
+    assert.equal(attempts, 1);
+    assert.equal(store.getTask(t.id)?.limitSignedOut, true);
+    wait(2);
+    await Promise.all([check(true), check(true)]);
+    assert.equal(attempts, 2);
+    assert.ok(!store.getTask(t.id)?.limitSignedOut);
+    await until('the test turn ends', () => !store.getTask(t.id)?.busy);
+  } finally {
+    removeProvider(p.id);
+  }
+});

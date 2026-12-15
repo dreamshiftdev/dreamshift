@@ -6,7 +6,7 @@ import os from 'node:os';
 import type { Router } from './router.ts';
 import { serverAccountsHere } from '../privatelogin.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, allowedOrigin, json, readBody, route } from './router.ts';
-import { noteProviderStatus, providerLimitedUntil, resumeAfterSignIn, resumeLimited, resumeOnServerAccount } from '../runner.ts';
+import { googleVerificationAt, noteProviderStatus, providerLimitedUntil, resumeAfterSignIn, resumeLimited, resumeOnServerAccount } from '../runner.ts';
 import { agentSpec } from '../acpagents.ts';
 import { type Provider, type ProviderStatus, KINDS, accountsOf, orderedAccountsOf, shownProviders, baseIdOf, accountOf as providerAccount, addProvider, allModels, catalogExisting, demoPending, demoSignIn, getProvider, providerCatalog, providerModels, keyCommand, listProviders, providerEmail, providerStatus, refreshSignInModels, removeProvider, updateProvider } from '../providers.ts';
 import { forgetProbe, openAgent } from '../acpprobe.ts';
@@ -93,6 +93,7 @@ function completedLogin(p: Provider, person?: string | null) {
 }
 
 const withLimit = (st: ProviderStatus, person: string | null | undefined): ProviderStatus => {
+  if (st.ready && googleVerificationAt(st, person ?? null)) st = { ...st, ready: false, status: 'Verify your Google account to continue.' };
   noteProviderStatus(person, st);
   const limitedUntil = providerLimitedUntil(person, st.id);
   const email = st.email ?? providerEmail(getSettings(person).providerEmails?.[st.id]);
