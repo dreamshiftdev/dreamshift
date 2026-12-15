@@ -87,6 +87,8 @@ class MainActivity : ComponentActivity() {
     private val store: Store by viewModels()
     /** The shortcuts of a hardware keyboard, handled by the screen while it is shown (Wide.kt `Shortcuts`). */
     private var onShortcut: ((Shortcuts.Key) -> Boolean)? = null
+    /** The web's main keys (PhoneKeys.kt): the action and, for a card's number, the number. */
+    private var onPhoneKey: ((String, Int) -> Boolean)? = null
     /** Settings › Passwords and keys, Connectors, Environments or Your computer, opened from Settings or a request's notification. */
     private val subpage = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     /** A page to open in the preview from a link of the server or a share link (`openNet`), taken by the UI below. */
@@ -331,12 +333,42 @@ class MainActivity : ComponentActivity() {
                     onShortcut = { k -> onKey(k) }
                     onDispose { onShortcut = null }
                 }
+                // The web's main keys (PhoneKeys.kt, web/phonekeys.cases.json). H and a card's number go to the open chat.
+                var keyLater by remember { mutableStateOf(0) }
+                var keyPick by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+                val chatOpen = open != null && !newTask && (!frame || tab == Store.Tab.TASKS)
+                val onPhone by androidx.compose.runtime.rememberUpdatedState<(String, Int) -> Boolean> { id, n ->
+                    if (pairing == null) false else when (id) {
+                        "tasks.new" -> { store.setTab(Store.Tab.TASKS); if (!newTask) store.loadNewTask(); newTask = true; true }
+                        "tasks.next", "tasks.previous" -> {
+                            // The rows as the list shows them: Pinned on top, then the segment's order.
+                            val viewer = Viewer.of(listMe)
+                            val shown = TeamRule.filter(listTasks, who, viewer).filter { it.id !in hiddenRows }
+                            val rows = dev.taskdesk.mobile.ui.listFor(shown, segment, workingChip = me?.workingChip == true, smartOrder = personal.smartOrder, botsOn = botsOn)
+                            val ids = dev.taskdesk.mobile.ui.sectionsWithPins(rows, shown, segment, viewer.person ?: "").flatMap { it.rows }.map { it.second.id }.distinct()
+                            PhoneKeys.step(ids, open, if (id == "tasks.next") 1 else -1)?.let { to ->
+                                newTask = false; store.setTab(Store.Tab.TASKS); store.open(to); true
+                            } ?: false
+                        }
+                        "reply.open" -> if (chatOpen) { replyFocus++; true } else false
+                        "cards.pick" -> if (chatOpen) { keyPick = ((keyPick?.first ?: 0) + 1) to n; true } else false
+                        "task.archive" -> if (chatOpen) onKey(Shortcuts.Key.Archive) else false
+                        "task.remind" -> if (chatOpen) { keyLater++; true } else false
+                        "task.undo" -> store.toast.value?.undo?.let { u -> store.toast.value = null; u(); true } ?: false
+                        "taskdesk.settings" -> { if (!frame) { store.open(null); newTask = false }; store.setTab(Store.Tab.SETTINGS); true }
+                        else -> false
+                    }
+                }
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    onPhoneKey = { id, n -> onPhone(id, n).also { if (it) KeyHints.used(this@MainActivity, id) } }
+                    onDispose { onPhoneKey = null }
+                }
                 // The task list; with a `pick` it is "Share to…" (a row or Bot takes the share, New task on top).
                 val taskListFor: @Composable (dev.taskdesk.mobile.ui.ListPick?) -> Unit = { pick ->
                     TaskListScreen(
                         listTasks, listLoaded, error, segment, store::setSegment,
                         onOpen = { id -> newTask = false; if (pick != null) store.shareInto(id) else store.open(id) },
-                        onNew = { if (pick != null) store.shareToNew() else { store.loadNewTask(); newTask = true } },
+                        onNew = { if (pick != null) store.shareToNew() else { KeyHints.tapped(this@MainActivity, "new"); store.loadNewTask(); newTask = true } },
                         workingChip = me?.workingChip == true, offline = offline, bots = bots,
                         viewer = Viewer.of(listMe), who = who, onWho = store::setWho, people = people,
                         whoShown = personal.whoShown(Viewer.of(listMe).shared), smartOrder = personal.smartOrder, botsOn = botsOn,
@@ -542,6 +574,8 @@ class MainActivity : ComponentActivity() {
                                     onBack = { store.open(null) },
                                     wide = if (frame) dev.taskdesk.mobile.ui.WideToggle(listHidden) { listHidden = !listHidden } else null,
                                     replyFocus = replyFocus,
+                                    keyLater = keyLater,
+                                    keyPick = keyPick,
                                     setupAction = pairing?.takeUnless { it.isDemo }?.let { pr -> { SetupChecklistButton(Api(pr), id) } },
                                     approvals = {
                                         val mine = store.vault.pending(vaultPage).filter { it.taskId == id }
@@ -719,6 +753,8 @@ class MainActivity : ComponentActivity() {
                             send = { box, wav -> VoiceOutbox.send(this@MainActivity, box, wav, "") },
                         )
                     }
+                    // The shortcut hint after a tap on a main action with a keyboard connected (PhoneKeys.kt).
+                    dev.taskdesk.mobile.ui.KeyHintPill(Modifier.align(Alignment.BottomCenter))
                     toast?.let { t -> ToastBar(t, Modifier.align(Alignment.BottomCenter), onNext = { n -> store.toast.value = null; store.open(n) }, onDone = { if (store.toast.value === t) store.toast.value = null }) }
                 }
                 }
@@ -745,19 +781,31 @@ class MainActivity : ComponentActivity() {
         stackClose = { st -> store.stackClose(id, st) },
     )
 
-    /** Ctrl shortcuts reach the screen before any text field (Ctrl+Enter is the reply box's own, Composer.kt). */
+    /** Ctrl shortcuts reach the screen before any text field (Ctrl+Enter is the reply box's own, Composer.kt). A plain
+     *  key (PhoneKeys: J, E, 1…) goes to the screen first: a text field takes it as typing, and only a key nobody took
+     *  is ours. */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+        val down = event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        val press = if (down) PhoneKeys.pressOf(event.keyCode, event.isCtrlPressed, event.isShiftPressed, event.isAltPressed, event.isMetaPressed) else null
+        if (down) {
             val k = Shortcuts.of(event.keyCode, event.isCtrlPressed, event.isShiftPressed, event.isAltPressed, event.isMetaPressed)
             if (k != null && onShortcut?.invoke(k) == true) return true
+            // ⌘ keys work in a text field too; Send (Ctrl+Enter) stays the reply box's own.
+            val id = press?.takeIf { it.startsWith("⌘") }?.let { PhoneKeys.match(it, typing = true) }
+            if (id != null && id != "reply.send" && onPhoneKey?.invoke(id, 0) == true) return true
         }
-        return super.dispatchKeyEvent(event)
+        if (super.dispatchKeyEvent(event)) return true
+        val id = press?.takeIf { !it.startsWith("⌘") }?.let { PhoneKeys.match(it, typing = false) } ?: return false
+        return onPhoneKey?.invoke(id, press.toIntOrNull() ?: 0) == true
     }
 
-    /** Android's keyboard shortcuts list (Meta+/), like holding ⌘ on the iPad. */
+    /** Android's keyboard shortcuts list (Meta+/), like holding ⌘ on the iPad: the web's keys (PhoneKeys), then the app's own. */
     override fun onProvideKeyboardShortcuts(data: MutableList<android.view.KeyboardShortcutGroup>, menu: android.view.Menu?, deviceId: Int) {
         super.onProvideKeyboardShortcuts(data, menu, deviceId)
-        data.add(android.view.KeyboardShortcutGroup("Taskdesk", Shortcuts.listed.map { (label, key, mods) -> android.view.KeyboardShortcutInfo(label, key, mods) }))
+        val keys = PhoneKeys.all.flatMap { k ->
+            k.keys.mapNotNull { press -> PhoneKeys.helperKey(press)?.let { (code, mods) -> android.view.KeyboardShortcutInfo(if (k.id == "cards.pick") tr(k.label) + " " + press else tr(k.label), code, mods) } }
+        }
+        data.add(android.view.KeyboardShortcutGroup("Taskdesk", keys + Shortcuts.listed.map { (label, key, mods) -> android.view.KeyboardShortcutInfo(label, key, mods) }))
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -916,7 +964,7 @@ private fun ToastBar(t: Store.Toast, modifier: Modifier, onNext: (String) -> Uni
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(t.text, color = p.onInk, modifier = Modifier.weight(1f))
-        t.undo?.let { u -> TextButton(onClick = { u(); onDone() }) { Text(tr("Undo"), color = p.onInk) } }
+        t.undo?.let { u -> val ctx = androidx.compose.ui.platform.LocalContext.current; TextButton(onClick = { KeyHints.tapped(ctx, "undo"); u(); onDone() }) { Text(tr("Undo"), color = p.onInk) } }
         t.next?.let { n -> TextButton(onClick = { onNext(n) }) { Text(tr("Next task"), color = p.onInk) } }
     }
 }
