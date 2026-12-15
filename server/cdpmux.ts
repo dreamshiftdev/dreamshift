@@ -4,6 +4,8 @@
 // and sessions. Messages are routed by session id; ids are renumbered so clients never see each other's answers.
 // Agents can be paused (their messages wait until resume) and their activity per tab is tracked for the live view's
 // "agent is using this tab" bar. Message contents are never logged (typed text and pasted keys pass through here).
+import fs from 'node:fs';
+import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { EventEmitter } from 'node:events';
@@ -100,6 +102,27 @@ export function webUrl(s: string): string | null {
     return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null;
   } catch {
     return null;
+  }
+}
+/**
+ * A file an agent may put into a page's file input (DOM.setFileInputFiles): Chrome runs as the service's user, so a
+ * path there could upload a file only the service may read (its data, tokens, a teammate's task folder) to a site the
+ * agent chose. Only a file every local user may read anyway passes: an absolute path whose real file has the
+ * others-read bit and whose folders all have the others-search bit (umask 022, the agent's own uploads). Tests
+ * `server/cdpfileinput.test.ts`.
+ */
+export function publicFile(p: unknown): boolean {
+  if (typeof p !== 'string' || !path.isAbsolute(p)) return false;
+  try {
+    const real = fs.realpathSync(p);
+    const st = fs.statSync(real);
+    if (!st.isFile() || !(st.mode & 0o004)) return false;
+    for (let d = path.dirname(real); ; d = path.dirname(d)) {
+      if (!(fs.statSync(d).mode & 0o001)) return false;
+      if (d === path.dirname(d)) return true;
+    }
+  } catch {
+    return false;
   }
 }
 /** Agent calls that load the URL in their `url` (when given and not empty: a new tab without one is blank); it must pass webUrl. */
@@ -560,6 +583,8 @@ export class CdpMux extends EventEmitter {
     }
     const answer = (error: string) => c.sink(JSON.stringify({ id: m.id, error: { code: -32000, message: error }, ...(m.sessionId ? { sessionId: m.sessionId } : {}) }));
     if (c.kind === 'agent' && (AGENT_BLOCKED.has(m.method) || m.method.startsWith('Extensions.'))) return answer(`${m.method} is not allowed here: Taskdesk owns this browser.`);
+    if (c.kind === 'agent' && m.method === 'DOM.setFileInputFiles' && !(Array.isArray(m.params?.files) && (m.params.files as unknown[]).every(publicFile)))
+      return answer('DOM.setFileInputFiles: only files every user of this computer may read can be uploaded here (chmod o+r, folders o+x).');
     const url = m.params?.url;
     if (c.kind === 'agent' && AGENT_NAV.has(m.method) && typeof url === 'string' && url !== '' && !webUrl(url)) return answer(`${m.method}: only http(s) pages and about:blank open in this browser.`);
     let sessionId = m.sessionId;
