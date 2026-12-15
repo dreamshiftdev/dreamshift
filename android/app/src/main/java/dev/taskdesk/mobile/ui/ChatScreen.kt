@@ -209,6 +209,8 @@ fun ChatScreen(
     onRetryLoad: () -> Unit = {},
     /** The setup session's checklist (setup/SetupChecklist.kt): its top bar action, shown only in that task's chat. */
     setupAction: (@Composable () -> Unit)? = null,
+    /** The open task's id, also before its row is loaded: the reply box's recording belongs to it (Recordings). */
+    boxId: String = task?.id.orEmpty(),
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val p = LocalPalette.current
@@ -507,6 +509,7 @@ fun ChatScreen(
                     },
                     onVoice = { wav -> reply.send(Quotes.withQuote("", quote).trim(), dock.ask?.id, emptyList(), wav) {}; setQuote(null) },
                     focus = boxFocus,
+                    box = boxId,
                     onDictate = { wav -> reply.dictate(wav) { t -> if (t.isNotBlank()) draft = if (draft.isBlank()) t else draft.trimEnd() + " " + t } },
                 )
             }

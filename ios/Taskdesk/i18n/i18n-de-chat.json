@@ -496,5 +496,7 @@
  "Close decision stack": "Entscheidungsstapel schließen",
  "Closed by you": "Von dir geschlossen",
  "Closed {title}": "{title} geschlossen",
- "Not closed: {error}": "Nicht geschlossen: {error}"
+ "Not closed: {error}": "Nicht geschlossen: {error}",
+ "Recording for {title}": "Aufnahme für {title}",
+ "Opens where it records": "Öffnet, wo sie aufnimmt"
 }

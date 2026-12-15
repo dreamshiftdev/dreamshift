@@ -97,9 +97,10 @@ final class ChatModel: ObservableObject {
     /// The reply box's text (observed by the reply box only) and its attachments (the composer only).
     let draftBox: DraftBox
     let files: AttachmentDraft
-    /// The recording and dictation of the reply box (held by the screen, observed only by the composer's parts).
-    let dictation: Dictation
-    let voice: VoiceNote
+    /// The recording and dictation of the reply box, observed only by the composer's parts. Owned by VoiceRecorder,
+    /// not by this model: a screen made again (a preview beside the chat, back to the list) never ends a recording.
+    var dictation: Dictation { VoiceRecorder.shared.box(taskId).dictation }
+    var voice: VoiceNote { VoiceRecorder.shared.box(taskId).voice }
     /// The agent's text while it writes (the push stream's `delta`, AgentText.swift): observed by the StreamingBubble
     /// only. It goes in the same update in which a load brings its message (`live.settle`).
     let live: AgentText
@@ -144,8 +145,6 @@ final class ChatModel: ObservableObject {
         events = ChatCache.get(taskId) ?? []
         draftBox = DraftBox(taskId: taskId)
         files = AttachmentDraft()
-        dictation = Dictation()
-        voice = VoiceNote()
         let box = LinkBox()
         links = box
         linkAction = OpenURLAction { url in box.handler?(url) ?? .systemAction }

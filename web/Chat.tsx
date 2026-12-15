@@ -2177,7 +2177,7 @@ export function Chat(props: {
     const el = composerRef.current;
     if (rec) dictate(task.id, rec, around(el, document.activeElement === el));
   };
-  const voice = useVoice(toBox);
+  const voice = useVoice(task.id, toBox, { label: task.title });
   const dictation = useDictationBox(task.id, composerRef, setDraft);
   const liveText = [dictation.preview, voice.live].map((s) => s.trim()).filter(Boolean).join(" ");
   // Only files, and an upload failed: they are back in the box, the error shows (#2971).
@@ -2218,10 +2218,15 @@ export function Chat(props: {
       window.removeEventListener("taskdesk:voice", fromPalette);
     };
   }, [composing, onOpenComposer]);
-  // The box closed (esc, another task): the recording goes, also one whose mic is still opening.
+  // A recording is never stopped by the box closing or this chat going away (recorder.ts): only the person stops it.
+  // Back on its task, the box opens again with its recording bar (the app's recording pill showed it meanwhile).
+  // After App's own reset for a newly selected task (its effects run after this one).
   useEffect(() => {
-    if (!composing) voiceRef.current.cancel();
-  }, [composing]);
+    const t = setTimeout(() => {
+      if (voiceRef.current.recording && !composingNow.current) onOpenComposer();
+    }, 0);
+    return () => clearTimeout(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const send = async () => {
     // Offline (view only): the reply box still takes text, kept as this task's draft; it goes out only when the
@@ -2373,7 +2378,8 @@ export function Chat(props: {
   useEffect(() => {
     const before = cardBefore.current;
     cardBefore.current = openCard;
-    if (!letGoOfBox(before, openCard, draft)) return;
+    // A recording or a text still being written down holds the box like typed text: the card never takes it (#3590).
+    if (!letGoOfBox(before, openCard, draft, voiceRef.current.recording || dictation.working > 0)) return;
     keepTimers.current.forEach(clearTimeout);
     keepTimers.current = [];
     if (document.activeElement === composerRef.current) composerRef.current?.blur();

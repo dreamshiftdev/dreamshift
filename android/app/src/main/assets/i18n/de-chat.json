@@ -412,5 +412,6 @@
   "Close decision stack": "Entscheidungsstapel schließen",
   "Closed by you": "Von dir geschlossen",
   "Closed {title}": "{title} geschlossen",
-  "Not closed: {error}": "Nicht geschlossen: {error}"
+  "Not closed: {error}": "Nicht geschlossen: {error}",
+  "Delete recording": "Aufnahme löschen"
 }
