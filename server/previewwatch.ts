@@ -8,8 +8,8 @@
 // `TASKDESK_PREVIEW_WATCH=off` turns it off.
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolvePreview } from './preview.ts';
-import { bumpPreview, getTask, listTasks, updateTask } from './store.ts';
+import { isLocalBrowserPath, resolveLocalBrowser } from './localbrowser.ts';
+import { bumpLocalBrowserPage, getTask, listTasks, updateTask } from './store.ts';
 
 const POLL_MS = 1000;
 /** A write in several steps (a rewrite, an editor's save) counts once, after it settled. */
@@ -32,8 +32,8 @@ export function previewWatchOn(): boolean {
  *  null for any other address. */
 export function previewFile(url: string): { file: string; mtime: number } | null {
   const pathname = url.split(/[?#]/)[0] ?? '';
-  if (!pathname.startsWith('/preview/')) return null;
-  const r = resolvePreview(pathname);
+  if (!isLocalBrowserPath(pathname)) return null;
+  const r = resolveLocalBrowser(pathname);
   try {
     if (r.kind === 'file') return { file: r.file, mtime: Math.round(fs.fstatSync(r.fd).mtimeMs) };
     if (r.kind === 'dir') {
@@ -61,10 +61,10 @@ function changed(w: Watch, mtime: number) {
   const task = getTask(w.task);
   if (!task || task.status === 'archived') return unwatch(keyOf(w.task, w.url));
   w.mtime = mtime;
-  const next = bumpPreview(task.previews, w.url, mtime);
-  if (next && next !== task.previews) updateTask(task.id, { previews: next });
+  const next = bumpLocalBrowserPage(task.localBrowserPages, w.url, mtime);
+  if (next && next !== task.localBrowserPages) updateTask(task.id, { localBrowserPages: next });
   // The entry is gone (more than MAX_PREVIEWS pages since): nothing shows it any more.
-  if (!task.previews?.some((p) => p.url === w.url)) unwatch(keyOf(w.task, w.url));
+  if (!task.localBrowserPages?.some((p) => p.url === w.url)) unwatch(keyOf(w.task, w.url));
 }
 
 /** Watches the file behind a task's preview address (the agent opened it, or it is one of the newest at startup).
@@ -129,7 +129,7 @@ export function startPreviewWatch(now = Date.now()) {
   if (!previewWatchOn()) return;
   for (const t of listTasks()) {
     if (t.status === 'archived' || now - (t.updatedAt ?? 0) > KEEP_MS) continue;
-    for (const p of (t.previews ?? []).filter((p) => p.url.startsWith('/preview/')).slice(0, PER_TASK).reverse()) watchPreview(t.id, p.url, p.at);
+    for (const p of (t.localBrowserPages ?? []).filter((p) => isLocalBrowserPath(p.url)).slice(0, PER_TASK).reverse()) watchPreview(t.id, p.url, p.at);
   }
   clearInterval(sweep);
   sweep = setInterval(() => {

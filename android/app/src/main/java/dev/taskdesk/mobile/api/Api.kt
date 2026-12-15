@@ -77,8 +77,8 @@ class Api(private val pairing: Pairing) {
      * Taskdesk network the node's secret. Redirects come back as they are (the preview turns them into a page).
      * Blocking: the WebView asks on a thread of its own. The caller closes the response.
      */
-    fun previewFile(path: String, headers: Map<String, String>): okhttp3.Response {
-        require(path.startsWith("/preview/"))
+    fun localBrowserFile(path: String, headers: Map<String, String>): okhttp3.Response {
+        require(path.startsWith("/local-browser/") || path.startsWith("/preview/"))
         val b = Request.Builder().url(kotlinx.coroutines.runBlocking { base() } + path).authorized()
         for ((k, v) in headers) b.header(k, v)
         return previewClient.newCall(b.build()).execute()

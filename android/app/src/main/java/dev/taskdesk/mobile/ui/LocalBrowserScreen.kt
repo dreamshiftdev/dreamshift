@@ -127,7 +127,7 @@ fun PreviewsButton(
     Box {
         IconButton(onClick = { if (previews.size == 1 && servers.isEmpty()) onOpen(previews[0]) else menu = true }) {
             Box {
-                Icon(Glyphs.Preview, if (previews.size == 1) tr("Open the preview") else tr("Previews ({n})", "n" to previews.size), tint = if (fresh) p.info else androidx.compose.ui.graphics.Color.Unspecified)
+                Icon(Glyphs.Preview, if (previews.size == 1) tr("Open the local browser") else tr("Local browser ({n})", "n" to previews.size), tint = if (fresh) p.info else androidx.compose.ui.graphics.Color.Unspecified)
                 // A dot while the agent's newest page was not opened on this phone (#1413).
                 if (fresh) Box(
                     Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-3).dp).size(9.dp)
@@ -137,7 +137,7 @@ fun PreviewsButton(
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            Text(tr("Previews"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            Text(tr("Local browser"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             val now = System.currentTimeMillis().toDouble()
             previews.take(shown).forEach { pv ->
                 DropdownMenuItem(
@@ -225,15 +225,15 @@ fun PreviewPending(preview: TaskItem.PreviewRef, modifier: Modifier = Modifier, 
     val p = LocalPalette.current
     Row(
         modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(p.info.copy(alpha = 0.12f))
-            .clickable(onClickLabel = tr("Open preview"), onClick = open).padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            .clickable(onClickLabel = tr("Open local browser"), onClick = open).padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Glyphs.Preview, null, tint = p.info, modifier = Modifier.padding(end = 10.dp))
         Column(Modifier.weight(1f)) {
-            Text(tr("New in the preview"), style = MaterialTheme.typography.labelSmall, color = p.inkMuted)
+            Text(tr("New in the local browser"), style = MaterialTheme.typography.labelSmall, color = p.inkMuted)
             Text(Previews.nameOf(preview.url, preview.label), color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
         }
-        androidx.compose.material3.Button(onClick = open) { Text(tr("Open preview")) }
+        androidx.compose.material3.Button(onClick = open) { Text(tr("Open local browser")) }
     }
 }
 
@@ -340,7 +340,7 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
         containerColor = p.bg,
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, if (beside) tr("Close the preview") else tr("Close")) } },
+                navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, if (beside) tr("Close the local browser") else tr("Close")) } },
                 title = {
                     Column {
                         Text(heading, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
@@ -434,7 +434,7 @@ private fun fileResponse(api: Api?, address: String, headers: Map<String, String
     val path = Previews.serverPath(address) ?: return page(404, "Not found", "")
     if (api == null) return page(502, "not connected", "")
     return try {
-        api.previewFile(path, Previews.forwarded(headers, mainFrame)).use { resp ->
+        api.localBrowserFile(path, Previews.forwarded(headers, mainFrame)).use { resp ->
             val body = resp.body?.bytes() ?: ByteArray(0)
             if (resp.code in 300..399) {
                 val next = Previews.redirectPage(resp.header("Location").orEmpty(), address)
@@ -469,7 +469,7 @@ private fun shareResponse(api: Api?, address: String, method: String, headers: M
     val path = Previews.sharePath(address) ?: return page(404, "Not found", "")
     if (api == null) return page(502, "not connected", "")
     val m = method.uppercase()
-    if (m != "GET" && m != "HEAD") return page(405, "Not supported", "<p>" + tr("The preview in the phone app can only load pages, not send forms.") + "</p>")
+    if (m != "GET" && m != "HEAD") return page(405, "Not supported", "<p>" + tr("The local browser in the phone app can only load pages, not send forms.") + "</p>")
     val cookies = android.webkit.CookieManager.getInstance()
     val ask = LinkedHashMap(Previews.forwarded(headers, mainFrame))
     headers.entries.firstOrNull { it.key.equals("Accept-Language", ignoreCase = true) }?.let { ask["Accept-Language"] = it.value }

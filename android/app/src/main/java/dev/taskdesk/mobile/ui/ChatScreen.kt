@@ -284,10 +284,10 @@ fun ChatScreen(
     // has a dot and an "Open preview" row sits right above the reply box, also when the person comes to the chat later.
     // A page the agent opens while the chat is open and the preview stands beside it shows there at once (like the
     // desktop app, which opens it next to the chat).
-    val newest = task?.previews?.firstOrNull()
+    val newest = task?.effectiveLocalBrowserPages?.firstOrNull()
     var openedAt by remember(task?.id) { mutableStateOf(task?.let { PreviewSeen.seen(ctx, it.id) }) }
     val previewSince = remember { PreviewSeen.since(ctx) }
-    val unseen = PreviewSeen.unseen(task?.previews.orEmpty(), openedAt, previewSince)
+    val unseen = PreviewSeen.unseen(task?.effectiveLocalBrowserPages.orEmpty(), openedAt, previewSince)
     fun showPreview(pv: TaskItem.PreviewRef) {
         val t = task ?: return
         PreviewSeen.mark(ctx, t.id, pv.at)
@@ -308,15 +308,15 @@ fun ChatScreen(
     // A link of the server (a share link `/s/<id>/…` or `taskdesk://netshare/<id>`, a task's files, on the Taskdesk
     // network a page of the server) opens in the app's preview, also before a path on the server says "on the server".
     fun openLink(url: String) {
-        val r = PreviewTap.of(url, task?.previews.orEmpty())
+        val r = PreviewTap.of(url, task?.effectiveLocalBrowserPages.orEmpty())
         if (r !is PreviewTap.Result.Open && dev.taskdesk.mobile.LinkOpening.openInApp(url)) return
         when (r) {
             is PreviewTap.Result.Open -> if (openPreview != null) showPreview(r.preview) else runCatching { outerLinks.openUri(url) }
-            PreviewTap.Result.ServerFile -> android.widget.Toast.makeText(ctx, tr("This file is on the server; ask the agent to open it in the preview."), android.widget.Toast.LENGTH_LONG).show()
+            PreviewTap.Result.ServerFile -> android.widget.Toast.makeText(ctx, tr("This file is on the server; ask the agent to open it in the local browser."), android.widget.Toast.LENGTH_LONG).show()
             PreviewTap.Result.Other -> runCatching { outerLinks.openUri(url) }
         }
     }
-    val chatLinks = remember(task?.id, task?.previews, openPreview, outerLinks) {
+    val chatLinks = remember(task?.id, task?.localBrowserPages, task?.previews, openPreview, outerLinks) {
         object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) = openLink(uri) }
     }
     // The open card folds to one line once the person sent something while it stays open (a message in the reply box):
@@ -328,7 +328,7 @@ fun ChatScreen(
     val sentAfter = dock.card?.let { c -> Cards.sentAfterCard(events, c.id) } ?: 0
     val folded = dock.card?.let { Cards.cardFolded(it.id, sent = sentAfter, fold = cardFold, opened = cardOpened, openedAt = cardOpenedAt) } ?: false
     val openCards = remember(cards, chatLinks) {
-        CardActions(cards.pick, cards.explain, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, cards.archive, { url -> if (PreviewTap.of(url, task?.previews.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo, cards.stackAsk)
+        CardActions(cards.pick, cards.explain, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, cards.archive, { url -> if (PreviewTap.of(url, task?.effectiveLocalBrowserPages.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo, cards.stackAsk)
     }
     val total = rows.size + (if (dock.card != null) 1 else 0)
     // The chat holds still while the person reads (ChatScroll.kt, web/chatscroll.ts): only at the very bottom does it
@@ -406,7 +406,7 @@ fun ChatScreen(
                 },
                 actions = {
                     setupAction?.invoke()
-                    if (task != null && openPreview != null) PreviewsButton(task.previews.orEmpty(), unseen != null, previewApi, task.id, onOpenServer = { pv -> openPreview(pv) }) { pv -> showPreview(pv) }
+                    if (task != null && openPreview != null) PreviewsButton(task.effectiveLocalBrowserPages, unseen != null, previewApi, task.id, onOpenServer = { pv -> openPreview(pv) }) { pv -> showPreview(pv) }
                     openBrowser?.let { IconButton(onClick = it) { Icon(Glyphs.Globe, tr("Server browser")) } }
                     if (task != null) {
                         if (task.placeWait != null && !archived) TextButton(onClick = actions.startNow, enabled = !offline) { Text(tr("Start now")) }
