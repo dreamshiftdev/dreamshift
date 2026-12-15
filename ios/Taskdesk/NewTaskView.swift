@@ -734,14 +734,8 @@ struct AppView: View {
                     Text("Deutsch").tag(Lang.de) // i18n-ignore
                 }
                 if store.pairing != nil, store.pairing?.isDemo != true { FeatureSwitch(id: "developer") }
-                // "Steps in the chat" (web/turnfold.ts): an older server does not send it, then the row stays hidden.
-                if let mode = store.me?.chatSteps {
-                    Picker(tr(A.chatSteps), selection: Binding(get: { ChatSteps(rawValue: mode) ?? .fold }, set: { m in Task { await setChatSteps(m) } })) {
-                        ForEach(ChatSteps.allCases, id: \.self) { Text(tr($0.label)).tag($0) }
-                    }
-                }
             } footer: {
-                Text(error ?? firstFooter)
+                Text(error ?? tr("Language: on all your devices."))
             }
             Section {
                 // The web's choices (Ask each time, Server browser) plus the phone's two; the server browser only where
@@ -778,29 +772,6 @@ struct AppView: View {
         .fullScreenCover(isPresented: $showTour) { OnboardingView(replay: true) { showTour = false }.environmentObject(store) }
     }
 
-    private var firstFooter: String {
-        let lang = tr("Language: on all your devices.")
-        guard store.me?.chatSteps != nil else { return lang }
-        let steps: String = tr("How much of the agent's work the chat shows: a finished turn as one line, every step, or only messages and cards")
-        return lang + " " + tr(A.chatSteps) + ": " + steps + "."
-    }
-
-    /// "Steps in the chat", the person's own setting on the server. Instant like the language: a failed call moves it back.
-    private func setChatSteps(_ next: ChatSteps) async {
-        guard let api = store.api, let before = store.me?.chatSteps, next.rawValue != before else { return }
-        let beforeSet = store.me?.chatStepsSet
-        error = nil
-        store.me?.chatSteps = next.rawValue
-        store.me?.chatStepsSet = next.rawValue
-        do {
-            store.me?.chatSteps = try await api.setChatSteps(next.rawValue)
-        } catch {
-            store.me?.chatSteps = before
-            store.me?.chatStepsSet = beforeSet
-            self.error = error.localizedDescription
-        }
-    }
-
     /// The app's language, the person's own setting on the server (the same as the web's). Instant: the app switches
     /// at once; a failed call switches it back and shows the error.
     private func setLanguage(_ next: Lang) async {
@@ -827,6 +798,7 @@ struct BehaviorView: View {
     @EnvironmentObject var store: Store
     @AppStorage(Store.autoNextKey) private var autoNext = false
     @State private var chipError: String?
+    @State private var stepsError: String?
     @State private var namesError: String?
     /// The person's own switches on the server (urgency, Bots, only my tasks, default folder, follow-ups, runs).
     @State private var personal: PersonalSettings?
@@ -851,6 +823,16 @@ struct BehaviorView: View {
                 }
             } header: { Text(tr(B.taskList)) } footer: {
                 Text(chipError ?? tr("Working: its own chip next to Needs you. Bots: off hides them for you, your Bots keep waking up. Only my chats: no Mine / Everyone switch. On all your devices."))
+            }
+            // "Steps in the chat" (web/turnfold.ts): an older server does not send it, then the section stays hidden.
+            if let mode = store.me?.chatSteps {
+                Section {
+                    Picker(tr(B.chatSteps), selection: Binding(get: { ChatSteps(rawValue: mode) ?? .fold }, set: { m in Task { await setChatSteps(m) } })) {
+                        ForEach(ChatSteps.allCases, id: \.self) { Text(tr($0.label)).tag($0) }
+                    }
+                } header: { Text(tr(B.inChat)) } footer: {
+                    Text(stepsError ?? tr("How much of the agent's work the chat shows: a finished turn as one line, every step, or only messages and cards"))
+                }
             }
             Section {
                 if personal != nil {
@@ -916,6 +898,22 @@ struct BehaviorView: View {
         } catch {
             personal = before
             personalError = error.localizedDescription
+        }
+    }
+
+    /// "Steps in the chat", the person's own setting on the server. Instant like the language: a failed call moves it back.
+    private func setChatSteps(_ next: ChatSteps) async {
+        guard let api = store.api, let before = store.me?.chatSteps, next.rawValue != before else { return }
+        let beforeSet = store.me?.chatStepsSet
+        stepsError = nil
+        store.me?.chatSteps = next.rawValue
+        store.me?.chatStepsSet = next.rawValue
+        do {
+            store.me?.chatSteps = try await api.setChatSteps(next.rawValue)
+        } catch {
+            store.me?.chatSteps = before
+            store.me?.chatStepsSet = beforeSet
+            stepsError = error.localizedDescription
         }
     }
 

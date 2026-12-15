@@ -78,6 +78,8 @@ object SettingsTree {
         const val WORKING_SEPARATELY = "Working chats in their own tab"
         const val SHOW_BOTS = "Show Bots"
         const val ONLY_MINE = "Only my chats"
+        const val IN_CHAT = "In the chat"
+        const val CHAT_STEPS = "Steps in the chat"
         const val NEEDS_YOU = "Needs you"
         const val SORT_URGENCY = "Sort by urgency"
         const val NEXT_TASK = "Open the next chat after a decision"
@@ -88,6 +90,7 @@ object SettingsTree {
         const val NAMES_IN_APP_LANGUAGE = "Chat names in the app's language"
         val groups = listOf(
             Group(TASK_LIST, listOf(WORKING_SEPARATELY, SHOW_BOTS, ONLY_MINE)),
+            Group(IN_CHAT, listOf(CHAT_STEPS)),
             Group(NEEDS_YOU, listOf(SORT_URGENCY, NEXT_TASK, QUIET_FYI)),
             Group(NEW_TASKS, listOf(DEFAULT_FOLDER, SAME_TASK, NAMES_IN_APP_LANGUAGE)),
         )
@@ -129,7 +132,6 @@ object SettingsTree {
     object App {
         const val LANGUAGE = "Language"
         const val DEVELOPER = "Developer tools"
-        const val CHAT_STEPS = "Steps in the chat"
         const val LINKS = "Links"
         const val OPEN_LINKS = "Open links in"
         const val THIS_DEVICE = "This device"
@@ -140,7 +142,7 @@ object SettingsTree {
         const val WELCOME_TOUR = "Welcome tour"
         const val PRIVACY = "Privacy policy"
         val groups = listOf(
-            Group("", listOf(LANGUAGE, DEVELOPER, CHAT_STEPS)),
+            Group("", listOf(LANGUAGE, DEVELOPER)),
             Group(LINKS, listOf(OPEN_LINKS)),
             Group(THIS_DEVICE, listOf(FULL_WIDTH, HAPTICS, QUICK_LINK)),
             Group(HELP, listOf(WELCOME_TOUR, PRIVACY)),

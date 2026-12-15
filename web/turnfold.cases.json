@@ -69,7 +69,7 @@
    ]
   },
   {
-   "name": "Hide steps: only messages (and cards)",
+   "name": "Hide steps: only the messages and the final answer",
    "mode": "hide",
    "rows": [
     {
@@ -97,7 +97,6 @@
    ],
    "want": [
     "u1",
-    "a1",
     "a2"
    ]
   },
@@ -341,7 +340,7 @@
    ]
   },
   {
-   "name": "a stopped turn: Stopped after …",
+   "name": "a stopped turn: Stopped after …, the text before the stop folds too",
    "mode": "fold",
    "rows": [
     {
@@ -356,6 +355,11 @@
      "at": 1700000001000
     },
     {
+     "id": "a1",
+     "kind": "assistant",
+     "at": 1700000002000
+    },
+    {
      "id": "s1",
      "kind": "activity",
      "at": 1700000060000,
@@ -364,7 +368,7 @@
    ],
    "want": [
     "u1",
-    "[Stopped after 1m: t1 s1]"
+    "[Stopped after 1m: t1 a1 s1]"
    ]
   },
   {
@@ -883,6 +887,310 @@
    ],
    "want": [
     "u1"
+   ]
+  },
+  {
+   "name": "Hide steps, a turn ending with a card: no texts on the way, the card is the answer",
+   "mode": "hide",
+   "rows": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "at": 1700000000000,
+     "by": "person"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "at": 1700000001000
+    },
+    {
+     "id": "t1",
+     "kind": "tools",
+     "at": 1700000002000
+    },
+    {
+     "id": "a2",
+     "kind": "assistant",
+     "at": 1700000040000
+    },
+    {
+     "id": "d1",
+     "kind": "done",
+     "at": 1700000041000
+    }
+   ],
+   "want": [
+    "u1",
+    "d1"
+   ]
+  },
+  {
+   "name": "Hide steps, a stopped turn: only the \"You stopped the agent\" row",
+   "mode": "hide",
+   "rows": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "at": 1700000000000,
+     "by": "person"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "at": 1700000001000
+    },
+    {
+     "id": "t1",
+     "kind": "tools",
+     "at": 1700000002000
+    },
+    {
+     "id": "s1",
+     "kind": "activity",
+     "at": 1700000060000,
+     "act": "stop"
+    }
+   ],
+   "want": [
+    "u1",
+    "s1"
+   ]
+  },
+  {
+   "name": "Hide steps, a failed turn: the error stays",
+   "mode": "hide",
+   "rows": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "at": 1700000000000,
+     "by": "person"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "at": 1700000001000
+    },
+    {
+     "id": "t1",
+     "kind": "tools",
+     "at": 1700000002000
+    },
+    {
+     "id": "e1",
+     "kind": "error",
+     "at": 1700000020000
+    }
+   ],
+   "want": [
+    "u1",
+    "a1",
+    "e1"
+   ]
+  },
+  {
+   "name": "Hide steps, only texts: the last one is the answer",
+   "mode": "hide",
+   "rows": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "at": 1700000000000,
+     "by": "person"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "at": 1700000001000
+    },
+    {
+     "id": "a2",
+     "kind": "assistant",
+     "at": 1700000002000
+    }
+   ],
+   "want": [
+    "u1",
+    "a2"
+   ]
+  },
+  {
+   "name": "Hide steps while running: the texts as they come, no steps",
+   "mode": "hide",
+   "live": true,
+   "rows": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "at": 1700000000000,
+     "by": "person"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "at": 1700000001000
+    },
+    {
+     "id": "t1",
+     "kind": "tools",
+     "at": 1700000002000
+    },
+    {
+     "id": "o1",
+     "kind": "orchestrator",
+     "at": 1700000003000
+    },
+    {
+     "id": "a2",
+     "kind": "assistant",
+     "at": 1700000004000
+    }
+   ],
+   "want": [
+    "u1",
+    "a1",
+    "a2"
+   ]
+  },
+  {
+   "name": "Hide steps, a finished turn before a running one: quiet, the running one shows its texts",
+   "mode": "hide",
+   "live": true,
+   "liveSince": 1700000010000,
+   "rows": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "at": 1700000000000,
+     "by": "person"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "at": 1700000001000
+    },
+    {
+     "id": "t1",
+     "kind": "tools",
+     "at": 1700000002000
+    },
+    {
+     "id": "a2",
+     "kind": "assistant",
+     "at": 1700000003000
+    },
+    {
+     "id": "u2",
+     "kind": "user",
+     "at": 1700000010000,
+     "by": "person"
+    },
+    {
+     "id": "a3",
+     "kind": "assistant",
+     "at": 1700000011000
+    },
+    {
+     "id": "t2",
+     "kind": "tools",
+     "at": 1700000012000
+    }
+   ],
+   "want": [
+    "u1",
+    "a2",
+    "u2",
+    "a3"
+   ]
+  },
+  {
+   "name": "Hide steps, several cards: texts between them hidden, compaction and activity rows stay",
+   "mode": "hide",
+   "rows": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "at": 1700000000000,
+     "by": "person"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "at": 1700000001000
+    },
+    {
+     "id": "k1",
+     "kind": "ask",
+     "at": 1700000002000
+    },
+    {
+     "id": "c1",
+     "kind": "compact",
+     "at": 1700000003000
+    },
+    {
+     "id": "x1",
+     "kind": "activity",
+     "at": 1700000004000,
+     "act": "rename"
+    },
+    {
+     "id": "a2",
+     "kind": "assistant",
+     "at": 1700000005000
+    },
+    {
+     "id": "d1",
+     "kind": "done",
+     "at": 1700000006000
+    }
+   ],
+   "want": [
+    "u1",
+    "k1",
+    "c1",
+    "x1",
+    "d1"
+   ]
+  },
+  {
+   "name": "Hide steps, a queued message mid-turn stays, the turn goes on",
+   "mode": "hide",
+   "rows": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "at": 1700000000000,
+     "by": "person"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "at": 1700000001000
+    },
+    {
+     "id": "q1",
+     "kind": "user",
+     "at": 1700000002000,
+     "by": "person",
+     "queued": true
+    },
+    {
+     "id": "t1",
+     "kind": "tools",
+     "at": 1700000003000
+    },
+    {
+     "id": "a2",
+     "kind": "assistant",
+     "at": 1700000004000
+    }
+   ],
+   "want": [
+    "u1",
+    "q1",
+    "a2"
    ]
   },
   {

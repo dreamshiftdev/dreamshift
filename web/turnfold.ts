@@ -6,8 +6,11 @@
 // belongs to it. A queued message (sent while the agent works, not read yet) and a question on a card start none.
 // What folds: tool calls and commands, orchestrator notes, status lines, the "Stopped" row and every agent text but the
 // final answer. The final answer is the turn's last agent text, unless a card comes after it (then the card is the
-// answer and the text folds too). Cards, errors, compaction rows, the person's messages and every other row stay where
-// they are; the fold line takes the place of the first row it holds. A turn that still runs never folds.
+// answer and the text folds too) or the person stopped the agent after it. Cards, errors, compaction rows, the
+// person's messages and every other row stay where they are; the fold line takes the place of the first row it holds.
+// A turn that still runs never folds.
+// Hide steps, the quietest: a finished turn shows only the person's messages, its final answer and cards (errors and
+// activity rows such as "You stopped the agent" stay); a running turn its texts as they come, never a step line.
 
 /** The setting's values. `fold`: Fold finished turns; `all`: Show all steps; `hide`: Hide steps. */
 export type ChatSteps = 'fold' | 'all' | 'hide';
@@ -47,7 +50,6 @@ const lastAt = (r: FoldRow) => r.end ?? r.at ?? 0;
 export function foldTurns(rows: FoldRow[], o: { mode: ChatSteps; live?: boolean; liveSince?: number | null }): FoldOut[] {
   const all = rows.map((_, i): FoldOut => ({ type: 'row', i }));
   if (o.mode === 'all') return all;
-  if (o.mode === 'hide') return all.filter((x) => x.type === 'row' && !isStep(rows[x.i]));
   // Turns: [start, end) index ranges; the rows before the first message are a turn too.
   const turns: [number, number][] = [];
   let from = 0;
@@ -59,25 +61,30 @@ export function foldTurns(rows: FoldRow[], o: { mode: ChatSteps; live?: boolean;
   });
   if (from < rows.length) turns.push([from, rows.length]);
   const out: FoldOut[] = [];
+  const one = (i: number) => out.push({ type: 'row', i });
   turns.forEach(([a, b], t) => {
     const idx = Array.from({ length: b - a }, (_, k) => a + k);
     const running = o.live && (t === turns.length - 1 || (o.liveSince != null && idx.some((i) => lastAt(rows[i]) >= o.liveSince!)));
-    if (running) return idx.forEach((i) => out.push({ type: 'row', i }));
-    // The final answer: the last agent text with no card after it.
+    // Hide steps while the turn runs: the agent's texts as they come, no step lines (the Working line shows the work).
+    if (running) return idx.forEach((i) => (o.mode === 'hide' && isStep(rows[i]) ? null : one(i)));
+    // The final answer: the last agent text with no card (it is the answer then) and no Stop after it.
     let final = -1;
     for (const i of idx) {
       if (rows[i].kind === 'assistant') final = i;
-      else if (CARD_KINDS.has(rows[i].kind)) final = -1;
+      else if (CARD_KINDS.has(rows[i].kind) || isStop(rows[i])) final = -1;
     }
     const held = idx.filter((i) => folds(rows[i]) || (rows[i].kind === 'assistant' && i !== final));
-    if (!held.some((i) => isStep(rows[i]) || isStop(rows[i]))) return idx.forEach((i) => out.push({ type: 'row', i }));
+    // Hide steps, a finished turn: the person's messages, the final answer, the cards (and errors, activity rows such
+    // as "You stopped the agent"); no steps, no texts on the way, no fold line.
+    if (o.mode === 'hide') return idx.forEach((i) => (held.includes(i) && !isStop(rows[i]) ? null : one(i)));
+    if (!held.some((i) => isStep(rows[i]) || isStop(rows[i]))) return idx.forEach(one);
     const start = rows[a].at ?? 0;
     const end = Math.max(...idx.map((i) => lastAt(rows[i])));
     const ms = start > 0 && end >= start ? end - start : null;
     const stopped = held.some((i) => isStop(rows[i]));
     for (const i of idx) {
       if (i === held[0]) out.push({ type: 'fold', id: `fold-${rows[i].id}`, rows: held, ms, stopped });
-      else if (!held.includes(i)) out.push({ type: 'row', i });
+      else if (!held.includes(i)) one(i);
     }
   });
   return out;

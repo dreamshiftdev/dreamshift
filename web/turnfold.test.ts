@@ -31,8 +31,13 @@ test('every row shows once: folded or not, nothing is lost or doubled', () => {
       assert.deepEqual(ids, rows.map((_, i) => i), `run ${run} ${mode}`);
       for (const x of out) if (x.type === 'fold') assert.ok(x.rows.length > 0 && (x.ms === null || x.ms >= 0));
     }
-    const hidden = foldTurns(rows, { mode: 'hide' });
-    assert.ok(hidden.every((x) => x.type === 'row' && !['tools', 'tool', 'command', 'orchestrator'].includes(rows[x.i].kind)));
+    for (const live of [false, true]) {
+      const hidden = foldTurns(rows, { mode: 'hide', live });
+      assert.ok(hidden.every((x) => x.type === 'row' && !['tools', 'tool', 'command', 'orchestrator'].includes(rows[x.i].kind)), `run ${run}: no step line`);
+      // Hide steps never drops the person's messages, cards or errors.
+      const kept = new Set(hidden.map((x) => (x.type === 'row' ? x.i : -1)));
+      rows.forEach((r, i) => ['user', 'ask', 'done', 'error'].includes(r.kind) && assert.ok(kept.has(i), `run ${run}: ${r.kind} ${r.id} stays`));
+    }
   }
 });
 
@@ -77,7 +82,7 @@ test('foldItems on real events: tool runs, the final answer, cards, the person\'
   assert.equal(firstId(folded.slice(1)), 'a1');
   assert.equal(newMarkIndex(folded, 1500), 1, 'the New divider goes above the fold');
   assert.equal(foldItems(items, { mode: 'all' }), items, 'Show all steps: the same items');
-  assert.deepEqual(foldItems(items, { mode: 'hide' }).map((x) => (x.type === 'event' ? x.ev.id : x.id)), ['u1', 'a1', 'a2', 'd1', 'u2']);
+  assert.deepEqual(foldItems(items, { mode: 'hide' }).map((x) => (x.type === 'event' ? x.ev.id : x.id)), ['u1', 'd1', 'u2'], 'Hide steps: the card is the answer, no texts on the way');
   assert.equal(foldItems(items, { mode: 'fold', live: true }).length, 4, 'only the newest turn runs: the one before still folds');
   assert.equal(foldItems(items, { mode: 'fold', live: true, liveSince: 1500 }).length, 7, 'the running turn started before the steps: nothing folds');
 });

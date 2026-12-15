@@ -621,7 +621,6 @@ class MainActivity : ComponentActivity() {
                                             autoNext = store::setAutoNext,
                                             workingChip = store::setWorkingChip,
                                             voice = store::setVoice,
-                                            chatSteps = me?.chatSteps,
                                             setChatSteps = store::setChatSteps,
                                             refreshUsage = { store.loadUsage(refresh = true) },
                                             unpair = store::unpair,

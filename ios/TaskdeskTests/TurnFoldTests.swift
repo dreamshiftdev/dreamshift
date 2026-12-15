@@ -52,7 +52,8 @@ final class TurnFoldTests: XCTestCase {
         XCTAssertEqual(ms, 9000, "from the message to the answer")
         XCTAssertFalse(stopped)
         XCTAssertEqual(TurnFold.rows(rows, mode: .fold, live: true, liveSince: nil), rows, "a running turn never folds")
-        XCTAssertEqual(TurnFold.rows(rows, mode: .hide, live: false, liveSince: nil).map(\.id), ["u1", "a1", "a2"])
+        XCTAssertEqual(TurnFold.rows(rows, mode: .hide, live: false, liveSince: nil).map(\.id), ["u1", "a2"], "Hide steps: the message and the final answer")
+        XCTAssertEqual(TurnFold.rows(rows, mode: .hide, live: true, liveSince: nil).map(\.id), ["u1", "a1", "a2"], "running: the texts as they come")
         XCTAssertEqual(TurnFold.rows(rows, mode: .all, live: false, liveSince: nil), rows)
     }
 }

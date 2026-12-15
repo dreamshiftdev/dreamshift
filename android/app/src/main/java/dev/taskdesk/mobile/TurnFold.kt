@@ -55,11 +55,7 @@ object TurnFold {
     /** The chat's rows in [mode] (web foldTurns). [live]: the agent works now; [liveSince]: when its turn started
      *  (task.turnStartedAt): every turn with a row from then on still runs. Without it, the last turn runs. */
     fun fold(rows: List<Row>, mode: Mode, live: Boolean = false, liveSince: Double? = null): List<Out> {
-        when (mode) {
-            Mode.ALL -> return rows.indices.map { Out.One(it) }
-            Mode.HIDE -> return rows.indices.filter { !isStep(rows[it]) }.map { Out.One(it) }
-            Mode.FOLD -> Unit
-        }
+        if (mode == Mode.ALL) return rows.indices.map { Out.One(it) }
         val turns = mutableListOf<IntRange>()
         var from = 0
         rows.forEachIndexed { i, r ->
@@ -73,19 +69,23 @@ object TurnFold {
         turns.forEachIndexed { t, range ->
             val idx = range.toList()
             val running = live && (t == turns.lastIndex || (liveSince != null && idx.any { lastAt(rows[it]) >= liveSince }))
-            if (running) { idx.forEach { out.add(Out.One(it)) }; return@forEachIndexed }
-            // The final answer: the last agent text with no card after it.
+            // Hide steps while the turn runs: the agent's texts as they come, no step lines (the Working line shows the work).
+            if (running) { idx.filter { mode != Mode.HIDE || !isStep(rows[it]) }.forEach { out.add(Out.One(it)) }; return@forEachIndexed }
+            // The final answer: the last agent text with no card (it is the answer then) and no Stop after it.
             var final = -1
             for (i in idx) {
-                if (rows[i].kind == "assistant") final = i else if (rows[i].kind in CARD_KINDS) final = -1
+                if (rows[i].kind == "assistant") final = i else if (rows[i].kind in CARD_KINDS || isStop(rows[i])) final = -1
             }
             val held = idx.filter { folds(rows[it]) || (rows[it].kind == "assistant" && it != final) }
+            val heldSet = held.toHashSet()
+            // Hide steps, a finished turn: the person's messages, the final answer, the cards (and errors, activity rows
+            // such as "You stopped the agent"); no steps, no texts on the way, no fold line.
+            if (mode == Mode.HIDE) { idx.filter { it !in heldSet || isStop(rows[it]) }.forEach { out.add(Out.One(it)) }; return@forEachIndexed }
             if (held.none { isStep(rows[it]) || isStop(rows[it]) }) { idx.forEach { out.add(Out.One(it)) }; return@forEachIndexed }
             val start = rows[range.first].at ?: 0.0
             val end = idx.maxOf { lastAt(rows[it]) }
             val ms = if (start > 0 && end >= start) end - start else null
             val stopped = held.any { isStop(rows[it]) }
-            val heldSet = held.toHashSet()
             for (i in idx) {
                 if (i == held[0]) out.add(Out.Fold("fold-" + rows[i].id, held, ms, stopped))
                 else if (i !in heldSet) out.add(Out.One(i))

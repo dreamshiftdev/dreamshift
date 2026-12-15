@@ -61,9 +61,7 @@ class SettingsActions(
     val autoNext: (Boolean) -> Unit,
     val workingChip: (Boolean) -> Unit,
     val voice: (Boolean) -> Unit,
-    /** Settings › App › Steps in the chat: the mode in effect (Me.chatSteps; null from an older server: the row stays
-     *  hidden) and the person's choice (TurnFold.kt). */
-    val chatSteps: String? = null,
+    /** Settings › Chats › Steps in the chat: the person's choice (TurnFold.kt); the page reads the mode from Me.chatSteps. */
     val setChatSteps: (String) -> Unit = {},
     val refreshUsage: () -> Unit,
     val unpair: () -> Unit,

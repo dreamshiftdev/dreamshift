@@ -2,7 +2,8 @@ import SwiftUI
 
 /// How much of the agent's work the chat shows (the person's setting "Steps in the chat"): a port of web/turnfold.ts,
 /// which has the rules; all three apps run web/turnfold.cases.json. A finished turn folds into one line "Worked for
-/// 2m 3s" (or "Stopped after 1m"), all steps show, or only messages and cards. A turn that still runs never folds.
+/// 2m 3s" (or "Stopped after 1m"), all steps show, or (Hide steps) only the messages, final answers and cards. A turn
+/// that still runs never folds.
 enum ChatSteps: String, CaseIterable, Codable {
     case fold, all, hide
 
@@ -53,12 +54,7 @@ enum TurnFold {
     /// The chat's rows in `mode` (web foldTurns). `live`: the agent works now; `liveSince`: when its turn started
     /// (task.turnStartedAt): every turn with a row from then on still runs. Without it, the last turn runs.
     static func fold(_ rows: [Row], mode: ChatSteps, live: Bool = false, liveSince: Double? = nil) -> [Out] {
-        let all = rows.indices.map { Out.row($0) }
-        switch mode {
-        case .all: return all
-        case .hide: return rows.indices.filter { !isStep(rows[$0]) }.map { Out.row($0) }
-        case .fold: break
-        }
+        if mode == .all { return rows.indices.map { Out.row($0) } }
         var turns: [Range<Int>] = []
         var from = 0
         for (i, r) in rows.enumerated() where startsTurn(r) {
@@ -70,19 +66,23 @@ enum TurnFold {
         for (t, range) in turns.enumerated() {
             let idx = Array(range)
             let running = live && (t == turns.count - 1 || (liveSince.map { s in idx.contains { lastAt(rows[$0]) >= s } } ?? false))
-            if running { out += idx.map { Out.row($0) }; continue }
-            // The final answer: the last agent text with no card after it.
+            // Hide steps while the turn runs: the agent's texts as they come, no step lines (the Working line shows the work).
+            if running { out += idx.filter { mode != .hide || !isStep(rows[$0]) }.map { Out.row($0) }; continue }
+            // The final answer: the last agent text with no card (it is the answer then) and no Stop after it.
             var final = -1
             for i in idx {
-                if rows[i].kind == "assistant" { final = i } else if cardKinds.contains(rows[i].kind) { final = -1 }
+                if rows[i].kind == "assistant" { final = i } else if cardKinds.contains(rows[i].kind) || isStop(rows[i]) { final = -1 }
             }
             let held = idx.filter { folds(rows[$0]) || (rows[$0].kind == "assistant" && $0 != final) }
+            let heldSet = Set(held)
+            // Hide steps, a finished turn: the person's messages, the final answer, the cards (and errors, activity rows
+            // such as "You stopped the agent"); no steps, no texts on the way, no fold line.
+            if mode == .hide { out += idx.filter { !heldSet.contains($0) || isStop(rows[$0]) }.map { Out.row($0) }; continue }
             guard held.contains(where: { isStep(rows[$0]) || isStop(rows[$0]) }) else { out += idx.map { Out.row($0) }; continue }
             let start = rows[range.lowerBound].at ?? 0
             let end = idx.map { lastAt(rows[$0]) }.max() ?? 0
             let ms: Double? = start > 0 && end >= start ? end - start : nil
             let stopped = held.contains { isStop(rows[$0]) }
-            let heldSet = Set(held)
             for i in idx {
                 if i == held[0] { out.append(.fold(id: "fold-" + rows[i].id, rows: held, ms: ms, stopped: stopped)) }
                 else if !heldSet.contains(i) { out.append(.row(i)) }
