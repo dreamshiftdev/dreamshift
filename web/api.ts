@@ -9,6 +9,7 @@ import { serverText, t as tr } from './i18n.ts';
 import type { FeatureSettings } from './features.ts';
 import { withUndo } from './undoapi.ts';
 import type { ComputerPlatform } from './device.ts';
+import type { UpdateFeed } from './updateprogress.ts';
 import type { SessionCommand } from './slash.ts';
 import { asList } from './lists.ts';
 import type { SeenDevice } from './devices.ts';
@@ -233,7 +234,7 @@ export type MacGuardState = { on: boolean; paired: boolean; live?: boolean; setO
 export type MacAuto = { on: boolean };
 /** One of several paired Macs (server mode). */
 /** `info`: the Mac's own CPU, memory and disk (sent every minute while it is connected), null while offline. */
-export type PairedMacRow = MacNode & { pairedAt: number; primary: boolean; online: boolean; host: string | null; since: number | null; info?: { memTotalMb?: number; memAvailableMb?: number; cpus?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; caps?: string[]; /** Its own install's update channel (a Mac's service, the desktop app on Windows and Linux). */ channel?: UpdateChannel } | null };
+export type PairedMacRow = MacNode & { pairedAt: number; primary: boolean; online: boolean; host: string | null; since: number | null; info?: { memTotalMb?: number; memAvailableMb?: number; cpus?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; caps?: string[]; /** Its own install's update channel (a Mac's service, the desktop app on Windows and Linux). */ channel?: UpdateChannel; /** An update of its own install that runs or just ended (server/computerupdate.ts). */ update?: UpdateFeed | null; /** A newer version of its channel is out; missing when it cannot say. */ available?: boolean } | null };
 export type MacPage =
   | { side: 'server'; paired: (MacNode & { pairedAt: number }) | null; online: boolean; host: string | null; since: number | null; pending: (MacNode & { at: number }) | null; guard?: MacGuardState | null; auto: MacAuto; log: MacLogEntry[]; macs?: PairedMacRow[]; pendingList?: (MacNode & { at: number })[]; refused?: (MacNode & { at: number })[]; primaryId?: string | null; actions: { name: string; about: string; args: string[]; writes: boolean }[] }
   | { side: 'mac'; agent: { state: string; server: string | null; error: string | null; since: number | null; runs: number } };
@@ -747,6 +748,8 @@ const rawApi = {
   setUpdateChannel: (channel: UpdateChannel) => call<VersionInfo & { mode: 'mac'; channel: UpdateChannel }>('POST', '/api/update-channel', { channel }),
   /** A paired computer's own update channel (Settings › Maintenance › Update settings › Your computers), the person's pick. */
   setComputerChannel: (channel: UpdateChannel, mac: string) => call<{ ok: true; channel: UpdateChannel }>('POST', '/api/mac/update-channel', { channel, mac }),
+  /** Settings › Maintenance › Your computers › Update now: the computer updates its own install (server/computerupdate.ts). */
+  updateComputer: (mac: string) => call<{ ok: true; state: 'started' | 'latest' | 'package' }>('POST', '/api/mac/update', { mac }),
   // A chat that hangs (a dead connection after sleep or a network change) must end, so the next load can run (#1322).
   events: (id: string) => call<unknown>('GET', `/api/tasks/${id}/events`, undefined, EVENTS_TIMEOUT_MS).then((v) => asList<ChatEvent>(v, 'chat events')),
   /** The whole chat with its version (store.ts eventsVersion), the base of a later `eventsSince`. A service from before

@@ -931,6 +931,11 @@ export const DE_SETTINGS: Record<string, string> = {
   "Offline: open Taskdesk there to switch its channel": "Offline: Öffne dort Taskdesk, um seinen Kanal umzustellen",
   "Taskdesk there is too old to switch its channel from here: update it there first": "Taskdesk dort ist zu alt, um seinen Kanal von hier umzustellen: Aktualisiere es zuerst dort",
   "Channel of {computer}": "Kanal von {computer}",
+  "Taskdesk there is up to date": "Taskdesk dort ist aktuell",
+  "Update Taskdesk on {computer} now, to the newest version of its channel": "Taskdesk auf {computer} jetzt aktualisieren, auf die neueste Version seines Kanals",
+  "Taskdesk on {computer} is up to date": "Taskdesk auf {computer} ist aktuell",
+  "Taskdesk on {computer} is updated by its system's package manager (sudo apt upgrade or sudo dnf upgrade)": "Taskdesk auf {computer} wird von der Paketverwaltung des Systems aktualisiert (sudo apt upgrade oder sudo dnf upgrade)",
+  "Updating Taskdesk on {computer}…": "Taskdesk auf {computer} wird aktualisiert…",
   // Confirm dialogs (web/ConfirmDialog.tsx)
   "Remove {name}?": "{name} entfernen?",
   "Sign out of GitHub?": "Von GitHub abmelden?",

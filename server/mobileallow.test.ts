@@ -513,3 +513,9 @@ test('the phone may check a connector and set its level (the route refuses agent
     ['GET', '/api/logins/redirect'],
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
+
+test('Settings › Maintenance › Your computers: the phone starts Update now on a paired computer', () => {
+  assert.equal(ok('POST', '/api/mac/update'), true);
+  assert.equal(ok('GET', '/api/mac/update'), false);
+  assert.equal(ok('POST', '/api/mac/update/x'), false);
+});

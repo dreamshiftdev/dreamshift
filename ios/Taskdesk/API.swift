@@ -405,9 +405,10 @@ struct MacPage: Decodable {
     /// Every paired computer with its `platform` (mac, windows, linux; missing: a Mac): the Computer guard is a Mac's alone.
     /// `primary`: the default one (agents use it when they name no computer); `host`: its name while it is connected.
     struct Paired: Decodable, Identifiable {
-        /// What the computer said in its hello: its caps (`update-channel`: its channel can be switched from here) and
-        /// its own install's update channel.
-        struct Info: Decodable { var caps: [String]?; var channel: String? }
+        /// What the computer said in its hello: its caps (`update-channel`: its channel can be switched from here;
+        /// `update-now`: Update now from here), its own install's update channel, the step of an update that runs there
+        /// (server/computerupdate.ts) and whether a newer version is out (nil: it cannot say).
+        struct Info: Decodable { var caps: [String]?; var channel: String?; var update: UpdateFeed?; var available: Bool? }
         var id: String
         var platform: String?
         var name: String?
@@ -418,6 +419,7 @@ struct MacPage: Decodable {
         var info: Info?
         var label: String { host ?? hostName ?? name ?? tr("A computer") }
         var canSwitchChannel: Bool { online == true && info?.caps?.contains("update-channel") == true }
+        var canUpdate: Bool { online == true && info?.caps?.contains("update-now") == true }
     }
     var macs: [Paired]?
 }
@@ -1596,6 +1598,13 @@ struct API {
     func setComputerChannel(_ channel: String, mac: String) async throws -> String {
         struct R: Decodable { var channel: String }
         return try JSONDecoder().decode(R.self, from: await send("/api/mac/update-channel", method: "POST", body: ["channel": channel, "mac": mac], timeout: 20)).channel
+    }
+    /// Settings › Maintenance › Your computers › Update now (POST /api/mac/update): the computer updates its own install.
+    /// Answers `started`, `latest` or `package` (a Linux .deb or .rpm: the system's package manager). With the Computer
+    /// guard on, the server waits for its approval first (up to 90 s).
+    func updateComputer(mac: String) async throws -> String {
+        struct R: Decodable { var state: String }
+        return try JSONDecoder().decode(R.self, from: await send("/api/mac/update", method: "POST", body: ["mac": mac], timeout: 120)).state
     }
     // Settings › Maintenance (routes/care.ts): the status, and the person's own care settings (`repair`, `reports`, `nightly`).
     func care() async throws -> CareStatus { try JSONDecoder().decode(CareStatus.self, from: await send("/api/care", timeout: 15)) }
