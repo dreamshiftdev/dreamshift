@@ -397,6 +397,22 @@ test('a reply while a Codex turn works waits for the next turn: no second sessio
   }
 });
 
+test('a successful Codex reply about a customer running out of credits stays on Codex', async (t) => {
+  codexFallback(t);
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-fb', owner: 'sam' });
+  const text = 'I fixed the billing page when a customer runs out of credits. All tests pass.';
+  const events = [
+    { type: 'turn.started' },
+    { type: 'item.completed', item: { id: 'reply', type: 'agent_message', text } },
+    { type: 'turn.completed', usage: { input_tokens: 20, cached_input_tokens: 0, output_tokens: 20 } },
+  ];
+  fs.writeFileSync(path.join(log, unitForTask(task.id) + '.events'), events.map(e => JSON.stringify(e)).join('\n') + '\n');
+  await send(task.id, 'Fix the billing page', 'wait');
+  assert.ok(store.getEvents(task.id).some(e => e.kind === 'assistant' && e.text === text));
+  assert.equal(store.getTask(task.id)?.provider, 'codex-fb');
+  assert.equal(store.getTask(task.id)?.pending, 'reply');
+});
+
 test('Codex exit 1 preserves the turn failure and routes workspace credit exhaustion', async (t) => {
   const file = path.join(data, 'providers.json');
   fs.writeFileSync(file, JSON.stringify([{ id: 'codex-exit', kind: 'codex', name: 'Codex', models: [''] }]));

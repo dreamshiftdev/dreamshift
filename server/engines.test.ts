@@ -170,6 +170,11 @@ test('Codex keeps the JSONL failure when exec exits with only the stdin banner',
   assert.deepEqual(credits, { error: null, limit: { text, resetsAt: null } });
   assert.equal(show(credits), null);
 
+  const wrapped = { error: null, limit: null };
+  const detail = 'Provider error: Your workspace is out of credits.';
+  codexStreamFailure(wrapped, detail);
+  assert.deepEqual(wrapped.limit, { text: detail, resetsAt: null });
+
   const failure = { error: null, limit: null };
   codexStreamFailure(failure, 'The selected model is unavailable.');
   assert.equal(show(failure), 'The selected model is unavailable.');

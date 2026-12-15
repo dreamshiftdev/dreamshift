@@ -139,13 +139,21 @@ export function resetsIn(text: string): number | null {
   return Math.round(ms) || null;
 }
 
-/**
- * An agent engine (Antigravity, Codex) that says its quota is gone as the turn's last text instead of an error
- * ("⚠ Third-party quota reached. … Resets in 4h55m16s."). Only a short last text counts, not the agent's work.
- */
+/** A failed turn can wrap the provider's message in other error details. */
+export function quotaErrorText(text: string): boolean {
+  const t = text.trim();
+  return t.length > 0 && t.length < 500 && /quota (reached|exceeded|exhausted)|out of (credits|quota)|upgrade your (subscription|plan) to increase|RESOURCE_EXHAUSTED/i.test(t);
+}
+
+/** Some engines send a quota notice as a successful reply. A mention in the agent's work is ordinary text. */
 export function quotaText(text: string | undefined): boolean {
   const t = (text ?? '').trim();
-  return t.length > 0 && t.length < 500 && /quota (reached|exceeded|exhausted)|out of (credits|quota)|upgrade your (subscription|plan) to increase|RESOURCE_EXHAUSTED/i.test(t);
+  if (!t || t.length >= 500) return false;
+  const notice = t.replace(/^⚠\uFE0F?\s*/, '');
+  return /^(?:third-party )?quota (?:reached|exceeded|exhausted)(?:[.!:]|$)/i.test(notice)
+    || /^(?:your (?:workspace|account) is |you(?: are|['’]re) )?out of (?:credits|quota)(?:[.!:]|$)/i.test(notice)
+    || /^RESOURCE_EXHAUSTED(?:[.:]|$)/i.test(notice)
+    || /^(?:please )?upgrade your (?:subscription|plan) to increase your limits\b/i.test(notice);
 }
 
 /**

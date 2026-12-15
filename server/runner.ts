@@ -100,7 +100,7 @@ import { Acp, Updates, agyBin, allowPermission, guardedPermission, googleModels,
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, accountOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor, sharedSourceUser } from './providers.ts';
-import { LimitBook, byRoom, exhaustedUntil, quotaText, resetsIn, roomOf, sameKindFirst, signedOutError } from './fallback.ts';
+import { LimitBook, byRoom, exhaustedUntil, quotaErrorText, quotaText, resetsIn, roomOf, sameKindFirst, signedOutError } from './fallback.ts';
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
   type ChatEvent,
@@ -2598,7 +2598,7 @@ export const codexSignedOut = (p: Provider, name: string) =>
 
 /** Codex reports provider failures in JSONL. Its process can then exit 1 with only its stdin banner on stderr. */
 export function codexStreamFailure(outcome: Pick<TurnOutcome, 'error' | 'limit'>, text: string) {
-  if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || quotaText(text)) {
+  if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || quotaErrorText(text)) {
     const ms = resetsIn(text);
     outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
     outcome.error = null;
@@ -3522,7 +3522,7 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
       const keyOnly = task.incognito && flavor.spec?.keyEnv;
       run.outcome.error = keyOnly ? `${provider.name} is not signed in for this incognito task: its sign-in stays out of the box, so it runs there only with an API key (⇧A → ${provider.name} → API key).` : agySignedOut(provider, ownerName(task));
     }
-    else if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || quotaText(text) || /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i.test(text)) {
+    else if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || quotaErrorText(text) || /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i.test(text)) {
       const ms = resetsIn(text);
       run.outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
     } else run.outcome.error = (e as Error).message;

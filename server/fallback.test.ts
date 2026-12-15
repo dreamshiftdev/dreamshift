@@ -39,6 +39,11 @@ test('resetsIn distinguishes spelled-out milliseconds from minutes', () => {
 
 test('quotaText: the short quota note counts, the agent work does not', () => {
   assert.equal(quotaText('⚠ Third-party quota reached. Please switch to Gemini models or upgrade your subscription to increase your limits. Resets in 4h55m16s.'), true);
+  assert.equal(quotaText('Your workspace is out of credits. Ask your workspace owner to refill in order to continue.'), true);
+  assert.equal(quotaText('Quota exceeded. Retry in 30s.'), true);
+  assert.equal(quotaText('A customer runs out of credits when their balance reaches zero.'), false);
+  assert.equal(quotaText('I added a test for “quota exceeded”.'), false);
+  assert.equal(quotaText('RESOURCE_EXHAUSTED is the error returned by the example API.'), false);
   assert.equal(quotaText('Now the App edits.'), false);
   assert.equal(quotaText(''), false);
   assert.equal(quotaText(`${'x'.repeat(600)} quota reached`), false);
