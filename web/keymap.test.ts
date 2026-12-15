@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clashes, eventInit, makeRemap, menuKeys, normKeys, parseSeq, seqText, setCustomKeys, shownKeys, stepOf, withKeys, type KeyAction } from "./keymap.ts";
+import { clashes, eventInit, keysHere, makeRemap, menuKeys, normKeys, parseSeq, seqText, setCustomKeys, shownKeys, stepOf, withKeys, type KeyAction } from "./keymap.ts";
+import { KEYMAP } from "./keymap.data.ts";
 
 test("key texts: one written form, sequences, and what is no key", () => {
   assert.equal(normKeys("⌘⇧K"), "⇧⌘K");
@@ -171,4 +172,11 @@ test("clashes, withKeys, shownKeys and the menu's map", () => {
   assert.deepEqual(withKeys(pal, "", {}), { "t.palette": "" });
   assert.equal(typeof shownKeys("⌘K", {}), "string");
   assert.deepEqual(menuKeys({}), {});
+});
+
+test('New task in a browser tab shows only C: ⌘N stays in the desktop app, where the page gets it', () => {
+  const a = KEYMAP.find((x) => x.id === 'tasks.new')!;
+  assert.deepEqual(keysHere(a, false, {}), ['C']);
+  assert.deepEqual(keysHere(a, true, {}), ['⌘N', 'C']);
+  assert.deepEqual(keysHere(a, false, { 'tasks.new': '⌘N' }), ['⌘N']); // the person's own key shows as they set it
 });
