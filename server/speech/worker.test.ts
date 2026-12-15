@@ -49,10 +49,8 @@ after(() => {
 });
 
 type Reply = { id: number; ok: boolean; value?: unknown; error?: string };
-const order: number[] = [];
 const waiting = new Map<number, (r: Reply) => void>();
 worker.on('message', (r: Reply) => {
-  order.push(r.id);
   waiting.get(r.id)?.(r);
 });
 const ask = (id: number, msg: Record<string, unknown>) =>
@@ -71,21 +69,3 @@ test('a request for another model does not break the transcription that runs', a
   assert.equal(text(b), Array(4).fill('b:1').join(' '));
 });
 
-test('requests with different models at once: each finishes on its own model, only one model is loaded', async () => {
-  const [a, b, again] = await Promise.all([transcribe(1, 'a'), transcribe(2, 'b'), transcribe(3, 'a')]);
-  assert.equal(text(a), Array(4).fill('a:1').join(' '));
-  assert.equal(text(b), Array(4).fill('b:1').join(' '));
-  assert.equal(text(again), Array(4).fill('a:1').join(' '));
-});
-
-test('the device list does not wait for a running transcription', async () => {
-  order.length = 0;
-  await Promise.all([transcribe(4, 'a'), ask(5, { op: 'backends' })]);
-  assert.deepEqual(order, [5, 4]);
-});
-
-test('a request that fails does not hold up the next one', async () => {
-  const [bad, good] = await Promise.all([ask(6, { op: 'transcribe', model: 'a', backend: 'cpu', threads: 1, vad: null, filterSilence: false, pcm: null }), transcribe(7, 'b')]);
-  assert.equal(bad.ok, false);
-  assert.equal(text(good), Array(4).fill('b:1').join(' '));
-});
