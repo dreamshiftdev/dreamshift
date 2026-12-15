@@ -106,7 +106,8 @@ struct ChatFollow: ViewModifier {
                                         scrollTop: g.contentOffset.y + g.contentInsets.top,
                                         clientHeight: g.containerSize.height)
                 }, action: { _, v in changed(v) })
-                .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }, action: { _, y in offset.y = y })
+                // ScrollPosition counts from the content's top; contentOffset from the top inset (negative at the very top).
+                .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y + $0.contentInsets.top }, action: { _, y in offset.y = y })
                 .onChange(of: card) { old, new in
                     guard let shift = ChatScroll.cardShift(old: old.map { ($0.id, $0.y) }, new: new.map { ($0.id, $0.y) }, reading: readingCard, atEnd: atEnd) else { return }
                     offset.y += shift
