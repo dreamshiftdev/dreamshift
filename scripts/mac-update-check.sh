@@ -135,7 +135,7 @@ rm -rf "$CACHE"
 
 # The app looks for updates through GitHub's API without a token: 60 calls an hour per address, shared by every job on
 # this runner's address. With few left, wait for the reset when it is near (the job has the time).
-rate() { curl -fsS https://api.github.com/rate_limit 2>/dev/null | python3 -c 'import json,sys; r=json.load(sys.stdin)["resources"]["core"]; print(r["remaining"], r["reset"])' 2>/dev/null || echo "60 0"; }
+rate() { local response; response=$(curl -fsS --max-time 10 https://api.github.com/rate_limit 2>/dev/null) && python3 -c 'import json,sys; r=json.load(sys.stdin)["resources"]["core"]; print(r["remaining"], r["reset"])' <<<"$response" 2>/dev/null || echo "60 0"; }
 read -r LEFT RESET <<<"$(rate)"
 if [ "$LEFT" -lt 15 ]; then
   WAIT=$((RESET - $(date +%s) + 5))
@@ -156,13 +156,16 @@ if [ $UPDATE = yes ]; then
     sleep 5
   done
   if ! grep -q "Detected this as an install request" "$CACHE/ShipIt_stderr.log" 2>/dev/null; then
-    # The app asks GitHub's API without a token (60 calls an hour per address); a shared runner's address can be out
-    # of them. That says nothing about the app: no verdict, a warning.
+    # A generic 403 can also be access denied, including in older apps. Recheck this runner's unauthenticated
+    # quota now, not the value from before launch: only a confirmed exhausted quota makes this inconclusive.
     if grep -q "GitHub answered 403" "$APPLOG" 2>/dev/null && ! grep -q "\[update\] new version" "$APPLOG"; then
-      [ -n "$HOLDER" ] && kill "$HOLDER" 2>/dev/null
-      echo "::warning::no verdict: GitHub's API refused this runner's address (rate limit), so the app could not look for updates"
-      if [ "$REPORT_INCONCLUSIVE" = 1 ]; then exit 77; fi
-      exit 0
+      read -r LEFT RESET <<<"$(rate)"
+      if [ "$LEFT" = 0 ]; then
+        [ -n "$HOLDER" ] && kill "$HOLDER" 2>/dev/null
+        echo "::warning::no verdict: GitHub's API refused this runner's address (confirmed rate limit: 0 requests remaining), so the app could not look for updates"
+        if [ "$REPORT_INCONCLUSIVE" = 1 ]; then exit 77; fi
+        exit 0
+      fi
     fi
     fail "the app did not download and stage an update within 16 min"
   fi

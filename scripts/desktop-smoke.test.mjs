@@ -273,24 +273,34 @@ test('the updater reports no verdict only for an unstaged, rate-limited check', 
   const end = script.indexOf('  ok "update downloaded"', start);
   assert.ok(start > 0 && end > start);
   const branch = script.slice(start, end);
-  const probe = (log, report = '1', staged = '') => {
+  const rate = script.match(/^rate\(\) \{.*\}$/m)?.[0];
+  assert.ok(rate, 'exercise the real rate-limit response parser with a stubbed request');
+  const quota = (remaining) => JSON.stringify({ resources: { core: { remaining, reset: 2000000000 } } });
+  const probe = (log, report = '1', staged = '', response = quota(60), requestStatus = '0') => {
     writeFileSync(join(dir, 'app.log'), log);
     writeFileSync(join(dir, 'ShipIt_stderr.log'), staged);
     return spawnSync('bash', ['-c', `set -euo pipefail
 HOLDER=""
 fail() { echo "FAIL: $*" >&2; exit 1; }
+curl() { printf '%s' "$RATE_RESPONSE"; return "$RATE_STATUS"; }
+${rate}
 ${branch}`], {
-      env: { ...process.env, APPLOG: join(dir, 'app.log'), CACHE: dir, REPORT_INCONCLUSIVE: report },
+      env: { ...process.env, APPLOG: join(dir, 'app.log'), CACHE: dir, REPORT_INCONCLUSIVE: report, RATE_RESPONSE: response, RATE_STATUS: requestStatus },
       encoding: 'utf8',
     });
   };
-  const limited = probe('GitHub answered 403');
+  assert.equal(probe('GitHub answered 403').status, 1, 'an unexplained 403 must fail with quota remaining');
+  assert.equal(probe('GitHub answered 403', '0').status, 1, 'standalone checks must also fail on an unexplained 403');
+  assert.equal(probe('GitHub answered 403', '1', '', quota(0), '22').status, 1, 'a failed quota request is not evidence');
+  assert.equal(probe('GitHub answered 403', '1', '', 'not JSON').status, 1, 'an unreadable response is not evidence');
+  assert.equal(probe('GitHub answered 403', '1', '', '{}').status, 1, 'missing quota data is not evidence');
+  const limited = probe('GitHub answered 403', '1', '', quota(0));
   assert.equal(limited.status, 77, limited.stderr);
   assert.match(limited.stdout, /no verdict/);
-  assert.equal(probe('GitHub answered 403', '0').status, 0, 'standalone workflows keep warning-only success');
-  assert.equal(probe('network timeout').status, 1);
-  assert.equal(probe('GitHub answered 403\n[update] new version').status, 1);
-  assert.equal(probe('GitHub answered 403', '1', 'Detected this as an install request').status, 0);
+  assert.equal(probe('GitHub answered 403', '0', '', quota(0)).status, 0, 'standalone workflows keep warning-only success for confirmed rate limiting');
+  assert.equal(probe('network timeout', '1', '', quota(0)).status, 1);
+  assert.equal(probe('GitHub answered 403\n[update] new version', '1', '', quota(0)).status, 1);
+  assert.equal(probe('GitHub answered 403', '1', 'Detected this as an install request', quota(0)).status, 0);
 });
 
 
