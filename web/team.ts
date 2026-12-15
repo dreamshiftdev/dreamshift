@@ -2,6 +2,7 @@
 // teammate may do. App sets it once /api/me answers; components read it while they render (like mode.ts).
 // Single-user (the Mac, or a server without people.json): nothing changes, every helper says "mine" and "allowed".
 import type { ChatEvent, KitConnector, Task } from './api.ts';
+import { offeredToMe } from './takeover.ts';
 import { inBotTeam, needsPerson, viewOf, type PeopleTask, type ViewTask } from './view.ts';
 import { t as tr } from './i18n.ts';
 
@@ -78,7 +79,7 @@ export const nextWho = (w: Who): Who => (w === 'mine' ? 'all' : 'mine');
 export const filterTasks = <T extends Pick<Task, 'owner'> & PeopleTask & ViewTask>(tasks: T[], who: Who): T[] => {
   if (!me.multiplayer || who === 'all') return tasks;
   const p = me.person;
-  return tasks.filter((t) => (t.bot && p && viewOf(t) === 'input' ? needsPerson(t, p) : isMine(t)));
+  return tasks.filter((t) => offeredToMe(t as { ownerOffer?: { to: string; taken?: boolean } | null; status?: string }, p) || (t.bot && p && viewOf(t) === 'input' ? needsPerson(t, p) : isMine(t)));
 };
 /** A Bot I see in my Bots: mine or one I am on the team of. */
 export const myBot = (t: PeopleTask) => !me.multiplayer || !me.person || inBotTeam(t, me.person) || (!t.owner && me.admin === true);
