@@ -79,7 +79,6 @@ if [ "$cmd" = attach ]; then
   if [ -e "$L/gone" ]; then echo "taskdesk-relay: the session is gone" >&2; exit 75; fi
   FAKE_LOG=$L exec '${process.execPath}' '${fakeAttach}'
 fi
-[ "$cmd" = stop ] && sleep 0.3
 if [ "$cmd" = stop ] || [ "$cmd" = status ]; then echo "$cmd $*" >> "$L/calls"; exit 0; fi
 echo "start $*" >> "$L/calls"
 user=$1 mode=$2 unit=$3; shift 3
@@ -228,18 +227,21 @@ test('Stop while the service shuts down ends the agent for good', () => {
     const drained = drain(5000);
     stop(during);
     await drained;
+    await send(after, 'one more', 'continue', 'person', undefined, { person: 'sam' });
     stop(after);
     await sessionsEnded();
+    const stopped = calls();
     recover();
     // Then
     for (const [when, id] of Object.entries({ before, during, after })) {
       const { busy, status, pending, relay, queue } = store.getTask(id);
       const rows = store.getEvents(id).filter((e) => e.kind === 'activity' && e.text === 'Stopped').length;
       assert.deepEqual({ busy, status, pending, relay, queue, rows }, { busy: false, status: 'input', pending: 'stopped', relay: null, queue: [], rows: 1 }, when);
-      assert.ok(calls().includes('stop ' + unitForTask(id)), 'the unit stopped before the exit: ' + when);
+      assert.ok(stopped.includes('stop ' + unitForTask(id)), 'the unit stopped before the exit: ' + when);
     }
     assert.equal(store.getTask(archived).status, 'archived');
-    assert.ok(store.getEvents(after).find((e) => e.kind === 'user' && e.text === 'and also this').queued, 'the message stays Queued');
+    for (const text of ['and also this', 'one more'])
+      assert.ok(store.getEvents(after).find((e) => e.kind === 'user' && e.text === text).queued, 'stays Queued: ' + text);
     process.exit(0);
   `], { cwd: import.meta.dirname, timeout: 60_000 });
 });
