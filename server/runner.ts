@@ -51,7 +51,7 @@ import { claudeSpawnerFor, engineRelay, freeUnit, wrapperHasAcpRelay, runAs, sto
 import type { RelayChild } from './relaychild.ts';
 import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
-import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
+import { perSession, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
 import { repeatsAfterCard } from './cardecho.ts';
 import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, onMacReady, spawnOnMac } from './macchannel.ts';
@@ -2162,7 +2162,7 @@ async function taskServers(task: Task, run: Run, owner: Person | null, remote: b
   // Multiplayer: the owner's connectors through their taskdesk gateway, never the service's own.
   const personMcp = owner && !onMac && !incog ? await personSessionMcp(owner, task.cwd) : null;
   const mcp: McpPick = incog ? { rule: null, servers: {} } : onMac ? { rule: null, servers: null } : personMcp ? personMcp.pick : pickServers(task.cwd);
-  const servers: Record<string, McpServerConfig | ReturnType<typeof proxyServer>> = onMac || incog ? {} : personMcp ? { ...personMcp.servers } : sessionServers(task.cwd, mcp, remote, proxyServer);
+  const servers: Record<string, McpServerConfig | ReturnType<typeof proxyServer>> = onMac || incog ? {} : personMcp ? { ...personMcp.servers } : sessionServers(task.cwd, mcp, remote, proxyServer, task.id);
   // Server mode: the server browser (`browser`) for every session here, and the Mac's Taskdesk Chrome (`browser_mac`)
   // while the person shares it. One chrome-devtools-mcp per browser serves all sessions (each keeps its own page).
   // Multiplayer: the owner's own browser profile; its proxy is keyed per person so two people never share one.
@@ -2512,9 +2512,9 @@ async function engineServers(task: Task, run: Run): Promise<string[]> {
         const { headersHelper: _, ...rest } = c;
         out[name] = proxyServer(`${name}@${owner.id}`, { ...rest, headers: { ...(c.headers ?? {}), ...(await personHeaders(owner, name)) } } as McpServerConfig, os.homedir()) as unknown as SdkServer;
       } else {
-        // Claude Code starts these itself, one per session (PER_SESSION in mcp.ts: Cua Driver keeps state per client):
-        // here one process per task instead of one shared by every task.
-        const own = PER_SESSION.has(name) ? `#${task.id}` : '';
+        // Claude Code starts these itself, one per session (perSession in mcp.ts: Cua Driver and plugins' servers keep
+        // state per client): here one process per task instead of one shared by every task.
+        const own = perSession(name, cfg) ? `#${task.id}` : '';
         out[name] = proxyServer(`${owner ? `${name}@${owner.id}` : name}${own}`, cfg as McpServerConfig, task.cwd) as unknown as SdkServer;
       }
     } catch (e) {

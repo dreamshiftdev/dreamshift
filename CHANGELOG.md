@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- On the desktop app and a server with one person, a task that no folder rule or default list limits now gets the local MCP servers of the Claude Code plugins you turned on (Playwright, a memory plugin and the like), with the tool names Claude Code gives them; a fresh scheduled run of a task that is not a Bot keeps getting only the connectors its job names, a plugin server among them if it names one. Claude Code's own rules apply: a server your Claude Code settings deny or do not allow stays out, and where an organization manages Claude Code, or Claude Code runs with another config folder (`CLAUDE_CONFIG_DIR`), no plugin server is added. Each task starts its own copy of a plugin's server, never shared with another task. Plugin servers on the web (Figma, Sentry and the like) are not added yet.
 - A reply sent while the service restarts reaches the agent by itself once the service is back, instead of asking you to send it again.
 - A question asked in Ask mode on a finished task shows its answer once: a second text that only points back at the answer ("The answer is above: …") is left out.
 - Security: an agent can no longer bind a key to an action only the person may run (settings, approvals, the Mac guard, updates).
