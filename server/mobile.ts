@@ -681,7 +681,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
         if (r.ok && isServer()) {
           // The pairing is with the default computer: its channel id goes with the key (several computers per person).
           const node = defaultNode(ctx.person);
-          notePairing(person, { phoneKey: body.publicKey as string, loginsKey: typeof r.loginsKey === 'string' ? r.loginsKey : null, host: macStatus(ctx.person).host ?? 'Mac', platform: computerPlatform(ctx.person), node });
+          notePairing(person, { phoneKey: body.publicKey as string, loginsKey: typeof r.loginsKey === 'string' ? r.loginsKey : null, host: macStatus(ctx.person).label ?? 'Mac', platform: computerPlatform(ctx.person), node });
           dismissAllOnMac(person, node);
         }
         return json(res, 200, r);

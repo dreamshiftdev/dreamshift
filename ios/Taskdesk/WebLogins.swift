@@ -234,11 +234,11 @@ struct LoginVaultInfo: Codable, Identifiable { var slug: String; var name: Strin
 struct LoginKeyInfo: Codable { var publicKey: String; var code: String }
 /// A computer set up for passwords: `platform` mac, windows or linux and `presence` touchid, hello or dialog (how it
 /// asks; ComputerCheck in MacGuard.swift). Older servers send neither: a Mac with Touch ID.
-struct LoginMacInfo: Codable { var publicKey: String; var host: String; var code: String; var platform: String?; var presence: String? }
+struct LoginMacInfo: Codable { var publicKey: String; var host: String; var label: String?; var code: String; var platform: String?; var presence: String? }
 /// The pairing covered a Mac logins key the server does not have yet (MacView.swift adds it with Face ID).
-struct LoginMacToAdd: Codable { var host: String }
+struct LoginMacToAdd: Codable { var host: String; var label: String? }
 /// A computer with a new, safer key (the security switch, web/bindswitch.ts) that waits for this phone to link it again.
-struct LoginRelink: Codable { var host: String; var mac: String? }
+struct LoginRelink: Codable { var host: String; var label: String?; var mac: String? }
 struct WebLoginsPage: Codable {
     var person: String
     var minutes: Int

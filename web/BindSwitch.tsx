@@ -10,7 +10,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Surface } from "./surface.tsx";
 import { Button, Notice, SkeletonRows } from "./ui.tsx";
 import { api, type PwComputer } from "./api.ts";
-import { nextRun, phoneTurn, shortHost, shownSteps, switchDone, switchSteps, type Step } from "./bindswitch.ts";
+import { computerLabel } from "./device.ts";
+import { nextRun, phoneTurn, shownSteps, switchDone, switchSteps, type Step } from "./bindswitch.ts";
 import { useT } from "./i18n.ts";
 import { inOverlay } from "./typing.ts";
 
@@ -75,7 +76,7 @@ export function BindSwitchDialog({ mac, host, flow = false, onLater, onClose, fl
   }, [running, load]);
   const steps = c ? switchSteps(c, phone) : null;
   const done = !!steps && switchDone(steps);
-  const name = shortHost(c?.host ?? host);
+  const name = computerLabel(c ?? { host });
   // The last step: the phone gets a notification whose tap opens linking again (routes/passwords.ts switch-phone).
   // `sent`: how many phones got it (null: not sent yet); sent once by itself, again with "Send again".
   const [sent, setSent] = useState<number | null>(null);

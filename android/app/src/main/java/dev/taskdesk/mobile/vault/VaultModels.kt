@@ -3,6 +3,7 @@ package dev.taskdesk.mobile.vault
 import dev.taskdesk.mobile.api.json
 import dev.taskdesk.mobile.secure.Sealed
 import dev.taskdesk.mobile.tr
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -113,6 +114,8 @@ data class MacPage(
     val paired: Node? = null,
     val online: Boolean? = null,
     val host: String? = null,
+    /** The connected computer's display name (the only name shown; ComputerName.kt). */
+    val label: String? = null,
     val auto: Switch? = null,
     /** Computers that wait for the person's OK to be paired, and the ones the person refused. */
     val pendingList: List<Asking> = emptyList(),
@@ -143,16 +146,20 @@ data class MacPage(
         val primary: Boolean? = null,
         /** Its caps and its own install's update channel (a Mac's service, the desktop app on Windows and Linux). */
         val info: Info? = null,
+        /** Its display name (`label` on the wire): the only name shown. */
+        @SerialName("label") val displayName: String? = null,
     ) {
         @Serializable data class Info(val caps: List<String>? = null, val channel: String? = null)
-        val label: String get() = host?.takeIf { it.isNotBlank() } ?: hostName?.takeIf { it.isNotBlank() } ?: name?.takeIf { it.isNotBlank() } ?: dev.taskdesk.mobile.tr("A computer")
+        val label: String get() = dev.taskdesk.mobile.ComputerName.label(displayName, host, hostName, name)
         /** Update settings › Your computers: only a connected computer whose Taskdesk knows the call. */
         val canSwitchChannel: Boolean get() = online == true && info?.caps?.contains("update-channel") == true
     }
-    @Serializable data class Node(val name: String = "")
+    @Serializable data class Node(val name: String = "", val label: String? = null)
+    /** The computer's name as shown: its display name, else its hostname made readable. */
+    val shownName: String get() = dev.taskdesk.mobile.ComputerName.label(label ?: paired?.label, host, paired?.name)
     @Serializable data class Switch(val on: Boolean = false)
-    @Serializable data class Asking(val id: String = "", val name: String = "", val hostName: String? = null) {
-        val label: String get() = hostName?.takeIf { it.isNotBlank() } ?: name.ifBlank { tr("A computer") }
+    @Serializable data class Asking(val id: String = "", val name: String = "", val hostName: String? = null, @SerialName("label") val displayName: String? = null) {
+        val label: String get() = dev.taskdesk.mobile.ComputerName.label(displayName, hostName, name)
     }
 }
 
@@ -248,7 +255,7 @@ data class LoginGrant(
 @Serializable data class LoginKeyInfo(val publicKey: String, val code: String = "")
 /** A computer set up for passwords: `platform` mac, windows or linux and `presence` touchid, hello or dialog (how it asks,
  *  [ComputerCheck]). Older servers send neither: a Mac with Touch ID. */
-@Serializable data class LoginMacInfo(val publicKey: String, val host: String = "", val code: String = "", val platform: String? = null, val presence: String? = null)
+@Serializable data class LoginMacInfo(val publicKey: String, val host: String = "", val label: String? = null, val code: String = "", val platform: String? = null, val presence: String? = null)
 
 /** How a computer approves, for the texts (ios ComputerCheck): Touch ID on a Mac, Windows Hello or the desktop app's
  *  confirmation on Windows, the desktop app's confirmation on Linux (no Touch ID equivalent there). Only a Mac has the
@@ -268,9 +275,9 @@ object ComputerCheck {
         else -> "Touch ID" // i18n-ignore: a product name
     }
 }
-@Serializable data class LoginMacToAdd(val host: String = "")
+@Serializable data class LoginMacToAdd(val host: String = "", val label: String? = null)
 /** A computer with a new, safer key (the security switch, web/bindswitch.ts) that waits for this phone to link it again. */
-@Serializable data class LoginRelink(val host: String = "", val mac: String? = null)
+@Serializable data class LoginRelink(val host: String = "", val label: String? = null, val mac: String? = null)
 
 @Serializable
 data class LoginsPage(

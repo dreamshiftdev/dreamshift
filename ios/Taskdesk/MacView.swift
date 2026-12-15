@@ -88,7 +88,7 @@ struct MacView: View {
     /// The security switch's last step (web/BindSwitch.tsx): the computer made a new, safer key and waits for this phone.
     /// One block on top with one button; the code to compare and the Face ID confirmation follow right here.
     private func relinkSection(_ r: LoginRelink, _ g: VaultMac) -> some View {
-        let name = shortHost(r.host)
+        let name = ComputerName.label(r.label, r.host)
         return Section {
             VStack(alignment: .leading, spacing: 6) {
                 Label(tr("Link {host} again", ["host": name]), systemImage: "lock.shield").font(.headline)
@@ -112,13 +112,6 @@ struct MacView: View {
         }
     }
 
-    /// The computer's name as a person says it ("Janiks-MacBook-Pro-2.fritz.box" → "Janiks-MacBook-Pro-2"; web/bindswitch.ts shortHost).
-    private func shortHost(_ host: String) -> String {
-        let h = host.trimmingCharacters(in: .whitespaces)
-        if h.isEmpty || h.contains(":") || h.allSatisfy({ $0.isNumber || $0 == "." }) { return h }
-        return h.split(separator: ".").first.map(String.init) ?? h
-    }
-
     /// The first block (no title): the computer, computers that wait for an OK or were refused, then the spec's rows
     /// Computer use (its own switch), Import from your computer and Closing your computer.
     private var computerSection: some View {
@@ -127,7 +120,7 @@ struct MacView: View {
                 // One row per paired computer (web/Mac.tsx); an older server sends only `paired` (one line).
                 let computers = m.macs ?? []
                 if computers.isEmpty {
-                    LabeledContent(tr("Computer"), value: m.paired == nil ? tr("Not set up") : "\(m.host ?? m.paired?.name ?? tr("Computer")) · \(m.online == true ? tr("Connected") : tr("Offline"))") // i18n-ignore
+                    LabeledContent(tr("Computer"), value: m.paired == nil ? tr("Not set up") : "\(m.shownName) · \(m.online == true ? tr("Connected") : tr("Offline"))") // i18n-ignore
                 } else {
                     ForEach(computers) { c in computerRow(c, several: computers.count > 1) }
                 }

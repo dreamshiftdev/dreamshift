@@ -37,6 +37,7 @@ import { type ItemChange, CHANGE_SIGNED_MS, SIGNED_MS, changeJson, changeLines, 
 export { isMacKeyText };
 import { PAUSE_MS, limited, readableVaultError } from './vaulterrors.ts';
 import { readLoginToken, writeLoginToken, deleteLoginToken } from './tokenstore.ts';
+import { computerLabel } from '../web/device.ts';
 
 export type Tier = 'free' | 'request' | 'item';
 export type VaultCfg = {
@@ -1704,10 +1705,10 @@ export async function checkFreeToken(token: string, vault: string, run: OpRunner
 
 /** The computer the phone should link again after the security switch: its key is bound, no phone signed it yet, and
  *  the phone holds the vaults' key (without one there is nothing to link). `mac`: its computer channel id, if known. */
-export function relinkOf(person: string): { host: string; mac: string | null } | null {
+export function relinkOf(person: string): { host: string; label: string; mac: string | null } | null {
   if (!phoneKeyOf(person)) return null;
   const m = computersOf(person).find((x) => x.bound === true && !x.signature);
-  return m ? { host: m.host, mac: m.node ?? null } : null;
+  return m ? { host: m.host, label: computerLabel({ host: m.host }), mac: m.node ?? null } : null;
 }
 
 /** For the person (web, setup script): vaults without tokens, the phone key's code. */
@@ -1722,7 +1723,7 @@ export function overview(person: string) {
     computers: computersOf(person).map((m) => computerView(person, m)),
     // The pairing covered a logins key the phone has not signed yet (it does so right after the pairing, Face ID): also
     // when the computer set up that key itself before (the phone then seals its own vaults to it).
-    macToAdd: c?.paired?.loginsKey && !computersOf(person).some((m) => m.publicKey === c.paired!.loginsKey && m.signature) ? { host: c.paired.host } : null,
+    macToAdd: c?.paired?.loginsKey && !computersOf(person).some((m) => m.publicKey === c.paired!.loginsKey && m.signature) ? { host: c.paired.host, label: computerLabel({ host: c.paired.host }) } : null,
     // A computer whose key is new and bound to the signed helper (the one-time security switch, web/bindswitch.ts) and
     // not linked with the phone yet: the phone apps ask on their own to link it again (one tap: the pairing, then Face ID).
     relink: relinkOf(person),
@@ -1734,7 +1735,7 @@ export function overview(person: string) {
  *  Hello after the app's dialog, `dialog` the app's dialog alone). */
 function computerView(person: string, m: MacKey) {
   const platform = m.platform ?? 'mac';
-  return { publicKey: m.publicKey, host: m.host, text: m.text ?? null, signature: m.signature ?? null, code: keyCode(m.publicKey), at: m.at ?? null, by: m.by ?? 'phone', linked: macLinked(person, m.publicKey), platform, presence: platform === 'mac' ? 'touchid' : (m.presence ?? 'dialog') };
+  return { publicKey: m.publicKey, host: m.host, label: computerLabel({ host: m.host }), text: m.text ?? null, signature: m.signature ?? null, code: keyCode(m.publicKey), at: m.at ?? null, by: m.by ?? 'phone', linked: macLinked(person, m.publicKey), platform, presence: platform === 'mac' ? 'touchid' : (m.presence ?? 'dialog') };
 }
 
 /** One vault for an answer (no token). */

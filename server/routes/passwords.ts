@@ -42,6 +42,7 @@ import { computerTrusted } from '../loginsonmac.ts';
 import { FORMATS, type ImportFormat, parseImport } from '../pwimport.ts';
 import { OWN_FILES, WIN_FILE, readWindowsFile, recycleWindowsFile } from '../winfile.ts';
 import { checkMoveItems, copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, moveItems, overviewOf, putItem, renameVault, restoreItem, revealItem, itemCode, setLevel, splitSuggestionsOf, stopSync, storedVaults, syncDue, macShareNeeds } from '../pwstore.ts';
+import { computerLabel } from '../../web/device.ts';
 
 // What an agent may do here (the setup agent makes the person's first vault, only while there is none, and imports into it, after the person said
 // yes on its card). It only adds: a vault, items, an import. Deleting, renaming, a lower level, revealing and copying
@@ -144,6 +145,8 @@ function computersView(p: string, here: string[]) {
     const c = {
       publicKey: m.publicKey,
       host: m.host,
+      // The name people see (CLAUDE.md "Rules"): the paired computer's own display name, else its hostname made readable.
+      label: node?.label ?? computerLabel({ host: m.host }),
       mac: node?.id ?? m.node ?? null,
       online: !!node?.online,
       linked: macLinked(p, m.publicKey),
@@ -200,7 +203,7 @@ export function register(router: Router) {
             const legacy = set.some((m) => !m.node);
             return pairedComputers(p || null)
               .filter((x) => x.online && x.caps.includes('logins-key') && !set.some((m) => m.node === x.id) && !(legacy && x.primary))
-              .map((x) => ({ mac: x.id, name: x.name, platform: x.platform }));
+              .map((x) => ({ mac: x.id, name: x.label, platform: x.platform }));
           })(),
           // Whether any computer is paired at all (the hint says how to connect one).
           anyComputer: isServer() && pairedComputers(p || null).length > 0,
@@ -231,7 +234,7 @@ export function register(router: Router) {
           if (!c) return json(res, 404, { error: 'No such computer.' });
           if (!phoneKeyOf(p)) return json(res, 200, { sent: 0, phone: false });
           const { notifyVault } = await import('../push.ts');
-          const sent = await notifyVault(p || null, `Link ${c.host} again`, 'Tap to finish the security switch: one tap here, then Trust on your computer.', `relink-${c.mac}`, 'mac');
+          const sent = await notifyVault(p || null, `Link ${c.label} again`, 'Tap to finish the security switch: one tap here, then Trust on your computer.', `relink-${c.mac}`, 'mac');
           return json(res, 200, { sent, phone: true });
         }
         case 'vault': {

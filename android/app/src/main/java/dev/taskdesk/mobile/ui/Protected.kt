@@ -699,7 +699,7 @@ fun ComputerScreen(vm: VaultModel, offline: Boolean = false, onBack: () -> Unit)
         val rg = page?.mac
         if (relink != null && rg != null) item(key = "relink") {
             val confirm by vm.confirmLogins.collectAsState()
-            val name = shortHost(relink.host)
+            val name = dev.taskdesk.mobile.ComputerName.label(relink.label, relink.host)
             Panel {
                 Text(tr("Link {host} again", "host" to name), fontWeight = FontWeight.SemiBold)
                 HelpText(tr("{host} has a new, safer key for your passwords. Link this phone once more so both open the same vaults.", "host" to name))
@@ -760,7 +760,7 @@ fun ComputerScreen(vm: VaultModel, offline: Boolean = false, onBack: () -> Unit)
                 val m = mac
                 Text(tr("Computer"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
                 if (m == null) Skeleton(width = 160.dp, height = 14.dp)
-                else Text(if (m.paired == null) tr("Not set up") else "${m.host ?: m.paired.name.ifEmpty { tr("Computer") }} · ${if (m.online == true) tr("Connected") else tr("Offline")}")
+                else Text(if (m.paired == null) tr("Not set up") else "${m.shownName} · ${if (m.online == true) tr("Connected") else tr("Offline")}")
                 if (m != null && m.paired == null) Text(tr("Connect your computer in Taskdesk on the computer first (⇧D on the web)."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             }
         } else {
@@ -1132,9 +1132,3 @@ fun ApprovalsCard(items: List<Pending>, onShow: (String) -> Unit) {
     }
 }
 
-/** The computer's name as a person says it ("Janiks-MacBook-Pro-2.fritz.box" → "Janiks-MacBook-Pro-2"; web/bindswitch.ts shortHost). */
-internal fun shortHost(host: String): String {
-    val h = host.trim()
-    if (h.isEmpty() || h.contains(':') || h.all { it.isDigit() || it == '.' }) return h
-    return h.substringBefore('.').ifEmpty { h }
-}
