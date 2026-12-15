@@ -1,6 +1,7 @@
 package dev.taskdesk.mobile
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** Settings › Voice › Languages: the search of "Add a language", the web's rules (web/langsearch.test.ts). */
@@ -43,5 +44,11 @@ class LanguageAddTest {
         assertEquals(42, SpeechRules.percent(42.0, 100.0))
         assertEquals("731 MB", SpeechRules.size(731e6))
         assertEquals("2.4 GB", SpeechRules.size(2.4e9))
+    }
+
+    /** Where Apple Speech runs it is the recommended pick: no local model is called Recommended (web/speech.ts shownRole). */
+    @Test fun noLocalRecommendedWhereAppleRuns() {
+        assertNull(SpeechRules.roleName("recommended", apple = true))
+        assertNull(SpeechRules.roleName(null, apple = true))
     }
 }

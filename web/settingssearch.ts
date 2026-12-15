@@ -182,7 +182,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "memory", label: "How agents remember", words: "mode taskdesk memory native own off claude code codex antigravity" }, // i18n-ignore
   { section: "memory", label: "New note", words: "add remember write note" }, // i18n-ignore
   { section: "memory", label: "Notes", words: "search edit forget import claude code memory" }, // i18n-ignore
-  { section: "memory", label: "Import from Claude Code", group: "Advanced", words: "import claude code memory folders" }, // i18n-ignore
+  { section: "memory", label: "Import the models' own memories", group: "Advanced", words: "import claude code codex antigravity memory folders knowledge" }, // i18n-ignore
   { section: "memory", label: "Notes to clean up", group: "Advanced", words: "to tidy duplicates clean up lint stale" }, // i18n-ignore
   { section: "memory", label: "Trash", group: "Advanced", words: "restore forgotten deleted undo" }, // i18n-ignore
   // Usage
@@ -256,6 +256,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "mac", label: "Security", words: "security guard permissions approve without asking", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Run on my computer without asking", group: "Security", words: "auto approve commands run_on_mac without asking", find: "without asking", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Approve commands first", group: "Security", words: "computer guard guard touch id approval face id security mac guard", only: ["server"] }, // i18n-ignore
+  { section: "mac", label: "One approval on the computer lasts", group: "Security", words: "approval lasts duration hours minutes window how long", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Command history", words: "what ran log history commands ran", only: ["server"] }, // i18n-ignore
   // Import from your computer
   { section: "import", label: "Connect your computer", group: "Import from your computer", words: "pair desktop app connect", only: ["server"] }, // i18n-ignore

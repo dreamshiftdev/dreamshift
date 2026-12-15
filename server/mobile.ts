@@ -19,7 +19,7 @@ import { archivePage, archiveQuery, listOf, slimTask } from './tasklist.ts';
 import { can } from './authz.ts';
 import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
-import { PREVIEW_PREFIX, servePreview } from './preview.ts';
+import { PREVIEW_PREFIX, previewAccess, servePreview } from './preview.ts';
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
@@ -329,7 +329,7 @@ export function slimEvents(list: ChatEvent[]) {
   });
 }
 
-const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'clear', 'remind', 'unremind', 'place', 'card-command', 'stack-pick', 'stack-undo', 'stack-ask',
+const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'clear', 'remind', 'unremind', 'place', 'card-command', 'stack-pick', 'stack-undo', 'stack-close', 'stack-ask',
   // A Bot from the phone (docs/bots.md): its settings and End Bot, a rename, and its routines (pause, resume, run now).
   'bot', 'rename', 'pause-job', 'resume-job', 'run-job',
   // Take a Bot over that its owner offered to the person, or say no (handover.ts checks it is their own click; the
@@ -819,11 +819,8 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
       void previewCtx(req, whois).then((ctx) => {
         if (!ctx) return json(res, 404, { error: 'Not found' });
         // Another person's task (or their WhatsApp chat) answers like a missing token: nothing to probe.
-        servePreview(req, res, url, (root) => {
-          if (ctx === 'token' || ctx.person === null) return true;
-          const t = getTask(root.task);
-          return !!t && can(ctx, t, 'read');
-        });
+        // No login known (loopback, no whois): the token alone shows only what the agent opened, never the folder.
+        servePreview(req, res, url, (root) => (ctx === 'token' ? 'opened' : ctx.person === null ? true : previewAccess(ctx, root)));
       });
       return;
     }

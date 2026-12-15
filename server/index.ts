@@ -35,7 +35,7 @@ import { runMigrations } from './migrate.ts';
 import { DATA_DIR, broadcast, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
 import { syncOfferCard } from './handover.ts';
 import { attachTerminal, isPersonTerminal, personTerminalPids } from './terminal.ts';
-import { startMobile } from './mobile.ts';
+import { isRevealPath, startMobile } from './mobile.ts';
 import { startSigninReturn } from './signinreturn.ts';
 import { notifyPerson, notifyTodo, startPush } from './push.ts';
 import { startWhatsApp } from './whatsapp.ts';
@@ -53,7 +53,7 @@ import { profileDir as macChromeProfile } from './macbrowser.ts';
 import { getPerson, isMultiplayer, listPeople, onPersonRemoved, personByLogin } from './people.ts';
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
-import { PREVIEW_PREFIX, servePreview } from './preview.ts';
+import { PREVIEW_PREFIX, previewAccess, servePreview } from './preview.ts';
 import { SHARE_HEADER, SHARE_PREFIX, canAccessShare, getShare, parseSharePath, shareIdOf, proxyShare, proxyShareUpgrade, shareOriginUrl, shareTailnetRedirect } from './meshshare.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, failed, json, markSocketConn, meshName, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
@@ -130,6 +130,7 @@ import { noteClient } from './setupitems.ts';
 import { dropWindow, noteWindow } from './desktopwindows.ts';
 import { endOpStrays } from './onepass.ts';
 import { stopConnectors } from './mcpproxy.ts';
+import { idempotent, IDEMPOTENCY_HEADER, tapBody } from './idempotency.ts';
 import { claimSocketPath, probeSocket, socketFileState, socketIdOf, statOrNull, type SocketId } from './unixsocket.ts';
 
 // Many calls start work in the background (`void send(…)`, `void summarize(…)`). One that rejects must not end the
@@ -374,11 +375,9 @@ const onRequest: http.RequestListener = (req, res) => {
       res.writeHead(403).end();
       return;
     }
-    // Whoever may read the task (everyone of a shared server, except another person's WhatsApp chat).
-    servePreview(req, res, url, (root) => {
-      const t = getTask(root.task);
-      return !!t && can(ctx, t, 'read');
-    });
+    // Whoever may read the task (everyone of a shared server, except another person's WhatsApp chat): a teammate
+    // only the files the agent opened, the owner the whole folder (previewAccess).
+    servePreview(req, res, url, (root) => previewAccess(ctx, root));
     return;
   }
   if (url.pathname.startsWith('/oauth/cb/') || url.pathname.startsWith('/oauth/google/')) {
@@ -417,9 +416,14 @@ const onRequest: http.RequestListener = (req, res) => {
       json(res, 403, { error: 'Forbidden' });
       return;
     }
+    // A send the web repeats after it lost the answer (Retry on "Not sent", Start again; same Idempotency-Key) gets
+    // the first answer again instead of running twice, as on the phone listener (idempotency.ts, #2979, #2973). The
+    // body's hash starts now, before anything awaits.
+    if (req.headers[IDEMPOTENCY_HEADER]) tapBody(req);
     // A local process (a computer, a single-user server) acts as the person only when it is theirs (identity.ts).
     exactCtx(req, ctx)
-      .then((c) => api(c, req, res, url))
+      // A key's value (Keys › Show/Copy) is never kept for a repeat (mobile.ts isRevealPath).
+      .then((c) => (isRevealPath(url.pathname.split('/').filter(Boolean)) ? api(c, req, res, url) : idempotent(c.person ?? '', req, res, () => api(c, req, res, url))))
       .catch((err) => failed(res, err));
     return;
   }

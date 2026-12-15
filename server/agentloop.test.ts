@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { chatUrl, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
+import { chatUrl, complete, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
 import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, ollamaWindow, OLLAMA_DEFAULT_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
 import { loopGuard, matches, preToolHooks } from './loophooks.ts';
 import { until } from './testuntil.ts';
@@ -324,6 +324,51 @@ test('guard: a PreToolUse hook that answers updatedInput changes the call, as in
   assert.match((await loopGuard({ cwd: work, env, sessionId: 'loop-u', hooks: [toMerge], botLevel: '1' })('Bash', { command: 'ls' }))!.block!, /merging needs level 2/);
 });
 
+test('guard: hook matchers as in Claude Code: "Edit, Write" is a list of names, any other matcher a regex tested anywhere in the name', async () => {
+  assert.ok(matches('Edit, Write', 'Write') && matches('Write | Edit', 'Edit') && matches('Edit|Write', 'Edit'));
+  assert.ok(!matches('Edit, Write', 'NotebookEdit') && !matches('Bash', 'BashOutput') && matches('*', 'Read'));
+  assert.ok(matches('^mcp__github', 'mcp__github__merge_pull_request') && matches('mcp__.*__merge', 'mcp__github__merge_pull_request'));
+  assert.ok(matches('Edit.*', 'NotebookEdit') && !matches('^Edit$', 'NotebookEdit'));
+  // A hook that refuses writes, with a list matcher, refuses a Write in the loop.
+  const work = fs.mkdtempSync(path.join(dir, 'work-'));
+  const g = loopGuard({ cwd: work, env: process.env as Record<string, string>, sessionId: 'loop-m', hooks: [{ matcher: 'Write, Edit', command: 'echo "no writes here" >&2; exit 2', timeoutMs: 5000, source: 'test' }] });
+  assert.deepEqual(await g('Write', { file_path: 'a.txt', content: 'x' }), { block: 'no writes here' });
+});
+
+test('guard: a hook without "timeout" may run 600 s, as in Claude Code; its timeout and Stop end it with its children', async () => {
+  const home = fs.mkdtempSync(path.join(dir, 'home-'));
+  const work = fs.mkdtempSync(path.join(dir, 'work-'));
+  fs.mkdirSync(path.join(work, '.git'));
+  fs.mkdirSync(path.join(home, '.claude'));
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'npm test >&2 || exit 2' }, { type: 'command', command: 'exit 0', timeout: 5 }] }] } }));
+  assert.deepEqual(preToolHooks(work, home).map((h) => h.timeoutMs), [600_000, 5000]);
+  // A hook that started a child (a test run) and outlasts its timeout or Stop: the child ends too, the guard answers at once.
+  const env = process.env as Record<string, string>;
+  const pidFile = path.join(work, 'child.pid');
+  const slow = (timeoutMs: number) => [{ matcher: 'Bash', command: `sleep 30 & echo $! > '${pidFile}'; wait; exit 2`, timeoutMs, source: 'test' }];
+  const childGone = () => {
+    try {
+      process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 0);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  let t0 = Date.now();
+  assert.equal(await loopGuard({ cwd: work, env, sessionId: 'loop-t', hooks: slow(1000) })('Bash', { command: 'git commit -m x' }), null);
+  assert.ok(Date.now() - t0 < 5000, `the guard took ${Date.now() - t0} ms with a 1 s hook timeout`);
+  await until("the timed-out hook's child to end", childGone);
+  fs.rmSync(pidFile);
+  const ac = new AbortController();
+  t0 = Date.now();
+  const stopped = loopGuard({ cwd: work, env, sessionId: 'loop-t', hooks: slow(600_000), signal: ac.signal })('Bash', { command: 'git commit -m x' });
+  await until('the hook to run', () => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8').trim() !== '');
+  ac.abort();
+  await stopped;
+  assert.ok(Date.now() - t0 < 5000, `the guard took ${Date.now() - t0} ms after Stop`);
+  await until("the stopped hook's child to end", childGone);
+});
+
 test('a tool output cut through an emoji still goes out as valid JSON', async () => {
   // 1 + 20,000 emoji is 40,001 UTF-16 units: the cut to 30,000 keeps the first 15,000, which ends in half an emoji.
   const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: `"${process.execPath}" -e "process.stdout.write('a' + '🎉'.repeat(20000))"` } }] }, { text: 'Seen.' }]);
@@ -547,4 +592,58 @@ test('Glob: an absolute pattern lists the files where they are, not under the fo
   assert.equal((await runBuiltin('Glob', { pattern: 'src/*.ts' }, { cwd: base })).text, want);
   assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts') }, { cwd: base })).text, want);
   assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts'), path: os.tmpdir() }, { cwd: base })).text, want);
+});
+
+test('complete tries again when the connection drops mid-stream (#3251)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const run = <T,>(p: Promise<T>) => {
+    let done = false;
+    p.finally(() => (done = true)).catch(() => {});
+    return (async () => {
+      while (!done) {
+        await new Promise((r) => setImmediate(r));
+        t.mock.timers.tick(1000);
+      }
+      return p;
+    })();
+  };
+  const enc = new TextEncoder();
+  const sse = (parts: string[]) =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          for (const p of parts) c.enqueue(enc.encode(p));
+          c.close();
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'text/event-stream' } },
+    );
+  const broken = () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n'));
+          c.error(new TypeError('terminated'));
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'text/event-stream' } },
+    );
+
+  // Mid-stream drop on the first try succeeds on retry without keeping partial text from the failed stream.
+  let calls = 0;
+  const ans = await run(
+    complete(
+      {
+        baseUrl: 'http://127.0.0.1:1/v1',
+        model: 'fake/model',
+        fetch: (async () => (++calls === 1 ? broken() : sse(['data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n', 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n', 'data: [DONE]\n\n']))) as unknown as typeof fetch,
+      },
+      [{ role: 'user', content: 'hi' }],
+      [],
+    ),
+  );
+  assert.equal(ans.content, 'Hello');
+  assert.equal(ans.finish, 'stop');
+  assert.equal(calls, 2);
+
 });

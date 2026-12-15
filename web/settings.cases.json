@@ -131,7 +131,7 @@
       { "title": "New note", "rows": [] },
       { "title": "Notes", "rows": [] },
       { "title": "Advanced", "rows": [
-        { "label": "Import from Claude Code" },
+        { "label": "Import the models' own memories" },
         { "label": "Notes to clean up" },
         { "label": "Trash" }
       ] }
@@ -226,7 +226,8 @@
       { "title": "Security", "on": ["web", "ios", "android"], "rows": [
         { "label": "Run on my computer without asking", "on": ["web", "ios", "android"] },
         { "label": "Approve commands first", "on": ["web", "ios", "android"] },
-        { "label": "One approval lasts", "on": ["ios", "android"], "why": "approvals happen on the phone" }
+        { "label": "One approval lasts", "on": ["ios", "android"], "why": "approvals happen on the phone" },
+        { "label": "One approval on the computer lasts", "on": ["web"], "why": "the computer's own Touch ID setting; each phone has its own" }
       ] },
       { "title": "Asks for your computer", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
       { "title": "Computer access now", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },

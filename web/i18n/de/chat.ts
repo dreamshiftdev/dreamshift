@@ -224,8 +224,6 @@ export const DE_CHAT: Record<string, string> = {
   'Hide details': 'Details ausblenden',
   'Details: folder, model, files': 'Details: Ordner, Modell, Dateien',
   'Terminal in the task folder': 'Terminal im Ordner der Aufgabe',
-  'Open in {cli}': 'In {cli} öffnen',
-  'stops the background run': 'stoppt den Lauf im Hintergrund',
   'More actions': 'Weitere Aktionen',
 
   // Usage limit banner
@@ -548,6 +546,9 @@ export const DE_CHAT: Record<string, string> = {
   "Try again": "Erneut versuchen",
   // The decision stack (web/Stack.tsx)
   "Decided {card}: {label}": "{card} entschieden: {label}",
+  "Closed {title}": "{title} geschlossen",
+  "Close decision stack": "Entscheidungsstapel schließen",
+  "Close without deciding the rest": "Schließen, ohne den Rest zu entscheiden",
   "Decision stack": "Entscheidungsstapel",
   "{n} of {of}": "{n} von {of}",
   "{n} wait": "{n} offen",

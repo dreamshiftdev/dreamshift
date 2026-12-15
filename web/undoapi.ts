@@ -182,6 +182,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   macClosing: { what: () => t("Moved tasks off your computer"), why: () => t("They go on on the server; move one back with ⇧P.") },
   macGuard: { what: () => t("Changed the Mac guard"), why: SECURITY },
   macGuardForget: { what: () => t("Forgot the phone"), why: SECURITY },
+  macGuardWindow: { what: () => t("Changed how long an approval lasts"), why: SECURITY },
   cuaGrant: { what: () => t("Gave Cua Driver a permission"), why: SECURITY },
   meshJoin: { what: () => t("Made an invite link"), why: SECURITY },
   meshRemove: { what: () => t("Removed a device"), why: SECURITY },
@@ -277,8 +278,8 @@ export const AT_CLICK = [
   "inboxSetRules", "inboxSetAuto", "inboxAddSource", "inboxEditSource", "inboxEditThread", "inboxGmail", "inboxSlackReact",
   // Send timing (SendTiming.tsx): the held send's Undo cancels it, a cancelled send later comes back, the undo window goes back.
   "inboxOutSend", "inboxOutCancel", "inboxOutRestore", "inboxFollowUpCancel", "inboxUndoWindow",
-  // Decision stack (Stack.tsx): a pick records its undo (stackUndo); stackUndo itself is the way back.
-  "stackPick", "stackUndo",
+  // Decision stack (Stack.tsx): a pick records its undo (stackUndo), close records reopen (stackClose); stackUndo itself is the way back.
+  "stackPick", "stackUndo", "stackClose",
   // Keybindings (Keybindings.tsx): a changed key and "Reset all" record their step, whose undo saves the keys as they were.
   "setKeybinding", "resetKeybindings",
 ];

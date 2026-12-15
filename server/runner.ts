@@ -24,12 +24,12 @@ import { loadRows, observeAntigravityTurn, observeUsage, recordCodexUsage, type 
 import { codexUsageRows, type CodexUsageRow } from '../kit/lib/codexusage.mjs';
 import { botChatNote, botTitle, botNote, budgetLine, familyOf, spentOf, statsOf, weekStart } from './bots.ts';
 import { nonBotScheduleNote } from './straycron.ts';
-import { agentAppend, engineWords, type EngineWords, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxManagerNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
+import { agentAppend, engineWords, type EngineWords, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxManagerNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, privateNote, STEP_LIST_NOTE, stepListReminder, whatsappNote } from './prompts.ts';
 import { planOf } from '../web/plan.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
 import { markResearching, readInbox, threadOfTask } from './inbox.ts';
 import { isManagerTask, managerTurnEnded } from './inboxmanager.ts';
-import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
+import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
 import { streamedLine, type Streamed } from './streamed.ts';
 import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
@@ -58,6 +58,7 @@ import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from '
 import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
 import { claudeRun, reasoningOf } from '../web/modeloptions.ts';
+import { parseRestore, parseSnapshot, restoreScript, snapshotScript } from './gitsnap.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
 import type { CardQRef } from './store.ts';
 import { fillFromChat } from './cardqaflow.ts';
@@ -1084,11 +1085,15 @@ function stepListHooks(taskId: string): NonNullable<Options['hooks']>['UserPromp
 export const PROMPT_HOOK_TIMEOUT_S = 180;
 
 /** The rule, plus the steps still open in the task's list (also a list the person no longer sees, so the agent closes it). */
-export function stepListNote(taskId: string): string {
+export function stepListNote(taskId: string, planTool?: string): string {
   const plan = planOf(getEvents(taskId), { stale: true }) ?? [];
   const open = plan.filter((p) => p.status !== 'completed');
-  return open.length ? `${STEP_LIST_NOTE}\n${openStepsNote(open, plan.length)}` : STEP_LIST_NOTE;
+  const rule = planTool ? stepListReminder(planTool) : STEP_LIST_NOTE;
+  return open.length ? `${rule}\n${openStepsNote(open, plan.length, planTool)}` : rule;
 }
+
+/** The plan tool of each engine without Claude Code's prompt hook: the step list's rule goes in front of the message. */
+const PLAN_TOOL: Record<string, string> = { codex: 'update_plan', antigravity: 'update_steps', loop: 'TodoWrite', acp: 'your plan tool' };
 
 /** The hooks of a session: the chat's (above), the step list's rule (not in the WhatsApp chat, which has no step list)
  *  and, for a session on this server, the heavy-job slots (heavy.ts). */
@@ -1468,11 +1473,14 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
     // command alone (no note of who wrote it, no "still open" lines after it). It answers no card. While a turn runs it
     // would run in the middle of that turn (a /compact compacts the wrong turn): then it goes as a plain message with a
     // note in front, so it does not run (the reply box refuses it while the agent works; this is for other senders).
-    const isCommand = !incog && by === 'person' && opts.explain === undefined && isAgentCommand(agentText, task.commands);
+    // A teammate's message in an owned task is never a command: it would run in the owner's session as the owner, so
+    // it goes as text behind the "[… wrote this, not …]" line (commandRefused in routes/tasks.ts relies on that).
+    const teammate = !!(from && task.owner && from !== task.owner);
+    const isCommand = !incog && !teammate && by === 'person' && opts.explain === undefined && isAgentCommand(agentText, task.commands);
     const busyRun = running.get(taskId);
     const command = isCommand && !(busyRun && !busyRun.parked && !isStopped(busyRun));
     if (isCommand && !command) agentText = `[Taskdesk: ${from ? personName(from) : ownerName(task)} sent this slash command while you worked. It runs only as a message of its own between turns, so it did not run; they can send it again when you are done.]\n${agentText}`;
-    const forAgent0 = incog || command ? agentText : from && task.owner && from !== task.owner ? `[${personName(from)} wrote this, not ${ownerName(task)}: ${personName(from)} works with ${ownerName(task)} on this Taskdesk.]\n${agentText}` : agentText;
+    const forAgent0 = incog || command ? agentText : teammate ? `[${personName(from)} wrote this, not ${ownerName(task)}: ${personName(from)} works with ${ownerName(task)} on this Taskdesk.]\n${agentText}` : agentText;
     const forAgent = incog || command ? agentText : forAgent0 + (opts.explain ?? '');
     const who = from ? personName(from) : ownerName(task);
     // A session the service stop already ended (park) reads nothing more: the message waits for the restart.
@@ -1603,6 +1611,15 @@ export const agentDevices = (task: Pick<Task, 'owner'>) => ({
   captchaOnComputer: isServer() ? getSettings(task.owner ?? null).captchaOnComputer !== false : false,
   language: getSettings(task.owner ?? currentPerson()).language,
 });
+
+/** A scheduled run's model (runModelOf: Claude's names) on the task's provider: Claude as it is, another provider its
+ *  own fast model for "sonnet" (modelroute.ts runModelFor). {} keeps the task's model. */
+async function runModelOn(p: Provider, runModel: string | null | undefined, owner: string | null | undefined): Promise<{ model?: string }> {
+  if (!runModel) return {};
+  const fast = p.kind === 'claude' || runModel !== 'sonnet' ? '' : (await tierModelsFor(p, owner ?? null).catch(() => ({ fast: '' }))).fast;
+  const m = runModelFor(p.kind, runModel, fast);
+  return m ? { model: m } : {};
+}
 
 async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?: string, redelivered = false, who = ownerName(task0), evIds: string[] = [], explain = false) {
   // Messages queued after a "Send now" one: queued in this turn, right after its first message.
@@ -1771,9 +1788,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     }
     // The run's session is its own, on the provider that started it: a follow-up (a card's answer) resumes it,
     // also when the task's main session never ran or ran on another provider.
-    task = { ...task, sessionId: fr.sessionId, sessionProvider: fr.sessionId ? (fr.sessionProvider ?? provider.id) : null, lastUuid: fr.lastUuid, resumeAt: null, ...(fr.model && provider.kind === 'claude' ? { model: fr.model } : {}) };
+    task = { ...task, sessionId: fr.sessionId, sessionProvider: fr.sessionId ? (fr.sessionProvider ?? provider.id) : null, lastUuid: fr.lastUuid, resumeAt: null, ...(await runModelOn(provider, fr.model, task.owner)) };
   } else {
-    if (runModel && provider.kind === 'claude') task = { ...task, model: runModel };
+    task = { ...task, ...(await runModelOn(provider, runModel, task.owner)) };
     // Taskdesk goes on with a scheduled run in the task's own session (settleTurn's goOn, #2852): it is still that job's
     // run, as for a fresh run above. Any other turn (the person's, an answer to a card) ends what was left of it.
     const on = getTask(task.id)?.runOn;
@@ -1862,6 +1879,11 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // A new session of the WhatsApp chat starts with its open threads and the last two days of the chat.
   if (isChat(task) && !fresh && !task.sessionId) message = `${chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'new', Date.now(), isMultiplayer() ? homeOf(task) : undefined, personZone(task.owner))}\n\n${message}`;
 
+  // The step list's rule before each message, as Claude Code gets it from its prompt hook (stepListHooks): the other
+  // engines have no such hook, so it goes in front of the message the engine reads (not the one the chat shows).
+  const planTool = PLAN_TOOL[engineOf(provider)];
+  if (planTool && !isChat(task) && !task.incognito) message = `[Taskdesk: ${stepListNote(task.id, planTool)}]\n\n${message}`;
+
   await driveTurn(task, run, provider, async () => {
     providerOf(task);
     // A model only another provider runs (an Ollama tag on the Claude login, #1600): say so before Claude Code starts.
@@ -1908,6 +1930,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     const writers = getEvents(task.id).flatMap((e) => (e.kind === 'user' && evIds.includes(e.id) ? [e.person] : []));
     const ready = await uploadsForSession(task, place, owner, message, !!task.incognito, writers);
     if (run.abort.signal.aborted) throw new Error('aborted');
+    await snapshotBefore(task, place, engine, evIds);
     await ENGINE_TURNS[engine](task, run, provider, ready, evIds);
   });
 }
@@ -2439,6 +2462,10 @@ function personHeaders(owner: Person, name: string): Promise<Record<string, stri
   return headers;
 }
 
+/** Private sessions (private.ts) on every engine: the same note Claude Code gets (its connectors are filtered in
+ *  taskServers, which the other engines share through engineServers). Only on this computer's own service. */
+const privateAppend = (task: Task) => (!isMultiplayer() && !task.incognito && privateMode() ? privateNote(ownerName(task)) : '');
+
 /**
  * The same connectors as a Claude Code session of this task (taskServers, plus the protected ones), for an engine that
  * is not the Claude Agent SDK: each one becomes an SDK server here, served at /mcp/<task>/<name> (enginemcp.ts).
@@ -2635,7 +2662,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   const headers = { 'x-taskdesk': '1' };
   const connectors = Object.fromEntries(codexConnectors(names, own).map((n) => [n, { url: engineUrl(task.id, n), http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
   run.unit = unitForTask(task.id);
-  const instructions = agentAppend(ownerName(task), agentDevices(task), CODEX_WORDS) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + CODEX_NOTE;
+  const instructions = agentAppend(ownerName(task), agentDevices(task), CODEX_WORDS) + privateAppend(task) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + CODEX_NOTE;
   if (shared && !task.sessionId && !incog) message = `<developer_instructions>\n${instructions}\n</developer_instructions>\n\n${message}`;
   const relayed = shared && engineRelayOn() && !incog;
   // The person's picks of the model's options (web/modeloptions.ts codexOptions): reasoning level and service tier.
@@ -2651,6 +2678,9 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   const { client: codex, metered } = codexClient(task, provider, {
     ...(shared ? {} : { developer_instructions: instructions }),
     ...(serviceTier && serviceTier !== 'default' ? { service_tier: serviceTier } : {}),
+    // The repository's instructions for every engine: a folder with only a CLAUDE.md (no AGENTS.md) gives Codex the
+    // same rules Claude Code reads there.
+    ...(incog ? {} : { project_doc_fallback_filenames: ['CLAUDE.md'] }),
     mcp_servers: incog ? {} : {
       ...connectors,
       taskdesk: { url: `http://127.0.0.1:${PORT}/mcp/${task.id}`, http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 20, default_tools_approval_mode: 'approve' },
@@ -3067,7 +3097,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     const tools = await loopTools(task, run);
     const toolEvents = new Map<string, string>();
     run.toolEvents = toolEvents;
-    const system = loopIntro(task.cwd, ownerName(task), personZone(task.owner)) + agentAppend(ownerName(task), agentDevices(task), LOOP_WORDS) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + LOOP_NOTE + loopInstructions(task.cwd);
+    const system = loopIntro(task.cwd, ownerName(task), personZone(task.owner)) + agentAppend(ownerName(task), agentDevices(task), LOOP_WORDS) + privateAppend(task) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + LOOP_NOTE + loopInstructions(task.cwd);
     const rawWindow = await loopWindow(provider, target.model, target.apiKey);
     const window = task.contextWindow ? Math.min(rawWindow, task.contextWindow) : rawWindow;
     const env = loopEnv(task);
@@ -3574,7 +3604,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
     const url = (n?: string) => (away?.url ? away.url(n) : n ? engineUrl(task.id, n) : `http://127.0.0.1:${PORT}/mcp/${task.id}`);
     const bridge = (n: string) => bridgeServer(node, url(n), tok, n, away?.sock);
     const mcpServers = incog ? [] : [...names.filter((n) => n === CALLER).map(bridge), bridgeServer(node, url(), tok, 'taskdesk', away?.sock), ...names.filter((n) => n !== CALLER).map(bridge)];
-    const append = incog ? '' : agentAppend(ownerName(task), agentDevices(task), flavor.words) + (away ? agentPlaceNote(place, task.cwd, cwd, flavor.name, ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + flavor.note;
+    const append = incog ? '' : agentAppend(ownerName(task), agentDevices(task), flavor.words) + (away ? agentPlaceNote(place, task.cwd, cwd, flavor.name, ownerName(task)) : '') + (away ? '' : privateAppend(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + flavor.note;
     // agy takes a system prompt through `_meta`; other agents get the instructions in the first message of a session,
     // and their own turn settings there (Grok's yoloMode: full access).
     const meta = spec ? (spec.turnMeta ? { _meta: spec.turnMeta } : {}) : incog ? {} : { _meta: { antigravity: { systemPrompt: { append } } } };
@@ -5003,7 +5033,7 @@ async function judge(task: Task, kind: 'ask' | 'done' | 'stop'): Promise<Decisio
   const stopped = new Promise<never>((_, reject) => abort.signal.addEventListener('abort', () => reject(abort.signal.reason), { once: true }));
   stopped.catch(() => {});
   try {
-    text = await Promise.race([oneShot(task, { system: orchestratorSystem(n), prompt, readFiles: true, maxTurns: 10, abort, model: judgeModel(providerOf(task).kind, task.model) }), timedOut, stopped]);
+    text = await Promise.race([oneShot(task, { system: orchestratorSystem(n), prompt, readFiles: true, maxTurns: 10, abort, model: judgeModel(providerOf(task).kind, task.model, providerOf(task).kind === 'claude' ? '' : (await tierModelsFor(providerOf(task), task.owner ?? null).catch(() => ({ fast: '' }))).fast) }), timedOut, stopped]);
   } catch (err) {
     if (err instanceof JudgeTimeout) return { action: 'escalate', message: '', reason: `The orchestrator did not decide within ${Math.round(JUDGE_TIMEOUT_MS / 1000)} s, so the task waits for you.` };
     if (abort.signal.aborted) return { action: 'escalate', message: '', reason: 'Stopped while the orchestrator was deciding.' };
@@ -5113,7 +5143,9 @@ function stoppedRow(taskId: string) {
 
 export function stop(taskId: string, by?: ActBy) {
   dropHeld(taskId);
-  for (const p of queuedAfter.get(taskId) ?? []) for (const id of p.evIds) patchEvent(taskId, id, { queued: false });
+  // Messages the agent has not read stay "Queued" (Task.unread, #3032): the next message or Resume hands them to the
+  // agent first; Cancel and Send now work on them as on every held message.
+  const after = queuedAfter.get(taskId) ?? [];
   queuedAfter.delete(taskId);
   if (by) stoppedBy.set(taskId, by);
   else stoppedBy.delete(taskId);
@@ -5131,6 +5163,7 @@ export function stop(taskId: string, by?: ActBy) {
   judging.get(taskId)?.abort();
   const run = running.get(taskId);
   if (!run) {
+    keepUnread(taskId, after);
     // Also stop a task waiting on a crash-retry countdown or a disconnected Mac (no active run).
     if (!judging.has(taskId) && getTask(taskId)?.status === 'working') {
       stoppedRow(taskId);
@@ -5140,7 +5173,8 @@ export function stop(taskId: string, by?: ActBy) {
   }
   // A second Stop: the turn is shutting down already; messages sent after the first Stop still start the next turn.
   if (isStopped(run)) return;
-  run.inbox.settle();
+  // The turn's own first message is the turn's, not a queued one: it is not sent again.
+  keepUnread(taskId, [...after, ...run.inbox.left(run.firstUuid ?? undefined)]);
   run.inbox.unread.clear();
   run.inbox.late.length = 0;
   run.inbox.held.length = 0;
@@ -5166,7 +5200,8 @@ async function untilRewound(taskId: string) {
 }
 
 /** A user message the person can go back to. Claude Code uses file + conversation checkpoints; Codex uses thread
- *  revert when available; Antigravity, ACP and Loop rewind conversation history by resetting the session with a handover. */
+ *  revert when available; Antigravity, ACP and Loop rewind conversation history by resetting the session with a handover.
+ *  The code of every engine but Claude Code comes back from Taskdesk's git snapshot (gitsnap.ts, snapshotBefore). */
 function rewindable(task: Task, eventId: string): UserEv {
   const ev = getEvents(task.id).find((e) => e.id === eventId);
   if (!ev || ev.kind !== 'user' || ev.hidden || ev.queued) throw new Error('Taskdesk cannot go back to this message (the agent has not read it yet).');
@@ -5279,6 +5314,27 @@ async function parentOf(task: Task, ev: UserEv): Promise<string | null | undefin
 export type FilesPreview = { canRewind: boolean; error?: string; filesChanged?: string[]; insertions?: number; deletions?: number };
 export type RewindPreview = { files: FilesPreview; conversation: { ok: boolean; error?: string; later: number } };
 
+/** Engines without file checkpoints of their own (all but Claude Code): a git snapshot of the task's checkout before
+ *  the turn its messages start (gitsnap.ts), so a rewind can restore the code there too. Only on this machine (the
+ *  checkout of another place or the person's computer is not here); a folder that is not in git gets none. */
+async function snapshotBefore(task: Task, place: Place, engine: Engine, evIds: string[]) {
+  if (engine === 'claude' || task.incognito || isRemote(place) || isMacPlace(place)) return;
+  const ids = new Set(evIds);
+  const mine = getEvents(task.id).filter((e) => e.kind === 'user' && ids.has(e.id));
+  if (!mine.length) return;
+  const snap = parseSnapshot(await readSessionFile(task, snapshotScript(task.cwd, task.id), 'taskdesk-snapshot'));
+  if (snap) for (const e of mine) patchEvent(task.id, e.id, { snapshot: snap });
+}
+
+/** The code of a message's snapshot: what would change (`dry`), or restored. */
+async function snapshotRestore(task: Task, ev: UserEv, dry: boolean): Promise<FilesPreview> {
+  const provider = providerOf(task);
+  if (!ev.snapshot) return { canRewind: false, error: `There is no snapshot of the code for this message (the folder is not in git, it ran on another place, or it is from before ${provider.name} tasks kept them), so only the conversation can go back.` };
+  const place = placeOf(task);
+  if (isRemote(place) || isMacPlace(place)) return { canRewind: false, error: 'The snapshot of the code is on this machine, but the task now runs on another place.' };
+  return parseRestore(await readSessionFile(task, restoreScript(ev.snapshot.top, ev.snapshot.commit, dry), dry ? 'taskdesk-rewind-preview' : 'taskdesk-rewind'));
+}
+
 /** What going back to a message would do: the files that would change, and whether the conversation can go back. */
 export async function rewindPreview(taskId: string, eventId: string): Promise<RewindPreview> {
   const task = getTask(taskId);
@@ -5288,18 +5344,7 @@ export async function rewindPreview(taskId: string, eventId: string): Promise<Re
   const later = list.length - list.findIndex((e) => e.id === eventId);
   const provider = getProvider(task.provider);
   const engine = engineOf(provider);
-  if (engine === 'codex') {
-    return {
-      files: { canRewind: false, error: `${provider.name} can rewind conversation history only.` },
-      conversation: { ok: true, later },
-    };
-  }
-  if (engine !== 'claude') {
-    return {
-      files: { canRewind: false, error: `${provider.name} can rewind conversation history only.` },
-      conversation: { ok: true, later },
-    };
-  }
+  if (engine !== 'claude') return { files: await snapshotRestore(task, ev, true), conversation: { ok: true, later } };
   let files: FilesPreview;
   try {
     const live = running.get(taskId)?.q;
@@ -5337,12 +5382,29 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
   const provider = getProvider(task.provider);
   const engine = engineOf(provider);
   if (engine !== 'claude') {
-    if (opts.code) throw new Error(`${provider.name} can rewind conversation history only.`);
+    if (opts.code) {
+      const dry = await snapshotRestore(task, ev, true);
+      if (!dry.canRewind) throw new Error(dry.error ?? 'There is no snapshot of the code for this message.');
+    }
     if (running.has(taskId)) {
       stop(taskId);
       for (let i = 0; i < 150 && running.has(taskId); i++) await wait(100);
       if (running.has(taskId)) throw new Error('The agent did not stop. Try again.');
       task = getTask(taskId)!;
+    }
+    // The code first (gitsnap.ts), after the agent stopped, so no turn writes files meanwhile.
+    let files: FilesPreview | null = null;
+    if (opts.code) {
+      files = await snapshotRestore(task, ev, false);
+      if (!files.canRewind) throw new Error(files.error ?? 'Taskdesk could not restore the code.');
+    }
+    const n = files?.filesChanged?.length ?? 0;
+    const code = files ? (n ? `restored ${n} ${n === 1 ? 'file' : 'files'} (+${files.insertions ?? 0} −${files.deletions ?? 0})` : 'no file changed since then') : '';
+    const first = ev.text.split('\n')[0].slice(0, 80);
+    if (!opts.conversation) {
+      addEvent(taskId, { kind: 'status', text: `Restored the code to before “${first}”: ${code}. The conversation stays.` });
+      updateTask(taskId, { status: 'input', pending: 'reply', autoTurns: 0 });
+      return { text: ev.text, files };
     }
     const point = engine === 'codex' ? codexRewindPoint(ev.codexPosition, task.sessionId) : null;
     if (point) {
@@ -5353,9 +5415,9 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
       const list = getEvents(taskId);
       for (const later of list.slice(list.findIndex((e) => e.id === eventId))) patchEvent(taskId, later.id, { hidden: 'rewound' });
       updateTask(taskId, { reportedContext: undefined, status: 'input', pending: 'reply', autoTurns: 0 });
-      addEvent(taskId, { kind: 'status', text: 'Rewound the Codex conversation.' });
+      addEvent(taskId, { kind: 'status', text: `Rewound the Codex conversation${code ? `; ${code}` : ''}.` });
       await refreshCodexContext(task, provider);
-      return { text: ev.text, files: null };
+      return { text: ev.text, files };
     }
     // Antigravity, ACP, Loop, or a Codex message without a native turn checkpoint: hide the rewound messages and
     // reset the session so the next turn starts cleanly with a handover of the conversation before this message.
@@ -5363,9 +5425,8 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
     const from = list.findIndex((e) => e.id === eventId);
     if (from >= 0) for (const later of list.slice(from)) patchEvent(taskId, later.id, { hidden: 'rewound' });
     updateTask(taskId, { sessionId: null, sessionProvider: null, lostSession: true, reportedContext: undefined, contextUsed: undefined, status: 'input', pending: 'reply', autoTurns: 0 });
-    const first = ev.text.split('\n')[0].slice(0, 80);
-    addEvent(taskId, { kind: 'status', text: `Rewound to before “${first}”; the code stays as it is.` });
-    return { text: ev.text, files: null };
+    addEvent(taskId, { kind: 'status', text: `Rewound to before “${first}”; ${code || 'the code stays as it is'}.` });
+    return { text: ev.text, files };
   }
   const parent = opts.conversation ? await parentOf(task, ev) : null;
   if (opts.conversation && parent === undefined) throw new Error('Taskdesk does not know where this message sits in the session, so it cannot rewind the conversation. Restoring the code still works.');
@@ -6417,26 +6478,32 @@ export function startRepairs(now = Date.now()) {
     return;
   }
   for (const { person, failure: f } of queued) {
-    const t = getTask(f.task);
-    if (!t || t.incognito) {
-      setRepair(person, f.id, 'dropped', 'the task is gone');
-      continue;
+    // A care log that cannot be written (disk full) must not throw out of tick(): in its timer that ends the service.
+    // A repair whose 'started' was not written does not start; it stays queued for the next tick.
+    try {
+      const t = getTask(f.task);
+      if (!t || t.incognito) {
+        setRepair(person, f.id, 'dropped', 'the task is gone');
+        continue;
+      }
+      if (!getSettings(t.owner ?? null).careRepair || process.env.TASKDESK_CARE_REPAIR === 'off') {
+        setRepair(person, f.id, 'dropped', 'repairs are off');
+        continue;
+      }
+      if (now - (f.repair?.at ?? now) > REPAIR_WAIT_MS) {
+        setRepair(person, f.id, 'dropped', 'the task was not free in time');
+        continue;
+      }
+      if (running.has(t.id) || t.busy || gating.has(t.id) || scheduledRuns.has(t.id) || t.pending === 'limit' || t.remindAt || isPlacing(t.id) || t.macWait) continue;
+      const job = t.workflow?.jobs.find((j) => j.id === f.job);
+      setRepair(person, f.id, 'started');
+      activity(t.id, 'schedule', `Care: repairing ${job?.title ?? f.cron ?? 'the job'} after a failure`);
+      // It ends like a scheduled run (settleTurn): a "Quiet:" end leaves the task in Workflows.
+      if (job) scheduledRuns.add(t.id);
+      void send(t.id, careRepairPrompt({ n: ownerName(t), id: f.id, kind: f.kind, text: f.text, cron: job?.cron ?? f.cron, jobId: job?.id, gate: job?.gate, prompt: job?.prompt, paused: !!job?.paused }), 'continue', 'system');
+    } catch (e) {
+      console.error(`care: repair ${f.id}:`, (e as Error).message);
     }
-    if (!getSettings(t.owner ?? null).careRepair || process.env.TASKDESK_CARE_REPAIR === 'off') {
-      setRepair(person, f.id, 'dropped', 'repairs are off');
-      continue;
-    }
-    if (now - (f.repair?.at ?? now) > REPAIR_WAIT_MS) {
-      setRepair(person, f.id, 'dropped', 'the task was not free in time');
-      continue;
-    }
-    if (running.has(t.id) || t.busy || gating.has(t.id) || scheduledRuns.has(t.id) || t.pending === 'limit' || t.remindAt || isPlacing(t.id) || t.macWait) continue;
-    const job = t.workflow?.jobs.find((j) => j.id === f.job);
-    setRepair(person, f.id, 'started');
-    activity(t.id, 'schedule', `Care: repairing ${job?.title ?? f.cron ?? 'the job'} after a failure`);
-    // It ends like a scheduled run (settleTurn): a "Quiet:" end leaves the task in Workflows.
-    if (job) scheduledRuns.add(t.id);
-    void send(t.id, careRepairPrompt({ n: ownerName(t), id: f.id, kind: f.kind, text: f.text, cron: job?.cron ?? f.cron, jobId: job?.id, gate: job?.gate, prompt: job?.prompt, paused: !!job?.paused }), 'continue', 'system');
   }
 }
 

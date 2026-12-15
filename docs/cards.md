@@ -53,7 +53,7 @@ happened. There is no pinned dock and no Questions column: the open card is the 
   to it; no row of key hints (E, H, J/K, ? are in the header's tooltips and the ? help). Open, its placeholder is
   "Your answer…" while a question card is open.
 - **Web task header:** title, folder (and branch) as quiet text, then Next (J/K), Later (H), Archive (E), a ⋯ menu
-  (terminal T, Open in Claude Code, server browser ⇧B, Rename) and the details panel (⌘\). The details
+  (terminal T, export M, Rename; the side panel has its own header button, ⇧⌘\) and the details panel (⌘\). The details
   panel: the task's summary (only when it says more than the title), subagents, Outputs (filters only when two kinds
   have items), Details (folder, branch, connectors with the folder rule in the tip, model, place).
 - The cards themselves (options, option + note, Explain, multi, commands, reminders, the done card's steps and Archive)
@@ -160,8 +160,10 @@ On the iPhone, the one place in a task that needs the person: pinned between the
 
 - Head: "Needs you" (iPhone; the web has no head line: the question is the head). Then question (bold), context (muted, 3 lines, "more").
 - **Options are single choice** unless the card has `multi: true`. A click or the number key (1–9, web) sends at once.
-  The first option is the recommendation: drawn dark, with a small "Recommended" tag only when the label does not say
-  so already. A "?" next to each option explains it; checkboxes only with `multi`.
+  The first option is the recommendation: drawn dark (the iPhone app adds a small "Recommended" tag when the label does
+  not say so already; the web shows its ⌘↵ key instead). A "?" next to each option explains it; checkboxes only with `multi`. ⌘↵ (Ctrl+↵) on the web takes it
+  (the ticked ones on a `multi` card) and the option shows that key; the same for a done card's first next step. Not on
+  a passkey card, a card with `fields` or pages (there ⌘↵ sends those), nor while the reply box holds text.
 - **Option + note** (off: a pick never takes the reply box's text; it stays until it is sent or deleted. The server still reads `note`): when the reply box had text, the options read "EU + note"; a click sends `{ text: reply, note }`
   and empties the box. Without text a click sends the reply alone.
 - `multi: true`: checkboxes next to the options and "Send N" (⇧1–9, ⇧↵ on the web), as before.
@@ -263,6 +265,9 @@ Answer cards are gone):
 - the agent answers questions, Explain clicks and replies in plain chat text, like Claude Code itself; cards only for
   Needs you (`ask_user`) and Done (`report_done`) (`agentAppend` in `server/prompts.ts`). Old `answer` events read as
   plain agent text (`normalizeEvent` in `server/store.ts`);
+- a card is the final answer of its turn: the agent writes no chat text before it that the card repeats, only what the
+  card does not hold (often nothing). A question the person asked is answered in the chat first; the card then holds
+  only what comes next;
 - a plain-text turn after a message that asked something (a `?`, or an Explain click) waits under Needs you at once,
   with no orchestrator: its open question or done card stays, else as a reply (`runner.ts`);
 - any other plain-text stop still goes to the orchestrator, which is told that plain text is a normal reply: it sends
@@ -305,11 +310,12 @@ alert (iPhone) or a toast (web).
 ## 6. Lists
 
 - Web sidebar: **Needs you · Working · Later · Archive · Scheduled** (+ the To-dos row).
-- iPhone: the standard tab bar **Tasks · To-dos · Browser · Settings** (a SwiftUI `TabView`, so the system places it:
+- iPhone: the standard tab bar **Chats · Bots · To-dos · Settings** (a SwiftUI `TabView`, so the system places it:
   at the bottom of an iPhone, in the side strip at the right edge of the iPhone Duo, together with the navigation bar's
   buttons; Apple's Duo guidelines adapt only standard bars). New task is the compose button in the Tasks page's bar
-  (with the quick link), as in Mail and Notes. On Tasks, a segmented control **Active · Later · Archive · Flows** over
-  grouped rows (swipe: Archive, Remind 1h). Active is Needs you with Working below it (a section head over each when both have
+  (with the quick link), as in Mail and Notes. On Chats, the list of
+  grouped rows with one row of three tiles below it, **Later · Scheduled · Archived**, each opening its list with a
+  way back (swipe: Archive, Remind 1h). Active is Needs you with Working below it (a section head over each when both have
   tasks), so nobody switches between two tabs; its count is what needs the person. Settings › "Working tasks in their own tab"
   (each person's own, `workingChip` in settings.ts, off by default) shows **Needs you · Working** as two segments
   instead of Active. An open task: back chevron, Later (clock) and Archive as small buttons in the top bar, and at the

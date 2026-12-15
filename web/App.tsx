@@ -45,7 +45,7 @@ import { SoundPick } from "./SoundPick.tsx";
 import { agentCommandAllowed, agentTarget, openOnRaise } from "./stayput.ts";
 import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { PROJECT_SETTINGS, ProjectPage } from "./ProjectPage.tsx";
-import { type Draft, readWaiting, saveWaiting } from "./newdraft.ts";
+import { type Draft, notStarted, readWaiting, rescueStart, saveWaiting } from "./newdraft.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { joinSaid, type Dictated } from "./voicetext.ts";
@@ -147,7 +147,7 @@ import { Input } from "./components/ui/input.tsx";
 import { FolderHead, MAX_FOLDER_DEPTH } from "./BotFolders.tsx";
 import { builderPrompt } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
-import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
+import { parseRoute, routeHash, sameRoute, settingsSection, type Route } from "./route.ts";
 import { catalogEntries, hitWhere, searchSettings, settingsRows } from "./settingssearch.ts";
 import { PRIVACY_URL, webSettingsSections } from "./settingstree.ts";
 import { BrowserNotify, WebPushRow, LinkWhere, NameField, ProfilePictureField, Settings, SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle, SubpageRow, type SettingsId, type SettingsSection } from "./Settings.tsx";
@@ -384,6 +384,9 @@ function ChatLogo({ id }: { id: "whatsapp" | "telegram" | "slack" | "discord" | 
   );
 }
 
+/** The project of Taskdesk's fixed Bots in the sidebar's Bots view (an id, kept in English like All Bots' group). */
+const PERSONAL_PROJECT = "Personal"; // i18n-ignore: an id, shown with tr()
+
 export function App() {
   const [serverTasks, setTasks] = useState<Task[]>([]);
   // Every action shows at once; the service gets it in the background (web/optimistic.ts).
@@ -605,6 +608,11 @@ export function App() {
   // A late failure or Undo must not write over the next task's draft.
   const [waiting, setWaiting] = useState(readWaiting);
   useEffect(() => saveWaiting(waiting), [waiting]);
+  // A start whose answer got lost but that did start shows in the list: its draft waits no more (#2973).
+  useEffect(() => setWaiting((list) => notStarted(list, (id) => serverTasks.some((t) => t.id === id))), [serverTasks]);
+  // Starts not through yet (their project): a reload now puts the text back under New task, not under a task that
+  // may never exist (keepDraft, #2976).
+  const starting = useRef(new Map<string, string | null>());
   const takeDraft = useCallback((draft: Draft) => {
     setWaiting((list) => list.filter((d) => d !== draft));
   }, []);
@@ -1266,6 +1274,11 @@ export function App() {
   const [launcher, setLauncher] = useState(false);
   // A task's shell (T): a Terminal tab of its own, kept while other tabs show. The sign-in terminals stay `term`.
   const [shells, setShells] = useState<Record<string, TermSpec>>({});
+  // Taskdesk's own Settings an agent opened for the person (`ui` open_artifact "#/settings/<section>", issue #1127),
+  // per task: it waits in its task while another task (or none) is open and opens beside the chat when the person
+  // comes to it; `closed` once it was shown, so the Preview chip and V open it again. Never a page in the preview.
+  // A newer page in the task's preview takes its place (`setPreviewFor`).
+  const [settingsAsks, setSettingsAsks] = useState<Record<string, Link & { closed?: boolean }>>({});
   const [previews, setPreviews] = useState<Record<string, Link & { closed?: boolean }>>(() => {
     try {
       return JSON.parse(store.get("previews") ?? "{}") as Record<string, Link & { closed?: boolean }>;
@@ -1321,6 +1334,7 @@ export function App() {
       : instanceOf(taskId, "preview"));
     const key = instKey(taskId, at);
     if (link) setPreviewList(key, false);
+    if (link) setSettingsAsks((m) => (m[taskId] ? (({ [taskId]: _, ...rest }) => rest)(m) : m));
     const dead = !link && deadPreviews.current.has(key);
     deadPreviews.current.delete(key);
     const here = taskId === openTaskRef.current;
@@ -1835,15 +1849,17 @@ export function App() {
   }, [flash]);
   // New task: it shows, opens and has its message at once; the service makes it in the background (instant UI).
   const startTask = useCallback(
-    ({ task: t, text, create, voice, project }: NewTask) => {
+    ({ task: t, text, create, voice, project, folder }: NewTask) => {
       setCreating(false);
       if (!hasChat(t.id)) storeChat(t.id, []);
       setTab("working");
       openOnSelect.current = t.id;
       setSelected(t.id);
       noteSent();
-      const bringBack = (error?: string) => {
-        if (text) setWaiting((list) => [...list, { text, project: project ?? null, error }]);
+      starting.current.set(t.id, project ?? null);
+      // `id`: the start may have gone through (its answer got lost): Start again sends the same id (#2973).
+      const bringBack = (error?: string, pickedFolder?: string, id?: string) => {
+        if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, error, ...(id ? { id } : {}) }]);
         else if (error) flash(error); // Voice only: there are no words to recover.
         setCreating(true);
       };
@@ -1859,11 +1875,25 @@ export function App() {
         if (text.trim()) bringBack();
       });
       made = sendNow(t.id, text, "continue", undefined, () => addNow(t, create), voice);
-      made.catch((e: Error) => {
-        // Failed: the task goes, the draft comes back in the composer with the error (no "Not sent" bubble left behind).
-        if (e instanceof KeptUnsent) forgetUnsent(t.id);
-        bringBack(e.message);
-      });
+      made.then(
+        () => starting.current.delete(t.id),
+        async (e: Error) => {
+          starting.current.delete(t.id);
+          // Failed: the task goes, the draft comes back in the composer with the error (no "Not sent" bubble left behind).
+          if (e instanceof KeptUnsent) {
+            forgetUnsent(t.id);
+            return bringBack(e.message, folder, t.id);
+          }
+          // Refused, but a start of the same id went through before (Start again after a lost answer, with other
+          // text or files): that task is the one, never a second.
+          const there = await api.task(t.id).catch(() => null);
+          if (there?.id === t.id) {
+            setTasks((l) => (l.some((x) => x.id === t.id) ? l : [there, ...l]));
+            return;
+          }
+          bringBack(e.message, folder);
+        },
+      );
       return made;
     },
     [sendNow, addNow, forgetUnsent, flash],
@@ -2682,7 +2712,11 @@ export function App() {
           // note, no switch of the side panel (widgets come often and unasked, unlike the agent's open_artifact).
           if (msg.widget && (window.matchMedia("(max-width: 700px)").matches || String(msg.from ?? msg.taskId ?? "") !== selectedRef.current)) return;
           if (from && from !== selectedRef.current) {
-            if (msg.action === "open_artifact" && msg.taskId && msg.url && !String(msg.url).startsWith("#/settings")) {
+            if (msg.action === "open_artifact" && msg.taskId && settingsSection(String(msg.url ?? ""))) {
+              // Taskdesk's own Settings waits in its task and opens beside the chat when the person comes to it.
+              const id = String(msg.taskId);
+              setSettingsAsks((m) => ({ ...m, [id]: { label: msg.label ?? "", url: String(msg.url) } }));
+            } else if (msg.action === "open_artifact" && msg.taskId && msg.url) {
               const safe = safeHref(msg.url);
               if (safe) setPreviewFor(msg.taskId, { label: msg.label ?? "", url: safe }, instanceOf(msg.taskId, "preview"));
             } else if (msg.action === "close_artifact" && msg.taskId) setPreviewFor(msg.taskId, null);
@@ -2708,11 +2742,15 @@ export function App() {
           }
           else if (msg.action === "open_artifact" && typeof msg.url === "string" && msg.url.startsWith("#/settings")) {
             // Taskdesk's own Settings (`#/settings/<section>`): beside the chat, so the person reads the task while
-            // they change it. Only for the open task (checked above).
-            const r = parseRoute(msg.url);
-            if (r.page === "settings") {
+            // they change it. Only for the open task (checked above). Kept as shown, so the chip and V open it again.
+            const section = settingsSection(msg.url);
+            if (section) {
               setSettingsBesideRef.current(true);
-              setSettingsRef.current(r.section as SettingsId);
+              setSettingsRef.current(section as SettingsId);
+              if (msg.taskId) {
+                const id = String(msg.taskId);
+                setSettingsAsks((m) => ({ ...m, [id]: { label: msg.label ?? "", url: String(msg.url), closed: true } }));
+              }
             }
           }
           else if (msg.action === "open_artifact" && msg.taskId && msg.url) {
@@ -3023,14 +3061,28 @@ export function App() {
   const botPool = mp && who === "mine" ? myBots : bots;
   const activeBotTasks = useMemo(() => {
     const byId = new Map(tasks.map((t) => [t.id, t]));
-    const fromStats = botPool.map((b) => byId.get(b.id)).filter((x): x is Task => !!x && !x.channel && !isEndedBot(x));
+    const fromStats = botPool.map((b) => byId.get(b.id)).filter((x): x is Task => !!x && !x.channel);
     const seen = new Set(fromStats.map((t) => t.id));
-    const extra = filterTasks(tasks, who).filter((t) => !!t.bot && !t.channel && !isEndedBot(t) && !seen.has(t.id));
+    // A Bot the live list does not have yet (just hired or unarchived); an archived one there is an ended Bot (archivedBots).
+    const extra = filterTasks(tasks, who).filter((t) => !!t.bot && !t.channel && t.status !== "archived" && !seen.has(t.id));
     return [...fromStats, ...extra];
   }, [botPool, tasks, who]);
+  // Taskdesk's fixed Bots (the Personal Assistant, the Inbox manager): their chats are not in the lists (`tasks`), so the
+  // Bots view takes them from all tasks, with the name and face All Bots shows; they lead the Personal project.
+  const fixedBotTasks = useMemo(() => {
+    const byId = new Map(tasksAll.map((t) => [t.id, t]));
+    return bots
+      .filter((b) => b.channel)
+      .sort((a, b) => (a.channel === "whatsapp" ? -1 : 0) - (b.channel === "whatsapp" ? -1 : 0))
+      .flatMap((b) => {
+        const t = byId.get(b.id);
+        return t && t.status !== "archived" ? [{ ...t, bot: { ...b.bot, company: PERSONAL_PROJECT, unit: "" } }] : [];
+      });
+  }, [bots, tasksAll]);
+  // Ended Bots: the same rule and the same people as All Bots' "Ended Bots" (web/botlist.ts), so both list the same.
   const archivedBotTasks = useMemo(
-    () => filterTasks(tasks, who).filter((t) => !t.channel && isEndedBot(t)),
-    [tasks, who],
+    () => archivedBots(tasks, botPool, mp && who === "mine" ? myBot : undefined),
+    [tasks, botPool, mp, who],
   );
   const botsNeedCount = activeBotTasks.filter((t) => needsYou(t)).length;
   const botsMode = phone ? phoneTab === "bots" : sideMode === "bots";
@@ -3639,6 +3691,14 @@ export function App() {
   const keepDraft = useCallback((taskId: string, text?: string) => {
     const t = text?.trim();
     if (!t) return;
+    if (starting.current.has(taskId)) {
+      // A start still on its way (the page goes): under New task, with its id. Written now, the page may not draw again.
+      const project = starting.current.get(taskId) ?? null;
+      const d: Draft = { text: t, project, id: taskId };
+      saveWaiting(rescueStart(readWaiting(), d));
+      setWaiting((list) => rescueStart(list, d));
+      return;
+    }
     try {
       const k = `draft:${taskId}`;
       const now = localStorage.getItem(k)?.trim();
@@ -3948,7 +4008,7 @@ export function App() {
       }
       decided(task, step.kind === "new" ? tr("New task started") : tr("Sent"), false);
       // A step for this task shows as my message at once (the service sends its reply or label, routes/tasks.ts).
-      const call = () => api.next(task.id, index, note);
+      const call = (key?: string) => api.next(task.id, index, note, key);
       await mutate(task.id, step.kind === "new" ? {} : patches.reply("continue"), () =>
         step.kind === "new" ? call() : sendNow(task.id, withNote(step.reply?.trim() || step.label, note), "continue", undefined, call),
       ).catch((e) => {
@@ -4008,7 +4068,7 @@ export function App() {
       // Files still uploading: the typed text shows now, the reply with the file list goes when they are up.
       recordSent(task.id, text, card?.kind === "ask" ? `Answered “${card.question.slice(0, 40)}”` : "Sent a message");
       const p = mutate(task.id, patches.reply(mode), () =>
-        sendNow(task.id, text, mode, askId, async () => api.reply(task.id, full ? await full() : text, mode, askId)),
+        sendNow(task.id, text, mode, askId, async (key) => api.reply(task.id, full ? await full() : text, mode, askId, undefined, key)),
       );
       noteSent();
       if (mode === "continue" && task.status === "input") decided(task, tr("Sent"), false, false, true);
@@ -4044,13 +4104,13 @@ export function App() {
           text,
           mode,
           askId,
-          async () => {
+          async (key) => {
             const typed = full ? await full() : text;
             const rec = await take.rec;
-            if (rec) return api.replyVoice(id, typed, mode, askId, rec, true);
+            if (rec) return api.replyVoice(id, typed, mode, askId, rec, true, key);
             const all = joinSaid(typed, await take.text());
             if (!all) throw new Error(tr("Nothing heard"));
-            return api.reply(id, all, mode, askId);
+            return api.reply(id, all, mode, askId, undefined, key);
           },
           { id: "local", seconds: take.seconds, state: "pending", asText: true },
         ),
@@ -4074,7 +4134,7 @@ export function App() {
       decided(task, tr("Sent"), false);
       recordSent(task.id, text, `Picked “${reply.slice(0, 40)}”`);
       void mutate(task.id, patches.reply("continue"), () =>
-        sendNow(task.id, text, "continue", askId, () => api.reply(task.id, reply, "continue", askId, note)),
+        sendNow(task.id, text, "continue", askId, (key) => api.reply(task.id, reply, "continue", askId, note, key)),
       ).catch((e) => {
         if (e instanceof KeptUnsent) return;
         keepDraft(task.id, note);
@@ -4152,7 +4212,18 @@ export function App() {
   const previewKey = task ? instKey(task.id, previewTab) : "";
   const kept = task ? previews[previewKey] : undefined;
   const preview = kept && !kept.closed ? kept : undefined;
-  const closedPreview = kept?.closed ? kept : undefined;
+  // An agent's Settings page for this task (issue #1127): opens beside the chat once the person is in the task, then
+  // waits as closed for the Preview chip and V.
+  const settingsAsk = task && !creating ? settingsAsks[task.id] : undefined;
+  useEffect(() => {
+    const section = task && settingsAsk && !settingsAsk.closed ? settingsSection(settingsAsk.url) : null;
+    if (!task || !section) return;
+    setSettingsBeside(true);
+    setSettings(section as SettingsId);
+    setSettingsAsks((m) => (m[task.id] ? { ...m, [task.id]: { ...m[task.id], closed: true } } : m));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.id, settingsAsk, creating]);
+  const closedPreview = settingsAsk && !preview ? settingsAsk : kept?.closed ? kept : undefined;
   const browserDocked = browserDockMode && panelActive === "browser";
   // Details is a column of its own, shown while the tabbed side panel is closed (either one, never both): opening the
   // side panel hides it, closing the side panel brings it back while Details is on (`panel`, ⌘\\).
@@ -4319,11 +4390,17 @@ export function App() {
   const togglePreview = useCallback(() => {
     if (!task) return;
     if (showPreview) return setPreviewFor(task.id, null, previewTab);
+    // The agent's Settings page (issue #1127) opens again beside the chat.
+    const section = settingsAsk ? settingsSection(settingsAsk.url) : null;
+    if (section) {
+      setSettingsBeside(true);
+      return setSettings(section as SettingsId);
+    }
     if (preview) return openTool(previewTab);
     // No page open: the list of the task's pages and dev servers, to open or start one.
     setPreviewList(previewKey, true);
     openTool(previewTab);
-  }, [showPreview, preview, task, setPreviewFor, openTool, setPreviewList, previewTab, previewKey]);
+  }, [showPreview, preview, task, setPreviewFor, openTool, setPreviewList, previewTab, previewKey, settingsAsk, setSettings]);
   /** A tab's ×, or − for the tab on screen. The preview keeps its page for V, the terminal's session ends, and the
    *  browser closes on every task (it is one browser), as ⇧B does. */
   const closeToolTab = useCallback((id: TabId) => {
@@ -7355,7 +7432,11 @@ export function App() {
         );
         return b || schedStrip || tabs ? (
           <>
-            {b && <BotTiles b={b} now={now} onSettings={() => (b.channel === "inbox" ? openInboxChannels() : b.channel ? setSettings(assistantSection()) : setBotEdit(task.id))} />}
+            {b && (
+              <div className="bot-tiles-wrap">
+                <BotTiles b={b} now={now} onSettings={() => (b.channel === "inbox" ? openInboxChannels() : b.channel ? setSettings(assistantSection()) : setBotEdit(task.id))} />
+              </div>
+            )}
             {schedStrip}
             {tabs}
           </>
@@ -7368,10 +7449,6 @@ export function App() {
         return p ? { id: p.id, title: p.title } : undefined;
       })()}
       onOpenTask={openLinkedTask}
-      onOpenClaude={() => {
-        if (denied(task, "open-claude") || task.incognito) return;
-        void startTerm("Claude Code", () => api.openClaude(task.id));
-      }}
     />
   ) : null;
   // The side panel's Side chat tab (wide screens): one tab per side chat on top, the chat picked there below it. It is a
@@ -7421,10 +7498,6 @@ export function App() {
       onTogglePanel={togglePanel}
       onSwitchAccount={() => setAccounts(true)}
       onOpenTask={openLinkedTask}
-      onOpenClaude={() => {
-        if (denied(sideChat, "open-claude") || sideChat.incognito) return;
-        void startTerm("Claude Code", () => api.openClaude(sideChat.id));
-      }}
     />
   ) : null;
   const sideChatPane = mainTask && sideChat ? (
@@ -7649,7 +7722,7 @@ export function App() {
       const face = t.bot?.face?.trim();
       // A Bot's row always carries the Bot's name (its tasks' own titles change with each wake-up).
       const title = t.bot?.name?.trim() || (face && shown.title.startsWith(face) ? shown.title.slice(face.length).trim() : shown.title);
-      const botDrag = !drawer && botsMode && !!t.bot && !isEndedBot(t);
+      const botDrag = !drawer && botsMode && !!t.bot && !t.channel && !isEndedBot(t);
       const rowDrop = botDrag && botDrop?.kind === "row" && botDrop.id === t.id ? ` drop-${botDrop.pos}` : "";
       return (
         <Fragment key={t.id}>
@@ -7751,7 +7824,7 @@ export function App() {
               );
             })()}
           </span>
-          {mp && who === "all" && t.owner && (
+          {mp && who === "all" && t.owner && (!botsMode || theirs) && (
             <span className="srow-col srow-own">
               <Avatar person={t.owner} size={18} title={theirs ? personName(t.owner) : tr("You")} />
             </span>
@@ -7967,13 +8040,22 @@ export function App() {
             </span>
           )}
         </div>
+        {phone && phoneTab === "tasks" && (tab === "reminders" || tab === "workflows" || tab === "archived") && (
+          // Later, Scheduled or Archived opened from the tiles below the chats: a page with a way back.
+          <header className="phone-new-head phone-view-head">
+            <Button variant="ghost" size="sm" className="phone-back" onClick={() => switchTab("input")} aria-label={tr("Back to the chats")}>
+              <I.back />
+              <span>{tr("Chats")}</span>
+            </Button>
+          </header>
+        )}
         {phone && (
           <div className="phone-head">
-            <h1>{tr(phoneTab === "todos" ? "To-dos" : phoneTab === "bots" ? "Bots" : "Chats")}</h1>
+            <h1>{tr(phoneTab === "todos" ? "To-dos" : phoneTab === "bots" ? "Bots" : tab === "reminders" || tab === "workflows" || tab === "archived" ? tabName(tab) : "Chats")}</h1>
             {(phoneTab === "tasks" || phoneTab === "bots") && (phoneTab === "bots" ? <SideSort sidebar={{ ...sidebarSort, sort: botSort }} onChange={(x) => setBotSort(x.sort)} who={who} onWho={setWho} showWho={mp && !onlyMine} bots /> : <SideSort sidebar={sidebarSort} onChange={saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} />)}
           </div>
         )}
-        {phone && phoneTab === "tasks" && (
+        {phone && phoneTab === "tasks" && workingTab && (tab === "input" || tab === "working") && (
           <Segmented
             tabs
             as="nav"
@@ -7981,13 +8063,12 @@ export function App() {
             label={tr("Views")}
             value={tab}
             onChange={switchTab}
-            options={TABS.filter((t) => (t.id !== "workflows" || byTab.workflows.length > 0 || tab === "workflows") && (t.id !== "working" || workingTab)).map((t) => ({
+            options={TABS.filter((t) => t.id === "input" || t.id === "working").map((t) => ({
               value: t.id,
               label: (
                 <>
-                  {TAB_ICON[t.id] && (() => { const Ic = I[TAB_ICON[t.id]!]; return <Ic />; })()}
                   {tr(tabName(t.id))}
-                  {t.id !== "archived" && byTab[t.id].length > 0 && <span className="n">{byTab[t.id].length}</span>}
+                  {byTab[t.id].length > 0 && <span className="n">{byTab[t.id].length}</span>}
                 </>
               ),
             }))}
@@ -8266,7 +8347,7 @@ export function App() {
               <div />
             </div>
           ) : botsMode && !query.trim() ? (
-            activeBotTasks.length === 0 ? (
+            activeBotTasks.length + fixedBotTasks.length === 0 ? (
               <Empty className="side-empty">
                 {tr("No active Bots yet.")}
               </Empty>
@@ -8281,7 +8362,7 @@ export function App() {
                 const pinnedBots = sortedActiveBots.filter((t) => isPinned(t, pinWho()));
                 const restBots = sortedActiveBots.filter((t) => !isPinned(t, pinWho()));
                 // One list: every Bot, pinned first, no folders.
-                if (botSort === "list") return <>{[...pinnedBots, ...restBots].map((t) => rowFor(t, null, false, botPathOf(t)))}</>;
+                if (botSort === "list") return <>{[...pinnedBots, ...fixedBotTasks, ...restBots].map((t) => rowFor(t, null, false, botPathOf(t)))}</>;
                 // One folder tree: projects (bot.company), their subfolders (bot.unit), Bots in each.
                 type BotFolder = { path: string; name: string; rows: Task[]; kids: BotFolder[] };
                 const nodes = new Map<string, BotFolder>();
@@ -8294,17 +8375,18 @@ export function App() {
                   if (parts.length > 1) nodeFor(parts.slice(0, -1).join(" / ")).kids.push(n);
                   return n;
                 };
-                for (const t of restBots) nodeFor(botPathOf(t)).rows.push(t);
+                for (const t of [...fixedBotTasks, ...restBots]) nodeFor(botPathOf(t)).rows.push(t);
                 for (const f of botFolders) if (nodes.has(f.split(" / ")[0])) nodeFor(f);
                 const projOrder = [
+                  ...(nodes.has(PERSONAL_PROJECT) && !sidebarSort.projects.some((p) => p.name === PERSONAL_PROJECT) ? [PERSONAL_PROJECT] : []),
                   ...sidebarSort.projects.map((p) => p.name).filter((n) => nodes.has(n)),
-                  ...[...nodes.keys()].filter((k) => !k.includes(" / ") && k !== NO_FOLDER && !sidebarSort.projects.some((p) => p.name === k)).sort((a, b) => a.localeCompare(b)),
+                  ...[...nodes.keys()].filter((k) => !k.includes(" / ") && k !== NO_FOLDER && k !== PERSONAL_PROJECT && !sidebarSort.projects.some((p) => p.name === k)).sort((a, b) => a.localeCompare(b)),
                   ...(nodes.has(NO_FOLDER) ? [NO_FOLDER] : []),
                 ];
                 const countOf = (n: BotFolder): number => n.rows.length + n.kids.reduce((a, k) => a + countOf(k), 0);
                 const folderNode = (n: BotFolder, depth: number): ReactNode => {
                   const open = !shutBotProjects.includes(n.path);
-                  const label = n.path === NO_FOLDER ? tr(NO_FOLDER) : n.name;
+                  const label = n.path === NO_FOLDER ? tr(NO_FOLDER) : n.path === PERSONAL_PROJECT ? tr("Personal") : n.name;
                   const isProjDrop = botDrop?.kind === "project" && botDrop.name === n.path;
                   const kids = [...n.kids].sort((a, b) => a.name.localeCompare(b.name));
                   return (
@@ -8502,6 +8584,26 @@ export function App() {
           )}
           {loaded && phone && !botsMode && tab === "archived" && archiveNext && !query.trim() && <ArchiveMore key={archiveNext} onMore={() => loadArchive(archiveNext)} />}
         </div>
+        {phone && phoneTab === "tasks" && loaded && !query.trim() && (tab === "input" || tab === "working") && (
+          // The phone's Chats: Later, Scheduled and Archived as one row of tiles under the list; each opens its list.
+          <nav className="phone-tiles" aria-label={tr("More lists")}>
+            {([
+              ["reminders", "Later", "clock", byTab.reminders.length], // i18n-ignore
+              ["workflows", "Scheduled", "calendar", byTab.workflows.length], // i18n-ignore
+              ["archived", "Archived", "archive", Math.max(archiveTotal, byTab.archived.length)], // i18n-ignore
+            ] as const).map(([id, label, icon, n]) => {
+              const Ic = I[icon];
+              return (
+                // design-lint: allow one third of the tile row, styled as a Settings-card cell (css/phone-tiles.css)
+                <button key={id} type="button" className="phone-tile" onClick={() => switchTab(id)}>
+                  <Ic />
+                  <span className="phone-tile-label">{tr(label)}</span>
+                  {n > 0 && <span className="phone-tile-n">{n}</span>}
+                </button>
+              );
+            })}
+          </nav>
+        )}
         {!loaded && (botsMode || !phone) && (
           <div className="side-drawers skeleton-drawers" aria-hidden="true">
             <div className="skeleton-drawer" />
@@ -8657,22 +8759,22 @@ export function App() {
               </span>
               {tr("Chats")}
             </button>
-            <button type="button" className={phoneTab === "todos" ? "on" : ""} onClick={() => setPhoneTab("todos")}>
-              <span className="pt-icon">
-                <I.check />
-                {todoCount > 0 && <span className="pt-badge">{todoCount}</span>}
-              </span>
-              To-dos
-            </button>
-            <button type="button" className="pt-new" onClick={() => setCreating(true)} aria-label={tr("New chat")}>
-              <span><I.plus /></span>
-            </button>
             <button type="button" className={phoneTab === "bots" ? "on" : ""} onClick={() => setPhoneTab("bots")}>
               <span className="pt-icon">
                 <I.bot />
                 {loaded && botsNeedCount > 0 && <span className="pt-badge">{botsNeedCount}</span>}
               </span>
               {tr("Bots")}
+            </button>
+            <button type="button" className="pt-new" onClick={() => setCreating(true)} aria-label={tr("New chat")}>
+              <span><I.plus /></span>
+            </button>
+            <button type="button" className={phoneTab === "todos" ? "on" : ""} onClick={() => setPhoneTab("todos")}>
+              <span className="pt-icon">
+                <I.check />
+                {todoCount > 0 && <span className="pt-badge">{todoCount}</span>}
+              </span>
+              To-dos
             </button>
             <button type="button" onClick={() => setSettings("general")}>
               <span className="pt-icon">
@@ -8801,7 +8903,9 @@ export function App() {
         onClose={closeToolTab}
         onHide={task && !creating ? hideTaskPanel : undefined}
         full={panelFullHere}
-        onFull={() => setPanelFull((f) => !f)}
+        // Full screen only with a tool on screen: the launcher alone has nothing to enlarge (the button did nothing there,
+        // since `panelFullHere` needs a tab, and left `panelFull` on for the next tool).
+        onFull={panelHere === "tabs" ? () => setPanelFull((f) => !f) : undefined}
       >
         {/* One page per Preview tab (`instKey`: a task can have several), each kept mounted while another shows.
             A page loads only once it was shown since the app started: kept previews of other tasks do not all load
@@ -8859,7 +8963,7 @@ export function App() {
           return <TerminalPane key={key} spec={spec} docked hidden={!(panelHere && panelActive === tab && task?.id === id)} onClose={() => closeShell(id, tab)} />;
         })}
         {panelHere && task && !creating && panelVisible.filter((id) => !["preview", "browser", "terminal"].includes(toolOf(id))).map((id) => (
-          <div key={id} className={`rp-pane${toolOf(id) === "chat" ? " rp-chat" : ""}`} hidden={id !== panelActive} role="tabpanel">
+          <div key={`${task.id}:${id}`} className={`rp-pane${toolOf(id) === "chat" ? " rp-chat" : ""}`} hidden={id !== panelActive} role="tabpanel">
             {toolOf(id) === "changes" && <ChangesView taskId={task.id} onOpen={(f) => { const tab = instanceOf(task.id, "files"); openInFiles(instKey(task.id, tab), f); openTool(tab); }} />}
             {toolOf(id) === "files" && <FilesView taskId={task.id} store={instKey(task.id, id)} folder={folderName(task.cwd)} />}
             {toolOf(id) === "chat" && id === panelActive && sideChatPane}

@@ -359,12 +359,12 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
         }
 
         Head(tr(M.ADVANCED))
-        LabeledRow(tr(M.IMPORT), tr("Bring in what Claude Code saved in its own memory folders (also runs every 6 hours)")) {
+        LabeledRow(tr(M.IMPORT), tr("Bring in what Claude Code, Codex and Antigravity kept in their own memories (also runs every 6 hours)")) {
             OutlinedButton(onClick = {
                 busy = true
                 scope.launch {
                     runCatching { call.send<MemoryImport>("/api/memory/import") }
-                        .onSuccess { r -> val k = r.imported.size + r.updated.size; note = Note(true, if (k == 0) tr("Nothing new in Claude Code's memory.") else if (k == 1) tr("{n} note from Claude Code imported.", "n" to k) else tr("{n} notes from Claude Code imported.", "n" to k)); load() }
+                        .onSuccess { r -> val k = r.imported.size + r.updated.size; note = Note(true, if (k == 0) tr("Nothing new in the models' own memories.") else if (k == 1) tr("{n} note imported from the models' own memories.", "n" to k) else tr("{n} notes imported from the models' own memories.", "n" to k)); load() }
                         .onFailure { note = failed(it) }
                     busy = false
                 }
@@ -1261,7 +1261,7 @@ internal fun siteOf(text: String): String {
 }
 
 /**
- * Settings › Agent browser (web AgentBrowserPage): on a server the live view (the app's own, the Browser tab), one row
+ * Settings › Agent browser (web AgentBrowserPage): on a server the live view (the app's own, also behind the Chats screen's globe), one row
  * that opens Network exit per site (its own page, like the web's `browser-sites`) and the sites signed out after each
  * task (only an admin changes the two lists); with a paired computer, Your Chrome there (the Taskdesk extension, and
  * retrying failed browser steps on the computer). `server` false: a single computer, only Your Chrome.

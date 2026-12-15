@@ -134,7 +134,7 @@ is then the provider's account, so it is the one to keep in a vault:
 - A fill without an approval asks the phone: a push, and the request on Settings → Passwords and keys → Your devices → Website logins (site, item, vault, task,
   reason). Requests of one task within 2 minutes join the open request: one push, one card, one Face ID. The phone
   approves the revision it showed (`rev`): an item that joined since is refused until the person looks again; once
-  approved, nothing joins. At most 4 requests per task in 10 minutes. A site with no known item asks for one vault
+  approved, nothing joins. At most 4 requests per task in 10 minutes that the person did not approve (open, denied, failed): approved ones never count, so a workflow that asks again on every run is not locked out after a yes. A site with no known item asks for one vault
   at a time.
 - Approve: Face ID, the phone opens the sealed token(s) and sends them over the phone listener (Tailscale + the
   person's bearer token). A token must hash to the one of the vault's setup (`tokenHash`). Taskdesk fetches exactly the request's item(s) with them (one `item get` each; a site with
