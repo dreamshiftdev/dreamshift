@@ -8066,10 +8066,10 @@ export function App() {
             {(() => {
               // Every row has a second line: one status word (web/rowstatus.ts), never empty. The coloured dot sits left of both lines.
               const offered = offeredToMe(t, myId());
-              const st = offered ? tr("{name} hands this over to you · take it over?", { name: personName(t.ownerOffer?.from) }) : rowStatus(t, v, run) || tr("Done");
+              const st = offered ? tr("From {name} · take it over?", { name: personName(t.ownerOffer?.from) }) : rowStatus(t, v, run) || tr("Done");
               return (
                 <span className={`srow-st ${offered ? "srow-st-offer" : ""}`} title={st}>
-                  {theirs && <span className="srow-owner">{personName(t.owner)} · </span>}
+                  {theirs && !offered && <span className="srow-owner">{personName(t.owner)} · </span>}
                   <span className="srow-st-text">{st}</span>
                 </span>
               );

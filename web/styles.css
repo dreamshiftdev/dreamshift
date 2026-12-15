@@ -3147,6 +3147,7 @@ a.ib-at:hover { text-decoration: underline; }
 .srow[data-k="limit"] { --k: var(--warn); }
 .srow[data-k="done"], .srow[data-k="later"], .srow[data-k="flow"], .srow[data-k="idle"] { --k: var(--ink-faint); }
 .srow-st { display: none; }
+.srow-st.srow-st-offer { display: block; font-size: var(--fs-2xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .srow-st-text { overflow: hidden; text-overflow: ellipsis; }
 .srow[data-k="work"] .srow-st { color: var(--ink-faint); font-weight: 400; }
 
