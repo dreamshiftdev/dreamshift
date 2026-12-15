@@ -203,6 +203,8 @@ struct TaskListView: View {
         // one. One modifier, so this long chain stays quick for the type checker.
         .modifier(TabFallbacks(hasIssues: store.issueList != nil, botsOn: botsOn, tab: $tab))
         .background { keyboardShortcuts }
+        // The shortcut hint after a tap on a main action with a keyboard connected (PhoneKeys.swift).
+        .overlay(alignment: .bottom) { KeyHintPill().padding(.bottom, 96) }
         // The tab bar stays under an open chat, as in Apple's apps. It does not shrink on scroll
         // (`tabBarMinimizeBehavior`): on the closed iPhone Duo the bar lives in the side strip, and the shrunk bar left
         // two empty glass capsules under the reply box.
@@ -354,8 +356,31 @@ struct TaskListView: View {
             Button(tr("To-dos")) { tab = todosTab }.keyboardShortcut(botsOn ? "3" : "2")
             Button(tr("Settings")) { tab = .settings }.keyboardShortcut(botsOn ? "4" : "3")
             Button(tr("Refresh")) { Task { await store.refresh() } }.keyboardShortcut("r")
+            // The web's main keys (PhoneKeys.swift, web/phonekeys.cases.json); a chat's own keys are TaskDetailView's.
+            // ⌘N is the list's New task button.
+            KeyCommands(ids: ["tasks.new", "tasks.next", "tasks.previous", "task.undo", "taskdesk.settings"], except: ["⌘N"]) { id, _ in key(id) }
         }
         .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    /// A key of the list's (PhoneKeys): New task, J/K through the open list, Undo of the last decision, Settings.
+    private func key(_ id: String) {
+        switch id {
+        case "tasks.new":
+            tab = .tasks
+            showNew = true
+        case "tasks.next", "tasks.previous":
+            tab = .tasks
+            if let to = PhoneKeys.step(list.map(\.id), open: selected, by: id == "tasks.next" ? 1 : -1) { open(to) }
+        case "task.undo":
+            guard let f = store.flash, let u = f.undo else { return }
+            store.flash = nil
+            u()
+            if let id = f.reopen { openFromFlash(id) }
+        case "taskdesk.settings":
+            tab = .settings
+        default: break
+        }
     }
 
     /// New priority cards: the newest one not on screen gets the heads-up; one already shown goes once it is answered.
@@ -444,6 +469,7 @@ struct TaskListView: View {
             ZStack(alignment: .bottom) {
             if let f = store.flash, !taskOpen {
                 FlashBar(flash: f, undo: {
+                    HardwareKeyboard.shared.tapped("undo")
                     store.flash = nil
                     f.undo?()
                     if let id = f.reopen { openFromFlash(id) }
@@ -1167,7 +1193,7 @@ struct TaskListView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showNew = true } label: { Label(tr("New task"), systemImage: "square.and.pencil") }
+                    Button { HardwareKeyboard.shared.tapped("new"); showNew = true } label: { Label(tr("New task"), systemImage: "square.and.pencil") }
                         .keyboardShortcut("n")
                 }
             }

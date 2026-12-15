@@ -202,7 +202,7 @@ export const providerLimitedUntil = (person: string | null | undefined, provider
  * the provider has room again, and immediately wakes waiting limited tasks of `person` if a ready subscription has room
  * (instead of waiting for the 30 s `tick()` timer while the UI already offers "Continue on <provider>").
  */
-export function noteProviderStatus(person: string | null | undefined, st: Provider & { ready: boolean; usage?: { pct: number; resetsAt?: number | null }[] }) {
+export function noteProviderStatus(person: string | null | undefined, st: Provider & { ready: boolean; codexSessionVerified?: boolean; usage?: { pct: number; resetsAt?: number | null }[] }) {
   const who = person ?? null;
   if (!st.ready || st.kind === 'claude') return;
   const until = exhaustedUntil(st.usage);
@@ -223,7 +223,7 @@ export function noteProviderStatus(person: string | null | undefined, st: Provid
       !transientTries.has(t.id) &&
       !fallbackChecking.has(t.id) &&
       (t.owner ?? null) === who &&
-      (t.provider || 'claude') !== st.id,
+      ((t.provider || 'claude') !== st.id || (st.kind === 'codex' && !!t.limitSignedOut && !!st.codexSessionVerified)),
   );
   if (waiting) void resumeOnFallback();
 }
@@ -269,13 +269,17 @@ function fitsTask(p: Provider, task: Task): boolean {
  * out of quota or signed out. Only subscriptions (Claude, ChatGPT, Google; never pay per use or local models) that are
  * ready for the owner, can run where the task runs and are not limited, in the person's order or most room left first
  * (Settings › AI providers), and only one whose live check passes (signed in, no window at 100 %). `except`: the provider it
- * leaves. Null when none fits; the task then waits as before.
+ * leaves. `retrySignedOut`: recovery may live-probe the current provider again after its sign-in was restored.
+ * Null when none fits; the task then waits as before.
  */
-async function pickSubscription(task: Task, except: string | null): Promise<Provider | null> {
+async function pickSubscription(task: Task, except: string | null, retrySignedOut = false): Promise<Provider | null> {
   if (task.incognito) return null;
   const person = task.owner ?? null;
+  const retry = (p: Provider) => retrySignedOut && p.id === except && p.kind === 'codex';
   const ok = (p: Provider) => {
-    if (p.id === except || blocksReloginProvider(task, p) || skips(task, p.id) || providerLimits.limited(person, p.id) || probeExhausted.limited(person, p.id)) return false;
+    // A restored sign-in is the one exception to the cooldown: the live check below must be allowed to retry the same
+    // account, or a task with no other subscription would wait for a message even after its automatic re-login worked.
+    if ((p.id === except && !retry(p)) || blocksReloginProvider(task, p) || skips(task, p.id) || (!retry(p) && providerLimits.limited(person, p.id)) || probeExhausted.limited(person, p.id)) return false;
     if (!fitsTask(p, task)) return false;
     return p.kind === 'claude' ? claudeReadyFor(person) : looksReady(p, person);
   };
@@ -302,7 +306,7 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
     if (p.kind === 'claude') return p;
     const st = await statusOf(p);
     if (blocksReloginProvider(task, p)) continue;
-    if (st?.ready) {
+    if (st?.ready && (!retry(p) || st.codexSessionVerified)) {
       const until = exhaustedUntil(st.usage);
       if (until !== null) {
         probeExhausted.mark(person, p.id, until);
@@ -320,7 +324,7 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
     for (const p of failed) {
       const st = await statusOf(p);
       if (blocksReloginProvider(task, p)) continue;
-      if (st?.ready) {
+      if (st?.ready && (!retry(p) || st.codexSessionVerified)) {
         const until = exhaustedUntil(st.usage);
         if (until !== null) {
           probeExhausted.mark(person, p.id, until);
@@ -6628,10 +6632,22 @@ export async function resumeOnFallback(): Promise<number> {
     if (t.provider && getProvider(t.provider).id !== t.provider) continue;
     fallbackChecking.add(t.id);
     try {
-      const to = await pickSubscription(t, t.provider || 'claude');
+      const provider = t.provider || 'claude';
+      const to = await pickSubscription(t, provider, !!t.limitSignedOut);
       const cur = getTask(t.id);
       if (!to || !cur || cur.pending !== 'limit' || cur.status === 'archived' || running.has(cur.id) || blocksReloginProvider(cur, to)) continue;
       const from = getProvider(cur.provider);
+      if (to.id === provider) {
+        if (from.id !== provider || !cur.limitSignedOut) continue;
+        // The automatic re-login fixed the provider the task already uses. Keep its model and its way back to the
+        // provider it came from; only the sign-in cooldown and the waiting state end.
+        providerLimits.clear(cur.owner ?? null, to.id);
+        updateTask(cur.id, { limitResetsAt: null });
+        activity(cur.id, 'account', `${to.name} is signed in again`);
+        void send(cur.id, `${to.name} is signed in again. Continue where you stopped.`, 'continue', 'system');
+        n++;
+        continue;
+      }
       const model = await modelOn(to, cur);
       if (getTask(cur.id)?.pending !== 'limit' || running.has(cur.id) || blocksReloginProvider(cur, to)) continue;
       const back = backOf(cur, from, to);

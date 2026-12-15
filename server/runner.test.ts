@@ -667,6 +667,63 @@ test('a waiting Codex re-login skips the target login and can resume on a differ
   assert.equal(task.limitFrom, null);
 });
 
+test('a signed-out Codex account resumes itself after signing in again', async (t) => {
+  const { resumeOnFallback } = await import('./runner.ts');
+  const accounts = await import('./accounts.ts');
+  codexFallback(t);
+  const oldRelogin = process.env.TASKDESK_RELOGIN;
+  process.env.TASKDESK_RELOGIN = 'off';
+  accounts.accountProblemHit('xorg', { reason: 'Test: no Claude account for Kim', auth: false }, 'kim');
+  accounts.accountProblemHit('test', { reason: 'Test: no Claude account for Kim', auth: false }, 'sam');
+  t.after(() => {
+    if (oldRelogin === undefined) delete process.env.TASKDESK_RELOGIN;
+    else process.env.TASKDESK_RELOGIN = oldRelogin;
+    accounts.accountWorked('xorg');
+    accounts.accountWorked('test');
+  });
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-fb', owner: 'kim', createdBy: { kind: 'person', person: 'kim' } });
+  const prefix = path.join(log, unitForTask(task.id));
+  fs.writeFileSync(prefix + '.events', JSON.stringify({ type: 'turn.failed', error: { message: '401 Unauthorized' } }) + '\n');
+  fs.writeFileSync(prefix + '.failure', '');
+  await send(task.id, 'hello', 'continue', 'person', undefined, { person: 'sam' });
+  assert.equal(store.getTask(task.id)!.limitSignedOut, true);
+  assert.equal(starts(task.id, 'codex'), 1);
+
+  // Local login status already says signed in, while the actual account request still returns 401.
+  const home = path.join(log, 'td-kim');
+  const appServer = path.join(home, 'app-server.cjs');
+  const restored = path.join(home, 'codex-login-restored');
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(appServer, `
+    require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+      const { id, method } = JSON.parse(line);
+      if (!id) return;
+      const denied = method === 'account/rateLimits/read' && !require('node:fs').existsSync(${JSON.stringify(restored)});
+      console.log(JSON.stringify(denied ? { id, error: { code: 401, message: 'Unauthorized' } } : { id, result: {} }));
+    });
+  `);
+  t.after(() => {
+    fs.rmSync(appServer, { force: true });
+    fs.rmSync(restored, { force: true });
+  });
+  assert.equal(await resumeOnFallback(), 0);
+  assert.equal(starts(task.id, 'codex'), 1);
+
+  // The re-login restored the same account; no other subscription has room.
+  fs.writeFileSync(restored, '');
+  codexWorks(task.id);
+  fs.rmSync(prefix + '.failure');
+  const moved = await resumeOnFallback();
+  await until('the Codex retry settles', () => starts(task.id, 'codex') === 2 && !store.getTask(task.id)!.busy);
+
+  assert.equal(moved, 1);
+  const current = store.getTask(task.id)!;
+  assert.equal(current.provider, 'codex-fb');
+  assert.notEqual(current.pending, 'limit');
+  assert.equal(current.limitSignedOut, null);
+  assert.equal(store.getEvents(task.id).filter((e) => e.kind === 'error').length, 0);
+});
+
 test('the failed-turn wait never runs the failed provider by itself (#2867)', async (t) => {
   const { resumeOnFallback, resumeOnServerAccount } = await import('./runner.ts');
   // Given: five minutes after the failed turn, Codex still out.

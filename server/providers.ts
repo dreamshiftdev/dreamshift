@@ -89,6 +89,8 @@ export type ProviderStatus = Provider & {
   loginMethods: LoginMethod[];
   /** The provider's own docs (the wizard's "Open docs"). */
   docs?: string;
+  /** The ChatGPT rate-limit request succeeded with this Codex sign-in. */
+  codexSessionVerified?: boolean;
   usage?: UsageWindow[];
   limitedUntil?: number | null;
 };
@@ -726,10 +728,10 @@ export async function codexPlan(person: string | null | undefined, account?: str
 }
 
 /** Reads the signed-in ChatGPT plan's rate limits from Codex's own app-server over stdio (no model call, ~100 ms). */
-async function readCodexUsage(bin: string, person: string | null | undefined, timeout = 6_000, account?: string): Promise<UsageWindow[]> {
+async function readCodexUsage(bin: string, person: string | null | undefined, timeout = 6_000, account?: string): Promise<UsageWindow[] | null> {
   const raw = await readCodexLimits(bin, person, timeout, account);
   if (raw !== undefined) codexPlans.set(planKey(person, account), { plan: codexPlanOf(raw), at: Date.now() });
-  return raw ? parseCodexRateLimits(raw) : [];
+  return raw ? parseCodexRateLimits(raw) : null;
 }
 
 /** Codex app-server's `account/rateLimits/read` result; null when it answered with an error (no ChatGPT sign-in),
@@ -1443,7 +1445,7 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
         codexRpc(bin, person, 'account/read', 6_000, account),
       ]);
       const email = providerEmail((identity as { account?: { email?: unknown } } | null)?.account?.email);
-      return { ...base, email, ready: true, status: r.out.split('\n')[0], loginCommand: login, ...(usage.length ? { usage } : {}) };
+      return { ...base, email, ready: true, status: r.out.split('\n')[0], loginCommand: login, ...(usage ? { codexSessionVerified: true } : {}), ...(usage?.length ? { usage } : {}) };
     }
     const shared = wrapperHasSharedFrom() ? sharedGrantFor(p, person) : null;
     if (shared) {
@@ -1454,7 +1456,7 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
           codexRpc(bin, shared.source, 'account/read', 6_000, account),
         ]);
         const email = providerEmail((identity as { account?: { email?: unknown } } | null)?.account?.email);
-        return { ...base, email, ready: true, sharedFrom: shared.source, status: sr.out.split('\n')[0], loginCommand: login, ...(usage.length ? { usage } : {}) };
+        return { ...base, email, ready: true, sharedFrom: shared.source, status: sr.out.split('\n')[0], loginCommand: login, ...(usage ? { codexSessionVerified: true } : {}), ...(usage?.length ? { usage } : {}) };
       }
     }
     return { ...base, ready: false, status: 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login };
