@@ -69,10 +69,20 @@ export type LoopOptions = LoopHooks & {
   /** Before each tool call (`tool`: the name Claude Code would see, Bash or mcp__server__tool): `block` refuses it with
    *  that text, `input` runs it with other arguments (loophooks.ts: the person's PreToolUse hooks, Bot levels). */
   guard?: (tool: string, input: Record<string, unknown>) => Promise<{ block?: string; input?: Record<string, unknown> } | null>;
+  /** After a tool call that worked (not refused, not failed, not stopped): what to tell the model about it, added to
+   *  the result (loophooks.ts `loopAfter`: the person's PostToolUse hooks). */
+  after?: (tool: string, input: Record<string, unknown>, result: string) => Promise<string | null>;
+  /** Before the turn's message goes to the model: `block` refuses it (the model never sees it), `context` goes to the
+   *  model with it (loophooks.ts `loopPrompt`: the person's UserPromptSubmit hooks). Not for `/compact`. */
+  prompt?: (message: string) => Promise<{ block?: string; context?: string } | null>;
+  /** When the model answers without a tool call: a text keeps the turn going, with that text to the model (loophooks.ts
+   *  `loopStop`: the person's Stop hooks). `active`: a Stop hook already sent the model back in this turn. */
+  stop?: (active: boolean) => Promise<string | null>;
   fetch?: typeof fetch;
 };
 
-export type LoopResult = { lastText: string; steps: number; stopped: 'end' | 'max_steps' | 'aborted'; sessionId: string };
+/** `blocked`: a UserPromptSubmit hook refused the message (`blocked` says why); the session did not change. */
+export type LoopResult = { lastText: string; steps: number; stopped: 'end' | 'max_steps' | 'aborted' | 'blocked'; sessionId: string; blocked?: string };
 
 /** An API answered with an error status: the runner maps 402/429 and quota texts to a limit. */
 export class LoopHttpError extends Error {
@@ -552,6 +562,10 @@ function orAbort<T>(p: Promise<T>, signal: AbortSignal | undefined, stopped: T):
   });
 }
 
+/** How often Stop hooks may send the model back in one turn: each time is another paid model call, and a hook that
+ *  ignores `stop_hook_active` would else run the turn to `maxSteps`. */
+export const STOP_HOOK_MAX = 5;
+
 const CUT_NOTE = '\n\n[Taskdesk: this answer was cut: the model reached its output limit.]';
 
 /** One turn: `message` from the person (or Taskdesk), then model and tools until the model answers without tools. */
@@ -566,7 +580,11 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
     save();
     return { lastText: '', steps: 0, stopped: 'end', sessionId: s.id };
   }
-  s.messages.push({ role: 'user', content: message });
+  // UserPromptSubmit, as in Claude Code: a hook may refuse the message, or add context the model gets with it.
+  const hook = o.prompt && !o.signal?.aborted ? await o.prompt(message) : null;
+  if (o.signal?.aborted) return { lastText: '', steps: 0, stopped: 'aborted', sessionId: s.id };
+  if (hook?.block) return { lastText: '', steps: 0, stopped: 'blocked', sessionId: s.id, blocked: hook.block };
+  s.messages.push({ role: 'user', content: hook?.context ? `${message}\n\n[UserPromptSubmit hook]\n${hook.context}` : message });
   save();
   const ext = new Map((o.tools ?? []).map((t) => [t.name, t]));
   const builtins = o.builtins === false ? [] : BUILTINS;
@@ -580,6 +598,7 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
   let lastText = '';
   const max = o.maxSteps ?? 150;
   const turn = Date.now().toString(36);
+  let stopHooks = 0;
   for (let step = 0; step < max; step++) {
     if (o.signal?.aborted) return { lastText, steps: step, stopped: 'aborted', sessionId: s.id };
     // Compact when the whole call nears the window and the messages are what fills it (a big system prompt or many
@@ -616,7 +635,16 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
       lastText = text;
       o.onText?.(text);
     }
-    if (!toolCalls.length) return { lastText, steps: step + 1, stopped: 'end', sessionId: s.id };
+    if (!toolCalls.length) {
+      // Stop, as in Claude Code: a hook may send the model back with a reason (a test gate, a status page to update).
+      const again = o.stop && stopHooks < STOP_HOOK_MAX && !o.signal?.aborted ? await o.stop(stopHooks > 0) : null;
+      if (o.signal?.aborted) return { lastText, steps: step + 1, stopped: 'aborted', sessionId: s.id };
+      if (!again) return { lastText, steps: step + 1, stopped: 'end', sessionId: s.id };
+      stopHooks++;
+      s.messages.push({ role: 'user', content: `[Stop hook]\n${again}` });
+      save();
+      continue;
+    }
     for (const c of toolCalls) {
       let args: Record<string, unknown> = {};
       let result: ToolResult;
@@ -635,6 +663,11 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
         else if (builtinNames.has(name)) result = await runBuiltin(name, args, { cwd: o.cwd, env: o.env, signal: o.signal });
         else if (ext.has(name)) result = await orAbort(ext.get(name)!.call(args), o.signal, stopped);
         else result = { text: `There is no tool "${name}". Use one of: ${[...builtinNames, ...ext.keys()].join(', ')}.`, isError: true };
+        // PostToolUse, as in Claude Code: only after a call that worked; what a hook says goes to the model with it.
+        if (known && !result.isError && o.after && !o.signal?.aborted) {
+          const said = await o.after(display, args, result.text);
+          if (said) result = { ...result, text: `${cut(result.text)}\n\n[PostToolUse hook]\n${said}` };
+        }
       } catch (e) {
         if (!(e instanceof SyntaxError)) o.onTool?.(c.id, display, args);
         result = { text: e instanceof SyntaxError ? `The arguments are not valid JSON (${e.message}). Call the tool again with a JSON object.` : `Error: ${(e as Error).message}`, isError: true };
