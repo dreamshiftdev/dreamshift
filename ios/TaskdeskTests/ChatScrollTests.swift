@@ -56,4 +56,12 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertNil(ChatScroll.cardShift(old: ("c", 900), new: ("c", 960), reading: true, atEnd: true), "at the bottom: it follows")
         XCTAssertNil(ChatScroll.cardShift(old: nil, new: ("c", 960), reading: true, atEnd: false), "a card that just opened")
     }
+
+    func testBottomChange() {
+        XCTAssertEqual(ChatScroll.bottomChange(wasAt: false, isAt: true, oldY: 100, newY: 400), true, "scrolled to the bottom")
+        XCTAssertEqual(ChatScroll.bottomChange(wasAt: true, isAt: false, oldY: 400, newY: 300), false, "scrolled up")
+        XCTAssertNil(ChatScroll.bottomChange(wasAt: true, isAt: false, oldY: 400, newY: 400), "a new row made the content taller: still following")
+        XCTAssertNil(ChatScroll.bottomChange(wasAt: true, isAt: false, oldY: 400, newY: 430), "the chat moving down towards the new row")
+        XCTAssertNil(ChatScroll.bottomChange(wasAt: true, isAt: true, oldY: 400, newY: 460), "still at the bottom")
+    }
 }
