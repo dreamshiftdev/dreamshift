@@ -77,6 +77,7 @@ import { PreviewList } from "./PreviewList.tsx";
 import { OPEN_FILE_EVENT, chatPath, type OpenFileDetail } from "./filetree.ts";
 import { baseName } from "./sidepane.ts";
 import { RightPanel, useChangeCounts, type LauncherItem, type PanelTab } from "./RightPanel.tsx";
+import { widgetToOpen } from "./previews.ts";
 import { CLOSED, activeTab, closeTab, keepOnly, filePath, hidePanel, instKey, instOf, instanceFor, instId, isNarrow, nextInstance, openTab, panelMode, readAll, restore, setOne, showPanel, splitKey, toggleTab, toolOf, visibleTabs, writeAll, type PanelTabs, type TabId, type Tool } from "./paneltabs.ts";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { triggerDetail } from "./modeloptions.ts";
@@ -1330,6 +1331,20 @@ export function App() {
   // Previews shown at least once since the app started (App's render below mounts only these).
   const shownPreviews = useRef(new Set<string>());
   const previewsRef = useRef(previews);
+  // The widgets this device opened beside the chat, per task (the newest one's time), and since when it has the rule
+  // (widgets from before it stay in the chat). `widgetToOpen` below.
+  const widgetSeen = useRef<Record<string, number>>((() => {
+    try {
+      return JSON.parse(store.get("widgetSeen") ?? "{}") as Record<string, number>;
+    } catch {
+      return {};
+    }
+  })());
+  const [widgetSince] = useState(() => {
+    const at = Number(store.get("widgetSince")) || Date.now();
+    store.set("widgetSince", String(at));
+    return at;
+  });
   previewsRef.current = previews;
   const panelRef = useRef(panel);
   panelRef.current = panel;
@@ -2744,11 +2759,10 @@ export function App() {
           // another task's agent never takes the person to its task (that felt like a jump to a random task).
           // `from`: the task whose agent asked (server/tools.ts `ui`).
           const from = String(msg.from ?? "");
-          // A widget page (server/tools.ts `widget`) also opens beside the chat, where there is room: on a phone or a
-          // narrow window the preview would take the chat's place, so it stays in the chat only.
-          // A widget of a task not on screen (a Bot, a scheduled run, the chat) waits in that task's Preview list: no
-          // note, no switch of the side panel (widgets come often and unasked, unlike the agent's open_artifact).
-          if (msg.widget && (window.matchMedia("(max-width: 700px)").matches || String(msg.from ?? msg.taskId ?? "") !== selectedRef.current)) return;
+          // A widget page (server/tools.ts `widget`) opens through the task's Preview list instead (`widgetToOpen`): beside
+          // the chat as soon as the task's new list arrives, or when the person comes to the task, never with a note
+          // (widgets come often and unasked, unlike the agent's open_artifact).
+          if (msg.widget) return;
           if (from && from !== selectedRef.current) {
             if (msg.action === "open_artifact" && msg.taskId && settingsSection(String(msg.url ?? ""))) {
               // Taskdesk's own Settings waits in its task and opens beside the chat when the person comes to it.
@@ -4283,6 +4297,23 @@ export function App() {
   // Changes in the launcher with its +N −M: read while the launcher shows.
   const changeCounts = useChangeCounts(task && !creating && devOn && !task.incognito ? task.id : null, launcher || panelOpen === "empty");
   openTaskRef.current = task && !creating ? task.id : null;
+  // The agent's newest widget page (server/tools.ts `widget`) opens beside the chat when the person is in its task and
+  // this device has not shown it yet: also when it came while another task was open, before a reload or on another
+  // device, so a card below it ("1 · …, 2 · …") never points to a page out of sight (web/previews.ts `widgetToOpen`,
+  // the phone apps' unseen page). Once per widget and device: a page the person closed stays closed until a newer one.
+  const newWidget = task && !creating && !task.incognito ? widgetToOpen(task.previews, widgetSeen.current[task.id], widgetSince) : null;
+  useEffect(() => {
+    if (!task || !newWidget) return;
+    widgetSeen.current = { ...widgetSeen.current, [task.id]: newWidget.at };
+    store.set("widgetSeen", JSON.stringify(widgetSeen.current));
+    const safe = safeHref(newWidget.url);
+    if (!safe) return;
+    const tab = instanceOf(task.id, "preview");
+    const open = previewsRef.current[instKey(task.id, tab)];
+    if (open && !open.closed && open.url === safe && panelActiveRef.current === tab) return;
+    setPreviewFor(task.id, { label: newWidget.label, url: safe }, tab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.id, newWidget?.url, newWidget?.at]);
   // Settings beside the chat shares the right column with the panel: the one opened last shows, so opening a tab (a
   // key, a button, the agent) closes Settings. New task closes it too (it would take the whole window over New task).
   const besideOn = useRef(false);
