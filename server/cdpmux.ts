@@ -5,6 +5,7 @@
 // Agents can be paused (their messages wait until resume) and their activity per tab is tracked for the live view's
 // "agent is using this tab" bar. Message contents are never logged (typed text and pasted keys pass through here).
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
@@ -86,7 +87,7 @@ export class SocketTransport extends EventEmitter {
 
 /** Methods an agent may not call: closing or crashing the shared browser (the service owns its life). Extensions.* too:
  * only Taskdesk loads extensions (its live video, livevideo.ts), and an agent may not read their storage. */
-const AGENT_BLOCKED = new Set(['Browser.close', 'Browser.crash', 'Browser.crashGpuProcess', 'Target.exposeDevToolsProtocol']);
+const AGENT_BLOCKED = new Set(['Browser.close', 'Browser.crash', 'Browser.crashGpuProcess', 'Target.exposeDevToolsProtocol', 'Target.openDevTools']);
 /**
  * A URL the server browser may open: http(s) or about:blank, the address bar's rule (navUrl in browser.ts). Nothing
  * else (file:, chrome:, devtools:, view-source:, data:, javascript:, extension pages): Chrome runs as the service's
@@ -108,7 +109,7 @@ export function webUrl(s: string): string | null {
  * A file an agent may put into a page's file input (DOM.setFileInputFiles): Chrome runs as the service's user, so a
  * path there could upload a file only the service may read (its data, tokens, a teammate's task folder) to a site the
  * agent chose. Only a file every local user may read anyway passes: an absolute path whose real file has the
- * others-read bit and whose folders all have the others-search bit (umask 022, the agent's own uploads). Tests
+ * others-read bit and whose folders all have the others-search bit (an agent may need chmod o+r and o+x on its folders first, with a umask like 027). Tests
  * `server/cdpfileinput.test.ts`.
  */
 export function publicFile(p: unknown): boolean {
@@ -123,6 +124,35 @@ export function publicFile(p: unknown): boolean {
     }
   } catch {
     return false;
+  }
+}
+/** Largest file an agent may upload (the live view's limit too). */
+const STAGE_MAX = 50 * 1024 * 1024;
+/** How long a staged copy stays (the page reads it when it submits or reads the input). */
+const STAGE_KEEP_MS = 60 * 60_000;
+/**
+ * A copy of an agent's upload file the page gets instead of the agent's path, or null when publicFile refuses it.
+ * Chrome reads a file input's file only when the page uses it (submit, FileReader), by path: the agent could point the
+ * checked path at a file of the service by then (a symlink or a rename). The copy is read through the descriptor
+ * whose mode was checked and lives in a folder of the service's own (`dir`, 0700).
+ */
+export function stageFile(p: unknown, dir: string): string | null {
+  if (!publicFile(p)) return null;
+  let fd = -1;
+  try {
+    fd = fs.openSync(fs.realpathSync(p as string), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    const st = fs.fstatSync(fd);
+    if (!st.isFile() || !(st.mode & 0o004) || st.size > STAGE_MAX) return null;
+    const into = fs.mkdtempSync(path.join(dir, 'agent-upload-'));
+    fs.chmodSync(into, 0o700);
+    const out = path.join(into, path.basename(p as string));
+    fs.writeFileSync(out, fs.readFileSync(fd), { mode: 0o600 });
+    setTimeout(() => fs.rmSync(into, { recursive: true, force: true }), STAGE_KEEP_MS).unref();
+    return out;
+  } catch {
+    return null;
+  } finally {
+    if (fd >= 0) fs.closeSync(fd);
   }
 }
 /** Agent calls that load the URL in their `url` (when given and not empty: a new tab without one is blank); it must pass webUrl. */
@@ -361,6 +391,8 @@ export class CdpMux extends EventEmitter {
    * only on tabs; the wait keeps the agent's order (it runs in the client's input chain).
    */
   pace: ((target: string, method: string, params: Record<string, unknown>) => number) | null = null;
+  /** Where agents' upload files are copied for Chrome (stageFile): a folder of the service's own Chrome can read. */
+  stageDir: () => string = () => os.tmpdir();
   private readonly transport: Transport;
 
   constructor(transport: Transport) {
@@ -583,8 +615,15 @@ export class CdpMux extends EventEmitter {
     }
     const answer = (error: string) => c.sink(JSON.stringify({ id: m.id, error: { code: -32000, message: error }, ...(m.sessionId ? { sessionId: m.sessionId } : {}) }));
     if (c.kind === 'agent' && (AGENT_BLOCKED.has(m.method) || m.method.startsWith('Extensions.'))) return answer(`${m.method} is not allowed here: Taskdesk owns this browser.`);
-    if (c.kind === 'agent' && m.method === 'DOM.setFileInputFiles' && !(Array.isArray(m.params?.files) && (m.params.files as unknown[]).every(publicFile)))
-      return answer('DOM.setFileInputFiles: only files every user of this computer may read can be uploaded here (chmod o+r, folders o+x).');
+    // Local files into a page: a file input, or the files of a drop (Input.dispatchDragEvent's data.files).
+    if (c.kind === 'agent' && (m.method === 'DOM.setFileInputFiles' || m.method === 'Input.dispatchDragEvent')) {
+      const holder = (m.method === 'DOM.setFileInputFiles' ? m.params : m.params?.data) as Record<string, unknown> | undefined;
+      if (holder?.files !== undefined || m.method === 'DOM.setFileInputFiles') {
+        const staged = Array.isArray(holder?.files) ? (holder.files as unknown[]).map((f) => stageFile(f, this.stageDir())) : [null];
+        if (staged.some((f) => f === null)) return answer(`${m.method}: only files every user of this computer may read can be uploaded here (chmod o+r, folders o+x).`);
+        holder!.files = staged;
+      }
+    }
     const url = m.params?.url;
     if (c.kind === 'agent' && AGENT_NAV.has(m.method) && typeof url === 'string' && url !== '' && !webUrl(url)) return answer(`${m.method}: only http(s) pages and about:blank open in this browser.`);
     let sessionId = m.sessionId;

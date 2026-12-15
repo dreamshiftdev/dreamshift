@@ -94,3 +94,35 @@ test('an agent may upload a file every local user may read', async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the page gets a copy: a path swapped after the check still uploads what was checked', async () => {
+  const { CdpMux } = await import('./cdpmux.ts');
+  const chrome = new FakeChrome();
+  const mux = new CdpMux(chrome as unknown as ConstructorParameters<typeof CdpMux>[0]);
+  const answers: { id: number; error?: { message: string } }[] = [];
+  const agent = await mux.addClient('agent', (t) => answers.push(JSON.parse(t)));
+  agent.sessions.add('s-1');
+  mux.targets.set('s-1', 'tab-1');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdpfile-'));
+  fs.chmodSync(dir, 0o755);
+  const file = path.join(dir, 'logo.png');
+  const secret = path.join(dir, 'secret');
+  fs.writeFileSync(file, 'public');
+  fs.chmodSync(file, 0o644);
+  fs.writeFileSync(secret, 'secret', { mode: 0o600 });
+  try {
+    mux.fromClient(agent, JSON.stringify({ id: 1, method: 'DOM.setFileInputFiles', params: { files: [file], backendNodeId: 7 }, sessionId: 's-1' }));
+    mux.fromClient(agent, JSON.stringify({ id: 2, method: 'Input.dispatchDragEvent', params: { type: 'drop', x: 1, y: 1, data: { items: [], files: [secret], dragOperationsMask: 1 } }, sessionId: 's-1' }));
+    await until('answered', () => chrome.sent.some((s) => s.method === 'DOM.setFileInputFiles') && answers.some((a) => a.id === 2));
+    const sent = (chrome.sent.find((s) => s.method === 'DOM.setFileInputFiles')!.params!.files as string[])[0];
+    assert.notEqual(sent, file, 'Chrome got the agent\'s own path');
+    fs.rmSync(file);
+    fs.symlinkSync(secret, file);
+    assert.equal(fs.readFileSync(sent, 'utf8'), 'public');
+    assert.equal(path.basename(sent), 'logo.png');
+    assert.ok(answers.find((a) => a.id === 2)?.error, 'a drop of a private file is refused');
+    assert.ok(!chrome.sent.some((s) => s.method === 'Input.dispatchDragEvent'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

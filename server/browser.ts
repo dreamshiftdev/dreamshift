@@ -217,6 +217,7 @@ export class ServerBrowser {
     });
     const transport = new PipeTransport(proc.stdio[3] as NodeJS.WritableStream, proc.stdio[4] as NodeJS.ReadableStream);
     const mux = new CdpMux(transport);
+    mux.stageDir = uploadRoot;
     this.mux = mux;
     mux.on('agentTouch', (targetId: string) => touchedBy(this.opts.name, targetId));
     const settle = (m: CdpMux | null) => {
@@ -353,6 +354,7 @@ export class ServerBrowser {
       const stale = r.adopted && Array.isArray(r.proxyArgs) && JSON.stringify(r.proxyArgs) !== JSON.stringify(want);
       const transport = new SocketTransport(sock, head.subarray(nl + 1));
       const m = new CdpMux(transport);
+      m.stageDir = uploadRoot;
       mux = m;
       this.mux = m;
       m.on('agentTouch', (targetId: string) => touchedBy(o.name, targetId));
