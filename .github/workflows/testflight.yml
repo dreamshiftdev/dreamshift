@@ -153,10 +153,16 @@ jobs:
           grep -q "MARKETING_VERSION: \"$VERSION\"" project.yml || echo "::warning::ios/project.yml MARKETING_VERSION is not package.json's $VERSION; the build uses $VERSION."
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           set -o pipefail
-          xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Release -destination 'generic/platform=iOS' \
+          if ! xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Release -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/Taskdesk.xcarchive" -allowProvisioningUpdates \
             -authenticationKeyPath "$ASC_KEY_FILE" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" archive | tail -40
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" archive > "$RUNNER_TEMP/archive.log" 2>&1; then
+            # Swift diagnostics often scroll past the final archive summary.
+            awk '/(^|: )error:/ && !seen[$0]++ { print "::error::" $0 }' "$RUNNER_TEMP/archive.log"
+            tail -40 "$RUNNER_TEMP/archive.log"
+            exit 1
+          fi
+          tail -40 "$RUNNER_TEMP/archive.log"
       - name: Upload to TestFlight
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
