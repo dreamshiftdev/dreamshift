@@ -1,5 +1,5 @@
 // The server's name as people see it (Settings › Environments, the place pickers, the server switcher, the phone apps):
-// "Server by <name>", where <name> is the name the person who set the server up gave in the welcome tour ("Your name",
+// "<name>'s server", where <name> is the name the person who set the server up gave in the welcome tour ("Your name",
 // onboarding.ts `hello`). Computed when read, never stored: every server that still showed its automatic host name
 // (os.hostname(), often a provider's "ubuntu-4gb-fsn1-1") shows the new name at once, and a later change of the name in
 // Settings › Profile follows. Places a person added and named themselves (places.json) keep their own names.
@@ -9,8 +9,8 @@ import { RESERVED_NAMES, cleanName, isMultiplayer, listPeople } from './people.t
 import { getSettings, type Language } from './settings.ts';
 
 const LABEL: Record<Language, { by: (name: string) => string; none: string }> = {
-  en: { by: (name) => `Server by ${name}`, none: 'Your server' },
-  de: { by: (name) => `Server von ${name}`, none: 'Dein Server' },
+  en: { by: (name) => `${name}'s server`, none: 'Your server' },
+  de: { by: (name) => `${name}${/[sßxz]$/i.test(name) ? "'" : 's'} Server`, none: 'Dein Server' },
 };
 
 /** A login or service name is no person's name ("root", "taskdesk", "ubuntu"): then the label has none. */
@@ -33,7 +33,7 @@ export function ownerName(): string | null {
   return clean && !NOT_A_NAME.has(clean.toLowerCase()) ? clean : null;
 }
 
-/** "Server by Alex" / "Server von Alex"; "Your server" without a name. Outside server mode "This computer". */
+/** "Alex's server" / "Alex' Server" (German, after s, x, z: "Alexs Server" is wrong, so "Max' Server"); "Your server" without a name. Outside server mode "This computer". */
 export function serverLabel(lang: Language = 'en', owner: string | null = ownerName()): string {
   if (!isServer()) return 'This computer';
   const l = LABEL[lang] ?? LABEL.en;

@@ -8,7 +8,7 @@ import { api, type Link } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Button, Dot, Empty, IconButton, Select, Shimmer, Kbd } from "./ui.tsx";
 import { Omnibox } from "./Omnibox.tsx";
-import { matches, recordVisit, type HistEntry } from "./omnibox.ts";
+import { addressOrSearch, looksLikeUrl, matches, recordVisit, searchUrl, type HistEntry } from "./omnibox.ts";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { isServerMode, linkTarget } from "./mode.ts";
@@ -779,6 +779,19 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   const openAddress = (text: string) => {
     const want = text.trim();
     if (!want) return;
+    // Words (not an address or a file path): a Google search, as in a browser's address bar.
+    if (!looksLikeUrl(want) && (/\s/.test(want) || !/[./]/.test(want))) {
+      const q = searchUrl(want);
+      if (framed) openExternal(q);
+      else {
+        try {
+          void ref.current?.loadURL(q).catch(() => {});
+        } catch {
+          // not attached yet
+        }
+      }
+      return;
+    }
     if (framed) {
       const start = new URL(frameSrc(preview.url), location.href);
       const scope = /^\/preview\/[\w-]+\//.exec(start.pathname)?.[0] ?? "/";
@@ -793,7 +806,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       if (/^https?:\/\//i.test(want)) openExternal(want);
       return;
     }
-    const url = /^[a-z]+:\/\//i.test(want) ? want : /^(localhost|127\.|\[::1\])/.test(want) ? `http://${want}` : `https://${want}`;
+    const url = addressOrSearch(want);
     if (!/^https?:\/\//i.test(url)) return;
     try {
       void ref.current?.loadURL(url).catch(() => {});
@@ -830,12 +843,13 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
             value={framed ? frameUrl || new URL(frameSrc(preview.url), location.href).href : here || preview.url}
             show={(u) => shownAddress(u, preview.url)}
             title={title}
-            placeholder={tr("Type an address")}
+            placeholder={tr("Search Google or type an address")}
             history={(q) => {
               // A task's files: only pages under this preview's folder; else only pages that are no task's files.
               const scope = framed ? new URL(/^\/preview\/[\w-]+\//.exec(new URL(frameSrc(preview.url), location.href).pathname)?.[0] ?? "/", location.href).href : null;
               return matches(previewHistory().filter((e) => (scope ? e.url.startsWith(scope) : !isFilePreview(e.url))), q, Date.now());
             }}
+            searchLabel={(q) => tr("Search Google for “{q}”", { q })}
             onGo={(text) => openAddress(text)}
             onForget={forgetPreview}
           />
@@ -1118,7 +1132,7 @@ function PickComment({ pick, view, onDone }: { pick: Picked; view: HTMLElement |
 
 /** The preview's address bar history, on this device (pages the preview showed, newest first). */
 const PREVIEW_HISTORY = "previewHistory";
-function previewHistory(): HistEntry[] {
+export function previewHistory(): HistEntry[] {
   try {
     const list = JSON.parse(localStorage.getItem(PREVIEW_HISTORY) ?? "[]");
     return Array.isArray(list) ? (list as HistEntry[]) : [];
@@ -1143,6 +1157,6 @@ function rememberPreview(url: string, title: string) {
   }
   savePreviewHistory(recordVisit(list, url, title, Date.now()));
 }
-function forgetPreview(url: string) {
+export function forgetPreview(url: string) {
   savePreviewHistory(previewHistory().filter((e) => e.url !== url));
 }

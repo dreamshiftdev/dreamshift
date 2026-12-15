@@ -141,7 +141,13 @@ is then the provider's account, so it is the one to keep in a vault:
   no known item first lists the vault's titles and URLs once) and drops the token right away. Only those items'
   secrets (username, password, TOTP secret) stay in the service's memory, for 2 hours (`minutes` per person,
   default 120), for that task and those sites. A new site or another task asks again.
-- End now on the phone, the end of the time, or a restart forget them. Deny is final for that request.
+- End now (on the phone, or in the app: Settings › Passwords and keys › Website logins now, ⌫ there, or ⌘K "End
+  now: …"), the end of the time, or a restart forget them. Deny is final for that request. End now in the app works
+  without the phone: ending only takes rights away, so the person's own browser or desktop app may do it (never an
+  agent: `POST /api/approvals/end` refuses them). The same list exists for protected connectors (Connectors › Account
+  access now) and Computer guard grants (Your computer › Computer access now); a computer grant ended in the app
+  goes to the computer unsigned (`guard-end`), which only drops it, so a server can still never make or stretch one
+  (`server/liveaccess.ts`, `server/routes/approvals.ts`).
 - A request has no time limit: it stays open (on the phone, on the Mac and in the app) until the person approves or
   denies it, also across a restart of the service (it holds no secret: task, reason, sites, item titles). It closes
   when its task is archived, deleted or handed over to another person (`server/taskapprovals.ts`, `endedBy: task`,
