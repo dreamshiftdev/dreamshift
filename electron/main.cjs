@@ -2137,6 +2137,17 @@ function openShareWindow(shareId) {
       cb({ requestHeaders: mesh.withSecret(d.requestHeaders, d.url, shareUrl, meshNode?.secret) }),
     );
   }
+  // The shared page stays on its share: a new window (target=_blank, window.open) and a link elsewhere open in the
+  // default browser, like the main window's links, never as another app window without an address bar.
+  shareWin.webContents.setWindowOpenHandler(({ url }) => {
+    openInBrowser(url);
+    return { action: 'deny' };
+  });
+  shareWin.webContents.on('will-navigate', (e, url) => {
+    if (mesh.staysInShare(url, URL, shareId, shareWin.webContents.getURL())) return;
+    e.preventDefault();
+    openInBrowser(url);
+  });
   void shareWin.loadURL(shareUrl ? `${shareUrl}/` : `${URL.replace(/\/$/, '')}/s/${shareId}/`);
 }
 

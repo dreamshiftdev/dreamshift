@@ -354,6 +354,26 @@ function shareOrigin(baseUrl, shareId) {
   }
 }
 
+/** Whether a share link's window may go to `rawUrl` itself: the share's own origin (`shareOrigin`), or, where there is
+ *  none, the server's `/s/<id>/`; also the site the window already shows (`currentUrl`, where the share redirected,
+ *  such as a share's tailnet address), unless that is the server's own origin. Any other address opens in the default
+ *  browser, so a shared page cannot turn the window into a page of another site. */
+function staysInShare(rawUrl, baseUrl, shareId, currentUrl = '') {
+  try {
+    const u = new URL(String(rawUrl || ''));
+    const base = new URL(baseUrl);
+    const own = shareOrigin(baseUrl, shareId);
+    if (own ? u.origin === own : u.origin === base.origin && (u.pathname === `/s/${shareId}` || u.pathname.startsWith(`/s/${shareId}/`))) return true;
+    let here = null;
+    try {
+      here = new URL(String(currentUrl || '')).origin;
+    } catch {}
+    return /^https?:$/.test(u.protocol) && u.origin === here && here !== base.origin;
+  } catch {
+    return false;
+  }
+}
+
 /** For the preview's session: the secret only on requests to a share's own origin on this app's proxy
  *  (`http://<id>.share.localhost:<port of baseUrl>`, also its WebSocket), nothing else. */
 function withShareSecret(requestHeaders, reqUrl, baseUrl, secret) {
@@ -423,6 +443,7 @@ module.exports = {
   firstPage,
   withSecret,
   shareOrigin,
+  staysInShare,
   parseShareUrl,
   withShareSecret,
 };
