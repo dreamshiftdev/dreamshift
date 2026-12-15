@@ -22,8 +22,8 @@ test('addPreview: newest first, one per address, keeps the old label, at most MA
   l = store.addPreview(l, 'https://b.example.com/', 'B', 2);
   l = store.addPreview(l, 'https://a.example.com/', '', 3);
   assert.deepEqual(l, [
-    { url: 'https://a.example.com/', label: 'A', at: 3 },
-    { url: 'https://b.example.com/', label: 'B', at: 2 },
+    { url: 'https://a.example.com/', label: 'A', at: 3, rev: 3 },
+    { url: 'https://b.example.com/', label: 'B', at: 2, rev: 2 },
   ]);
   for (let i = 0; i < 40; i++) l = store.addPreview(l, `https://x${i}.example.com/`, '', 10 + i);
   assert.equal(l.length, store.MAX_PREVIEWS);

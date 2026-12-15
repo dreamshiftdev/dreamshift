@@ -78,7 +78,7 @@ import { previewKind, previewName, previewTabName } from "./previews.ts";
 import { OPEN_FILE_EVENT, chatPath, type OpenFileDetail } from "./filetree.ts";
 import { baseName } from "./sidepane.ts";
 import { RightPanel, useChangeCounts, type LauncherItem, type PanelTab } from "./RightPanel.tsx";
-import { widgetToOpen } from "./previews.ts";
+import { newerRevs, widgetToOpen } from "./previews.ts";
 import { CLOSED, activeTab, closeTab, keepOnly, filePath, hidePanel, instKey, instOf, instanceFor, instId, isNarrow, nextInstance, openTab, panelMode, readAll, restore, setOne, showPanel, splitKey, toggleTab, toolOf, visibleTabs, writeAll, type PanelTabs, type TabId, type Tool } from "./paneltabs.ts";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { triggerDetail } from "./modeloptions.ts";
@@ -1335,9 +1335,10 @@ export function App() {
   // comes to it; `closed` once it was shown, so the Preview chip and V open it again. Never a page in the preview.
   // A newer page in the task's preview takes its place (`setPreviewFor`).
   const [settingsAsks, setSettingsAsks] = useState<Record<string, Link & { closed?: boolean }>>({});
-  const [previews, setPreviews] = useState<Record<string, Link & { closed?: boolean }>>(() => {
+  // `rev`: the page's version (server/previewwatch.ts); a newer one reloads the open pane (ArtifactPane).
+  const [previews, setPreviews] = useState<Record<string, Link & { closed?: boolean; rev?: number }>>(() => {
     try {
-      return JSON.parse(store.get("previews") ?? "{}") as Record<string, Link & { closed?: boolean }>;
+      return JSON.parse(store.get("previews") ?? "{}") as Record<string, Link & { closed?: boolean; rev?: number }>;
     } catch {
       return {};
     }
@@ -1365,6 +1366,11 @@ export function App() {
     return at;
   });
   previewsRef.current = previews;
+  // A page's newer version reaches the open pane without a click (server/previewwatch.ts: the agent wrote the file
+  // again or opened it again; also when this window missed the agent's own message, e.g. after a reconnect).
+  useEffect(() => {
+    setPreviews((p) => newerRevs(p, serverTasks) ?? p);
+  }, [serverTasks]);
   const panelRef = useRef(panel);
   panelRef.current = panel;
   /** A task's panel before it has an entry of its own: what it had open before the tabs (paneltabs.ts `restore`). */
@@ -1401,7 +1407,7 @@ export function App() {
   const setPreviewList = useCallback((key: string, on: boolean) => setPreviewLists((m) => (!!m[key] === on ? m : { ...m, [key]: on })), []);
   /** A task's preview opens a page or closes. `tab`: which Preview tab (a task can have several, each with its own
    *  page). Opening without a tab creates a new one, even when the link is already open. */
-  const setPreviewFor = useCallback((taskId: string, link: Link | null, tab?: TabId) => {
+  const setPreviewFor = useCallback((taskId: string, link: (Link & { rev?: number }) | null, tab?: TabId) => {
     const at = tab ?? (link
       ? nextInstance(panelAllRef.current.get(taskId) ?? panelDefault(taskId), "preview")
       : instanceOf(taskId, "preview"));
@@ -1414,7 +1420,7 @@ export function App() {
     changePanel(taskId, (s) => (link ? openTab(s, at) : here ? keepOnly(closeTab(s, at), toolThereRef.current) : closeTab(s, at)));
     setPreviews((p) => {
       const n = { ...p };
-      if (link) n[key] = { label: link.label, url: link.url };
+      if (link) n[key] = { label: link.label, url: link.url, ...(link.rev ? { rev: link.rev } : {}) };
       // Only the task's first Preview tab keeps a closed page for V; another tab's page goes with its tab.
       else if (dead || instOf(at) > 1) delete n[key];
       else if (n[key]) n[key] = { ...n[key], closed: true };
@@ -2792,7 +2798,7 @@ export function App() {
               setSettingsAsks((m) => ({ ...m, [id]: { label: msg.label ?? "", url: String(msg.url) } }));
             } else if (msg.action === "open_artifact" && msg.taskId && msg.url) {
               const safe = safeHref(msg.url);
-              if (safe) setPreviewFor(msg.taskId, { label: msg.label ?? "", url: safe }, instanceOf(msg.taskId, "preview"));
+              if (safe) setPreviewFor(msg.taskId, { label: msg.label ?? "", url: safe, rev: typeof msg.rev === "number" ? msg.rev : undefined }, instanceOf(msg.taskId, "preview"));
             } else if (msg.action === "close_artifact" && msg.taskId) setPreviewFor(msg.taskId, null);
             if (["select_task", "open_artifact", "open_browser"].includes(msg.action)) {
               const title = tasksRef.current.find((t) => t.id === from)?.title;
@@ -2832,7 +2838,7 @@ export function App() {
             // A preview for another task waits there: the open task stays open (web/stayput.ts).
             const safe = safeHref(msg.url);
             if (!safe) return;
-            setPreviewFor(msg.taskId, { label: msg.label ?? "", url: safe }, instanceOf(msg.taskId, "preview"));
+            setPreviewFor(msg.taskId, { label: msg.label ?? "", url: safe, rev: typeof msg.rev === "number" ? msg.rev : undefined }, instanceOf(msg.taskId, "preview"));
             const show = agentTarget(String(msg.taskId), selectedRef.current);
             if (show) {
               setSelected(show);

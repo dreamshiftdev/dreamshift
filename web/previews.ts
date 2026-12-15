@@ -127,3 +127,19 @@ export function widgetToOpen<P extends { url: string; at: number }>(previews: P[
   if (!p || previewThumb(p.url) !== 'page') return null;
   return p.at > Math.max(seen ?? 0, since) ? p : null;
 }
+
+/** The open preview panes (App's `previews`: one per Preview tab, `<task>` or `<task>~n`) whose page has a newer version
+ *  on its task (`rev`, server/previewwatch.ts: the agent opened it again or wrote its file), with that rev; null when
+ *  none. A pane without a rev yet takes the task's as its start (it loaded the page now anyway). */
+export function newerRevs<L extends { url: string; rev?: number }>(panes: Record<string, L>, tasks: { id: string; previews?: { url: string; rev?: number }[] }[]): Record<string, L> | null {
+  let out: Record<string, L> | null = null;
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  for (const [key, link] of Object.entries(panes)) {
+    const id = key.split("~")[0]!;
+    const rev = byId.get(id)?.previews?.find((p) => p.url === link.url)?.rev;
+    if (!rev || rev <= (link.rev ?? 0)) continue;
+    out ??= { ...panes };
+    out[key] = { ...link, rev };
+  }
+  return out;
+}
