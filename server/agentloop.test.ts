@@ -370,8 +370,8 @@ test('guard: a hook without "timeout" may run 600 s, as in Claude Code; its time
 });
 
 test('a tool output cut through an emoji still goes out as valid JSON', async () => {
-  // 1 + 20,000 emoji is 40,001 UTF-16 units: the cut to 30,000 keeps the first 15,000, which ends in half an emoji.
-  const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: `"${process.execPath}" -e "process.stdout.write('a' + '🎉'.repeat(20000))"` } }] }, { text: 'Seen.' }]);
+  // The output limit bisects an emoji in this string of surrogate pairs.
+  const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: `"${process.execPath}" -e "process.stdout.write('🎉'.repeat(20000))"` } }] }, { text: 'Seen.' }]);
   const r = await runLoop(base(s.url, 'emoji'), 'Print emoji', 'loop-emoji');
   await s.close();
   assert.equal(r.lastText, 'Seen.');
@@ -585,6 +585,13 @@ test('Edit refuses Latin-1 without changing the file', async () => {
   const result = await runBuiltin('Edit', { file_path: file, old_string: 'false', new_string: 'true' }, { cwd: dir });
   assert.equal(result.isError, true);
   assert.deepEqual(fs.readFileSync(file), before);
+});
+
+test('a long command reports the whole omitted count in the text sent to the model', async () => {
+  const { text } = await runBuiltin('Bash', { command: "head -c 200000 /dev/zero | tr '\\0' X; exit 1" }, { cwd: dir });
+  const result = 'Error: ' + text;
+  assert.ok(result.length <= 30_000);
+  assert.equal(Number(result.match(/\[(\d+) characters cut\]/)?.[1]) + (text.match(/X/g) ?? []).length, 200_000);
 });
 
 test('Read does not count a trailing newline as another line', async () => {
