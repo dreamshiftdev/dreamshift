@@ -1034,7 +1034,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const t = getTask(taskId);
         const url = widgetPreview(taskId, ev.id);
         if (!t || !url) return text('Shown in the chat.');
-        // It opens beside the chat from the Preview list (web/previews.ts `widgetToOpen`, the phones' unseen page); the
+        // It opens beside the chat from the Preview list (web/previews.ts `pageToOpen`, the phones' unseen page); the
         // message is for older apps.
         broadcast({ type: 'ui', action: 'open_artifact', url, label: title, widget: true, taskId, from: taskId, ...(isMultiplayer() && t.owner ? { person: t.owner } : {}) });
         return text('Shown in the chat and in the preview next to the chat (on a phone the app offers it as "Opened in the preview"), and kept in the Preview list.');

@@ -344,12 +344,14 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
 
   // A newer version of the same page (the agent opened it again, or its file changed: server/previewwatch.ts): load
   // the agent's page again at once, no click. The address is the same, so nothing else would load it. A new address
-  // mounts a new frame by itself; the first rev a pane sees is where it starts.
-  const seenRev = useRef({ url: given.url, rev: given.rev });
+  // mounts a new frame by itself. A pane without a rev yet (kept from before) starts at the time it loaded: a rev is a
+  // file's time or an open's time, so a later one is a newer version.
+  const seenRev = useRef({ url: given.url, rev: given.rev ?? Date.now() });
   useEffect(() => {
     const was = seenRev.current;
+    if (given.rev === undefined) return;
     seenRev.current = { url: given.url, rev: given.rev };
-    if (was.url !== given.url || given.rev === undefined || was.rev === undefined || given.rev <= was.rev) return;
+    if (was.url !== given.url || given.rev <= was.rev) return;
     if (framed) {
       setLoading(true);
       setFrameLoad(({ key }) => ({ key: key + 1, source: preview.url, src: frameSrc(preview.url) }));

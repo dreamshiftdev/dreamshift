@@ -16,7 +16,6 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 const store = await import('./store.ts');
 const pv = await import('./preview.ts');
 const watch = await import('./previewwatch.ts');
-const { newerRevs } = await import('../web/previews.ts');
 const { until } = await import('./testuntil.ts');
 
 after(() => {
@@ -96,17 +95,4 @@ test('only the newest PER_TASK files of a task are watched; a folder watches its
   assert.ok(!mine.includes('f0.html'));
   // Not a file preview: nothing to watch.
   assert.equal(watch.watchPreview(t.id, 'http://localhost:5173/'), undefined);
-});
-
-test('newerRevs: an open pane takes its task page\'s newer rev; the same or older, or another page, stays', () => {
-  const panes: Record<string, { label: string; url: string; rev?: number }> = { t1: { label: 'A', url: '/a', rev: 1 }, 't1~2': { label: 'B', url: '/b', rev: 5 }, t2: { label: 'C', url: '/c' } };
-  const tasks = [
-    { id: 't1', previews: [{ url: '/a', rev: 3 }, { url: '/b', rev: 5 }] },
-    { id: 't2', previews: [{ url: '/c', rev: 7 }] },
-  ];
-  const n = newerRevs(panes, tasks)!;
-  assert.equal(n.t1.rev, 3);
-  assert.equal(n['t1~2'], panes['t1~2']);
-  assert.equal(n.t2.rev, 7);
-  assert.equal(newerRevs(n, tasks), null);
 });
