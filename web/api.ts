@@ -57,8 +57,8 @@ export type Task = {
   channel?: 'whatsapp' | 'inbox';
   /** An Inbox conversation's session the person wrote to: listed like any task (server/store.ts isHiddenTask). */
   listed?: boolean;
-  /** Automatic model routing (server/modelroute.ts): on while set. */
-  route?: { pick: 'pending' | 'opus' | 'sonnet'; reason?: string; up?: boolean; /** this task's own Automatic mode (none: the person's setting) */ mode?: RouteMode } | null;
+  /** Automatic model and effort routing (server/modelroute.ts): on while set. */
+  route?: { pick: 'pending' | 'opus' | 'sonnet'; effort?: 'low' | 'medium' | 'high'; reason?: string; up?: boolean; /** this task's own Automatic mode (none: the person's setting) */ mode?: RouteMode } | null;
   id: string;
   title: string;
   prompt: string;
