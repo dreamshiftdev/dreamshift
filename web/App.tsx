@@ -25,10 +25,10 @@ import { chatOf as storedChat, hasChat, liveEvent, loadedChats, olderOf, partSta
 import { applyDelta, chatLoadError, chatsToTrim, newerVersion, openChatToLoad, prependPage, reloadOnReconnect, trimChat } from "./chatload.ts";
 import { CHAT_CAP, CHAT_PAGE, CHAT_TAIL } from "./chattail.ts";
 import { reportError } from "./errors.ts";
-import { OPEN_FIND, fold, hasFolded } from "./find.ts";
+import { OPEN_FIND, fold } from "./find.ts";
 import { TO_NEWEST } from "./ChatScroll.tsx";
 import { hasPr, prQuery } from "./prs.ts";
-import { askArchive, foundInArchive, type ArchiveFound } from "./tasksearch.ts";
+import { askArchive, foundInArchive, taskMatches, type ArchiveFound } from "./tasksearch.ts";
 import {
   AccountSwitch,
   TaskModel,
@@ -110,7 +110,7 @@ import { promptFor, switchNotice, type SwitchComputer } from "./bindswitch.ts";
 import { BIND_SWITCH, BIND_SWITCH_CLOSED, BindSwitchDialog } from "./BindSwitch.tsx";
 import { CHANNEL_CHOICES, channelName, failureState, kindLabel, nightlyLine, REPORT_CHOICES, trackWarning, updateLine, type CareReports, type CareStatus } from "./care.ts";
 import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
-import { autoHideMs, ended, serverBefore, serverFeed, type ServerBefore, type UpdateFeed } from "./updateprogress.ts";
+import { autoHideMs, ended, serverBefore, serverFeed, updateView, type ServerBefore, type UpdateFeed } from "./updateprogress.ts";
 import { Toast, type ToastState } from "./Toast.tsx";
 import { ClipToast } from "./ClipToast.tsx";
 import { CLIP_EVENT } from "./clipboard.ts";
@@ -158,7 +158,7 @@ import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, ca
 import { parseRoute, routeHash, sameRoute, settingsSection, type Route } from "./route.ts";
 import { catalogEntries, hitWhere, searchSettings, settingsRows } from "./settingssearch.ts";
 import { PRIVACY_URL, webSettingsSections } from "./settingstree.ts";
-import { BrowserNotify, WebPushRow, LinkWhere, NameField, ProfilePictureField, Settings, SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle, SubpageRow, type SettingsId, type SettingsSection } from "./Settings.tsx";
+import { BrowserNotify, WebPushKinds, WebPushRow, LinkWhere, NameField, ProfilePictureField, Settings, SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle, SubpageRow, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { closePageForTerm, reopenPageForTerm } from "./termsettings.ts";
 import { appendStream, clearStream } from "./streamstore.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
@@ -1492,7 +1492,7 @@ export function App() {
     const mark = (el: Field | null, cls: string | null) => {
       el?.classList.remove("dictating", "polishing");
       if (el && cls) el.classList.add(cls);
-      // The reply box paints its Listening pill from this. A class on the textarea alone is not enough:
+      // The reply box paints its recording pill from this. A class on the textarea alone is not enough:
       // the composer re-renders on each live word and would drop it, and :has() restyles the box on every key.
       window.dispatchEvent(new CustomEvent("taskdesk:hold-mark", { detail: { el, cls } }));
     };
@@ -1575,11 +1575,11 @@ export function App() {
       const l: Live = { el: null, start: 0, sep: "", text: "", pending: null, off: false };
       live = l;
       if (id) byId.set(id, l);
+      // Hold to talk and hands-free type only into the reply box. Another field (New task, Settings, search) is left alone.
+      const composer = composerRef.current;
       const a = document.activeElement;
-      if (isField(a)) return void (attach(l, a), report(`field:${a.tagName}`));
-      // The New task form is open: its text box, not the reply box of the task behind it.
-      const fresh = document.querySelector<HTMLTextAreaElement>(".new-inner textarea");
-      if (fresh) return void (fresh.focus(), attach(l, fresh), report("new-task"));
+      if (document.querySelector(".new-inner") || (isField(a) && a !== composer)) return void (done(l), report("not-chat"));
+      if (composer) return void (a !== composer && composer.focus(), attach(l, composer), report("composer"));
       if (!selected) return void (done(l), report("no-task"));
       openComposer();
       report("opening");
@@ -2216,6 +2216,26 @@ export function App() {
           flash(tr("{computer} follows {channel} from its next update (never back to an older version)", { computer: m.hostName ?? m.name, channel: tr(channelName(c)) }));
         })
         .catch((e) => flash((e as Error).message)),
+    [flash],
+  );
+  // Update now on a paired computer (Settings › Maintenance › Your computers): the answer says it started, there was
+  // nothing to do, or the system's package manager updates it; the steps come with the computer's status (MAC_EVENT).
+  const [computerUpdating, setComputerUpdating] = useState<string | null>(null);
+  const updateComputer = useCallback(
+    (m: PairedMacRow) => {
+      const name = m.hostName ?? m.name;
+      setComputerUpdating(m.id);
+      api
+        .updateComputer(m.id)
+        .then((r) => {
+          void refreshMac();
+          if (r.state === "latest") flash(tr("Taskdesk on {computer} is up to date", { computer: name }));
+          else if (r.state === "package") flash(tr("Taskdesk on {computer} is updated by its system's package manager (sudo apt upgrade or sudo dnf upgrade)", { computer: name }));
+          else flash(tr("Updating Taskdesk on {computer}…", { computer: name }));
+        })
+        .catch((e) => flash((e as Error).message))
+        .finally(() => setComputerUpdating(null));
+    },
     [flash],
   );
   // Settings › Maintenance (docs/care.md): one status call, loaded while the section is open (every 30 s).
@@ -2941,9 +2961,7 @@ export function App() {
     const match = (t: Task) =>
       !q ||
       foundInArchive(t, query, archiveFound) ||
-      hasFolded(t.title, q) ||
-      hasFolded(t.cwd, q) ||
-      hasFolded(t.prompt, q) ||
+      taskMatches(t, q) ||
       (!!pr && hasPr(t.prs, pr));
     // Newest in its list on top; a task keeps its place while it stays in a list (viewAt, server store.ts).
     const sort = (a: Task, b: Task) => (b.viewAt ?? b.updatedAt) - (a.viewAt ?? a.updatedAt);
@@ -3542,6 +3560,8 @@ export function App() {
   // In a browser (server mode, or the web UI on the Mac): a system notification when a task newly needs the person
   // and the tab is in the background. The Mac app does not use it.
   const [notifyOn, setNotifyOn] = useState(() => canNotify() === "on");
+  // This browser's Web Push subscription (Settings › Notifications shows its kinds only while there is one).
+  const [pushEndpoint, setPushEndpoint] = useState<string | null>(null);
   // The task that needs the person, opened from outside (the window came to the front for it, or a click on its
   // notification): Needs you, its chat, off any page.
   const openNeedsYou = useRef((_id: string) => {});
@@ -7003,7 +7023,7 @@ export function App() {
               // channel; the person picks it here, the computer writes it itself (POST /api/mac/update-channel).
               <SetGroup title={tr("Your computers")} tip={tr("The update channel of Taskdesk on each of your computers; the computer switches it itself")}>
                 {macPage.macs.map((m) => (
-                  <ComputerChannelRow key={m.id} m={m} onPick={(c) => pickComputerChannel(m, c)} />
+                  <ComputerChannelRow key={m.id} m={m} onPick={(c) => pickComputerChannel(m, c)} onUpdate={() => updateComputer(m)} busy={computerUpdating === m.id} />
                 ))}
               </SetGroup>
             )}
@@ -7088,11 +7108,13 @@ export function App() {
             <SetTitle title={tr("Notifications")} />
             <SetGroup>
               {!inElectron && <BrowserNotify onChange={setNotifyOn} />}
-              {!inElectron && notifyOn && <WebPushRow />}
+              {!inElectron && notifyOn && <WebPushRow onEndpoint={setPushEndpoint} />}
               {inElectron && <SetSwitch label={tr("Bring Taskdesk to the front when a task needs you")} on={bringToFront} onChange={toggleBringToFront} />}
               <SetSwitch label={tr("Sound when a task needs you")} on={soundOn} onChange={toggleSound} />
               {soundOn && <SoundPick flash={flash} />}
             </SetGroup>
+            {/* The kinds of notifications, like the phones' page: only while this browser has a Web Push subscription. */}
+            {!inElectron && notifyOn && pushEndpoint && <WebPushKinds endpoint={pushEndpoint} />}
           </>
         );
       case "behavior":
@@ -9591,14 +9613,24 @@ function ChannelPicker({ value, onPick }: { value?: UpdateChannel; onPick: (c: U
 }
 
 /** One paired computer in Update settings › Your computers: its channel to pick, or why it cannot be picked now. */
-function ComputerChannelRow({ m, onPick }: { m: PairedMacRow; onPick: (c: UpdateChannel) => void }) {
+function ComputerChannelRow({ m, onPick, onUpdate, busy }: { m: PairedMacRow; onPick: (c: UpdateChannel) => void; onUpdate: () => void; busy: boolean }) {
   const name = m.hostName ?? m.name;
   if (!m.online) return <SetRow label={name} status={tr("Offline: open Taskdesk there to switch its channel")} />;
   if (!m.info?.caps?.includes("update-channel")) return <SetRow label={name} status={tr("Taskdesk there is too old to switch its channel from here: update it there first")} />;
   const cur = CHANNEL_CHOICES.find((c) => c.id === (m.info?.channel ?? "stable")) ?? CHANNEL_CHOICES[0];
+  // Update now on that computer (server/computerupdate.ts): its own install updates, its steps come back here.
+  const feed = m.info?.update ?? null;
+  const step = feed ? updateView(feed) : null;
+  const running = !!feed && !ended(feed);
+  const upToDate = m.info?.available === false;
   return (
-    <SetRow label={name} sub={tr(cur.tip)}>
+    <SetRow label={name} sub={step ? [step.line, step.detail].filter(Boolean).join(" · ") : tr(cur.tip)}>
       <Segmented as="span" label={tr("Channel of {computer}", { computer: name })} value={cur.id} options={CHANNEL_CHOICES.map((c) => ({ value: c.id, label: tr(c.label), tip: tr(c.tip) }))} onChange={(id) => id !== cur.id && onPick(id)} />
+      {m.info?.caps?.includes("update-now") && (
+        <Button size="sm" variant="outline" disabled={busy || running || upToDate} onClick={onUpdate} tip={upToDate ? tr("Taskdesk there is up to date") : tr("Update Taskdesk on {computer} now, to the newest version of its channel", { computer: name })}>
+          {running ? tr("Updating…") : upToDate ? tr("Up to date") : tr("Update now")}
+        </Button>
+      )}
     </SetRow>
   );
 }

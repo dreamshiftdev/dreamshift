@@ -412,9 +412,10 @@ struct MacPage: Decodable {
     /// Every paired computer with its `platform` (mac, windows, linux; missing: a Mac): the Computer guard is a Mac's alone.
     /// `primary`: the default one (agents use it when they name no computer); `host`: its name while it is connected.
     struct Paired: Decodable, Identifiable {
-        /// What the computer said in its hello: its caps (`update-channel`: its channel can be switched from here) and
-        /// its own install's update channel.
-        struct Info: Decodable { var caps: [String]?; var channel: String? }
+        /// What the computer said in its hello: its caps (`update-channel`: its channel can be switched from here;
+        /// `update-now`: Update now from here), its own install's update channel, the step of an update that runs there
+        /// (server/computerupdate.ts) and whether a newer version is out (nil: it cannot say).
+        struct Info: Decodable { var caps: [String]?; var channel: String?; var update: UpdateFeed?; var available: Bool? }
         var id: String
         var platform: String?
         var name: String?
@@ -425,6 +426,7 @@ struct MacPage: Decodable {
         var info: Info?
         var label: String { host ?? hostName ?? name ?? tr("A computer") }
         var canSwitchChannel: Bool { online == true && info?.caps?.contains("update-channel") == true }
+        var canUpdate: Bool { online == true && info?.caps?.contains("update-now") == true }
     }
     var macs: [Paired]?
 }
@@ -646,10 +648,6 @@ struct MeshShareItem: Decodable, Identifiable, Equatable { var id: String; var p
 struct MeshShareMade: Decodable { var share: Share; struct Share: Decodable { var id: String } }
 /// POST /api/mesh/join: the one-time code (valid once, until `expires`).
 struct MeshJoin: Decodable { var code: String; var expires: String }
-/// GET /api/mobile/pair (routes/mobile.ts): the person's own Tailscale pairing link (taskdesk://pair?host&port&token),
-/// for another phone to scan while the Taskdesk network is off; `mesh`: the server is on the Taskdesk network (then
-/// Add a phone makes a network invite link instead). No `url`: no Tailscale here.
-struct MobilePair: Decodable { var url: String?; var mesh: Bool? }
 
 /// Settings › Environments › Load (GET /api/system/history, server/loadhistory.ts; web/Load.tsx's LoadHistory): the
 /// last 1, 7 or 30 days of one-minute samples as chart buckets, the stats and the verdict.
@@ -1593,6 +1591,13 @@ struct API {
         struct R: Decodable { var channel: String }
         return try JSONDecoder().decode(R.self, from: await send("/api/mac/update-channel", method: "POST", body: ["channel": channel, "mac": mac], timeout: 20)).channel
     }
+    /// Settings › Maintenance › Your computers › Update now (POST /api/mac/update): the computer updates its own install.
+    /// Answers `started`, `latest` or `package` (a Linux .deb or .rpm: the system's package manager). With the Computer
+    /// guard on, the server waits for its approval first (up to 90 s).
+    func updateComputer(mac: String) async throws -> String {
+        struct R: Decodable { var state: String }
+        return try JSONDecoder().decode(R.self, from: await send("/api/mac/update", method: "POST", body: ["mac": mac], timeout: 120)).state
+    }
     // Settings › Maintenance (routes/care.ts): the status, and the person's own care settings (`repair`, `reports`, `nightly`).
     func care() async throws -> CareStatus { try JSONDecoder().decode(CareStatus.self, from: await send("/api/care", timeout: 15)) }
     func setCare(_ body: [String: Any]) async throws -> CareStatus {
@@ -1749,8 +1754,6 @@ struct API {
     }
     /// `kind`: "desktop" (a code to paste into the desktop app) or "phone" (a QR code another phone app scans).
     func meshJoin(_ kind: String) async throws -> MeshJoin { try JSONDecoder().decode(MeshJoin.self, from: await send("/api/mesh/join", method: "POST", body: ["kind": kind], timeout: 20)) }
-    /// Add a phone while the Taskdesk network is off: the person's own pairing link (only theirs; the server refuses agents).
-    func mobilePair() async throws -> MobilePair { try JSONDecoder().decode(MobilePair.self, from: await send("/api/mobile/pair", timeout: 20)) }
     /// Settings › Environments › Load: `machine` "computer" for the paired computer's history.
     func loadHistory(days: Int, computer: Bool) async throws -> LoadHistory {
         try JSONDecoder().decode(LoadHistory.self, from: await send("/api/system/history?days=\(days)\(computer ? "&machine=computer" : "")", timeout: 20))

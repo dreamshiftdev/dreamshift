@@ -780,6 +780,17 @@ ipcMain.handle('dictation:toggle', (e) => {
   dict.toggle('taskdesk'); // the mic button in the page: the text goes into the page, also when the window was not active
   return true;
 });
+// The reply box's recording pill (the same one as the mic): ✓ ends the hold, × deletes it.
+ipcMain.handle('dictation:stop', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  dict?.stop();
+  return true;
+});
+ipcMain.handle('dictation:cancel', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  dict?.cancel();
+  return true;
+});
 
 // Settings › Voice › "On this Mac: Apple Speech" (applespeech.cjs): this Mac makes the text of a dictation, also when
 // the app shows a server.
@@ -1665,8 +1676,63 @@ function sendUpdate(p) {
   updProgress = { ...p, at: Date.now() };
   if (UPDATE_ENDS.includes(p.phase)) updManual = false;
   win?.webContents.send('update:progress', updProgress);
+  // The server hears each step too, so the person's phone and the web follow an update of this computer
+  // (server/computerupdate.ts): on Windows and Linux through this app's end of the computer channel, on the Mac app
+  // that carries the service through the progress file its service reads (server/macagent.ts progressHere).
+  computer?.updateProgress?.(updProgress);
+  if (MAC && BUNDLE) writeProgressFile(updProgress);
 }
 const PROGRESS_FILE = path.join(os.homedir(), '.taskdesk', 'update-progress.json');
+function writeProgressFile(p) {
+  try {
+    const keep = Object.fromEntries(['where', 'phase', 'percent', 'received', 'total', 'version', 'message'].filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
+    fs.mkdirSync(path.dirname(PROGRESS_FILE), { recursive: true });
+    fs.writeFileSync(`${PROGRESS_FILE}.tmp`, JSON.stringify({ ...keep, at: Math.round(p.at / 1000) }));
+    fs.renameSync(`${PROGRESS_FILE}.tmp`, PROGRESS_FILE);
+  } catch {}
+}
+// Update now asked from the person's phone or the web (server/computerupdate.ts). The Mac app that carries the service:
+// its service leaves a request file (server/macagent.ts updateHere), taken here every 2 s.
+const REQUEST_FILE = path.join(os.homedir(), '.taskdesk', 'update-request.json');
+function watchUpdateRequests() {
+  // Started again after an update's restart: that update is done (its last step said "restarting").
+  try {
+    const last = JSON.parse(fs.readFileSync(PROGRESS_FILE, 'utf8'));
+    if (last?.phase === 'restarting' && Date.now() / 1000 - Number(last.at) < 30 * 60) writeProgressFile({ where: last.where, phase: 'ready', version: app.getVersion(), at: Date.now() });
+  } catch {}
+  setInterval(() => {
+    let at = 0;
+    try {
+      at = Number(JSON.parse(fs.readFileSync(REQUEST_FILE, 'utf8'))?.at) || 0;
+      fs.rmSync(REQUEST_FILE, { force: true });
+    } catch {
+      return;
+    }
+    if (Date.now() - at < 60_000) {
+      console.log('[update] Update now, asked from another device');
+      remoteUpdate().then((r) => console.log('[update] answered', r));
+    }
+  }, 2_000).unref?.();
+}
+/**
+ * The same update as Update Now here, for a request from another device: without opening a page on this computer. A
+ * Linux .deb or .rpm belongs to the system's package manager (`package`). A downloaded version restarts the app at once,
+ * so the answer goes out first and the restart follows.
+ */
+function remoteUpdate() {
+  if (LINUX && LINUX_KIND !== 'appimage') return Promise.resolve(upd ? 'package' : 'off');
+  if (!upd) return Promise.resolve('off');
+  if (upd.state() === 'ready') {
+    setTimeout(() => updateNow(), 1500);
+    return Promise.resolve('restarting');
+  }
+  return new Promise((resolve) => updateNow(resolve));
+}
+/** Whether a newer version is out, as the updater knows it (null: it cannot say yet). */
+function updateAvailable() {
+  const s = upd?.state();
+  return s === 'ready' || s === 'available' || s === 'downloading' ? true : s === 'latest' ? false : null;
+}
 /** update-mac.sh's progress file as a step, else null (an odd file, or one older than `since`, ms). */
 function readMacProgress(since) {
   let raw;
@@ -1943,6 +2009,8 @@ function startComputer() {
     headers: meshHeaders,
     // Settings › Maintenance › Update settings on the web or the phone: this app's own channel, picked by the person.
     channel: { get: () => ownChannel.now(), set: (c) => updater.setUpdateChannel(c) },
+    // Settings › Maintenance › Your computers › Update now on the web or the phone: this app's own update.
+    update: { now: remoteUpdate, feed: () => updProgress, available: updateAvailable },
     // The Chrome relay's port on the Taskdesk network: the phone app makes a connect code for this Chrome with it.
     chromePort: () => relayPort,
     log: (...a) => console.log('[computer]', ...a),
@@ -3337,6 +3405,7 @@ app.whenReady().then(async () => {
       },
     });
     menu();
+    if (MAC && BUNDLE) watchUpdateRequests();
     // Started by TaskdeskSetup.exe over an installed Taskdesk (see second-instance above).
     if (updater.wantsUpdateNow(process.argv)) updateNow();
   }
