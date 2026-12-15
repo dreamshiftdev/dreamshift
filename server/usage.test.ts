@@ -180,3 +180,20 @@ test("another person's owner-only working task (an Inbox conversation) is not li
   const own = (await accounts.listAccountsFor(ctx)).find((a) => a.id === 'ok')!.tasks.map((x) => x.id);
   assert.ok(own.includes(inbox.id), 'its owner still sees it');
 });
+
+test("an account's tasks leave out what the asker may not read: someone else's Inbox conversation and WhatsApp chat", async () => {
+  const kim = { person: 'kim', actor: { kind: 'person' as const, person: 'kim' } };
+  const make = (title: string, channel?: 'inbox' | 'whatsapp') => {
+    const t = store.createTask({ prompt: 'p', cwd: dir, model: 'opus', owner: 'sam', title, createdBy: { kind: 'person', person: 'sam' }, ...(channel ? { channel } : {}) });
+    store.updateTask(t.id, { status: 'working', account: 'idle' });
+    return t.id;
+  };
+  const plain = make('Fix the build');
+  const mail = make('Re: Your contract', 'inbox');
+  const chat = make('WhatsApp', 'whatsapp');
+  const tasksOf = async (c: typeof ctx) => (await accounts.listAccountsFor(c)).find((a) => a.id === 'idle')!.tasks.map((t) => t.id).sort();
+  // The owner sees all three; a teammate sees the ordinary task (shared, as in the task list) and neither of the others.
+  assert.deepEqual(await tasksOf(ctx), [plain, mail, chat].sort());
+  assert.deepEqual(await tasksOf(kim), [plain]);
+  assert.ok(!JSON.stringify(await accounts.listAccountsFor(kim)).includes('Your contract'));
+});
