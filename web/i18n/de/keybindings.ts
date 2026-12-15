@@ -71,6 +71,7 @@ export const DE_KEYBINDINGS: Record<string, string> = {
   'Server browser: downloaded files': 'Server-Browser: heruntergeladene Dateien',
   'Server browser: pick an element': 'Server-Browser: Element auswählen',
   'Next provider': 'Nächster Anbieter',
+  'Add another account to Codex or Antigravity': 'Weiteres Konto zu Codex oder Antigravity hinzufügen',
   'Previous provider': 'Vorheriger Anbieter',
   'Month before': 'Monat davor',
   'Usage, month': 'Verbrauch, Monat',

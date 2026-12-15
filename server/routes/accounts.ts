@@ -428,7 +428,7 @@ export function register(router: Router) {
         // The order of the agent's accounts (Codex, Antigravity): account ids, and on a shared server the ids of the
         // grants the person may use, across all of the agent's accounts. Saved under the agent's own id.
         const viewer = mp() && ctx.person && ctx.actor.kind !== 'system' && ctx.actor.person === ctx.person ? getPerson(ctx.person) : undefined;
-        if (mp() ? !viewer : ctx.actor.kind === 'system') return json(res, 403, { error: 'A shared server member is required.' });
+        if (mp() ? !viewer : ctx.actor.kind === 'agent' || !!ctx.via) return json(res, 403, { error: 'A shared server member is required.' });
         const body = await readBody(req);
         const base = baseIdOf(p.id);
         const accounts = accountsOf(base);

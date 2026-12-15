@@ -206,7 +206,7 @@ private fun ModelField(model: String, traits: Map<String, JsonPrimitive>, models
     val n = NewTask("", "", null, model, emptyList(), null)
     val pick = ModelRows.Pick(n.provider ?: "", n.modelId ?: "")
     val m = models.firstOrNull { it.provider == pick.provider && it.id == pick.model }
-    val provider = providers.firstOrNull { it.id == pick.provider }
+    val provider = ProviderUsage.agentOf(pick.provider, providers)
     val detail = ModelOptions.detail(optionsOf(models, pick), traits).split(" · ").filter { it.isNotEmpty() }.joinToString(" · ") { tr(it) }
     val name = when (model) { "" -> tr("Default"); "auto" -> tr("Automatic"); else -> m?.label?.ifBlank { null } ?: pick.model }
     // The same outlined field as Folder and Runs on; a layer on top takes the tap (a read-only field keeps its own).

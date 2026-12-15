@@ -452,7 +452,27 @@ data class ChatEvent(
     val accountOrder: List<String>? = null,
     /** The person whose account my tasks use here, when it is not my own. */
     val sharedFrom: String? = null,
+    /** One provider per agent: an agent with more than one account (Codex, Antigravity) carries each account's own
+     *  status here, itself first, in my order, and their ids. A task's `provider` may name one of these ids. */
+    val accounts: List<ProviderUsage>? = null,
+    val accountIds: List<String>? = null,
 ) {
+    /** The accounts listed under the agent (two or more); empty: the agent is its one account. */
+    val accountList: List<ProviderUsage> get() = accounts?.takeIf { it.size > 1 }.orEmpty()
+
+    companion object {
+        /** Agents that take further accounts of their own (codex-2, antigravity-2, …): Add account on their card. */
+        fun takesAccounts(kind: String): Boolean = kind == "codex" || kind == "antigravity"
+
+        /** The agent a task's provider belongs to (server/providers.ts baseIdOf): the provider of that id, else the one
+         *  whose `accountIds` hold it (`codex-3` → OpenAI Codex). Null: no such provider here. */
+        fun agentOf(id: String, list: List<ProviderUsage>): ProviderUsage? =
+            list.firstOrNull { it.id == id } ?: list.firstOrNull { id in it.accountIds.orEmpty() }
+
+        /** The agent's id for a task's provider (`codex-3` → `codex`); the id itself when no provider here claims it. */
+        fun agentId(id: String, list: List<ProviderUsage>): String = agentOf(id, list)?.id ?: id
+    }
+
     /** One account of a provider on a shared server: whose it is (`source`), its owner (a person or "company") and who it is shared with ("*": everyone). */
     @Serializable data class AccountGrant(val id: String = "", val source: String = "", val owner: String = "", val sharedWith: List<String> = emptyList(), val email: String? = null)
     @Serializable data class Window(val group: String = "", val window: String = "", val pct: Double = 0.0, val resetsAt: Double? = null)

@@ -44,6 +44,7 @@ import { appPage, linkChoice, openExternal, openLink, openLinkAs, previewLink, s
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
 import { useModels } from "./Models.tsx";
+import { providerOf } from "./provideraccount.ts";
 import { creditBalance, creditFallbacks, freeFallbacks } from "./defaultModel.ts";
 import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
@@ -1582,7 +1583,7 @@ export function Chat(props: {
   const creditOffers = useMemo(() => (canSwitchModel ? creditFallbacks(providers, task.provider, undefined, awayPlace) : []), [canSwitchModel, providers, task.provider, awayPlace]);
   const fallbackOffers = freeOffers.length > 0 ? freeOffers : creditOffers;
   const currentProviderName = useMemo(
-    () => providers.find((p) => p.id === (task.provider || "claude"))?.name ?? (task.provider || "Claude"),
+    () => providerOf(task.provider, providers)?.name ?? (task.provider || "Claude"),
     [providers, task.provider],
   );
   const [draft, setDraft] = useState(() => {
