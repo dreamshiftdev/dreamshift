@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAttachments } from "./Attach.tsx";
 import { useVoice, VoiceBar, VoiceError, VoiceMic } from "./Voice.tsx";
 import type { Recording } from "./voice.ts";
+import { appendSaid, draftKey } from "./voicetext.ts";
 import { api } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Page } from "./Page.tsx";
@@ -63,7 +64,16 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const files = useAttachments();
-  const voice = useVoice((rec) => rec && void go(rec));
+  const voice = useVoice("hire", (rec) => rec && void go(rec), { label: tr("Hire a Bot") });
+  // A recording stopped from the recording pill while this page was closed: its text waits in the box's saved draft
+  // (voicetext.ts), and comes into the job field here.
+  useEffect(() => {
+    const key = draftKey("hire");
+    const saved = localStorage.getItem(key)?.trim();
+    if (!saved) return;
+    localStorage.removeItem(key);
+    setWant((w) => appendSaid(w, saved));
+  }, []);
   const focusJob = () =>
     setTimeout(() => {
       const el = document.querySelector<HTMLTextAreaElement>(".hire-job");

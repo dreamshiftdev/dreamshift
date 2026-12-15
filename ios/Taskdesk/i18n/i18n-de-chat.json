@@ -492,5 +492,7 @@
  "Local browser": "Lokaler Browser",
  "Open local browser": "Lokalen Browser öffnen",
  "New in the local browser": "Neu im lokalen Browser",
- "Opened in the local browser": "Im lokalen Browser geöffnet"
+ "Opened in the local browser": "Im lokalen Browser geöffnet",
+ "Recording for {title}": "Aufnahme für {title}",
+ "Opens where it records": "Öffnet, wo sie aufnimmt"
 }

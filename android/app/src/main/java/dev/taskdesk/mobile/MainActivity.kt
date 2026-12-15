@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -34,10 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import android.net.Uri
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -142,6 +139,7 @@ class MainActivity : ComponentActivity() {
                 val newTaskLoading by store.newTaskLoading.collectAsState()
                 val offline by store.offline.collectAsState()
                 val me by store.me.collectAsState()
+                val savedMe by store.savedMe.collectAsState()
                 // The person's language from the server: the same setting the web uses.
                 LaunchedEffect(me?.language) { me?.language?.let { I18n.set(this@MainActivity, it); TaskdeskApp.createChannels(this@MainActivity) } }
                 val whoPick by store.who.collectAsState()
@@ -289,7 +287,13 @@ class MainActivity : ComponentActivity() {
                 var replyFocus by remember { mutableStateOf(0) }
                 // The tabs, for the bottom bar (narrow) or the rail (wide) and Ctrl+1…4.
                 // On a shared server only what waits for me (a teammate's tasks and Bots that ask others are not counted).
-                val needs = TeamRule.needsMe(tasks, Viewer.of(me)).size
+                // Until the app knows who it acts as (GET /api/me, else who it was when the list was saved) the Mine filter
+                // cannot work: the list shows its shadow rows and no count, instead of everyone's tasks for a moment
+                // before it switches to mine.
+                val listMe = me ?: savedMe
+                val listTasks = if (listMe == null) emptyList() else tasks
+                val listLoaded = loaded && listMe != null
+                val needs = TeamRule.needsMe(listTasks, Viewer.of(listMe)).size
                 // To-dos: the board (IssuesScreen) when this Taskdesk has it for the phone (GET /api/issues answers), else the plain list.
                 val todosTab = if (issues != null) Store.Tab.ISSUES else Store.Tab.TODOS
                 // Bots for the person (Show Bots and the server's flag): the Bots tab shows, else idle Bots list under Scheduled.
@@ -298,13 +302,13 @@ class MainActivity : ComponentActivity() {
                 // Chats · Bots · To-dos · Settings (the desktop sidebar's). The server browser is no tab: the Chats
                 // screen's globe, a card's sign-in button and Settings open its live view over everything (`liveUrl`).
                 val navTabs = listOfNotNull(
-                    NavTab(tr("Chats"), Icons.AutoMirrored.Filled.List, tab == Store.Tab.TASKS, needs) { store.setTab(Store.Tab.TASKS) },
-                    if (botsOn) NavTab(tr("Bots"), dev.taskdesk.mobile.ui.Glyphs.SmartToy, tab == Store.Tab.BOTS,
+                    NavTab(tr("Chats"), dev.taskdesk.mobile.ui.Glyphs.ChatTab, tab == Store.Tab.TASKS, needs) { store.setTab(Store.Tab.TASKS) },
+                    if (botsOn) NavTab(tr("Bots"), dev.taskdesk.mobile.ui.Glyphs.BotTab, tab == Store.Tab.BOTS,
                         bots.count { it.needsYou && it.channel == null }) { store.setTab(Store.Tab.BOTS) } else null,
                     // The plain list counts its open to-dos (the iPhone's badge); the board has none.
-                    NavTab(tr("To-dos"), Icons.Filled.CheckCircle, tab == Store.Tab.TODOS || tab == Store.Tab.ISSUES,
+                    NavTab(tr("To-dos"), dev.taskdesk.mobile.ui.Glyphs.TodosTab, tab == Store.Tab.TODOS || tab == Store.Tab.ISSUES,
                         if (issues != null) 0 else TodoRules.entries(todos.todos, tasks, me?.person).size) { store.setTab(todosTab) },
-                    NavTab(tr("Settings"), Icons.Filled.Settings, tab == Store.Tab.SETTINGS, alert = brokenLogins > 0) { store.setTab(Store.Tab.SETTINGS) },
+                    NavTab(tr("Settings"), dev.taskdesk.mobile.ui.Glyphs.SettingsTab, tab == Store.Tab.SETTINGS, alert = brokenLogins > 0) { store.setTab(Store.Tab.SETTINGS) },
                 )
                 // A hardware keyboard (Wide.kt `Shortcuts`; the iPad's keys with Ctrl for ⌘).
                 val onKey by androidx.compose.runtime.rememberUpdatedState<(Shortcuts.Key) -> Boolean> { k ->
@@ -330,12 +334,12 @@ class MainActivity : ComponentActivity() {
                 // The task list; with a `pick` it is "Share to…" (a row or Bot takes the share, New task on top).
                 val taskListFor: @Composable (dev.taskdesk.mobile.ui.ListPick?) -> Unit = { pick ->
                     TaskListScreen(
-                        tasks, loaded, error, segment, store::setSegment,
+                        listTasks, listLoaded, error, segment, store::setSegment,
                         onOpen = { id -> newTask = false; if (pick != null) store.shareInto(id) else store.open(id) },
                         onNew = { if (pick != null) store.shareToNew() else { store.loadNewTask(); newTask = true } },
                         workingChip = me?.workingChip == true, offline = offline, bots = bots,
-                        viewer = Viewer.of(me), who = who, onWho = store::setWho, people = people,
-                        whoShown = personal.whoShown(Viewer.of(me).shared), smartOrder = personal.smartOrder, botsOn = botsOn,
+                        viewer = Viewer.of(listMe), who = who, onWho = store::setWho, people = people,
+                        whoShown = personal.whoShown(Viewer.of(listMe).shared), smartOrder = personal.smartOrder, botsOn = botsOn,
                         hidden = hiddenRows, updating = updating, refreshing = refreshing,
                         onRefresh = store::pullRefresh, onRowAction = store::listAction, onPin = store::setPin, onSeen = store::markSeen,
                         archiveMore = archiveMore, onArchiveMore = store::loadArchive,
@@ -476,6 +480,7 @@ class MainActivity : ComponentActivity() {
                             val chat: @Composable () -> Unit = {
                                 ChatScreen(
                                     tasks.firstOrNull { it.id == id }, events, sending, error,
+                                    boxId = id,
                                     chatLoaded = chatLoaded,
                                     loadError = chatLoadError,
                                     onRetryLoad = store::reloadChat,
@@ -690,12 +695,27 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (pairing != null) dev.taskdesk.mobile.ui.ApprovalPopup(store.vault)
-                    // A priority task entered Needs you while its chat is not open: the banner at the top.
-                    headsUp?.let { t ->
-                        if (pairing != null && liveUrl == null) dev.taskdesk.mobile.ui.PriorityBanner(
-                            t, Modifier.align(Alignment.TopCenter),
-                            onOpen = { newTask = false; subpage.value = null; usageReport = false; store.setTab(Store.Tab.TASKS); store.open(t.id) },
-                            onLater = store::laterHeadsUp,
+                    // A priority task entered Needs you while its chat is not open: the banner at the top. Below it, a voice
+                    // recording whose box no screen shows (another task, the list, New task closed): it goes on until the
+                    // person ends it (Recordings).
+                    androidx.compose.foundation.layout.Column(Modifier.align(Alignment.TopCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        val banner = headsUp?.takeIf { pairing != null && liveUrl == null }
+                        banner?.let { t ->
+                            dev.taskdesk.mobile.ui.PriorityBanner(
+                                t,
+                                onOpen = { newTask = false; subpage.value = null; usageReport = false; store.setTab(Store.Tab.TASKS); store.open(t.id) },
+                                onLater = store::laterHeadsUp,
+                            )
+                        }
+                        if (pairing != null) dev.taskdesk.mobile.ui.RecordingPill(
+                            title = { box -> if (box == RecordOwner.NEW_TASK) tr("New task") else tasks.firstOrNull { it.id == box }?.title?.ifBlank { null } ?: tr("Reply") },
+                            modifier = if (banner == null) Modifier.statusBarsPadding() else Modifier,
+                            onOpen = { box ->
+                                subpage.value = null; usageReport = false; liveUrl = null
+                                store.setTab(Store.Tab.TASKS)
+                                if (box == RecordOwner.NEW_TASK) { if (!newTask) store.loadNewTask(); newTask = true } else { newTask = false; store.open(box) }
+                            },
+                            send = { box, wav -> VoiceOutbox.send(this@MainActivity, box, wav, "") },
                         )
                     }
                     toast?.let { t -> ToastBar(t, Modifier.align(Alignment.BottomCenter), onNext = { n -> store.toast.value = null; store.open(n) }, onDone = { if (store.toast.value === t) store.toast.value = null }) }

@@ -326,7 +326,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   // Instant: the task shows and opens at once; uploads still running and the create call go on in the background.
   // Dictation (voicetext.ts): stopping the mic puts the text into the box at the cursor; Start while recording or
   // transcribing starts the task at once and its text follows when it is written down.
-  const voice = useVoice((rec) => {
+  const voice = useVoice('new', (rec) => {
     if (rec) dictate('new', rec, around(textRef.current, document.activeElement === textRef.current));
   });
   const dictation = useDictationBox('new', textRef, setPrompt);

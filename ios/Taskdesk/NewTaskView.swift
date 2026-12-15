@@ -29,9 +29,10 @@ struct NewTaskView: View {
     /// The waiting draft this New task took: it waits again when New task closes without Start (#3123).
     @State private var took: WaitingDraft?
     @FocusState private var focused: Bool
-    // Held, not observed (see TaskDetailView): only the voice row below observes them.
-    @State private var dictation = Dictation()
-    @State private var voice = VoiceNote()
+    // Held, not observed (see TaskDetailView): only the voice row below observes them. Owned by VoiceRecorder, so
+    // closing New task never ends a recording (the RecordingPill shows it until the person ends it).
+    private var dictation: Dictation { VoiceRecorder.shared.box(DictationJobs.newTask).dictation }
+    private var voice: VoiceNote { VoiceRecorder.shared.box(DictationJobs.newTask).voice }
     @StateObject private var files = AttachmentDraft()
     /// Voice tasks whose start failed: their recordings wait here to be sent again.
     @ObservedObject private var voiceOutbox = VoiceOutbox.shared
@@ -170,9 +171,13 @@ struct NewTaskView: View {
             // A share that came while New task is open already.
             .onChange(of: store.shared) { _, _ in takeShared() }
             // A dictated text that is ready goes into the box while New task shows (DictationJobs).
-            .onAppear { DictationJobs.shared.show(DictationJobs.newTask) { said in prompt = LiveSpeech.join(prompt, said) } }
+            .onAppear {
+                DictationJobs.shared.show(DictationJobs.newTask) { said in prompt = LiveSpeech.join(prompt, said) }
+                VoiceRecorder.shared.show(DictationJobs.newTask)
+            }
             .onDisappear {
                 DictationJobs.shared.hide(DictationJobs.newTask)
+                VoiceRecorder.shared.hide(DictationJobs.newTask)
                 if let w = took?.back(text: prompt, newId: String(format: "%08x", UInt32.random(in: .min ... .max))) {
                     store.waitingDrafts.insert(w, at: 0)
                 }
@@ -270,10 +275,8 @@ struct NewTaskView: View {
     /// ✓ in the recording pill: the text comes into the box to edit (DictationJobs; with New task closed it waits as
     /// the next New task's text).
     private func stopToBox() {
-        withAnimation { voice.reset() }
-        guard let file = dictation.finishRecording() else { return }
         let st = store
-        DictationJobs.shared.start(box: DictationJobs.newTask, file: file, heard: dictation.lastHeard, before: prompt, api: store.api) { said in
+        VoiceRecorder.shared.stopToBox(DictationJobs.newTask, before: prompt, api: store.api) { said in
             st.newTaskDraft = LiveSpeech.join(st.newTaskDraft ?? "", said)
         }
     }

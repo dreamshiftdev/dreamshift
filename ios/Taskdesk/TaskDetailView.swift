@@ -694,9 +694,10 @@ struct TaskChat: View {
             }
             #endif
         }
-        .onDisappear { model.stopPoll(); DictationJobs.shared.hide(taskId) }
+        // Leaving the chat never ends a recording (VoiceRecorder): it goes on, and the RecordingPill shows it.
+        .onDisappear { model.stopPoll(); DictationJobs.shared.hide(taskId); VoiceRecorder.shared.hide(taskId) }
         // A dictated text that is ready goes into the box while it shows (else into the saved draft, DictationJobs).
-        .onAppear { DictationJobs.shared.show(taskId) { said in draft = LiveSpeech.join(draft, said) } }
+        .onAppear { DictationJobs.shared.show(taskId) { said in draft = LiveSpeech.join(draft, said) }; VoiceRecorder.shared.show(taskId) }
         // Back in front (from the background or another app): the poll may have stopped or hung on the old network,
         // so it starts again and the chat loads at once (#1322).
         .onChange(of: phase) { _, p in
@@ -1635,10 +1636,8 @@ struct TaskChat: View {
     /// ✓ in the recording pill: the recording stops and its text comes into the box to edit (DictationJobs: it goes on
     /// when the person leaves the task, and then waits in the task's saved draft).
     private func stopToBox() {
-        withAnimation { voice.reset() }
-        guard let file = dictation.finishRecording() else { return }
         let id = taskId
-        DictationJobs.shared.start(box: id, file: file, heard: dictation.lastHeard, before: draft, api: store.api) { said in
+        VoiceRecorder.shared.stopToBox(id, before: draft, api: store.api) { said in
             Drafts.set(id, LiveSpeech.join(Drafts.get(id), said))
         }
     }

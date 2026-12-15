@@ -139,9 +139,11 @@ struct TaskListView: View {
 
     var body: some View {
         // The tab bar's own taps go through this binding (a tab switched in code does not): only they tick.
+        // Tab icons stay outlined, also the picked one (iOS fills SF Symbols in a tab bar by itself; the Bots icon is drawn
+        // and never filled, so the bar looked mixed): `.symbolVariants(.none)` on each tab's label.
         TabView(selection: Binding(get: { tab }, set: { t in if t != tab { Haptics.selection() }; tab = t })) {
             tasksPage
-                .tabItem { Label(tr("Chats"), systemImage: "bubble.left") }
+                .tabItem { Label(tr("Chats"), systemImage: "bubble.left").environment(\.symbolVariants, .none) }
                 .badge(store.needsInput.count)
                 .tag(MainTab.tasks)
             // Bots (docs/bots.md): the folder tree of the Bots, only while Bots are on for the person.
@@ -153,21 +155,24 @@ struct TaskListView: View {
             // To-dos: the board and list of Issues.swift while the server has it, else the plain list (older servers).
             if store.issueList != nil {
                 NavigationStack { IssuesView(openTask: { id in tab = .tasks; openFromTodo(id) }) }
-                    .tabItem { Label(tr("To-dos"), systemImage: "checklist") }
+                    .tabItem { Label(tr("To-dos"), systemImage: "checklist").environment(\.symbolVariants, .none) }
                     .tag(MainTab.issues)
             } else {
                 NavigationStack { todosList }
-                    .tabItem { Label(tr("To-dos"), systemImage: "checklist") }
+                    .tabItem { Label(tr("To-dos"), systemImage: "checklist").environment(\.symbolVariants, .none) }
                     .badge(store.todoEntries.count)
                     .tag(MainTab.todos)
             }
             NavigationStack { SettingsView(inTab: true) }
-                .tabItem { Label(tr("Settings"), systemImage: "gearshape") }
+                .tabItem { Label(tr("Settings"), systemImage: "gearshape").environment(\.symbolVariants, .none) }
                 .badge(store.brokenLogins > 0 ? Text("!") : nil)
                 .tag(MainTab.settings)
         }
         // A priority task that needs me while I look elsewhere: a banner at the top, on every tab.
+        // Below it, a voice recording whose box is not on screen (another task, the list, New task closed): it goes on,
+        // shown on every tab until the person ends it (VoiceRecorder).
         .overlay(alignment: .top) {
+            VStack(spacing: 6) {
             ZStack(alignment: .top) {
             if let id = headsUp, let t = store.task(id) {
                 PriorityHeadsUp(task: t, open: {
@@ -182,6 +187,9 @@ struct TaskListView: View {
             }
             // Only the banner animates with it, not the whole app below it.
             .animation(.snappy, value: headsUp)
+            RecordingPill(recorder: VoiceRecorder.shared, title: recordingTitle, open: openRecording, done: finishRecording)
+                .padding(.horizontal, 12).padding(.top, 4)
+            }
         }
         .onChange(of: priorityCards, initial: true) { _, keys in noticeCards(keys) }
         .onChange(of: selected) { _, id in if id != nil, id == headsUp { headsUp = nil } }
@@ -360,6 +368,36 @@ struct TaskListView: View {
         guard let card = keys.first(where: { !seen.contains($0) && !(tab == .tasks && selected == $0.id) }) else { return }
         headsUp = card.id
         Haptics.warning()
+    }
+
+    /// The RecordingPill's line: the task's title, or New task.
+    private func recordingTitle(_ box: String) -> String {
+        if box == DictationJobs.newTask { return tr("New task") }
+        return store.task(box).map { IssueKey.split($0.title).title } ?? tr("Reply")
+    }
+
+    /// A tap on the RecordingPill: its box opens again, with the recording bar in it.
+    private func openRecording(_ box: String) {
+        showSettings = false
+        if box == DictationJobs.newTask { showNew = true; return }
+        showNew = false
+        if let t = store.task(box) { section = chipOf(t.view) }
+        open(box)
+    }
+
+    /// ✓ in the RecordingPill: as the recording bar's ✓, the text goes into its box (the saved draft, or the next New
+    /// task's text, until a screen shows it).
+    private func finishRecording(_ box: String) {
+        let st = store
+        if box == DictationJobs.newTask {
+            VoiceRecorder.shared.stopToBox(box, before: st.newTaskDraft ?? "", api: st.api) { said in
+                st.newTaskDraft = LiveSpeech.join(st.newTaskDraft ?? "", said)
+            }
+        } else {
+            VoiceRecorder.shared.stopToBox(box, before: Drafts.get(box), api: st.api) { said in
+                Drafts.set(box, LiveSpeech.join(Drafts.get(box), said))
+            }
+        }
     }
 
     /// Undo's or Next's task from the note after a decision (the list's bar or the open task's pill).
