@@ -91,6 +91,7 @@ import { SideTabs } from "./SideTabs.tsx";
 import { Peek } from "./Peek.tsx";
 import { RESYNC_MS, loadRetryMs, mergeLoaded, mergeSome } from "./tasksync.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
+import { HANDOVER_EVENT, handoverShown } from "./takeover.ts";
 import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
 import { getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt } from "./i18n.ts";
@@ -4993,6 +4994,15 @@ export function App() {
         run: () => (task ? !(!isMine(task) && denied(task, "place")) && setPlacesOpen(true) : setSettings("places")),
       },
       {
+        id: "handover",
+        label: task?.ownerOffer ? tr("Cancel handover offer") : tr("Hand over to…"),
+        group: "This task",
+        keys: "⇧ L",
+        hint: tr("Another person takes the task over once they accept"),
+        when: !!task && isMultiplayer() && handoverShown(task, myId()),
+        run: () => window.dispatchEvent(new Event(HANDOVER_EVENT)),
+      },
+      {
         id: "rename",
         label: tr("Rename"),
         group: "This task",
@@ -6466,6 +6476,7 @@ export function App() {
       else if (sk === "R" && task) act(() => window.dispatchEvent(new Event("taskdesk:rewind")));
       else if (sk === "K" && kt) act(() => void toggleContext(kt));
       else if (sk === "X" && kt) act(() => void setPriority(kt, !isPriority(kt)));
+      else if (sk === "L" && task && mp) act(() => (handoverShown(task, myId()) ? window.dispatchEvent(new Event(HANDOVER_EVENT)) : flash(task.bot ? tr("Hand a Bot over in its Bot settings (⇧G).") : tr("Only the owner can hand this task over."))));
       else if (sk === "C" && kt) act(() => void compactTask(kt));
       else if (sk === "F" && task?.workflow?.jobs.length && isMine(task)) act(() => runNextNow(task));
       else if (sk === "Z" && task?.workflow?.jobs.length && isMine(task)) act(() => toggleAllJobs(task));

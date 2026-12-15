@@ -363,6 +363,7 @@ export const DE_SERVER: Record<string, string> = {
   'SMS code for {site}?': 'SMS-Code für {site}?',
   'Take over {bot}?': '{bot} übernehmen?',
   '{from} hands this Bot over to you. Open its chat to take it over or say no.': '{from} übergibt dir diesen Bot. Öffne seinen Chat, um ihn zu übernehmen oder abzulehnen.',
+  '{from} hands this task over to you. Open its chat to take it over or say no.': '{from} übergibt dir diese Aufgabe. Öffne ihren Chat, um sie zu übernehmen oder abzulehnen.',
   '{name} wants to connect': '{name} möchte sich verbinden',
   'Allow it to run your tasks, or refuse it.': 'Erlaube ihm, deine Aufgaben auszuführen, oder lehne ab.',
   // The test notification (push.ts notifyTest, routes/notify.ts), a login that broke (logins.ts: the reason is

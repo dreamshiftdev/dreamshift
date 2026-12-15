@@ -241,6 +241,7 @@ export const KEYMAP: KeyAction[] = [
   { id: 'task.effort', group: 'This task', label: 'Reasoning of this task: how hard the model thinks', keys: ['⇧⌘E'] },
   { id: 'task.context', group: 'This task', label: 'Context window of this task: 400k or 1M', keys: ['⇧K'] },
   { id: 'task.priority', group: 'This task', label: 'Priority on or off: pinned at the top, its questions pop up over other tasks', keys: ['⇧X'] },
+  { id: 'task.handover', group: 'This task', label: 'Hand over to…: offer the task to another person; it moves once they accept', keys: ['⇧L'], when: 'multiplayer' },
   { id: 'task.pin', group: 'This task', label: 'Pin or unpin the task: pinned tasks stay on top of the list', keys: ['I'] },
   { id: 'task.side-chat', group: 'This task', label: 'New side chat: another chat in this task, as a tab (the sidebar keeps one row)', keys: ['N'] },
   { id: 'task.side-chat-previous', group: 'This task', label: 'Previous side chat of this task', keys: ['⇧←'] },

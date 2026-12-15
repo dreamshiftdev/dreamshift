@@ -100,8 +100,7 @@ export type Task = {
   reportedContext?: { provider: string; used: number; capacity: number };
   /** The place the current session belongs to; another place starts a new session. */
   sessionPlace?: string | null;
-  /** Multiplayer: a Bot its owner offered to someone on its team (Bot settings › Owner); it changes hands only when
-   *  they take it (handover.ts). */
+  /** Multiplayer: a task or Bot its owner offered to someone (handover.ts); it changes hands only when they take it. */
   ownerOffer?: { to: string; from: string; at: number; /** taken with its Bot while it worked: moves when its turn ends */ taken?: boolean; /** the Bot itself was taken while it worked */ bot?: boolean } | null;
   /** Multiplayer: who handed this task over to its owner, and its folder then. Its next turn starts a new session as
    *  the new owner's user, with the conversation so far (runner.ts); then it is cleared. */
@@ -1206,8 +1205,8 @@ export const hasOpenCard = (taskId: string) => askEvents(taskId).some((e) => e.k
 /** A card Taskdesk itself suggests (a merge, split or move, a bug report, a budget, a security or dictation step),
  *  not one that holds the agent: a Mac command card (`mac`) waits for the person like a question. */
 export const isSuggestion = (e: { proposal?: Proposal }) => !!e.proposal && e.proposal.kind !== 'mac';
-/** A Bot takeover card (handover.ts): it is for the person the Bot is offered to only, so it puts the task in nobody's
- *  Needs you and no push of the task names it (that person gets a push of their own). */
+/** A task takeover card (handover.ts): it is only for the recipient, so it puts the task in nobody's Needs you and
+ *  no push of the task names it (the recipient gets a push of their own). */
 export const isTakeover = (e: ChatEvent): boolean => e.kind === 'ask' && e.proposal?.kind === 'takeover';
 
 /** Whether the task waits on a card of the person (Task.asking): a question card always; a suggestion only once its
