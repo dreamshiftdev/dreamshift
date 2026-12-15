@@ -105,6 +105,8 @@ export const DE_VOICE: Record<string, string> = {
   "Dictate: talk, the text comes into the box to edit": "Diktieren: sprich, der Text kommt zum Bearbeiten ins Feld",
   "Dictate": "Diktieren",
   "Dictating": "Diktieren läuft",
+  "Listening": "Hört zu",
+  "Cleaning up…": "Wird bereinigt…",
   "Done: the text comes into the box to edit · ↵": "Fertig: der Text kommt zum Bearbeiten ins Feld · ↵",
   "Stop and put the text in the box": "Stoppen und den Text ins Feld setzen",
   "Not transcribed: {error}": "Nicht transkribiert: {error}",

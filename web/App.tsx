@@ -1493,6 +1493,9 @@ export function App() {
     const mark = (el: Field | null, cls: string | null) => {
       el?.classList.remove("dictating", "polishing");
       if (el && cls) el.classList.add(cls);
+      // The reply box paints its Listening pill from this. A class on the textarea alone is not enough:
+      // the composer re-renders on each live word and would drop it, and :has() restyles the box on every key.
+      window.dispatchEvent(new CustomEvent("taskdesk:hold-mark", { detail: { el, cls } }));
     };
     // Replace the live text with `next`; keeps the person's cursor when the person types somewhere else in the box.
     const put = (l: Live, next: string) => {
