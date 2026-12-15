@@ -4,7 +4,6 @@ import http from 'node:http';
 import zlib from 'node:zlib';
 import { parseBriefTitle } from './firsttitle.ts';
 import { nowOf } from './now.ts';
-import { createWebhook, parseWebhookPayload } from './webhooks.ts';
 import { ARCHIVED_TEXT, archivePage, matches, parseCursor, slimTask } from './tasklist.ts';
 import { CACHED_BODY_MS, jsonCached, jsonCachedBy } from './routes/router.ts';
 
@@ -29,26 +28,16 @@ test('slimTask: an archived task keeps only the start of a long prompt and brief
 test('a text cut for the list never ends in half an emoji (the iPhone refuses the whole list)', () => {
   const at = (max: number) => `${'a'.repeat(max - 1)}😀 and more`;
   const old = slimTask(task('a', { status: 'archived', prompt: at(600), brief: at(600) })) as { prompt: string; brief?: string };
-  const hook = parseWebhookPayload(JSON.stringify({ text: 'x', title: at(120), source: at(80) }));
   const bash = (input: unknown) => nowOf(null, { id: 'x', at: 0, kind: 'tool', name: 'Bash', summary: '', input: JSON.stringify(input) })?.text;
   const cuts: [string, string | undefined, string][] = [
     ['archived prompt', old.prompt, 'a'.repeat(599)],
     ['archived brief', old.brief, 'a'.repeat(599)],
-    ['webhook title', hook.ok ? hook.payload.title : '', 'a'.repeat(119)],
-    ['webhook source', hook.ok ? hook.payload.source : '', 'a'.repeat(79)],
-    ['webhook name', createWebhook(null, { name: at(80) }).webhook.name, 'a'.repeat(79)],
     ['summary', parseBriefTitle(at(300)).brief, 'a'.repeat(299)],
     ['plan step', nowOf([{ id: '1', content: at(120), status: 'in_progress' }], null)?.text, 'a'.repeat(119)],
     ['last step', bash({ description: at(120) }), 'a'.repeat(119)],
     ['command', bash({ command: at(60) }), `Running ${'a'.repeat(59)}`],
   ];
   for (const [what, text, want] of cuts) assert.equal(text, want, what);
-  // With and without a letter before the emoji: one of the two has an emoji across the cut.
-  for (const lead of ['', 'a']) {
-    const event = parseWebhookPayload(JSON.stringify({ action: lead + '😀'.repeat(100), body: lead + '😀'.repeat(20_000) }), 'application/json', { sender: 'GitHub', event: 'push' });
-    assert.ok(event.ok && event.payload.text.endsWith('(cut: the payload was longer)'));
-    assert.doesNotMatch(JSON.stringify(event.payload), /\\ud83d/, 'GitHub delivery');
-  }
 });
 
 test('archivePage: newest archived first, pages by a cursor without gaps or repeats', () => {

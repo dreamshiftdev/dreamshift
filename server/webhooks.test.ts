@@ -190,6 +190,19 @@ describe('payload parsing & untrusted framing', () => {
     assert.equal(own.ok && own.payload.text, 'my own text');
   });
 
+  test('a cut text never ends in half an emoji (the iPhone refuses the whole task list)', () => {
+    const at = (max: number) => `${'a'.repeat(max - 1)}😀 and more`;
+    assert.equal(webhooks.createWebhook(null, { name: at(80) }).webhook.name, 'a'.repeat(79));
+    const own = webhooks.parseWebhookPayload(JSON.stringify({ text: 'x', title: at(120), source: at(80) }));
+    assert.deepEqual(own.ok && own.payload, { text: 'x', title: 'a'.repeat(119), source: 'a'.repeat(79) });
+    // With and without a letter before the emoji: one of the two has an emoji across the cut.
+    for (const lead of ['', 'a']) {
+      const event = webhooks.parseWebhookPayload(JSON.stringify({ action: lead + '😀'.repeat(100), body: lead + '😀'.repeat(20_000) }), 'application/json', { sender: 'GitHub', event: 'push' });
+      assert.ok(event.ok && event.payload.text.endsWith('(cut: the payload was longer)'));
+      assert.doesNotMatch(JSON.stringify(event.payload), /\\ud83d/, 'GitHub delivery');
+    }
+  });
+
   test('frames webhook text as untrusted input with origin', () => {
     const prompt = webhooks.formatWebhookPrompt('Sentry', {
       title: 'TypeError in checkout',
