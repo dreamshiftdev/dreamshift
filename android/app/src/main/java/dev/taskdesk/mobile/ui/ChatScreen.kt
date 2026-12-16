@@ -1015,7 +1015,11 @@ private fun EventRow(
                         if (refs.isEmpty()) Text(body, color = p.ink) else RefText(body, refs, attached.filter(Media::isMedia), p.ink)
                     }
                     if (picked.isNotEmpty()) PickedList(picked)
-                    attached.filterNot(Media::isMedia).forEach { Text("📎 " + it.substringAfterLast('/'), style = MaterialTheme.typography.labelMedium, color = p.inkMuted) }
+                    attached.filterNot(Media::isMedia).forEach { path ->
+                        IconLabel(icon = { Icon(Glyphs.Attach, null, Modifier.size(IconSize.inline), tint = p.inkMuted) }, style = MaterialTheme.typography.labelMedium) {
+                            Text(path.substringAfterLast('/'), style = MaterialTheme.typography.labelMedium, color = p.inkMuted)
+                        }
+                    }
                 }
                 }
                 MediaList(attached.filter(Media::isMedia))

@@ -2,9 +2,6 @@
   "android/app/src/main/java/dev/taskdesk/mobile/ui/IssuesScreen.kt": {
     "color-raw": 3
   },
-  "android/app/src/main/java/dev/taskdesk/mobile/ui/TaskListScreen.kt": {
-    "color-raw": 2
-  },
   "android/app/src/main/java/dev/taskdesk/mobile/ui/TodosScreen.kt": {
     "color-raw": 1
   },
@@ -212,13 +209,13 @@
     "svg-inline": 2
   },
   "web/styles.css": {
-    "color-raw": 132,
+    "color-raw": 128,
     "css-unset": 6,
     "font-size-raw": 21,
     "radius-raw": 116,
     "selector-dup": 10,
     "selector-slow": 3,
-    "styles-rule": 2409,
+    "styles-rule": 2372,
     "z-index-raw": 26
   }
 }

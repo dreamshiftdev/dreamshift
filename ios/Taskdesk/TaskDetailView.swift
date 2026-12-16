@@ -1224,7 +1224,7 @@ struct TaskChat: View {
         guard let api = store.api else { return }
         if store.offline {
             Haptics.error()
-            store.show(tr("Not closed: {error}", ["error": APIError.viewOnly.localizedDescription]), icon: "exclamationmark.triangle")
+            store.show(tr("Not closed: {error}", ["error": APIError.viewOnly.localizedDescription]), icon: "exclamationmark.circle")
             return
         }
         let title = st.title ?? tr("Decisions")
@@ -1239,7 +1239,7 @@ struct TaskChat: View {
             } catch {
                 model.closedStacks.removeValue(forKey: st.id)
                 Haptics.error()
-                store.show(tr("Not closed: {error}", ["error": error.localizedDescription]), icon: "exclamationmark.triangle")
+                store.show(tr("Not closed: {error}", ["error": error.localizedDescription]), icon: "exclamationmark.circle")
             }
         }
     }
@@ -2412,8 +2412,7 @@ struct DoneCard: View {
                     ForEach(Array(todos.enumerated()), id: \.offset) { _, t in
                         let done = t.done == true
                         HStack(alignment: .top, spacing: 10) {
-                            Image(systemName: done ? "checkmark.square.fill" : "square")
-                                .foregroundStyle(done ? Palette.ink : Palette.inkMuted)
+                            Checkbox(on: done, style: .callout)
                             Text(t.text).font(.callout).multilineTextAlignment(.leading)
                                 .strikethrough(done).foregroundStyle(done ? Palette.inkMuted : Palette.ink)
                             Spacer(minLength: 0)
