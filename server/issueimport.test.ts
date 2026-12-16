@@ -13,7 +13,7 @@ process.env.LINEAR_API_KEY = 'lin_test';
 fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-const { importLinear, fromGithub, priorityFromLabels, parseCsv, fromCsv, csvDate, csvStatus, csvPriority, importCsv, previewCsv, keyFrom } = await import('./issueimport.ts');
+const { importLinear, fromGithub, priorityFromLabels, parseCsv, fromCsv, csvDate, dayFirstDates, csvStatus, csvPriority, importCsv, previewCsv, keyFrom } = await import('./issueimport.ts');
 const issues = await import('./issues.ts');
 
 const node = (n: number) => ({
@@ -125,7 +125,15 @@ test('CSV: separators, quotes, the columns of Jira, Asana and Trello, dates and 
   // One column: no separator in the header, so a comma or semicolon in a title is part of it.
   assert.deepEqual(parseCsv('Title\nBuy milk, eggs and bread\nCall Anna; ask about Friday\n"Quoted, too"\n'), [['Title'], ['Buy milk, eggs and bread'], ['Call Anna; ask about Friday'], ['Quoted, too']]);
   assert.deepEqual(fromCsv(parseCsv('Title\nBuy milk, eggs and bread\n'), 'shopping.csv').items.map((i) => i.text), ['Buy milk, eggs and bread']);
-  assert.deepEqual(['2026-12-16', '16/Dec/26 10:00 AM', '12/16/2026', '16.12.2026', 'Dec 16, 2026', 'soon'].map(csvDate), ['2026-12-16', '2026-12-16', '2026-12-16', '2026-12-16', '2026-12-16', null]);
+  assert.deepEqual(['2026-12-16', '16/Dec/26 10:00 AM', '12/16/2026', '16.12.2026', 'Dec 16, 2026', 'soon'].map((d) => csvDate(d)), ['2026-12-16', '2026-12-16', '2026-12-16', '2026-12-16', '2026-12-16', null]);
+  // Day first (UK, Europe, India): a column decides it by a first number over 12, as a spreadsheet does.
+  assert.equal(csvDate('16/12/2026', true), '2026-12-16');
+  assert.equal(dayFirstDates(['', '05/01/2026', '16/12/2026']), true);
+  assert.equal(dayFirstDates(['05/01/2026', '12/16/2026']), false, 'US');
+  assert.equal(dayFirstDates(['05/01/2026', '06/02/2026']), false, 'nothing tells: US, as before');
+  const uk = fromCsv(parseCsv('Title,Due date,Created\nPay rent,05/01/2027,16/12/2026\nTax return,31/01/2027,16/12/2026\n'), 'uk.csv');
+  assert.deepEqual(uk.items.map((x) => x.due), ['2027-01-05', '2027-01-31'], 'the 5th of January, not the 1st of May');
+  assert.equal(uk.items[0].at, Date.parse('2026-12-16T12:00:00Z'));
   assert.deepEqual(['Done', 'In Progress', "Won't Do", 'Code Review', 'Backlog', 'Selected for Development', ''].map(csvStatus), ['done', 'progress', 'canceled', 'review', 'backlog', 'todo', 'todo']);
   assert.deepEqual(['Highest', 'High', 'Medium', 'Low', '2', ''].map(csvPriority), [1, 2, 3, 4, 2, 0]);
   // Jira: Summary, Issue key, a Labels column twice, its date form; the project key becomes the group's.
