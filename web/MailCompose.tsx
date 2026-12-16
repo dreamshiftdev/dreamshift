@@ -13,7 +13,7 @@ import { Label } from "./components/ui/label.tsx";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { INBOX_COMPOSE } from "./inboxcommands.ts";
-import { emailsIn, emptyDraft, isBlank, lastPart, mailSources, matchContacts, pickInto, recipientsProblem, sendingSource, type Contact, type MailDraft } from "./mailcompose.ts";
+import { DRAFT_KEY, emailsIn, emptyDraft, isBlank, lastPart, mailSources, matchContacts, pickInto, readDraft, recipientsProblem, sendingSource, type Contact, type MailDraft } from "./mailcompose.ts";
 import { channelName, type InboxSource } from "./inbox-rules.ts";
 import { SnippetBox, snippetPickerOpen, type SnippetApply } from "./Snippets.tsx";
 import { addRecipients } from "./snippets.ts";
@@ -21,20 +21,11 @@ import { RemindControl, sendTimed, TimePicker } from "./SendTiming.tsx";
 import { endAttempt, type Remind } from "./sendlater.ts";
 import { whenAt } from "./i18n.ts";
 
-const KEY = "inbox:compose";
 const COMPOSE_SCOPE = "compose";
-const readDraft = (): MailDraft | null => {
-  try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? ({ ...emptyDraft(), ...JSON.parse(raw) } as MailDraft) : null;
-  } catch {
-    return null;
-  }
-};
 const keepDraft = (d: MailDraft | null) => {
   try {
-    if (!d || isBlank(d)) localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, JSON.stringify(d));
+    if (!d || isBlank(d)) localStorage.removeItem(DRAFT_KEY);
+    else localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
   } catch {}
 };
 /** The people of the synced mail, read once per page load (the list changes slowly). */
@@ -138,7 +129,8 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sources, filtered]);
   useEffect(() => {
-    const on = () => (draft ? panel.current?.querySelector<HTMLElement>("input, textarea")?.focus() : open());
+    // Open with nothing in it: a mail just given back (SendTiming.tsx) loads into it.
+    const on = () => (draft && !(isBlank(draft) && readDraft()) ? panel.current?.querySelector<HTMLElement>("input, textarea")?.focus() : open());
     window.addEventListener(INBOX_COMPOSE, on);
     return () => window.removeEventListener(INBOX_COMPOSE, on);
   }, [draft, open]);

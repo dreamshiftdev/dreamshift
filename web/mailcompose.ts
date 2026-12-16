@@ -11,6 +11,15 @@ export type Contact = { name: string; email: string; n: number; at: number };
 export type MailDraft = { source: string | null; to: string; cc: string; bcc: string; subject: string; text: string; extra?: boolean };
 export const emptyDraft = (source: string | null = null): MailDraft => ({ source, to: "", cc: "", bcc: "", subject: "", text: "" });
 export const isBlank = (d: MailDraft) => !d.to.trim() && !d.cc.trim() && !d.bcc.trim() && !d.subject.trim() && !d.text.trim();
+export const DRAFT_KEY = "inbox:compose";
+export const readDraft = (): MailDraft | null => {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    return raw ? ({ ...emptyDraft(), ...JSON.parse(raw) } as MailDraft) : null;
+  } catch {
+    return null;
+  }
+};
 
 const EMAIL = /^[^\s@<>",;()\\[\]]+@[^\s@<>",;()\\[\]]+\.[^\s@<>",;()\\[\]]+$/;
 export const isEmail = (e: string) => EMAIL.test(e);

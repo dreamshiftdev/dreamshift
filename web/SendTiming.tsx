@@ -12,6 +12,7 @@ import { I } from "./icons.tsx";
 import { t, useT, whenAt } from "./i18n.ts";
 import { history, record, recordCant, undoable, type UndoStep } from "./undo.ts";
 import { INBOX_COMPOSE } from "./inboxcommands.ts";
+import { readDraft } from "./mailcompose.ts";
 import { remindAtOf, suggestWhen } from "./when.ts";
 import { attemptKey, cancelInFlight, endAttempt, isNetworkError, UNDO_DEFAULT } from "./sendlater.ts";
 import { SetRow } from "./Settings.tsx";
@@ -482,8 +483,16 @@ export function ScheduledView({ sources, threads, onOpen, flash, badge }: { sour
   const [cur, setCur] = useState(0);
   const sel = Math.min(cur, Math.max(0, rows.length - 1));
   const open = useCallback(
-    (it: OutItem) => (it.kind === "reply" && it.thread ? onOpen(it.thread) : it.state === "waiting" ? void cancelHeld(it, true).catch((e: Error) => flash(e.message)) : undefined),
-    [onOpen, flash],
+    (it: OutItem) => {
+      if (it.state === "failed") {
+        // New mail keeps one draft: another one stays, the failed mail is still listed here.
+        if (it.kind === "compose" && readDraft()) return window.dispatchEvent(new Event(INBOX_COMPOSE)), flash(tr("Send or discard your draft first"));
+        return giveBack(it);
+      }
+      if (it.kind === "reply" && it.thread) return onOpen(it.thread);
+      void cancelHeld(it, true).catch((e: Error) => flash(e.message));
+    },
+    [onOpen, flash, tr],
   );
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -518,6 +527,7 @@ export function ScheduledView({ sources, threads, onOpen, flash, badge }: { sour
         return (
           <div key={it.id} className="ib-row-wrap">
             <div role="option" aria-selected={i === sel} className={`ib-row ${i === sel ? "sel" : ""}`} onMouseMove={() => i !== sel && setCur(i)} onClick={() => open(it)}>
+              <span className="ib-udot" aria-hidden />
               {badge(s)}
               <span className="ib-who">{to || (s ? channelName(s.channel) : "")}</span>
               <span className="ib-line">

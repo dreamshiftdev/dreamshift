@@ -71,8 +71,8 @@ export const scheduledOf = (items: OutItem[], thread: string): OutItem | null =>
   items.filter((i) => i.thread === thread && i.kind === "reply" && i.state === "waiting" && !i.undo).sort((a, b) => a.sendAt - b.sendAt)[0] ?? null;
 /** Every send later still to go, soonest first (the Scheduled view). Undo-window holds are the toast's, not listed. */
 export const scheduledList = (items: OutItem[]): OutItem[] => items.filter((i) => i.state === "waiting" && !i.undo).sort((a, b) => a.sendAt - b.sendAt);
-/** Send laters that failed and still need the person (shown under Scheduled until they act or 7 days pass). */
-export const failedList = (items: OutItem[], now: number): OutItem[] => items.filter((i) => i.state === "failed" && !i.undo && now - (i.sentAt ?? i.sendAt) < 7 * DAY);
+/** Every send that failed (shown under Scheduled for 7 days): the service can have the only copy of its text. */
+export const failedList = (items: OutItem[], now: number): OutItem[] => items.filter((i) => i.state === "failed" && now - (i.sentAt ?? i.sendAt) < 7 * DAY);
 
 /** Old sends leave the file: done ones after 7 days, at most 500 kept. */
 export function pruneItems(items: OutItem[], now: number): OutItem[] {
