@@ -20,7 +20,7 @@ import { keyAway } from './surface.tsx';
 import { isTyping, inOverlay } from './typing.ts';
 import { serverText, useT } from './i18n.ts';
 import { refreshModels } from './Models.tsx';
-import { Badge, Button, Card, Chip, Dialog, Highlight, Icon, Kbd, Notice, SearchEmpty, SearchField, Segmented, Shimmer, SkeletonRows } from './ui.tsx';
+import { StepNumber, Badge, Button, Card, Chip, Dialog, Highlight, Icon, Kbd, Notice, SearchEmpty, SearchField, Segmented, Shimmer, SkeletonRows } from './ui.tsx';
 import { buttonClass } from './ui/classes.ts';
 import { Button as UiButton } from './components/ui/button.tsx';
 import { Input } from './components/ui/input.tsx';
@@ -235,7 +235,7 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
         <ol className="wiz-steps" aria-label={tr('Steps')}>
           {steps.map((s, i) => (
             <li key={s} className={s === step ? 'on' : steps.indexOf(step) > i ? 'done' : ''} aria-current={s === step ? 'step' : undefined}>
-              <span className="wiz-n">{steps.indexOf(step) > i ? <Icon name="check" /> : i + 1}</span> {tr(STEP_LABEL[s])}
+              <StepNumber n={i + 1} current={s === step} done={steps.indexOf(step) > i} /> {tr(STEP_LABEL[s])}
             </li>
           ))}
         </ol>

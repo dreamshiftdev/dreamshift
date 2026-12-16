@@ -34,7 +34,7 @@ export const DE_PAGES: Record<string, string> = {
   'Back to this month · T': 'Zurück zu diesem Monat · T',
   'Back · ⌘[ or ⌘←': 'Zurück · ⌘[ oder ⌘←',
   'Badges and states': 'Badges und Zustände',
-  '<Badge> a short state, <Dot> 8 or 6 px, <Count> a small number (never red), <StatusMark> the state of a row at 16 or 20 px, <IconRow> an icon centred on the first line of its text. Icons come in 12, 16 and 20 px.': '<Badge> ein kurzer Zustand, <Dot> 8 oder 6 px, <Count> eine kleine Zahl (nie rot), <StatusMark> der Zustand einer Zeile in 16 oder 20 px, <IconRow> ein Icon mittig zur ersten Zeile seines Texts. Icons gibt es in 12, 16 und 20 px.',
+  '<Badge> a short state, <Dot> 8 or 6 px, <Count> a small number, <StatusMark> the state of a row at 16 or 20 px, <IconRow> an icon centred on the first line of its text. Icons come in 12, 16 and 20 px.': '<Badge> ein kurzer Zustand, <Dot> 8 oder 6 px, <Count> eine kleine Zahl, <StatusMark> der Zustand einer Zeile in 16 oder 20 px, <IconRow> ein Icon mittig zur ersten Zeile seines Texts. Icons gibt es in 12, 16 und 20 px.',
   'A longer text that wraps onto a second line keeps its icon centred on the first line, at every width and text size.': 'Ein längerer Text, der in eine zweite Zeile umbricht, behält sein Icon mittig zur ersten Zeile, bei jeder Breite und Textgröße.',
   'Empty states': 'Leere Zustände',
   'Segmented and chips': 'Segmente und Chips',
