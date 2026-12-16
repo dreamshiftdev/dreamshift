@@ -2498,9 +2498,10 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-tabs { display: contents; }
 .is-chip-input { height: 26px; width: 140px; padding: 0 10px; border: 1px solid var(--line-soft); border-radius: 13px; font: inherit; font-size: var(--fs-xs); background: var(--surface); color: var(--ink); outline: 0; }
 .is-gdot { display: inline-block; width: 8px; height: 8px; border-radius: 3px; flex: none; }
-.is-add { display: flex; align-items: center; gap: 8px; margin: 0 18px 10px; padding: 0 6px 0 12px; height: 42px; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-card); color: var(--ink-faint); }
-.is-add:focus-within { box-shadow: 0 0 0 1px var(--line-soft), 0 4px 14px -4px rgb(var(--ink-rgb) / 0.14); }
+/* New to-do (C): a slim row above the list, only while open; it looks like the list's rows (.is-inline-add.row), no card. */
+.is-add { display: flex; align-items: center; gap: 8px; margin: 0 18px 6px; padding: 0 6px 0 10px; height: 40px; border-bottom: 1px solid var(--line); background: var(--surface); box-shadow: inset 2px 0 0 var(--ink); color: var(--ink-faint); }
 .is-add > svg { width: 15px; height: 15px; flex: none; }
+.is-list > .is-add { margin: 0; }
 .is-add-key { margin-right: 6px; }
 .is-add-acts { display: flex; gap: 4px; }
 .is-body { flex: 1; min-height: 0; min-width: 0; display: flex; overflow: hidden; }
@@ -3034,7 +3035,7 @@ a.ib-at:hover { text-decoration: underline; }
   .is-seg button { padding: 0 9px; }
   .is-new { padding: 0 10px; gap: 4px; }
   .is-filters { padding: 4px 12px 8px; }
-  .is-add { margin: 0 12px 10px; height: auto; min-height: 40px; padding: 5px 8px 5px 10px; flex-wrap: wrap; row-gap: 6px; }
+  .is-add { margin: 0 12px 6px; height: auto; min-height: 40px; padding: 5px 8px 5px 10px; flex-wrap: wrap; row-gap: 6px; }
   .is-add input { flex: 1 1 160px; min-height: 28px; }
   .is-add-acts { width: 100%; justify-content: flex-end; }
   .is-main { padding: 0 12px 20px; scroll-padding-inline: 12px; }
