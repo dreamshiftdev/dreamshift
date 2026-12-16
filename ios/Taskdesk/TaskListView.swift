@@ -35,18 +35,25 @@ private struct LastOpenTracking: ViewModifier {
 }
 
 /// The tabs (a standard TabView, so the system places its bar: at the bottom of an iPhone, in the side strip of
-/// the iPhone Duo). New task is not a place: it is the compose button in the Tasks page's bar, as in Mail and Notes.
-enum MainTab: String, Hashable { case tasks, todos, issues, browser, settings }
+/// the iPhone Duo): Chats · Bots · To-dos · Settings, like the desktop sidebar's Chats · Bots switch. New task is not a
+/// place: it is the compose button in the Chats page's bar, as in Mail and Notes. The server browser has no tab: the
+/// globe in the Chats bar, a card or the chat opens its live view (a full-screen cover, or beside the chat).
+/// `tasks` is the Chats tab (the raw value stays: LastOpen saved it).
+enum MainTab: String, Hashable { case tasks, bots, todos, issues, inbox, settings }
 
 struct TaskListView: View {
     @EnvironmentObject var store: Store
-    /// The open tab: Tasks, To-dos, Issues, Browser or Settings.
+    /// The open tab: Chats, Bots, To-dos (Issues) or Settings.
     @State private var tab: MainTab = .tasks
     @ObservedObject private var push = Push.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// Where the person was is opened again once per launch (LastOpen), not each time this view comes back.
     private static var reopenTried = false
     @State private var section: Section4 = .input
+    /// Back from a tile page (Later, Scheduled, Archived) to Chats: Chats comes back scrolled to the tiles at its end,
+    /// where the person left it, instead of at its top (the tile pages share Chats' list, so its place is lost).
+    @State private var backToTiles = false
+    @State private var deleting: TaskItem?
     @State private var showNew = false
     /// New task in a project (a project's header menu or its page): New task opens preset to it.
     @State private var newProject: ProjectsInfo.Project?
@@ -63,9 +70,6 @@ struct TaskListView: View {
     @State private var showVault = false
     @State private var showMac = false
     @State private var showBrowser = false
-    /// The quick link (Settings › App › This device › Quick link, e.g. the team intranet): opens in an in-app Safari view, not the server browser.
-    @AppStorage(QuickLink.key) private var quickLink = QuickLink.fallback
-    @State private var showQuickLink = false
     /// "Add server…" in the server switcher: the pairing screen as a sheet (Servers.swift).
     @State private var addServer = false
     /// The page the server browser opens on (nil: what is open there).
@@ -76,6 +80,15 @@ struct TaskListView: View {
     @State private var columns: NavigationSplitViewVisibility = .all
     /// Settings › App › This device: a task opens with the chat full width (the list hidden), e.g. for the Duo turned.
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
+    /// The columns when nothing asks otherwise: both, and the split view's style places them (held across the list sits
+    /// beside the chat, held upright the chat is full screen and the list an overlay behind the list button); or the chat
+    /// alone when that is the default (Settings › This device). Not `.automatic`: on the open Duo it hid the list held
+    /// across too.
+    private var restingColumns: NavigationSplitViewVisibility {
+        selected != nil && chatFullscreen ? .detailOnly : .all
+    }
+    /// Settings › App › Sidebar: sections hidden on this device (SideHide.swift).
+    @AppStorage(SideHide.key) private var hiddenSectionsRaw = ""
     /// Two columns: the server browser in the detail column; the open task's chat then moves to the list column.
     @State private var beside: Beside?
     /// Two columns side by side (regular width: the open iPhone Duo, an iPad). The split view decides it itself;
@@ -111,67 +124,110 @@ struct TaskListView: View {
         var id = UUID()
     }
 
-    /// Working as its own chip (the person's setting); off: Active holds Needs you and Working.
-    private var workingChip: Bool { store.me?.workingChip == true }
-    /// The view a task is in, as a chip: Working falls into Active unless it has its own chip.
-    private func chipOf(_ v: Section4) -> Section4 { v == .working && !workingChip ? .input : v }
-    /// Active: Needs you, then Working.
-    private var list: [TaskItem] { store.listed(section) }
-    /// My Pinned group (web/pins.ts): on top of every view but Archive; its tasks are left out below it.
-    private var pins: [TaskItem] { section == .archived || section == .todos ? [] : store.pinnedTasks }
-    private func unpinned(_ l: [TaskItem]) -> [TaskItem] { pins.isEmpty ? l : l.filter { !store.isPinned($0) } }
+    /// The page of the Chats tab a task's view belongs to: Chats (`input`: Needs you and Working), or one of the tile
+    /// pages Later, Scheduled (`workflows`) and Archived. There are no view chips any more, so Working is always in Chats.
+    private func chipOf(_ v: Section4) -> Section4 { v == .working || v == .todos ? .input : v }
+    /// One of the tile pages (Later, Scheduled, Archived) is open instead of Chats.
+    private var onTilePage: Bool { section != .input }
+    /// What the open page lists: Chats is Pinned, Needs you, then Working.
+    private var list: [TaskItem] {
+        section == .input ? offers + pins + unpinned(store.needsInput) + unpinned(store.working) : offers + unpinned(store.list(section))
+    }
+    /// My Pinned group (web/pins.ts): on top of Chats; its tasks are left out below it. The tile pages list their view's
+    /// tasks as they are.
+    private var pins: [TaskItem] { section == .input ? store.pinnedTasks.filter { !store.isOffered($0) } : [] }
+    /// Handovers offered to me (web/takeover.ts withOffers): on top of every page but Archive, above the pins, in a
+    /// group of their own; left out below it.
+    private var offers: [TaskItem] { section == .archived ? [] : store.offeredTasks }
+    /// Bots are on for the person (`caps.bots`: Settings › Chats › Show Bots and the server's flag): the Bots tab shows.
+    private var botsOn: Bool { store.me?.caps?.bots == true }
+    private var hiddenSections: Set<SideRow> { SideHide.read(hiddenSectionsRaw) }
+    private func sideShown(_ row: SideRow) -> Bool { SideHide.isShown(hiddenSections, row) }
+    private var showBotsTab: Bool { botsOn }
+    @State private var showInboxChannels = false
+    private var showInboxTab: Bool { store.inboxOn && store.pairing?.isDemo == false }
+    private var showTodosTab: Bool { sideShown(.todos) }
+    private func unpinned(_ l: [TaskItem]) -> [TaskItem] { l.filter { !store.isOffered($0) && (pins.isEmpty || !store.isPinned($0)) } }
     private var taskOpen: Bool { selected != nil }
 
-    /// The To-dos tab: the board (Issues.swift) while the server has it, else the plain list.
-    private var todosTab: MainTab { store.issueList != nil ? .issues : .todos }
+    /// The To-dos tab: one stable tab identity (`MainTab.todos`) for both IssuesView and the plain list so loading
+    /// `store.issueList` never tears down and recreates the tab's NavigationStack inside UITabBarController.
+    private var todosTab: MainTab { .todos }
 
     var body: some View {
         // The tab bar's own taps go through this binding (a tab switched in code does not): only they tick.
+        // Tab icons stay outlined, also the picked one (iOS fills SF Symbols in a tab bar by itself; the Bots icon is drawn
+        // and never filled, so the bar looked mixed): `.symbolVariants(.none)` on each tab's label.
         TabView(selection: Binding(get: { tab }, set: { t in if t != tab { Haptics.selection() }; tab = t })) {
             tasksPage
-                .tabItem { Label(tr("Tasks"), systemImage: "tray") }
+                .tabItem { Label(tr("Chats"), systemImage: "bubble.left").environment(\.symbolVariants, .none) }
                 .badge(store.needsInput.count)
                 .tag(MainTab.tasks)
-            // To-dos: the board and list of Issues.swift while the server has it, else the plain list (older servers).
-            if store.issueList != nil {
-                NavigationStack { IssuesView(openTask: { id in tab = .tasks; openFromTodo(id) }) }
-                    .tabItem { Label(tr("To-dos"), systemImage: "checklist") }
-                    .tag(MainTab.issues)
-            } else {
-                NavigationStack { todosList }
-                    .tabItem { Label(tr("To-dos"), systemImage: "checklist") }
-                    .badge(store.todoEntries.count)
-                    .tag(MainTab.todos)
+            // Bots (docs/bots.md): the folder tree of the Bots, only while Bots are on for the person and not hidden on this device.
+            if showBotsTab {
+                NavigationStack { botsPage }
+                    .tabItem { Label { Text(tr("Bots")) } icon: { BotTabIcon.image } }
+                    .tag(MainTab.bots)
             }
-            if store.hasBrowser {
-                // The live view starts only while its tab is open (it holds a connection to the server browser).
-                Group {
-                    if tab == .browser, let api = store.api { LiveBrowserView(api: api, url: nil, onClose: { tab = .tasks }) } else { Palette.bg }
+            // To-dos: one stable NavigationStack and tab tag so loading `store.issueList` never swaps tab controllers
+            // under iPhone Duo's side strip (the root swaps between IssuesView and the plain list for older servers).
+            if showTodosTab {
+                NavigationStack {
+                    if store.issueList != nil {
+                        IssuesView(openTask: { id in tab = .tasks; openFromTodo(id) })
+                    } else {
+                        todosList
+                    }
                 }
-                .tabItem { Label(tr("Browser"), systemImage: "globe") }
-                .tag(MainTab.browser)
+                .overlay(alignment: .bottom) { flashOverlay }
+                .tabItem { Label(tr("To-dos"), systemImage: "checklist").environment(\.symbolVariants, .none) }
+                .badge(store.issueList == nil ? store.todoEntries.count : 0)
+                .tag(MainTab.todos)
+            }
+            if showInboxTab, let api = store.api {
+                InboxView(api: api, showChannels: $showInboxChannels, openTask: { id in tab = .tasks; openFromTodo(id) })
+                    .id(api.pairing.label)
+                    .tabItem { Label(tr("Inbox"), systemImage: "tray").environment(\.symbolVariants, .none) }
+                    .tag(MainTab.inbox)
             }
             NavigationStack { SettingsView(inTab: true) }
-                .tabItem { Label(tr("Settings"), systemImage: "gearshape") }
+                .tabItem { Label(tr("Settings"), systemImage: "gearshape").environment(\.symbolVariants, .none) }
                 .badge(store.brokenLogins > 0 ? Text("!") : nil)
                 .tag(MainTab.settings)
         }
         // A priority task that needs me while I look elsewhere: a banner at the top, on every tab.
+        // Below it, a voice recording whose box is not on screen (another task, the list, New task closed): it goes on,
+        // shown on every tab until the person ends it (VoiceRecorder).
         .overlay(alignment: .top) {
+            VStack(spacing: 6) {
             ZStack(alignment: .top) {
             if let id = headsUp, let t = store.task(id) {
-                PriorityHeadsUp(task: t, open: {
+                PriorityHeadsUp(task: t, api: store.api, open: {
                     headsUp = nil
                     showNew = false; showSettings = false
                     section = chipOf(t.view)
                     open(id)
-                }, later: { headsUp = nil })
+                }, later: { headsUp = nil }, reply: { text, askId in
+                    guard let api = store.api else { return tr("Offline") }
+                    do {
+                        try await api.reply(t.id, text: text, mode: "continue", askId: askId)
+                        headsUp = nil
+                        store.show(tr("Sent to {title}.", ["title": t.title]), icon: "checkmark")
+                        Task { await store.refresh() }
+                        return nil
+                    } catch {
+                        return error.localizedDescription
+                    }
+                })
                 .padding(.horizontal, 12).padding(.top, 4)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
             }
             // Only the banner animates with it, not the whole app below it.
             .animation(.snappy, value: headsUp)
+            RecordingPill(recorder: VoiceRecorder.shared, title: recordingTitle, open: openRecording, done: finishRecording)
+                .padding(.horizontal, 12).padding(.top, 4)
+            }
         }
         .onChange(of: priorityCards, initial: true) { _, keys in noticeCards(keys) }
         .onChange(of: selected) { _, id in if id != nil, id == headsUp { headsUp = nil } }
@@ -181,18 +237,38 @@ struct TaskListView: View {
             push.priorityCard = nil
             Task { await store.refresh() }
         }
-        // The tracker went away (an older server after a switch): back to Tasks instead of an empty tab.
-        .onChange(of: store.issueList == nil) { _, gone in if gone && tab == .issues { tab = .todos } else if !gone && tab == .todos { tab = .issues } }
+        // A tab whose content went away (Bots turned off, or a section hidden on this device):
+        // another tab instead of an empty one. One modifier, so this long chain stays quick for the type checker.
+        .modifier(TabFallbacks(botsOn: showBotsTab, todosOn: showTodosTab, laterOn: sideShown(.later), scheduledOn: sideShown(.scheduled), tab: $tab, section: $section))
+        // Clear inline search when switching tabs.
+        .onChange(of: tab) { _, _ in SearchReset.shared.clear() }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("InboxChannels"))) { _ in
+            if showInboxTab { showInboxChannels = true; tab = .inbox }
+        }
+        .onChange(of: showInboxTab, initial: true) { _, visible in
+            if !visible { showInboxChannels = false; if tab == .inbox { tab = .tasks } }
+        }
         .background { keyboardShortcuts }
+        // The shortcut hint after a tap on a main action with a keyboard connected (PhoneKeys.swift).
+        .overlay(alignment: .bottom) { KeyHintPill().padding(.bottom, 96) }
         // The tab bar stays under an open chat, as in Apple's apps. It does not shrink on scroll
         // (`tabBarMinimizeBehavior`): on the closed iPhone Duo the bar lives in the side strip, and the shrunk bar left
         // two empty glass capsules under the reply box.
-        .onChange(of: split) { _, on in if !on { beside = nil } }
+        .onChange(of: split) { _, on in
+            // Clear inline search across a Duo fold or unfold.
+            SearchReset.shared.clear()
+            // Folded or unfolded: the open Duo turns with the phone, the closed one stays upright (Orientation).
+            Orientation.refresh()
+            if !on { beside = nil }
+            // Unfolded again: the columns as the system shows them in this pose, not what folding left behind (it left
+            // the list hidden, and the open Duo then showed the chat alone across the screen).
+            else { columns = restingColumns }
+        }
         // A task's previews belong to it: another task picked closes them.
         .onChange(of: selected) { _, _ in if beside?.preview == true { beside = nil } }
         // Opening a task goes full width when that is the default; no open task shows the list again.
         .onChange(of: selected) { old, new in
-            if new == nil { columns = .all } else if old == nil && chatFullscreen { columns = .detailOnly }
+            if new == nil || old == nil { columns = restingColumns }
         }
         .sheet(isPresented: $showNew, onDismiss: { newProject = nil }) { NewTaskView(project: newProject) { id in open(id) } }
         .sheet(item: $openProject) { p in
@@ -236,6 +312,12 @@ struct TaskListView: View {
                 .environmentObject(store)
             }
         }
+        .modifier(ChatDelete(task: $deleting, store: store) { id in
+            if selected == id { selected = nil }
+        })
+        .onChange(of: store.droppedTaskId) { _, id in
+            if let id, selected == id { selected = nil }
+        }
         .sheet(isPresented: $showSettings) { SettingsView() }
         // Add server… (the pairing screen as a sheet), and another server becoming current (the switcher, Settings ›
         // Server): the open task and the page beside it were the old server's. One modifier, so this long chain stays
@@ -244,7 +326,6 @@ struct TaskListView: View {
             if selected != nil { selected = nil }
             if beside != nil { beside = nil }
         })
-        .fullScreenCover(isPresented: $showQuickLink) { if let u = QuickLink.url(quickLink) { SafariView(url: u).ignoresSafeArea() } }
         .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: browserURL) } }
         .sheet(isPresented: $showLogins) { NavigationStack { LoginsView().toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { showLogins = false } } } } }
         .sheet(isPresented: $showVault) { NavigationStack { VaultView().toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { showVault = false } } } } }
@@ -293,7 +374,7 @@ struct TaskListView: View {
         } message: { Text(store.notice ?? "") }
         // A new task that did not start (NewTaskView starts it in the background): its text waits in New task.
         .alert(tr("Not started"), isPresented: Binding(get: { store.failure != nil }, set: { if !$0 { store.failure = nil } })) {
-            Button(tr("Open New task")) { showNew = true }
+            Button(tr("Open New chat")) { showNew = true }
             Button(tr("Later"), role: .cancel) {}
         } message: { Text(store.failure ?? "") }
         // Where the person was (LastOpen): saved on every change, opened again on a cold start.
@@ -305,7 +386,7 @@ struct TaskListView: View {
 
     private func saveLast() {
         guard Self.reopenTried, !LastOpen.off else { return }
-        LastOpen.save(task: selected, tab: tab == .browser ? nil : tab.rawValue)
+        LastOpen.save(task: selected, tab: tab.rawValue)
     }
 
     /// A cold start within the hour: the tab and the chat that were open, over the saved list. Not when a tapped
@@ -322,21 +403,48 @@ struct TaskListView: View {
             section = chipOf(store.task(id)?.view ?? .input)
             open(id)
         } else if let t = last.tab.flatMap(MainTab.init(rawValue:)) {
-            tab = t == .todos || t == .issues ? todosTab : t
+            tab = t == .todos || t == .issues ? todosTab : (t == .bots && !botsOn || t == .inbox && !showInboxTab) ? .tasks : t
         }
     }
 
-    /// A keyboard on an iPad: ⌘1–⌘4 switch the tabs, ⌘R loads again. Holding ⌘ lists them (the buttons' titles).
-    /// Invisible buttons only carry the shortcuts; the tabs and the list stay the way to reach the same.
+    /// A keyboard on an iPad: ⌘1–⌘4 switch the tabs in their order, ⌘R loads again. Holding ⌘ lists them (the
+    /// buttons' titles). Invisible buttons only carry the shortcuts; the tabs and the list stay the way to reach the same.
     private var keyboardShortcuts: some View {
-        Group {
-            Button(tr("Tasks")) { tab = .tasks }.keyboardShortcut("1")
-            Button(tr("To-dos")) { tab = todosTab }.keyboardShortcut("2")
-            if store.hasBrowser { Button(tr("Browser")) { tab = .browser }.keyboardShortcut("3") }
-            Button(tr("Settings")) { tab = .settings }.keyboardShortcut(store.hasBrowser ? "4" : "3")
+        let todosKey: KeyEquivalent = showBotsTab ? "3" : "2"
+        let inboxKey: KeyEquivalent = showBotsTab && showTodosTab ? "4" : (showBotsTab || showTodosTab ? "3" : "2")
+        let settingsKey: KeyEquivalent = !showInboxTab ? inboxKey : (showBotsTab && showTodosTab ? "5" : (showBotsTab || showTodosTab ? "4" : "3"))
+        return Group {
+            Button(tr("Chats")) { tab = .tasks }.keyboardShortcut("1")
+            if showBotsTab { Button(tr("Bots")) { tab = .bots }.keyboardShortcut("2") }
+            if showTodosTab { Button(tr("To-dos")) { tab = todosTab }.keyboardShortcut(todosKey) }
+            if showInboxTab { Button(tr("Inbox")) { tab = .inbox }.keyboardShortcut(inboxKey) }
+            Button(tr("Settings")) { tab = .settings }.keyboardShortcut(settingsKey)
             Button(tr("Refresh")) { Task { await store.refresh() } }.keyboardShortcut("r")
+            // The web's main keys (PhoneKeys.swift, web/phonekeys.cases.json); a chat's own keys are TaskDetailView's.
+            // ⌘N is the list's New task button.
+            KeyCommands(ids: ["tasks.new", "tasks.next", "tasks.previous", "task.undo", "taskdesk.settings"], except: ["⌘N"]) { id, _ in key(id) }
         }
         .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    /// A key of the list's (PhoneKeys): New task, J/K through the open list, Undo of the last decision, Settings.
+    private func key(_ id: String) {
+        switch id {
+        case "tasks.new":
+            tab = .tasks
+            showNew = true
+        case "tasks.next", "tasks.previous":
+            tab = .tasks
+            if let to = PhoneKeys.step(list.map(\.id), open: selected, by: id == "tasks.next" ? 1 : -1) { open(to) }
+        case "task.undo":
+            guard let f = store.flash, let u = f.undo else { return }
+            store.flash = nil
+            u()
+            if let id = f.reopen { openFromFlash(id) }
+        case "taskdesk.settings":
+            tab = .settings
+        default: break
+        }
     }
 
     /// New priority cards: the newest one not on screen gets the heads-up; one already shown goes once it is answered.
@@ -351,11 +459,46 @@ struct TaskListView: View {
         Haptics.warning()
     }
 
+    /// The RecordingPill's line: the task's title, or New task.
+    private func recordingTitle(_ box: String) -> String {
+        if box == DictationJobs.newTask { return tr("New chat") }
+        return store.task(box).map { IssueKey.split($0.title).title } ?? tr("Reply")
+    }
+
+    /// A tap on the RecordingPill: its box opens again, with the recording bar in it.
+    private func openRecording(_ box: String) {
+        showSettings = false
+        if box == DictationJobs.newTask { showNew = true; return }
+        showNew = false
+        if let t = store.task(box) { section = chipOf(t.view) }
+        open(box)
+    }
+
+    /// ✓ in the RecordingPill: as the recording bar's ✓, the text goes into its box (the saved draft, or the next New
+    /// task's text, until a screen shows it).
+    private func finishRecording(_ box: String) {
+        let st = store
+        if box == DictationJobs.newTask {
+            VoiceRecorder.shared.stopToBox(box, before: st.newTaskDraft ?? "", api: st.api) { said in
+                st.newTaskDraft = LiveSpeech.join(st.newTaskDraft ?? "", said)
+            }
+        } else {
+            VoiceRecorder.shared.stopToBox(box, before: Drafts.get(box), api: st.api) { said in
+                Drafts.set(box, LiveSpeech.join(Drafts.get(box), said))
+            }
+        }
+    }
+
     /// Undo's or Next's task from the note after a decision (the list's bar or the open task's pill).
     private func openFromFlash(_ id: String) {
         guard store.task(id) != nil else { return }
         section = .input
         open(id)
+    }
+
+    /// The server browser's live view from the Chats bar: beside the list on two columns, else full screen.
+    private func openBrowser() {
+        if split { beside = Beside(url: nil, fromTask: false) } else { browserURL = nil; showBrowser = true }
     }
 
     private func open(_ id: String) {
@@ -374,15 +517,17 @@ struct TaskListView: View {
         NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: compactColumn) {
             leftPage
                 .animation(.snappy, value: beside)
-                // The list is hidden and shown by our own button in the chat's top bar.
-                .toolbar(removing: .sidebarToggle)
                 // Room for two-line titles; partly folded, the system moves the columns clear of the fold.
                 .navigationSplitViewColumnWidth(min: 320, ideal: 400)
         } detail: {
             rightPage
                 .animation(.snappy, value: beside)
         }
-        .navigationSplitViewStyle(.balanced)
+        // The system's own style and sidebar button, as Apple asks for the iPhone Duo: on the open Duo held upright (and an
+        // iPad in portrait) the list lies over the chat and goes away once a chat is picked; held across, the two
+        // columns sit side by side. A fixed `.balanced` kept the narrow columns side by side upright too, and a button of
+        // our own in place of the system's showed in some poses only (it had to move into ⋯ on the side strip).
+        .navigationSplitViewStyle(.automatic)
         // After a decision that left a task (archive, reminder, a sent answer), with Undo where it can be taken back.
         // In the list at the bottom. An open task shows it itself, as a small pill in its title line (TaskDetailView's
         // topic bar), so it never lies over the top bar's buttons or a card's options.
@@ -390,6 +535,7 @@ struct TaskListView: View {
             ZStack(alignment: .bottom) {
             if let f = store.flash, !taskOpen {
                 FlashBar(flash: f, undo: {
+                    HardwareKeyboard.shared.tapped("undo")
                     store.flash = nil
                     f.undo?()
                     if let id = f.reopen { openFromFlash(id) }
@@ -415,11 +561,21 @@ struct TaskListView: View {
         } else {
             decorated(ScrollViewReader { proxy in
                 List(selection: $selected) { rows }
-                    // Simulator shots: `-demoScrollBots 1` scrolls to the Bots section once it is there.
-                    .onChange(of: store.bots.count) { _, n in
-                        guard n > 0, UserDefaults.standard.bool(forKey: "demoScrollBots") else { return }
-                        guard let first = Self.botGroups(store.bots).first?.name else { return }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { proxy.scrollTo("bots-\(first)", anchor: .top) }
+                    // Simulator shots: `-demoScrollTiles 1` scrolls to the Later · Scheduled · Archived tiles once the list is there.
+                    .onChange(of: store.fetched, initial: true) { _, got in
+                        guard got, UserDefaults.standard.bool(forKey: "demoScrollTiles") else { return }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { proxy.scrollTo(Self.tilesId, anchor: .bottom) }
+                    }
+                    .onChange(of: section) { _, s in
+                        // A tile page (Later, Scheduled, Archived) is the same list, so it kept Chats' scroll (the tiles are
+                        // at its end) and opened somewhere in the middle: it starts at its top, the newest first.
+                        if s != .input {
+                            if let top = topRow { DispatchQueue.main.async { proxy.scrollTo(top, anchor: .top) } }
+                            return
+                        }
+                        guard backToTiles else { return }
+                        backToTiles = false
+                        DispatchQueue.main.async { proxy.scrollTo(Self.tilesId, anchor: .bottom) }
                     }
             })
                 // The list's status (old copy, offline, an error, a slow update) stays out of the rows, so they never move.
@@ -438,10 +594,14 @@ struct TaskListView: View {
     /// The right page: the open task's chat, or the server browser.
     @ViewBuilder private var rightPage: some View {
         if let b = beside, b.preview, let id = selected {
+            // A new Beside each time the agent opens a page or writes its file again (a newer `at`): a fresh page,
+            // so the same address shows its newest version (server/previewwatch.ts).
             PreviewPane(taskId: id, start: b.url, onClose: { beside = nil })
+                .id(b.id)
                 .transition(.move(edge: .trailing))
         } else if let b = beside, !b.preview, let api = store.api {
-            LiveBrowserView(api: api, url: b.url, onClose: { beside = nil }, inline: true)
+            LiveBrowserView(api: api, url: b.url, taskId: b.fromTask ? selected : nil, onClose: { beside = nil }, inline: true)
+                .id(b.fromTask ? selected : nil)
                 .id(b.id)
                 .transition(.move(edge: .trailing))
         } else {
@@ -457,25 +617,13 @@ struct TaskListView: View {
                         .toolbar {
                             if !split {
                                 ToolbarItem(placement: .topBarLeading) {
-                                    Button { selected = nil } label: { Label(tr("Tasks"), systemImage: "chevron.backward") }
+                                    Button { selected = nil } label: { Label(onTilePage ? pageTitle(section) : tr("Chats"), systemImage: "chevron.backward") }
                                         .keyboardShortcut("[", modifiers: .command)
-                                }
-                            }
-                            if split {
-                                ToolbarItem(placement: .topBarLeading) {
-                                    Button {
-                                        withAnimation(.snappy) { columns = columns == .detailOnly ? .all : .detailOnly }
-                                    } label: {
-                                        Label(columns == .detailOnly ? tr("Show the list") : tr("Chat full width"),
-                                              systemImage: columns == .detailOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                                    }
-                                    // ⌃⌘S, the shortcut iPad apps use to show and hide the sidebar.
-                                    .keyboardShortcut("s", modifiers: [.control, .command])
                                 }
                             }
                         }
                 } else {
-                    ContentUnavailableView(tr("No task open"), systemImage: "rectangle.stack", description: Text(tr("Pick a task on the left.")))
+                    ContentUnavailableView(tr("No chat open"), systemImage: "rectangle.stack", description: Text(tr("Pick a chat on the left.")))
                         .background(Palette.bg)
                 }
             }
@@ -504,6 +652,20 @@ struct TaskListView: View {
             }
     }
 
+    /// The Bots tab (docs/bots.md): the Bots board with filtering, folder tree and actions, Hire a Bot, and Ended Bots.
+    private var botsPage: some View {
+        BotsBoardView(ended: endedBots, openBot: openBot)
+    }
+
+    /// The archived Bots (they no longer wake up); the task list always carries Bots (server/tasklist.ts inActiveList).
+    private var endedBots: [TaskItem] { store.archived.filter { $0.bot != nil } }
+
+    /// A Bot's chat, from the Bots tab: in Chats, over the Chats page (not a tile page).
+    private func openBot(_ id: String) {
+        section = .input
+        open(id)
+    }
+
     private func detail(_ id: String) -> some View {
         TaskDetailView(taskId: id, close: { beside = nil; selected = split ? neighbour(of: id) : nil }, next: { openNext(after: id) }, openTask: { openFromFlash($0) }).id(id)
     }
@@ -527,14 +689,13 @@ struct TaskListView: View {
         // Transition banner while the pairing is over Tailscale; remove with the Tailscale code (TAS-298).
         if let text = ServerInfo.tailscaleNotice(tailscale: store.pairing?.overTailscale == true) {
             TailscaleNote(text: text)
+                .id("list-top-note")
                 .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 6, trailing: 0))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
         }
-        picker
-        if store.showsWho { whoseFilter }
         if store.shadowing {
-            // The list on screen is old and a new one is on its way (Store.shadowing): shadow rows in its place.
+            // No list with a known viewer yet. A saved list stays visible while it updates.
             ForEach(0 ..< 8, id: \.self) { i in
                 TaskRowSkeleton(index: i)
                     .listRowBackground(Palette.surface)
@@ -573,7 +734,7 @@ struct TaskListView: View {
                     .transition(.opacity)
             case .offline(let since)?: OfflineNote(since: since).transition(.opacity)
             case .error(let err)?:
-                Label(err, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(Palette.danger)
+                Label(err, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Palette.danger)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -600,22 +761,29 @@ struct TaskListView: View {
             }
             .transition(.opacity)
         }
+        if !offers.isEmpty {
+            Section { ForEach(offers) { t in row(t) } } header: {
+                Label("\(tr("Waiting for you to take over")) · \(offers.count)", systemImage: "arrow.right.circle.fill")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.info).accessibilityAddTraits(.isHeader)
+            }
+        }
         if !pins.isEmpty { Section { ForEach(pins) { t in row(t) } } header: { listHead(tr("Pinned"), pins.count) } }
         if Projects.shows(store.projects) {
             // Sorted by projects (the person's choice on the computer): one section per project, then the chats in none.
-            projectRows(section == .input && !workingChip ? unpinned(store.needsInput) + unpinned(store.working) : unpinned(store.list(section)))
-            if section == .input && !workingChip { botRows }
+            projectRows(section == .input ? unpinned(store.needsInput) + unpinned(store.working) : unpinned(store.list(section)))
             if section == .archived {
                 Color.clear.frame(height: 0).listRowBackground(Color.clear).listRowSeparator(.hidden)
                     .task { await store.loadArchive(first: true) }
             }
-        } else if section == .input && !workingChip {
+            if section == .input { viewTiles }
+        } else if section == .input {
             nowRows
+            viewTiles
         } else {
             let rest = unpinned(store.list(section))
             if !rest.isEmpty {
                 // One section, with a head only under Pinned: it is never made anew when the pins come or go.
-                Section { ForEach(rest) { t in row(t) }; archiveMore } header: { if !pins.isEmpty { listHead(tr("Tasks"), rest.count) } }
+                Section { ForEach(rest) { t in row(t) }; ArchiveMore(section: section) } header: { if !pins.isEmpty || !offers.isEmpty { listHead(tr("Chats"), rest.count) } }
             }
             if section == .archived {
                 // The archive comes in pages (Store.loadArchive): the first when it opens, the next at its end.
@@ -635,7 +803,7 @@ struct TaskListView: View {
         ForEach(sections, id: \.projectId) { sec in
             Section {
                 ForEach(sec.ids.compactMap { byId[$0] }) { t in row(t) }
-                if sec == sections.last { archiveMore }
+                if sec == sections.last { ArchiveMore(section: section) }
             } header: {
                 if let id = sec.projectId, let p = store.projects?.project(id) {
                     projectHead(p, count: sec.count, folded: folded.contains(id))
@@ -671,21 +839,12 @@ struct TaskListView: View {
             .accessibilityHint(folded ? tr("Shows the group") : tr("Folds the group"))
             Menu {
                 Button(tr("Open project"), systemImage: "folder") { openProject = p }
-                Button(tr("New task in {project}", ["project": p.name]), systemImage: "square.and.pencil") { newProject = p; showNew = true }
+                Button(tr("New chat in {project}", ["project": p.name]), systemImage: "square.and.pencil") { newProject = p; showNew = true }
             } label: {
                 Image(systemName: "ellipsis.circle").font(.body).foregroundStyle(Palette.inkMuted)
                     .frame(width: 32, height: 28).contentShape(Rectangle())
             }
             .accessibilityLabel(tr("Project {name}", ["name": p.name]))
-        }
-    }
-
-    /// The end of the Archive while more pages wait: it loads the next one when it scrolls into view.
-    @ViewBuilder private var archiveMore: some View {
-        if section == .archived && store.archiveMore {
-            HStack { Spacer(); ProgressView(); Spacer() }
-                .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                .onAppear { Task { await store.loadArchive() } }
         }
     }
 
@@ -707,50 +866,88 @@ struct TaskListView: View {
         if !working.isEmpty {
             Section { ForEach(working) { t in row(t) } } header: { listHead(tr("Working"), working.count) }
         }
-        botRows
     }
 
-    /// Bots (docs/bots.md): below Needs you and Working, each with its face, status line and company spend.
-    /// A Bot that needs the person is also in Needs you, like every task. Tap opens its chat.
-    @ViewBuilder private var botRows: some View {
-        let bots = store.me?.caps?.bots == true ? store.bots : []
-        let groups = Self.botGroups(bots)
-        ForEach(groups, id: \.name) { g in
-            let key = g.name.isEmpty ? "Bots" : g.name
-            let folded = foldedBotGroups.split(separator: "|").contains { $0 == key }
-            Section {
-                if !folded { ForEach(g.bots) { b in
-                    Group {
-                        // The Personal Assistant lives in WhatsApp: its row only shows how it is doing.
-                        if b.isAssistant { BotRow(b: b) } else { NavigationLink(value: b.id) { BotRow(b: b) } }
-                    }
-                    .listRowBackground(rowCard(b.id))
-                    .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 14))
-                } }
-            } header: {
-                // A tap folds the group or opens it again (remembered on this device).
-                Button {
-                    withAnimation(.snappy) {
-                        var set = Set(foldedBotGroups.split(separator: "|").map(String.init))
-                        if folded { set.remove(key) } else { set.insert(key) }
-                        foldedBotGroups = set.sorted().joined(separator: "|")
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(folded ? 0 : 90))
-                        listHead(g.name.isEmpty ? "Bots" : tr("Bots: {name}", ["name": Self.groupName(g.name)]), g.bots.count)
-                        Spacer()
-                    }
-                    .foregroundStyle(Palette.inkMuted)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(folded ? tr("Bots: {name}, {n}, folded", ["name": Self.groupName(key), "n": g.bots.count]) : tr("Bots: {name}, {n}", ["name": Self.groupName(key), "n": g.bots.count]))
-                .accessibilityHint(folded ? tr("Shows the group") : tr("Folds the group"))
-            }
-            // One id per group whatever its place: a group that comes first is not made anew.
-            .id("bots-\(g.name)")
+    /// The tile row's id (the shots scroll to it).
+    static let tilesId = "view-tiles"
+
+    /// The first row the list shows (what a tile page scrolls to when it opens), in the order of `rows`; nil while
+    /// there is none (shadow rows, an empty page).
+    private var topRow: String? {
+        if ServerInfo.tailscaleNotice(tailscale: store.pairing?.overTailscale == true) != nil { return "list-top-note" }
+        if store.shadowing { return nil }
+        if let t = offers.first { return t.id }
+        if let t = pins.first { return t.id }
+        if Projects.shows(store.projects) {
+            let folded = foldedProjects.split(separator: "|").map(String.init)
+            let first = Projects.sections(unpinned(store.list(section)), store.projects, folded: folded, showEmpty: false).first
+            return first.map { "project-\($0.projectId ?? "-")" }
         }
+        return unpinned(store.list(section)).first?.id
+    }
+
+    /// The page title of a tile page (and of Chats).
+    private func pageTitle(_ s: Section4) -> String {
+        switch s {
+        case .reminders: return tr("Later")
+        case .workflows: return tr("Scheduled")
+        case .archived: return tr("Archived")
+        default: return tr("Chats")
+        }
+    }
+
+    /// The end of Chats: one row of tiles (Later · Scheduled · Archived, respecting Settings › App › Sidebar), each opens its page
+    /// (the views that were the segments). A tile's count hides at 0; the tile stays.
+    private var viewTiles: some View {
+        let showLater = sideShown(.later)
+        let showScheduled = sideShown(.scheduled)
+        return Section {
+            HStack(spacing: 0) {
+                if showLater {
+                    viewTile(.reminders, icon: "clock", count: store.reminders.count)
+                    Divider().frame(height: 40)
+                }
+                if showScheduled {
+                    viewTile(.workflows, icon: "calendar", count: store.workflows.count, dot: store.workflows.contains(where: \.needsYou))
+                    Divider().frame(height: 40)
+                }
+                viewTile(.archived, icon: "archivebox", count: max(store.archiveTotal ?? 0, store.archived.count))
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Palette.surface)
+            .listRowSeparator(.hidden)
+            // The archive's first page (and with it its count) loads once Chats shows.
+            .task { await store.loadArchive(first: true) }
+        }
+        .id(Self.tilesId)
+    }
+
+    private func viewTile(_ s: Section4, icon: String, count: Int, dot: Bool = false) -> some View {
+        let name = pageTitle(s)
+        return Button {
+            Haptics.selection()
+            withAnimation(.snappy) { section = s }
+        } label: {
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.body.weight(.medium)).foregroundStyle(Palette.inkMuted)
+                HStack(spacing: 4) {
+                    Text(name).font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    // Something on that page needs the person (a scheduled task with an open card).
+                    if dot { Circle().fill(Palette.ink).frame(width: 6, height: 6) }
+                }
+                // The count sits under the name, so a big number never crowds the label. At 0 it hides but keeps
+                // its line, so the three tiles stay aligned.
+                Text("\(count)").font(.footnote.monospacedDigit()).foregroundStyle(Palette.inkFaint)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .opacity(count > 0 ? 1 : 0)
+            }
+            .frame(maxWidth: .infinity, minHeight: 84)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(count > 0 ? tr("{name}, {n}", ["name": name, "n": count]) : name)
+        .accessibilityHint(dot ? tr("needs you") : "")
     }
 
     /// The Bots by company (`bot.company`, the web's sideGroups): one group without names while no Bot has a company,
@@ -760,12 +957,12 @@ struct TaskListView: View {
         let company = { (b: BotStats) in (b.bot.company ?? "").trimmingCharacters(in: .whitespaces) }
         // "Personal": the person's own matters; these Bots group with the assistant.
         let personal = { (b: BotStats) in company(b).lowercased() == "personal" }
-        let plain = bots.filter { !$0.isAssistant }
+        let plain = bots.filter { !$0.isFixed }
         let named: [String] = plain.filter { !personal($0) }.map(company).filter { !$0.isEmpty }
         let names: [String] = Set(named).sorted { $0.localizedCompare($1) == .orderedAscending }
         if names.isEmpty && !plain.contains(where: personal) { return [("", bots)] }
         var groups: [(name: String, bots: [BotStats])] = []
-        let mine: [BotStats] = bots.filter { $0.isAssistant } + plain.filter(personal)
+        let mine: [BotStats] = bots.filter { $0.isFixed } + plain.filter(personal)
         groups.append(("Personal", mine))
         for n in names {
             let inCompany: [BotStats] = plain.filter { company($0) == n }
@@ -795,8 +992,6 @@ struct TaskListView: View {
     @State private var showDone = false
     /// The to-do the editor shows (nil: closed); `newTodo` opens it empty.
     @State private var editingTodo: TodoEntry?
-    /// The to-do row being handed to an agent right now (one at a time).
-    @State private var handing: String?
     @State private var newTodo = false
     /// The group filter of the to-do list ("all" or a group id), on this device.
     @AppStorage("todoGroupFilter") private var todoFilter = "all"
@@ -804,8 +999,6 @@ struct TaskListView: View {
     @AppStorage("todoFoldedBuckets") private var foldedBuckets = ""
     /// By due date (default) or by priority (web/todos.ts `todos:by`), on this device.
     @AppStorage("todoGroupBy") private var todoBy = "due"
-    /// Folded groups of the Bots section (a company, or "Bots" while there are no companies), "|"-separated, on this device.
-    @AppStorage("botFoldedGroups") private var foldedBotGroups = ""
 
     /// Your to-dos (docs/todos.md): group chips, then the open ones under Overdue, Today, Next 7 days, Later, No date;
     /// a tap opens the editor, the box ticks it. Done (folded): the ticked ones, one tap brings one back.
@@ -888,9 +1081,7 @@ struct TaskListView: View {
 
     private func todoRow(_ r: TodoEntry) -> some View {
         Button { editingTodo = r } label: {
-            TodoRowView(entry: r, group: store.todoGroup(r.group), agent: store.agentTask(of: r),
-                        handOff: handing == r.id ? nil : { handOff(r) },
-                        openAgent: { if let a = store.agentTask(of: r) { openFromTodo(a.id) } }) {
+            TodoRowView(entry: r, group: store.todoGroup(r.group)) {
                 Haptics.light()
                 withAnimation(.snappy) { _ = ticked.insert(r.id) }
                 Task {
@@ -905,18 +1096,34 @@ struct TaskListView: View {
         .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 14))
     }
 
-    /// "Let an agent do it" from a row: a new task does the to-do; its chat opens at once.
-    private func handOff(_ r: TodoEntry) {
-        guard handing == nil else { return }
-        handing = r.id
-        Haptics.light()
-        Task {
-            if let id = await store.handTodoToAgent(r) { openFromTodo(id) }
-            handing = nil
+    @ViewBuilder private var flashOverlay: some View {
+        ZStack(alignment: .bottom) {
+            if let f = store.flash {
+                FlashBar(flash: f, undo: {
+                    HardwareKeyboard.shared.tapped("undo")
+                    store.flash = nil
+                    f.undo?()
+                    if let id = f.reopen { openFromFlash(id) }
+                }, next: {
+                    store.flash = nil
+                    if let id = f.next { openFromFlash(id) }
+                })
+                .padding(.bottom, 16).padding(.horizontal, 16)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .animation(.snappy, value: store.flash)
     }
 
-    private func openFromTodo(_ id: String) { section = chipOf(store.task(id)?.view ?? .input); open(id) }
+    private func openFromTodo(_ id: String) {
+        if let t = store.task(id) {
+            section = chipOf(t.view)
+        } else {
+            section = .input
+            Task { await store.ensureTask(id) }
+        }
+        open(id)
+    }
 
     private func doneRow(_ r: TodoEntry) -> some View {
         TodoRowView(entry: r, group: store.todoGroup(r.group), done: true) {
@@ -935,20 +1142,34 @@ struct TaskListView: View {
             .background(Palette.bg)
             .environment(\.defaultMinListRowHeight, 56)
             .refreshable { store.projectsDue(); await store.refresh() }
-            .navigationTitle(tr("Tasks"))
-            .navigationBarTitleDisplayMode(.large)
+            .navigationTitle(pageTitle(section))
+            .navigationBarTitleDisplayMode(onTilePage ? .inline : .large)
             .toolbar {
-                // Two or more saved servers: the current one's name, a tap lists them all (switch, Add server…).
-                if store.servers.count > 1 {
+                if onTilePage {
+                    // A tile page (Later, Scheduled, Archived): back to Chats.
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            Haptics.selection()
+                            backToTiles = true
+                            withAnimation(.snappy) { section = .input }
+                        } label: { Label(tr("Chats"), systemImage: "chevron.backward") }
+                    }
+                } else if store.servers.count > 1 {
+                    // Two or more saved servers: the current one's name, a tap lists them all (switch, Add server…).
                     ToolbarItem(placement: .topBarLeading) { serverSwitcher }
                 }
-                if let u = QuickLink.url(quickLink) {
+                if !onTilePage && ListFilterMenu.shown(store) {
+                    // Whose chats show and how they sort, like the desktop sidebar's filter (web/SideSort.tsx).
+                    ToolbarItem(placement: .topBarTrailing) { ListFilterMenu() }
+                }
+                if store.hasBrowser && !onTilePage {
+                    // The server browser's live view (no tab of its own): beside the list on two columns, else full screen.
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button { showQuickLink = true } label: { Label(u.host ?? tr("Quick link"), systemImage: "building.2") }
+                        Button { openBrowser() } label: { Label(tr("Server browser"), systemImage: "globe") }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showNew = true } label: { Label(tr("New task"), systemImage: "square.and.pencil") }
+                    Button { HardwareKeyboard.shared.tapped("new"); showNew = true } label: { Label(tr("New chat"), systemImage: "square.and.pencil") }
                         .keyboardShortcut("n")
                 }
             }
@@ -983,18 +1204,28 @@ struct TaskListView: View {
         }
     }
 
-    /// Shared server: mine (default) or everyone's tasks.
-    private var whoseFilter: some View { WhoFilter() }
 
     #if DEBUG
-    /// Simulator walkthroughs: `-demoSection working`, `-demoOpen <taskId>`, `-demoNew 1`, `-demoSettings 1`, `-demoLogins 1`, `-demoMine 1`,
+    /// Simulator walkthroughs: `-demoSection reminders|workflows|archived` (a tile page; `working` is Chats), `-demoTab bots`,
+    /// `-demoScrollTiles 1` (Chats scrolled to the tiles), `-demoOpen <taskId>`, `-demoNew 1`, `-demoSettings 1`, `-demoLogins 1`, `-demoMine 1`,
     /// `-demoInApp 1 -demoTab issues` (the Issues tab on the in-app demo, `-demoIssue <key>` opens one),
     /// `-demoBrowser <url>` (the server browser's live view on that page), `-demoInAppLink <url>` (a link in the in-app
     /// browser, InAppBrowser.swift) (debug builds only).
     private func demo() {
         let d = UserDefaults.standard
         if let s = d.string(forKey: "demoSection"), let v = Section4.allCases.first(where: { "\($0)" == s }) { if v == .todos { tab = todosTab } else { section = chipOf(v) } }
-        if let id = d.string(forKey: "demoOpen") { open(id) }
+        if let id = d.string(forKey: "demoOpen") {
+            // With `-demoInApp 1` the in-app demo becomes the current server further down, and a server switch closes the
+            // open chat (ServerSwitchEffects): open it once the demo is current and has the task (SHOTS_ONLY=store).
+            if d.bool(forKey: "demoInApp"), store.pairing?.isDemo != true {
+                Task {
+                    for _ in 0..<40 where store.pairing?.isDemo != true || store.task(id) == nil { try? await Task.sleep(for: .milliseconds(250)) }
+                    try? await Task.sleep(for: .milliseconds(300))
+                    section = chipOf(store.task(id)?.view ?? .input)
+                    open(id)
+                }
+            } else { open(id) }
+        }
         // `-demoShare <text>` (with `-demoShareFile <path>`): "Share to…" as after a share from another app; `-demoShareInto
         // <task id>` then picks that task (SHOTS_ONLY=share).
         if let text = d.string(forKey: "demoShare"), store.shared == nil {
@@ -1033,6 +1264,7 @@ struct TaskListView: View {
                         try? FileManager.default.removeItem(at: t)
                         switch name.trimmingCharacters(in: .whitespacesAndNewlines) {
                         case "todos": tab = todosTab
+                        case "bots": tab = botsOn ? .bots : .tasks
                         case "settings": tab = .settings
                         default: tab = .tasks
                         }
@@ -1056,10 +1288,17 @@ struct TaskListView: View {
         if d.bool(forKey: "demoLogins") {
             Task { try? await Task.sleep(for: .seconds(2)); showLogins = true }
         }
+        // `-demoTab bots` (or the older `-demoScrollBots 1`): the Bots tab once the person's caps say Bots are on.
+        if d.string(forKey: "demoTab") == "bots" || d.bool(forKey: "demoScrollBots") {
+            Task {
+                for _ in 0..<40 where !botsOn { try? await Task.sleep(for: .milliseconds(250)) }
+                if botsOn { tab = .bots }
+            }
+        }
         if d.string(forKey: "demoTab") == "issues" {
             Task {
                 for _ in 0..<40 where store.issueList == nil { try? await Task.sleep(for: .milliseconds(250)) }
-                tab = .issues
+                tab = todosTab
             }
         }
         if let u = d.string(forKey: "demoBrowser") { browserURL = u.isEmpty ? nil : u; showBrowser = true }
@@ -1083,9 +1322,6 @@ struct TaskListView: View {
     }
     #endif
 
-    /// The views as a segmented control (Active · Later · Archive · Flows), as in iOS.
-    private var picker: some View { ViewChips(section: $section) }
-
     #if DEBUG
     private static var demoRan = false
     private static var demoLinkShown = false
@@ -1093,28 +1329,32 @@ struct TaskListView: View {
     #endif
 
     private func row(_ t: TaskItem) -> some View {
-        // Archive and remind are the owner's: a teammate's task has no swipe actions.
+        // Remind is the owner's; archive / Back to Bots is also allowed for a Bot's manager and team.
         let own = store.canOwn(t)
+        let canArch = store.canArchive(t)
         // The list's selection opens it: in the detail column, or pushed over the list on one page.
         return Group {
             // A link with the task's id as its value: the split view's list selection (a chevron only on one page).
-            NavigationLink(value: t.id) { TaskRow(task: t, owner: store.rowOwner(t), unread: store.isUnread(t)).equatable() }
+            NavigationLink(value: t.id) {
+                TaskRow(task: t, owner: store.isOffered(t) ? nil : store.rowOwner(t), unread: store.isUnread(t),
+                        offerFrom: store.isOffered(t) ? store.personName(t.ownerOffer?.from) ?? "" : nil).equatable()
+            }
         }
-            .listRowBackground(rowCard(t.id))
+            .listRowBackground(store.isOffered(t) ? AnyView(OfferCard()) : AnyView(rowCard(t.id)))
             .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 14))
             .listRowSeparator(.hidden)
             .swipeActions(edge: .trailing) {
-                if !own {
+                if !canArch {
                     EmptyView()
                 } else if t.status == "archived" {
                     Button(tr("Unarchive")) { Haptics.selection(); Task { await store.run(t.id, "unarchive") } }.tint(Palette.swipeQuiet)
                 } else {
-                    Button(t.isWorkflow ? tr("To Workflows") : tr("Archive##verb")) { Haptics.selection(); Task { await store.run(t.id, "archive") } }.tint(Palette.swipe)
+                    Button(t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb")) { Haptics.selection(); Task { await store.run(t.id, "archive") } }.tint(Palette.swipe)
                 }
             }
             // iPad: a right click (or a long press) on a row offers what the swipes do; a pointer cannot swipe.
             // A long press (a right click on an iPad) offers Pin for everyone and, on my own tasks, what the swipes do.
-            .contextMenu { rowMenu(t, own: own) }
+            .contextMenu { rowMenu(t, own: own, canArch: canArch) }
             .swipeActions(edge: .leading) {
                 if !own {
                     EmptyView()
@@ -1132,7 +1372,7 @@ struct TaskListView: View {
     }
 
     /// The row's menu (long press; right click on an iPad): Pin, and on my own tasks the swipe actions as buttons.
-    @ViewBuilder private func rowMenu(_ t: TaskItem, own: Bool) -> some View {
+    @ViewBuilder private func rowMenu(_ t: TaskItem, own: Bool, canArch: Bool) -> some View {
         if t.status != "archived" {
             if store.isPinned(t) {
                 Button(tr("Unpin"), systemImage: "pin.slash") { Haptics.selection(); Task { await store.setPin(t, false) } }
@@ -1147,23 +1387,26 @@ struct TaskListView: View {
                 Button(tr("Mark as unread"), systemImage: "envelope.badge") { Task { await store.markSeen(t, unread: true) } }
             }
         }
-        if own { ownMenu(t) }
-    }
-
-    @ViewBuilder private func ownMenu(_ t: TaskItem) -> some View {
-        if t.isReminded {
-            Button(tr("Unremind"), systemImage: "bell.slash") { Task { await store.run(t.id, "unremind") } }
-        } else if t.status != "archived" {
-            Button(tr("Remind in 1 hour"), systemImage: "clock") {
-                let until = remindIn(hours: 1)
-                Task { await store.run(t.id, "remind", body: ["until": until]) }
-                store.show(tr("Reminder set · back {when}", ["when": RemindTime.text(until)]), undoTask: t.id)
+        if own {
+            if t.isReminded {
+                Button(tr("Unremind"), systemImage: "bell.slash") { Task { await store.run(t.id, "unremind") } }
+            } else if t.status != "archived" {
+                Button(tr("Remind in 1 hour"), systemImage: "clock") {
+                    let until = remindIn(hours: 1)
+                    Task { await store.run(t.id, "remind", body: ["until": until]) }
+                    store.show(tr("Reminder set · back {when}", ["when": RemindTime.text(until)]), undoTask: t.id)
+                }
             }
         }
-        if t.status == "archived" {
-            Button(tr("Unarchive"), systemImage: "tray.and.arrow.up") { Task { await store.run(t.id, "unarchive") } }
-        } else {
-            Button(t.isWorkflow ? tr("To Workflows") : tr("Archive##verb"), systemImage: "archivebox") { Task { await store.run(t.id, "archive") } }
+        if canArch {
+            if t.status == "archived" {
+                Button(tr("Unarchive"), systemImage: "tray.and.arrow.up") { Task { await store.run(t.id, "unarchive") } }
+            } else {
+                Button(t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb"), systemImage: "archivebox") { Task { await store.run(t.id, "archive") } }
+            }
+        }
+        if own {
+            Button(tr("Delete"), systemImage: "trash", role: .destructive) { deleting = t }.disabled(store.offline)
         }
     }
 
@@ -1175,11 +1418,11 @@ struct TaskListView: View {
         switch section {
         case .todos: return tr("No open to-dos. Add one with New to-do; the open ones of your done cards land here too.")
         case .input where workingChip: return store.multiplayer && !store.onlyMine ? tr("Nothing waits for anyone.") : tr("Nothing needs you.")
-        case .input: return store.multiplayer && !store.onlyMine ? tr("Nothing waits for anyone, and nothing is working.") : tr("Nothing needs you, and no task is working.")
-        case .working: return tr("No task is working.")
-        case .workflows: return tr("No workflows. They wait here between runs.")
+        case .input: return store.multiplayer && !store.onlyMine ? tr("Nothing waits for anyone, and nothing is working.") : tr("Nothing needs you, and no chat is working.")
+        case .working: return tr("No chat is working.")
+        case .workflows: return tr("No scheduled chats. They wait here between runs.")
         case .reminders: return tr("No reminders.")
-        case .archived: return tr("No archived tasks.")
+        case .archived: return tr("No archived chats.")
         }
     }
 }
@@ -1201,14 +1444,31 @@ struct TaskRow: View, Equatable {
     var owner: PersonItem?
     /// News the person has not seen (web/unread.ts): the title is heavier.
     var unread = false
+    /// A handover offered to me: who hands it over (web/takeover.ts offeredToMe). The row gets the handover mark and
+    /// a second line "From Alice · take it over?".
+    var offerFrom: String?
     /// The priority as of when the row was made (it ends with the clock), part of `==`.
     private let priority: Bool
+    private let searchQuery: String
 
-    init(task: TaskItem, owner: PersonItem? = nil, unread: Bool = false) {
+    init(task: TaskItem, owner: PersonItem? = nil, unread: Bool = false, offerFrom: String? = nil, searchQuery: String = "") {
         self.task = task
         self.owner = owner
         self.unread = unread
+        self.offerFrom = offerFrom
+        self.searchQuery = searchQuery
         priority = task.isPriority
+    }
+
+    /// The row's VoiceOver label, built in steps (one long expression was too much for the type checker).
+    private var rowLabel: String {
+        var parts: [String] = []
+        if offerFrom != nil { parts.append(tr("Waiting for you to take over")) }
+        if priority { parts.append(tr("Priority")) }
+        parts.append(task.rowTitle)
+        parts.append(task.rowText)
+        if task.bot != nil { parts.append("Bot") }
+        return parts.joined(separator: ", ")
     }
 
     var body: some View {
@@ -1218,13 +1478,25 @@ struct TaskRow: View, Equatable {
         let since = task.busy && task.placeWait == nil ? task.turnStartedAt : nil
         // One line, like the desktop sidebar: the icon, the title, a robot glyph for a Bot, then the run time while it works.
         HStack(alignment: .center, spacing: 12) {
-            RowMark(mark: RowStatus.mark(task.rowInput))
+            if offerFrom != nil {
+                StatusMark(.handover)
+            } else {
+                RowMark(mark: RowStatus.mark(task.rowInput))
+            }
             if let owner { OwnerBadge(person: owner, showName: false) }
             if priority {
                 Image(systemName: "bolt.fill").font(.footnote.weight(.bold)).foregroundStyle(Palette.priority)
                     .padding(.trailing, -6).accessibilityHidden(true)
             }
-            Text(title).font(.body.weight(unread ? .heavy : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+            if let offerFrom {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title, highlighting: searchQuery).font(.body.weight(unread ? .heavy : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                    Text(tr("From {name} · take it over?", ["name": offerFrom]))
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Palette.info).lineLimit(1)
+                }
+            } else {
+                Text(title, highlighting: searchQuery).font(.body.weight(unread ? .heavy : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+            }
             Spacer(minLength: 4)
             if task.priority?.until != nil { PriorityLeft(task: task) }
             if let since {
@@ -1233,7 +1505,7 @@ struct TaskRow: View, Equatable {
             if task.bot != nil { RobotMark().frame(width: 20, alignment: .trailing) }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel((priority ? tr("Priority") + ", " : "") + "\(title), \(text)" + (task.bot != nil ? ", Bot" : ""))
+        .accessibilityLabel(rowLabel)
         .accessibilityValue(kind == .work ? tr("working") : "")
     }
 }
@@ -1343,44 +1615,41 @@ private struct WorkWaveDots: UIViewRepresentable {
     }
 }
 
-/// The status icon at the start of a task row (web/rowstatus.ts `rowMark`, drawn with SF Symbols).
+/// The status icon at the start of a task row (web/rowstatus.ts `rowMark`): the shared StatusMark set (Parts.swift).
 struct RowMark: View {
     let mark: RowStatus.Mark
 
-    var body: some View {
-        Group {
-            if mark == .working {
-                WorkWave()
-            } else {
-                let (icon, color) = style
-                Image(systemName: icon).font(.system(size: 20, weight: .medium)).foregroundStyle(color)
-            }
-        }
-        .frame(width: 26, height: 26)
-        .accessibilityHidden(true)
-    }
+    var body: some View { StatusMark(RowMark.kind(mark)) }
 
-    private var style: (String, Color) {
+    static func kind(_ mark: RowStatus.Mark) -> StatusKind {
         switch mark {
-        case .question: return ("questionmark.circle", Palette.turn)
-        case .passkey: return ("key", Palette.violet)
-        case .error: return ("exclamationmark.circle", Palette.danger)
-        case .limit: return ("gauge.with.dots.needle.33percent", Palette.priority)
-        case .done: return ("checkmark.circle", Palette.inkFaint)
-        case .later: return ("clock", Palette.inkMuted)
-        case .workflow: return ("arrow.triangle.2.circlepath", Palette.inkMuted)
-        case .archived: return ("archivebox", Palette.inkMuted)
-        case .working, .idle: return ("circle", Palette.inkFaint)
+        case .working: .working
+        case .question: .ask
+        case .passkey: .approve
+        case .error: .failed
+        case .limit: .limit
+        case .done: .done
+        case .later: .later
+        case .workflow: .workflow
+        case .archived: .archived
+        case .idle: .idle
         }
     }
 }
 
-/// The in-app heads-up for a priority task's new card (amber edge, ⚡, title and its question) with Open and Later;
-/// Later only puts the banner away, the task stays in Needs you.
+/// The in-app heads-up for a priority task's new card (amber edge, ⚡, title and its question) with Open, Later, and
+/// Quick answer directly on an open question card (web/Peek.tsx); Later only puts the banner away, the task stays in Needs you.
 struct PriorityHeadsUp: View {
     let task: TaskItem
+    var api: API? = nil
     let open: () -> Void
     let later: () -> Void
+    var reply: ((_ text: String, _ askId: String) async -> String?)? = nil
+    @State private var askId: String?
+    @State private var cardQuestion: String?
+    @State private var answer = ""
+    @State private var sending = false
+    @State private var sendError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1393,6 +1662,34 @@ struct PriorityHeadsUp: View {
                     Text(line).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(2)
                 }
                 Spacer(minLength: 0)
+            }
+            if let aid = askId, reply != nil {
+                HStack(spacing: 6) {
+                    TextField(tr("Quick answer…"), text: $answer)
+                        .font(.subheadline)
+                        .textFieldStyle(.plain)
+                        .padding(.horizontal, 10).frame(height: 34)
+                        .background(Palette.bg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+                        .disabled(sending)
+                        .submitLabel(.send)
+                        .onSubmit { sendQuickAnswer(aid) }
+                        .accessibilityLabel(tr("Quick answer"))
+                    let empty = answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    Button { sendQuickAnswer(aid) } label: {
+                        Image(systemName: sending ? "hourglass" : "arrow.up")
+                            .font(.subheadline.weight(.bold))
+                            .frame(width: 34, height: 34)
+                            .background(empty || sending ? Palette.surfaceStrong : Palette.ink, in: Circle())
+                            .foregroundStyle(empty || sending ? Palette.inkFaint : Palette.onInk)
+                    }
+                    .buttonStyle(PressableStyle())
+                    .disabled(empty || sending)
+                    .accessibilityLabel(tr("Send"))
+                }
+                if let sendError {
+                    Text(sendError).font(.caption).foregroundStyle(Palette.danger)
+                }
             }
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
@@ -1418,10 +1715,35 @@ struct PriorityHeadsUp: View {
         .frame(maxWidth: 560)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("Priority: {title}. {line}", ["title": task.title, "line": line]))
+        .task(id: "\(task.id):\(task.viewAt ?? task.updatedAt)") {
+            askId = nil; cardQuestion = nil; answer = ""; sendError = nil
+            guard let api, let evs = try? await api.events(task.id), !Task.isCancelled else { return }
+            for e in evs.reversed() {
+                if e.kind == "ask", e.answered != true, e.closed == nil {
+                    askId = e.id
+                    cardQuestion = e.question
+                    return
+                }
+                if e.kind == "done" || e.kind == "error" { return }
+            }
+        }
+    }
+
+    private func sendQuickAnswer(_ aid: String) {
+        let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !sending, let reply else { return }
+        sending = true
+        sendError = nil
+        Task {
+            let err = await reply(trimmed, aid)
+            sending = false
+            if let err { sendError = err } else { answer = "" }
+        }
     }
 
     /// The card's question or summary, else what the list says it waits for.
     private var line: String {
+        if let q = cardQuestion, !q.isEmpty { return q }
         if let p = task.preview, !p.isEmpty { return p }
         return task.pendingLabel ?? tr("Needs you")
     }
@@ -1441,28 +1763,32 @@ struct PriorityLeft: View {
     }
 }
 
-/// A loading row: the shape of a TaskRow (title, then badge, folder and time), with the chat's shimmer.
+/// A loading row: the shape of a TaskRow (leading status dot, title, then badge, folder and time), with the shared shimmer.
 struct TaskRowSkeleton: View {
     let index: Int
     private static let titles: [CGFloat] = [0.72, 0.55, 0.84, 0.62, 0.78, 0.5]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            GeometryReader { g in
-                bar(width: g.size.width * Self.titles[index % Self.titles.count], height: 15)
-            }
-            .frame(height: 15)
-            HStack(spacing: 8) {
-                if index % 3 == 0 { bar(width: 54, height: 16, radius: 8) }
-                bar(width: 70, height: 11)
-                Spacer(minLength: 4)
-                bar(width: 34, height: 11)
+        HStack(alignment: .top, spacing: 10) {
+            RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.surfaceStrong)
+                .frame(width: 8, height: 8).padding(.top, 5)
+            VStack(alignment: .leading, spacing: 9) {
+                GeometryReader { g in
+                    bar(width: g.size.width * Self.titles[index % Self.titles.count], height: 15)
+                }
+                .frame(height: 15)
+                HStack(spacing: 8) {
+                    if index % 3 == 0 { bar(width: 54, height: 16, radius: 8) }
+                    bar(width: 70, height: 11)
+                    Spacer(minLength: 4)
+                    bar(width: 34, height: 11)
+                }
             }
         }
         .padding(.vertical, 3)
         .shimmer()
         .accessibilityElement()
-        .accessibilityLabel(Text(tr("Loading tasks")))
+        .accessibilityLabel(Text(tr("Loading chats")))
     }
 
     private func bar(width: CGFloat, height: CGFloat, radius: CGFloat = 5) -> some View {
@@ -1470,18 +1796,37 @@ struct TaskRowSkeleton: View {
     }
 }
 
-/// Status of a task: black for a question, red for errors, quiet grey for the rest.
-struct Badge: View {
-    let text: String
-    let kind: String
+/// A loading Bot row: the shape of `BotRow` (20pt face, status dot + name, metric line, level · spend, chevron).
+struct BotRowSkeleton: View {
+    let index: Int
+    private static let names: [CGFloat] = [0.52, 0.66, 0.44, 0.60]
+    private static let subs: [CGFloat] = [0.78, 0.64, 0.72, 0.56]
+
     var body: some View {
-        let strong = kind == "ask"
-        let bad = kind == "error" || kind == "limit"
-        Text(text).font(.caption.weight(.semibold))
-            .lineLimit(1).fixedSize() // never wraps letter by letter ("Nee-ds you") on a narrow row
-            .padding(.horizontal, 7).padding(.vertical, 2.5)
-            .background(strong ? Palette.ink : bad ? Palette.dangerSoft : Palette.surfaceStrong, in: Capsule())
-            .foregroundStyle(strong ? Palette.onInk : bad ? Palette.danger : Palette.inkMuted)
+        HStack(alignment: .top, spacing: 10) {
+            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.surfaceStrong).frame(width: 20, height: 20)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(Palette.surfaceStrong).frame(width: 7, height: 7)
+                    GeometryReader { g in
+                        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.surfaceStrong)
+                            .frame(width: g.size.width * Self.names[index % Self.names.count], height: 14)
+                    }
+                    .frame(height: 14)
+                }
+                GeometryReader { g in
+                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.surfaceStrong)
+                        .frame(width: g.size.width * Self.subs[index % Self.subs.count], height: 12)
+                }
+                .frame(height: 12)
+                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.surfaceStrong).frame(width: 112, height: 10)
+            }
+        }
+        .padding(.vertical, 2)
+        .shimmer()
+        .accessibilityElement()
+        .accessibilityLabel(Text(tr("Loading…")))
+        .accessibilityHidden(index > 0)
     }
 }
 
@@ -1549,7 +1894,7 @@ struct FlashBar: View {
                         .font((compact ? Font.footnote : .subheadline).weight(.semibold)).foregroundStyle(Color(red: 0.11, green: 0.1, blue: 0.09))
                         .padding(.horizontal, compact ? 9 : 12).padding(.vertical, compact ? 3 : 5).background(Capsule().fill(.white))
                 }
-                .buttonStyle(.plain).accessibilityLabel(tr("Next task that needs you"))
+                .buttonStyle(.plain).accessibilityLabel(tr("Next chat that needs you"))
             }
         }
         .foregroundStyle(.white)
@@ -1558,18 +1903,6 @@ struct FlashBar: View {
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
         .accessibilityElement(children: .contain)
-    }
-}
-
-/// One web page a tap away in the list's toolbar (Settings › App › This device › Quick link). It opens in Safari's in-app view, which keeps
-/// its sign-ins (Cloudflare Access, Google) between openings, unlike a login in the server browser.
-enum QuickLink {
-    static let key = "quickLink"
-    static let fallback = "" // none: no button until the person sets one
-    static func url(_ s: String) -> URL? {
-        let t = s.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty, let u = URL(string: t.contains("://") ? t : "https://" + t), u.scheme == "https" || u.scheme == "http", u.host != nil else { return nil }
-        return u
     }
 }
 
@@ -1586,6 +1919,7 @@ struct SafariView: UIViewControllerRepresentable {
 /// One Bot in the list: face, name, status line (its metric, else its state), the state dot and the spend.
 struct BotRow: View {
     let b: BotStats
+    var searchQuery = ""
     private var dot: DotTone { b.stuck != nil ? .bad : b.needsYou ? .info : b.working ? .ok : .muted }
     var body: some View {
         // The icon lines up with the name (first line), is never clipped and has no tile.
@@ -1594,10 +1928,10 @@ struct BotRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Dot(tone: dot)
-                    Text(b.bot.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                    Text(b.bot.name, highlighting: searchQuery).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                 }
-                Text(b.isAssistant && b.stuck != nil ? b.stateText : b.bot.metric?.text ?? b.stateText).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(1)
-                Text(b.isAssistant ? tr("In WhatsApp") : "\(b.levelText) · \(b.spendText)").font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
+                Text((b.isFixed && b.stuck != nil) ? b.stateText : b.bot.metric?.text ?? b.stateText).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(1)
+                Text(b.isAssistant ? tr("In WhatsApp") : b.isInboxManager ? tr("In your Inbox · {n} waiting", ["n": b.ib?.waiting ?? 0]) : "\(b.levelText) · \(b.spendText)").font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
             }
             Spacer(minLength: 0)
         }
@@ -1636,8 +1970,29 @@ struct RobotMark: View {
     }
 }
 
-/// The views as a segmented control (Active · Later · Archive · Flows), as in iOS: the task list's and "Share to…"'s
-/// (SharePicker.swift).
+/// The Bots tab's icon: the same Lucide robot as the Bot rows (SF Symbols has none; "cpu" looked like a chip). Drawn once
+/// into a template image so the tab bar tints it like its other icons.
+enum BotTabIcon {
+    @MainActor static let image: Image = {
+        let view = Canvas { ctx, size in
+            let k = min(size.width, size.height) / 24
+            var p = Path()
+            p.move(to: CGPoint(x: 12 * k, y: 8 * k)); p.addLine(to: CGPoint(x: 12 * k, y: 4 * k)); p.addLine(to: CGPoint(x: 8 * k, y: 4 * k))
+            p.addRoundedRect(in: CGRect(x: 4 * k, y: 8 * k, width: 16 * k, height: 12 * k), cornerSize: CGSize(width: 2 * k, height: 2 * k))
+            for (x1, y1, x2, y2) in [(2.0, 14.0, 4.0, 14.0), (20.0, 14.0, 22.0, 14.0), (15.0, 13.0, 15.0, 15.0), (9.0, 13.0, 9.0, 15.0)] {
+                p.move(to: CGPoint(x: x1 * k, y: y1 * k)); p.addLine(to: CGPoint(x: x2 * k, y: y2 * k))
+            }
+            ctx.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: 1.9 * k, lineCap: .round, lineJoin: .round))
+        }.frame(width: 26, height: 26)
+        let r = ImageRenderer(content: view)
+        r.scale = 3
+        guard let ui = r.uiImage else { return Image(systemName: "face.smiling") }
+        return Image(uiImage: ui.withRenderingMode(.alwaysTemplate))
+    }()
+}
+
+/// The views as a segmented control (Active · Later · Archive · Flows), as in iOS: "Share to…"'s (SharePicker.swift). The
+/// task list has no segments any more: Chats, then the Later · Scheduled · Archived tiles at its end.
 struct ViewChips: View {
     @EnvironmentObject var store: Store
     @Binding var section: Section4
@@ -1670,7 +2025,7 @@ struct ViewChips: View {
         }
     }
 
-    /// The chip names (docs/cards.md: Active · To-dos · Later · Archive · Workflows). Active counts what needs me.
+    /// The chip names (docs/cards.md: Active · To-dos · Later · Archived · Scheduled). Active counts what needs me.
     private func label(_ s: Section4) -> String {
         let n: Int
         switch s {
@@ -1678,12 +2033,12 @@ struct ViewChips: View {
         case .working: n = store.working.count
         case .todos: n = store.todoEntries.count
         case .reminders: n = store.reminders.count
-        case .archived: return tr("Archive")
+        case .archived: return tr("Archived")
         case .workflows:
             n = store.workflows.count
         }
-        let name = s == .input ? (workingChip ? tr("Needs you") : tr("Active")) : s == .reminders ? tr("Later") : s == .workflows ? tr("Flows") : tr(s.rawValue)
-        // A segment has no room for a dot: a workflow that needs the person shows as "Flows ●".
+        let name = s == .input ? (workingChip ? tr("Needs you") : tr("Active")) : s == .reminders ? tr("Later") : s == .workflows ? tr("Scheduled") : tr(s.rawValue)
+        // A segment has no room for a dot: a scheduled chat that needs the person shows as "Scheduled ●".
         if attention(s) { return "\(name) ●" }
         return n > 0 ? "\(name) \(n)" : name
     }
@@ -1719,7 +2074,60 @@ struct WhoFilter: View {
     }
 }
 
+/// The Chats list's filter (top right), the desktop sidebar's menu (web/SideSort.tsx) on the phone: Show (Only mine or
+/// Everyone, on a shared server with "Only my tasks" off) and Sort into (One list or Projects, while the person has
+/// projects; the same setting as the computer, POST /api/settings/sidebar-sort). Filled while not at the defaults.
+struct ListFilterMenu: View {
+    @EnvironmentObject var store: Store
+
+    /// Anything to pick: the Mine / Everyone switch or projects to sort by.
+    static func shown(_ store: Store) -> Bool { store.showsWho || hasProjects(store) }
+    static func hasProjects(_ store: Store) -> Bool { !(store.projects?.projects.isEmpty ?? true) }
+
+    var body: some View {
+        let sort = store.projects?.sort == "folders" ? "folders" : "list"
+        let active = (store.showsWho && store.who == .all) || (Self.hasProjects(store) && sort == "folders")
+        Menu {
+            if store.showsWho {
+                Picker(selection: Haptics.ticking($store.who)) {
+                    Label(tr("Only mine"), systemImage: "person").tag(Store.Who.mine)
+                    Label(tr("Everyone"), systemImage: "person.2").tag(Store.Who.all)
+                } label: { Text(tr("Show")) }
+                .pickerStyle(.inline)
+            }
+            if Self.hasProjects(store) {
+                Picker(selection: Binding(get: { sort }, set: { v in Haptics.selection(); Task { await store.setListSort(v) } })) {
+                    Label(tr("One list"), systemImage: "list.bullet").tag("list")
+                    Label(tr("Projects"), systemImage: "folder").tag("folders")
+                } label: { Text(tr("Sort into")) }
+                .pickerStyle(.inline)
+            }
+        } label: {
+            Label(tr("Sort and filter chats"), systemImage: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+        }
+    }
+}
+
 /// TaskListView's server switch effects: the Add server… sheet and the reset when another server became current.
+/// A tab whose content went away: the tracker (an older server after a switch) back to the plain To-dos and the other
+/// way, and Bots turned off (or another server without them) back to Chats.
+private struct TabFallbacks: ViewModifier {
+    let botsOn: Bool
+    let todosOn: Bool
+    let laterOn: Bool
+    let scheduledOn: Bool
+    @Binding var tab: MainTab
+    @Binding var section: Section4
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: botsOn) { _, on in if !on && tab == .bots { tab = .tasks } }
+            .onChange(of: todosOn) { _, on in if !on && (tab == .todos || tab == .issues) { tab = .tasks } }
+            .onChange(of: laterOn) { _, on in if !on && section == .reminders { section = .input } }
+            .onChange(of: scheduledOn) { _, on in if !on && section == .workflows { section = .input } }
+    }
+}
+
 private struct ServerSwitchEffects: ViewModifier {
     let store: Store
     let current: String?
@@ -1730,5 +2138,31 @@ private struct ServerSwitchEffects: ViewModifier {
         content
             .sheet(isPresented: $addServer) { NavigationStack { PairView(onClose: { addServer = false }) }.environmentObject(store) }
             .onChange(of: current) { _, _ in onSwitch() }
+    }
+}
+
+/// The card behind a handover offered to me: the info tint with a bar on the left (the web's `.srow.offer`).
+struct OfferCard: View {
+    var body: some View {
+        Palette.infoSoft.overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2).fill(Palette.info).frame(width: 3).padding(.vertical, 8)
+        }
+    }
+}
+
+/// Load the next archive page when its placeholder comes into view.
+struct ArchiveMore: View {
+    @EnvironmentObject var store: Store
+    let section: Section4
+
+    var body: some View {
+        if section == .archived && store.archiveMore {
+            ForEach(0..<2, id: \.self) { i in
+                TaskRowSkeleton(index: i)
+                    .listRowBackground(Palette.surface)
+                    .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 14))
+            }
+            .onAppear { Task { await store.loadArchive() } }
+        }
     }
 }

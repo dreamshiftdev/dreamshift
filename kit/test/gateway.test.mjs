@@ -416,6 +416,19 @@ test('authServer: the resource the server names wins over its URL; else the URL'
   }
   assert.equal((await gw.authServer('https://named.example.com/mcp', meta('https://named.example.com'))).resource, 'https://named.example.com')
   assert.equal((await gw.authServer('https://plain.example.com/mcp', meta())).resource, 'https://plain.example.com/mcp')
+  // Another service's API, or another path of the same host, is not the connector's own: the token is asked for the
+  // connector's address, so that service's sign-in server never issues one for its own API to this connector.
+  assert.equal((await gw.authServer('https://helper.example.com/mcp', meta('https://api.other.example.net/mcp'))).resource, 'https://helper.example.com/mcp')
+  assert.equal((await gw.authServer('https://paths.example.com/mcp', meta('https://paths.example.com/admin'))).resource, 'https://paths.example.com/mcp')
+})
+
+test('ownResource: the connector\'s address or a parent of it on the same origin', () => {
+  const own = r => gw.ownResource(r, 'https://mcp.example.com/v1/mcp')
+  for (const r of ['https://mcp.example.com/v1/mcp', 'https://mcp.example.com/v1/mcp/', 'https://mcp.example.com/v1', 'https://mcp.example.com', 'https://mcp.example.com/']) assert.equal(own(r), true, r)
+  for (const r of ['https://api.example.com', 'https://mcp.example.com.evil.example.net', 'http://mcp.example.com', 'https://mcp.example.com:8443', 'https://mcp.example.com/v', 'https://mcp.example.com/v1/mcp2', 'https://mcp.example.com/other', 'not an address', '',
+    // Read as the connector's own here, but written so that another parser may read another address: never sent.
+    'https://MCP.example.com:443/', 'https://mcp.example.com/v1/mcp?aud=https://api.example.net', 'https://mcp.example.com/#x', 'https://user@mcp.example.com/', 'https://evil.example.net\t@mcp.example.com', 'https://mcp.example.com/v1/mcp/../', 'https://mcp.example.com/v1//mcp'])
+    assert.equal(own(r), false, r)
 })
 
 test('authServer: a lookup that got no answer is not kept; a server without metadata gets the default paths, kept', async () => {
@@ -730,6 +743,9 @@ test('gateway login: a service that takes a client metadata document (CIMD) name
     return new Response('', { status: 404 })
   }
   await assert.rejects(gw.startLogin('cimd', { redirect: 'https://x.example.com/oauth/cb/alice/cimd', f }), /cimd: the service takes a client metadata document \(CIMD\).*names https:\/\/x\.example\.com\/oauth\/cb\/alice\/cimd.*--client-id/)
+  const hosted = 'https://x.example.com/oauth/client-metadata/alice/cimd.json'
+  const own = await gw.startLogin('cimd', { redirect: 'https://x.example.com/oauth/cb/alice/cimd', clientId: hosted, f })
+  assert.equal(new URL(own.url).searchParams.get('client_id'), hosted)
   const st = await gw.startLogin('cimdown', { redirect: 'https://x.example.com/oauth/cb/alice/cimdown', f })
   assert.equal(new URL(st.url).searchParams.get('client_id'), doc)
   assert.ok(!calls.includes('/register'), 'no client registration')
@@ -1058,51 +1074,33 @@ test('accessToken: failedToken refreshes once across concurrent and sequential 4
   assert.equal(tokenCalls, 2)
 })
 
-test('sealedCall: concurrent refreshes for two approvals are isolated by per-grant refreshKey', async () => {
-  const resealed = []
-  const origReseal = gw.resealTo
-  gw._setReseal(async (_store, name, grant, cred) => resealed.push({ name, grant: grant.id, tok: cred.logins?.accessToken }))
-  let releaseA
-  const gateA = new Promise(r => (releaseA = r))
+test('sealedCall: a remote connector runs with the minted access token alone and never refreshes it here', async () => {
   const seen = []
+  let tokenCalls = 0
   const f = async (url, init = {}) => {
     const u = String(url)
-    if (u.includes('.well-known/oauth-authorization-server')) return Response.json({ token_endpoint: 'https://iso.example.com/token' })
-    if (u.includes('.well-known/')) return new Response('', { status: 404 })
+    if (u.includes('.well-known/')) return Response.json({ token_endpoint: 'https://iso.example.com/token' })
     if (u === 'https://iso.example.com/token') {
-      const body = String(init.body ?? '')
-      if (body.includes('rt-A')) {
-        await gateA
-        return Response.json({ access_token: 'fresh-A', refresh_token: 'rt-A2', expires_in: 3600 })
-      }
-      return Response.json({ access_token: 'fresh-B', refresh_token: 'rt-B2', expires_in: 3600 })
+      tokenCalls++
+      return Response.json({ access_token: 'never', expires_in: 3600 })
     }
     const auth = init.headers?.authorization ?? ''
     seen.push(auth)
-    if (auth === 'Bearer old-A' || auth === 'Bearer old-B') return new Response('expired', { status: 401 })
+    if (auth === 'Bearer old-A') return new Response('expired', { status: 401 })
     return Response.json({ jsonrpc: '2.0', id: 1, result: { auth } })
   }
-  const { g, u } = await start(
-    { iso: { type: 'http', url: 'https://iso.example.com/mcp', level: 'approval', sealed: true } },
-    { f },
-  )
+  const { g, u } = await start({ iso: { type: 'http', url: 'https://iso.example.com/mcp', level: 'approval', sealed: true } }, { f })
   try {
-    gw.takeCred('alice', { id: 'grant_isoA', token: 'a'.repeat(20), name: 'iso', cred: { logins: { accessToken: 'old-A', refreshToken: 'rt-A', clientId: 'cid', expiresAt: Date.now() + 300_000, serverUrl: 'https://iso.example.com/mcp' } }, until: Date.now() + 60_000 })
-    gw.takeCred('alice', { id: 'grant_isoB', token: 'b'.repeat(20), name: 'iso', cred: { logins: { accessToken: 'old-B', refreshToken: 'rt-B', clientId: 'cid', expiresAt: Date.now() + 300_000, serverUrl: 'https://iso.example.com/mcp' } }, until: Date.now() + 60_000 })
-    const callA = post(`${u}/mcp/iso`, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'x' } }, TOKEN, { 'x-taskdesk-grant': 'grant_isoA', 'x-taskdesk-grant-token': 'a'.repeat(20), 'x-taskdesk-grant-mode': 'write' })
-    const callB = post(`${u}/mcp/iso`, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'x' } }, TOKEN, { 'x-taskdesk-grant': 'grant_isoB', 'x-taskdesk-grant-token': 'b'.repeat(20), 'x-taskdesk-grant-mode': 'write' })
-    // Grant B finishes while Grant A's refresh is still gated, proving separate refresh keys.
-    const resB = await (await callB).json()
-    assert.equal(resB.result?.auth, 'Bearer fresh-B')
-    releaseA()
-    const resA = await (await callA).json()
-    assert.equal(resA.result?.auth, 'Bearer fresh-A')
-    assert.deepEqual(
-      resealed.map(x => `${x.grant}:${x.tok}`).sort(),
-      ['grant_isoA:fresh-A', 'grant_isoB:fresh-B'],
-    )
+    gw.takeCred('alice', { id: 'grant_isoA', token: 'a'.repeat(20), name: 'iso', cred: { v: 1, minted: { accessToken: 'old-A', expiresAt: Date.now() + 3600_000 } }, until: Date.now() + 60_000 })
+    gw.takeCred('alice', { id: 'grant_isoB', token: 'b'.repeat(20), name: 'iso', cred: { v: 1, minted: { accessToken: 'tok-B', expiresAt: Date.now() + 3600_000 } }, until: Date.now() + 60_000 })
+    const call = (id, t) => post(`${u}/mcp/iso`, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'x' } }, TOKEN, { 'x-taskdesk-grant': id, 'x-taskdesk-grant-token': t, 'x-taskdesk-grant-mode': 'write' })
+    const resB = await (await call('grant_isoB', 'b'.repeat(20))).json()
+    assert.equal(resB.result?.auth, 'Bearer tok-B')
+    // A 401 cannot be refreshed here: there is no refresh token on the server.
+    const resA = await (await call('grant_isoA', 'a'.repeat(20))).json()
+    assert.ok(resA.error, 'the refused call fails')
+    assert.equal(tokenCalls, 0)
   } finally {
-    gw._setReseal(origReseal)
     await g.close()
   }
 })
@@ -1157,5 +1155,47 @@ test("a connector's sign-in goes with it: gone after remove, never handed to ano
     assert.equal(saved().acme.accessToken, 'at')
   } finally {
     await s.close()
+  }
+})
+
+test('a local connector stays alive while a call exceeds idleMs and stops once idle afterwards', async () => {
+  const slowServer = path.join(root, 'slow-mcp.mjs')
+  fs.writeFileSync(
+    slowServer,
+    `import readline from 'node:readline'
+const out = m => process.stdout.write(JSON.stringify(m) + '\\n')
+readline.createInterface({ input: process.stdin }).on('line', l => {
+  const m = JSON.parse(l)
+  if (m.method === 'initialize') return out({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'slow', version: '1' } } })
+  if (m.method === 'tools/call') {
+    const ms = Number(m.params?.arguments?.delayMs ?? 0)
+    const reply = () => out({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: String(process.pid) }] } })
+    if (ms > 0) setTimeout(reply, ms)
+    else reply()
+  }
+})
+`,
+  )
+  const { g, u } = await start(
+    { slow: { type: 'stdio', command: 'x' } },
+    { runCommand: () => [process.execPath, slowServer], idleMs: 120 },
+  )
+  try {
+    const call = (id, delayMs) =>
+      post(`${u}/mcp/slow`, { jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'wait', arguments: { delayMs } } }).then(r => r.json())
+    // Call lasts 260ms (> 120ms idleMs): the busy counter keeps the idle timer from stopping the process mid-call.
+    const first = await call(1, 260)
+    const pid1 = Number(first.result?.content?.[0]?.text)
+    assert.ok(pid1 > 0, `expected slow call to succeed, got: ${JSON.stringify(first)}`)
+    // A follow-up call immediately after still hits the same process.
+    const second = await call(2, 0)
+    assert.equal(Number(second.result?.content?.[0]?.text), pid1)
+    // Once idle past idleMs, the process is stopped and the next call starts a fresh one.
+    await new Promise(r => setTimeout(r, 220)) // allow: wait past idleMs (120ms) so the idle timer stops the connector
+    const third = await call(3, 0)
+    const pid3 = Number(third.result?.content?.[0]?.text)
+    assert.ok(pid3 > 0 && pid3 !== pid1, `expected a new process after idle stop, got pid=${pid3} (was ${pid1})`)
+  } finally {
+    await g.close()
   }
 })

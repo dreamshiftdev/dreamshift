@@ -12,8 +12,8 @@ import { SPEECH_MODELS, effectiveLanguage, setupModel, speechModel, type SpeechM
 import { cloudReady, cloudTranscribe, CLOUD_LABELS, DEFAULT_MODELS } from './speech/cloud.ts';
 import { BENCH_SECONDS, WHISPER_CPP, benchOf, benchWav, isSlow, measure, recordBench, tooSlow } from './speech/bench.ts';
 import { abortError, engineSupported, localTranscribe as modelTranscribe, speechTier } from './speech/engine.ts';
-import { mainCleanupModel, providerCleanup } from './speech/llm.ts';
-import { DEFAULT_CLEANUP_PROMPT, allWords, languagesOf, speechPrefs, spokenLanguage, type SpeechPrefs } from './speech/prefs.ts';
+import { autoCleanupModels, providerCleanup } from './speech/llm.ts';
+import { DEFAULT_CLEANUP_PROMPT, allWords, automaticEngines, languagesOf, speechPrefs, spokenLanguage, type SpeechPrefs } from './speech/prefs.ts';
 import { download, ensureSilero, installedPath, isReady, sileroPath } from './speech/store.ts';
 import { openaiUrl } from './speech/openaibase.ts';
 import { makeSpeechTextCorrector, removeSpeechFillerWords } from './speech/words.ts';
@@ -153,16 +153,28 @@ async function refreshApple() {
 }
 void refreshApple();
 
-/** Which engine runs for `person` now, in words, and whether one can run. */
-export function speechRoute(person?: string | null): { engine: 'off' | 'local' | 'apple' | 'cloud' | 'legacy' | 'none'; label: string; model?: SpeechModel; /** too slow here (speech/bench.ts) */ slow?: boolean } {
+const APPLE_LABEL = 'Apple Speech (on this computer)';
+
+/** Which engine runs for `person` now, in words, and whether one can run. Automatic (the default) tries this
+ *  platform's engines in order (`automaticEngines`: Apple's on-device speech first where it runs). `noApple`: Automatic
+ *  without Apple (it has no model for the person's language). */
+export function speechRoute(person?: string | null, opts: { noApple?: boolean } = {}): { engine: 'off' | 'local' | 'apple' | 'cloud' | 'legacy' | 'none'; label: string; model?: SpeechModel; /** too slow here (speech/bench.ts) */ slow?: boolean } {
   const p = speechPrefs(person);
   if (p.engine === 'off') return { engine: 'off', label: 'Off' };
-  if (p.engine === 'apple') return appleHere ? { engine: 'apple', label: 'Apple (on this computer)' } : { engine: 'none', label: 'Apple speech is not available here' };
+  if (p.engine === 'apple') return appleHere ? { engine: 'apple', label: APPLE_LABEL } : { engine: 'none', label: 'Apple speech is not available here' };
   if (p.engine === 'cloud') return p.cloud && cloudReady(p.cloud, person) ? { engine: 'cloud', label: `${CLOUD_LABELS[p.cloud.provider]} ${p.cloud.model || DEFAULT_MODELS[p.cloud.provider]}` } : { engine: 'none', label: 'The cloud service needs a key' };
-  const m = localModelFor(p);
-  if (m) return { engine: 'local', label: m.name, model: m };
-  if (p.engine === 'local') return { engine: 'none', label: 'Download the model in Settings › Voice' };
-  if (legacyReady(person)) return { engine: 'legacy', label: !cloudFirst() && localWhisperUsable() ? 'whisper.cpp large-v3-turbo' : CLOUD_KEY() ? `OpenAI ${CLOUD_STT}` : `OpenRouter ${VOICE_STT}` };
+  if (p.engine === 'local') {
+    const m = localModelFor(p);
+    return m ? { engine: 'local', label: m.name, model: m } : { engine: 'none', label: 'Download the model in Settings › Voice' };
+  }
+  for (const e of automaticEngines({ apple: appleHere && !opts.noApple })) {
+    if (e === 'apple') return { engine: 'apple', label: APPLE_LABEL };
+    if (e === 'local') {
+      const m = localModelFor(p);
+      if (m) return { engine: 'local', label: m.name, model: m };
+    }
+    if (e === 'legacy' && legacyReady(person)) return { engine: 'legacy', label: !cloudFirst() && localWhisperUsable() ? 'whisper.cpp large-v3-turbo' : CLOUD_KEY() ? `OpenAI ${CLOUD_STT}` : `OpenRouter ${VOICE_STT}` };
+  }
   // Local speech is here but measured as far too slow: say so instead of letting every message time out.
   if (localDictation() || SPEECH_MODELS.some((m) => isReady(m))) return { engine: 'none', label: tooSlowText(), slow: true };
   return { engine: 'none', label: 'Not set up' };
@@ -416,7 +428,14 @@ export async function transcribe(wav: Buffer, language = 'auto', opts: { person?
   const p = speechPrefs(opts.person);
   const app = getSettings(opts.person ?? null).language;
   const lang = language !== 'auto' ? language : spokenLanguage(p, app);
-  const r = speechRoute(opts.person);
+  let r = speechRoute(opts.person);
+  // Automatic on a Mac takes Apple's speech first; when Apple has no model for the person's language(s), the next engine.
+  if (r.engine === 'apple' && p.engine === 'auto') {
+    const a = await apple();
+    const avail = await a.appleSpeechLocales();
+    const wanted = lang === 'auto' ? languagesOf(p, app) : [lang];
+    if (!wanted.some((l) => a.appleLocaleFor(avail, l, []))) r = speechRoute(opts.person, { noApple: true });
+  }
   const words = allWords(p).map((w) => w.term);
   let text: string;
   if (r.engine === 'off') throw new Error('Speech to text is off (Settings › Voice).');
@@ -804,10 +823,12 @@ export async function cleanup(raw: string, person?: string | null, draft?: BoxDr
   if (!p.cleanup.on) return done(text);
   if (text.split(/\s+/).length < 4) return done(text); // a few words: nothing to clean, no wait
   const names = [...p.words.map((w) => w.term), VOCAB].join(', ');
-  // The person's pick, else a cheap model of their main provider (Haiku on Claude); the older automatic path (the
-  // local Qwen on a Mac, OpenAI with the server's key) only when the main provider has no quick call or it failed.
-  const choice = p.cleanup.model ?? mainCleanupModel(person);
-  if (choice) {
+  // The person's pick, else Automatic: a cheap model of their main provider (Haiku on Claude, the fast model of Codex or
+  // Antigravity), and when that fails (out of quota, signed out) the next subscription's in their fallback order
+  // (`autoCleanupModels`, at most two more tries); the older automatic path (the local Qwen on a Mac, OpenAI with the
+  // server's key) only when none of them answered.
+  const choices = p.cleanup.model ? [p.cleanup.model] : await autoCleanupModels(person);
+  for (const choice of choices) {
     // On a shared server a Claude clean-up runs on the server's shared login (no task, no account of the person's own):
     // there it only ever cleans up, with the default instructions and a dictation's length, so it is no free model call.
     const shared = isMultiplayer() && listProviders().find((x) => x.id === choice.provider)?.kind === 'claude';

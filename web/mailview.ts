@@ -1,10 +1,13 @@
 // How one mail looks in the Inbox's thread view (docs/inbox.md, "Reading"), like Superhuman and Gmail: "Jakob to
 // Reiner, Stefanie & Me" in the head, links instead of raw `<mailto:…>`, and the sign-off's tail (signature, quoted
 // mail, footers) folded behind "···". Pure and tested (mailview.test.ts); the HTML side is in MailBody.tsx.
+import { norm } from "./inboxsearch.ts";
 
 export type Addr = { name: string; email: string };
 
-/** Split on recipient separators, keeping the unfinished entry after the last comma. */
+/** Split on recipient separators, a comma or a semicolon (as Outlook copies a list: "a@x; b@x"), outside quotes and
+ *  angle brackets, keeping the unfinished entry after the last one. A group ("Team: a@x, b@x;", "undisclosed-recipients:;")
+ *  gives its members: the label before the colon is no recipient (kit/lib/inboxsync.mjs splitAddresses, the same). */
 export function splitAddressList(value: string): string[] {
   const entries: string[] = [];
   let start = 0;
@@ -20,7 +23,8 @@ export function splitAddressList(value: string): string[] {
     if (quoted) continue;
     if (ch === "<") angle = true;
     if (ch === ">") angle = false;
-    if (ch === "," && !angle) {
+    if (ch === ":" && !angle && !/[@<]/.test(value.slice(start, i))) start = i + 1;
+    else if ((ch === "," || ch === ";") && !angle) {
       entries.push(value.slice(start, i));
       start = i + 1;
     }
@@ -188,15 +192,18 @@ export function styledHtml(html: string): boolean {
   return /\bbgcolor\s*=|background(-color)?\s*:\s*(?!transparent|none|inherit|initial)[#a-z]|<table[^>]*\bwidth\s*=\s*["']?[4-9]\d\d/i.test(html);
 }
 
-/** One address for a header: a name with a comma or quote is quoted ("Doe, Max" <m@x>), so the list splits right. */
-export const formatAddr = (a: Addr) => (!a.name ? a.email : /[",;<>@]/.test(a.name) ? `"${a.name.replace(/"/g, "")}" <${a.email}>` : `${a.name} <${a.email}>`);
+/** One address for a header: a name with a comma, colon or quote is quoted ("Doe, Max" <m@x>), so the list splits right. */
+export const formatAddr = (a: Addr) => (!a.name ? a.email : /[",:;<>@]/.test(a.name) ? `"${a.name.replace(/"/g, "")}" <${a.email}>` : `${a.name} <${a.email}>`);
 
-/** The thread's people for the compose's To on Reply (the sender) and Reply all (sender + the others, never me). */
-export function replyRecipients(from: string, to: string | undefined, cc: string | undefined, me: string[], all: boolean): { to: string; cc: string } {
+/** The thread's people for the compose's To on Reply (the sender) and Reply all (sender + the others, never me). The
+ *  sender is the message's Reply-To when it has one (a mailing list, a notification's reply address), else its From:
+ *  where the send goes too (gmailReply, kit/lib/inboxsync.mjs). */
+export function replyRecipients(from: string, to: string | undefined, cc: string | undefined, me: string[], all: boolean, replyTo?: string): { to: string; cc: string } {
   const mine = new Set(me.map((x) => x.toLowerCase()));
   const key = (a: Addr) => a.email.toLowerCase();
   const fmt = formatAddr;
-  const sender = parseAddrs(from).filter((a) => !mine.has(key(a)));
+  const answerTo = parseAddrs(replyTo).filter((a) => a.email.includes("@"));
+  const sender = (answerTo.length ? answerTo : parseAddrs(from)).filter((a) => !mine.has(key(a)));
   const seen = new Set([...mine, ...sender.map(key)]);
   const others: Addr[] = [];
   if (all)
@@ -223,10 +230,10 @@ export function proxyCss(css: string, via: (u: string) => string | null): string
 
 export type MailLabel = { id: string; name: string; color?: string };
 
-/** Labels whose name holds every typed word (any order, any case); names where each word starts a word come first. Pure. */
+/** Labels whose name holds every typed word (any order; case and accents do not count); names where each word starts a word come first. Pure. */
 export function matchLabels(all: MailLabel[], q: string): MailLabel[] {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = norm(q).split(/\s+/).filter(Boolean);
   const starts = (name: string, w: string) => name === w || name.startsWith(w) || name.split(/[\s/._-]+/).some((p) => p.startsWith(w));
-  const hit = all.filter((l) => words.every((w) => l.name.toLowerCase().includes(w)));
-  return [...hit.filter((l) => words.every((w) => starts(l.name.toLowerCase(), w))), ...hit.filter((l) => !words.every((w) => starts(l.name.toLowerCase(), w)))];
+  const hit = all.filter((l) => words.every((w) => norm(l.name).includes(w)));
+  return [...hit.filter((l) => words.every((w) => starts(norm(l.name), w))), ...hit.filter((l) => !words.every((w) => starts(norm(l.name), w)))];
 }

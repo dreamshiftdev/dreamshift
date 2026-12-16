@@ -34,7 +34,7 @@ test('the person opens an empty side chat: same folder, it waits for the first m
   assert.equal(s.title, 'Side chat 1');
   assert.equal(s.status, 'input');
   assert.equal(s.pending, null);
-  assert.match(s.notes?.[0] ?? '', new RegExp(`side chat of the task .*${main.id}`));
+  assert.match(s.notes?.[0] ?? '', new RegExp(`side chat of the chat .*${main.id}`));
 });
 
 test("a side chat's agent gets the main chat's conversation as context; the side chat starts empty", async () => {
@@ -85,6 +85,24 @@ test('undo of an archive (restore) brings the side chats back too', async () => 
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input', pending: 'done' });
   assert.equal(sides(main.id)[0].status, 'input');
+});
+
+test('a reply that reopens an archived main task brings its side chats back, not the one closed before', async () => {
+  const main = newTask();
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'kept' });
+  const early = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'closed before' });
+  const earlyId = (early.body as { newTaskId: string }).newTaskId;
+  store.updateTask(earlyId, { status: 'archived' });
+  store.updateTask(earlyId, { archivedAt: Date.now() - 60_000 });
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  assert.ok(sides(main.id).every((t) => t.status === 'archived'));
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/reply`, { text: 'one more thing' });
+  assert.equal(r.status, 200);
+  assert.notEqual(store.getTask(main.id)!.status, 'archived');
+  assert.deepEqual(sides(main.id).filter((t) => t.status !== 'archived').map((t) => t.title), ['kept']);
+  // Archiving the main task again takes the returned side chat along once more.
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  assert.ok(sides(main.id).every((t) => t.status === 'archived'));
 });
 
 test("an empty side chat takes its first message's start as its title, like a new task", async () => {

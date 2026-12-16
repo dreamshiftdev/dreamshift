@@ -3,7 +3,7 @@
 // first view. Chat.tsx calls `follow()` where the person sends or picks something, so their own action brings them down.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { atBottom, cardTop, newSince, seenUpTo } from "./chatscroll.ts";
+import { atBottom, cardTop, firstBelow, leavesBottom, newSince, seenUpTo } from "./chatscroll.ts";
 import { isTyping } from "./typing.ts";
 import { isMacLike } from "./keys.ts";
 import { useOwns } from "./chatowner.ts";
@@ -17,8 +17,27 @@ import { I } from "./icons.tsx";
 type Ev = { id: string; kind: string; hidden?: unknown; local?: unknown };
 type Anchor = { el: Element; top: number };
 
+/** The bottom of a row in the window, looking into a row without a box of its own (display: contents); null: no box. */
+function bottomOf(row: Element, depth = 0): number | null {
+  const r = row.getBoundingClientRect();
+  if (r.height || r.width) return r.bottom;
+  if (depth >= 3) return null;
+  for (let i = row.children.length - 1; i >= 0; i--) {
+    const b = bottomOf(row.children[i], depth + 1);
+    if (b != null) return b;
+  }
+  return null;
+}
+
+/** The rows from `at` on, as a list `find` can walk. */
+function sliceFrom(rows: HTMLCollection, at: number): HTMLCollection {
+  return (at === 0 ? rows : Array.prototype.slice.call(rows, at)) as unknown as HTMLCollection;
+}
+
 export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, events: readonly Ev[] | undefined, cardId: string | null) {
   const stick = useRef(true);
+  // The scroll position at the last scroll event or own jump: only a move up leaves the bottom (`leavesBottom`).
+  const lastTop = useRef(0);
   const anchor = useRef<Anchor | null>(null);
   // The newest event when the person left the bottom (null: at the bottom). Counts the pill. Not one still on its way
   // (`local`): the service's copy replaces it under another id.
@@ -50,7 +69,10 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
       }
       return false;
     };
-    find(rows, 0);
+    // The rows are in page order: a binary search finds the first one that reaches into view, so a scroll costs a few
+    // boxes instead of one per row above it (~1,000 rows drawn: 4.5 ms per scroll event).
+    const at = firstBelow(rows.length, (i) => bottomOf(rows[i]), top + 1);
+    find(sliceFrom(rows, Math.max(0, at - 1)), 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scrollRef]);
 
@@ -63,9 +85,17 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
   const onScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const bottom = atBottom(el.scrollHeight, el.scrollTop, el.clientHeight);
-    setStuck(bottom);
-    if (!bottom) remember();
+    const prev = lastTop.current;
+    lastTop.current = el.scrollTop;
+    if (atBottom(el.scrollHeight, el.scrollTop, el.clientHeight)) return setStuck(true);
+    if (stick.current && !leavesBottom(prev, el.scrollTop)) {
+      // Content grew below while following: back to the bottom, still following.
+      el.scrollTop = el.scrollHeight;
+      lastTop.current = el.scrollTop;
+      return;
+    }
+    setStuck(false);
+    remember();
   }, [scrollRef, setStuck, remember]);
 
   /** The person's own action (a send, a pick): the chat follows the bottom again. */
@@ -78,7 +108,10 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
   const toBottom = useCallback(() => {
     follow();
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+      lastTop.current = el.scrollTop;
+    }
   }, [follow, scrollRef]);
 
   // Sizes change after React wrote the page too (images, fonts, a growing reply box): at the bottom it stays at the
@@ -91,6 +124,7 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
     const ro = new ResizeObserver(() => {
       if (stick.current) {
         if (box.scrollTop !== box.scrollHeight) box.scrollTop = box.scrollHeight;
+        lastTop.current = box.scrollTop;
         return;
       }
       const a = anchor.current;
@@ -128,6 +162,7 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
     if (to == null) return;
     setStuck(false);
     box.scrollTop = to;
+    lastTop.current = to;
     remember();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cardId, loaded]);

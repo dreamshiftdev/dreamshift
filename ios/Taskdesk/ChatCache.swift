@@ -18,6 +18,12 @@ enum ChatCache {
     static let prefetchEvery: TimeInterval = 60
     private static let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("chats", isDirectory: true)
 
+    /// Every write and the clear go through this one queue, in order: a write queued before `clear()` never lands after it.
+    private static let disk = DispatchQueue(label: "dev.taskdesk.chat-cache", qos: .utility)
+    /// Counts `clear()`s: a background load of the server before stops and writes nothing (`current`).
+    private(set) static var round = 0
+    static func current(_ r: Int) -> Bool { r == round }
+
     private static func file(_ id: String) -> URL { dir.appendingPathComponent("\(id.filter { $0.isLetter || $0.isNumber || $0 == "-" }).json") }
 
     private static func remember(_ id: String, _ events: [ChatEvent]) {
@@ -55,7 +61,7 @@ enum ChatCache {
         guard memory[id] != events else { return }
         remember(id, events)
         let url = file(id), folder = dir
-        Task.detached(priority: .utility) {
+        disk.async {
             guard let data = try? JSONEncoder().encode(events) else { return }
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try? data.write(to: url, options: .atomic)
@@ -66,10 +72,16 @@ enum ChatCache {
 
     /// Another server became current (Store.connect): the chats kept here are the old server's.
     static func clear() {
+        round += 1
         memory = [:]; order = []; loadedAt = [:]; etags = [:]; askedAt = [:]
         let folder = dir
-        Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: folder) }
+        disk.async { try? FileManager.default.removeItem(at: folder) }
     }
+
+    /// Waits for the writes queued so far (tests).
+    static func flush() { disk.sync {} }
+
+    static func onDisk(_ id: String) -> Bool { FileManager.default.fileExists(atPath: file(id).path) }
 
     /// Loads the chats of the newest tasks in the background, one after the other, so opening them needs no wait.
     /// Not a task at work (its chat changes with every step: the open chat's own poll loads it), each chat at most every
@@ -84,13 +96,17 @@ enum ChatCache {
         .sorted { $0.updatedAt > $1.updatedAt }.prefix(12)
         guard !todo.isEmpty else { return }
         prefetching = true
+        let r0 = round
         Task {
             defer { prefetching = false }
             for t in todo {
+                // A server switch or Disconnect (clear) ends it: nothing of the server before is written again.
+                guard current(r0) else { return }
                 askedAt[t.id] = Date()
                 // A chat the app has neither in memory nor on disk asks without an ETag.
                 let have = memory[t.id] != nil || FileManager.default.fileExists(atPath: file(t.id).path)
                 guard let r = try? await api.events(t.id, etag: have ? etags[t.id] : nil) else { return } // offline: stop, the next poll tries again
+                guard current(r0) else { return }
                 if let e = r.etag { etags[t.id] = e }
                 if let list = r.events { set(t.id, list, updatedAt: t.updatedAt) } else { loadedAt[t.id] = t.updatedAt }
             }
@@ -98,12 +114,18 @@ enum ChatCache {
     }
 }
 
-/// The loading look of a chat: grey shapes of messages with a light that moves over them.
+/// The loading look of a chat: grey shapes of messages (right user bubbles, tool step, left agent paragraphs) with shimmer.
 struct ChatSkeleton: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             bubble(width: 230, height: 40)
-            lines([1, 0.9, 0.55])
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.surfaceStrong).frame(width: 8, height: 8)
+                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.surfaceStrong).frame(width: 150, height: 11)
+                }
+                lines([1, 0.9, 0.55])
+            }
             bubble(width: 150, height: 40)
             lines([0.95, 0.8, 0.85, 0.4])
             bubble(width: 190, height: 40)
@@ -130,28 +152,6 @@ struct ChatSkeleton: View {
             }
         }
     }
-}
-
-private struct Shimmer: ViewModifier {
-    @State private var x: CGFloat = -1
-
-    func body(content: Content) -> some View {
-        content
-            .overlay {
-                GeometryReader { g in
-                    LinearGradient(colors: [.clear, Palette.bg.opacity(0.75), .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: g.size.width * 0.5)
-                        .offset(x: x * g.size.width)
-                }
-                .mask(content)
-                .allowsHitTesting(false)
-            }
-            .onAppear { withAnimation(.linear(duration: 1.3).repeatForever(autoreverses: false)) { x = 1.5 } }
-    }
-}
-
-extension View {
-    func shimmer() -> some View { modifier(Shimmer()) }
 }
 
 /// A chat that did not load (#1322): what goes into the error log of a bug report.

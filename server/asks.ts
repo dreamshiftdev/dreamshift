@@ -160,7 +160,7 @@ export function cardWithoutText(events: ChatEvent[]): boolean {
  *  one after the card anyway) must hold what the person has not seen. A refusal did not work: in a live test the agent
  *  "wrote" the text in its thinking again and called the card a second time (2026-12-13). */
 export const writeTextNow = (who: string) =>
-  `\nBut ${who} has seen no text from you since their last message: only your chat text reaches ${who}. Your thinking, your tool calls and their output never show, so a table, list, draft or answer you only worked out there is not in the chat. End your turn with a chat text that holds it in full, as text (it shows with the card), and never point to something "above" that is not in the chat.`
+  `\nBut ${who} has seen no text from you since their last message, so the card is all ${who} reads. Your thinking, your tool calls and their output never show: if the card points to a table, list, draft or answer you only worked out there, write that part now as a chat text, in full (it shows with the card), and never point to something "above" that is not in the chat. Do not repeat what the card already says; when the card holds it all, write nothing more.`
 
 /**
  * A card the agent replaces with a newer one in the same turn, before the person wrote anything after it: a draft of
@@ -176,7 +176,7 @@ export function replacedUnseen(events: ChatEvent[], ask: { id: string }): boolea
 
 /** ask_user's answer when `cardBeforeAnswer` holds (once per turn). */
 export const answerFirst = (who: string) =>
-  `No card was shown. ${who} asked a question in their last message and has no answer in the chat yet. Answer it first in plain chat text, in full (the chat is the full record; the card then sums it up). Then, only if you still need ${who}'s decision, call ask_user again.`;
+  `No card was shown. ${who} asked a question in their last message and has no answer in the chat yet. Answer it first in plain chat text, in full (the chat is the full record; the card then holds only what comes next, not the answer again). Then, only if you still need ${who}'s decision, call ask_user again.`;
 
 /** A question mark outside code and links: the message asks something. Shared with the clients (web/dock.ts). */
 export { asksSomething } from '../web/dock.ts';

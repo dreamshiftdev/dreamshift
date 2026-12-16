@@ -7,14 +7,13 @@
 // DevicesView.swift, android DevicesScreen.kt).
 // Advanced › Shared links (ports shared on the network) and SSH over the Taskdesk network (the desktop app's command).
 import { useCallback, useEffect, useState } from "react";
-import QRCode from "qrcode";
 import { api, type MeshShare } from "./api.ts";
-import { GetAppTile, QrTile } from "./GetPhoneApp.tsx";
+import { GetAppTile, QrTile, TypeCodeHint, TypeCodeRow } from "./GetPhoneApp.tsx";
 import { uiLocale, useT } from "./i18n.ts";
 import { I } from "./icons.tsx";
 import { Button, CloseX } from "./ui.tsx";
 
-export type Join = { kind: "desktop" | "phone"; code: string; expires: string; qr?: string };
+export type Join = { kind: "desktop" | "phone"; code: string; expires: string; short?: { address: string; code: string }; shortPort?: number };
 export type MeshSsh = { addr: string; host: string; command: string };
 
 const desktopMeshSsh = () => (window as Window & { taskdeskApp?: { meshSsh?: () => Promise<MeshSsh | null> } }).taskdeskApp?.meshSsh;
@@ -31,8 +30,7 @@ export function useMeshJoin(flash: (text: string) => void) {
       setWorking(kind);
       try {
         const r = await api.meshJoin(kind);
-        const qr = kind === "phone" ? await QRCode.toDataURL(r.code, { errorCorrectionLevel: "M", margin: 2, width: 240 }) : undefined;
-        setJoin({ kind, code: r.code, expires: r.expires, qr });
+        setJoin({ kind, code: r.code, expires: r.expires, short: r.short, shortPort: r.shortPort });
         // A computer's code goes to the clipboard at once (the browser may refuse without a fresh click: then Copy).
         if (kind === "desktop") navigator.clipboard.writeText(r.code).then(() => flash(tr("Code copied")), () => {});
       } catch (e) {
@@ -43,7 +41,15 @@ export function useMeshJoin(flash: (text: string) => void) {
     },
     [flash, tr],
   );
-  return { join, error, working, add, close: () => (setJoin(null), setError("")) };
+  const close = useCallback(() => {
+    // A phone code's typed form goes with the box (the QR code's key stays until it expires).
+    setJoin((j) => {
+      if (j?.short) api.meshJoinDrop().catch(() => {});
+      return null;
+    });
+    setError("");
+  }, []);
+  return { join, error, working, add, close };
 }
 
 /** The code of a new device in a box of its own, under the page's head. */
@@ -64,13 +70,16 @@ export function JoinBox({ join, onClose, flash }: { join: Join; onClose: () => v
           <CloseX label={tr("Close")} tip={tr("Close · Esc")} onClick={onClose} />
         </span>
       </div>
-      {join.qr ? (
+      {join.kind === "phone" ? (
+        <>
         <div className="mrow qr-tiles">
           <GetAppTile step={tr("1. Get the phone app")} />
-          <QrTile step={tr("2. Scan this in the app")} img={join.qr} alt={tr("Invite link for the Taskdesk network")}>
+          <QrTile step={tr("2. Scan this in the app")} text={join.code} alt={tr("Invite link for the Taskdesk network")}>
             <span>{tr("On the app's start screen: one scan connects and pairs.")}</span>
           </QrTile>
         </div>
+        {join.short ? <TypeCodeRow short={join.short} /> : join.shortPort ? <TypeCodeHint port={join.shortPort} /> : null}
+        </>
       ) : (
         <div className="mrow join-code">
           <code className="mono">{join.code}</code>

@@ -7,6 +7,8 @@ import {
   creditFallbacks,
   formatModelName,
   freeFallbacks,
+  isCreditOffer,
+  limitOffers,
   isAutoPick,
   parseSavedDefault,
   resolveSessionModel,
@@ -88,16 +90,22 @@ test('resolveSessionModel and createModelFields never fall back to Automatic whi
   assert.deepEqual(resolveSessionModel(sonnet, neon, false), sonnet);
   assert.deepEqual(createModelFields(sonnet, neon, false), { provider: 'claude', model: 'sonnet' });
 
-  // Incognito restricts non-Claude defaults to Claude Opus, keeps Automatic and Claude picks.
-  assert.deepEqual(resolveSessionModel(null, neon, true), { provider: 'claude', model: 'opus' });
-  assert.deepEqual(createModelFields(null, neon, true), { provider: 'claude', model: 'opus' });
+  // Incognito: a pick that cannot run there takes the normal order's first fitting provider (Claude: Automatic);
+  // Automatic and Claude picks stay.
+  assert.deepEqual(resolveSessionModel(null, neon, true), AUTO_PICK);
+  assert.deepEqual(createModelFields(null, neon, true), { provider: 'auto', model: 'auto' });
   assert.deepEqual(createModelFields(null, AUTO_PICK, true), { provider: 'auto', model: 'auto' });
   assert.deepEqual(createModelFields(sonnet, neon, true), { provider: 'claude', model: 'sonnet' });
   // A provider whose engine has a box (caps.incognito) stays.
   const boxed = (p: string) => p === 'claude' || p === 'antigravity';
   assert.deepEqual(resolveSessionModel(null, neon, true, boxed), neon);
   assert.deepEqual(createModelFields(null, neon, true, boxed), { provider: 'antigravity', model: 'gemini-4-neon' });
-  assert.deepEqual(createModelFields(null, { provider: 'openrouter', model: 'x' }, true, boxed), { provider: 'claude', model: 'opus' });
+  assert.deepEqual(createModelFields(null, { provider: 'openrouter', model: 'x' }, true, boxed), { provider: 'auto', model: 'auto' });
+  // Without Claude set up, the first set-up provider with a box, on its default model.
+  assert.deepEqual(resolveSessionModel(null, { provider: 'loop', model: 'x' }, true, boxed, ['openrouter', 'antigravity']), { provider: 'antigravity', model: '' });
+  assert.deepEqual(createModelFields(null, { provider: 'loop', model: 'x' }, true, boxed, ['openrouter', 'antigravity']), { provider: 'antigravity', model: '' });
+  // Claude set up first in the order: Automatic.
+  assert.deepEqual(resolveSessionModel(null, { provider: 'loop', model: 'x' }, true, boxed, ['claude', 'antigravity']), AUTO_PICK);
   assert.equal(isAutoPick(null), false);
 });
 
@@ -172,3 +180,24 @@ test('fallbacks on another place skip server-only and local providers (#1551)', 
   assert.deepEqual(creditFallbacks(credit, undefined, now, true).map((p) => p.id), ['openrouter', 'remote-custom'], 'without caps a provider is not offered elsewhere');
 });
 
+
+test('limitOffers: every provider with room, in the person\'s one order, always from the top', () => {
+  const now = 1_000_000;
+  const providers = [
+    { id: 'claude', kind: 'claude' as const, name: 'Claude', ready: true, status: 'Claude account' },
+    { id: 'codex', kind: 'codex' as const, name: 'Codex', ready: true, status: 'Logged in using ChatGPT' },
+    { id: 'antigravity', kind: 'antigravity' as const, name: 'Google Antigravity', ready: true, status: 'Signed in' },
+    { id: 'openrouter', kind: 'openrouter' as const, name: 'OpenRouter', ready: true, status: 'Key works · $49.76 left' },
+    { id: 'or-off', kind: 'openrouter' as const, name: 'OpenRouter Off', ready: false, status: 'Key missing' },
+    { id: 'ollama', kind: 'ollama' as const, name: 'Ollama', ready: true, status: 'Running' },
+  ];
+  // OpenRouter second in the person's order: it is the first offer (where the walk stopped), free ones no longer push it out.
+  const order = ['claude', 'openrouter', 'codex', 'antigravity'];
+  assert.deepEqual(limitOffers(providers, 'claude', order, now).map((p) => p.id), ['openrouter', 'codex', 'antigravity', 'ollama']);
+  // On a provider in the middle: still from the top, itself left out.
+  assert.deepEqual(limitOffers(providers, 'codex', order, now).map((p) => p.id), ['openrouter', 'antigravity', 'ollama']);
+  // An older server without an order: the old rule (free ones only while there are some).
+  assert.deepEqual(limitOffers(providers, 'claude', undefined, now).map((p) => p.id), ['codex', 'antigravity', 'ollama']);
+  assert.equal(isCreditOffer(providers[3]!), true);
+  assert.equal(isCreditOffer(providers[1]!), false);
+});

@@ -23,7 +23,7 @@ const mem = await import('./memory.ts');
 const { dayMessages } = await import('./memoryday.ts');
 const prompts = await import('./prompts.ts');
 const retro = await import('./retro.ts');
-const who = { person: null, priv: false };
+const who = { person: null };
 
 test('taskdesk memory is the default; TASKDESK_MEMORY forces another mode for everyone', () => {
   assert.equal(mem.memoryMode(null), 'taskdesk');
@@ -35,9 +35,8 @@ test('taskdesk memory is the default; TASKDESK_MEMORY forces another mode for ev
   assert.equal(settings.memoryModeOf('nonsense'), 'taskdesk');
 });
 
-test('Claude Code gets the store as its auto memory; private sessions and off do not', () => {
+test('Claude Code gets the store as its auto memory; off does not', () => {
   assert.deepEqual(mem.claudeMemorySettings(who), { autoMemoryDirectory: '~/.taskdesk/memory' });
-  assert.equal(mem.claudeMemorySettings({ person: null, priv: true }), null);
   assert.deepEqual(mem.claudeMemoryEnv(who), {});
   settings.saveSettings({ memory: 'off' });
   assert.deepEqual(mem.claudeMemoryEnv(who), { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' });
@@ -60,6 +59,16 @@ test('a save shows in the next index for other engines, and their prompt explain
   mem.memoryChanged(who);
   assert.equal(await mem.memoryBrief(who, '/x'), null, 'native: no Taskdesk index');
   settings.saveSettings({ memory: 'taskdesk' });
+});
+
+test('a save writes the day where the person is (Settings time zone), not the server\'s UTC day', async () => {
+  // A zone whose day is not the UTC day right now: 11 hours behind before 10:00 UTC, 14 hours ahead from then on.
+  const tz = new Date().getUTCHours() < 10 ? 'Pacific/Pago_Pago' : 'Pacific/Kiritimati';
+  settings.saveSettings({ timeZone: tz });
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+  const r = await mem.memoryOp(who, 'save', { type: 'user', description: 'Tim reads mail in the morning', body: 'Mornings.' });
+  assert.equal((await mem.memoryOp(who, 'get', { name: r.name }))?.updated, day);
+  settings.saveSettings({ timeZone: null });
 });
 
 test('import brings Claude Code memory in and points Claude Code at the store', async () => {
@@ -108,6 +117,16 @@ test('the day: the person\'s messages with the agent text before them, newest ke
   const cut = dayMessages(store.listTasks(), store.getEvents, null, since, { max: 1 });
   assert.equal(cut.messages, 1);
   assert.equal(cut.tasks.flatMap((x) => x.messages)[0].text, 'second');
+});
+
+test("the day leaves out a teammate's message in the person's task", () => {
+  const task = store.createTask({ prompt: 'go', cwd: dir, model: 'opus', title: 'Shared' });
+  const tasks = [{ ...task, id: 'a', owner: 'alice' }];
+  const user = (at: number, person: string): ChatEvent => ({ id: String(at), kind: 'user', by: 'person', mode: 'continue', at, text: `from ${person}`, person });
+  const events = () => [user(1, 'alice'), user(2, 'bob')];
+  const day = dayMessages(tasks, events, 'alice', 0);
+  assert.deepEqual(day.tasks.flatMap((t) => t.messages.map((m) => m.text)), ['from alice']);
+  assert.equal(day.messages, 1);
 });
 
 test('the day keeps the newest messages across tasks with their own context', () => {

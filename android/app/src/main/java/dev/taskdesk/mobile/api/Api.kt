@@ -77,8 +77,8 @@ class Api(private val pairing: Pairing) {
      * Taskdesk network the node's secret. Redirects come back as they are (the preview turns them into a page).
      * Blocking: the WebView asks on a thread of its own. The caller closes the response.
      */
-    fun previewFile(path: String, headers: Map<String, String>): okhttp3.Response {
-        require(path.startsWith("/preview/"))
+    fun localBrowserFile(path: String, headers: Map<String, String>): okhttp3.Response {
+        require(path.startsWith("/local-browser/") || path.startsWith("/preview/"))
         val b = Request.Builder().url(kotlinx.coroutines.runBlocking { base() } + path).authorized()
         for ((k, v) in headers) b.header(k, v)
         return previewClient.newCall(b.build()).execute()
@@ -246,8 +246,14 @@ class Api(private val pairing: Pairing) {
         val seen = mutableMapOf<String, String>()
         val text = sendRaw("/api/tasks?archived=none", "GET", null, ifNoneMatch = etag, seen = seen)
         if (seen["status"] == "304") return null to (seen["etag"] ?: etag)
-        return json.decodeFromString(ListSerializer(TaskItem.serializer()), text) to seen["etag"]
+        return withContext(Dispatchers.Default) { json.decodeFromString(ListSerializer(TaskItem.serializer()), text) } to seen["etag"]
     }
+    suspend fun slashCommands(id: String): List<dev.taskdesk.mobile.ChatHistory.Command> =
+        json.decodeFromString(send("/api/tasks/${enc(id)}?slash=1"))
+
+    /** A notification may reference an archived task outside the pages loaded on this phone. */
+    suspend fun task(id: String): TaskItem = json.decodeFromString(TaskItem.serializer(), send("/api/tasks/${enc(id)}"))
+
     /** One page of the archive, newest first (`before`: the last page's `next`). */
     suspend fun archive(before: String? = null): ArchivePage =
         json.decodeFromString(ArchivePage.serializer(), send("/api/tasks/archive" + (before?.let { "?before=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")))
@@ -257,13 +263,20 @@ class Api(private val pairing: Pairing) {
     } catch (e: ApiException) {
         if (e.code == 404) null else throw e
     }
+    /** How the list sorts ("list" or "folders"), alone (POST /api/settings/sidebar-sort); the projects as saved. */
+    suspend fun setListSort(sort: String): dev.taskdesk.mobile.ProjectsInfo? =
+        json.decodeFromString(dev.taskdesk.mobile.ProjectsInfo.serializer(), send("/api/settings/sidebar-sort", "POST", mapOf("sort" to sort)))
     /** A project's chats of mine, archived ones too (GET /api/tasks?project=<id>). */
     suspend fun projectTasks(id: String): List<TaskItem> =
         json.decodeFromString(ListSerializer(TaskItem.serializer()), send("/api/tasks?project=" + enc(id)))
     /** Export as Markdown: the chat as the server renders it (GET /api/tasks/:id/export.md, web/exportmd.ts). */
     suspend fun exportMarkdown(id: String): String = send("/api/tasks/$id/export.md")
 
-    suspend fun events(id: String): List<ChatEvent> = json.decodeFromString(ListSerializer(ChatEvent.serializer()), send("/api/tasks/$id/events"))
+    suspend fun events(id: String, folded: Boolean = false): List<ChatEvent> =
+        json.decodeFromString(ListSerializer(ChatEvent.serializer()), send("/api/tasks/$id/events" + if (folded) "?folded=1" else ""))
+    /** The hidden events of one server-folded finished turn (loaded on demand when the user expands the fold). */
+    suspend fun foldEvents(id: String, fold: String): List<ChatEvent> =
+        json.decodeFromString(ListSerializer(ChatEvent.serializer()), send("/api/tasks/$id/events?fold=" + enc(fold)))
     suspend fun me(): Me = json.decodeFromString(Me.serializer(), send("/api/me"))
 
     suspend fun folders(): List<Folder> = json.decodeFromString(ListSerializer(Folder.serializer()), send("/api/folders"))
@@ -297,8 +310,6 @@ class Api(private val pairing: Pairing) {
     /** `kind`: "desktop" (a code to paste into the desktop app) or "phone" (a QR code another phone app scans). */
     suspend fun meshJoin(kind: String): MeshJoin = json.decodeFromString(MeshJoin.serializer(), send("/api/mesh/join", "POST", mapOf("kind" to kind)))
     suspend fun meshRemove(id: String) { send("/api/mesh/devices/$id", "DELETE") }
-    /** Add a phone while the Taskdesk network is off: the person's own pairing link (only theirs; the server refuses agents). */
-    suspend fun mobilePair(): MobilePair = json.decodeFromString(MobilePair.serializer(), send("/api/mobile/pair"))
     /** Settings › Environments › Load: `computer` for the paired computer's history. */
     suspend fun loadHistory(days: Int, computer: Boolean): LoadHistory =
         json.decodeFromString(LoadHistory.serializer(), send("/api/system/history?days=$days" + if (computer) "&machine=computer" else ""))
@@ -320,20 +331,66 @@ class Api(private val pairing: Pairing) {
     suspend fun favorites(): List<dev.taskdesk.mobile.ModelRows.Pick> = json.decodeFromString(FavoritesPage.serializer(), send("/api/settings/favorites")).favorites
     suspend fun setFavorites(list: List<dev.taskdesk.mobile.ModelRows.Pick>) { send("/api/settings/favorites", "POST", mapOf("favorites" to list.map { mapOf("provider" to it.provider, "model" to it.model) })) }
     /** Slow client: the server may ask each provider for its limits first (the iPhone waits 35 s too). */
-    suspend fun providers(): List<ProviderUsage> = json.decodeFromString(ProvidersPage.serializer(), sendRaw("/api/providers", "GET", null, slow = true)).providers
+    suspend fun providers(): List<ProviderUsage> = providersPage().providers
+    suspend fun providersPage(): ProvidersPage {
+        val raw = sendRaw("/api/providers", "GET", null, slow = true)
+        val page = json.decodeFromString(ProvidersPage.serializer(), raw)
+        return page.copy(inUse = dev.taskdesk.mobile.InUseState.of(json.parseToJsonElement(raw)))
+    }
+    /** Ready providers the person can switch a limited chat onto (web/limitOffers.ts, GET /api/providers?offersFor=...). */
+    suspend fun limitOffers(provider: String?, away: Boolean): List<LimitOffer> {
+        val cur = enc(provider?.takeIf { it.isNotBlank() } ?: "claude")
+        val path = "/api/providers?offersFor=$cur&away=${if (away) "1" else "0"}"
+        return json.decodeFromString(LimitOffersPage.serializer(), send(path)).offers.orEmpty()
+    }
+    /** Linear issues mentioned in a task's chat, with their live status (GET /api/tasks/:id/linear). */
+    suspend fun linearIssues(id: String): List<LinearIssue> =
+        json.decodeFromString(LinearIssuesPage.serializer(), send("/api/tasks/$id/linear")).issues
     /** `refresh`: the server asks Claude for every account's numbers now instead of showing the last ones (Refresh). */
     suspend fun accounts(refresh: Boolean = false): List<AccountUsage> =
         json.decodeFromString(ListSerializer(AccountUsage.serializer()), sendRaw(if (refresh) "/api/accounts?refresh=1" else "/api/accounts", "GET", null, slow = refresh))
     /** Adding a Claude account on a shared server (accounts.ts `startAddAccount`, the web's AddAccount in Team.tsx):
      *  start with its email, ask for the state until Claude's sign-in link is there, then send the code that page shows. */
-    suspend fun addAccount(email: String): AddAccountFlow = json.decodeFromString(AddAccountFlow.serializer(), send("/api/accounts/add", "POST", mapOf("email" to email)))
+    suspend fun addAccount(email: String): AddAccountFlow = addAccount(mapOf("email" to email))
+    /** The same with the web's whole body: `email`, or `account` (sign an account here in again), and `connectors` (a full
+     *  login that brings the person's claude.ai connectors). */
+    suspend fun addAccount(body: Map<String, Any?>): AddAccountFlow = json.decodeFromString(AddAccountFlow.serializer(), send("/api/accounts/add", "POST", body))
     suspend fun addAccountStatus(id: String): AddAccountFlow = json.decodeFromString(AddAccountFlow.serializer(), send("/api/accounts/add/${enc(id)}", "POST", emptyMap()))
     suspend fun addAccountCode(id: String, code: String): AddAccountFlow =
         json.decodeFromString(AddAccountFlow.serializer(), sendRaw("/api/accounts/add/${enc(id)}/code", "POST", encode(mapOf("code" to code)).toString().toRequestBody(JSON_TYPE), slow = true))
     suspend fun addAccountCancel(id: String) { send("/api/accounts/add/${enc(id)}/cancel", "POST", emptyMap()) }
     /** The first provider of a fixed kind with its default address and key name (the route's `addsDefault`). */
-    suspend fun addProvider(kind: String): ProviderUsage =
-        json.decodeFromString(ProviderUsage.serializer(), sendRaw("/api/providers", "POST", encode(mapOf("kind" to kind)).toString().toRequestBody(JSON_TYPE), slow = true))
+    suspend fun addProvider(kind: String): ProviderUsage = addProvider(mapOf("kind" to kind))
+    /** Adds a provider with custom fields (POST /api/providers). */
+    suspend fun addProvider(body: Map<String, Any?>): ProviderUsage =
+        json.decodeFromString(ProviderUsage.serializer(), sendRaw("/api/providers", "POST", encode(body).toString().toRequestBody(JSON_TYPE), slow = true))
+    /** Add-provider wizard catalog (GET /api/providers/catalog). */
+    suspend fun providerCatalog(): ProviderCatalog =
+        json.decodeFromString(ProviderCatalog.serializer(), send("/api/providers/catalog"))
+    /** One provider's live status (GET /api/providers/<id>/status). */
+    suspend fun providerStatus(id: String): ProviderUsage =
+        json.decodeFromString(ProviderUsage.serializer(), sendRaw("/api/providers/${enc(id)}/status", "GET", null, slow = true))
+    /** Edits a provider's name, address, key name, keyless flag, or favourite models (POST /api/providers/<id>). */
+    suspend fun updateProvider(id: String, body: Map<String, Any?>): ProviderUsage =
+        json.decodeFromString(ProviderUsage.serializer(), sendRaw("/api/providers/${enc(id)}", "POST", encode(body).toString().toRequestBody(JSON_TYPE), slow = true))
+    /** Removes a provider (POST /api/providers/<id>/delete). */
+    suspend fun removeProvider(id: String) { send("/api/providers/${enc(id)}/delete", "POST", emptyMap()) }
+    /** Sets the account email shown for a provider (POST /api/providers/<id>/email). */
+    suspend fun providerEmail(id: String, email: String) { send("/api/providers/${enc(id)}/email", "POST", mapOf("email" to email)) }
+    /** Sets the person's preferred order among shared accounts of a provider (POST /api/providers/<id>/account-order). */
+    suspend fun providerAccountOrder(id: String, order: List<String>) { send("/api/providers/${enc(id)}/account-order", "POST", mapOf("order" to order)) }
+    /** Starts a Codex or Antigravity sign-in without a terminal (POST /api/providers/<id>/login). */
+    suspend fun providerLogin(id: String): String {
+        val raw = send("/api/providers/${enc(id)}/login", "POST", emptyMap())
+        return org.json.JSONObject(raw).optString("terminalId", "")
+    }
+    /** Polls a terminal-less provider sign-in (GET /api/providers/<id>/login/<terminalId>). */
+    suspend fun providerLoginStatus(id: String, terminalId: String): ProviderSignInState =
+        json.decodeFromString(ProviderSignInState.serializer(), send("/api/providers/${enc(id)}/login/${enc(terminalId)}"))
+    /** Sends the pasted code to an Antigravity sign-in (POST /api/providers/<id>/login/<terminalId>/code). */
+    suspend fun providerLoginCode(id: String, terminalId: String, code: String) {
+        send("/api/providers/${enc(id)}/login/${enc(terminalId)}/code", "POST", mapOf("code" to code))
+    }
     /** The person's own key for a provider on a shared server (the token store; never sent back). */
     suspend fun setProviderKey(id: String, value: String): ProviderUsage =
         json.decodeFromString(ProviderUsage.serializer(), sendRaw("/api/providers/${enc(id)}/key", "POST", encode(mapOf("value" to value)).toString().toRequestBody(JSON_TYPE), slow = true))
@@ -347,6 +404,16 @@ class Api(private val pairing: Pairing) {
     /** Settings › AI cost › By provider › Pick plan: a Claude account's plan (null: unknown again). Admins, or the
      *  single person outside a shared server (the route checks). */
     suspend fun setUsagePlan(account: String, plan: String?) { send("/api/usage/plan", "POST", mapOf("account" to account, "plan" to plan)) }
+    suspend fun botTemplates(): List<BotTemplate> =
+        json.decodeFromString(ListSerializer(BotTemplate.serializer()), send("/api/bots/templates"))
+
+    suspend fun hireBot(id: String, want: String, template: String, bots: List<BotStats>, company: String, unit: String): TaskItem {
+        val body = mapOf("id" to id, "want" to want, "template" to template, "company" to company, "unit" to unit,
+            "companies" to bots.mapNotNull { it.bot.company }.distinct(), "units" to bots.mapNotNull { it.bot.unit }.distinct())
+        val brief = json.parseToJsonElement(send("/api/bots/brief", "POST", body)).jsonObject
+        return newTask(brief.getValue("prompt").jsonPrimitive.content, "~", null, "auto", "auto", id = id)
+    }
+
     suspend fun bots(): List<BotStats> = json.decodeFromString(ListSerializer(BotStats.serializer()), send("/api/bots"))
 
     suspend fun todos(): TodosPage = json.decodeFromString(TodosPage.serializer(), send("/api/todos"))
@@ -356,9 +423,12 @@ class Api(private val pairing: Pairing) {
     /** A new to-do group (an existing one of that name comes back if there is one). */
     suspend fun addTodoGroup(name: String): TodoGroup = json.decodeFromString(TodoGroup.serializer(), send("/api/todos/groups", "POST", mapOf("name" to name)))
     /** Removes a group; its to-dos stay, without a group. */
+    suspend fun editTodoGroup(id: String, name: String, color: String) {
+        send("/api/todos/groups/$id", "POST", mapOf("name" to name, "color" to color))
+    }
     suspend fun deleteTodoGroup(id: String) { send("/api/todos/groups/$id", "DELETE") }
-    /** "Let an agent do it": a new task does the to-do and ticks it. `todo`: `id` for an own to-do, `task` + `index`
-     *  for one of a done card. `note`: the person's own text along with it. */
+    /** "Let an agent do it": a new task does the to-do and ticks it. `todo`: `id` for an own to-do or an issue, `task` +
+     *  `index` for one of a done card. `note`: the person's own text along with it. */
     suspend fun todoTask(todo: Map<String, Any?>, note: String? = null): TaskItem =
         json.decodeFromString(TaskItem.serializer(), send("/api/tasks", "POST", buildMap { put("todo", todo); if (!note.isNullOrBlank()) put("prompt", note.trim()) }))
 
@@ -366,6 +436,14 @@ class Api(private val pairing: Pairing) {
     suspend fun issues(): IssueList = json.decodeFromString(IssueList.serializer(), send("/api/issues"))
     /** `tidy`: a quick add without group or labels; a small model names, files and labels it (the web's quick add). */
     suspend fun addIssue(body: Map<String, Any?>): Issue = json.decodeFromString(Issue.serializer(), send("/api/issues", "POST", body))
+    suspend fun setIssueLabel(name: String, color: String?, was: String?): IssueLabel =
+        json.decodeFromString(IssueLabel.serializer(), send("/api/issues/labels", "POST", mapOf("name" to name, "was" to was, "color" to color)))
+    suspend fun deleteIssueLabel(name: String) { send("/api/issues/labels/${android.net.Uri.encode(name)}", "DELETE") }
+    suspend fun deleteIssue(id: String) { send("/api/issues/$id", "DELETE") }
+    suspend fun restoreIssue(id: String) { send("/api/issues/restore", "POST", mapOf("issue" to mapOf("id" to id))) }
+    suspend fun addIssueGroup(name: String): IssueGroup =
+        json.decodeFromString(IssueGroup.serializer(), send("/api/issues/groups", "POST", mapOf("name" to name)))
+    suspend fun removeIssueGroup(id: String) { send("/api/issues/groups/$id", "DELETE") }
     suspend fun editIssue(key: String, body: Map<String, Any?>): Issue =
         json.decodeFromString(Issue.serializer(), send("/api/issues/" + java.net.URLEncoder.encode(key, "UTF-8"), "POST", body))
 
@@ -374,6 +452,8 @@ class Api(private val pairing: Pairing) {
     suspend fun clipboardPending(): Clip? = json.decodeFromString(ClipOne.serializer(), send("/api/clipboard")).clip
     suspend fun clipboard(id: String): Clip? = json.decodeFromString(ClipOne.serializer(), send("/api/clipboard/" + java.net.URLEncoder.encode(id, "UTF-8"))).clip
     suspend fun clipboardCopied(id: String) { send("/api/clipboard/" + java.net.URLEncoder.encode(id, "UTF-8") + "/copied", "POST", mapOf("on" to "android")) }
+    /** "Steps in the chat", the person's own setting (settings.ts); null: back to the default. Answers the mode in effect. */
+    suspend fun setChatSteps(mode: String?): String = json.decodeFromString(ChatStepsAnswer.serializer(), send("/api/settings/chat-steps", "POST", mapOf("mode" to mode))).effective
     suspend fun setVoice(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/voice", "POST", mapOf("on" to on))).on
     /** The UI language, the person's own setting on the server (settings.ts), the same one the web uses. */
     /** Settings › Profile › Your name (POST /api/settings/name {name}): what agents call the person; the saved name back. */
@@ -390,6 +470,20 @@ class Api(private val pairing: Pairing) {
     /** Settings › Voice: the person's languages, words and snippets (GET /api/speech/prefs), saved with POST /api/speech/prefs. */
     suspend fun speech(): SpeechState = json.decodeFromString(SpeechState.serializer(), send("/api/speech/prefs"))
     suspend fun saveSpeech(patch: Map<String, Any?>): SpeechPrefs = json.decodeFromString(SpeechSaved.serializer(), send("/api/speech/prefs", "POST", patch)).prefs
+    /** Settings › Voice as the web shows it (GET /api/speech): engines, models, cloud services, clean-up models. */
+    suspend fun speechStatus(): SpeechStatus = json.decodeFromString(SpeechStatus.serializer(), send("/api/speech"))
+    /** Speech goes to this local model; the server downloads it when it is not there yet (an admin's pick on a shared server). */
+    suspend fun useSpeechModel(id: String) { send("/api/speech/models/" + java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20") + "/use", "POST", emptyMap()) }
+    /** The person's own key for a cloud speech service: the server tries it with one second of quiet audio and keeps it only
+     *  when the service takes it (422 with the reason); an empty value removes it. The key goes only into this call: the
+     *  app never keeps, shows or logs it. Whether a key is saved now. */
+    suspend fun setSpeechKey(provider: String, value: String, url: String?): Boolean {
+        val body = buildMap<String, Any?> { put("provider", provider); put("value", value); if (!url.isNullOrBlank()) put("url", url) }
+        return json.parseToJsonElement(sendRaw("/api/speech/key", "POST", encode(body).toString().toRequestBody(JSON_TYPE), slow = true)).jsonObject["hasKey"]?.jsonPrimitive?.booleanOrNull == true
+    }
+    /** A test recording (16 kHz mono WAV) through the person's speech engine and clean-up, with the timings. */
+    suspend fun speechTest(wav: ByteArray): SpeechTestResult =
+        json.decodeFromString(SpeechTestResult.serializer(), sendRaw("/api/speech/test", "POST", wav.toRequestBody(WAV), slow = true))
     suspend fun setLanguage(code: String) { send("/api/settings/language", "POST", mapOf("language" to code)) }
 
     suspend fun setTimeZone(timeZone: String) { send("/api/settings/time-zone", "POST", mapOf("timeZone" to timeZone)) }
@@ -469,7 +563,7 @@ class Api(private val pairing: Pairing) {
     /** A new task's Idempotency-Key: from its id, the same on every try (the iPhone's API.newTaskKey). */
     fun newTaskKey(id: String) = "new-task:$id"
 
-    /** The server browser: is there one with a profile of mine (GET /api/browser; the Browser tab shows only then). */
+    /** The server browser: is there one with a profile of mine (GET /api/browser; the globes show only then). */
     suspend fun hasBrowser(): Boolean {
         val o = json.parseToJsonElement(send("/api/browser")).jsonObject
         val on = o["enabled"]?.jsonPrimitive?.content == "true"
@@ -533,4 +627,5 @@ internal fun encode(v: Any?): JsonElement = when (v) {
     else -> JsonPrimitive(v.toString())
 }
 
+@kotlinx.serialization.Serializable internal data class ChatStepsAnswer(val effective: String = "fold")
 @kotlinx.serialization.Serializable internal data class FavoritesPage(val favorites: List<dev.taskdesk.mobile.ModelRows.Pick> = emptyList())

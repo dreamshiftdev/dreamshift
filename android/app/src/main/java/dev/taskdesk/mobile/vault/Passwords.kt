@@ -16,6 +16,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
@@ -110,7 +114,7 @@ object PwLevel {
     fun label(l: String) = when (l) { "free" -> tr("Fills at once"); "approval" -> tr("Asks you"); else -> tr("Never for agents") }
     fun about(l: String) = when (l) {
         "free" -> tr("Agents fill these logins without asking. The server keeps the vault's key.")
-        "approval" -> tr("Agents get a login only after your approval here (or on your computer), for that task and site.")
+        "approval" -> tr("Agents get a login only after your approval here (or on your computer), for that chat and site.")
         else -> tr("Agents never get these logins. Only your own devices open the vault; agents can still save new logins into it.")
     }
 }
@@ -251,6 +255,30 @@ object PwMatch {
         if (pkg != null && pkg in BROWSERS && !webDomain.isNullOrBlank()) return item.hosts.maxOfOrNull { hostScore(webDomain, it) } ?: 0
         if (pkg != null && pkg !in BROWSERS && appOf(item.urls).contains(pkg.lowercase())) return 3
         return 0
+    }
+
+    private fun certKey(c: String) = c.replace(":", "").trim().uppercase()
+
+    /** The privileged browsers list (res/raw/privileged_browsers.json, as Credential Manager reads it): each package's
+     *  signing certificates (SHA-256). */
+    fun browserCerts(allowlist: String): Map<String, Set<String>> {
+        val apps = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(allowlist).jsonObject["apps"]?.jsonArray }.getOrNull() ?: return emptyMap()
+        return apps.mapNotNull { a ->
+            val info = (a as? JsonObject)?.get("info") as? JsonObject ?: return@mapNotNull null
+            val pkg = (info["package_name"] as? JsonPrimitive)?.content ?: return@mapNotNull null
+            pkg to (info["signatures"] as? JsonArray).orEmpty().mapNotNull { s -> ((s as? JsonObject)?.get("cert_fingerprint_sha256") as? JsonPrimitive)?.content?.let(::certKey) }.toSet()
+        }.groupBy({ it.first }, { it.second }).mapValues { (_, v) -> v.flatten().toSet() }
+    }
+
+    /**
+     * A known browser that really is that browser: its package is in BROWSERS and it is signed with a key the
+     * privileged browsers list names for it. A package name alone proves nothing (any app can take the name of a
+     * browser that is not installed); without this the page's address is not trusted (TaskdeskAutofill).
+     */
+    fun signedBrowser(pkg: String?, certs: Collection<String>, allowlist: Map<String, Set<String>>): Boolean {
+        if (pkg == null || pkg !in BROWSERS) return false
+        val known = allowlist[pkg].orEmpty()
+        return certs.any { certKey(it) in known }
     }
 
     /** The page's host when it can be trusted (a known browser), else null. */

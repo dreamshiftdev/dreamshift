@@ -40,8 +40,9 @@ and its caps, so the UI hides what the engine cannot do.
 - One OpenAI-compatible `POST …/v1/chat/completions` per step, `stream: true` with `stream_options.include_usage`,
   `tools` as functions. OpenRouter, Ollama, LM Studio and most gateways speak it (the Anthropic API too, through its
   OpenAI-compatible endpoint). Key as `Authorization: Bearer`; custom endpoints also get `x-api-key`. Only OpenRouter
-  gets `usage: {include: true}` (`extraBody`; other servers may refuse a field they do not know). Network errors and
-  5xx are tried 3 times.
+  gets `usage: {include: true}` (`extraBody`; other servers may refuse a field they do not know). Network errors (also a
+  connection that drops while the answer streams) and 5xx are tried 3 times; an error the API sends inside the stream is
+  not.
 - An answer without text and tool calls is not saved (APIs refuse an assistant message without content; `repair`
   drops such messages from older sessions). An answer cut at the output limit (`finish_reason: length`) says so in the
   chat. OpenRouter's `reasoning_details` (thought signatures; streamed pieces merged, `mergeDetail`) go back with the
@@ -52,7 +53,8 @@ and its caps, so the UI hides what the engine cannot do.
 - Built-in tools, with Claude Code's names and argument names so the chat shows them as usual: `Bash` (bash -c in the
   task folder, timeout default 2 min, at most 10; done when its own process exits plus a 200 ms drain of the pipes, so
   a child started in the background (`server &`) keeps running and does not hold the call; the process group is
-  killed only on timeout or Stop), `Read`, `Write`, `Edit`
+  killed only on timeout or Stop), `Read` (a binary file, one with a NUL byte in its first 8000 bytes as git tests it,
+  is an error that names its size and kind instead of mojibake), `Write`, `Edit`
   (exact replacement, unique unless `replace_all`), `Glob` (`fs.globSync`), `Grep` (ripgrep, else grep -rnE). Output is
   cut in the middle at 30k characters. Commands get the service's env without provider keys, plus `TASKDESK_TASK`.
 - Taskdesk tools and the task's connectors: the same set as Codex and Antigravity (`engineServers`), called in process
@@ -68,24 +70,34 @@ Claude Code runs the PreToolUse hooks of the settings before each tool call; the
 levels (merge-needs-green), no AI attribution, pinned installs and the private-data scan there. The loop does the same
 before each of its tool calls (`guard` in `LoopOptions`, `loopGuard`):
 
-- The command hooks of `~/.taskdesk/settings.json` and `~/.claude/settings.json`, then the project's
-  `.taskdesk/settings.json` / `settings.local.json` and `.claude/settings.json` / `settings.local.json` (from
-  the repository root up to the task folder), in order, matched like Claude Code (`^(?:matcher)$` on the name Claude
-  Code would see: `Bash`, `Edit`, `mcp__server__tool`). Each gets the call as JSON on stdin (`tool_name`,
-  `tool_input`, `cwd`, `session_id`, `hook_event_name`). Exit 2, or a JSON answer with `permissionDecision: deny` or
-  `decision: block`, refuses the call; the model gets the hook's text as the tool's error. `permissionDecision: ask` or
-  `defer` refuses it too, since nobody can answer during a loop turn. A JSON answer with
-  `hookSpecificOutput.updatedInput` changes the call: the next hooks get the new input, the Bot level is checked on it
-  again, and it is what runs. Other failures let it run.
+- The command hooks of `~/.taskdesk/settings.json` and `~/.claude/settings.json`, then for each folder from the task
+  folder up to the repository root (the first folder with `.git`; without one, up to the home folder or the filesystem
+  root; the home folder is not read again) its `.taskdesk/settings.json`, `.taskdesk/settings.local.json`,
+  `.claude/settings.json` and `.claude/settings.local.json`, in that order. A hook with the same matcher and command in
+  two files runs once. Matched like Claude Code on the name Claude Code would see
+  (`Bash`, `Edit`, `mcp__server__tool`): a matcher of only letters, digits, `_`, `-`, spaces, `,` and `|` is a name or
+  a list of names (`Edit|Write`, `Edit, Write`), any other one a regular expression tested anywhere in the name
+  (`^mcp__github`). Each gets the call as JSON on stdin (`tool_name`, `tool_input`, `cwd`, `session_id`,
+  `hook_event_name`). Exit 2, or a JSON answer with `permissionDecision: deny` or `decision: block`, refuses the call;
+  the model gets the hook's text as the tool's error. `permissionDecision: ask` or `defer` refuses it too, since nobody
+  can answer during a loop turn. A JSON answer with `hookSpecificOutput.updatedInput` changes the call: the next hooks
+  get the new input, the Bot level is checked on it again, and it is what runs. Other failures let it run. A hook runs up to its `timeout` (seconds; without one 600, Claude Code's default, so a test gate
+  before a commit can finish); the timeout and Stop end its whole process group, children too, and a timed-out hook lets
+  the call run. Stop starts no hook after it.
 - A Bot's level always, also without the team profile: `levelBlock` from `kit/hooks/merge-needs-green.mjs` (below level
   2 no PR merge, below 3 no deploy or publish command).
+- A connector call through `connectors.call_tool` is checked twice: as itself and as the target tool with its
+  `arguments` (`unwrapCallTool` in `kit/lib/pretool.mjs`; the hook Codex runs, `kit/hooks/engine-guard.mjs`, does the
+  same). `arguments` must be an object: `enginemcp.ts` refuses JSON text or a list, whose content no hook would see.
 - On a Linux server the heavy-job slots wrap a heavy Bash command (`heavyInput`), as for Claude Code.
 
 ## Instructions files
 
 The system prompt ends with the instructions Claude Code would load (`loopInstructions` in `loopturn.ts`): the
 person's `~/.claude/CLAUDE.md`, then each `CLAUDE.md` and `AGENTS.md` from the repository root down to the task folder,
-with `@path` imports resolved. Capped (`INSTRUCTIONS_MAX`: 24k characters for the person's, 48k for the project's);
+with `@path` imports resolved as Claude Code reads them (anywhere in the text, "See @README.md for …" too, relative to
+the file, `\ ` for a space; none in a code span, a fenced code block or quotes; four hops deep; a line that is only an
+import is replaced by the file, the files of the others follow the text). Capped (`INSTRUCTIONS_MAX`: 24k characters for the person's, 48k for the project's);
 a cut file says so and names the file to read for the rest.
 - Errors: 402, 429 and quota texts → a limit (the existing fallback to the next provider); 401/403 → "check the key";
   others → the turn's error.
@@ -110,7 +122,8 @@ a cut file says so and names the file to read for the rest.
 - The window: `TASKDESK_LOOP_CONTEXT`, else OpenRouter's model list (`context_length`), else for Ollama the `num_ctx` it
   runs the model with (`/api/show` parameters; else 8192, `OLLAMA_DEFAULT_WINDOW`; never above the trained length:
   Ollama's OpenAI endpoint takes no `num_ctx` per request and cuts a longer prompt silently), else 32k for LM Studio and
-  128k for others.
+  128k for others. A looked-up window is kept 12 h; a fallback after a failed lookup (no answer, an error answer) only a
+  minute.
 - Before a step, when the last call used more than 75 % of it and the messages (the call minus the system prompt and
   the tools) are what fills it (over 20 % of the window), at most once per step and again only after the messages grew a
   tenth of the window (also after a summary that came back empty): the older part (up to the current turn's person message)

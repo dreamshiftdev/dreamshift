@@ -11,7 +11,7 @@
 import { isUtf8 } from 'node:buffer';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 
 /** Lines in a text; a final newline ends the last line and starts none ("a\nb\n" is 2, as git and `wc -l` count). */
 export const lineCount = (t: unknown) => (typeof t === 'string' && t ? t.replace(/\n$/, '').split('\n').length : 0);
@@ -27,7 +27,7 @@ export type Session = { id: string; messages: Msg[]; updatedAt: number };
 
 /** A tool the runner hands in (taskdesk tools, connectors). `name` is the function name the model sees. */
 export type ExternalTool = { name: string; description: string; parameters: Record<string, unknown>; call: (args: Record<string, unknown>) => Promise<ToolResult> };
-export type ToolResult = { text: string; isError?: boolean };
+export type ToolResult = { text: string; isError?: boolean; exitCode?: number };
 
 /** One model call's usage (OpenAI fields, normalized). */
 export type LoopUsage = { id: string; model: string; prompt: number; completion: number; cached: number; cost?: number };
@@ -35,6 +35,8 @@ export type LoopUsage = { id: string; model: string; prompt: number; completion:
 export type LoopHooks = {
   /** Text the model wrote before its tool calls or as its answer (one chat message per step). */
   onText?: (text: string) => void;
+  /** The model's reasoning of one step (its readable text, thoughtText), before the text and tool calls of that step. */
+  onThought?: (text: string) => void;
   /** A tool call starts (`result` undefined) or ended. `display`: the name the chat shows (Bash, Read, mcp__x__y). */
   onTool?: (id: string, display: string, input: Record<string, unknown>, result?: ToolResult) => void;
   onUsage?: (u: LoopUsage) => void;
@@ -69,6 +71,8 @@ export type LoopOptions = LoopHooks & {
   /** Before each tool call (`tool`: the name Claude Code would see, Bash or mcp__server__tool): `block` refuses it with
    *  that text, `input` runs it with other arguments (loophooks.ts: the person's PreToolUse hooks, Bot levels). */
   guard?: (tool: string, input: Record<string, unknown>) => Promise<{ block?: string; input?: Record<string, unknown> } | null>;
+  /** Pull queued person messages waiting in the inbox between tool batches (or before ending a turn). */
+  takeMessages?: () => string[];
   fetch?: typeof fetch;
 };
 
@@ -126,17 +130,17 @@ export function repair(messages: Msg[]): Msg[] {
     let j = i + 1;
     for (; j < messages.length && messages[j].role === 'tool'; j++) answered.add((messages[j] as { tool_call_id: string }).tool_call_id);
     for (; i + 1 < j; i++) out.push(messages[i + 1]);
-    for (const c of m.tool_calls) if (!answered.has(c.id)) out.push({ role: 'tool', tool_call_id: c.id, content: 'No result: the turn was interrupted (Taskdesk restarted or the task was stopped). Run it again if it is still needed.' });
+    for (const c of m.tool_calls) if (!answered.has(c.id)) out.push({ role: 'tool', tool_call_id: c.id, content: 'No result: the turn was interrupted (Taskdesk restarted or the chat was stopped). Run it again if it is still needed.' });
   }
   return out;
 }
 
 // ---- the model call ----
 
-type Delta = { content?: string | null; reasoning_details?: unknown[]; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] };
+type Delta = { content?: string | null; reasoning_details?: unknown[]; /** plain reasoning text (DeepSeek, Ollama, LM Studio, vLLM): shown, never sent back */ reasoning?: string | null; reasoning_content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] };
 type Chunk = { id?: string; model?: string; choices?: { delta?: Delta; message?: Delta; finish_reason?: string | null }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number }; cost?: number }; error?: { message?: string; code?: number | string } };
 
-type Answer = { content: string; toolCalls: ToolCall[]; usage: LoopUsage | null; finish: string | null; reasoningDetails: unknown[] };
+type Answer = { content: string; toolCalls: ToolCall[]; usage: LoopUsage | null; finish: string | null; reasoningDetails: unknown[]; /** plain reasoning text, for the chat's thinking step */ reasoning: string };
 
 /** For the request body: a string cut through an emoji (a long command output or file line cut to size) ends in half
  *  of a surrogate pair, which JSON.stringify writes as a lone `\ud83c`. That is not valid JSON for every API (the
@@ -145,7 +149,7 @@ type Answer = { content: string; toolCalls: ToolCall[]; usage: LoopUsage | null;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 const wellFormed = (_key: string, v: unknown) => (typeof v === 'string' ? v.replace(LONE_SURROGATE, '\uFFFD') : v);
 
-/** One streamed chat completion. Network errors and 5xx are tried again (3 times); other errors throw. */
+/** One streamed chat completion. Network errors (also a stream that drops mid-answer) and 5xx are tried again (3 times); in-stream API errors, invalid JSON and aborts throw at once. */
 export async function complete(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'headers' | 'model' | 'signal' | 'maxTokens' | 'fetch' | 'extraBody'>, messages: Msg[], tools: { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } }[]): Promise<Answer> {
   const f = o.fetch ?? fetch;
   const body = JSON.stringify({
@@ -179,14 +183,20 @@ export async function complete(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'head
       }
       throw new LoopHttpError(res.status, text);
     }
-    return readStream(res, o.model);
+    try {
+      return await readStream(res, o.model);
+    } catch (e) {
+      if (e instanceof LoopHttpError || e instanceof SyntaxError || o.signal?.aborted || attempt >= 2) throw e;
+      await sleep(1000 * 2 ** attempt, o.signal);
+    }
   }
 }
 
 function sleep(ms: number, signal?: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
-    const t = setTimeout(resolve, ms);
-    signal?.addEventListener('abort', () => (clearTimeout(t), reject(new Error('aborted'))), { once: true });
+    const on = () => (clearTimeout(t), reject(new Error('aborted')));
+    const t = setTimeout(() => (signal?.removeEventListener('abort', on), resolve()), ms);
+    signal?.addEventListener('abort', on, { once: true });
   });
 }
 
@@ -206,9 +216,20 @@ export function mergeDetail(list: unknown[], piece: unknown) {
   }
 }
 
+/** The readable reasoning of an answer: the plain reasoning text, else the text or summary of its reasoning_details
+ *  (encrypted ones have none). */
+export function thoughtText(ans: { reasoning?: string; reasoningDetails?: unknown[] }): string {
+  if (ans.reasoning?.trim()) return ans.reasoning.trim();
+  return (ans.reasoningDetails ?? [])
+    .map((d) => (d && typeof d === 'object' ? ((d as { text?: unknown }).text ?? (d as { summary?: unknown }).summary) : ''))
+    .filter((t): t is string => typeof t === 'string' && !!t.trim())
+    .join('\n\n')
+    .trim();
+}
+
 /** Reads an SSE stream (or a plain JSON answer from a server that does not stream) into one answer. */
 async function readStream(res: Response, model: string): Promise<Answer> {
-  const ans: Answer = { content: '', toolCalls: [], usage: null, finish: null, reasoningDetails: [] };
+  const ans: Answer = { content: '', toolCalls: [], usage: null, finish: null, reasoningDetails: [], reasoning: '' };
   const calls: { id: string; name: string; args: string }[] = [];
   let id = '';
   let usedModel = model;
@@ -222,6 +243,8 @@ async function readStream(res: Response, model: string): Promise<Answer> {
       // Reasoning models (OpenRouter): reasoning_details go back with the assistant message, else some refuse the
       // next call (thought signatures) or lose their thread.
       if (Array.isArray(d?.reasoning_details)) for (const r of d.reasoning_details) mergeDetail(ans.reasoningDetails, r);
+      const plain = d?.reasoning ?? d?.reasoning_content;
+      if (typeof plain === 'string' && ans.reasoning.length < 200_000) ans.reasoning += plain;
       for (const t of d?.tool_calls ?? []) {
         // A delta without an index (some servers): a new call when it brings a new id, else the last one goes on.
         const last = calls.length - 1;
@@ -271,7 +294,7 @@ async function readStream(res: Response, model: string): Promise<Answer> {
 const BUILTINS: { name: string; description: string; parameters: Record<string, unknown> }[] = [
   {
     name: 'Bash',
-    description: 'Run a shell command (bash -c) in the task folder. Output (stdout and stderr) is returned, long output cut in the middle. Default timeout 120000 ms, at most 600000. Each call is a new shell: use absolute paths or cd in the same command.',
+    description: 'Run a shell command (bash -c) in the chat folder. Output (stdout and stderr) is returned, long output cut in the middle. Default timeout 120000 ms, at most 600000. Each call is a new shell: use absolute paths or cd in the same command.',
     parameters: { type: 'object', properties: { command: { type: 'string' }, timeout: { type: 'number', description: 'ms' }, description: { type: 'string', description: 'What it does, 5-10 words' } }, required: ['command'] },
   },
   {
@@ -291,7 +314,7 @@ const BUILTINS: { name: string; description: string; parameters: Record<string, 
   },
   {
     name: 'Glob',
-    description: 'Find files by a glob pattern (e.g. "src/**/*.ts"), relative to path (default the task folder). node_modules and .git are skipped.',
+    description: 'Find files by a glob pattern (e.g. "src/**/*.ts"), relative to path (default the chat folder). node_modules and .git are skipped.',
     parameters: { type: 'object', properties: { pattern: { type: 'string' }, path: { type: 'string' } }, required: ['pattern'] },
   },
   {
@@ -301,7 +324,7 @@ const BUILTINS: { name: string; description: string; parameters: Record<string, 
   },
   {
     name: 'TodoWrite',
-    description: 'Update the task step list shown next to the chat. Always send the full ordered list of steps.',
+    description: 'Update the step list shown next to the chat. Always send the full ordered list of steps.',
     parameters: {
       type: 'object',
       properties: {
@@ -324,36 +347,65 @@ const BUILTINS: { name: string; description: string; parameters: Record<string, 
 ];
 
 const cut = (s: string, max = OUT_MAX) => (s.length <= max ? s : `${s.slice(0, max / 2)}\n… [${s.length - max} characters cut] …\n${s.slice(-max / 2)}`);
+
+/** Leave room for the omission note and any error prefix so delivery to the model never cuts the command a second time. */
+function commandText(out: string, dropped: number, tail = ''): string {
+  const text = out.trimEnd();
+  const budget = OUT_MAX - tail.length - 'Error: '.length;
+  if (!dropped && text.length <= budget) return text + tail;
+  const note = (count: number) => `\n… [${count} characters cut] …\n`;
+  const keep = Math.min(text.length, budget - note(dropped + text.length).length);
+  const split = Math.ceil(keep / 2);
+  return text.slice(0, split) + note(dropped + text.length - keep) + text.slice(text.length - (keep - split)) + tail;
+}
 const str = (v: unknown) => (typeof v === 'string' ? v : v === undefined || v === null ? '' : String(v));
 
 /** After the command's own process exits, output still in the pipes is read this long. A child it started in the
  *  background (`server &`, a daemon) may hold the pipes open for ever: the command counts as done anyway. */
-const DRAIN_MS = 200;
+export const DRAIN_MS = 200;
+
+/** Kills a child spawned `detached` with everything in its process group (a child of it holds its pipes too). */
+export function killGroup(child: ChildProcess): void {
+  try {
+    if (child.pid) process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    child.kill('SIGKILL');
+  }
+}
+
+/** Lets go of a finished command's output: a background child that still writes no longer reaches it (its writes are
+ *  read and dropped: no SIGPIPE for it, no full pipe that blocks it), and nothing of it keeps this process waiting. */
+export function releasePipes(child: ChildProcess): void {
+  for (const p of [child.stdout, child.stderr]) {
+    p?.removeAllListeners('data').resume();
+    (p as unknown as { unref?: () => void } | null)?.unref?.();
+  }
+  child.unref();
+}
 
 /**
  * Runs a command. It is done when its own process exits (plus a short drain of the pipes), like Claude Code's Bash:
  * a child started in the background keeps running and is not waited for. At the timeout or the abort the whole process
  * group ends (background children too, since the command did not finish).
  */
-export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: Record<string, string>; timeoutMs: number; signal?: AbortSignal; shell?: boolean }): Promise<{ out: string; code: number | null; timedOut: boolean; signal?: NodeJS.Signals }> {
-  if (o.signal?.aborted) return Promise.resolve({ out: '', code: null, timedOut: false });
+export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: Record<string, string>; timeoutMs: number; signal?: AbortSignal; shell?: boolean }): Promise<{ out: string; code: number | null; timedOut: boolean; signal?: NodeJS.Signals; dropped: number }> {
+  if (o.signal?.aborted) return Promise.resolve({ out: '', code: null, timedOut: false, dropped: 0 });
   return new Promise((resolve) => {
     let out = '';
+    // Characters of the middle left out while the output streamed: `cut` counts them in its note.
+    let dropped = 0;
     let timedOut = false;
     const child = spawn(cmd, args, { cwd: o.cwd, env: o.env ?? (process.env as Record<string, string>), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const add = (d: string) => {
       out += d;
-      if (out.length > OUT_MAX * 4) out = `${out.slice(0, OUT_MAX)}${out.slice(-OUT_MAX * 2)}`;
+      if (out.length > OUT_MAX * 4) {
+        dropped += out.length - OUT_MAX * 3;
+        out = `${out.slice(0, OUT_MAX)}${out.slice(-OUT_MAX * 2)}`;
+      }
     };
     child.stdout.setEncoding('utf8').on('data', add);
     child.stderr.setEncoding('utf8').on('data', add);
-    const kill = () => {
-      try {
-        if (child.pid) process.kill(-child.pid, 'SIGKILL');
-      } catch {
-        child.kill('SIGKILL');
-      }
-    };
+    const kill = () => killGroup(child);
     const timer = setTimeout(() => ((timedOut = true), kill()), o.timeoutMs);
     o.signal?.addEventListener('abort', kill, { once: true });
     let drain: NodeJS.Timeout | null = null;
@@ -370,17 +422,22 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: 
       clearTimeout(timer);
       if (drain) clearTimeout(drain);
       o.signal?.removeEventListener('abort', kill);
-      // A background child that still writes no longer reaches this output: its writes are read and dropped (no
-      // SIGPIPE for it, no full pipe that blocks it), and nothing of it keeps this process waiting.
-      for (const p of [child.stdout, child.stderr]) {
-        p.removeListener('data', add);
-        p.resume();
-        (p as unknown as { unref?: () => void }).unref?.();
-      }
-      child.unref();
-      resolve({ out, code, timedOut, ...(signal ? { signal } : {}) });
+      releasePipes(child);
+      resolve({ out, code, timedOut, dropped, ...(signal ? { signal } : {}) });
     }
   });
+}
+
+/** What a binary file is, from its first bytes, for Read's answer: `, a PNG image` or nothing. */
+function binaryKind(b: Buffer): string {
+  const starts = (sig: number[], at = 0) => sig.every((x, i) => b[at + i] === x);
+  if (starts([0x89, 0x50, 0x4e, 0x47])) return ', a PNG image';
+  if (starts([0xff, 0xd8, 0xff])) return ', a JPEG image';
+  if (starts([0x47, 0x49, 0x46, 0x38])) return ', a GIF image';
+  if (starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8)) return ', a WebP image';
+  if (starts([0x25, 0x50, 0x44, 0x46])) return ', a PDF';
+  if (starts([0x50, 0x4b, 0x03, 0x04])) return ', a zip archive (also docx, xlsx, jar)';
+  return '';
 }
 
 let hasRg: boolean | null = null;
@@ -402,19 +459,26 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       const timeoutMs = Math.min(Math.max(Number(a.timeout) || 120_000, 1000), 600_000);
       const r = await runCommand('bash', ['-c', command], { cwd: o.cwd, env: o.env, timeoutMs, signal: o.signal });
       const tail = r.timedOut ? `\n[timed out after ${timeoutMs} ms]` : r.code === null ? `\n[${r.signal ?? 'cancelled'}]` : r.code ? `\n[exit code ${r.code}]` : '';
-      return { text: cut(r.out.trimEnd()) + tail || '(no output)', isError: r.timedOut || r.code !== 0 };
+      return { text: commandText(r.out, r.dropped, tail) || '(no output)', isError: r.timedOut || r.code !== 0, ...(r.code !== null ? { exitCode: r.code } : {}) };
     }
     case 'Read': {
       const file = abs(a.file_path);
-      const text = fs.readFileSync(file, 'utf8');
+      const bytes = fs.readFileSync(file);
+      // A binary file (a NUL byte near the start, git's test) would reach the model as thousands of characters of
+      // mojibake: say what it is instead, as Claude Code's Read does for files it cannot show.
+      if (bytes.subarray(0, 8000).includes(0)) return { text: `${file} is a binary file (${bytes.length} bytes${binaryKind(bytes)}): Read shows only text. Look at it with Bash (file, xxd, a converter) if you need to.`, isError: true };
+      const text = bytes.toString('utf8');
+      if (!text) return { text: '(empty file)' };
       // The newline that ends the last line starts no line of its own (cat -n, Claude Code's Read). A CRLF line end
       // shows as a plain one: the model writes \n, and Edit matches that in a CRLF file.
       const lines = text.replace(/\r?\n$/, '').split(/\r?\n/);
       const from = Math.max(1, Number(a.offset) || 1);
+      // Past the end is no empty file: a model told so may write over the file.
+      if (from > lines.length) return { text: `offset ${from} is past the end of ${file}: it has ${lines.length} line${lines.length === 1 ? '' : 's'}.`, isError: true };
       const n = Math.max(1, Number(a.limit) || 2000);
       const shown = lines.slice(from - 1, from - 1 + n).map((l, i) => `${String(from + i).padStart(6)}\t${l.length > 2000 ? `${l.slice(0, 2000)}…` : l}`);
       const more = from - 1 + n < lines.length ? `\n[${lines.length - (from - 1 + n)} more lines: read on with offset ${from + n}]` : '';
-      return { text: cut(shown.join('\n') + more) || '(empty file)' };
+      return { text: cut(shown.join('\n') + more) };
     }
     case 'Write': {
       const file = abs(a.file_path);
@@ -456,9 +520,9 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
         ? ['-n', '--no-heading', '--max-columns', '400', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? ['--glob', str(a.glob)] : []), '-e', str(a.pattern), where]
         : ['-rnE', '--exclude-dir=node_modules', '--exclude-dir=.git', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? [`--include=${str(a.glob)}`] : []), '-e', str(a.pattern), where];
       const r = await runCommand(hasRg ? 'rg' : 'grep', args, { cwd: o.cwd, timeoutMs: 60_000, signal: o.signal });
-      if (r.timedOut || r.code === null) return { text: cut(r.out.trimEnd()) + `\n[${r.timedOut ? 'timed out' : r.signal ?? 'cancelled'}]`, isError: true };
+      if (r.timedOut || r.code === null) return { text: commandText(r.out, r.dropped, `\n[${r.timedOut ? 'timed out' : r.signal ?? 'cancelled'}]`), isError: true };
       if (r.code === 1 && !r.out.trim()) return { text: 'No matches.' };
-      return { text: cut(r.out.trimEnd()) || 'No matches.', isError: r.code > 1 };
+      return { text: commandText(r.out, r.dropped) || 'No matches.', isError: r.code > 1 };
     }
   }
   return { text: `Unknown tool ${name}.`, isError: true };
@@ -597,11 +661,27 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
     if (toolCalls.length) s.messages.push({ role: 'assistant', content: ans.content || null, tool_calls: toolCalls, ...reasoning });
     else if (ans.content) s.messages.push({ role: 'assistant', content: ans.content, ...reasoning });
     save();
+    const thought = thoughtText(ans);
+    if (thought) o.onThought?.(thought);
     if (text) {
       lastText = text;
       o.onText?.(text);
     }
-    if (!toolCalls.length) return { lastText, steps: step + 1, stopped: 'end', sessionId: s.id };
+    const appendIncoming = () => {
+      if (o.signal?.aborted) return false;
+      const incoming = o.takeMessages?.() ?? [];
+      if (!incoming.length) return false;
+      for (const msg of incoming) {
+        s.messages.push({ role: 'user', content: msg });
+        used += Math.ceil(msg.length / 4);
+      }
+      save();
+      return true;
+    };
+    if (!toolCalls.length) {
+      if (appendIncoming()) continue;
+      return { lastText, steps: step + 1, stopped: 'end', sessionId: s.id };
+    }
     for (const c of toolCalls) {
       let args: Record<string, unknown> = {};
       let result: ToolResult;
@@ -629,6 +709,7 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
       used += Math.ceil(Math.min(result.text.length, OUT_MAX) / 4);
       save();
     }
+    appendIncoming();
   }
   return { lastText, steps: max, stopped: 'max_steps', sessionId: s.id };
 }

@@ -1,3 +1,7 @@
+// EXPERIMENTAL BETA — NOT READY TO USE:
+// The Inbox is an experimental beta feature and is NOT ready for general use. It is hidden by default for new users
+// and gated behind an explicit opt-in setting in Settings › App › Advanced (web/features.ts).
+//
 // The Inbox (server/inbox.ts, docs/inbox.md). The person's page and the conversations' sessions use the same calls; the
 // channels are read in code (server/inboxsync.ts).
 //   GET    /api/inbox                          { sources, threads, auto } (each thread without its older messages)
@@ -41,7 +45,7 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { composeInCode, composeTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
-import { threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
+import { briefThread as brief, threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, slackReplyTarget, styleStudyPrompt } from '../../web/inbox-rules.ts';
 import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
 import { contactsOf } from '../../web/mailcompose.ts';
@@ -59,9 +63,7 @@ import { createTask, getTask, listTasks, onChange, updateTask, type Task } from 
 import { settleFollowUps, startOutbox, type OutItem, type SendResult as OutSendResult } from '../inboxsend.ts';
 import { agendaFor } from '../inboxcalendar.ts';
 import { dayOf, parseDay, zoneOf } from '../../web/inboxcalendar.ts';
-
-/** The list leaves out all but the newest message of each thread (a thread opens with GET /api/inbox/threads/:id). */
-const brief = (t: InboxThread) => ({ ...t, messages: t.messages.slice(-1), count: t.messages.length });
+import { clip } from '../../web/imagerefs.ts';
 
 // ---- Sessions: a conversation's own chat (only when the person opens one); everything else is the Inbox manager's ----
 
@@ -75,7 +77,7 @@ const live = (id: string | undefined): Task | undefined => {
 /** A conversation's own chat (a task that stays out of the task lists until the person writes in it), started with `text`. */
 async function startSession(person: string | null, title: string, text: string): Promise<Task> {
   const m = await draftModel(person);
-  const task = createTask({ prompt: text, cwd: homeFor(person), provider: m.provider, model: m.model, channel: 'inbox', title: title.slice(0, 90), ...(person ? { owner: person } : {}) });
+  const task = createTask({ prompt: text, cwd: homeFor(person), provider: m.provider, model: m.model, channel: 'inbox', title: clip(title, 90), ...(person ? { owner: person } : {}) });
   void send(task.id, text, 'continue', 'system').catch((e: Error) => console.error(`[inbox] ${task.id}: ${e.message}`));
   return task;
 }
@@ -210,7 +212,7 @@ export async function search(person: string | null, q: string): Promise<{ q: str
             // A connector cannot apply Taskdesk's local snooze state.
             const snoozed = (thread?.snoozeUntil ?? 0) > now;
             if (parsed.in === 'snoozed' && !snoozed) continue;
-            if (parsed.in === 'not_snoozed' && snoozed) continue;
+            if (parsed.excludeLater && snoozed) continue;
             hits.push({ ...h, source: s.id, ...(thread ? { known: thread.id } : {}) });
           }
           return hits;

@@ -83,6 +83,10 @@ test('no paired Mac: no place; paired and online: "my-mac" for its owner only', 
   assert.equal(mp.placeOfDevice('ann', 'anns-mac'), mp.MAC_PLACE);
   assert.equal(mp.placeOfDevice('ann', 'anns-iphone'), null);
   assert.equal(mp.placeOfDevice('bob', 'anns-mac'), null, 'another person has no Mac place');
+  // Its network name may differ from the host name it paired under: the same node id still makes it that place.
+  assert.equal(mp.placeOfDevice('ann', 'anns-macbook-pro', 'nMac'), mp.MAC_PLACE);
+  assert.equal(mp.placeOfDevice('ann', 'anns-macbook-pro', 'nOther'), null);
+  assert.equal(mp.placeOfDevice('bob', 'anns-macbook-pro', 'nMac'), null, 'not for another person');
 });
 
 test('a session runs on the Mac: argv, token, a clean environment, stdin and stdout streamed, the exit code', async () => {
@@ -195,6 +199,24 @@ test('a file for a card comes from the Mac byte for byte', async () => {
   assert.ok(copy.startsWith(path.join(data, 'uploads', 'places', 't5')));
   assert.deepEqual(fs.readFileSync(copy), bytes);
   assert.equal(missing, path.join(dir, 'nope.png'), 'a file that cannot be copied keeps its path');
+});
+
+test('two files of one name for a card, copied in the same millisecond: each keeps its own copy', async () => {
+  const files = ['before', 'after'].map((d) => path.join(dir, d, 'shot.png'));
+  for (const f of files) {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, f);
+  }
+  const { now } = Date;
+  const at = now();
+  Date.now = () => at;
+  try {
+    const copies = await mp.fetchMacFiles('ann', files, 't6');
+    assert.deepEqual(copies.map((c) => fs.readFileSync(c, 'utf8')), files);
+    assert.equal(new Set(copies).size, 2);
+  } finally {
+    Date.now = now;
+  }
 });
 
 test('a file dropped into a message goes to the Mac: the message names its copy there', async () => {

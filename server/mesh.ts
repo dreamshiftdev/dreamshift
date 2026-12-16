@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Ctx } from './ctx.ts';
 import { isMultiplayer } from './people.ts';
+import { prettyHost } from '../web/device.ts';
 
 export const MESH_DOMAIN = 'taskdesk.invalid';
 /** The Headscale user of the single person of a server without people.json. */
@@ -89,7 +90,7 @@ async function userId(name: string, create: boolean): Promise<string | null> {
   return String(made.id);
 }
 
-export type JoinResult = { ok: true; code: string; control: string; target: string; expires: string } | { ok: false; status: number; error: string };
+export type JoinResult = { ok: true; code: string; control: string; target: string; expires: string; keyId?: string } | { ok: false; status: number; error: string };
 
 /** An invite link for one new device of the person. `kind`: which server address the device needs (the phone apps
  *  talk to the phone listener). */
@@ -105,7 +106,7 @@ export async function joinCode(ctx: Ctx, kind: 'desktop' | 'phone' = 'desktop', 
   if (key.id != null) rememberKey(String(key.id), { user, kind, at: now });
   const target = kind === 'phone' ? cfg.mobileTarget : cfg.target;
   const q = new URLSearchParams({ control: cfg.control, target, key: key.key });
-  return { ok: true, code: `taskdesk://join?${q.toString()}`, control: cfg.control, target, expires: new Date(now + 30 * 60_000).toISOString() };
+  return { ok: true, code: `taskdesk://join?${q.toString()}`, control: cfg.control, target, expires: new Date(now + 30 * 60_000).toISOString(), ...(key.id != null ? { keyId: String(key.id) } : {}) };
 }
 
 /**
@@ -195,6 +196,17 @@ export async function joinedWithOwnCode(person: string | null, nodeId: string): 
   return !!note && note.user === user && note.kind === 'desktop' && Date.now() - Number(note.at) < KEEP_MS;
 }
 
+/** A node registered with the one-time key `keyId` already (the code was scanned or typed and used). Headscale away
+ *  or no answer: true, so a typed code behind it is refused rather than handed out (paircodes.ts). */
+export async function keyUsed(keyId: string): Promise<boolean> {
+  try {
+    const nodes = ((await headscale(['nodes', 'list'])) as HsNode[] | null) ?? [];
+    return nodes.some((n) => String((n.pre_auth_key ?? n.preAuthKey)?.id ?? '') === keyId);
+  } catch {
+    return true;
+  }
+}
+
 /** What a device of the network is: the phone apps, a desktop app's computer, or another Taskdesk server. */
 export type DeviceKind = 'phone' | 'computer' | 'server';
 export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null; kind: DeviceKind };
@@ -237,6 +249,9 @@ export async function meshDevices(ctx: Ctx): Promise<MeshDevice[]> {
   if (!user || !meshConfig()) return [];
   const nodes = ((await headscale(['nodes', 'list'])) as HsNode[] | null) ?? [];
   const keys = allKeys();
+  // A computer shows with its display name (CLAUDE.md "Rules"): the paired computer's own, else its network name made readable.
+  const paired = await import('./macchannel.ts').then((m) => ({ list: m.macStatus(ctx.person ?? null).macs, same: m.sameComputer })).catch(() => null);
+  const shown = (name: string, kind: DeviceKind) => (kind === 'phone' ? name : (paired?.list.find((m) => paired.same(m, { name }))?.label ?? prettyHost(name)));
   return nodes
     .filter((n) => n.user?.name === user && !(n.tags ?? []).length)
     .map((n) => {
@@ -246,7 +261,7 @@ export async function meshDevices(ctx: Ctx): Promise<MeshDevice[]> {
       const keyId = (n.pre_auth_key ?? n.preAuthKey)?.id;
       const note = keyId != null ? keys[String(keyId)] : undefined;
       const kind = deviceKind(name, note?.user === user ? note.kind : null);
-      return { id: String(n.id), name, ip: (n.ip_addresses ?? n.ipAddresses ?? [])[0] ?? null, online: deviceOnline(kind, n.online === true, lastSeen), lastSeen, kind };
+      return { id: String(n.id), name: shown(name, kind), ip: (n.ip_addresses ?? n.ipAddresses ?? [])[0] ?? null, online: deviceOnline(kind, n.online === true, lastSeen), lastSeen, kind };
     });
 }
 
