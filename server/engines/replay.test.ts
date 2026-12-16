@@ -274,6 +274,13 @@ test('claude: native phase (commentary vs final_answer), subagent progress, and 
   assert.equal(cmp.summary, 'Summary of earlier investigation of parser.ts.');
 });
 
+test('codex exec: the hook-trust warning Taskdesk causes makes no row; other error items stay red', () => {
+  const r = replayFile(codexAdapter, path.join(FIXTURES_DIR, 'codex', 'exec-hook-trust.ndjson'), 'completed');
+  const errors = [...r.finalItems.values()].filter((i) => i.type === 'error');
+  assert.deepEqual(errors.map((e) => (e as { text?: string }).text), ['Model metadata for gpt-x not found.']);
+  assert.ok([...r.finalItems.values()].some((i) => i.type === 'assistant_message'));
+});
+
 test('codex: app-server phase, mcp_tool_call, web_search, and recorded server/fixtures/codex-appserver sessions', () => {
   const r = replayFile(codexAdapter, path.join(FIXTURES_DIR, 'codex', 'tools-and-edit.ndjson'), 'completed');
   const msg = [...r.finalItems.values()].find((i) => i.type === 'assistant_message');

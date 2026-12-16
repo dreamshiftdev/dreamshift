@@ -14,7 +14,7 @@ import { api, type OwnTodo, type Task, type TodoFields, type TodoGroup } from ".
 import { I } from "./icons.tsx";
 import { getCaps } from "./caps.ts";
 import { BUCKETS, GROUP_COLORS, PRIO_BUCKETS, REMIND_STEPS, bucketOf, byDue, cleanGrouping, dueLabel, hasTime, prioBucketOf, remindLabel, type TodoGrouping } from "./todos.ts";
-import { PriorityIcon } from "./Issues.tsx";
+import { PriorityIcon } from "./PriorityIcon.tsx";
 import { CloseButton, Surface } from "./surface.tsx";
 import { Button, Chip, Count, Empty, IconButton, Segmented, Select, SidebarRow } from "./ui.tsx";
 

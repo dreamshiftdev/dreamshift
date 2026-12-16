@@ -1531,6 +1531,55 @@ test('cutBetweenTurns: a restart while the orchestrator decided (or the placemen
   assert.equal(cutBetweenTurns({ ...base, placeWait: { since: 1, reason: 'busy', text: 'x', mode: 'continue' } } as never), false, 'waits for room on purpose');
 });
 
+test('canResumeJudge: repeats only a recent interrupted stop-check and leaves manual stops, open approvals and stacks alone', async () => {
+  const { canResumeJudge } = await import('./runner.ts');
+  const now = 1_700_000_000_000;
+  const t = ownTask('sam');
+  store.updateTask(t.id, { status: 'working', busy: false, sessionId: 's-1', judgingStop: now - 5_000 });
+  const base = store.getTask(t.id)!;
+  assert.equal(canResumeJudge(base, now), true);
+  assert.equal(canResumeJudge({ ...base, judgingStop: null }, now), false, 'not marked as an interrupted stop-check');
+  assert.equal(canResumeJudge({ ...base, judgingStop: now - 31 * 60_000 }, now), false, 'stale stop-check waits for the person');
+  assert.equal(canResumeJudge({ ...base, status: 'input' }, now), false, 'manual stop or waiting task is untouched');
+  assert.equal(canResumeJudge({ ...base, status: 'archived' }, now), false);
+  assert.equal(canResumeJudge({ ...base, busy: true }, now), false);
+  assert.equal(canResumeJudge({ ...base, lastMode: 'wait' }, now), false);
+  assert.equal(canResumeJudge({ ...base, incognito: true }, now), false);
+  assert.equal(canResumeJudge({ ...base, channel: 'inbox' }, now), false);
+  assert.equal(canResumeJudge({ ...base, freshRun: { jobId: 'j', sessionId: 'fs', lastUuid: null, startedAt: now } }, now), false);
+
+  // An open approval / question card prevents re-judging.
+  const withApproval = ownTask('sam');
+  store.updateTask(withApproval.id, { status: 'working', busy: false, sessionId: 's-2', judgingStop: now - 1_000 });
+  store.addEvent(withApproval.id, {
+    kind: 'ask',
+    question: 'Approve production deploy?',
+    options: [{ label: 'Approve' }],
+    links: [],
+    commands: [],
+    approval: { url: 'https://example.com/approve', label: 'Deploy' },
+  });
+  assert.equal(canResumeJudge(store.getTask(withApproval.id)!, now), false, 'open approval card stays untouched');
+
+  // An open decision stack prevents re-judging.
+  const withStack = ownTask('sam');
+  store.updateTask(withStack.id, { status: 'working', busy: false, sessionId: 's-3', judgingStop: now - 1_000 });
+  store.addEvent(withStack.id, {
+    kind: 'stack',
+    title: 'PRs',
+    cards: [{ id: 'c1', question: 'Merge PR #1?', links: [], options: [{ label: 'Merge' }], state: 'open', rev: 1 }],
+  });
+  assert.equal(canResumeJudge(store.getTask(withStack.id)!, now), false, 'open decision stack stays untouched');
+
+  // Leaving Working or starting a turn clears judgingStop automatically in the store.
+  store.updateTask(t.id, { status: 'input', pending: 'stopped' });
+  assert.equal(store.getTask(t.id)!.judgingStop, undefined);
+  store.updateTask(t.id, { status: 'working', busy: false, judgingStop: now });
+  assert.equal(store.getTask(t.id)!.judgingStop, now);
+  store.updateTask(t.id, { busy: true });
+  assert.equal(store.getTask(t.id)!.judgingStop, undefined);
+});
+
 test('an incognito task runs in its box: no Taskdesk prompt, tools or name; Taskdesk\'s own messages become one neutral line', async () => {
   const { boxFor, incognitoAvailable, INCOGNITO_CONTINUE } = await import('./incognito.ts');
   assert.equal(incognitoAvailable(), true);
@@ -2042,7 +2091,7 @@ test('external verification resumes after the exact subscription becomes ready, 
 });
 
 test('Google can list models throughout verification: wait for a successful prompt from that account', async () => {
-  const { checkWaitingSignIns, resumeAfterSignIn } = await import('./runner.ts');
+  const { checkWaitingSignIns, confirmGoogleVerification, googleVerificationAt, resumeAfterSignIn } = await import('./runner.ts');
   const { addProvider, removeProvider } = await import('./providers.ts');
   const p = addProvider({ kind: 'antigravity' });
   const t = ownTask('sam');
@@ -2072,6 +2121,12 @@ test('Google can list models throughout verification: wait for a successful prom
     assert.equal(attempts, 2);
     assert.ok(!store.getTask(t.id)?.limitSignedOut);
     await until('the test turn ends', () => !store.getTask(t.id)?.busy);
+    wait(10);
+    assert.equal(googleVerificationAt(p, 'sam'), 10);
+    confirmGoogleVerification(p, 'sam', 9);
+    assert.equal(googleVerificationAt(p, 'sam'), 10);
+    confirmGoogleVerification(p, 'sam', 10);
+    assert.equal(googleVerificationAt(p, 'sam'), 0);
   } finally {
     removeProvider(p.id);
   }

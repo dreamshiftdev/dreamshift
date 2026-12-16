@@ -35,6 +35,7 @@ object Glyphs {
             .addPath(addPathNodes(d), fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Butt).build()
     }
 
+    val InboxTab = icon("Inbox", "M4,4V20H20V4ZM6,6V13H9L11,15H13L15,13H18V6ZM6,15V18H18V15H16L14,17H10L8,15Z")
     val Minus = icon("Minus", "M19,13H5v-2h14v2z")
     /** An arrow in a circle (arrow_circle_right, outlined): a handover offered to me in the task list. */
     val Handover = icon("Handover", "M2,12c0,5.52 4.48,10 10,10s10,-4.48 10,-10S17.52,2 12,2S2,6.48 2,12zM20,12c0,4.42 -3.58,8 -8,8s-8,-3.58 -8,-8s3.58,-8 8,-8S20,7.58 20,12zM12,8l-1.41,1.41L12.17,11H8v2h4.17l-1.59,1.59L12,16l4,-4L12,8z")
@@ -92,7 +93,7 @@ object Glyphs {
     val Circle = icon("Circle", RING)
     val CircleDashed = dashedRing()
     val CircleHalf = icon("CircleHalf", RING, "M12,7L12,17A5,5 0 0,0 12,7z")
-    val CircleThreeQuarter = icon("CircleThreeQuarter", RING, "M12,7A5,5 0 1,1 7,12H12z")
+    val Review = icon("Review", RING, "M5,12Q12,2 19,12Q12,22 5,12ZM7,12Q12,18 17,12Q12,6 7,12ZM10.5,12a1.5,1.5 0,1 0,3 0a1.5,1.5 0,1 0,-3 0")
     val CancelCircle = icon("CancelCircle", "M14.59,8L12,10.59 9.41,8 8,9.41 10.59,12 8,14.59 9.41,16 12,13.41 14.59,16 16,14.59 13.41,12 16,9.41 14.59,8z", RING)
     /** Outlined "i" in a circle (info_outline): a note callout. */
     val Info = icon("Info", "M11,7h2v2h-2zM11,11h2v6h-2z", RING)
