@@ -220,8 +220,8 @@ export function register(router: Router) {
         const raw = url.searchParams.get('task') ?? 'self';
         const taskId = raw === 'self' || raw === 'this' ? (ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via ?? '') : raw;
         const task = taskId ? getTask(taskId) : undefined;
-        if (!task || !can(ctx, task, 'reply')) return json(res, 404, { error: 'No such task. Call this from a task, or pass ?task=<id>.' });
-        if ((task.owner ?? null) !== (ctx.person ?? null)) return json(res, 403, { error: "Only the task's owner can share their own Chrome tabs with it." });
+        if (!task || !can(ctx, task, 'reply')) return json(res, 404, { error: 'No such chat. Call this from a chat, or pass ?task=<id>.' });
+        if ((task.owner ?? null) !== (ctx.person ?? null)) return json(res, 403, { error: "Only the chat's owner can share their own Chrome tabs with it." });
         try {
           if (method === 'GET') return json(res, 200, { tabs: await listChromeTabs(ctx.person, task.id) });
           const tabId = Number(parts[3]);

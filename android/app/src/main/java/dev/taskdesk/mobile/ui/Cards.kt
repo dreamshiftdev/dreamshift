@@ -377,7 +377,7 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions) {
                                 if (first && steps.size > 1) RecommendedTag(onDark = true)
                             }
                             st.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (first) p.onInk.copy(alpha = 0.72f) else p.inkMuted) }
-                            if (st.kind == "new") Text(tr("New task"), style = MaterialTheme.typography.labelSmall, color = if (first) p.onInk.copy(alpha = 0.72f) else p.inkFaint)
+                            if (st.kind == "new") Text(tr("New chat"), style = MaterialTheme.typography.labelSmall, color = if (first) p.onInk.copy(alpha = 0.72f) else p.inkFaint)
                         }
                         IconButton(onClick = { asking = if (asking == i) null else i }) { Icon(Glyphs.Help, tr("Ask about this next step"), tint = if (first) p.onInk.copy(alpha = 0.75f) else p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
                     }

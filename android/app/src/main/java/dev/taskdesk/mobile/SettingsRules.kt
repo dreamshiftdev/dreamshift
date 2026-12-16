@@ -13,7 +13,7 @@ object SettingsRules {
     /** The Behavior row's hint: what differs from the defaults, else "Default". */
     fun behaviorSummary(autoNext: Boolean, workingChip: Boolean, voiceOff: Boolean, linksInApp: Boolean, chatFullWidth: Boolean = false): String {
         val on = buildList {
-            if (autoNext) add(tr("Next task"))
+            if (autoNext) add(tr("Next chat"))
             if (chatFullWidth) add(tr("Chat full width"))
             if (workingChip) add(tr("Working chip"))
             if (voiceOff) add(tr("Voice off"))
@@ -125,9 +125,9 @@ object SettingsRules {
     }
 
     fun tasksRunning(n: Int): String = when {
-        n <= 0 -> tr("No task running")
-        n == 1 -> tr("1 task running")
-        else -> tr("{n} tasks running", "n" to n)
+        n <= 0 -> tr("No chat running")
+        n == 1 -> tr("1 chat running")
+        else -> tr("{n} chats running", "n" to n)
     }
 
     /** "checked 5 min ago"; null when the numbers were never read. */

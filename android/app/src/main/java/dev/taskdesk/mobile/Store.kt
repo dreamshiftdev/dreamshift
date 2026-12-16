@@ -592,7 +592,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                         if (e.code != 404) throw e
                         if (NewTaskRules.notYet(e.code, id, startedAt, System.currentTimeMillis())) return
                         open(null)
-                        toast.value = Toast(tr("This task is no longer available."))
+                        toast.value = Toast(tr("This chat is no longer available."))
                         return
                     }
                     if (pairing.value != p || gen != chatLoadGen || task.id != id) return
@@ -644,7 +644,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             if (pairing.value != p) return
-            ErrorLog.add("Reading tasks failed", e)
+            ErrorLog.add("Reading chats failed", e)
             // Out of reach (no tailnet, the Taskdesk is down): view only with what the cache has.
             offline.value = true
             loaded.value = true
@@ -913,7 +913,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             }
             // Else offline or slow: keep what was there, and ask again at the next poll.
         } catch (e: Exception) {
-            ErrorLog.add("Reading issues failed", e)
+            ErrorLog.add("Reading to-dos failed", e)
         }
     }
 
@@ -1308,7 +1308,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (picks.isEmpty()) return
         val allNew = picks.all { steps[it].kind == "new" }
         val body: Map<String, Any?> = if (picks.size == 1) mapOf("index" to picks[0]) else mapOf("indices" to picks)
-        action(id, "next", body) { decided(id, if (allNew) tr("Started as a new task") else tr("Sent")) }
+        action(id, "next", body) { decided(id, if (allNew) tr("Started as a new chat") else tr("Sent")) }
     }
 
     fun todo(index: Int, done: Boolean) {
@@ -1324,7 +1324,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun archive(id: String) {
         val wf = tasks.value.firstOrNull { it.id == id }?.hasWorkflow == true
-        action(id, "archive") { decided(id, if (wf) tr("Back in Workflows") else tr("Archived"), undo = { action(id, "unarchive") }, leave = true) }
+        action(id, "archive") { decided(id, if (wf) tr("Back in Scheduled") else tr("Archived"), undo = { action(id, "unarchive") }, leave = true) }
     }
 
     fun unarchive(id: String) = action(id, "unarchive") { toast.value = Toast(tr("Back in Active")) }
@@ -1492,7 +1492,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 tasks.value = tasks.value.filter { it.id != id }
                 if (openTask.value == id) open(null)
                 if (files.isEmpty()) keptIds[text] = id
-                val why = tr("The task did not start: {error}", "error" to (e.message ?: tr("no answer.")))
+                val why = tr("The chat did not start: {error}", "error" to (e.message ?: tr("no answer.")))
                 waitingDrafts.value = waitingDrafts.value + Shared(prompt, files, why, project)
                 notStarted.value = NotStarted(why)
             }
@@ -1532,7 +1532,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             hidden.value = hidden.value - id
             if (!ok) return@launch
             when (name) {
-                "archive" -> toast.value = Toast(if (t.hasWorkflow) tr("Back in Workflows") else tr("Archived"), undo = { action(id, "unarchive") })
+                "archive" -> toast.value = Toast(if (t.hasWorkflow) tr("Back in Scheduled") else tr("Archived"), undo = { action(id, "unarchive") })
                 "remind" -> toast.value = Toast(tr("Reminder set · back {when}", "when" to RemindTimes.text(until)), undo = { action(id, "unremind") })
             }
         }
@@ -1603,7 +1603,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             VoiceOutbox.send(ctx, id, voice, Attachments.compose(prompt, paths), null, VoiceOutbox.NewTask(cwd, place, provider, model, projectId)) { err ->
                 sending.value = false
                 if (err == null) { inProject(id, projectId); shared.value = null; done(); openNew(id) }
-                else error.value = tr("The task did not start: {error} Your recording is kept in New task.", "error" to err)
+                else error.value = tr("The chat did not start: {error} Your recording is kept in New chat.", "error" to err)
             }
         }
     }

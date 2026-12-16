@@ -7,6 +7,7 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # A quick local run: SHOTS_IP="$(tailscale ip -4)" SHOTS_PORT=5282 (the address is already there, no alias), and
 # SHOTS_ONLY=remind for only the Remind me shots.
 # SHOTS_ONLY=dark for only the dark mode shots.
+# SHOTS_ONLY=bugreport for the bug report sheet, light and dark.
 # SHOTS_ONLY=approval or approval-de for only the approval popup shots.
 # SHOTS_ONLY=bots for the Chats tab's Later · Scheduled · Archived tiles and a tile's page, the Bots tab (its folder tree,
 # also on the in-app demo's projects and teams) and a Bot's tiles, then (on the in-app demo's shared server, -demoTeam)
@@ -448,6 +449,14 @@ share_shots() {
 }
 if [ "${SHOTS_ONLY:-}" = share ]; then share_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = dark ]; then dark_shots; kill %1 2>/dev/null || true; exit 0; fi
+# SHOTS_ONLY=bugreport: the bug report sheet in light and dark mode (its primary button: dark text on the light ink fill in dark mode).
+if [ "${SHOTS_ONLY:-}" = bugreport ]; then
+  xcrun simctl ui "$DEV" appearance light
+  shot 80-bug-report 12 -demoOpen demo-done -demoBugReport 1
+  xcrun simctl ui "$DEV" appearance dark
+  shot 81-dark-bug-report 12 -demoOpen demo-done -demoBugReport 1
+  kill %1 2>/dev/null || true; exit 0
+fi
 # SHOTS_ONLY=bots: the Chats tab's tiles and the Scheduled page, the Bots tab's tree and a Bot's stat tiles.
 bot_shots() {
   shot 78-chats-tiles 10 -demoScrollTiles 1

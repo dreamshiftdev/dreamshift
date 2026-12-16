@@ -3510,7 +3510,7 @@ export async function loginTab(person: PersonId | null, taskId: string, hint?: s
 /** Fills a login into the tab `loginTab` gave: the server browser's, or the person's own Chrome (chromebridge.ts). */
 export async function loginFillIn(profile: string, targetId: string, req: FillRequest, tab?: TaskTab): Promise<FillResult> {
   if (tab?.where !== 'computer') return fillIn(profile, targetId, req);
-  if (!tab.taskId) throw new Error('No task for this tab.');
+  if (!tab.taskId) throw new Error('No chat for this tab.');
   return bridgeFill(isMultiplayer() ? profile || null : null, tab.taskId, targetId, req);
 }
 

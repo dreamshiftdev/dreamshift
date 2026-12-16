@@ -470,8 +470,9 @@ private fun IssueSwipeRow(i: Issue, list: IssueList, enabled: Boolean, onDone: (
         enableDismissFromEndToStart = false,
         backgroundContent = {
             Row(Modifier.fillMaxSize().background(if (closed) p.surfaceStrong else p.live).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (closed) Icons.Filled.Refresh else Icons.Filled.Check, null, tint = if (closed) p.ink else Color.White)
-                Text(if (closed) tr("Open again") else tr("Done"), color = if (closed) p.ink else Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
+                // onInk, not white: the live green is light in dark mode, where white vanished on it.
+                Icon(if (closed) Icons.Filled.Refresh else Icons.Filled.Check, null, tint = if (closed) p.ink else p.onInk)
+                Text(if (closed) tr("Open again") else tr("Done"), color = if (closed) p.ink else p.onInk, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
             }
         },
     ) {
@@ -539,8 +540,9 @@ fun StatusGlyph(status: String, size: Int = 14) {
             "done" -> {
                 drawCircle(color, r, c)
                 val s = Stroke(w * 1.1f)
-                drawLine(Color.White, Offset(r * 0.55f, r * 1.02f), Offset(r * 0.88f, r * 1.35f), s.width)
-                drawLine(Color.White, Offset(r * 0.88f, r * 1.35f), Offset(r * 1.45f, r * 0.7f), s.width)
+                // The tick in the page's colour, cut out like iOS's checkmark.circle.fill: white vanished on the light dark-mode green.
+                drawLine(p.bg, Offset(r * 0.55f, r * 1.02f), Offset(r * 0.88f, r * 1.35f), s.width)
+                drawLine(p.bg, Offset(r * 0.88f, r * 1.35f), Offset(r * 1.45f, r * 0.7f), s.width)
             }
             "canceled" -> {
                 drawCircle(color, r, c)
@@ -569,8 +571,9 @@ fun PriorityGlyph(priority: Int) {
         when (priority) {
             1 -> {
                 drawRoundRect(p.danger, size = Size(s, s), cornerRadius = androidx.compose.ui.geometry.CornerRadius(s * 0.2f))
-                drawLine(Color.White, Offset(s / 2, s * 0.22f), Offset(s / 2, s * 0.6f), s * 0.14f)
-                drawCircle(Color.White, s * 0.08f, Offset(s / 2, s * 0.77f))
+                // The "!" in the page's colour (iOS exclamationmark.square.fill): white was faint on the light dark-mode red.
+                drawLine(p.bg, Offset(s / 2, s * 0.22f), Offset(s / 2, s * 0.6f), s * 0.14f)
+                drawCircle(p.bg, s * 0.08f, Offset(s / 2, s * 0.77f))
             }
             2, 3, 4 -> {
                 val filled = 5 - priority  // high 3, medium 2, low 1
@@ -699,18 +702,18 @@ private fun IssueEditor(
 
                 if (issue != null && agent != null) {
                     HorizontalDivider(color = p.line)
-                    TextButton(onClick = { onOpenTask(agent.id) }) { Text(tr("Open the agent's task")) }
+                    TextButton(onClick = { onOpenTask(agent.id) }) { Text(tr("Open the agent's chat")) }
                 } else if (issue != null && !IssueRules.closed(issue)) {
                     HorizontalDivider(color = p.line)
                     TextButton(enabled = onHandOff != null && !offline, onClick = { onHandOff?.invoke(notes.takeIf { it.trim() != issue.notes.orEmpty().trim() && it.isNotBlank() }) }) {
                         Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp).padding(end = 4.dp))
                         Text(tr("Let an agent do it"))
                     }
-                    Text(tr("A new task does this to-do and ticks it when done."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                    Text(tr("A new chat does this to-do and ticks it when done."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 }
                 if (issue != null && from != null && from.id != agent?.id) {
                     HorizontalDivider(color = p.line)
-                    TextButton(onClick = { onOpenTask(from.id) }) { Text(tr("Open the task it came from")) }
+                    TextButton(onClick = { onOpenTask(from.id) }) { Text(tr("Open the chat it came from")) }
                 }
                 Spacer(Modifier.height(24.dp))
             }

@@ -225,7 +225,7 @@ the one you pick up with Ubuntu 24.04 and Taskdesk's script as its post-install 
 install; its output is `/post_install.log` on the VPS). The script holds the setup token, so the app deletes it from
 your Hostinger account once the server reported that it started.
 
-**From the setup session:** the setup agent opens this page for the person with the app call `openCreateServer`
+**From the setup chat:** the setup agent opens this page for the person with the app call `openCreateServer`
 (`POST /api/setup/create-server`, `{ provider?, size? }`, size `small`, `rec` or `team`): the open desktop app shows
 the page with that provider's token step and that size picked ahead; the person still pastes the token and clicks
 Create. With no desktop app window open the call answers 409, and the agent walks the person through "Without SSH"
@@ -294,8 +294,8 @@ server keeps the network it was set up with; both can run side by side
 Afterwards:
 
 - **Updates come by themselves.** A timer checks every 5 minutes and installs the newest version of your channel
-  (stable: releases, beta: tested builds a few days before a release, edge: every merge). A new version that restarts the service is bundled: while tasks work, at most one
-  restart every 45 minutes (also for a deploy run by hand; Update now goes at once); working tasks resume after the restart. An admin changes it in the app, no root shell:
+  (stable: releases, beta: tested builds a few days before a release, edge: every merge). A new version that restarts the service is bundled: while chats work, at most one
+  restart every 45 minutes (also for a deploy run by hand; Update now goes at once); working chats resume after the restart. An admin changes it in the app, no root shell:
   Settings › Maintenance › Server updates (Update now, ⇧U; the channel; pause). Agents can do the same through
   `POST /api/server-update`. By hand: `sudo /opt/taskdesk-deploy/scripts/update-server.sh`.
 - **Check:** `sudo /srv/taskdesk/app/scripts/doctor-server.sh`.

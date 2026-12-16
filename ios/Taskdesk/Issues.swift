@@ -515,7 +515,7 @@ struct IssuesView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { adding = true } label: { Label(tr("New issue"), systemImage: "plus") }
+                Button { adding = true } label: { Label(tr("New to-do"), systemImage: "plus") }
                     .keyboardShortcut("n")
             }
         }
@@ -679,7 +679,7 @@ struct IssuesView: View {
                 if !IssueRules.closed(i) {
                     Button { done(i) } label: { Label(tr("Done"), systemImage: "checkmark") }.tint(.green)
                 } else {
-                    Button { Task { _ = await store.editIssue(i, ["status": "todo"]) } } label: { Label(tr("Open again"), systemImage: "arrow.uturn.backward") }
+                    Button { Task { _ = await store.editIssue(i, ["status": "todo"]) } } label: { Label(tr("Open again"), systemImage: "arrow.uturn.backward") }.tint(Palette.swipeQuiet)
                 }
             }
             .swipeActions(edge: .trailing) {
@@ -1037,6 +1037,7 @@ struct IssueEditor: View {
                     Menu {
                         ForEach(all, id: \.name) { l in
                             Toggle(isOn: Binding(get: { labels.contains(l.name) }, set: { on in if on { labels.insert(l.name) } else { labels.remove(l.name) } })) { Text(l.name) }
+                                .toggleStyle(.automatic) // a menu's tick, not the app's LiveSwitchStyle (Theme.swift)
                         }
                     } label: {
                         if labels.isEmpty {
@@ -1076,7 +1077,7 @@ struct IssueEditor: View {
     /// works on it (web/Todos.tsx).
     @ViewBuilder private func agentPart(_ i: Issue) -> some View {
         if let agent = store.agentTask(of: i) {
-            actionRow("bubble.left.and.text.bubble.right", tr("Open the agent's task")) { dismiss(); openTask(agent.id) }
+            actionRow("bubble.left.and.text.bubble.right", tr("Open the agent's chat")) { dismiss(); openTask(agent.id) }
                 .raisedCard()
                 .padding(.top, 10)
         } else if !IssueRules.closed(i) {
@@ -1084,7 +1085,7 @@ struct IssueEditor: View {
                 actionRow("play", tr("Let an agent do it")) { Task { await handOff(i) } }
                     .disabled(busy)
                     .raisedCard()
-                Text(tr("A new task does this to-do and ticks it when done."))
+                Text(tr("A new chat does this to-do and ticks it when done."))
                     .font(.footnote).foregroundStyle(Palette.inkFaint)
             }
             .padding(.top, 10)
