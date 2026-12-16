@@ -220,9 +220,13 @@ export type SiteLoginRequest = { id: string; taskId: string; taskTitle: string; 
 export type LiveAccess = { kind: 'account' | 'login' | 'computer'; id: string; taskId: string; taskTitle: string; what: 'logins' | 'card' | 'key' | 'change' | 'read' | 'write' | 'computer'; name: string; scopes?: string[]; once?: boolean; amount?: string; until?: number; by?: 'phone' | 'mac' };
 /** An open approval only the iPhone can give (a protected account, an SMS code). */
 export type PhoneOnlyRequest = { id: string; kind: 'protected' | 'connector' | 'sms'; taskId: string; taskTitle: string; reason: string; what: string; createdAt: number };
+/** An open Computer guard request (server/macguard.ts), shown on the chat's and global approval card. */
+export type MacGuardRequest = { id: string; kind: 'mac'; taskId: string; taskTitle: string; reason: string; what: string; createdAt: number; onMac?: boolean };
+/** A recently failed approval that can be tried again (POST /api/site-logins/retry). */
+export type FailedApproval = { id: string; kind: 'login' | 'card' | 'secret' | 'connector' | 'protected'; taskId: string; taskTitle: string; reason: string; what: string; error: string; createdAt: number };
 export type SiteLoginsPage =
   | { available: false }
-  | { available: true; minutes: number; key: { code: string } | null; mac: { code: string; host: string; at: number | null; publicKey?: string } | null; macToAdd: { host: string } | null; vaults: { slug: string; name: string; tier: 'free' | 'request'; items: number | null; sealedMac: boolean; manager?: 'onepassword' | 'bitwarden' | 'keepassxc' | 'taskdesk' }[]; requests: SiteLoginRequest[]; phoneOnly?: PhoneOnlyRequest[] };
+  | { available: true; minutes: number; key: { code: string } | null; mac: { code: string; host: string; at: number | null; publicKey?: string } | null; macToAdd: { host: string } | null; vaults: { slug: string; name: string; tier: 'free' | 'request'; items: number | null; sealedMac: boolean; manager?: 'onepassword' | 'bitwarden' | 'keepassxc' | 'taskdesk' }[]; requests: SiteLoginRequest[]; phoneOnly?: PhoneOnlyRequest[]; macGuards?: MacGuardRequest[]; failed?: FailedApproval[] };
 /** Taskdesk's own password manager (server/routes/passwords.ts). */
 export type PwLevel = 'free' | 'approval' | 'never';
 export type PwVault = { slug: string; name: string; level: PwLevel; logins: number; cards: number; notes: number; passkeys?: number; secrets?: number; archived: number; onPhone: boolean; onComputer?: boolean; from: { vault: string; sync: boolean; at?: number; error?: string; count?: number } | null; createdAt: number };
@@ -1208,6 +1212,7 @@ const rawApi = {
   siteLoginsSync: (vault?: string) => call<{ asked: string[]; mac: boolean }>('POST', '/api/site-logins/sync', vault ? { vault } : {}),
   siteLoginsDeny: (id: string) => call<{ ok: boolean }>('POST', '/api/site-logins/deny', { id }),
   siteLoginsAskPhone: (id: string) => call<{ ok: boolean; sent: number }>('POST', '/api/site-logins/ask-phone', { id }),
+  siteLoginsRetry: (id: string) => call<{ ok: boolean; id: string }>('POST', '/api/site-logins/retry', { id }),
   /** What the person approved that still runs (server/liveaccess.ts): protected accounts, website logins, the computer. */
   approvalsLive: () => call<{ live: LiveAccess[] }>('GET', '/api/approvals/live'),
   /** End now: ends one live access (only the person's own click; agents are refused). */
