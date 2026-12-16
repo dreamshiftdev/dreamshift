@@ -246,7 +246,7 @@ class Api(private val pairing: Pairing) {
         val seen = mutableMapOf<String, String>()
         val text = sendRaw("/api/tasks?archived=none", "GET", null, ifNoneMatch = etag, seen = seen)
         if (seen["status"] == "304") return null to (seen["etag"] ?: etag)
-        return json.decodeFromString(ListSerializer(TaskItem.serializer()), text) to seen["etag"]
+        return withContext(Dispatchers.Default) { json.decodeFromString(ListSerializer(TaskItem.serializer()), text) } to seen["etag"]
     }
     suspend fun slashCommands(id: String): List<dev.taskdesk.mobile.ChatHistory.Command> =
         json.decodeFromString(send("/api/tasks/${enc(id)}?slash=1"))

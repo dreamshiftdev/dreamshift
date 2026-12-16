@@ -24,6 +24,7 @@ import { handleChromeBridgePair, handleChromeBridgeUpgrade } from './chromebridg
 import { handleGateway, singleGatewayPort } from './gatewayroute.ts';
 import { serverMcp, startMacAgent } from './macagent.ts';
 import fs from 'node:fs';
+import { assetEncodings } from './assetencoding.ts';
 import http from 'node:http';
 import type net from 'node:net';
 import path from 'node:path';
@@ -230,7 +231,7 @@ const BUILDING_PAGE = `<!doctype html><meta charset="utf-8"><meta http-equiv="re
 <meta name="color-scheme" content="light dark"><style>body{background:#ffffff;color:#52525b}@media (prefers-color-scheme:dark){body{background:#09090b;color:#a1a1aa}}</style>
 <body style="font:14px -apple-system,sans-serif;display:grid;place-items:center;height:100vh;margin:0">Loading the new version…</body>`;
 
-function serveStatic(res: http.ServerResponse, pathname: string) {
+function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, pathname: string) {
   let file = path.join(DIST, pathname);
   const exists = file.startsWith(DIST) && fs.existsSync(file) && !fs.statSync(file).isDirectory();
   // A missing file with an extension (an old build's /assets/index-<hash>.js) is a 404. Sending index.html in its
@@ -248,7 +249,18 @@ function serveStatic(res: http.ServerResponse, pathname: string) {
   }
   // Hashed assets never change; index.html must always come fresh, else a cached one points at deleted assets.
   const cache = pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
-  res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': cache });
+  const ext = path.extname(file);
+  if (pathname.startsWith('/assets/') && (ext === '.js' || ext === '.css')) {
+    res.setHeader('vary', 'Accept-Encoding');
+    for (const encoding of assetEncodings(req.headers['accept-encoding'])) {
+      const sibling = file + (encoding === 'br' ? '.br' : '.gz');
+      if (!fs.existsSync(sibling)) continue;
+      file = sibling;
+      res.setHeader('content-encoding', encoding);
+      break;
+    }
+  }
+  res.writeHead(200, { 'content-type': MIME[ext] ?? 'application/octet-stream', 'cache-control': cache });
   pipeline(fs.createReadStream(file), res, () => {});
 }
 
@@ -437,7 +449,7 @@ const onRequest: http.RequestListener = (req, res) => {
     res.end('Forbidden');
     return;
   }
-  serveStatic(res, url.pathname);
+  serveStatic(req, res, url.pathname);
 };
 
 /** The Taskdesk tools (ask_user, report_done, …) for Codex tasks, as an MCP server over HTTP. Same guard as the API,

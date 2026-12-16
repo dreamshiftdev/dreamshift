@@ -98,11 +98,9 @@ import { HANDOVER_EVENT, OFFER_HEAD, handoverShown, offeredToMe, withOffers } fr
 import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
 import { getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt } from "./i18n.ts";
-import { ProviderWizard } from "./ProviderWizard.tsx";
 import { LOAD_MACHINE, LoadPage } from "./Load.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
 import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, ComputerPlacement, YourChrome, PendingComputerNotice, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, useApprovalPrompts, MAC_TASKS, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
-import { PeoplePage } from "./People.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
 import type { BugReportRow, PairedMacRow, PwComputer, ServerUpdate, UpdateChannel, VersionInfo } from "./api.ts";
@@ -119,23 +117,21 @@ import { AppsBox, appsToShow } from "./AppsBox.tsx";
 import { FEATURES, featureOfSection, featureOn, passwordsEntry, type Feature, type FeatureSettings } from "./features.ts";
 import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
 import { MessengerPage } from "./Messenger.tsx";
+import { IssuesSkeleton } from "./skeletons.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
 import { newSecret, OPEN_PASSWORDS, OPEN_SECRET } from "./secretlink.tsx";
 import { GithubSettings } from "./GithubSettings.tsx";
-import { ImportComputer } from "./ImportComputer.tsx";
 import { vaultAction } from "./PasswordVaults.tsx";
 import { LiveAccesses, endLive, useLiveAccesses } from "./LiveAccess.tsx";
 import { liveLine, liveName } from "./liveaccess.ts";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
-import { DONE_WINDOWS, GROUPINGS, ORDER_FIELDS, WHO } from "./issues.ts";
-import { TodoImportPage, TodosSettingsPage } from "./TodoSettings.tsx";
+import { DONE_WINDOWS, GROUPINGS, ORDER_FIELDS, TODOS_DISPLAY, TODOS_GROUP, TODOS_ORDER, TODOS_WHO, WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
 import { boldRow, isUnread } from "./unread.ts";
 import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize, sidebarEntries, sidebarOf, updateProject, withGroupProjects } from "./sidesort.ts";
-import { IssuesPage, TODOS_DISPLAY, TODOS_GROUP, TODOS_ORDER, TODOS_WHO } from "./Issues.tsx";
 import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, inboxOpensChannels, useInbox } from "./InboxPage.tsx";
 import { SendingToast, UndoSendRow } from "./SendTiming.tsx";
 import { DefaultFolderRow } from "./DefaultFolder.tsx";
@@ -245,6 +241,12 @@ const BrowserSitesPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) =>
 const HomeIpPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.HomeIpPage));
 const SignOutSitesPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.SignOutSitesPage));
 const HireBot = lazyPage(() => import("./HireBot.tsx").then((m) => m.HireBot), <PageSkeleton kind="hire" />);
+const IssuesPage = lazyPage(() => import("./Issues.tsx").then((m) => m.IssuesPage), <IssuesSkeleton />);
+const TodosSettingsPage = lazyPage(() => import("./TodoSettings.tsx").then((m) => m.TodosSettingsPage));
+const TodoImportPage = lazyPage(() => import("./TodoSettings.tsx").then((m) => m.TodoImportPage));
+const ProviderWizard = lazyPage(() => import("./ProviderWizard.tsx").then((m) => m.ProviderWizard), false);
+const PeoplePage = lazyPage(() => import("./People.tsx").then((m) => m.PeoplePage));
+const ImportComputer = lazyPage(() => import("./ImportComputer.tsx").then((m) => m.ImportComputer));
 
 /** The service says my settings changed (a `settings` message over the WebSocket): read them again. */
 const SETTINGS_EVENT = "taskdesk:settings";
@@ -391,6 +393,12 @@ function ChatLogo({ id }: { id: "whatsapp" | "telegram" | "slack" | "discord" | 
 
 /** The project of Taskdesk's fixed Bots in the sidebar's Bots view (an id, kept in English like All Bots' group). */
 const PERSONAL_PROJECT = "Personal"; // i18n-ignore: an id, shown with tr()
+
+declare global {
+  interface Window {
+    taskdeskFirstList?: { at: number; me: Promise<unknown>; tasks: Promise<unknown> };
+  }
+}
 
 export function App() {
   const [serverTasks, setTasks] = useState<Task[]>([]);
@@ -978,13 +986,15 @@ export function App() {
   // must not leave the app in single-user mode (no Mine / Everyone, no owners) until the next app restart.
   const [me, setMeState] = useState<Me | null>(null);
   const meRef = useRef<Me | null>(null);
-  const loadMe = useCallback(() => {
+  const loadMe = useCallback((first?: Window["taskdeskFirstList"]) => {
     let tries = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let stopped = false;
     const run = () => {
-      api
-        .me()
+      const bootMe = first && tries === 0
+        ? first.me.then((m) => (m && typeof m === "object" && !Array.isArray(m) ? (m as Me) : api.me()))
+        : api.me();
+      bootMe
         .then((m) => {
           if (stopped) return;
           // A shared server does not turn single-user: an answer without a person there is a passing glitch, keep who I am.
@@ -992,6 +1002,13 @@ export function App() {
           meRef.current = m;
           setMe(m);
           setMeState(m);
+          // Wait for the Mine filter. The first connect stops this load before revalidating, so a
+          // late boot response can never undo a live delete or overwrite a newer list.
+          if (first) first.tasks.then((list) => {
+            if (stopped || !Array.isArray(list)) return;
+            setTasks((live) => mergeLoaded(live, list, first.at, false));
+            setLoaded(true);
+          });
         })
         .catch(() => {
           if (!stopped && tries++ < 20) timer = setTimeout(run, Math.min(30_000, 1000 * 2 ** Math.min(tries, 5)));
@@ -1004,7 +1021,8 @@ export function App() {
     };
   }, []);
   useEffect(() => {
-    let stop = loadMe();
+    let stop = loadMe(window.taskdeskFirstList);
+    delete window.taskdeskFirstList;
     const again = () => {
       stop();
       stop = loadMe();
@@ -3645,19 +3663,22 @@ export function App() {
   // then the neighbours of the open task and the top of the current list. Opening one of them is then instant, also
   // when the service runs on a server. Live events keep the loaded chats current over the WebSocket.
   useEffect(() => {
-    if (!connected || !loaded) return;
+    if (!loaded) return;
     const want: string[] = [];
     // The open task only while the list has it: the one saved at the last start can be gone by now (chatload.ts).
+    // Load the open chat as soon as the list arrives without waiting for the live socket; ws.onopen syncs any delta.
     const open = openChatToLoad(selected, (id) => tasksAll.some((t) => t.id === id));
     if (open) want.push(open);
     // The open Inbox thread's own session (its chat shows beside the thread).
     if (task && task.id !== selected) want.unshift(task.id);
     // The side chat in the side panel's Side chat tab: in full, like the open task.
     if (sideChatId) want.unshift(sideChatId);
-    for (const t of filterTasks(tasks, who)) if (viewFor(t, mp ? myId() : null, now) === "input") want.push(t.id);
-    const i = list.findIndex((t) => t.id === selected);
-    if (i >= 0) for (const d of [1, -1, 2, -2]) if (list[i + d]) want.push(list[i + d].id);
-    for (const t of list.slice(0, PREFETCH_TOP)) want.push(t.id);
+    if (connected) {
+      for (const t of filterTasks(tasks, who)) if (viewFor(t, mp ? myId() : null, now) === "input") want.push(t.id);
+      const i = list.findIndex((t) => t.id === selected);
+      if (i >= 0) for (const d of [1, -1, 2, -2]) if (list[i + d]) want.push(list[i + d].id);
+      for (const t of list.slice(0, PREFETCH_TOP)) want.push(t.id);
+    }
     for (const id of want) {
       const open = id === selected || id === task?.id || id === sideChatId;
       if (!hasChat(id)) loadEvents(id, open, false, !open);
