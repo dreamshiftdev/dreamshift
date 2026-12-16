@@ -50,7 +50,7 @@ export function DataFlow() {
         </div>
       </div>
       <figcaption>
-        <I.lock /> {tr('Taskdesk keeps no copy.')}
+        <I.lock /> {tr('Only you own your data')}
       </figcaption>
     </figure>
   );

@@ -303,6 +303,34 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     return () => window.removeEventListener('paste', onPaste);
   }, [at, jump]);
 
+  const [copyingAgent, setCopyingAgent] = useState(false);
+  const copyAgentPrompt = useCallback(async () => {
+    if (copyingAgent) return;
+    setCopyingAgent(true);
+    try {
+      let m = model;
+      if (!m?.active && app?.serverSetupStart) {
+        m = await app.serverSetupStart();
+        setModel(m);
+      }
+      const text = setupAgentPrompt(m ?? { active: false, saved: false }, {
+        screen: at,
+        where,
+        ownChoice,
+        host,
+        other,
+        companyId: who,
+      });
+      await copyText(text);
+      didCopy('agent-top');
+      say(tr('Prompt copied. Paste it into your AI agent — this screen will update automatically once setup starts.'));
+    } catch (e: unknown) {
+      say(String((e as Error)?.message || e));
+    } finally {
+      setCopyingAgent(false);
+    }
+  }, [copyingAgent, model, app, at, where, ownChoice, host, other, who, tr]);
+
   // ---- the screen
   const backFoot = flow.history.length ? goBack : leave;
   let screen: { mascot?: string; title: string; lede?: React.ReactNode; wide?: boolean; foot: Foot; body: React.ReactNode; keys?: (e: KeyboardEvent) => boolean } | null = null;
@@ -363,6 +391,14 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
                 onPick={() => !o.disabled && setWhere(o.id)}
               />
             ))}
+            <TourChoice
+              on={copied === 'agent-top'}
+              k="3"
+              title={copied === 'agent-top' ? tr('Copied — paste into your AI agent') : tr('Copy prompt for my AI agent to help me with this')}
+              icon={copied === 'agent-top' ? <I.check /> : <I.copy />}
+              disabled={copyingAgent}
+              onPick={() => void copyAgentPrompt()}
+            />
           </div>
           <DataFlow />
           {cloudOn && (
@@ -385,6 +421,11 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
       keys: (e) => {
         if (pickKeys(e, ['rent', 'existing'], where, setWhere)) return true;
         if (!plain(e) || isTyping(e)) return false;
+        if (e.key === '3') {
+          e.preventDefault();
+          void copyAgentPrompt();
+          return true;
+        }
         const k = e.key.toLowerCase();
         if (cloudOn && k === 'c') {
           e.preventDefault();
@@ -975,35 +1016,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     return () => window.removeEventListener('keydown', onKey, true);
   }, [setWarn]);
 
-  const [copyingAgent, setCopyingAgent] = useState(false);
-  const copyAgentPrompt = useCallback(async () => {
-    if (copyingAgent) return;
-    setCopyingAgent(true);
-    try {
-      let m = model;
-      if (!m?.active && app?.serverSetupStart) {
-        m = await app.serverSetupStart();
-        setModel(m);
-      }
-      const text = setupAgentPrompt(m ?? { active: false, saved: false }, {
-        screen: at,
-        where,
-        ownChoice,
-        host,
-        other,
-        companyId: who,
-      });
-      await copyText(text);
-      didCopy('agent-top');
-      say(tr('Prompt copied. Paste it into your AI agent — this screen will update automatically once setup starts.'));
-    } catch (e: unknown) {
-      say(String((e as Error)?.message || e));
-    } finally {
-      setCopyingAgent(false);
-    }
-  }, [copyingAgent, model, app, at, where, ownChoice, host, other, who, tr]);
-
-  const showTopAgent = at !== 'progress' && at !== 'agent';
+  const showTopAgent = at !== 'where' && at !== 'progress' && at !== 'agent';
   const topAgentAction = useMemo(
     () =>
       showTopAgent ? (
@@ -1021,7 +1034,16 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     [showTopAgent, copyingAgent, copyAgentPrompt, copied, tr],
   );
 
-  if (!screen) return null;
+  if (!screen) {
+    return (
+      <WizardScreen
+        id={at}
+        title={tr('Setup step unavailable')}
+        lede={tr('Return to the start of server setup to continue.')}
+        foot={{ primary: { label: tr('Start over'), onClick: startOver } }}
+      />
+    );
+  }
   return (
     <>
       <WizardScreen id={at} mascot={screen.mascot} title={screen.title} lede={screen.lede} wide={screen.wide} topAction={topAgentAction} foot={screen.foot}>

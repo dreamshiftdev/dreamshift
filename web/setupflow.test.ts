@@ -196,6 +196,16 @@ test('the phones: same wizard without the keys; every screen they leave out says
   for (const w of walk(after)) assert.equal(w.path.includes('github'), !!w.flows.at(-1)!.answers.dev);
 });
 
+test('onboarding layout cannot push cards off-screen and every server screen is handled', () => {
+  const styles = fs.readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+  assert.match(styles, /\.tour-body\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/, '.tour-body must bound its grid track');
+  assert.match(styles, /\.tour-card\s*\{[^}]*min-width:\s*0/, '.tour-card must allow shrinking below min-content');
+  const wizard = fs.readFileSync(new URL('./ServerWizard.tsx', import.meta.url), 'utf8');
+  for (const s of SCREENS.filter((x) => x.phase === 'server')) {
+    assert.ok(wizard.includes(`at === '${s.id}'`), `ServerWizard.tsx must handle server screen "${s.id}"`);
+  }
+});
+
 test('every word of the wizard is the web\'s own (tr) and has German', () => {
   const src = ['Onboarding.tsx', 'ServerWizard.tsx', 'TourModel.tsx', 'TourGithub.tsx', 'SetupShell.tsx', 'TourChoice.tsx'].map((f) => fs.readFileSync(new URL(`./${f}`, import.meta.url), 'utf8')).join('\n');
   for (const w of Object.values(WORDS).flat()) {
