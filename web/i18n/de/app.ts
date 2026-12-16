@@ -697,6 +697,8 @@ export const DE_APP: Record<string, string> = {
   'All keys': 'Alle Tasten',
   'Update progress': 'Update-Fortschritt',
   'Account menu': 'Kontomenü',
+  'Account & billing': 'Konto & Abrechnung',
+  'Manage billing, backups and security': 'Abrechnung, Backups und Sicherheit verwalten',
   'Days': 'Tage',
   'Chat actions': 'Aktionen des Chats',
   'Show the changes of {path}': 'Änderungen an {path} zeigen',
