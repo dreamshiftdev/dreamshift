@@ -15,7 +15,6 @@ import { setAside } from './setaside.ts';
 import { slug as folderSlug } from './folderpick.ts';
 import { placeGhToken } from './accounts.ts';
 import { hubName, isServer } from './mode.ts';
-import { privateMode } from './private.ts';
 import { currentPerson, personDir } from './settings.ts';
 import { serverLabel } from './servername.ts';
 import { writeUnique } from './routes/media.ts';
@@ -98,15 +97,12 @@ const myMac = (person: string | null) => macPlaces?.place(person) ?? null;
 
 /** `person`: whose Mac counts (default the person in scope). */
 export const listPlaces = (person: string | null = currentPerson()): Place[] => {
-  // Private sessions (private.ts) run only on this Mac: another place could be the server itself.
-  if (privateMode()) return [MAC];
   const mac = myMac(person);
   return [MAC, ...(mac ? [mac] : []), ...readFile()];
 };
 
 /** The place of this id; unknown or missing = This Mac. */
 export function getPlace(id?: string | null, person: string | null = currentPerson()): Place {
-  if (privateMode()) return MAC;
   if (id && macPlaces && id === macPlaces.id) return myMac(person) ?? MAC;
   return (id && readFile().find((p) => p.id === id)) || MAC;
 }
@@ -234,7 +230,7 @@ export async function prepareFolder(p: Place, localCwd: string, log: (text: stri
     `${placeGhToken() ?? ''}\n`,
   );
   if (r.code !== 0) {
-    throw new Error(`Could not clone ${origin} on ${p.name}: ${r.err.trim().slice(0, 300)}\nCheck that ${hubOwns()} GitHub login (\`gh auth status\`) can read it, or move this task back to ${serverLabel()}.`);
+    throw new Error(`Could not clone ${origin} on ${p.name}: ${r.err.trim().slice(0, 300)}\nCheck that ${hubOwns()} GitHub login (\`gh auth status\`) can read it, or move this chat back to ${serverLabel()}.`);
   }
   return dir;
 }

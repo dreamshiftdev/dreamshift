@@ -363,7 +363,7 @@ test('Settings › Memory on the phone: the notes, one note, save, forget, resto
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
 
-test('Settings › Chat apps on the phone: WhatsApp and the other messengers set up, link and allow; no sending', () => {
+test('Settings › Messenger apps on the phone: WhatsApp and the other messengers set up, link and allow; no sending', () => {
   for (const [m, p] of [
     ['GET', '/api/chat'],
     ['GET', '/api/whatsapp'],
@@ -515,6 +515,12 @@ test('the phone may check a connector and set its level (the route refuses agent
     ['POST', '/api/logins/finish'],
     ['GET', '/api/logins/redirect'],
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
+});
+
+test('Settings › Maintenance › Your computers: the phone starts Update now on a paired computer', () => {
+  assert.equal(ok('POST', '/api/mac/update'), true);
+  assert.equal(ok('GET', '/api/mac/update'), false);
+  assert.equal(ok('POST', '/api/mac/update/x'), false);
 });
 
 test('Settings parity: Settings › GitHub on the phone reads and changes the GitHub App and signs out (the routes refuse agents)', () => {

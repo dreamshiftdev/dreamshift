@@ -24,10 +24,12 @@ const head = (dir: string) => [
   `git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "${MARK} nogit"; exit 0; }`,
   `top=$(git rev-parse --show-toplevel) && cd "$top" || { echo "${MARK} nogit"; exit 0; }`,
   `export GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0`,
-  `idx=$(mktemp) || exit 1`,
-  `trap 'rm -f "$idx" "$idx.snap"' EXIT`,
+  `tmp=$(mktemp -d) || exit 1`,
+  `trap 'rm -rf -- "$tmp"' EXIT`,
+  `idx="$tmp/index"`,
   `real=$(git rev-parse --git-path index)`,
-  `if [ -f "$real" ]; then cp "$real" "$idx"; else rm -f "$idx"; fi`,
+  // Git uses the index's mtime to recheck worktree edits that share its timestamp.
+  `if [ -f "$real" ]; then cp -p "$real" "$idx" || { echo "${MARK} failed index"; exit 0; }; fi`,
   `GIT_INDEX_FILE="$idx" git add -A . >/dev/null 2>&1 || { echo "${MARK} failed add"; exit 0; }`,
   `cur=$(GIT_INDEX_FILE="$idx" git write-tree) || { echo "${MARK} failed tree"; exit 0; }`,
 ];
@@ -102,7 +104,7 @@ export type Restore = { canRewind: boolean; error?: string; filesChanged?: strin
 export function parseRestore(out: string): Restore {
   const ls = lines(out);
   if (ls.includes('gone')) return { canRewind: false, error: 'The snapshot of the code for this message is gone (its git refs were removed).' };
-  if (ls.includes('nogit')) return { canRewind: false, error: 'The task folder is no longer a git checkout.' };
+  if (ls.includes('nogit')) return { canRewind: false, error: 'The chat\'s folder is no longer a git checkout.' };
   const failed = ls.find((l) => l.startsWith('failed'));
   if (failed || !ls.includes('done')) return { canRewind: false, error: `Taskdesk could not restore the code (${failed ? failed.slice(7) : 'no answer from git'}).` };
   const files = ls.filter((l) => l.startsWith('n ')).map((l) => l.slice(2));
