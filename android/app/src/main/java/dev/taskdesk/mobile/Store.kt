@@ -166,7 +166,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         personal.value = next
         if (botsChanged) { loadMe(); loadBots() }
     }
-    /** Simple checklist or advanced to-dos (`todoStyle`, web Settings › Chats › To-dos): shown at once, then saved. */
+    /** Simple checklist or advanced to-dos (`todoStyle`, web Settings › To-dos): shown at once, then saved. */
     fun setTodoStyle(v: String) {
         val p = pairing.value ?: return
         personal.value = personal.value.copy(todoStyle = v)

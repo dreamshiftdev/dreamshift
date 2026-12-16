@@ -6,7 +6,7 @@
 import { CATALOG } from "./connectorCatalog.ts";
 import type { SettingsId } from "./Settings.tsx";
 import { t } from "./i18n.ts";
-import { SIDE_ROW_NAME, SIDE_ROWS } from "./sidehide.ts";
+import { SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS } from "./sidehide.ts";
 
 /** Where a row shows: only on a server, only on a Mac's own service, only with several people, only alone, only in the desktop app. */
 export type Only = "server" | "mac" | "mp" | "single" | "electron";
@@ -88,8 +88,6 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "behavior", label: "Working chats in their own tab", group: "Chat list", words: "show working separately working as its own tab active needs you working tabs split list own tab chip" }, // i18n-ignore
   { section: "behavior", label: "Show Bots", group: "Chat list", words: "bots agents hide" }, // i18n-ignore
   { section: "behavior", label: "Only my chats", group: "Chat list", words: "mine everyone filter team", only: ["mp"] }, // i18n-ignore
-  { section: "behavior", label: "To-dos", words: "todo to-do checklist list board kanban linear" }, // i18n-ignore
-  { section: "behavior", label: "To-do style", group: "To-dos", words: "simple advanced checklist board kanban linear status priority tags labels todo to-do" }, // i18n-ignore
   { section: "behavior", label: "Needs you", words: "needs you urgency next decision scheduled runs quiet" }, // i18n-ignore
   { section: "behavior", label: "Sort by urgency", group: "Needs you", words: "smart order priority sort needs you order important top rank agent" }, // i18n-ignore
   { section: "behavior", label: "Open the next chat after a decision", group: "Needs you", words: "auto next inbox flow archive reminder decision" }, // i18n-ignore
@@ -99,6 +97,26 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "behavior", label: "Follow-ups in the same chat", group: "New chats", words: "split new task same thread" }, // i18n-ignore
   { section: "behavior", label: "Chat names in the app's language", group: "New chats", words: "task title name language english german deutsch rename" }, // i18n-ignore
   { section: "behavior", label: "Bring in chats", group: "Bring in chats", words: "import sessions claude code codex antigravity take over move history conversations migrate" }, // i18n-ignore
+  // To-dos
+  { section: "todos", label: "To-dos", words: "todo to-do checklist list board kanban linear tasks issues" }, // i18n-ignore
+  { section: "todos", label: "View", words: "todo to-do view style board list done" }, // i18n-ignore
+  { section: "todos", label: "Show in the sidebar", group: "View", words: "sidebar hide show todo to-do row tab navigation" }, // i18n-ignore
+  { section: "todos", label: "To-do style", group: "View", words: "simple advanced checklist board kanban linear status priority tags labels todo to-do" }, // i18n-ignore
+  { section: "todos", label: "Show done ones", group: "View", words: "done completed finished hide show todo to-do window days" }, // i18n-ignore
+  { section: "todos", label: "Groups", words: "groups projects companies colour color shared team todo to-do" }, // i18n-ignore
+  { section: "todos", label: "Colour", group: "Groups", words: "group color colour dot" }, // i18n-ignore
+  { section: "todos", label: "Shared with the team", group: "Groups", words: "group shared team everyone private", only: ["mp"] }, // i18n-ignore
+  { section: "todos", label: "Remove the group", group: "Groups", words: "group delete remove" }, // i18n-ignore
+  { section: "todos", label: "Bring in to-dos", words: "import bring in migrate move todo to-do issues" }, // i18n-ignore
+  { section: "todos", label: "Import to-dos", group: "Bring in to-dos", words: "import linear github issues csv jira asana trello clickup notion migrate" }, // i18n-ignore
+  { section: "todo-import", label: "Linear", words: "linear import issues api key team" }, // i18n-ignore
+  { section: "todo-import", label: "GitHub Issues", words: "github issues import repository repo gh" }, // i18n-ignore
+  { section: "todo-import", label: "CSV file", words: "csv file import jira asana trello clickup notion spreadsheet export" }, // i18n-ignore
+  { section: "todo-import", label: "Your Linear key", words: "linear api key token personal" }, // i18n-ignore
+  { section: "todo-import", label: "Linear API key", group: "Your Linear key", words: "linear api key token personal lin_api" }, // i18n-ignore
+  { section: "todo-import", label: "Columns", words: "csv columns fields mapping" }, // i18n-ignore
+  { section: "todo-import", label: "First rows", words: "csv preview rows" }, // i18n-ignore
+  { section: "todo-import", label: "Last runs", words: "import history runs last" }, // i18n-ignore
   // Voice
   { section: "voice", label: "Voice", words: "dictation voice speech to text transcription dictation whisper parakeet model mic" }, // i18n-ignore
   { section: "voice", label: "Voice input", words: "mic microphone dictation speech voice messages transcribe fn" }, // i18n-ignore
@@ -125,7 +143,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "app", label: "Developer tools", words: "developer coding code git folders branches terminal changes places models compact programmer" }, // i18n-ignore
   { section: "app", label: "Agents may use the clipboard", words: "clipboard copy paste clipboard_set agent text copy button" }, // i18n-ignore
   { section: "app", label: "Sidebar", words: "hidden rows hide show unhide restore navigation" }, // i18n-ignore
-  ...SIDE_ROWS.map((row): SettingsEntry => ({ section: "app", label: SIDE_ROW_NAME[row], group: "Sidebar", words: "sidebar hide show unhide restore" })), // i18n-ignore
+  ...SIDEBAR_GROUP_ROWS.map((row): SettingsEntry => ({ section: "app", label: SIDE_ROW_NAME[row], group: "Sidebar", words: "sidebar hide show unhide restore" })), // i18n-ignore
   { section: "app", label: "Links", words: "open links browser" }, // i18n-ignore
   { section: "app", label: "Open links in", group: "Links", words: "links browser server browser this device ask in the app local browser integrated preview", only: ["server"] }, // i18n-ignore
   { section: "app", label: "Help" }, // i18n-ignore

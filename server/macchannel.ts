@@ -747,8 +747,20 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
     }
     if (!m) return; // the JSON `null`: reading a field of it here would end the service
     if (m.t === 'hello' || m.t === 'stats') {
+      const before = conn.info.caps?.join(',');
       conn.info = { ...conn.info, ...macInfo(m) };
       if (m.t === 'stats') rememberGuard(key, conn);
+      // New caps on a live channel (a helper replaced without a service restart, macagent.ts capsHere): the apps read
+      // the computer again, and what waits for a cap it now has is asked again (`onMacCaps`; not the ready hooks, which
+      // also end "I'm closing my computer" and resume tasks).
+      if (m.t === 'stats' && conn.ready && before !== undefined && conn.info.caps?.join(',') !== before) {
+        changed(conn.person);
+        for (const fn of capsHooks) {
+          try {
+            fn(conn.person, node.id);
+          } catch {}
+        }
+      }
     }
     if (m.t === 'stats' || m.t === 'pong') return;
     // A step of an update of the computer's own install (computerupdate.ts): the apps follow it in GET /api/mac.
@@ -1024,6 +1036,12 @@ function changed(person: string | null) {
 
 /** Called whenever a person's Mac is connected and ready (again): tasks that waited for it go on (runner.ts). */
 const readyHooks = new Set<(person: string | null, macId?: string) => void>();
+const capsHooks = new Set<(person: string | null, macId: string) => void>();
+/** A connected computer's caps changed without a new hello (its stats say so). */
+export function onMacCaps(fn: (person: string | null, macId: string) => void) {
+  capsHooks.add(fn);
+  return () => void capsHooks.delete(fn);
+}
 export function onMacReady(fn: (person: string | null, macId?: string) => void) {
   readyHooks.add(fn);
   return () => void readyHooks.delete(fn);
@@ -1835,7 +1853,7 @@ export function resultText(cmd: { command: string; secret?: boolean; mac?: strin
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
 function macInfo(m: Partial<Record<keyof MacInfo, unknown>>): Partial<MacInfo> {
   const out: Partial<MacInfo> = {};
-  if (Array.isArray(m.caps)) out.caps = m.caps.filter((c): c is string => typeof c === 'string').slice(0, 20);
+  if (Array.isArray(m.caps)) out.caps = m.caps.filter((c): c is string => typeof c === 'string' && c.length <= 40).slice(0, 64);
   // A Mac or Linux home (/…), or a Windows one (C:\\Users\\…).
   if (typeof m.home === 'string' && /^(\/|[A-Za-z]:\\)/.test(m.home) && m.home.length < 300) out.home = m.home;
   const g = m.guard as { on?: unknown; paired?: unknown; phone?: unknown; mac?: unknown; grants?: unknown; window?: unknown } | undefined;

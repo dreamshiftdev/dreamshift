@@ -295,9 +295,12 @@ struct PersonalSettings: Decodable, Equatable {
     /// Settings › App › Agents may use the clipboard (clipboard_set, server/clipboard.ts): read here, changed through
     /// `setClipboard`. nil: a server before it, the switch stays hidden.
     var clipboard: Bool?
-    /// Settings › Chats › To-dos: "simple" (a plain checklist, the default) or "advanced" (board, status, priority;
+    /// Settings › To-dos › To-do style: "simple" (a plain checklist, the default) or "advanced" (board, status, priority;
     /// web/issues.ts todoStyleOf). nil: a server before it, the To-dos tab stays simple and the row hidden.
     var todoStyle: String?
+    /// Settings › To-dos › Show done ones: how long done to-dos stay ("1d", "7d", "14d", "all"; web/issues.ts
+    /// doneWindowOf). nil: a server before it, 14 days and the row hidden.
+    var doneWindow: String?
     /// `modes`: the person's own switch per provider, "auto" or "ask" (nil: all at their default, web/api.ts `Fallback`).
     struct Fallback: Decodable, Equatable { var by: String; var order: [String]; var modes: [String: String]? = nil }
 }

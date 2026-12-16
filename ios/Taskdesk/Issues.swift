@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The To-dos tab (docs/todos.md, the web's To-dos page in web/Issues.tsx): things people do, in the person's style
-/// (`todoStyle`, Settings › Chats › To-dos). Simple, the default: a plain checklist by due date (`dueSections`), a circle
+/// (`todoStyle`, Settings › To-dos). Simple, the default: a plain checklist by due date (`dueSections`), a circle
 /// ticks it. Advanced: the issue tracker like the web's, the board one lane at a time (Todo · I do it · Done, web/issues.ts
 /// laneOf; Done shows the last 14 days) or the list by status. Group chips, search, Mine · Everyone only with several
 /// people (`whoShown`); a tap opens the to-do, a swipe marks it done. What agents do (a task's own issue) never shows
@@ -186,10 +186,22 @@ enum IssueRules {
         return lane == .done ? items.sorted(by: byDone) : items.sorted(by: sorter(order, desc: desc))
     }
 
-    /// Done shows the last 14 days unless "Show older" (web/Issues.tsx recentDone).
-    static func recentDone(_ i: Issue, now: Double = Date().timeIntervalSince1970 * 1000) -> Bool { now - (i.doneAt ?? i.updatedAt) < 14 * 86_400_000 }
-    /// Open ones always; done and won't do for 14 days (web/issues.ts recentEnough).
-    static func recentEnough(_ i: Issue, now: Double = Date().timeIntervalSince1970 * 1000) -> Bool { !closed(i) || recentDone(i, now: now) }
+    /// How long done ones stay (Settings › To-dos › Show done ones, the person's `doneWindow`; web/issues.ts DONE_WINDOWS):
+    /// id, length, its name and the "Show older" button's way back.
+    static let doneWindows: [(id: String, ms: Double, name: String, only: String)] = [
+        ("1d", 86_400_000, "Last day", "Only the last day"), // i18n-ignore: tr() where shown
+        ("7d", 7 * 86_400_000, "Last 7 days", "Only the last 7 days"), // i18n-ignore: tr() where shown
+        ("14d", 14 * 86_400_000, "Last 14 days", "Only the last 14 days"), // i18n-ignore: tr() where shown
+        ("all", .infinity, "All", "All"), // i18n-ignore: tr() where shown
+    ]
+    /// The saved window; anything unknown (or an older server) is 14 days (web/issues.ts doneWindowOf).
+    static func doneWindow(_ v: String?) -> (id: String, ms: Double, name: String, only: String) {
+        doneWindows.first { $0.id == v } ?? doneWindows[2]
+    }
+    /// Done shows the last 14 days (or the person's window) unless "Show older" (web/Issues.tsx recentDone).
+    static func recentDone(_ i: Issue, now: Double = Date().timeIntervalSince1970 * 1000, windowMs: Double = 14 * 86_400_000) -> Bool { now - (i.doneAt ?? i.updatedAt) < windowMs }
+    /// Open ones always; done and won't do for 14 days or the window (web/issues.ts recentEnough).
+    static func recentEnough(_ i: Issue, now: Double = Date().timeIntervalSince1970 * 1000, windowMs: Double = 14 * 86_400_000) -> Bool { !closed(i) || recentDone(i, now: now, windowMs: windowMs) }
 
     /// Display › Grouping (web/issues.ts GROUPINGS): the list's sections and the board's columns, saved per layout. On
     /// the board "Who does it" is its classic lanes; the board has no "No grouping".
@@ -420,6 +432,8 @@ struct IssuesView: View {
     @State private var adding = false
     @State private var showDone = false
     @State private var showOlder = false
+    /// How long done ones show (Settings › To-dos › Show done ones; 14 days before the settings are read).
+    private var doneWindow: (id: String, ms: Double, name: String, only: String) { IssueRules.doneWindow(store.personal?.doneWindow) }
     /// Ticked in the simple list a moment ago: struck through in their place for 3 s, then down to Done (web/Issues.tsx
     /// `justDone`).
     @State private var justDone: Set<String> = []
@@ -545,14 +559,14 @@ struct IssuesView: View {
         let lanes: [IssueRules.Lane] = [.people] + (shownLanes.contains(.backlog) ? [.backlog] : []) + [.done]
         ForEach(lanes) { l in
             let items = IssueRules.inLane(l, all, order: orderBy, desc: desc)
-            let recent = l == .done && !showOlder ? items.filter { IssueRules.recentDone($0) } : items
+            let recent = l == .done && !showOlder ? items.filter { IssueRules.recentDone($0, windowMs: doneWindow.ms) } : items
             if !items.isEmpty || l == .people {
                 Section {
                     if l != .done || showDone {
                         ForEach(recent) { row($0) }
-                        if l == .done && (items.count > recent.count || (showOlder && items.contains { !IssueRules.recentDone($0) })) {
+                        if l == .done && (items.count > recent.count || (showOlder && items.contains { !IssueRules.recentDone($0, windowMs: doneWindow.ms) })) {
                             Button { withAnimation(.snappy) { showOlder.toggle() } } label: {
-                                Text(showOlder ? tr("Only the last 14 days") : tr("Show {n} older", ["n": items.count - recent.count]))
+                                Text(showOlder ? tr(doneWindow.only) : tr("Show {n} older", ["n": items.count - recent.count]))
                                     .font(.subheadline.weight(.medium))
                                     .frame(maxWidth: .infinity)
                             }
@@ -590,7 +604,7 @@ struct IssuesView: View {
     /// Done ones for the last 14 days.
     @ViewBuilder private func listSections(_ all: [Issue]) -> some View {
         let byStatus = groupBy == .status
-        let groups = IssueRules.groupIssues(all.filter { IssueRules.recentEnough($0) }, groupBy, ctx, IssueRules.doneLast(cmp))
+        let groups = IssueRules.groupIssues(all.filter { IssueRules.recentEnough($0, windowMs: doneWindow.ms) }, groupBy, ctx, IssueRules.doneLast(cmp))
         ForEach(groups, id: \.key) { g in
             let folds = byStatus && (g.key == "done" || g.key == "canceled")
             Section {
@@ -707,7 +721,7 @@ struct IssuesView: View {
             return x
         }
         let secs = IssueRules.dueSections(open)
-        let done = all.filter { IssueRules.closed($0) && !justDone.contains($0.id) && IssueRules.recentDone($0) }.sorted(by: IssueRules.byDone)
+        let done = all.filter { IssueRules.closed($0) && !justDone.contains($0.id) && IssueRules.recentDone($0, windowMs: doneWindow.ms) }.sorted(by: IssueRules.byDone)
         let others = IssueRules.othersShown(all, me: me)
         ForEach(secs, id: \.bucket) { sec in
             Section {
@@ -814,7 +828,7 @@ struct IssuesView: View {
     }
 
     /// Simple checklist or advanced: the person's own setting on the server (`todoStyle`), the same one Settings ›
-    /// Chats › To-dos changes.
+    /// To-dos › To-do style changes.
     private func setStyle(_ v: String) async {
         guard let api = store.api else { return }
         do { store.personal = try await api.setPersonal("todoStyle", v) } catch { store.notice = error.localizedDescription }

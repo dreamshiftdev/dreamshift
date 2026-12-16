@@ -35,6 +35,8 @@ enum SettingsTree {
 
     static let sections: [Entry] = [
         Entry(id: "behavior", label: "Chats", group: "Preferences", icon: "slider.horizontal.3"), // i18n-ignore
+        Entry(id: "todos", label: "To-dos", group: "Preferences", icon: "checklist"), // i18n-ignore
+        Entry(id: "todo-import", label: "Import to-dos", group: "Preferences", icon: "square.and.arrow.down", parent: "todos"), // i18n-ignore
         Entry(id: "notifications", label: "Notifications", group: "Preferences", icon: "bell"), // i18n-ignore
         Entry(id: "voice", label: "Voice", group: "Preferences", icon: "mic"), // i18n-ignore
         Entry(id: "app", label: "App", group: "Preferences", icon: "square.grid.2x2"), // i18n-ignore
@@ -82,8 +84,6 @@ enum SettingsTree {
         static let workingSeparately = "Working chats in their own tab" // i18n-ignore
         static let showBots = "Show Bots" // i18n-ignore
         static let onlyMine = "Only my chats" // i18n-ignore
-        static let todos = "To-dos" // i18n-ignore
-        static let todoStyle = "To-do style" // i18n-ignore
         static let needsYou = "Needs you" // i18n-ignore
         static let sortByUrgency = "Sort by urgency" // i18n-ignore
         static let nextTask = "Open the next chat after a decision" // i18n-ignore
@@ -94,9 +94,37 @@ enum SettingsTree {
         static let namesInAppLanguage = "Chat names in the app's language" // i18n-ignore
         static let groups = [
             Group(title: taskList, rows: [workingSeparately, showBots, onlyMine]),
-            Group(title: todos, rows: [todoStyle]),
             Group(title: needsYou, rows: [sortByUrgency, nextTask, quietFyi]),
             Group(title: newTasks, rows: [defaultFolder, sameTask, namesInAppLanguage]),
+        ]
+    }
+
+    /// Settings › To-dos (`TodoSettingsView`, TodoSettings.swift): how the To-dos tab looks, the groups, and the row into
+    /// Import to-dos. The Groups block's rows are the person's groups (a list, no fixed rows).
+    enum Todos {
+        static let view = "View" // i18n-ignore
+        /// The To-dos tab on this device (SideHide `todos`): its one switch, not under App › Sidebar.
+        static let showInSidebar = "Show in the sidebar" // i18n-ignore
+        static let todoStyle = "To-do style" // i18n-ignore
+        static let showDone = "Show done ones" // i18n-ignore
+        static let groupsTitle = "Groups" // i18n-ignore
+        static let bringIn = "Bring in to-dos" // i18n-ignore
+        /// The row that opens Import to-dos (`TodoImportView`), a page inside To-dos on every app.
+        static let importTodos = "Import to-dos" // i18n-ignore
+        static let groups = [
+            Group(title: view, rows: [showInSidebar, todoStyle, showDone]),
+            Group(title: groupsTitle, rows: []),
+            Group(title: bringIn, rows: [importTodos]),
+        ]
+    }
+
+    /// Settings › To-dos › Import to-dos (`TodoImportView`): one row per source, each opens its own page.
+    enum TodoImport {
+        static let linear = "Linear" // i18n-ignore
+        static let github = "GitHub Issues" // i18n-ignore
+        static let csv = "CSV file" // i18n-ignore
+        static let groups = [
+            Group(title: "", rows: [linear, github, csv]),
         ]
     }
 
@@ -154,7 +182,7 @@ enum SettingsTree {
         static let privacy = "Privacy policy" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [language, developer, clipboard]),
-            Group(title: sidebar, rows: [later, scheduled, todos, bots]),
+            Group(title: sidebar, rows: [later, scheduled, bots]),
             Group(title: links, rows: [openLinks]),
             Group(title: thisDevice, rows: [fullWidth, haptics]),
             Group(title: help, rows: [welcomeTour, privacy]),
@@ -442,6 +470,8 @@ enum SettingsTree {
     static let pages: [String: [Group]] = [
         "profile": Profile.groups,
         "behavior": Behavior.groups,
+        "todos": Todos.groups,
+        "todo-import": TodoImport.groups,
         "notifications": Notifications.groups,
         "voice": Voice.groups,
         "app": App.groups,

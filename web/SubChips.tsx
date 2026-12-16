@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { logoKey, type ProviderStatus, type SwitchMode } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Logo } from "./Logo.tsx";
+import { Button } from "./ui.tsx";
 import { useT } from "./i18n.ts";
 import { dropIndex, moveTo } from "./suborder.ts";
 
@@ -204,16 +205,17 @@ export function SubChips({ ids, names, auto, providers, room, modeOf, onMode, on
             <Logo kind={p ? logoKey(p) : "claude"} size={14} />
             <span className="msub-name">{name}</span>
             {modeOf && onMode && (
-              <button
-                type="button"
-                className={`msub-mode ${modeOf(id)}`}
+              <Button
+                size="sm"
+                variant={modeOf(id) === "ask" ? "outline" : "ghost"}
+                className="msub-mode"
                 aria-pressed={modeOf(id) === "ask"}
-                data-tip={modeOf(id) === "ask" ? tr("Asks first before it is used. Click to let Taskdesk switch to it automatically.") : tr("Taskdesk switches to it automatically. Click to ask first instead.")}
+                tip={modeOf(id) === "ask" ? tr("Asks first before it is used. Click to let Taskdesk switch to it automatically.") : tr("Taskdesk switches to it automatically. Click to ask first instead.")}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => onMode(id, modeOf(id) === "ask" ? "auto" : "ask")}
               >
                 {modeOf(id) === "ask" ? tr("Ask first") : tr("Auto")}
-              </button>
+              </Button>
             )}
           </li>
         );

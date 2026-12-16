@@ -641,7 +641,35 @@ data class ChatEvent(
     val at: Double = 0.0,
     val updatedAt: Double = 0.0,
 )
-@Serializable data class IssueGroup(val id: String = "", val name: String = "", val color: String = "", val key: String = "")
+/** `owner`: who made it; `shared`: everyone of a shared server sees it (Settings › To-dos › Groups). */
+@Serializable data class IssueGroup(val id: String = "", val name: String = "", val color: String = "", val key: String = "", val owner: String = "", val shared: Boolean = false)
+
+// Settings › To-dos › Import to-dos (server/issueimport.ts, routes/issues.ts): what a run brought in, the runs and counts per
+// source, and what each source offers to pick.
+@Serializable data class IssueImportResult(val added: Int = 0, val updated: Int = 0, val skipped: Int = 0, val groups: List<String> = emptyList())
+@Serializable data class IssueImportRun(
+    val source: String = "", val at: Long = 0, val what: List<String> = emptyList(),
+    val added: Int = 0, val updated: Int = 0, val skipped: Int = 0, val groups: List<String> = emptyList(),
+)
+/** One source: the to-dos from it here (`all`, `open`) and its last runs, newest first. */
+@Serializable data class IssueImportSource(val all: Int = 0, val open: Int = 0, val runs: List<IssueImportRun> = emptyList())
+/** GET /api/issues/import. */
+@Serializable data class IssueImportStatus(
+    val linear: IssueImportSource = IssueImportSource(), val github: IssueImportSource = IssueImportSource(), val csv: IssueImportSource = IssueImportSource(),
+) {
+    fun of(source: String): IssueImportSource = when (source) { "linear" -> linear; "github" -> github; else -> csv }
+}
+@Serializable data class LinearTeam(val key: String = "", val name: String = "")
+/** GET /api/issues/import/linear; `own`: false when the server's key reads for the person. */
+@Serializable data class LinearTeams(val teams: List<LinearTeam> = emptyList(), val own: Boolean = true)
+@Serializable data class GithubRepo(val name: String = "", @kotlinx.serialization.SerialName("private") val isPrivate: Boolean = false, val open: Int = 0)
+@Serializable data class GithubRepos(val repos: List<GithubRepo> = emptyList())
+@Serializable data class CsvSample(val key: String = "", val text: String = "", val status: String = "backlog")
+/** POST /api/issues/import/csv with `preview`: the columns found, the rows, the open ones and the first rows. */
+@Serializable data class CsvPreview(
+    val columns: Map<String, String> = emptyMap(), val rows: Int = 0, val open: Int = 0,
+    val groups: List<String> = emptyList(), val sample: List<CsvSample> = emptyList(),
+)
 @Serializable data class IssueLabel(val name: String = "", val color: String = "")
 @Serializable data class IssuePerson(val id: String = "", val name: String = "")
 /** GET /api/issues: the issues the person sees, their groups, the labels in use, the people and who "me" is. */

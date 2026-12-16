@@ -2,7 +2,7 @@ package dev.taskdesk.mobile
 
 /**
  * Android's Settings as a plain list: the profile entry, the root's groups and sections in their order, and for every
- * page (Profile, Sessions, Notifications, Voice, App, Keybindings, AI providers, Memory, Connectors, GitHub, Passwords and keys (Keys inside it), Agent
+ * page (Profile, Sessions, To-dos (Import to-dos inside it), Notifications, Voice, App, Keybindings, AI providers, Memory, Connectors, GitHub, Passwords and keys (Keys inside it), Agent
  * browser, Messenger apps, Webhooks, Your computer, Environments, Maintenance, AI cost, Team) their group
  * titles and row labels in order. web/settings.cases.json
  * is the spec (the same Settings on web, iPhone and Android; web/settingstree.ts and ios/Taskdesk/SettingsTree.swift keep
@@ -33,6 +33,8 @@ object SettingsTree {
 
     val sections = listOf(
         Section("behavior", "Chats", "Preferences"),
+        Section("todos", "To-dos", "Preferences"),
+        Section("todo-import", "Import to-dos", "Preferences", parent = "todos"),
         Section("notifications", "Notifications", "Preferences"),
         Section("voice", "Voice", "Preferences"),
         Section("app", "App", "Preferences"),
@@ -80,8 +82,6 @@ object SettingsTree {
         const val WORKING_SEPARATELY = "Working chats in their own tab"
         const val SHOW_BOTS = "Show Bots"
         const val ONLY_MINE = "Only my chats"
-        const val TODOS = "To-dos"
-        const val TODO_STYLE = "To-do style"
         const val NEEDS_YOU = "Needs you"
         const val SORT_URGENCY = "Sort by urgency"
         const val NEXT_TASK = "Open the next chat after a decision"
@@ -92,9 +92,37 @@ object SettingsTree {
         const val NAMES_IN_APP_LANGUAGE = "Chat names in the app's language"
         val groups = listOf(
             Group(TASK_LIST, listOf(WORKING_SEPARATELY, SHOW_BOTS, ONLY_MINE)),
-            Group(TODOS, listOf(TODO_STYLE)),
             Group(NEEDS_YOU, listOf(SORT_URGENCY, NEXT_TASK, QUIET_FYI)),
             Group(NEW_TASKS, listOf(DEFAULT_FOLDER, SAME_TASK, NAMES_IN_APP_LANGUAGE)),
+        )
+    }
+
+    /** Settings › To-dos (ui/TodoSettings.kt TodosSettingsPage): how the To-dos tab looks, the groups, and the row into
+     *  Import to-dos (a page inside it). */
+    object Todos {
+        const val VIEW = "View"
+        /** The To-dos tab on this device (SideHide `todos`): its one switch, not under App › Sidebar. */
+        const val SHOW_IN_SIDEBAR = "Show in the sidebar"
+        const val TODO_STYLE = "To-do style"
+        const val SHOW_DONE = "Show done ones"
+        const val GROUPS = "Groups"
+        const val BRING_IN = "Bring in to-dos"
+        /** The row that opens Import to-dos (TodoImportPage), the spec's child `todo-import`. */
+        const val IMPORT = "Import to-dos"
+        val groups = listOf(
+            Group(VIEW, listOf(SHOW_IN_SIDEBAR, TODO_STYLE, SHOW_DONE)),
+            Group(GROUPS, emptyList()),
+            Group(BRING_IN, listOf(IMPORT)),
+        )
+    }
+
+    /** Settings › To-dos › Import to-dos (TodoImportPage): one row per source, each opening its own page. */
+    object TodoImport {
+        const val LINEAR = "Linear"
+        const val GITHUB = "GitHub Issues"
+        const val CSV = "CSV file"
+        val groups = listOf(
+            Group("", listOf(LINEAR, GITHUB, CSV)),
         )
     }
 
@@ -151,7 +179,7 @@ object SettingsTree {
         const val PRIVACY = "Privacy policy"
         val groups = listOf(
             Group("", listOf(LANGUAGE, DEVELOPER, CLIPBOARD)),
-            Group(SIDEBAR, listOf(LATER, SCHEDULED, TODOS, BOTS)),
+            Group(SIDEBAR, listOf(LATER, SCHEDULED, BOTS)),
             Group(LINKS, listOf(OPEN_LINKS)),
             Group(THIS_DEVICE, listOf(FULL_WIDTH, HAPTICS)),
             Group(HELP, listOf(WELCOME_TOUR, PRIVACY)),
@@ -439,6 +467,8 @@ object SettingsTree {
     val pages: Map<String, List<Group>> = mapOf(
         "profile" to Profile.groups,
         "behavior" to Behavior.groups,
+        "todos" to Todos.groups,
+        "todo-import" to TodoImport.groups,
         "notifications" to Notifications.groups,
         "voice" to Voice.groups,
         "app" to App.groups,

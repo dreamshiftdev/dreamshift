@@ -10,6 +10,10 @@ enum SideRow: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// The rows Settings › App › Sidebar lists: To-dos has its one switch on Settings › To-dos (web/sidehide.ts
+    /// SIDEBAR_GROUP_ROWS); its saved hide stays the same.
+    static let sidebarGroup: [SideRow] = allCases.filter { $0 != .todos }
+
     /// The English tr() key of the switch label (from SettingsTree.App).
     var label: String {
         switch self {

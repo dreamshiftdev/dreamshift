@@ -1263,7 +1263,18 @@ struct TaskListView: View {
     private func demo() {
         let d = UserDefaults.standard
         if let s = d.string(forKey: "demoSection"), let v = Section4.allCases.first(where: { "\($0)" == s }) { if v == .todos { tab = todosTab } else { section = chipOf(v) } }
-        if let id = d.string(forKey: "demoOpen") { open(id) }
+        if let id = d.string(forKey: "demoOpen") {
+            // With `-demoInApp 1` the in-app demo becomes the current server further down, and a server switch closes the
+            // open chat (ServerSwitchEffects): open it once the demo is current and has the task (SHOTS_ONLY=store).
+            if d.bool(forKey: "demoInApp"), store.pairing?.isDemo != true {
+                Task {
+                    for _ in 0..<40 where store.pairing?.isDemo != true || store.task(id) == nil { try? await Task.sleep(for: .milliseconds(250)) }
+                    try? await Task.sleep(for: .milliseconds(300))
+                    section = chipOf(store.task(id)?.view ?? .input)
+                    open(id)
+                }
+            } else { open(id) }
+        }
         // `-demoShare <text>` (with `-demoShareFile <path>`): "Share to…" as after a share from another app; `-demoShareInto
         // <task id>` then picks that task (SHOTS_ONLY=share).
         if let text = d.string(forKey: "demoShare"), store.shared == nil {
