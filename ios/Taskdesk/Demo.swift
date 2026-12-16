@@ -53,6 +53,9 @@ enum Demo {
         /// one batch each time: when each comes in (first a tool step, then the agent's message, then a short one).
         var incoming: [Double] = []
         var bugOffers = true
+        /// Settings › Profile › Profile picture (the team flavour only: a shared server): an upload, with a GitHub picture
+        /// to go back to (ProfilePictureRow).
+        var profilePicture: Obj = ["mode": "upload", "sso": true, "from": "GitHub"]
         var reports: [Obj] = []
         // Approvals (Settings › Passwords and keys and the popup): the card payment of "Renew the domain" asks once its chat
         // is opened (askToPay), the same demo moment as Android's Demo.kt.
@@ -298,6 +301,9 @@ enum Demo {
             case "/api/issues": return encode(["issues": s.issues, "groups": s.issueGroups, "labels": s.issueLabels, "people": s.people, "me": "demo"])
             case "/api/bots": return encode(s.me["multiplayer"] as? Bool == true ? s.bots : [Any]())
             case "/api/people": return encode(s.people)
+            case "/api/profile-picture":
+                if s.me["multiplayer"] as? Bool == true { return encode(s.profilePicture) }
+                throw Failure(code: 404, message: tr("Not in the demo"))
             // The demo's server browser: sample pages in the live view (DemoLive.swift), as on Android.
             case "/api/browser": return encode(["enabled": true, "profiles": [["name": "demo", "state": "running"]]])
             case "/api/bug-reports": return encode(["sending": false, "offers": s.bugOffers, "reports": s.reports, "repo": "taskdeskdev/taskdesk"])
@@ -327,6 +333,9 @@ enum Demo {
         let b = (body.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? Obj) ?? [:]
         switch url {
         case "/api/push", "/api/push/remove": return ok
+        case "/api/profile-picture":
+            s.profilePicture["mode"] = b["mode"] as? String == "sso" ? "sso" : "upload"
+            return encode(s.profilePicture)
         case "/api/settings/working-chip": s.me["workingChip"] = b["on"] as? Bool == true; return encode(["on": s.me["workingChip"]!])
         case "/api/settings/voice": return encode(["on": false])
         case "/api/settings/chat-steps":
