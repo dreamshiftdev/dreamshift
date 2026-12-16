@@ -5,7 +5,8 @@ import { useT } from "./i18n.ts";
 // The draggable vertical dividers between the app's columns: sidebar | chat, chat | details panel, and the left
 // edge of the right panel (RightPanel.tsx: its tabs). Rendered once in the app; each
 // handle sits over the edge of the column it resizes (found in the page, so a pane needs nothing of its own) and
-// sets that column's CSS variable (panes.ts). Drag, ← → (⇧ for bigger steps), Home; double-click resets.
+// sets that column's CSS variable (panes.ts). Drag, ← → (⇧ for bigger steps), Home; double-click resets. The
+// sidebar's edge also hides the sidebar on a click without a drag, or ↵ when focused (like Linear's border).
 
 // The right panel takes the details panel's width (and divider) while Details or Background jobs shows, else the
 // pane's. The setup checklist is a `.panel` of its own; Settings beside the chat is a `.preview`.
@@ -89,7 +90,10 @@ export function resetWidths() {
   for (const id of ORDER) setWidth(id, null);
 }
 
-export function Dividers() {
+/** A press that moves less than this is a click, not a drag. */
+const CLICK_SLOP = 3;
+
+export function Dividers({ onSideClick }: { onSideClick?: () => void } = {}) {
   const tr = useT();
   const [list, setList] = useState<Edge[]>([]);
   const [drag, setDrag] = useState<PaneId | null>(null);
@@ -155,13 +159,16 @@ export function Dividers() {
     setDrag(edge.id);
     document.body.classList.add("pane-dragging");
     let last = start;
+    let moved = false;
     const move = (ev: PointerEvent) => {
       // The button was let go somewhere we did not see: end the drag, so the resize cursor never sticks.
       if (ev.buttons === 0) return up();
+      if (!moved && Math.abs(ev.clientX - x0) < CLICK_SLOP) return;
+      moved = true;
       last = dragWidth(edge.id, start, x0, ev.clientX, chat, give);
       root().style.setProperty(PANES[edge.id].cssVar, `${last}px`);
     };
-    const up = () => {
+    const up = (ev?: Event) => {
       document.body.classList.remove("pane-dragging");
       window.removeEventListener("blur", up);
       el.removeEventListener("lostpointercapture", up);
@@ -172,6 +179,8 @@ export function Dividers() {
       // A click without a move keeps the layout's own width.
       if (last !== start) setWidth(edge.id, last);
       measure();
+      // A click on the sidebar's edge hides the sidebar.
+      if (!moved && ev?.type === "pointerup" && edge.id === "side") onSideClick?.();
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
@@ -182,6 +191,11 @@ export function Dividers() {
 
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>, edge: Edge) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "Enter" && edge.id === "side" && onSideClick) {
+      e.preventDefault();
+      onSideClick();
+      return;
+    }
     const w = keyWidth(edge.id, edge.width, e.key, e.shiftKey, chatWidth(), giveFor(edge.id));
     if (w === null) return;
     e.preventDefault();
@@ -206,9 +220,9 @@ export function Dividers() {
             aria-valuemin={p.min}
             aria-valuemax={p.max}
             tabIndex={0}
-            title={tr("Drag to resize · double-click resets · ← → when focused")}
+            title={edge.id === "side" && onSideClick ? tr("Drag to resize · click hides the sidebar (⌘B) · ← → when focused") : tr("Drag to resize · double-click resets · ← → when focused")}
             onPointerDown={(e) => onDown(e, edge)}
-            onDoubleClick={() => {
+            onDoubleClick={edge.id === "side" && onSideClick ? undefined : () => {
               setWidth(edge.id, null);
               measure();
             }}

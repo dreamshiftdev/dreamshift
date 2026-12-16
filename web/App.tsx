@@ -9558,7 +9558,7 @@ export function App() {
       )}
       {/* Last in the window: the dividers' no-drag strips must come after the headers' window-drag areas, or the
           desktop app (Windows above all) gives their top part to moving the window instead of the drag (#1822). */}
-      <Dividers />
+      <Dividers onSideClick={toggleSide} />
     </div>
     </TaskActions.Provider>
   );

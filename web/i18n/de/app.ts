@@ -612,6 +612,7 @@ export const DE_APP: Record<string, string> = {
   'Warning about {name}': 'Warnung zu {name}',
   'Next time: {key} {say}': 'Nächstes Mal: {key} {say}',
   'Drag to resize · double-click resets · ← → when focused': 'Ziehen zum Ändern der Breite · Doppelklick setzt zurück · ← → mit Fokus',
+  'Drag to resize · click hides the sidebar (⌘B) · ← → when focused': 'Ziehen zum Ändern der Breite · Klick blendet die Seitenleiste aus (⌘B) · ← → mit Fokus',
   'More for {label}': 'Mehr für {label}',
   'Accessibility': 'Bedienungshilfen',
   'Taskdesk pastes dictated text into other apps.': 'Taskdesk fügt diktierten Text in andere Apps ein.',
