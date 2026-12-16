@@ -1200,7 +1200,7 @@ struct TaskListView: View {
             .task(id: "\(section.rawValue)|\(searchQuery)") {
                 guard section == .archived else { return }
                 let q = searchQuery
-                if q.isEmpty {
+                if SearchMatch.terms(q).isEmpty {
                     await store.searchArchive("", first: true)
                     return
                 }
@@ -1405,7 +1405,8 @@ struct TaskListView: View {
             // A link with the task's id as its value: the split view's list selection (a chevron only on one page).
             NavigationLink(value: t.id) {
                 TaskRow(task: t, owner: store.isOffered(t) ? nil : store.rowOwner(t), unread: store.isUnread(t),
-                        offerFrom: store.isOffered(t) ? store.personName(t.ownerOffer?.from) ?? "" : nil).equatable()
+                        offerFrom: store.isOffered(t) ? store.personName(t.ownerOffer?.from) ?? "" : nil,
+                        searchQuery: searchQuery).equatable()
             }
         }
             .listRowBackground(store.isOffered(t) ? AnyView(OfferCard()) : AnyView(rowCard(t.id)))

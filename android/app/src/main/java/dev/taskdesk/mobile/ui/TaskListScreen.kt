@@ -255,8 +255,8 @@ fun TaskListScreen(
     // from the tiles under the list as pages of their own (`sub`), with a way back.
     val segments = if (workingChip) listOf(Segment.ACTIVE, Segment.WORKING) else emptyList()
     val sub = segment in SUB_VIEWS
-    var searching by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var searching by remember(segment) { mutableStateOf(false) }
+    var query by remember(segment) { mutableStateOf("") }
     var renamingTask by remember { mutableStateOf<TaskItem?>(null) }
     var renameText by remember { mutableStateOf("") }
     var movingTask by remember { mutableStateOf<TaskItem?>(null) }
@@ -268,10 +268,12 @@ fun TaskListScreen(
     val closeSearch = { searching = false; query = "" }
     if (sub) androidx.activity.compose.BackHandler { closeSearch(); onSegment(Segment.ACTIVE) }
     else if (searching && pick == null) androidx.activity.compose.BackHandler { closeSearch() }
+    // Chat rows keep their existing order and are filtered by the shared search terms.
+    val terms = dev.taskdesk.mobile.SearchMatch.terms(query)
     LaunchedEffect(segment, query) {
         if (segment == Segment.ARCHIVE && pick == null) {
             val q = query.trim()
-            if (q.isEmpty()) {
+            if (terms.isEmpty()) {
                 onArchiveSearch("", true)
             } else {
                 delay(250)
@@ -288,9 +290,7 @@ fun TaskListScreen(
     // Shared server: Mine or Everyone (web/team.ts filterTasks); a teammate's tasks show only under Everyone.
     val shown = TeamRule.filter(tasks, who, viewer)
     val everyone = viewer.shared && who == Who.ALL
-    // The chat search (docs/search.md): every term in the title or the folder, in any order; the list keeps its order.
-    val want = dev.taskdesk.mobile.SearchMatch.terms(query)
-    val archiveSearching = pick == null && segment == Segment.ARCHIVE && query.isNotBlank()
+    val archiveSearching = pick == null && segment == Segment.ARCHIVE && terms.isNotEmpty()
     Scaffold(
         containerColor = p.bg,
         floatingActionButton = {
@@ -383,7 +383,7 @@ fun TaskListScreen(
             if (updating && !offline && tasks.isNotEmpty()) ShimmerText(tr("Updating…"), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
             else if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             else if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            val found = { t: TaskItem -> dev.taskdesk.mobile.SearchMatch.matchesTerms(listOf(t.title, t.cwd), want) }
+            val found = { t: TaskItem -> dev.taskdesk.mobile.SearchMatch.matchesTerms(listOf(t.title, t.cwd), terms) }
             val rows = listFor(shown, segment, workingChip = workingChip, smartOrder = smartOrder, botsOn = botsOn, viewer = viewer).filter { it.second.id !in hidden && found(it.second) }
             val pinWho = viewer.person ?: ""
             val sections = sectionsWithPins(rows, shown.filter { it.id !in hidden && found(it) }, segment, pinWho)
@@ -393,10 +393,10 @@ fun TaskListScreen(
             val top = if (byProject) sections.filter { it.head?.startsWith(OFFER_HEAD) == true || it.head?.startsWith("Pinned") == true } else emptyList()
             val projectRows = if (byProject) sections.filter { s -> top.none { it === s } }.flatMap { it.rows } else emptyList()
             val projectSections = if (byProject) dev.taskdesk.mobile.Projects.projectSections(projectRows.map { it.second }, projects, foldedProjects,
-                showEmpty = segment == Segment.ACTIVE && want.isEmpty()) else emptyList()
+                showEmpty = segment == Segment.ACTIVE && terms.isEmpty()) else emptyList()
             val projectRowOf = projectRows.associateBy { it.second.id }
             // Only "Share to…" lists the Bots here (a Bot takes the share); the Chats list has them in the Bots tab.
-            val botRows = if (pick != null && segment == Segment.ACTIVE && botsOn) bots.filter { dev.taskdesk.mobile.SearchMatch.matchesTerms(listOf(it.bot.name.ifBlank { it.title }), want) } else emptyList()
+            val botRows = if (pick != null && segment == Segment.ACTIVE && botsOn) bots.filter { dev.taskdesk.mobile.SearchMatch.matchesTerms(listOf(it.bot.name.ifBlank { it.title }), terms) } else emptyList()
             val botFolds = rememberBotFolds()
             PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize(), state = if (sub) subScroll else chatsScroll) {
@@ -448,9 +448,9 @@ fun TaskListScreen(
                         HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
                     }
                     // The Archive's first page still loads: its loading rows show below, not "Nothing archived."
-                    val archiveWaits = segment == Segment.ARCHIVE && archiveMore && want.isEmpty()
+                    val archiveWaits = segment == Segment.ARCHIVE && archiveMore && terms.isEmpty()
                     if (loaded && !archiveWaits && sections.all { it.rows.isEmpty() } && botRows.isEmpty()) item(key = "empty") {
-                        if (want.isNotEmpty()) SearchEmpty(query, tr("chats"), { query = "" })
+                        if (terms.isNotEmpty()) SearchEmpty(query, tr("chats"), { query = "" })
                         else Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
                             Text(
                                 when (segment) {
@@ -472,7 +472,7 @@ fun TaskListScreen(
                                 Text(sectionHead(s.head), style = MaterialTheme.typography.labelMedium, fontWeight = if (offer) FontWeight.SemiBold else FontWeight.Medium, color = if (offer) p.info else p.inkMuted)
                             }
                         }
-                        if (s.head?.startsWith("Needs you") == true && s.rows.isEmpty() && loaded && want.isEmpty()) item(key = "needs-empty") {
+                        if (s.head?.startsWith("Needs you") == true && s.rows.isEmpty() && loaded && terms.isEmpty()) item(key = "needs-empty") {
                             Text(if (everyone) tr("Nothing waits for anyone.") else tr("Nothing needs you."), color = p.inkFaint, style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
@@ -509,7 +509,7 @@ fun TaskListScreen(
                     }
                     botsSection(botRows, botFolds, onOpen)
                     // Under the chats: Later, Scheduled and Archived as one row of tiles (respecting Settings › App › Sidebar).
-                    if (!sub && loaded && want.isEmpty()) item(key = "view-tiles") {
+                    if (!sub && loaded && terms.isEmpty()) item(key = "view-tiles") {
                         val count = { s: Segment -> listFor(shown, s, workingChip = workingChip, botsOn = botsOn, viewer = viewer).count { it.second.id !in hidden } }
                         ViewTiles(
                             listOfNotNull(
