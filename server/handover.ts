@@ -121,7 +121,7 @@ export function takeHandover(ctx: Ctx, task: Task): { owner: string; cwd: string
   }
   const moved = task.bot
     ? moveBot(task, task.owner, o.to, ctx)
-    : { owner: o.to, cwd: moveTask(task, task.owner, o.to, ctx), tasks: 0, later: 0 };
+    : { owner: o.to, cwd: moveWithSides(task, task.owner, o.to, ctx), tasks: 0, later: 0 };
   return { ...moved, waits: false };
 }
 
@@ -169,6 +169,7 @@ function moveBot(task: Task, from: string, to: string, ctx: Ctx | null): { owner
       }
     }
   }
+  for (const id of seen) if (getTask(id)?.owner === to) moveSides(id, from, to, ctx);
   return { owner: to, cwd, tasks: moved, later };
 }
 
@@ -180,10 +181,29 @@ export function afterTurnHandover(taskId: string): void {
   if (!t || !o?.taken || t.busy || isRunning(taskId) || isPlacing(taskId)) return;
   if (t.owner !== o.from) return void updateTask(taskId, { ownerOffer: null });
   // A task that went along with its Bot moves as it is (also when it is a Bot itself); only the Bot taken itself goes on.
-  if (!o.bot || !t.bot) return void moveTask(t, o.from, o.to, null);
+  if (!o.bot || !t.bot) return void moveWithSides(t, o.from, o.to, null);
   // A Bot taken over while it worked: still only to someone on its team (the owner may have changed it since).
   if (!t.bot.team?.includes(o.to)) return void updateTask(taskId, { ownerOffer: null });
   moveBot(t, o.from, o.to, null);
+}
+
+function moveWithSides(task: Task, from: string, to: string, ctx: Ctx | null): string {
+  const cwd = moveTask(task, from, to, ctx);
+  moveSides(task.id, from, to, ctx);
+  return cwd;
+}
+
+/** The old owner's side chats of a moved task go along, closed ones too (they stay closed): the lists show them only
+ *  under their main task, and left behind they would go on as the old owner, with their accounts. One that works now
+ *  moves when its turn ends. */
+function moveSides(mainId: string, from: string, to: string, ctx: Ctx | null) {
+  for (const s of listTasks()) {
+    if (s.sideOf !== mainId || s.owner !== from) continue;
+    if (s.busy || isRunning(s.id) || isPlacing(s.id)) {
+      updateTask(s.id, { ownerOffer: { to, from, at: Date.now(), taken: true } });
+      syncOfferCard(s.id);
+    } else moveTask(s, from, to, ctx);
+  }
 }
 
 /** Moves one task to another person: their folder, their user's new sessions; what the old owner approved ends. */
@@ -198,7 +218,7 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   // unseen. The reminder stays and brings the task back to Needs you. An archived task comes back to Needs you now:
   // the new owner took it to work on it.
   const followUp = !!task.remindThen?.reply;
-  const archived = task.status === 'archived' && !task.bot;
+  const archived = task.status === 'archived' && !task.bot && !task.sideOf;
   // A place is the old owner's (their Mac): the new owner's turns run here on the server.
   const place = task.place && task.place !== MAC_PLACE && listPlaces(to).some((p) => p.id === task.place) ? task.place : undefined;
   updateTask(task.id, {
