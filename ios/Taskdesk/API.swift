@@ -73,7 +73,7 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var bot: BotRef? // a Bot task: its team and who it asks (web/view.ts PeopleTask)
     /// Shared server: the Bot is offered to someone on its team (server handover.ts); it is theirs once they take it over.
     var ownerOffer: OwnerOffer?
-    struct OwnerOffer: Codable, Equatable { var to: String; var from: String?; var at: Double? }
+    struct OwnerOffer: Codable, Equatable { var to: String; var from: String?; var at: Double?; var taken: Bool? }
     var followers: [String]? // a task a Bot started: the Bot's manager and team follow it (web/view.ts follows)
     var asking: Bool? // a card waits for the person, also while the agent still works
     var approval: String? // the label of the open approval card (a passkey OK): the list shows "Passkey"
@@ -105,6 +105,8 @@ struct TaskItem: Codable, Identifiable, Equatable {
         return p.until.map { $0 > now } ?? true
     }
     var isPriority: Bool { isPriority(now: Date().timeIntervalSince1970 * 1000) }
+    /// A handover offered to `me` that they have not answered yet (web/takeover.ts offeredToMe; takeover.cases.json).
+    func offered(to me: String?) -> Bool { Takeover.offered(ownerOffer, status: status, me: me) }
     /// Time left of a priority with an end, for the list: "42 min", "2 h", "2 h 15 min"; nil without an end.
     func priorityLeft(now: Double) -> String? {
         guard isPriority(now: now), let until = priority?.until else { return nil }
@@ -115,8 +117,12 @@ struct TaskItem: Codable, Identifiable, Equatable {
     }
     /// A Bot's work list (web/worklist.ts): its one-off work, Backlog · In progress · Done; the routines are `workflow`.
     var work: [WorkItem]?
-    /// The pages an agent opened in the preview (`ui` open_artifact), newest first, at most 8 (Previews.swift).
+    /// The pages an agent opened in the local browser (`ui` open_local_browser), newest first (LocalBrowser.swift).
+    var localBrowserPages: [TaskPreview]?
+    /// Legacy key from servers before `localBrowserPages`; kept so older servers still decode.
     var previews: [TaskPreview]?
+    /// All local browser pages of this task, preferring `localBrowserPages` and falling back to legacy `previews`.
+    var effectiveLocalBrowserPages: [TaskPreview] { localBrowserPages ?? previews ?? [] }
     /// Waiting for room (server/placement.ts): neither the server nor the person's computer has room; Start now
     /// (POST /api/tasks/:id/start-now) starts it on the server.
     var placeWait: PlaceWait?
@@ -167,7 +173,7 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var isReminded: Bool { (remindAt ?? 0) > Date().timeIntervalSince1970 * 1000 }
     var isWorkflow: Bool { !(workflow?.jobs.isEmpty ?? true) }
     /// Archive on a task with a schedule sends it back to Workflows (its runs go on): the buttons say so (web/view.ts archiveLabel).
-    var archiveLabel: String { isWorkflow ? "Back to Workflows" : "Archive" }
+    var archiveLabel: String { isWorkflow ? "Back to Scheduled" : "Archive" }
 
     /// The list the task belongs in: the rule of web/view.ts (web, Mac app and the server's push), written again here.
     /// The cases both must pass: web/view.cases.json (web/view.test.ts, ios/TaskdeskTests/ViewTests.swift).
@@ -176,6 +182,9 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var view: Section4 { view(now: Date().timeIntervalSince1970 * 1000) }
 
     func view(now: Double) -> Section4 {
+        // A teammate's task offered to me waits for my Take it over or No: in my Needs you, wherever it is for its owner
+        // (web/view.ts viewFor).
+        if let p = Host.person, owner != p, let o = ownerOffer, o.to == p, o.taken != true { return .input }
         if status == "archived" && !isWorkflow { return .archived }
         if asking != true && (busy || status == "working") { return .working }
         if let remindAt, remindAt > now { return .reminders }
@@ -212,7 +221,7 @@ struct TaskItem: Codable, Identifiable, Equatable {
 
 /// `kind == "remind"`: a reminder the agent suggests (`at`: when, see remindAtOf in web/when.ts), not an answer.
 struct Option: Codable, Hashable {
-    var label: String; var reply: String?; var description: String?; var kind: String? = nil; var at: String? = nil
+    var label: String; var reply: String?; var description: String?; var kind: String? = nil; var at: String? = nil; var atMs: Double? = nil
     var isRemind: Bool { kind == "remind" }
 }
 /// A button on the done card: "here" goes on in this task, "new" starts a new task and leaves this one open.
@@ -250,7 +259,7 @@ struct IssueLabel: Codable, Hashable { var name: String; var color: String }
 struct IssuePerson: Codable, Hashable { var id: String; var name: String }
 struct IssueList: Codable, Equatable { var issues: [Issue]; var groups: [IssueGroup]; var labels: [IssueLabel]; var people: [IssuePerson]; var me: String }
 /// kind "remind": hides the task until `at`, then it comes back (or the agent goes on with `reply`).
-struct NextStep: Codable, Hashable { var label: String; var description: String?; var kind: String; var reply: String?; var prompt: String?; var at: String? = nil }
+struct NextStep: Codable, Hashable { var label: String; var description: String?; var kind: String; var reply: String?; var prompt: String?; var at: String? = nil; var atMs: Double? = nil }
 struct LinkItem: Codable, Hashable { var label: String; var url: String }
 /// What "I'm closing my computer" started: tasks moving to the server, and how many of them were working.
 struct MacClosing: Decodable { var moving: Int; var working: Int }
@@ -286,6 +295,9 @@ struct PersonalSettings: Decodable, Equatable {
     /// Settings › App › Agents may use the clipboard (clipboard_set, server/clipboard.ts): read here, changed through
     /// `setClipboard`. nil: a server before it, the switch stays hidden.
     var clipboard: Bool?
+    /// Settings › Chats › To-dos: "simple" (a plain checklist, the default) or "advanced" (board, status, priority;
+    /// web/issues.ts todoStyleOf). nil: a server before it, the To-dos tab stays simple and the row hidden.
+    var todoStyle: String?
     struct Fallback: Decodable, Equatable { var by: String; var order: [String] }
 }
 /// GET /api/speech/prefs: the person's dictation choices that Settings › Voice edits on the phone.
@@ -391,23 +403,31 @@ struct SpeechSnippet: Decodable, Equatable, Identifiable {
 struct ProfilePictureState: Decodable, Equatable { var mode: String; var sso: Bool }
 /// The person's Mac as the server sees it (only what the app shows).
 struct MacPage: Decodable {
-    struct Node: Decodable { var name: String }
+    struct Node: Decodable { var name: String; var label: String? }
     var side: String
     var paired: Node?
     var online: Bool?
     var host: String?
+    /// The connected computer's display name (the only name shown; ComputerName.swift).
+    var label: String?
+    /// The computer's name as shown: its display name, else its hostname made readable.
+    var shownName: String { ComputerName.label(label ?? paired?.label, host, paired?.name) }
     var auto: MacAuto?
     /// A computer that asks to be paired (waits for the person's OK) or one the person refused.
     struct Asking: Decodable, Identifiable { var id: String; var name: String?; var hostName: String?; var platform: String?
-        var label: String { hostName ?? name ?? tr("A computer") } }
+        /// Its display name as the computer sent it (`label` on the wire).
+        var displayName: String?
+        enum CodingKeys: String, CodingKey { case id, name, hostName, platform, displayName = "label" }
+        var label: String { ComputerName.label(displayName, hostName, name) } }
     var pendingList: [Asking]?
     var refused: [Asking]?
     /// Every paired computer with its `platform` (mac, windows, linux; missing: a Mac): the Computer guard is a Mac's alone.
     /// `primary`: the default one (agents use it when they name no computer); `host`: its name while it is connected.
     struct Paired: Decodable, Identifiable {
-        /// What the computer said in its hello: its caps (`update-channel`: its channel can be switched from here) and
-        /// its own install's update channel.
-        struct Info: Decodable { var caps: [String]?; var channel: String? }
+        /// What the computer said in its hello: its caps (`update-channel`: its channel can be switched from here;
+        /// `update-now`: Update now from here), its own install's update channel, the step of an update that runs there
+        /// (server/computerupdate.ts) and whether a newer version is out (nil: it cannot say).
+        struct Info: Decodable { var caps: [String]?; var channel: String?; var update: UpdateFeed?; var available: Bool? }
         var id: String
         var platform: String?
         var name: String?
@@ -416,8 +436,12 @@ struct MacPage: Decodable {
         var online: Bool?
         var primary: Bool?
         var info: Info?
-        var label: String { host ?? hostName ?? name ?? tr("A computer") }
+        /// Its display name (`label` on the wire): the only name shown.
+        var displayName: String?
+        enum CodingKeys: String, CodingKey { case id, platform, name, hostName, host, online, primary, info, displayName = "label" }
+        var label: String { ComputerName.label(displayName, host, hostName, name) }
         var canSwitchChannel: Bool { online == true && info?.caps?.contains("update-channel") == true }
+        var canUpdate: Bool { online == true && info?.caps?.contains("update-now") == true }
     }
     var macs: [Paired]?
 }
@@ -497,6 +521,10 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var handover: Bool?
     /// A merge or split card ("merge" / "split"): only its buttons answer it.
     var proposal: Proposal?
+    /// A tickbox under a card's buttons (a blocked-site card's Report to Taskdesk, server/siteblock.ts): the person's
+    /// own tap sets it (`card-tick`), the pick sends the report only when it is on.
+    var tick: Tick?
+    struct Tick: Codable, Equatable { var label: String; var on: Bool; var hint: String? }
     /// An activity row (kind "activity"): what happened (its icon), the other task it names, who did it.
     var act: String?
     var ref: TaskRef?
@@ -639,10 +667,6 @@ struct MeshShareItem: Decodable, Identifiable, Equatable { var id: String; var p
 struct MeshShareMade: Decodable { var share: Share; struct Share: Decodable { var id: String } }
 /// POST /api/mesh/join: the one-time code (valid once, until `expires`).
 struct MeshJoin: Decodable { var code: String; var expires: String }
-/// GET /api/mobile/pair (routes/mobile.ts): the person's own Tailscale pairing link (taskdesk://pair?host&port&token),
-/// for another phone to scan while the Taskdesk network is off; `mesh`: the server is on the Taskdesk network (then
-/// Add a phone makes a network invite link instead). No `url`: no Tailscale here.
-struct MobilePair: Decodable { var url: String?; var mesh: Bool? }
 
 /// Settings › Environments › Load (GET /api/system/history, server/loadhistory.ts; web/Load.tsx's LoadHistory): the
 /// last 1, 7 or 30 days of one-minute samples as chart buckets, the stats and the verdict.
@@ -679,7 +703,7 @@ struct PlaceItem: Codable, Hashable, Identifiable {
 
     var isAuto: Bool { id == "auto" }
     var subtitle: String {
-        if isAuto { return "Taskdesk picks per task" }
+        if isAuto { return "Taskdesk picks per chat" }
         guard let s = status else { return "" }
         if !s.ok { return s.error ?? tr("Not reachable") }
         if let a = s.memAvailableMb, let t = s.memTotalMb { return String(format: "%.1f of %.0f GB free", a / 1024, t / 1024) }
@@ -917,6 +941,12 @@ struct PersonItem: Codable, Hashable, Identifiable {
 /// Saved, so an error right after the app opens already uses the right words.
 enum Host {
     private static let key = "hostIsServer"
+    /// Who I am on a shared server (GET /api/me), nil on a single-user Taskdesk: the lists put a task offered to me in
+    /// my Needs you (TaskItem.view).
+    static var person: String? {
+        get { UserDefaults.standard.string(forKey: "hostPerson") }
+        set { UserDefaults.standard.set(newValue, forKey: "hostPerson") }
+    }
     static var isServer: Bool {
         get { UserDefaults.standard.bool(forKey: key) }
         set { UserDefaults.standard.set(newValue, forKey: key) }
@@ -1293,10 +1323,10 @@ struct API {
     }
 
 
-    /// A file of a task's preview (`/preview/…`, server/preview.ts) for the preview's web view (PreviewScheme): through
+    /// A file of a task's local browser (`/local-browser/…` or legacy `/preview/…`, server/localbrowser.ts) for the web view (PreviewScheme): through
     /// the app's own connection (the bearer token; on the Taskdesk network the node's proxy and secret). The answer as
     /// it is, any status, redirects not followed (the web view must see them to keep its relative links right).
-    func previewFile(_ path: String, headers: [String: String]) async throws -> (Data, HTTPURLResponse) {
+    func localBrowserFile(_ path: String, headers: [String: String]) async throws -> (Data, HTTPURLResponse) {
         try await ready()
         guard var r = request(path) else { throw APIError.notPaired }
         r = fresh(r)
@@ -1363,7 +1393,7 @@ struct API {
     func addTodo(_ body: [String: Any]) async throws { _ = try await send("/api/todos", method: "POST", body: body) }
     func editTodo(_ id: String, _ body: [String: Any]) async throws { _ = try await send("/api/todos/\(id)", method: "POST", body: body) }
     func deleteTodo(_ id: String) async throws { _ = try await send("/api/todos/\(id)", method: "DELETE") }
-    /// "Let an agent do it": a new task does the to-do and ticks it (`todo`: `["id": …]` for an own to-do,
+    /// "Let an agent do it": a new task does the to-do and ticks it (`todo`: `["id": …]` for an own to-do or an issue,
     /// `["task": …, "index": …]` for one of a done card). `note`: the person's own text along with it.
     func todoTask(_ todo: [String: Any], note: String? = nil) async throws -> TaskItem {
         var body: [String: Any] = ["todo": todo]
@@ -1593,6 +1623,13 @@ struct API {
         struct R: Decodable { var channel: String }
         return try JSONDecoder().decode(R.self, from: await send("/api/mac/update-channel", method: "POST", body: ["channel": channel, "mac": mac], timeout: 20)).channel
     }
+    /// Settings › Maintenance › Your computers › Update now (POST /api/mac/update): the computer updates its own install.
+    /// Answers `started`, `latest` or `package` (a Linux .deb or .rpm: the system's package manager). With the Computer
+    /// guard on, the server waits for its approval first (up to 90 s).
+    func updateComputer(mac: String) async throws -> String {
+        struct R: Decodable { var state: String }
+        return try JSONDecoder().decode(R.self, from: await send("/api/mac/update", method: "POST", body: ["mac": mac], timeout: 120)).state
+    }
     // Settings › Maintenance (routes/care.ts): the status, and the person's own care settings (`repair`, `reports`, `nightly`).
     func care() async throws -> CareStatus { try JSONDecoder().decode(CareStatus.self, from: await send("/api/care", timeout: 15)) }
     func setCare(_ body: [String: Any]) async throws -> CareStatus {
@@ -1749,8 +1786,6 @@ struct API {
     }
     /// `kind`: "desktop" (a code to paste into the desktop app) or "phone" (a QR code another phone app scans).
     func meshJoin(_ kind: String) async throws -> MeshJoin { try JSONDecoder().decode(MeshJoin.self, from: await send("/api/mesh/join", method: "POST", body: ["kind": kind], timeout: 20)) }
-    /// Add a phone while the Taskdesk network is off: the person's own pairing link (only theirs; the server refuses agents).
-    func mobilePair() async throws -> MobilePair { try JSONDecoder().decode(MobilePair.self, from: await send("/api/mobile/pair", timeout: 20)) }
     /// Settings › Environments › Load: `machine` "computer" for the paired computer's history.
     func loadHistory(days: Int, computer: Bool) async throws -> LoadHistory {
         try JSONDecoder().decode(LoadHistory.self, from: await send("/api/system/history?days=\(days)\(computer ? "&machine=computer" : "")", timeout: 20))

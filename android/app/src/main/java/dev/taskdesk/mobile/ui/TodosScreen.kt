@@ -26,7 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -81,14 +80,14 @@ class TodoActions(
     val tick: (TodoRules.Entry) -> Unit,
     val delete: (String) -> Unit,
     val openTask: (String) -> Unit,
-    /** "Let an agent do it": a new task does the to-do (`note`: the person's own text along with it) and opens. */
-    val handOff: (TodoRules.Entry, String?) -> Unit = { _, _ -> },
     /** A tap on a row under Done: it is open again. */
     val untick: (TodoRules.Done) -> Unit = {},
     /** A new group by name; `made` gets it (null when it failed). */
     val addGroup: (name: String, made: (TodoGroup?) -> Unit) -> Unit = { _, _ -> },
     /** Removes a group; its to-dos stay, without a group. */
     val removeGroup: (String) -> Unit = {},
+    /** "Let an agent do it": a new task does the to-do (`note`: the person's own text along with it) and opens. */
+    val handOff: (TodoRules.Entry, String?) -> Unit = { _, _ -> },
 )
 
 /** The to-do list (docs/todos.md): own to-dos and the open to-dos of done cards by due date, group chips to filter. */
@@ -100,9 +99,9 @@ fun TodosScreen(
     offline: Boolean,
     error: String?,
     actions: TodoActions,
-    /** The status of the task an agent does a to-do in (null: not in the list), for "Agent on it" / "Agent finished". */
+    /** The status of the task an agent does a to-do in (null: not in the list), for "Open the agent's chat". */
     agentStatus: (String) -> String? = { null },
-    /** The row being handed to an agent right now (its key). */
+    /** The to-do being handed to an agent right now (its key). */
     handing: String? = null,
     /** The ticked to-dos for a group filter (null: All), for the folded Done section. */
     done: (String?) -> List<TodoRules.Done> = { emptyList() },
@@ -168,17 +167,7 @@ fun TodosScreen(
                         }
                     }
                     if (!isFolded) items(rows, key = { it.key }) { e ->
-                        val agent = e.agentTask?.takeIf { agentStatus(it) != null }
-                        TodoRow(
-                            e, groups.firstOrNull { it.id == e.group }, enabled = !offline, onTick = { actions.tick(e) },
-                            agentLine = agent?.let { if (agentStatus(it) == "archived") tr("Agent finished") else tr("Agent on it") },
-                            onAgent = when {
-                                agent != null -> ({ actions.openTask(agent) })
-                                offline || handing != null -> null
-                                else -> ({ actions.handOff(e, null) })
-                            },
-                            agentIsOpen = agent != null,
-                        ) {
+                        TodoRow(e, groups.firstOrNull { it.id == e.group }, enabled = !offline, onTick = { actions.tick(e) }) {
                             if (e.ownId != null) editing = e else e.taskId?.let(actions.openTask)
                         }
                         HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 52.dp))
@@ -211,7 +200,8 @@ fun TodosScreen(
     }
     if (adding) TodoEditor(null, groups, addGroup = actions.addGroup, onDismiss = { adding = false }, onDelete = null) { t, n, g, d, r -> adding = false; actions.save(null, t, n, g, d, r) }
     editing?.let { e ->
-        val agent = e.agentTask?.takeIf { agentStatus(it) != null }
+        // The agent's task while it is live (in the list, not archived): open it; else a new task can do the to-do.
+        val agent = e.agentTask?.takeIf { agentStatus(it).let { s -> s != null && s != "archived" } }
         TodoEditor(
             e, groups, addGroup = actions.addGroup, onDismiss = { editing = null }, onDelete = { editing = null; e.ownId?.let(actions.delete) },
             onAgent = when {
@@ -272,7 +262,7 @@ private fun DoneRow(d: TodoRules.Done, group: TodoGroup?, enabled: Boolean, onUn
 }
 
 @Composable
-private fun TodoRow(e: TodoRules.Entry, group: TodoGroup?, enabled: Boolean, onTick: () -> Unit, agentLine: String?, onAgent: (() -> Unit)?, agentIsOpen: Boolean, onClick: () -> Unit) {
+private fun TodoRow(e: TodoRules.Entry, group: TodoGroup?, enabled: Boolean, onTick: () -> Unit, onClick: () -> Unit) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
         Box(
@@ -299,14 +289,7 @@ private fun TodoRow(e: TodoRules.Entry, group: TodoGroup?, enabled: Boolean, onT
                         Text(g.name, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(start = 4.dp))
                     }
                 }
-                agentLine?.let { Text(it, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = p.inkMuted) }
                 if (e.ownId == null && e.taskTitle != null) Text(e.taskTitle, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        if (onAgent != null || !agentIsOpen) {
-            IconButton(onClick = { onAgent?.invoke() }, enabled = onAgent != null, modifier = Modifier.size(36.dp)) {
-                if (agentIsOpen) Icon(Icons.AutoMirrored.Filled.ArrowForward, tr("Open the agent's task"), tint = p.inkMuted, modifier = Modifier.size(20.dp))
-                else Icon(Icons.Filled.PlayArrow, tr("Let an agent do it"), tint = p.inkMuted, modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -370,10 +353,11 @@ private fun TodoEditor(
                     FilterChip(selected = false, onClick = { newGroup = true }, label = { Text(tr("New group…")) })
                 }
                 if (onAgent != null) {
-                    TextButton(onClick = { onAgent(notes.takeIf { !agentIsOpen && it.trim() != e?.notes.orEmpty().trim() && it.isNotBlank() }) }) {
+                    TextButton(onClick = { onAgent(notes.takeIf { !agentIsOpen && e != null && e.ownId != null && it.trim() != e.notes.orEmpty().trim() && it.isNotBlank() }) }) {
                         if (!agentIsOpen) Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp).padding(end = 4.dp))
-                        Text(if (agentIsOpen) tr("Open the agent's task") else tr("Let an agent do it"))
+                        Text(if (agentIsOpen) tr("Open the agent's chat") else tr("Let an agent do it"))
                     }
+                    if (!agentIsOpen) Text(tr("A new chat does this to-do and ticks it when done."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 }
                 if (onDelete != null) TextButton(onClick = onDelete) { Text(tr("Delete"), color = p.danger) }
             }

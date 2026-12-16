@@ -4,7 +4,7 @@ import { withFace } from "./botface.ts";
 import { BotFace, parseFace } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { dropRef, goneRefs, imageRef, insertRef, refParts, splitAttachments } from "./imagerefs.ts";
-import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceKey, isVoiceRetryKey } from "./Voice.tsx";
+import { DictationState, HoldBar, useDictationBox, useHoldMark, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceRetryKey } from "./Voice.tsx";
 import { around, dictate, takeWorking, type Dictated } from "./voicetext.ts";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -160,7 +160,7 @@ const mediaLoaded = () => window.dispatchEvent(new Event("taskdesk:media"));
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 /** The body with each "[image #n]" of an attached image as a chip (its thumbnail and label; a click opens it). An image
- *  that is an element picked in the preview (`picks`) reads as that element: its name next to the screenshot. */
+ *  that is an element picked in the local browser (`picks`) reads as that element: its name next to the screenshot. */
 // The pick icon of icons.tsx as markup (the chips are HTML inside Md): an element, not an image, at a glance.
 const PICK_SVG = '<svg class="pick-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H5a2 2 0 0 0-2 2v4M3 13v2M13 3h2M19 3a2 2 0 0 1 2 2v2M3 19a2 2 0 0 0 2 2h4"/><path d="M12 12l3.6 9 1.4-3.9 3.9-1.4z"/></svg>';
 
@@ -173,7 +173,7 @@ function withRefChips(body: string, refs: Map<number, string>, picks: Map<number
       if (!f) return `[image #${p.n}]`;
       const pick = picks.get(p.n);
       if (pick) {
-        const tip = esc(`${translate(getLang(), "Element from the preview: {selector}", { selector: pick.selector || pick.what })}${pick.source ? ` · ${pick.source}` : ""} · ${translate(getLang(), "Click to see it")}`);
+        const tip = esc(`${translate(getLang(), "Element from the local browser: {selector}", { selector: pick.selector || pick.what })}${pick.source ? ` · ${pick.source}` : ""} · ${translate(getLang(), "Click to see it")}`);
         return `<span class="img-ref pick-ref" data-n="${p.n}" data-tip="${tip}">${PICK_SVG}${esc(pickName(pick.selector || pick.what))}</span>`;
       }
       return `<span class="img-ref" data-n="${p.n}" data-tip="${esc(translate(getLang(), "Open image #{n}", { n: p.n }))}"><img src="${mediaSrc(f)}" alt="">${esc(translate(getLang(), "image #{n}", { n: p.n }))}</span>`;
@@ -261,7 +261,7 @@ function AgentCites({ ev, events, onJump }: { ev: ChatEvent & { text: string }; 
   );
 }
 
-/** The elements a message picked in the preview: one row each (its image number, the element, where it is written). */
+/** The elements a message picked in the local browser: one row each (its image number, the element, where it is written). */
 function PickedList({ picks }: { picks: PickedShown[] }) {
   const tr = useT();
   return (
@@ -282,7 +282,7 @@ function PickedList({ picks }: { picks: PickedShown[] }) {
 function UserMsg({ text, author, label, voice, onVoiceRetry, onVoiceCancel, children, onQuote, quoteSource }: { text: string; author?: string; label?: string; voice?: VoiceMeta; onVoiceRetry?: () => Promise<unknown>; onVoiceCancel?: () => Promise<unknown>; children?: ReactNode; onQuote?: (q: Quote) => void; quoteSource?: (q: Quote) => string | undefined }) {
   useT(); // re-render on a language change (the image chips' texts)
   const { body: withPicks, files, refs } = splitAttachments(text);
-  // Elements picked in the preview (picker.ts): a short list under the text, never the block the agent reads.
+  // Elements picked in the local browser (picker.ts): a short list under the text, never the block the agent reads.
   const { body: whole, picks } = splitPicks(withPicks);
   // A reply to an earlier message (quote.ts): the quote shows as a block above the text; a click jumps to that message.
   const { quote, body: rest } = splitQuote(whole);
@@ -305,7 +305,7 @@ function UserMsg({ text, author, label, voice, onVoiceRetry, onVoiceCancel, chil
     (e.currentTarget.parentElement?.querySelectorAll<HTMLElement>(".media-tiles > .media-tile")[i])?.click();
   };
   const other = files.filter((f) => !media.includes(f) && !shots.has(f));
-  // A teammate's message reads like the agent's (no bubble, a small name above); only my own keeps the bubble.
+  // A teammate's message is a bubble too, on the left with a small name on top (mine stay on the right).
   const fromOther = !!author && author !== myId();
   // Dictated text sent before it was ready (voicetext.ts): a plain message, "Transcribing…" until the text is there.
   // While it is written down it looks like a voice message (mic, wave, "Transcribing…", lines where the text comes);
@@ -404,7 +404,7 @@ function SharpImg({ src, alt, onOpen }: { src: string; alt: string; onOpen: (fro
 }
 
 /** `tiles`: the person's own attachments, a row of small previews (like the composer's) instead of full-width ones.
- * `picked`: the message has elements from the preview; their screenshots (element-<n>.png) show whole, not cut. */
+ * `picked`: the message has elements from the local browser; their screenshots (element-<n>.png) show whole, not cut. */
 /** `captions`: a caption per file instead of its name (a decision stack card's "Before" / "After"); with two or more
  *  they stand side by side where there is room. */
 export function MediaList({ paths, tiles, picked, captions }: { paths: string[]; tiles?: boolean; picked?: boolean; captions?: string[] }) {
@@ -511,7 +511,7 @@ export function LinkChips({ links: all }: { links: Link[] }) {
   // desktop app, the preview), unless the person told it to remember. ⌥-click or a right click always asks.
   if (isServerMode()) return <ChoiceChips links={links} />;
   return (
-    <div className="links" data-tip={tr("All links of this task · L")}>
+    <div className="links" data-tip={tr("All links of this chat · L")}>
       {links.map((l) => (
         <a
           key={l.url + l.label}
@@ -604,7 +604,9 @@ export function combineReplies(replies: string[]): string {
   return replies.length === 1 ? replies[0] : `I pick several of the options:\n${replies.map((r) => `- ${r}`).join("\n")}`;
 }
 
-export function PickBox({ on, n, keys, onToggle }: { on: boolean; n: number; keys: boolean; onToggle: () => void }) {
+/** The tick box next to an option or a next step. Its name says which one it ticks (`label`): a screen reader moves
+ *  from box to box and would otherwise hear the same sentence at each. */
+export function PickBox({ on, n, keys, label, onToggle }: { on: boolean; n: number; keys: boolean; label: string; onToggle: () => void }) {
   const tr = useT();
   return (
     <Checkbox
@@ -612,7 +614,7 @@ export function PickBox({ on, n, keys, onToggle }: { on: boolean; n: number; key
       checked={on}
       onCheckedChange={onToggle}
       data-tip={`${tr("Pick several, then send them together")}${keys && n <= 9 ? ` · ⇧${n}` : ""}`}
-      aria-label={tr("Pick several, then send them together")}
+      aria-label={tr("Pick “{label}”", { label })}
     />
   );
 }
@@ -631,11 +633,12 @@ export function useExplainKey(keys: boolean, onExplain: (i: number) => void) {
   }, [keys, onExplain]);
 }
 
-export function ExplainBtn({ n, keys, what, asked, onExplain }: { n: number; keys: boolean; what: "option" | "next step"; asked: boolean; onExplain: () => void }) {
+/** `label` names the option or step in the button's accessible name, like the tick box next to it (PickBox). */
+export function ExplainBtn({ n, keys, what, label, asked, onExplain }: { n: number; keys: boolean; what: "option" | "next step"; label: string; asked: boolean; onExplain: () => void }) {
   const tr = useT();
   const tip = `${asked ? tr("Ask again. The answers show under it") : what === "option" ? tr("Ask about this option before you decide. Nothing is picked") : tr("Ask about this next step before you decide. Nothing is picked")}${keys && n <= 9 ? ` · ⌥${n}` : ""}`;
   return (
-    <IconButton className={`opt-explain${asked ? " asked" : ""}`} onClick={onExplain} tip={tip} label={what === "option" ? tr("Ask about this option") : tr("Ask about this next step")}>
+    <IconButton className={`opt-explain${asked ? " asked" : ""}`} onClick={onExplain} tip={tip} label={what === "option" ? tr("Ask about the option “{label}”", { label }) : tr("Ask about the next step “{label}”", { label })}>
       <I.question />
     </IconButton>
   );
@@ -857,7 +860,7 @@ export function DoneCard({ ev, answer }: { ev: Ev<"done">; answer?: DoneAnswer }
           <div className="fold-answer">
             {chosenAll.length > 0 && (
               <span className="fold-pick">
-                <I.check /> {chosenAll.map((c) => (c.kind === "new" ? tr("{label} (new task)", { label: c.label }) : c.label)).join(" · ")}
+                <I.check /> {chosenAll.map((c) => (c.kind === "new" ? tr("{label} (new chat)", { label: c.label }) : c.label)).join(" · ")}
               </span>
             )}
             {answer?.note && <span className="fold-note">{answer.note}</span>}
@@ -904,7 +907,7 @@ export function DoneCard({ ev, answer }: { ev: Ev<"done">; answer?: DoneAnswer }
               {picked.includes(i) ? <I.check /> : <span className="past-dot" />}
               <span>
                 {c.label}
-                {c.kind === "new" && <span className="past-kind"> · {tr("new task")}</span>}
+                {c.kind === "new" && <span className="past-kind"> · {tr("new chat")}</span>}
                 {c.kind === "remind" && <span className="past-kind"> · {tr("reminder")}</span>}
               </span>
             </div>
@@ -927,7 +930,7 @@ export function DoneCard({ ev, answer }: { ev: Ev<"done">; answer?: DoneAnswer }
 export function remindTip(at: string, reply?: string): string {
   const until = remindAtOf(at);
   if (until === null) return translate(getLang(), "This time has passed: pick another one in Remind me");
-  return reply?.trim() ? translate(getLang(), "Hides this task until {when}; then the agent goes on by itself", { when: whenAt(until) }) : translate(getLang(), "Hides this task until {when}; then it comes back to Needs you", { when: whenAt(until) });
+  return reply?.trim() ? translate(getLang(), "Puts this chat in Later until {when}; then the agent goes on by itself", { when: whenAt(until) }) : translate(getLang(), "Puts this chat in Later until {when}; then it comes back to Needs you", { when: whenAt(until) });
 }
 
 /** The time of an agent's remind button, with a bell. `bare`: inside a next step's kind tag. */
@@ -998,7 +1001,7 @@ function PageCard({ ev }: { ev: Ev<"activity"> }) {
       <span className="pgc-main">
         <span className="pgc-title">{ev.label || host}</span>
         <span className="pgc-sub">
-          {ev.where === "browser" ? tr("{host}, opened in the browser", { host }) : tr("{host}, opened in the preview", { host })} · {actTime(ev.at)}
+          {ev.where === "browser" ? tr("{host}, opened in the browser", { host }) : tr("{host}, opened in the local browser", { host })} · {actTime(ev.at)}
         </span>
       </span>
       {url && (
@@ -1032,18 +1035,31 @@ function PageCard({ ev }: { ev: Ev<"activity"> }) {
 
 function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void; taskId: string; events?: ChatEvent[] }) {
   const tr = useT();
+  // A clipped activity line shows its whole text in a tip; a line that fits needs none.
+  const [clipped, setClipped] = useState(false);
+  const textRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = textRef.current;
+    if (!el) return;
+    const check = () => setClipped(el.scrollWidth > el.clientWidth + 1);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ev.text, ev.ref?.title, ev.who]);
   if (ev.act === "page" && ev.url) return <PageCard ev={ev} />;
   if (ev.act === "widget" && ev.html) return <WidgetCard id={ev.id} taskId={taskId} title={ev.title ?? tr("Visual")} html={ev.html} folded={ev.folded} aspect={ev.aspect} at={ev.at} versions={widgetVersions(events ?? [], ev.title ?? "Visual")} url={ev.url} />;
   const Icon = ACT_ICON[ev.act] ?? I.clock;
+  const full = [serverText(ev.text), ev.who ? serverText(ev.who) : "", ev.ref ? serverText(ev.ref.title) : ""].filter(Boolean).join(" ");
   return (
     <div className="act-row" data-act={ev.act}>
       <span className="act-ico"><Icon /></span>
-      <span className="act-text">
+      <span className="act-text" ref={textRef} data-tip={clipped ? full : undefined}>
         {serverText(ev.text)}
         {ev.ref && (
           <>
             {" "}
-            <UiButton type="button" variant="link" size="sm" className="act-link" data-tip={tr("Open this task")} onClick={() => onOpenTask?.(ev.ref!.id)}>
+            <UiButton type="button" variant="link" size="sm" className="act-link" data-tip={tr("Open this chat")} onClick={() => onOpenTask?.(ev.ref!.id)}>
               {serverText(ev.ref.title)}
             </UiButton>
           </>
@@ -1486,6 +1502,8 @@ export function Chat(props: {
   onDiscardUnsent?: (eventId: string) => string | null;
   onArchive: () => void;
   onUndo: () => void;
+  /** Close a decision stack (Dock.tsx `onCloseStack`). */
+  onCloseStack: (stackId: string) => Promise<unknown>;
   /** Phone width: the chat is a page of its own; this goes back to the list (the back chevron). */
   onBack?: () => void;
   /** `note`: the reply box's text along with the step ("option + note"). */
@@ -1970,7 +1988,7 @@ export function Chat(props: {
       } catch {
         // storage blocked
       }
-      flashNote(tr("Forked into a new task"));
+      flashNote(tr("Forked into a new chat"));
       // The new task reaches the list over the socket; open it as soon as it is there.
       let tries = 0;
       const open = () => {
@@ -2113,7 +2131,7 @@ export function Chat(props: {
     window.addEventListener(PICK_NOTE_EVENT, on);
     return () => window.removeEventListener(PICK_NOTE_EVENT, on);
   }, [task.id, commentPick, onOpenComposer]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A screenshot from the preview or the server browser ("Attach to chat"): an image chip like a pasted one.
+  // A screenshot from the local browser or the server browser ("Attach to chat"): an image chip like a pasted one.
   useEffect(() => {
     const on = (e: Event) => {
       const d = (e as CustomEvent<ShotDetail>).detail;
@@ -2166,14 +2184,15 @@ export function Chat(props: {
     );
   };
 
-  // Dictation (voicetext.ts): the mic (or ⌃⌥R) records; stopping it (mic, ✓, ⌃⌥R) puts the text into the box at the
+  // Dictation (voicetext.ts): the mic records; stopping it (mic, ✓, ↵) puts the text into the box at the
   // cursor once it is written down. Send (↵) while recording or transcribing sends the box with the text when it is ready.
   const toBox = (rec: Recording | null) => {
     const el = composerRef.current;
     if (rec) dictate(task.id, rec, around(el, document.activeElement === el));
   };
-  const voice = useVoice(toBox);
+  const voice = useVoice(task.id, toBox, { label: task.title });
   const dictation = useDictationBox(task.id, composerRef, setDraft);
+  const hold = useHoldMark(composerRef);
   const liveText = [dictation.preview, voice.live].map((s) => s.trim()).filter(Boolean).join(" ");
   // Only files, and an upload failed: they are back in the box, the error shows (#2971).
   const notSent = (e: Error) => flashNote(tr("Not sent: {error}", { error: e.message }));
@@ -2188,7 +2207,6 @@ export function Chat(props: {
   };
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
-  // ⌃⌥R anywhere in the chat: open the reply box and record; again: send.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (!mine()) return;
@@ -2199,13 +2217,7 @@ export function Chat(props: {
         e.stopPropagation();
         if (e.key === "Enter") v.toggle();
         else v.cancel();
-        return;
       }
-      if (!isVoiceKey(e) || !voiceRef.current.available) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (!composing) onOpenComposer();
-      voiceRef.current.toggle();
     };
     // ⌘K "Record a voice message".
     const fromPalette = () => {
@@ -2220,10 +2232,15 @@ export function Chat(props: {
       window.removeEventListener("taskdesk:voice", fromPalette);
     };
   }, [composing, onOpenComposer]);
-  // The box closed (esc, another task): the recording goes, also one whose mic is still opening.
+  // A recording is never stopped by the box closing or this chat going away (recorder.ts): only the person stops it.
+  // Back on its task, the box opens again with its recording bar (the app's recording pill showed it meanwhile).
+  // After App's own reset for a newly selected task (its effects run after this one).
   useEffect(() => {
-    if (!composing) voiceRef.current.cancel();
-  }, [composing]);
+    const t = setTimeout(() => {
+      if (voiceRef.current.recording && !composingNow.current) onOpenComposer();
+    }, 0);
+    return () => clearTimeout(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const send = async () => {
     // Offline (view only): the reply box still takes text, kept as this task's draft; it goes out only when the
@@ -2375,7 +2392,8 @@ export function Chat(props: {
   useEffect(() => {
     const before = cardBefore.current;
     cardBefore.current = openCard;
-    if (!letGoOfBox(before, openCard, draft)) return;
+    // A recording or a text still being written down holds the box like typed text: the card never takes it (#3590).
+    if (!letGoOfBox(before, openCard, draft, voiceRef.current.recording || dictation.working > 0)) return;
     keepTimers.current.forEach(clearTimeout);
     keepTimers.current = [];
     if (document.activeElement === composerRef.current) composerRef.current?.blur();
@@ -2556,7 +2574,7 @@ export function Chat(props: {
             </IconButton>
           )}
           {ev.by === "person" && !ev.queued && !ev.local && isMine(task) && !task.incognito && (
-            <IconButton size="sm" className="msg-act" onClick={() => void stable.fork(ev.id)} tip={tr("Fork: a new task with the conversation before this message")} label={tr("Fork")}>
+            <IconButton size="sm" className="msg-act" onClick={() => void stable.fork(ev.id)} tip={tr("Fork: a new chat with the conversation before this message")} label={tr("Fork")}>
               <I.fork />
             </IconButton>
           )}
@@ -2571,7 +2589,7 @@ export function Chat(props: {
           <Md text={splitCite(ev.text).body} className="msg-agent" onRun={runBlock ? stable.runBlock : undefined} />
           <ArtifactCards items={artifactsIn([], ev.text)} />
           {ev.id === replyArchiveId && (
-            <Button size="sm" className="reply-archive" data-hint="archive" onClick={stable.onArchive} tip={task.workflow?.jobs.length ? tr("Send this task back to Scheduled; its runs go on · E") : tr("Archive this task · E")} icon={<I.archive />} kbd="E">
+            <Button size="sm" className="reply-archive" data-hint="archive" onClick={stable.onArchive} tip={task.workflow?.jobs.length ? tr("Send this chat back to Scheduled; its runs go on · E") : tr("Archive this chat · E")} icon={<I.archive />} kbd="E">
               {tr(archiveKey(task))}
             </Button>
           )}
@@ -2593,7 +2611,8 @@ export function Chat(props: {
       // A task takeover card is only for the person it is offered to (takeover.ts); the others see its activity rows.
       if (!proposalShown(ev.proposal, myId())) return null;
       // An open card shows at the end of the chat (OpenCards); a past one stays here, whole.
-      if (live && askIsOpen(ev) && !byMsg.has(ev.id)) return null;
+      // On an archived task only a takeover offered to me is open (dock.ts).
+      if ((live || ev.id === dock.proposal?.id) && askIsOpen(ev) && !byMsg.has(ev.id)) return null;
       return <AskCard key={ev.id} ev={ev} task={task} by={isMultiplayer() ? answeredBy(events ?? [], ev.id, task) : undefined} runs={cardRuns(events ?? [], ev)} answer={answers[ev.id]} />;
     case "stack":
       return <StackRow key={ev.id} stack={ev} />;
@@ -2658,9 +2677,9 @@ export function Chat(props: {
           className={cls}
           onClick={props.onRemindCustom}
           disabled={!canDo(task, "remind")}
-          tip={tipFor(task, "remind", tr("Later: hide until a time · H"))}
+          tip={tipFor(task, "remind", tr("Remind me later… · H"))}
           data-hint="later"
-          label={tr("Later")}
+          label={tr("Remind me later…")}
         >
           <I.clock />
         </IconButton>
@@ -2697,9 +2716,9 @@ export function Chat(props: {
       {files.overlay}
       {!embedded && <header className="chat-head">
         {props.onBack && (
-          <Button variant="ghost" className="phone-back" onClick={props.onBack} aria-label={tr("Back to the tasks")}>
+          <Button variant="ghost" className="phone-back" onClick={props.onBack} aria-label={tr("Back to the chats")}>
             <I.back />
-            <span>{tr("Tasks")}</span>
+            <span>{tr("Chats")}</span>
           </Button>
         )}
         <div className="chat-title">
@@ -2759,16 +2778,16 @@ export function Chat(props: {
             </span>
           )}
           {isMultiplayer() && task.owner && !isMine(task) && (
-            <span className="chip owner-chip" title={tr("{name}’s task: you can read, reply, answer and stop it", { name: personName(task.owner) })}>
+            <span className="chip owner-chip" title={tr("{name}’s chat: you can read, reply, answer and stop it", { name: personName(task.owner) })}>
               <Avatar person={task.owner} size={16} />
-              <span className="chip-text">{tr("{name}’s task", { name: personName(task.owner) })}</span>
+              <span className="chip-text">{tr("{name}’s chat", { name: personName(task.owner) })}</span>
             </span>
           )}
           {props.parent && (
             <Chip
               className="chip chip-link"
               onClick={() => props.onOpenTask?.(props.parent!.id)}
-              data-tip={tr("Open the task that started this one")}
+              data-tip={tr("Open the chat that started this one")}
             >
               <I.repeat />
               <span className="chip-text">{tr("started by {title}", { title: props.parent.title })}</span>
@@ -2803,11 +2822,11 @@ export function Chat(props: {
             <Chip
               className="chip chip-link preview-chip"
               onClick={props.onReopenPreview}
-              data-tip={tr("Open the preview again · V")}
-              aria-label={tr("Open the preview again")}
+              data-tip={tr("Open the local browser again · V")}
+              aria-label={tr("Open the local browser again")}
             >
               <I.artifact />
-              <span className="chip-text">{props.closedPreview.label || tr("Preview")}</span>
+              <span className="chip-text">{props.closedPreview.label || tr("Local browser")}</span>
             </Chip>
           )}
           {/* Later and Archive stay one click away when the quick actions are hidden (a narrow header, a phone): an idle
@@ -2816,7 +2835,7 @@ export function Chat(props: {
           {/* Quick actions as buttons while the header has room (CSS container query); the menu has them too. */}
           <div className="head-quick">
             {props.next && (
-              <Button variant="ghost" size="sm" className="next-btn" onClick={props.next.run} tip={`${tr("Next task · {n} more need you", { n: props.next.left })} · ${props.next.keys}`} kbd={props.next.keys}>
+              <Button variant="ghost" size="sm" className="next-btn" onClick={props.next.run} tip={`${tr("Next chat · {n} more need you", { n: props.next.left })} · ${props.next.keys}`} kbd={props.next.keys}>
                 {tr("Next##step")}
               </Button>
             )}
@@ -2845,7 +2864,7 @@ export function Chat(props: {
           </div>
           <HeadMenu
             items={[
-              ...(props.next ? [{ icon: I.forward, label: tr("Next task · {n} more need you", { n: props.next.left }), keys: props.next.keys, run: props.next.run }] : []),
+              ...(props.next ? [{ icon: I.forward, label: tr("Next chat · {n} more need you", { n: props.next.left }), keys: props.next.keys, run: props.next.run }] : []),
               ...(task.status !== "archived" ? [{ icon: I.clock, label: tr("Later…"), keys: "H", run: props.onRemindCustom, off: !canDo(task, "remind") }] : []),
               {
                 icon: task.status === "archived" ? I.unarchive : I.archive,
@@ -2863,7 +2882,7 @@ export function Chat(props: {
               // (server/incognito.ts).
               ...(!task.incognito
                 ? [
-                    ...(!props.shellInPanel ? [{ icon: I.terminal, label: tr("Terminal in the task folder"), keys: "T", run: props.onShell, off: !canDo(task, "terminal") }] : []),
+                    ...(!props.shellInPanel ? [{ icon: I.terminal, label: tr("Terminal in the chat folder"), keys: "T", run: props.onShell, off: !canDo(task, "terminal") }] : []),
                   ]
                 : []),
               ...(props.onExport ? [{ icon: I.download, label: tr("Export as Markdown"), keys: "M", run: props.onExport }] : []),
@@ -2945,6 +2964,7 @@ export function Chat(props: {
               onRemind={props.onRemind}
               onArchive={props.onArchive}
               onUndo={props.onUndo}
+              onCloseStack={props.onCloseStack}
               onNext={(i, note) => {
                 if (note) {
                   setDraft("");
@@ -2978,12 +2998,12 @@ export function Chat(props: {
                   : creditOffers.length > 0
                     ? tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.")
                     : task.limitSignedOut && task.incognito && task.provider && task.provider !== "claude"
-                      ? tr("{provider} needs an API key in an incognito task: its sign-in stays out of the box. Add a key (⇧A → {provider} → API key) or start the task without incognito.", { provider: currentProviderName })
+                      ? tr("{provider} needs an API key in an incognito chat: its sign-in stays out of the box. Add a key (⇧A → {provider} → API key) or start the chat without incognito.", { provider: currentProviderName })
                     : task.limitSignedOut && task.provider && task.provider !== "claude"
                       ? tr("{provider} is not signed in here. Sign in (⇧A → {provider}) or switch the provider, then reply to go on.", { provider: currentProviderName })
                     : task.provider && task.provider !== "claude"
-                      ? tr("{provider} hit its usage limit. Switch the account or provider and the task goes on.", { provider: currentProviderName })
-                      : tr("The Claude account hit its usage limit. Switch the account and the task goes on.")}
+                      ? tr("{provider} hit its usage limit. Switch the account or provider and the chat goes on.", { provider: currentProviderName })
+                      : tr("The Claude account hit its usage limit. Switch the account and the chat goes on.")}
               </span>
               <div className="limit-banner-acts">
                 {fallbackOffers.map((p, i) => {
@@ -3027,7 +3047,7 @@ export function Chat(props: {
         {composing && strip}
         {composing && (
           // Its state as classes, not `:has()` in the CSS (the box changes on every key; styles.css).
-          <div className={`composer${voice.recording ? " voicing" : ""}${canSend || dictation.working ? " can-send" : ""}`}>
+          <div className={`composer${voice.recording || hold.phase === "dictating" ? " voicing" : ""}${canSend || dictation.working ? " can-send" : ""}`}>
             {quote && (
               <QuoteBlock
                 quote={quote}
@@ -3053,7 +3073,7 @@ export function Chat(props: {
             <Textarea
               bare
               ref={composerRef}
-              className={liveText && !draft ? "has-live" : undefined}
+              className={[liveText && !draft ? "has-live" : "", hold.phase === "dictating" ? "dictating" : "", hold.phase === "polishing" ? "polishing" : ""].filter(Boolean).join(" ") || undefined}
               // On a phone the box is always there: no keyboard until it is tapped.
               autoFocus={!props.onBack}
               // A reopened draft continues at its end, not before the old text.
@@ -3065,7 +3085,7 @@ export function Chat(props: {
               value={draft}
               placeholder={
                 task.status === "archived"
-                  ? tr("Reply to reopen this task")
+                  ? tr("Reply to reopen this chat")
                   : focused
                     ? wantsText(focused)
                       ? focused.input?.placeholder || tr("Your answer…")
@@ -3154,7 +3174,13 @@ export function Chat(props: {
               <span className="composer-btns">
                 {/* Dictation as one pill next to the send button: recording (× · time · wave · ✓), then
                     "Transcribing…" until the text is in the box; ↵ meanwhile sends it once it is ready. */}
-                {voice.recording ? <VoiceBar voice={voice} /> : <DictationState box={task.id} />}
+                {voice.recording ? <VoiceBar voice={voice} /> : hold.phase === "dictating" ? <HoldBar started={hold.started} levels={hold.levels} /> : hold.phase === "polishing" ? (
+                  <div className="voice-pill" role="status" aria-label={tr("Transcribing…")}>
+                    <span className="voice-pill-text td-shimmer-text">{tr("Transcribing…")}</span>
+                  </div>
+                ) : (
+                  <DictationState box={task.id} />
+                )}
                 {/* The mic sits next to the send button; while its text is written down the pill takes its place. */}
                 {!dictation.working && <VoiceMic voice={voice} />}
                 {voice.recording ? null : task.busy && !draft.trim() && !files.items.length && !dictation.working ? (
@@ -3201,7 +3227,7 @@ export function Chat(props: {
                 <I.clip />
               </IconButton>
               <Button variant="ghost" className="reply-stub-field" data-hint="reply" onClick={onOpenComposer} tip={tr("Write · ↵")} kbd="↵">
-                <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? tr("Reply to keep going") : task.status === "archived" ? tr("Reply to reopen this task") : tr("Reply")}</span>
+                <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? tr("Reply to keep going") : task.status === "archived" ? tr("Reply to reopen this chat") : tr("Reply")}</span>
               </Button>
               {/* One click on the mic opens the box and dictates (#24). */}
               {!dictation.working && <VoiceMic voice={voice} onStart={onOpenComposer} />}
@@ -3228,7 +3254,7 @@ function TaskHandoverDialog({ task, onClose }: { task: Task; onClose: () => void
     setBusy(true);
     try {
       await api.handoverTask(task.id, to);
-      flashNote(tr("Handover offered to {name}. They can accept it in this task.", { name: personName(to) }));
+      flashNote(tr("Handover offered to {name}. They can accept it in this chat.", { name: personName(to) }));
       onClose();
     } catch (e) {
       flashNote((e as Error).message);
@@ -3236,9 +3262,9 @@ function TaskHandoverDialog({ task, onClose }: { task: Task; onClose: () => void
     }
   };
   return (
-    <Dialog aria-label={tr("Hand over task")} onClose={() => !busy && onClose()}>
-      <h2>{tr("Hand over task")}</h2>
-      <p className="dialog-lede">{tr("Choose a person on this shared Taskdesk. Ownership changes only after they accept. If the task is running, it moves when the turn ends. Scheduled jobs pause until they review them.")}</p>
+    <Dialog aria-label={tr("Hand over chat")} onClose={() => !busy && onClose()}>
+      <h2>{tr("Hand over chat")}</h2>
+      <p className="dialog-lede">{tr("Choose a person on this shared Taskdesk. Ownership changes only after they accept. If the chat is running, it moves when the turn ends. Scheduled runs pause until they review them.")}</p>
       {people.length ? (
         <Select
           value={to}
@@ -3248,7 +3274,7 @@ function TaskHandoverDialog({ task, onClose }: { task: Task; onClose: () => void
           options={people.map((p) => ({ value: p.id, label: p.name, icon: <Avatar person={p.id} size={18} /> }))}
         />
       ) : (
-        <p className="muted">{tr("There is no one else on this Taskdesk to hand the task to.")}</p>
+        <p className="muted">{tr("There is no one else on this Taskdesk to hand the chat to.")}</p>
       )}
       <div className="flex justify-end gap-2">
         <Button variant="ghost" disabled={busy} onClick={onClose}>{tr("Cancel")}</Button>

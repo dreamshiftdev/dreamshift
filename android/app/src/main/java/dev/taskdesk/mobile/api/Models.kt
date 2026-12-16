@@ -54,7 +54,9 @@ data class TaskItem(
     val seen: Map<String, Double>? = null,
     /** A Bot's work list (web/worklist.ts): its one-off work; the routines are `workflow`. */
     val work: List<WorkItem>? = null,
-    /** The pages an agent opened in the preview (server Task.previews, newest first, at most 8): Previews.kt. */
+    /** The pages an agent opened in the local browser (server Task.localBrowserPages, newest first): LocalBrowser.kt. */
+    val localBrowserPages: List<PreviewRef>? = null,
+    /** Legacy key from servers before `localBrowserPages`; kept so older servers still decode. */
     val previews: List<PreviewRef>? = null,
     /** Waiting for room (server/placement.ts): neither the server nor the person's computer has room; Start now starts it on the server. */
     val placeWait: PlaceWait? = null,
@@ -75,9 +77,12 @@ data class TaskItem(
     override val sideOf: String? = null,
 ) : ViewTask, PeopleTask, dev.taskdesk.mobile.ProjectChat {
     /** `to`: the person it is offered to; `from`: the owner who offered it; `at`: when (ms). */
-    @Serializable data class OwnerOffer(val to: String = "", val from: String? = null, val at: Double? = null)
+    @Serializable data class OwnerOffer(val to: String = "", val from: String? = null, val at: Double? = null, val taken: Boolean? = null)
     @Serializable data class PriorityMark(val at: Double = 0.0, val until: Double? = null)
-    /** One page of the preview: a task's file (`/preview/…`) or a web address, the agent's label, when (ms); `path`: a file preview's file or folder on the server (server/tools.ts `sourcePath`; older servers leave it out). */
+    /** All local browser pages of this task, preferring `localBrowserPages` and falling back to legacy `previews`. */
+    val effectiveLocalBrowserPages: List<PreviewRef> get() = localBrowserPages ?: previews.orEmpty()
+
+    /** One page of the local browser: a task's file (`/local-browser/…` or legacy `/preview/…`) or a web address, the agent's label, when (ms); `path`: a file's path on the server (server/tools.ts `sourcePath`; older servers leave it out). */
     @Serializable data class PreviewRef(val url: String = "", val label: String = "", val at: Double = 0.0, val path: String? = null)
     @Serializable data class PlaceWait(val since: Double = 0.0, val reason: String = "")
     /** One item of a Bot's work list. `status`: backlog | doing | done. */
@@ -99,6 +104,7 @@ data class TaskItem(
     override val botTeam: List<String>? get() = bot?.team
     override val botManager: String? get() = bot?.manager
     override val botNotify: String? get() = bot?.notify
+    override val offerTo: String? get() = ownerOffer?.takeIf { it.taken != true && it.to.isNotEmpty() }?.to
     /** The lists sort by it, newest on top: a task keeps its place while it stays in a list. */
     val listTime: Double get() = viewAt ?: updatedAt
     val archivedTime: Double get() = archivedAt ?: updatedAt
@@ -112,12 +118,12 @@ data class TaskItem(
         }
 }
 
-@Serializable data class Option(val label: String = "", val description: String? = null, val reply: String? = null, val kind: String? = null, val at: String? = null) {
+@Serializable data class Option(val label: String = "", val description: String? = null, val reply: String? = null, val kind: String? = null, val at: String? = null, val atMs: Double? = null) {
     val isRemind: Boolean get() = kind == "remind"
     /** What picking it sends (web dock.ts): its reply, else its label. */
     val replyText: String get() = reply?.takeIf { it.isNotBlank() } ?: label
 }
-@Serializable data class NextStep(val label: String = "", val description: String? = null, val kind: String = "here", val reply: String? = null, val prompt: String? = null, val at: String? = null) {
+@Serializable data class NextStep(val label: String = "", val description: String? = null, val kind: String = "here", val reply: String? = null, val prompt: String? = null, val at: String? = null, val atMs: Double? = null) {
     val isRemind: Boolean get() = kind == "remind"
 }
 @Serializable data class Ref(val id: String = "", val title: String = "")
@@ -131,6 +137,9 @@ data class TaskItem(
 }
 /** "Taskdesk suggests" (merge, split, move, mac, budget, bug, …): any kind parses; the rest of its fields are read only
  *  where the app needs them. `report`: a bug offer's report id (proposal kind "bug"). */
+/** A card's tickbox: its label and whether it is ticked (the person's own tap, `card-tick`). */
+@Serializable data class CardTick(val label: String = "", val on: Boolean = true, val hint: String? = null)
+
 @Serializable data class Proposal(
     val kind: String = "",
     val report: kotlinx.serialization.json.JsonElement? = null,
@@ -178,6 +187,8 @@ data class ChatEvent(
     val browser: String? = null,
     val approval: Approval? = null,
     val proposal: Proposal? = null,
+    /** A tickbox under a card's buttons (a blocked-site card's Report to Taskdesk, server/siteblock.ts). */
+    val tick: CardTick? = null,
     val nextSteps: List<NextStep>? = null,
     val todos: List<Todo>? = null,
     val chosen: Int? = null,
@@ -321,10 +332,6 @@ data class ChatEvent(
 @Serializable data class MeshDevice(val id: String = "", val name: String = "", val ip: String? = null, val online: Boolean = false, val lastSeen: String? = null, val place: String? = null, val kind: String? = null, val self: Boolean? = null)
 /** POST /api/mesh/join: a one-time code (valid once, until `expires`). */
 @Serializable data class MeshJoin(val code: String = "", val expires: String = "")
-/** GET /api/mobile/pair (routes/mobile.ts): the person's own Tailscale pairing link (taskdesk://pair?host&port&token)
- *  for another phone to scan while the Taskdesk network is off; no `url`: no Tailscale on the server. */
-@Serializable data class MobilePair(val url: String? = null, val mesh: Boolean = false)
-
 /** Settings › Environments › Load (GET /api/system/history, server/loadhistory.ts; web/Load.tsx's LoadHistory): the last
  *  1, 7 or 30 days of one-minute samples as chart buckets, the stats and the verdict. */
 @Serializable data class LoadHistory(
@@ -432,6 +439,11 @@ data class ChatEvent(
     /** An ACP provider's agent (its own logo in the model picker). */
     val agent: String? = null,
     val email: String? = null,
+    /** The subscription the sign-in reports, in words ("ChatGPT Plus"): an account row's subtitle, like a Claude
+     *  account's plan. Null: not known. */
+    val plan: String? = null,
+    val runningTasks: Int? = null,
+    val checkedAt: Double? = null,
     val emailReported: Boolean? = null,
     val baseUrl: String? = null,
     val keyless: Boolean? = null,
@@ -456,9 +468,23 @@ data class ChatEvent(
      *  status here, itself first, in my order, and their ids. A task's `provider` may name one of these ids. */
     val accounts: List<ProviderUsage>? = null,
     val accountIds: List<String>? = null,
+    /** A Codex, Antigravity or plan sign-in's usage cap (whole percents), like a Claude account's. */
+    val cap: AccountUsage.Cap? = null,
+    /** An ACP agent signed in with its plan (Grok Build on SuperGrok or X Premium), signed in or not; null with an API key. */
+    val subscription: Boolean? = null,
 ) {
     /** The accounts listed under the agent (two or more); empty: the agent is its one account. */
     val accountList: List<ProviderUsage> get() = accounts?.takeIf { it.size > 1 }.orEmpty()
+
+    /** Whether it shows as account rows, drawn like the Claude accounts (web ProviderAccounts.tsx `showsAccounts`):
+     *  Codex and Antigravity signed in with a subscription, one account or several, and an ACP agent on its plan (Grok
+     *  Build with SuperGrok or X Premium, [subscription]). An API key instead of a sign-in keeps its provider card. */
+    val showsAccounts: Boolean get() =
+        (takesAccounts(kind) && ((accounts?.size ?: 0) > 1 || !status.contains("API key", ignoreCase = true))) ||
+            (kind == "acp" && subscription == true)
+
+    /** The account rows in my order: its accounts, else the provider itself (one sign-in, one row). */
+    val accountRows: List<ProviderUsage> get() = accounts?.takeIf { it.isNotEmpty() } ?: listOf(this)
 
     companion object {
         /** Agents that take further accounts of their own (codex-2, antigravity-2, …): Add account on their card. */
@@ -553,7 +579,10 @@ data class ChatEvent(
     val org: String? = null,
     /** Whether a token is stored for it; null from an older server. */
     val hasToken: Boolean? = null,
+    /** Past its usage cap now (state "capped"): which window and until when (ms; null: not known). */
+    val capped: Capped? = null,
 ) {
+    @Serializable data class Capped(val window: String? = null, val until: Double? = null)
     @Serializable data class TaskRef(val id: String = "", val title: String = "")
     @Serializable data class Cap(val fiveHour: Int? = null, val sevenDay: Int? = null)
     /** Extra usage on claude.ai: on or off and, when known, what it used and its limit (in the currency's minor unit). */

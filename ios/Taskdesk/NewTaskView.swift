@@ -29,9 +29,10 @@ struct NewTaskView: View {
     /// The waiting draft this New task took: it waits again when New task closes without Start (#3123).
     @State private var took: WaitingDraft?
     @FocusState private var focused: Bool
-    // Held, not observed (see TaskDetailView): only the voice row below observes them.
-    @State private var dictation = Dictation()
-    @State private var voice = VoiceNote()
+    // Held, not observed (see TaskDetailView): only the voice row below observes them. Owned by VoiceRecorder, so
+    // closing New task never ends a recording (the RecordingPill shows it until the person ends it).
+    private var dictation: Dictation { VoiceRecorder.shared.box(DictationJobs.newTask).dictation }
+    private var voice: VoiceNote { VoiceRecorder.shared.box(DictationJobs.newTask).voice }
     @StateObject private var files = AttachmentDraft()
     /// Voice tasks whose start failed: their recordings wait here to be sent again.
     @ObservedObject private var voiceOutbox = VoiceOutbox.shared
@@ -41,7 +42,7 @@ struct NewTaskView: View {
         NavigationStack {
             Form {
                 if store.offline { Section { OfflineNote() }.listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
-                Section(tr("Task")) {
+                Section(tr("Chat")) {
                     // As in the reply box: tap the mic to speak the task, live grey text shows while recording and
                     // transcribing, ✓ puts the cleaned text into the box to edit, and Start sends it once ready.
                     VoiceObserving(voice: voice, dictation: dictation) {
@@ -94,7 +95,7 @@ struct NewTaskView: View {
                     Section {
                         ForEach(voiceOutbox.unsentNewTasks) { it in unsentRow(it) }
                     } header: { Text(tr("Not started")) } footer: {
-                        Text(tr("These voice tasks could not start. The recordings are kept on this {device} until you send or delete them.", ["device": Device.name]))
+                        Text(tr("These new chats by voice could not start. The recordings are kept on this {device} until you send or delete them.", ["device": Device.name]))
                     }
                 }
                 if store.me?.incognito == true {
@@ -120,7 +121,7 @@ struct NewTaskView: View {
                 } footer: {
                     if cwd == "auto", let f = project?.cwd, !f.isEmpty {
                         Text(tr("Default working folder: {folder}", ["folder": f]))
-                    } else if cwd == "auto" { Text(tr("Taskdesk picks the folder from the task, or makes a new one.")) }
+                    } else if cwd == "auto" { Text(tr("Taskdesk picks the folder from the chat, or makes a new one.")) }
                 }
                 }
                 if !incognito && store.developer { Section { modelField } }
@@ -142,7 +143,7 @@ struct NewTaskView: View {
                 if let error { Text(error).foregroundStyle(.red) }
                 // More drafts that did not start wait: one comes back each time New task opens empty (web NewSession).
                 if !store.waitingDrafts.isEmpty {
-                    Text(prompt.isEmpty ? tr("Reopen New task to recover the saved draft.") : tr("Send or clear this draft, then reopen New task to recover the previous one."))
+                    Text(prompt.isEmpty ? tr("Reopen New chat to recover the saved draft.") : tr("Send or clear this draft, then reopen New chat to recover the previous one."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -157,7 +158,7 @@ struct NewTaskView: View {
                     }
                 }
             }
-            .navigationTitle(project.map { tr("New task in {project}", ["project": $0.name]) } ?? tr("New task"))
+            .navigationTitle(project.map { tr("New chat in {project}", ["project": $0.name]) } ?? tr("New chat"))
             .scrollDismissesKeyboard(.interactively)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -170,9 +171,13 @@ struct NewTaskView: View {
             // A share that came while New task is open already.
             .onChange(of: store.shared) { _, _ in takeShared() }
             // A dictated text that is ready goes into the box while New task shows (DictationJobs).
-            .onAppear { DictationJobs.shared.show(DictationJobs.newTask) { said in prompt = LiveSpeech.join(prompt, said) } }
+            .onAppear {
+                DictationJobs.shared.show(DictationJobs.newTask) { said in prompt = LiveSpeech.join(prompt, said) }
+                VoiceRecorder.shared.show(DictationJobs.newTask)
+            }
             .onDisappear {
                 DictationJobs.shared.hide(DictationJobs.newTask)
+                VoiceRecorder.shared.hide(DictationJobs.newTask)
                 if let w = took?.back(text: prompt, newId: String(format: "%08x", UInt32.random(in: .min ... .max))) {
                     store.waitingDrafts.insert(w, at: 0)
                 }
@@ -270,10 +275,8 @@ struct NewTaskView: View {
     /// ✓ in the recording pill: the text comes into the box to edit (DictationJobs; with New task closed it waits as
     /// the next New task's text).
     private func stopToBox() {
-        withAnimation { voice.reset() }
-        guard let file = dictation.finishRecording() else { return }
         let st = store
-        DictationJobs.shared.start(box: DictationJobs.newTask, file: file, heard: dictation.lastHeard, before: prompt, api: store.api) { said in
+        VoiceRecorder.shared.stopToBox(DictationJobs.newTask, before: prompt, api: store.api) { said in
             st.newTaskDraft = LiveSpeech.join(st.newTaskDraft ?? "", said)
         }
     }
@@ -327,7 +330,7 @@ struct NewTaskView: View {
             .map { $0.replacing(#/[ \t]+/#, with: " ").trimmingCharacters(in: .whitespaces) }
             .first(where: { !$0.isEmpty }) ?? ""
         // The server's title for a voice task until its transcript is in (routes/tasks.ts VOICE_TITLE).
-        let title = first.count > 80 ? String(first.prefix(77)) + "…" : (first.isEmpty ? (voice ? "Voice message" : "New task") : first)
+        let title = first.count > 80 ? String(first.prefix(77)) + "…" : (first.isEmpty ? (voice ? "Voice message" : "New chat") : first)
         return TaskItem(id: id, title: title, prompt: text, cwd: cwd == "auto" || incognito ? "~" : cwd, status: "working", busy: true, pending: nil, updatedAt: now, createdAt: now, place: place.isEmpty || incognito ? nil : place, owner: store.me?.person, incognito: incognito ? true : nil)
     }
 
@@ -383,7 +386,7 @@ struct NewTaskView: View {
                     return
                 }
                 store.drop(id)
-                let why = tr("The task did not start: {message}", ["message": error.localizedDescription])
+                let why = tr("The chat did not start: {message}", ["message": error.localizedDescription])
                 store.waitingDrafts.append(WaitingDraft(text: text, id: id, projectId: incognito ? nil : projectId, error: why))
                 store.failure = why
             }
@@ -414,6 +417,7 @@ struct SettingsView: View {
     @AppStorage(Store.autoNextKey) private var autoNext = false
     /// Settings › Chats. `-demoBehavior 1` opens it (screenshots).
     @State private var showBehavior = UserDefaults.standard.bool(forKey: "demoBehavior")
+    @State private var showDemoAccounts = UserDefaults.standard.string(forKey: "demoAccounts") != nil
     /// Settings › Environments (the map). `-demoEnvironments 1` opens it (screenshots).
     @State private var showEnvironments = UserDefaults.standard.bool(forKey: "demoEnvironments")
     /// Settings › Notifications. `-demoNotifications 1` opens it (screenshots).
@@ -427,10 +431,12 @@ struct SettingsView: View {
     @State private var updateLoaded = false
     /// SERVER = DESKTOP = MOBILE: set when this app is not on the server's channel (server/track.ts).
     @State private var track: TrackReport?
-    /// The side products' switches and use: the Chat apps row's state (Off while the personal assistant is off).
+    /// The side products' switches and use: the Messenger apps row's state (Off while the personal assistant is off).
     @State private var facts: FeatureFacts?
     /// Keys that need the person (a missing value, a failed check), for the Keys row.
     @State private var keysNeed = 0
+    /// Settings › Keybindings shows while a keyboard is connected.
+    @ObservedObject private var keyboard = HardwareKeyboard.shared
     @Environment(\.dismiss) private var dismiss
 
     /// In the Settings tab of the list (its own stack is the list's): a large title and no Done.
@@ -466,6 +472,7 @@ struct SettingsView: View {
         .task { if !isDemo, let api = store.api { facts = try? await FeatureFacts.load(api) } }
         .task { if !isDemo, let api = store.api { keysNeed = (try? await api.secretsNeeds()) ?? 0 } }
         .navigationDestination(isPresented: $showBehavior) { BehaviorView() }
+        .navigationDestination(isPresented: $showDemoAccounts) { AIModelsView() }
         .navigationDestination(isPresented: $showEnvironments) { DevicesView() }
         .navigationDestination(isPresented: $showNotifications) { NotificationsView() }
         .navigationBarTitleDisplayMode(inTab ? .large : .inline)
@@ -478,6 +485,8 @@ struct SettingsView: View {
         // Only with a paired computer: pairing starts on the computer, and without one this row has nothing to do.
         case "mac": return Host.isServer && mac?.paired != nil
         case "connectors": return store.pairing != nil && !isDemo
+        // GitHub's sign-in and app live on the server; the demo has none.
+        case "connector-github": return store.pairing != nil && !isDemo
         // Keys is a page inside it (the spec's `parent`): listed whenever Keys can be read, or the server has protected
         // connectors or website logins.
         case "passwords": return store.showProtected || (store.pairing != nil && !isDemo)
@@ -487,6 +496,8 @@ struct SettingsView: View {
         case "browser": return store.pairing != nil && !isDemo
         // Admins of a shared server only (GET/POST /api/people-admin refuse everyone else).
         case "people": return store.multiplayer && store.me?.admin == true && !isDemo
+        // Keys on a keyboard: only while one is connected (PhoneKeys.swift).
+        case "keybindings": return keyboard.connected
         default: return true
         }
     }
@@ -501,6 +512,8 @@ struct SettingsView: View {
             NavigationLink { VoiceView() } label: { rowLabel(e, value: store.me?.voice == false ? tr("Off") : nil) }
         case "app":
             NavigationLink { AppView() } label: { rowLabel(e) }
+        case "keybindings":
+            NavigationLink { KeybindingsView() } label: { rowLabel(e) }
         case "accounts":
             NavigationLink { AIModelsView() } label: { rowLabel(e) }
         case "connectors":
@@ -511,6 +524,8 @@ struct SettingsView: View {
                     if store.brokenLogins > 0 { Text(tr("{n} need you", ["n": store.brokenLogins])).font(.caption.weight(.semibold)).foregroundStyle(.red) }
                 }
             }
+        case "connector-github":
+            NavigationLink { GithubSettingsView() } label: { rowLabel(e) }
         case "passwords":
             // A key that needs you shows on this row: Keys is a page inside Passwords and keys.
             NavigationLink { VaultView() } label: {
@@ -600,7 +615,7 @@ struct SettingsView: View {
     /// The Sessions row's hint: what differs from the defaults, else "Default".
     private var behaviorSummary: String {
         var on: [String] = []
-        if autoNext { on.append(tr("Next task")) }
+        if autoNext { on.append(tr("Next chat")) }
         if store.me?.workingChip == true { on.append(tr("Working chip")) }
         return on.isEmpty ? tr("Default") : on.joined(separator: " · ")
     }
@@ -660,12 +675,14 @@ struct ProfileView: View {
     }
 }
 
-/// Settings › Notifications: this phone's push (the main switch, its state, a test), then one switch per kind that
-/// reaches it. The web's Settings › Notifications has the browser's own switches in the same place
+/// Settings › Notifications: this phone's push (the main switch, its state, a test), the sound when a task needs you,
+/// then one switch per kind that reaches it. The web's Settings › Notifications has the browser's own switches in the same place
 /// (web/settings.cases.json).
 struct NotificationsView: View {
     @ObservedObject private var push = Push.shared
     @State private var testResult: String?
+    @State private var soundOn = PushSound.load().on
+    @State private var soundPick = PushSound.load().pick
     private typealias N = SettingsTree.Notifications
 
     var body: some View {
@@ -691,9 +708,28 @@ struct NotificationsView: View {
                     ? tr("This build of the app has no push notifications (it was built without a paid Apple developer team). Everything else works: open the app to see what needs you. For push, build it with a paid team and give Taskdesk an Apple push key (docs/iphone.md).")
                     : push.serverReady == false && push.enabled
                     ? tr("Taskdesk cannot reach this phone: it has no Apple push key for this app and its push relay is off or not reachable. Its admin adds a key with scripts/push-key.sh or leaves TASKDESK_PUSH_RELAY on (docs/iphone.md). Open the app to see what needs you.")
-                    : push.enabled ? tr("A tap opens the task or the request.") : tr("Off: Taskdesk sends this {device} no notifications. Requests for your computer and protected accounts still wait in the app.", ["device": Device.name])))
+                    : push.enabled ? tr("A tap opens the chat or the request.") : tr("Off: Taskdesk sends this {device} no notifications. Requests for your computer and protected accounts still wait in the app.", ["device": Device.name])))
             }
             if push.enabled && push.permission != .denied && !push.buildHasNoPush {
+                // Sound when a task needs you, like the web's switch and Sound picker (PushSound.swift): picking plays it.
+                Section {
+                    Toggle(tr(N.sound), isOn: Binding(get: { soundOn }, set: { on in
+                        soundOn = on
+                        PushSound.save(on: on, pick: soundPick)
+                    }))
+                    .tint(Palette.live)
+                    if soundOn {
+                        Picker(tr("Sound"), selection: Binding(get: { soundPick }, set: { id in
+                            soundPick = id
+                            PushSound.save(on: soundOn, pick: id)
+                            PushSound.preview(id)
+                        })) {
+                            ForEach(PushSound.builtins + [PushSound.system], id: \.self) { id in Text(PushSound.name(id)).tag(id) }
+                        }
+                    }
+                } footer: {
+                    Text(tr("Plays on a chat's notification, also while the app is open. System sound: this device's own. This device only."))
+                }
                 Section {
                     ForEach(Push.kinds) { k in
                         Toggle(isOn: Binding(get: { !push.off.contains(k.id) }, set: { on in Task { await push.setKind(k.id, on: on) } })) {
@@ -737,8 +773,8 @@ struct AppView: View {
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
     @AppStorage(LinkOpening.whereKey) private var linksWhere = ""
-    @AppStorage(QuickLink.key) private var quickLink = QuickLink.fallback
     @AppStorage(Haptics.key) private var haptics = true
+    @AppStorage(SideHide.key) private var hiddenSectionsRaw = ""
     @State private var showTour = false
     @State private var error: String?
     /// Agents may use the clipboard: the person's own, read from /api/settings/personal; nil until read (or an older server).
@@ -762,6 +798,19 @@ struct AppView: View {
                 Text(error ?? tr("Language: on all your devices."))
             }
             Section {
+                ForEach(SideRow.allCases) { row in
+                    Toggle(tr(row.label), isOn: Binding(
+                        get: { SideHide.isShown(SideHide.read(hiddenSectionsRaw), row) },
+                        set: { on in
+                            hiddenSectionsRaw = SideHide.encode(SideHide.set(SideHide.read(hiddenSectionsRaw), row, hide: !on))
+                        }
+                    ))
+                    .tint(Palette.live)
+                }
+            } header: { Text(tr(A.sidebar)) } footer: {
+                Text(tr("These switches control which sections appear on this device."))
+            }
+            Section {
                 // The web's choices (Ask each time, Server browser) plus the phone's two; the server browser only where
                 // there is one (LinkOpening.hasServerBrowser).
                 Picker(tr(A.openLinks), selection: Binding<LinkOpening.Where>(get: { LinkOpening.Where(rawValue: linksWhere) ?? LinkOpening.stored() }, set: { LinkOpening.set($0); linksWhere = $0.rawValue })) {
@@ -778,13 +827,8 @@ struct AppView: View {
                     .tint(Palette.live)
                 Toggle(tr(A.haptics), isOn: $haptics)
                     .tint(Palette.live)
-                HStack {
-                    Text(tr(A.quickLink))
-                    TextField("https://…", text: $quickLink).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .multilineTextAlignment(.trailing)
-                }
             } header: { Text(tr(A.thisDevice)) } footer: {
-                Text(tr("Full width: on a wide screen a task opens with the chat over the whole width. Quick link: a page one tap away in the list, e.g. your intranet. This device only."))
+                Text(tr("Full width: on a wide screen a chat opens over the whole width. This device only."))
             }
             Section {
                 Button { showTour = true } label: { Label(tr(A.welcomeTour), systemImage: "hand.wave") }
@@ -864,6 +908,17 @@ struct BehaviorView: View {
             } header: { Text(tr(B.taskList)) } footer: {
                 Text(chipError ?? tr("Working: its own chip next to Needs you. Bots: off hides them for you, your Bots keep waking up. Only my chats: no Mine / Everyone switch. On all your devices."))
             }
+            // To-dos (web/issues.ts todoStyle): a plain checklist or the advanced page; an older server does not send it.
+            if let style = personal?.todoStyle {
+                Section {
+                    Picker(tr(B.todoStyle), selection: Binding(get: { IssueRules.simpleStyle(style) ? "simple" : "advanced" }, set: { v in Task { await setPersonal("todoStyle", v) } })) {
+                        Text(tr("Simple")).tag("simple")
+                        Text(tr("Advanced")).tag("advanced")
+                    }
+                } header: { Text(tr(B.todos)) } footer: {
+                    Text(tr("Simple: a plain checklist by due date. Advanced: like Linear, with a board, status, priority and tags. Your own setting, on all your devices"))
+                }
+            }
             Section {
                 if personal != nil {
                     Toggle(tr(B.sortByUrgency), isOn: personalBinding(\.smartOrder, "smartOrder"))
@@ -876,7 +931,7 @@ struct BehaviorView: View {
                         .tint(Palette.live)
                 }
             } header: { Text(tr(B.needsYou)) } footer: {
-                Text(personalError ?? tr("Urgency: the most important tasks in Needs you come first. Next task: after a decision, the next task that needs you opens by itself; this device only. Runs: a workflow run or a Bot's wake-up with only a low-impact report goes back to Scheduled or Bots; the report stays in its chat."))
+                Text(personalError ?? tr("Urgency: the most important chats in Needs you come first. Next chat: after a decision, the next chat that needs you opens by itself; this device only. Runs: a scheduled run or a Bot's wake-up with only a low-impact report goes back to Scheduled or Bots; the report stays in its chat."))
             }
             if personal != nil || store.me?.namesInAppLanguage != nil {
                 Section {
@@ -890,7 +945,7 @@ struct BehaviorView: View {
                             .tint(Palette.live)
                     }
                 } header: { Text(tr(B.newTasks)) } footer: {
-                    Text(namesError ?? tr("Default folder: new tasks with the Automatic folder start here when your message names no project. Follow-ups: agents start no new task for a follow-up and propose no splits. On all your devices."))
+                    Text(namesError ?? tr("Default folder: new chats with the Automatic folder start here when your message names no project. Follow-ups: agents start no new chat for a follow-up and propose no splits. On all your devices."))
                 }
             }
         }
@@ -1036,7 +1091,7 @@ struct VoiceView: View {
 
     /// The footer: what each row does, and the scope.
     private var note: String {
-        let s = tr("Voice input: the mic in the reply box and in New task. On all your devices.") + " " + tr("Speech service: who makes the final text. On this {device}, Apple's speech to text makes it and Taskdesk gets only the text; voice messages are always transcribed by Taskdesk. Live text: a quick preview in this language while you speak. This device only.", ["device": Device.name])
+        let s = tr("Voice input: the mic in the reply box and in New chat. On all your devices.") + " " + tr("Speech service: who makes the final text. On this {device}, Apple's speech to text makes it and Taskdesk gets only the text; voice messages are always transcribed by Taskdesk. Live text: a quick preview in this language while you speak. This device only.", ["device": Device.name])
         return SpeechToText.deviceAvailable ? s : s + " " + tr("Needs iOS 26.")
     }
 

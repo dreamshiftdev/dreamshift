@@ -314,6 +314,10 @@ test('Settings parity: the phone reads and changes what the web shows on AI prov
   assert.equal(ok('GET', '/api/chromebridge/tabs'), false);
   assert.equal(ok('POST', '/api/chromebridge/tabs/1/share'), false);
   assert.equal(ok('POST', '/api/chromebridge/install/x'), false);
+  // Open on my computer: the extension's Chrome Web Store page in Chrome on the person's computer (a POST only).
+  assert.equal(ok('POST', '/api/chromebridge/open-store'), true);
+  assert.equal(ok('GET', '/api/chromebridge/open-store'), false);
+  assert.equal(ok('POST', '/api/chromebridge/open-store/x'), false);
   // Agent browser › Taskdesk Chrome: state, sites, cookie names, open, send, share; never its settings.
   assert.equal(ok('GET', '/api/macbrowser'), true);
   assert.equal(ok('GET', '/api/macbrowser/sites'), true);
@@ -359,7 +363,7 @@ test('Settings › Memory on the phone: the notes, one note, save, forget, resto
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
 
-test('Settings › Chat apps on the phone: WhatsApp and the other messengers set up, link and allow; no sending', () => {
+test('Settings › Messenger apps on the phone: WhatsApp and the other messengers set up, link and allow; no sending', () => {
   for (const [m, p] of [
     ['GET', '/api/chat'],
     ['GET', '/api/whatsapp'],
@@ -510,5 +514,23 @@ test('the phone may check a connector and set its level (the route refuses agent
     ['POST', '/api/logins/level/x'],
     ['POST', '/api/logins/finish'],
     ['GET', '/api/logins/redirect'],
+  ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
+});
+
+test('Settings › Maintenance › Your computers: the phone starts Update now on a paired computer', () => {
+  assert.equal(ok('POST', '/api/mac/update'), true);
+  assert.equal(ok('GET', '/api/mac/update'), false);
+  assert.equal(ok('POST', '/api/mac/update/x'), false);
+});
+
+test('Settings parity: Settings › GitHub on the phone reads and changes the GitHub App and signs out (the routes refuse agents)', () => {
+  assert.equal(ok('GET', '/api/github/app'), true);
+  assert.equal(ok('POST', '/api/github/app'), true);
+  assert.equal(ok('POST', '/api/github/logout'), true);
+  for (const [m, p] of [
+    ['GET', '/api/github/logout'],
+    ['DELETE', '/api/github/app'],
+    ['POST', '/api/github/app/x'],
+    ['POST', '/api/github/logout/x'],
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });

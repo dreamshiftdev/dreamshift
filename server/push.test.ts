@@ -6,7 +6,8 @@ import path from 'node:path';
 import { generateKeyPairSync, verify } from 'node:crypto';
 
 process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-push-'));
-const { apnsConfig, approvalBody, cardOf, categoryOf, devicesFor, forDevice, groupId, kindOf, message, providerToken, registerDevice, removeDevice, shouldNotify, shouldRetract, sid8, sidOf, viewOf, wants, withSid } = await import('./push.ts');
+const { apnsConfig, approvalBody, cardOf, categoryOf, devicesFor, forDevice, groupId, kindOf, message, providerToken, registerDevice, removeDevice, shouldNotify, shouldRetract, sid8, sidOf, taskAps, viewOf, wants, withSid } = await import('./push.ts');
+const { fcmData } = await import('./fcm.ts');
 
 const base = { status: 'input' as const, busy: false, pending: 'ask' as const, remindAt: null, workflow: null };
 
@@ -246,4 +247,25 @@ test('approvalBody: at most 220 characters, never half an emoji (the notificatio
   assert.equal(b, `T: ${'a'.repeat(216)}`);
   assert.doesNotMatch(b, /[\ud800-\udbff]$/);
   assert.equal(approvalBody('T', 'x'.repeat(400)).length, 220);
+});
+
+test("a task's push runs the iPhone's notification service extension, which plays the phone's own Needs you sound", () => {
+  const aps = taskAps({ title: 'T', body: 'B' }, 3, 't1', 'td-task', false);
+  assert.equal(aps['mutable-content'], 1);
+  // Without the extension (an older app) the system's sound.
+  assert.equal(aps.sound, 'default');
+  assert.equal(aps['interruption-level'], undefined);
+  assert.equal(taskAps({ title: 'T', body: 'B' }, 3, 't1', 'td-task', true)['interruption-level'], 'time-sensitive');
+});
+
+test('silent mint pushes: background type with sid and flat FCM data for remint and forget', () => {
+  const sid = 'phone://example.com:4280';
+  const remint = { aps: { 'content-available': 1 }, mintRemint: 'login_abc' };
+  const forget = { aps: { 'content-available': 1 }, mintForget: 'login_abc' };
+  assert.deepEqual(forDevice({ sid, badgeSum: true }, remint, 'background'), {
+    type: 'background',
+    payload: { aps: { 'content-available': 1 }, mintRemint: 'login_abc', sid },
+  });
+  assert.deepEqual(fcmData({ ...remint, sid }), { mintRemint: 'login_abc', sid });
+  assert.deepEqual(fcmData({ ...forget, sid }), { mintForget: 'login_abc', sid });
 });

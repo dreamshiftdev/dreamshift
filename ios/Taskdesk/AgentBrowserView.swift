@@ -91,7 +91,7 @@ struct AgentBrowserView: View {
                         Text(tr("Watch the agents, sign in to a site yourself, paste a key")).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(tr("Open")) { live = true }.buttonStyle(.borderedProminent).tint(Palette.live).controlSize(.small)
+                    Button(tr("Open")) { live = true }.buttonStyle(InkButtonStyle(small: true))
                 }
                 NavigationLink {
                     BrowserSitesView(routes: $routes)
@@ -102,7 +102,7 @@ struct AgentBrowserView: View {
                     }
                 }
             } footer: {
-                Text(tr("The Chrome on this server that agents use for websites. Sign-ins made there stay for later tasks."))
+                Text(tr("The Chrome on this server that agents use for websites. Sign-ins made there stay for later chats."))
             }
             if let error {
                 Section {
@@ -120,7 +120,7 @@ struct AgentBrowserView: View {
                     }
                 }
             } footer: {
-                Text(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in."))
+                Text(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a chat's turn ends, so no agent stays signed in."))
             }
             YourChromeSection()
     }
@@ -172,7 +172,7 @@ struct SignOutSitesView: View {
                     SkeletonRows(count: 2)
                 }
             } footer: {
-                Text(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in.") + (sensitive.map { $0.canEditSites ? "" : " " + tr("Only an admin changes this list.") } ?? ""))
+                Text(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a chat's turn ends, so no agent stays signed in.") + (sensitive.map { $0.canEditSites ? "" : " " + tr("Only an admin changes this list.") } ?? ""))
             }
         }
         .navigationTitle(tr(B.signOut))
@@ -252,7 +252,7 @@ struct TaskdeskChromeSection: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Button(tr("Send login to server")) { Task { await sendLogin() } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(InkButtonStyle())
                     .disabled(busy || site.isEmpty || blocked != nil)
             }
         } header: { Text(tr("Taskdesk Chrome")) } footer: {
@@ -383,8 +383,10 @@ struct YourChromeSection: View {
 
     /// Your Chrome (web ChromeBridgeRow): its state; while it is not connected Connect (a one-time code to paste into
     /// the extension on the computer) and Developer install on the paired computer; while it is connected Update & reload
-    /// extension (on the computer), Reload extension and Disconnect Chrome. Add to Chrome and the .zip download stay on
-    /// the computer's app: both are for the browser there.
+    /// extension (on the computer), Reload extension and Disconnect Chrome. Open on my computer is the web's Add to
+    /// Chrome: the extension's Chrome Web Store page opens in Chrome on the paired computer, where its own Add to Chrome
+    /// installs it. The .zip download stays on the computer's app: it is a file to unpack there (Developer install on
+    /// your computer writes the same files from here).
     @ViewBuilder private var chromeRow: some View {
         let connected = chrome?.connected == true
         let online = chrome?.macOnline == true
@@ -403,11 +405,17 @@ struct YourChromeSection: View {
                 }
                 .disabled(busy)
                 Button(tr("Disconnect Chrome"), role: .destructive) { confirmDisconnect = true }.buttonStyle(.bordered).disabled(busy)
-            } else if chrome != nil {
+            } else if let c = chrome {
                 Text(tr("Lets agents see and drive your real Chrome tabs in the background through browser_mac (several agents at once, per-tab claims, never steals focus)."))
                     .font(.caption).foregroundStyle(.secondary)
+                if !(c.storeUrl ?? "").isEmpty {
+                    Button(tr("Open on my computer")) { Task { await openStore() } }
+                        .buttonStyle(.bordered)
+                        .disabled(busy || c.computer?.online != true)
+                    Text(storeLine(c)).font(.caption).foregroundStyle(.secondary)
+                }
                 HStack {
-                    Button(tr("Connect")) { Task { await connectCode() } }.buttonStyle(.borderedProminent)
+                    Button(tr("Connect")) { Task { await connectCode() } }.buttonStyle(InkButtonStyle())
                     if online { Button(tr("Developer install on your computer")) { Task { await installChrome() } }.buttonStyle(.bordered) }
                 }
                 .disabled(busy)
@@ -438,6 +446,28 @@ struct YourChromeSection: View {
             }
         }
         .padding(.vertical, 2)
+    }
+
+    /// Where Open on my computer opens the store page, or why it cannot now.
+    private func storeLine(_ c: ChromeBridgeInfo) -> String {
+        guard let pc = c.computer else { return tr("No computer paired.") }
+        guard pc.online else { return tr("{name} is offline.", ["name": pc.name]) }
+        return tr("Opens the extension in the Chrome Web Store, in Chrome on {name}. Add to Chrome there installs it.", ["name": pc.name])
+    }
+
+    /// Open on my computer (the web's Add to Chrome): the store page opens in Chrome on the paired computer.
+    private func openStore() async {
+        guard let api = store.api else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let r = try await api.chromeBridgeOpenStore()
+            let name = r.computer ?? chrome?.computer?.name ?? ""
+            note = (true, r.openedChrome == false
+                ? tr("Chrome was not found on {name}. Opened in its default browser.", ["name": name])
+                : tr("Opened in Chrome on {name}.", ["name": name]))
+        } catch { note = (false, error.localizedDescription) }
+        chrome = try? await api.chromeBridge()
     }
 
     private var chromeText: String {
