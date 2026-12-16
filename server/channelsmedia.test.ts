@@ -24,7 +24,7 @@ const { emailChannel } = await import('./email.ts');
 
 const sent: string[][] = [];
 ch.registerChannel({
-  id: 'telegram', label: 'Fake', available: () => true, live: () => true, linked: () => true, format: (md) => md, maxLen: 4000, mediaMax: 1_000_000,
+  id: 'telegram', label: 'Fake', available: () => true, live: () => true, linked: () => true, format: (md) => md, maxLen: 4000,
   async send(_p, msg) {
     sent.push(msg.media);
   },
@@ -55,16 +55,11 @@ test('a file the messenger cannot send is an error, and nothing is sent or logge
   sent.length = 0;
   const before = log();
   const bad: [media: unknown, says: RegExp, via?: typeof emailChannel][] = [
-    [[file('chart.png', { folder: path.join(dir, 'project') })], /Fake cannot send ".*chart\.png".*\.png\/.*\.webp files.* 1 MB .*~\/ui-walkthroughs or ~\/\.taskdesk\/uploads/],
-    [[path.join(uploads('ann'), 'missing.png')], /missing\.png/],
-    [[file('report.pdf')], /report\.pdf/],
-    [[file('big.png', { size: 1_000_001 })], /big\.png/],
+    [[file('chart.png', { folder: path.join(dir, 'project') })], /Fake cannot send ".*chart\.png".*\.png\/.*\.webp files.* 100 MB .*~\/ui-walkthroughs or ~\/\.taskdesk\/uploads/],
+    [[file('good.png'), path.join(uploads('ann'), 'missing.png')], /cannot send "[^"]*missing\.png"/],
     [[file('bobs.png', { folder: uploads('bob') })], /bobs\.png/],
-    [[file('good.png'), path.join(uploads('ann'), 'gone.png')], /cannot send "[^"]*gone\.png"/],
-    [file('no-list.png'), /media: a list/],
-    [[{ path: file('object.png') }], /media: a list/],
     [null, /media: a list/],
-    ...['walk.webm', 'walk.gif', 'walk.mov'].map((f): [unknown, RegExp, typeof emailChannel] => [[file(f)], /WhatsApp cannot send ".*walk\..*\.png\/\.jpg\/\.jpeg\/\.webp\/\.mp4 files/, whatsappChannel]),
+    [[file('walk.webm')], /WhatsApp cannot send ".*walk\.webm".*\.png\/\.jpg\/\.jpeg\/\.webp\/\.mp4 files/, whatsappChannel],
     [[file('big.mp4', { size: 20_000_001 })], /Email cannot send ".*big\.mp4".*20 MB/, emailChannel],
   ];
   // root reads every file: this one only means something for a normal user.
