@@ -352,7 +352,7 @@ export type UserBy = 'person' | 'orchestrator' | 'system' | 'coordinator';
 
 /** A card Dreamshift itself shows (streams.ts), answered by Dreamshift and not by the agent: merge this task into
  *  another one (`other`), or split a part off into its own task. */
-export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'level'; level: Bot['level']; from: Bot['level'] } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'security-action'; action: string; args: Record<string, string | number>; reason: string } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string } | HardSiteProposal | SiteBlockedProposal;
+export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'level'; level: Bot['level']; from: Bot['level'] } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'security-mode' } | { kind: 'security-action'; action: string; args: Record<string, string | number>; reason: string } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string } | HardSiteProposal | SiteBlockedProposal;
 
 /** The card of siteblock.ts: a site refused the server browser. */
 export type { SiteBlockedProposal } from './siteblock.ts';

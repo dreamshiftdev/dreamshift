@@ -82,6 +82,8 @@ test('newsOf: only new act findings, newly open ports, new errors, and a stale s
   assert.deepEqual(one.news?.act.map((f) => f.id), ['a']);
   assert.deepEqual(one.news?.ports, [], 'the first look does not list ports that were always open');
   assert.equal(g.newsOf(s1, one.seen, NOW).news, null, 'nothing new');
+  const promoted = scanOf(NOW + 1, [finding('a', { kev: ['CVE-9'] })]);
+  assert.deepEqual(g.newsOf(promoted, one.seen, NOW + 1).news?.act.map((f) => f.id), ['a'], 'an existing finding newly listed in KEV wakes the bot');
   const s2 = scanOf(NOW + 1, [finding('a'), finding('b', { kev: ['CVE-9'] })], [{ proto: 'tcp', port: 443, exposure: 'open' }, { proto: 'tcp', port: 8080, exposure: 'open' }], ['trivy failed']);
   const two = g.newsOf(s2, one.seen, NOW + 1);
   assert.deepEqual(two.news?.act.map((f) => f.id), ['b']);
@@ -98,8 +100,16 @@ test('newsOf: only new act findings, newly open ports, new errors, and a stale s
 test('the routes: settings by the person only, the bot made once, agents act as the bot, person-only steps become a card', async () => {
   assert.equal((await callApi(ctx('bob'), 'POST', '/api/server-security/settings', { mode: 'full' })).status, 403);
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'm', owner: 'ann' });
-  const agent = { person: 'ann', actor: { kind: 'agent' as const, taskId: t.id, person: 'ann' } };
-  assert.equal((await callApi(agent, 'POST', '/api/server-security/settings', { mode: 'full' })).status, 403, 'never an agent');
+  const agent = { person: 'ann', actor: { kind: 'agent' as const, taskId: t.id, person: 'ann' }, via: t.id };
+  const asked0 = await callApi(agent, 'POST', '/api/server-security/settings', { mode: 'full' });
+  assert.equal(asked0.status, 202, 'an agent only puts the card with the three choices up');
+  assert.equal(g.readGuardSettings().mode, 'off');
+  const modeCard = store.getEvents(t.id).find((e) => e.kind === 'ask' && e.proposal?.kind === 'security-mode');
+  assert.ok(modeCard && modeCard.kind === 'ask' && modeCard.options.length === 4 && /No guarantee/.test(modeCard.context ?? ''));
+  assert.equal((await callApi(agent, 'POST', `/api/tasks/${t.id}/reply`, { text: 'guard-basic', askId: modeCard!.id })).status, 403, 'not the agent');
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'guard-basic', askId: modeCard!.id })).status, 200);
+  assert.equal(g.readGuardSettings().mode, 'basic', 'the click chose');
+  assert.equal(g.botTaskId(), null, 'no bot for the base layer');
   const on = await callApi(ctx('ann'), 'POST', '/api/server-security/settings', { mode: 'full', delayDays: 7 });
   assert.equal(on.status, 200);
   const guard = (on.body as { guard: { settings: { mode: string; delayDays: number; chosenBy: string }; bot: { taskId: string } | null } }).guard;

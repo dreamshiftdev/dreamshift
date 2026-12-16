@@ -731,6 +731,20 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     if (say) void send(task.id, say, 'continue', 'system');
     return { status: 200, body: { ok: true } };
   }
+  if (p.kind === 'security-mode') {
+    // Server Security's three choices (securityguard.ts proposeGuardMode): an admin's own click.
+    if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };
+    const { MODE_CHOICES, applyGuardSettings } = await import('../securityguard.ts');
+    const c = MODE_CHOICES.find((x) => x.reply === choice);
+    patchEvent(task.id, card.id, { answered: true });
+    if (!c) {
+      void send(task.id, `${userName()} said not now to: ${card.question} Do not ask again unless they bring it up.`, 'continue', 'system');
+      return { status: 200, body: { ok: true } };
+    }
+    await applyGuardSettings({ mode: c.mode }, ctx.person ?? null);
+    void send(task.id, `${userName()} chose: ${c.label}. ${c.mode === 'off' ? 'Nothing changes; mark the setup item security as declined.' : 'Taskdesk hardens the server first when it is not yet, then scans. Check `GET /api/server-security` between items and report in a few short lines when hardened (and how SSH is reached, and the ports open to the internet).'}`, 'continue', 'system');
+    return { status: 200, body: { ok: true } };
+  }
   if (p.kind === 'security-action') {
     // A Server Security step only the person takes (securityguard.ts PERSON_ONLY_ACTIONS): an admin's own click.
     if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };
