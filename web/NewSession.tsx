@@ -1,3 +1,4 @@
+import { Camera } from "./Camera.tsx";
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
 import { type Draft, type DraftFile, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
 import { modKey } from './keys.ts';
@@ -155,7 +156,7 @@ export type NewTask = {
 
 /** `developer` (web/features.ts): folders, branches and places show. Off: the agent picks the folder by itself and the
  *  chips are the person's projects (the sidebar's own folders) instead of folders on disk. */
-export function NewSession({ onCancel, onStart, waiting, onTake, developer = true, projects = [], initialProject = null }: { onCancel: () => void; onStart: (n: NewTask) => void; waiting: Draft[]; onTake: (draft: Draft) => void; developer?: boolean; projects?: SidebarProject[]; initialProject?: string | null }) {
+export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], discardVoice, onTake, developer = true, projects = [], initialProject = null }: { onCancel: () => void; onStart: (n: NewTask) => void; waiting: Draft[]; voiceOutbox?: NewTask[]; discardVoice?: (id: string) => void; onTake: (draft: Draft) => void; developer?: boolean; projects?: SidebarProject[]; initialProject?: string | null }) {
   const [draft] = useState(() => openDraft(read(NEW_FILES) ? [] : waiting, initialProject));
   const nextDraft = waiting.find((d) => d !== draft);
   const [prompt, setPrompt] = useState(draft.text);
@@ -504,6 +505,13 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
       <div className="ns-head">{incognito ? tr('Incognito chat') : project ? tr('New chat in {project}', { project }) : tr('New chat')}</div>
       <div className="ns-center">
         <div className="ns-stack">
+          {voiceOutbox.map((item) => (
+            <Notice key={item.task.id} tone="danger">
+              {tr('Not sent')} · {item.task.title}
+              <Button size="sm" variant="ghost" onClick={() => onStart(item)}>{tr('Retry')}</Button>
+              <Button size="sm" variant="ghost" onClick={() => discardVoice?.(item.task.id)}>{tr('Delete')}</Button>
+            </Notice>
+          ))}
           <h2 className="ns-title">{incognito ? tr('What should the incognito agent do?') : tr('What should the agent do?')}</h2>
           {(!incognito || starters.length > 0) && (
             <div className="ns-chips" role="group" aria-label={tr('Options')}>
@@ -651,6 +659,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                   <IconButton size="sm" onClick={files.pick} tip={tr('Attach files (or drop or paste them)')} label={tr('Attach files')}>
                     <I.clip />
                   </IconButton>
+                  <Camera add={files.add} />
                   {!incognito && developer && (
                     <PickPopover
                       below

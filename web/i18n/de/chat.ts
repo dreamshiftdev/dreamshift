@@ -625,4 +625,15 @@ export const DE_CHAT: Record<string, string> = {
   "Skipped {card}": "{card} übersprungen",
   "Next card": "Nächste Karte",
   "Previous card": "Vorherige Karte",
+  // Web parity actions (Camera, preview link copy, account relogin, voice outbox, remind picker, browser zoom)
+  "Could not copy the link.": "Der Link ließ sich nicht kopieren.",
+  "Take a photo": "Foto aufnehmen",
+  "Camera unavailable. Check your camera permissions or attach a file.": "Kamera nicht verfügbar. Prüfe deine Kameraberechtigungen oder hänge eine Datei an.",
+  "Capture": "Aufnehmen",
+  "Start automatic sign-in": "Automatische Anmeldung starten",
+  "Delete the unsent voice message": "Nicht gesendete Sprachnachricht löschen",
+  "Date and time": "Datum und Uhrzeit",
+  "Set reminder": "Erinnerung setzen",
+  "Whole page": "Ganze Seite",
+  "Show the whole page": "Ganze Seite zeigen",
 };

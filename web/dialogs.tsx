@@ -1096,6 +1096,11 @@ function presets(nowMs: number): { label: string; at: number }[] {
 }
 
 /** H everywhere: a task's reminder, and the Inbox's snooze (InboxPage.tsx) with its own `heading`, `lede` and clear row. */
+function localMinute(at: number): string {
+  const d = new Date(at);
+  return new Date(at - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
 export function RemindDialog({ title, current, onPick, onClear, onClose, heading, lede, clear }: {
   title: string;
   current: number | null;
@@ -1112,6 +1117,8 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
   const tr = useT();
   const [now] = useState(() => Date.now());
   const [custom, setCustom] = useState('');
+  const [picked, setPicked] = useState(() => current ? localMinute(current) : '');
+  const picker = useRef<HTMLFormElement>(null);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const q = custom.trim().toLowerCase();
@@ -1136,6 +1143,12 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (keyAway()) return;
+      if (picker.current?.contains(e.target as Node) && e.key !== 'Escape') return;
+      if (e.key === 'Tab' && !e.shiftKey && e.target === inputRef.current) {
+        e.preventDefault();
+        picker.current?.querySelector('input')?.focus();
+        return;
+      }
       // ⌘ (Ctrl outside the Mac) keys belong to the app; Ctrl+N/P/J/K move the pick only on the Mac, where Ctrl is free.
       if (modKey(e) || e.altKey) return;
       if (e.key === 'Escape') {
@@ -1177,6 +1190,14 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
           />
           {q && rows.length === 0 && <span className="remind-preview bad">{tr('Not a time')}</span>}
         </div>
+        <form ref={picker} className="flex items-center gap-2 my-2" onSubmit={(e) => {
+          e.preventDefault();
+          const at = Date.parse(picked);
+          if (at > Date.now() && localMinute(at) === picked) onPick(at);
+        }}>
+          <Input type="datetime-local" aria-label={tr("Date and time")} min={localMinute(now + 60000)} value={picked} onChange={(e) => setPicked(e.target.value)} />
+          <Button type="submit" size="sm" disabled={!(Date.parse(picked) > Date.now()) || localMinute(Date.parse(picked)) !== picked}>{tr("Set reminder")}</Button>
+        </form>
         <div className="pick-list remind-list">
           {rows.map((r, i) => (
             <button type="button" key={r.key} className={`pal-row ${i === sel ? 'on' : ''}`} onMouseMove={() => setActive(i)} onClick={r.run}>

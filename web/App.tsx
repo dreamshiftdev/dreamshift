@@ -447,10 +447,12 @@ export function App() {
   }, []);
   // ?task=<id>: open on that task.
   const openedTaskUrl = useRef(false);
+  const openOnSelect = useRef<string | null>(null);
   const [selected, setSelected] = useState<string | null>(() => {
     const q = new URLSearchParams(location.search).get("task");
     if (q) {
       openedTaskUrl.current = true;
+      if (new URLSearchParams(location.search).get("reply") === "1") openOnSelect.current = q;
       history.replaceState(null, "", location.pathname + location.hash);
       return q;
     }
@@ -631,6 +633,7 @@ export function App() {
   }, [creating]);
   // A late failure or Undo must not write over the next task's draft.
   const [waiting, setWaiting] = useState(readWaiting);
+  const [newVoiceOutbox, setNewVoiceOutbox] = useState<NewTask[]>([]);
   useEffect(() => saveWaiting(waiting), [waiting]);
   // A start whose answer got lost but that did start shows in the list: its draft waits no more (#2973).
   useEffect(() => setWaiting((list) => notStarted(list, (id) => serverTasks.some((t) => t.id === id))), [serverTasks]);
@@ -1460,7 +1463,6 @@ export function App() {
     return () => window.removeEventListener("keydown", key);
   }, [composing, selected, openComposer]);
   // A task just started from New task or a newly opened side chat opens with the reply box open and focused.
-  const openOnSelect = useRef<string | null>(null);
   useEffect(() => {
     if (selected && openOnSelect.current === selected) {
       openOnSelect.current = null;
@@ -1957,7 +1959,7 @@ export function App() {
   }, [flash]);
   // New task: it shows, opens and has its message at once; the service makes it in the background (instant UI).
   const startTask = useCallback(
-    ({ task: t, text, create, voice, project, folder, files }: NewTask) => {
+    ({ task: t, text, create, voice, project, projectId, folder, files }: NewTask) => {
       setCreating(false);
       if (!hasChat(t.id)) storeChat(t.id, []);
       setTab("working");
@@ -1992,6 +1994,11 @@ export function App() {
           // Failed: the task goes, the draft comes back in the composer with the error (no "Not sent" bubble left behind).
           if (e instanceof KeptUnsent) {
             forgetUnsent(t.id);
+            if (voice) {
+              setNewVoiceOutbox((l) => [...l, { task: t, text, create, voice, project, projectId, folder, files }]);
+              setCreating(true);
+              return;
+            }
             return bringBack(e.message, folder, t.id);
           }
           // Refused, but a start of the same id went through before (Start again after a lost answer, with other
@@ -3580,14 +3587,18 @@ export function App() {
   }, [notifyOn]);
   useEffect(
     () =>
-      onWebPushOpen((taskId, url) => {
+      onWebPushOpen((taskId, url, reply) => {
         window.focus();
         if (taskId) {
+          if (reply) {
+            if (selected === taskId) openComposer();
+            else openOnSelect.current = taskId;
+          }
           if (tasksRef.current.some((t) => t.id === taskId)) openNeedsYou.current(taskId);
           else setSelected(taskId);
         } else if (url?.includes("#")) location.hash = url.slice(url.indexOf("#"));
       }),
-    [],
+    [selected, openComposer],
   );
   useEffect(() => {
     if (selected && !inElectron) void clearShown(selected).catch(() => {});
@@ -9078,11 +9089,14 @@ export function App() {
           <NewSession
             onCancel={() => setCreating(false)}
             waiting={waiting}
+            voiceOutbox={newVoiceOutbox}
+            discardVoice={(id) => setNewVoiceOutbox((l) => l.filter((n) => n.task.id !== id))}
             onTake={takeDraft}
             developer={devOn}
             projects={sidebarSort.projects}
             initialProject={newTaskProject}
             onStart={(n) => {
+              if (n.voice) setNewVoiceOutbox((l) => l.filter((item) => item.task.id !== n.task.id));
               const project = n.project;
               void startTask(n).then(() => {
                 if (!project || n.projectId) return;

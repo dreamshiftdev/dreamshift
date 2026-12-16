@@ -1,3 +1,4 @@
+import { Camera } from "./Camera.tsx";
 // The conversation of one task, laid out like Claude Code desktop.
 import { ariaKeys } from "./keys.ts";
 import { withFace } from "./botface.ts";
@@ -1459,9 +1460,30 @@ type RowActions = {
   runBlock?: (command: string) => void;
   onCommand: (c: Command, card?: CardRef) => void;
   onRetryUnsent?: (eventId: string) => void;
+  discardVoice: (eventId: string) => void;
   onArchive: () => void;
   onOpenTask?: (id: string) => boolean | void;
 };
+
+/** Only show rejected accounts this person can actually sign in again. The server checks ownership too. */
+function SignInAgain({ account, open }: { account?: string | null; open?: (id: string) => boolean | void }) {
+  const tr = useT();
+  const [accounts, setAccounts] = useState<{ id: string; name: string }[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void api.teamAccounts().then((all) => {
+      if (!live) return;
+      const eligible = all.filter((a) => (a.owner === myId() || getMe().admin) && (a.expired || !a.hasToken || a.state === "rejected"));
+      setAccounts(eligible.some((a) => a.id === account) ? eligible.filter((a) => a.id === account) : eligible);
+    }, () => {});
+    return () => { live = false; };
+  }, [account]);
+  return accounts.map((a) => <Button key={a.id} disabled={busy} onClick={() => {
+    setBusy(true);
+    void api.accountRelogin(a.id).then(({ taskId }) => open?.(taskId)).catch((err: Error) => flashNote(err.message)).finally(() => setBusy(false));
+  }} tip={tr("Start automatic sign-in")}>{tr("Sign in again")} · {a.name}</Button>);
+}
 
 export function Chat(props: {
   task: Task;
@@ -1691,6 +1713,7 @@ export function Chat(props: {
       runBlock: (command) => latest.current?.onCommand({ label: command.split("\n")[0].slice(0, 80), command }),
       onCommand: (c, card) => latest.current?.onCommand(c, card),
       onRetryUnsent: (id) => latest.current?.onRetryUnsent?.(id),
+      discardVoice: (id) => latest.current?.discardVoice(id),
       onArchive: () => latest.current?.onArchive(),
       onOpenTask: (id) => latest.current?.onOpenTask?.(id),
     }),
@@ -2466,7 +2489,7 @@ export function Chat(props: {
   // stutter. A row drawn earlier keeps its handlers, so they call the newest version of each action through `latest`.
   latest.current = {
     editQueued, cancelQueued, jumpToQuote, react, scrollToEvent, sendNow, startQuote, fork,
-    onCommand: props.onCommand, onRetryUnsent: props.onRetryUnsent, onArchive: props.onArchive, onOpenTask: props.onOpenTask,
+    onCommand: props.onCommand, onRetryUnsent: props.onRetryUnsent, discardVoice: (id) => props.onDiscardUnsent?.(id), onArchive: props.onArchive, onOpenTask: props.onOpenTask,
   };
   const withMark = (it: Item): ReactNode =>
     !props.setupSession && itemKey(it) === markKey ? (
@@ -2550,9 +2573,10 @@ export function Chat(props: {
                 {tr("Retry")}
               </Button>
             )}
-            <IconButton size="sm" onClick={() => stable.editQueued(ev)} tip={tr("Edit: back into the reply box")} label={tr("Edit")}>
-              <I.pencil />
-            </IconButton>
+            {ev.voice ? <Button variant="ghost" size="sm" onClick={() => stable.discardVoice(ev.id)} tip={tr("Delete the unsent voice message")}>{tr("Delete")}</Button> :
+              <IconButton size="sm" onClick={() => stable.editQueued(ev)} tip={tr("Edit: back into the reply box")} label={tr("Edit")}>
+                <I.pencil />
+              </IconButton>}
           </div>
         )}
         {ev.queued && !ev.sendingNow && !sendingNow.has(ev.id) && live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (
@@ -3007,6 +3031,7 @@ export function Chat(props: {
                       : tr("The Claude account hit its usage limit. Switch the account and the chat goes on.")}
               </span>
               <div className="limit-banner-acts">
+                {task.limitLogin && isMine(task) && isMultiplayer() && <SignInAgain key={task.id} account={task.account} open={props.onOpenTask} />}
                 {fallbackOffers.map((p, i) => {
                   const bal = isCreditOffer(p) ? creditBalance(p.status) : null;
                   return (
@@ -3034,7 +3059,7 @@ export function Chat(props: {
                   onClick={props.onSwitchAccount}
                   kbd="⇧A"
                 >
-                  {task.limitNoModel ? tr("Connect a model") : task.limitLogin ? tr("Sign in again") : tr("Switch account")}
+                  {task.limitNoModel ? tr("Connect a model") : task.limitLogin && !isMultiplayer() ? tr("Sign in again") : tr("Switch account")}
                 </Button>
               </div>
             </div>
@@ -3168,6 +3193,7 @@ export function Chat(props: {
                 <IconButton size="sm" onClick={files.pick} tip={tr("Attach files · or drop or paste them")} label={tr("Attach files")}>
                   <I.clip />
                 </IconButton>
+                <Camera add={files.add} />
                 {/* The model and its reasoning, in the reply box (T3 Code's composer control). */}
                 <ModelTrigger task={task} align="start" />
                 {task.chrome && <span className="chip tiny">Chrome</span>}
