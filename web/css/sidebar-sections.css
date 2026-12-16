@@ -37,7 +37,7 @@
 .side-drawer-list .srow { padding: 5px 8px; }
 .side-drawer-list .srow-title { font-weight: 400; color: var(--ink-muted); }
 .srow.sel { z-index: 1; }
-.srow.sel:not(.prio, .offer) { background: var(--sidebar-sel); }
+.srow.sel:not(.prio, .offer) { background: var(--sidebar-sel); --acts-bg: var(--sidebar-sel); }
 .srow.sel .srow-title { font-weight: 600; }
 .srow-selection { position: absolute; inset: 0; border: 1px solid var(--ink-faint); border-radius: inherit; pointer-events: none; }
 .side-drawer-list .srow.sel .srow-title { color: var(--ink); }
