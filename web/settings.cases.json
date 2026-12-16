@@ -118,7 +118,7 @@
         { "label": "Add provider", "on": ["web", "ios", "android"] },
         { "label": "Preferred AI model" },
         { "label": "Automatic choice prefers" },
-        { "label": "Priority of usage of subscriptions" }
+        { "label": "Priority of usage" }
       ] },
       { "title": "Claude", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Advanced", "rows": [

@@ -5592,13 +5592,13 @@ export function App() {
       })),
       ...(["order", "room"] as const).map((by) => ({
         id: `fallback-${by}`,
-        label: by === "order" ? tr("Next subscription: your order") : tr("Next subscription: most room left"),
+        label: by === "order" ? tr("Next provider: your order") : tr("Next provider: most room left"),
         group: "Taskdesk",
         hint: by === "order" ? tr("Automatic and limits go to your subscriptions in your order (O in ⇧A)") : tr("Automatic and limits go to the subscription with the most usage left (O in ⇧A)"),
         run: () =>
           api
             .saveSettings({ fallback: { by } })
-            .then(() => flash(by === "order" ? tr("Next subscription: your order.") : tr("Next subscription: most room left.")))
+            .then(() => flash(by === "order" ? tr("Next provider: your order.") : tr("Next provider: most room left.")))
             .catch((e) => flash((e as Error).message)),
       })),
       {

@@ -200,7 +200,7 @@ enum SettingsTree {
         static let addProvider = "Add provider" // i18n-ignore
         static let preferredModel = "Preferred AI model" // i18n-ignore
         static let automaticPrefers = "Automatic choice prefers" // i18n-ignore
-        static let subscriptionOrder = "Priority of usage of subscriptions" // i18n-ignore
+        static let subscriptionOrder = "Priority of usage" // i18n-ignore
         static let claude = "Claude" // i18n-ignore
         static let advanced = "Advanced" // i18n-ignore
         static let compactAt = "Compact long chats at" // i18n-ignore

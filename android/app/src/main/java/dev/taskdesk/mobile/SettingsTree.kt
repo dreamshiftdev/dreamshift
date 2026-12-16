@@ -189,7 +189,7 @@ object SettingsTree {
         const val ADD_PROVIDER = "Add provider"
         const val PREFERRED_MODEL = "Preferred AI model"
         const val AUTOMATIC_PREFERS = "Automatic choice prefers"
-        const val SUBSCRIPTION_ORDER = "Priority of usage of subscriptions"
+        const val SUBSCRIPTION_ORDER = "Priority of usage"
         const val CLAUDE = "Claude"
         const val ADVANCED = "Advanced"
         const val COMPACT = "Compact long chats at"

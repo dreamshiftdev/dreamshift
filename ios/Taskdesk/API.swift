@@ -298,7 +298,8 @@ struct PersonalSettings: Decodable, Equatable {
     /// Settings › Chats › To-dos: "simple" (a plain checklist, the default) or "advanced" (board, status, priority;
     /// web/issues.ts todoStyleOf). nil: a server before it, the To-dos tab stays simple and the row hidden.
     var todoStyle: String?
-    struct Fallback: Decodable, Equatable { var by: String; var order: [String] }
+    /// `modes`: the person's own switch per provider, "auto" or "ask" (nil: all at their default, web/api.ts `Fallback`).
+    struct Fallback: Decodable, Equatable { var by: String; var order: [String]; var modes: [String: String]? = nil }
 }
 /// GET /api/speech/prefs: the person's dictation choices that Settings › Voice edits on the phone.
 struct DictationPrefs: Decodable, Equatable {

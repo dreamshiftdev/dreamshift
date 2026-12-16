@@ -3,7 +3,7 @@
 // aside, the numbers follow live (the grip shows on every chip); or focus a chip and move it with ⌥↑ ⌥↓ (or ⌥← ⌥→). The chips stand in a vertical list, all as wide as the widest. "Most room left": the live order, not
 // draggable. Plain pointer events; prefers-reduced-motion turns the sliding off. Rules in suborder.ts (tested).
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { logoKey, type ProviderStatus } from "./api.ts";
+import { logoKey, type ProviderStatus, type SwitchMode } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Logo } from "./Logo.tsx";
 import { useT } from "./i18n.ts";
@@ -28,7 +28,7 @@ const LONG_PRESS = 350;
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const boxOf = (el: HTMLElement): Box => ({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
 
-export function SubChips({ ids, names, auto, providers, room, onOrder }: { ids: string[]; /** A chip's name instead of its provider's (one chip per vendor). */ names?: Record<string, string>; auto: boolean; providers: ProviderStatus[]; room?: (id: string) => number | null; onOrder: (ids: string[]) => void }) {
+export function SubChips({ ids, names, auto, providers, room, modeOf, onMode, onOrder }: { ids: string[]; /** A chip's name instead of its provider's (one chip per vendor). */ names?: Record<string, string>; auto: boolean; providers: ProviderStatus[]; room?: (id: string) => number | null; /** Each provider's switch mode: "auto" (Taskdesk moves a task there by itself) or "ask" (only after you approve). */ modeOf?: (id: string) => SwitchMode; onMode?: (id: string, mode: SwitchMode) => void; onOrder: (ids: string[]) => void }) {
   const tr = useT();
   const list = useRef<HTMLOListElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -176,7 +176,7 @@ export function SubChips({ ids, names, auto, providers, room, onOrder }: { ids: 
 
   const tip = auto ? tr("Automatic order: the one with the most usage left goes first") : tr("Drag to reorder · ⌥↑ ⌥↓");
   return (
-    <ol ref={list} className={`msubs ${auto ? "auto" : ""} ${preview ? "dragging" : ""}`} aria-label={tr("Your subscriptions")}>
+    <ol ref={list} className={`msubs ${auto ? "auto" : ""} ${preview ? "dragging" : ""}`} aria-label={tr("Your providers")}>
       {shown.map((id, i) => {
         const p = providers.find((x) => x.id === id);
         const name = names?.[id] ?? (id === "claude" ? "Claude" : (p?.name ?? id));
@@ -203,6 +203,18 @@ export function SubChips({ ids, names, auto, providers, room, onOrder }: { ids: 
             </span>
             <Logo kind={p ? logoKey(p) : "claude"} size={14} />
             <span className="msub-name">{name}</span>
+            {modeOf && onMode && (
+              <button
+                type="button"
+                className={`msub-mode ${modeOf(id)}`}
+                aria-pressed={modeOf(id) === "ask"}
+                data-tip={modeOf(id) === "ask" ? tr("Asks first before it is used. Click to let Taskdesk switch to it automatically.") : tr("Taskdesk switches to it automatically. Click to ask first instead.")}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => onMode(id, modeOf(id) === "ask" ? "auto" : "ask")}
+              >
+                {modeOf(id) === "ask" ? tr("Ask first") : tr("Auto")}
+              </button>
+            )}
           </li>
         );
       })}

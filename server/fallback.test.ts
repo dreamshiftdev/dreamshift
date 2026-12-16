@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LimitBook, byRoom, cappedUntil, exhaustedUntil, overWindowCap, fallbackOf, firstLive, isSubscription, orderSubscriptions, pickFallback, quotaText, rankFallbacks, resetsIn, roomOf, sameKindFirst, signedOutError, tierModels } from './fallback.ts';
+import { LimitBook, byRoom, cappedUntil, exhaustedUntil, overWindowCap, fallbackOf, firstLive, isSubscription, orderSubscriptions, pickFallback, quotaText, rankFallbacks, resetsIn, roomOf, sameKindFirst, signedOutError, switchModeOf, tierModels, walkOrder } from './fallback.ts';
 
 const c = (id: string, ready = true) => ({ id, ready });
 const none = () => false;
@@ -73,12 +73,56 @@ test('isSubscription: Claude, Antigravity and Codex on a plan; never pay per use
   assert.equal(isSubscription({ kind: 'lmstudio' }, false), false);
 });
 
-test('orderSubscriptions: saved order, then the default provider, then by name (no vendor ranking)', () => {
-  const subs = [{ id: 'claude', name: 'Claude' }, { id: 'codex', name: 'OpenAI Codex' }, { id: 'agy', name: 'Google Antigravity' }];
-  assert.deepEqual(orderSubscriptions(subs, []).map((s) => s.id), ['claude', 'agy', 'codex']);
-  assert.deepEqual(orderSubscriptions(subs, [], 'codex').map((s) => s.id), ['codex', 'claude', 'agy']);
-  assert.deepEqual(orderSubscriptions(subs, ['agy', 'codex']).map((s) => s.id), ['agy', 'codex', 'claude']);
-  assert.deepEqual(orderSubscriptions(subs, ['gone', 'codex'], 'agy').map((s) => s.id), ['codex', 'agy', 'claude']);
+test('orderSubscriptions: saved order first, then Claude, OpenAI, Google, Grok, the rest by name (every kind alike)', () => {
+  const all = [
+    { id: 'or', name: 'OpenRouter', kind: 'openrouter' as const },
+    { id: 'grok', name: 'Grok Build', kind: 'acp' as const, agent: 'grok-build' },
+    { id: 'agy', name: 'Google Antigravity', kind: 'antigravity' as const },
+    { id: 'codex', name: 'OpenAI Codex', kind: 'codex' as const },
+    { id: 'claude', name: 'Claude', kind: 'claude' as const },
+    { id: 'ollama', name: 'Ollama', kind: 'ollama' as const },
+  ];
+  assert.deepEqual(orderSubscriptions(all, []).map((s) => s.id), ['claude', 'codex', 'agy', 'grok', 'ollama', 'or']);
+  assert.deepEqual(orderSubscriptions(all, ['or', 'agy']).map((s) => s.id), ['or', 'agy', 'claude', 'codex', 'grok', 'ollama']);
+  assert.deepEqual(orderSubscriptions(all, ['gone', 'codex']).map((s) => s.id), ['codex', 'claude', 'agy', 'grok', 'ollama', 'or']);
+});
+
+test('fallbackOf keeps the per-provider switch modes and drops invalid ones', () => {
+  assert.deepEqual(fallbackOf(undefined), { by: 'order', order: [], modes: {} });
+  assert.deepEqual(fallbackOf({ by: 'room', order: ['a'], modes: { a: 'ask', b: 'auto', c: 'nope', ' ': 'ask' } }), { by: 'room', order: ['a'], modes: { a: 'ask', b: 'auto' } });
+});
+
+test('switchModeOf: subscriptions auto and everything else ask first by default; the person can flip either', () => {
+  assert.equal(switchModeOf('codex', true, { modes: {} }), 'auto');
+  assert.equal(switchModeOf('openrouter', false, { modes: {} }), 'ask');
+  assert.equal(switchModeOf('openrouter', false, { modes: { openrouter: 'auto' } }), 'auto');
+  assert.equal(switchModeOf('codex', true, { modes: { codex: 'ask' } }), 'ask');
+});
+
+test('walkOrder: down the one order through the auto providers, stop at the first usable one that asks first', () => {
+  const c = (id: string, mode: 'auto' | 'ask', usable = true) => ({ id, mode, usable });
+  const order = [c('a', 'auto'), c('b', 'auto', false), c('c', 'ask'), c('d', 'auto')];
+  const r = walkOrder(order, { id: 'a', mode: 'auto' });
+  assert.deepEqual(r.auto.map((x) => x.id), ['a']);
+  assert.equal(r.stoppedAt?.id, 'c');
+  // An ask provider that is not usable (limited, not ready) is skipped, not a stop.
+  assert.deepEqual(walkOrder([c('a', 'auto'), c('c', 'ask', false), c('d', 'auto')], null).auto.map((x) => x.id), ['a', 'd']);
+  // Nothing asks: every usable one, in order.
+  const none = walkOrder([c('a', 'auto'), c('b', 'auto')], null);
+  assert.deepEqual(none.auto.map((x) => x.id), ['a', 'b']);
+  assert.equal(none.stoppedAt, null);
+  // The first usable one asks: nothing is taken behind it.
+  const first = walkOrder([c('x', 'ask'), c('y', 'auto')], null);
+  assert.deepEqual(first.auto, []);
+  assert.equal(first.stoppedAt?.id, 'x');
+});
+
+test('walkOrder: a task the person moved onto an ask provider goes on below it in the same order, then wraps to the top', () => {
+  const c = (id: string, mode: 'auto' | 'ask', usable = true) => ({ id, mode, usable });
+  const order = [c('a', 'auto'), c('b', 'ask', false), c('c', 'auto'), c('d', 'auto')];
+  // b (approved, now limited) hands on to c, d, then a; a limited auto provider starts at the top again.
+  assert.deepEqual(walkOrder(order, { id: 'b', mode: 'ask' }).auto.map((x) => x.id), ['c', 'd', 'a']);
+  assert.deepEqual(walkOrder(order, { id: 'd', mode: 'auto' }).auto.map((x) => x.id), ['a', 'c', 'd']);
 });
 
 test('roomOf and byRoom: most room left first, unknown last, passed windows ignored', () => {
@@ -92,9 +136,9 @@ test('roomOf and byRoom: most room left first, unknown last, passed windows igno
 });
 
 test('fallbackOf: order by default, cleans the saved list', () => {
-  assert.deepEqual(fallbackOf(undefined), { by: 'order', order: [] });
-  assert.deepEqual(fallbackOf({ by: 'room', order: ['a', 'a', 3, ' b '] }), { by: 'room', order: ['a', 'b'] });
-  assert.deepEqual(fallbackOf({ by: 'x' }), { by: 'order', order: [] });
+  assert.deepEqual(fallbackOf(undefined), { by: 'order', order: [], modes: {} });
+  assert.deepEqual(fallbackOf({ by: 'room', order: ['a', 'a', 3, ' b '] }), { by: 'room', order: ['a', 'b'], modes: {} });
+  assert.deepEqual(fallbackOf({ by: 'x' }), { by: 'order', order: [], modes: {} });
 });
 
 test('tierModels: strong and fast of each subscription from its own list', () => {
