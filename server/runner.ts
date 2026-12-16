@@ -1075,6 +1075,21 @@ export class Inbox implements AsyncIterable<SDKUserMessage> {
   }
   /** Messages an earlier service wrote to the CLI (restore): this attach never writes them itself. */
   private readonly restored = new Set<string>();
+  /** A message an earlier service counted as given is still unread. */
+  hasRestored(): boolean {
+    return [...this.restored].some((uuid) => this.unread.has(uuid));
+  }
+  /** Takes out the restored messages Claude Code never acknowledged (lostRestored): they are no longer unread. */
+  takeRestored(): Pushed[] {
+    const out: Pushed[] = [];
+    for (const uuid of this.restored) {
+      const p = this.unread.get(uuid);
+      this.unread.delete(uuid);
+      if (p) out.push(p);
+    }
+    this.restored.clear();
+    return out;
+  }
   /** The SDK took this message but has not written it to the CLI under the relay yet (it holds it until Claude Code
    *  answers `initialize`): nobody can take it back, and the CLI does not have it either. */
   heldBySdk(uuid: string, relay: Pick<RelayChild, 'gaveUser'> | undefined): boolean {
@@ -1135,6 +1150,8 @@ type Run = {
   /** The last turn ended (a result came) and no new one started yet. */
   idle: boolean;
   idleTimer?: NodeJS.Timeout;
+  /** The session is idle while messages restored from before a restart are still unread (checkRestored). */
+  lostTimer?: NodeJS.Timeout;
   /** Server mode: the Claude account this session runs on (its usage limits count for that account). */
   account?: string | null;
   /** Multiplayer: the systemd unit the session runs in (stop goes through the run-as wrapper). */
@@ -2182,6 +2199,7 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
     // Only this turn's own entry: a newer turn of the task (started while this one ended) keeps its own.
     if (running.get(task.id) === run) running.delete(task.id);
     clearTimeout(run.idleTimer);
+    clearTimeout(run.lostTimer);
     run.inbox.close();
     if (!run.parked) endSubagents(task.id, run.toolEvents);
   }
@@ -2635,7 +2653,10 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
     }
     // A turn ended. Close the session unless a message is still unread or a background subagent still works
     // (its result starts another turn).
-    if (m.type === 'result') closeWhenSettled(run);
+    if (m.type === 'result') {
+      closeWhenSettled(run);
+      checkRestored(task.id, run);
+    }
     // Sensitive sites (sensitive.ts): their sign-ins do not outlive the turn (sites with an open tab stay).
     if (m.type === 'result' && isServer() && !task.incognito) sensitiveAfterTurn(isMultiplayer() ? (task.owner ?? null) : null);
   }
@@ -4405,6 +4426,40 @@ export function promptDropped(taskId: string, run: Pick<Run, 'inbox' | 'promptBl
 
 function closeWhenSettled(run: Run) {
   if (run.idle && run.inbox.unread.size === 0 && run.live.size === 0) run.inbox.close();
+}
+
+/** How long an idle session may keep a message from before a restart unacknowledged before it counts as lost. Claude
+ *  Code takes a message it has right after its turn ends (in milliseconds), so this is long enough. */
+const RESTORED_GRACE = 30_000;
+
+/**
+ * Messages an earlier service counted as given to Claude Code (a reattach restored them as unread) that Claude Code
+ * never acknowledged, while the session is idle: Claude Code never got them (a restart lost them, e.g. while the SDK
+ * held them before #3594). Left unread they kept the session open for ever, the task in Working, and a usage limit hit
+ * by a later message was never handled (a chat "stuck" for 79 minutes). They no longer count as unread: with no
+ * background work the session ends and they start the next turn (a usage limit is handled first); else they go into
+ * the open session now. Returns how many.
+ */
+export function lostRestored(run: Pick<Run, 'inbox' | 'idle' | 'live'>): number {
+  if (!run.idle || !run.inbox.hasRestored()) return 0;
+  const lost = run.inbox.takeRestored();
+  if (run.live.size === 0) run.inbox.close();
+  for (const p of lost) run.inbox.push(p.text, p.evIds);
+  return lost.length;
+}
+
+/** The session went idle (a result, or a reattach of an idle session): checks for lost restored messages after the grace. */
+function checkRestored(taskId: string, run: Run) {
+  clearTimeout(run.lostTimer);
+  if (!run.idle || !run.inbox.hasRestored()) return;
+  run.lostTimer = setTimeout(() => {
+    if (running.get(taskId) !== run || run.detaching || run.parked) return;
+    // Something came meanwhile (a new step, an acknowledgement): look again later.
+    if (Date.now() - (run.lastMsgAt ?? 0) < RESTORED_GRACE) return checkRestored(taskId, run);
+    const n = lostRestored(run);
+    if (n) console.warn(`[${taskId}] ${n} message(s) from before a restart never reached Claude Code: sent again`);
+  }, RESTORED_GRACE);
+  run.lostTimer.unref?.();
 }
 
 const AGENT_TASKS = new Set(['local_agent', 'local_workflow']);
@@ -6845,6 +6900,8 @@ async function reattach(t: Task, snap: RelaySnap, queued: Task['queue'], asked: 
   const provider = getProvider(t.provider);
   let fellBack = false;
   console.log(`[${t.id}] attaching again to its session (offset ${snap.offset}, ${snap.pending.length} open request(s))`);
+  // An idle session that still waits for messages from before a restart: they may never come (checkRestored).
+  checkRestored(t.id, run);
   await driveTurn(t, run, provider, async () => {
     try {
       const task = getTask(t.id) ?? t;
