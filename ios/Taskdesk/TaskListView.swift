@@ -462,17 +462,17 @@ struct TaskListView: View {
         NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: compactColumn) {
             leftPage
                 .animation(.snappy, value: beside)
-                // The list is hidden and shown by our own button in the chat's top bar.
-                .toolbar(removing: .sidebarToggle)
                 // Room for two-line titles; partly folded, the system moves the columns clear of the fold.
                 .navigationSplitViewColumnWidth(min: 320, ideal: 400)
         } detail: {
             rightPage
                 .animation(.snappy, value: beside)
-                // Ours only (fullWidthButton): the system's own showed in the chat's bar only while the list was hidden.
-                .toolbar(removing: .sidebarToggle)
         }
-        .navigationSplitViewStyle(.balanced)
+        // The system's own style and sidebar button, as Apple asks for the iPhone Duo: on the open Duo held upright (and an
+        // iPad in portrait) the list lies over the chat and goes away once a chat is picked; held across, the two
+        // columns sit side by side. A fixed `.balanced` kept the narrow columns side by side upright too, and a button of
+        // our own in place of the system's showed in some poses only (it had to move into ⋯ on the side strip).
+        .navigationSplitViewStyle(.automatic)
         // After a decision that left a task (archive, reminder, a sent answer), with Undo where it can be taken back.
         // In the list at the bottom. An open task shows it itself, as a small pill in its title line (TaskDetailView's
         // topic bar), so it never lies over the top bar's buttons or a card's options.
@@ -565,16 +565,6 @@ struct TaskListView: View {
                                         .keyboardShortcut("[", modifiers: .command)
                                 }
                             }
-                            // Chat full width / Show the list: always a bar button on two columns. On the open iPhone
-                            // Duo it joins the chat's Later · Archive capsule in the side strip (no capsule of its own:
-                            // with a Live Activity in the strip the capsules lay over the tab bar, #3506). It was an item
-                            // of ⋯ there, so the list's button came and went: only the system's own showed, and only
-                            // while the list was hidden.
-                            if split && UIDevice.current.userInterfaceIdiom == .phone {
-                                ToolbarItem(placement: .topBarTrailing) { fullWidthButton }
-                            } else if split {
-                                ToolbarItem(placement: .topBarLeading) { fullWidthButton }
-                            }
                         }
                 } else {
                     ContentUnavailableView(tr("No chat open"), systemImage: "rectangle.stack", description: Text(tr("Pick a chat on the left.")))
@@ -585,18 +575,6 @@ struct TaskListView: View {
             .environment(\.previewBeside, split ? { url in beside = Beside(url: url, fromTask: true, preview: true) } : nil)
             .transition(.move(edge: .leading))
         }
-    }
-
-    /// Chat full width / Show the list, on two columns.
-    private var fullWidthButton: some View {
-        Button {
-            withAnimation(.snappy) { columns = columns == .detailOnly ? .all : .detailOnly }
-        } label: {
-            Label(columns == .detailOnly ? tr("Show the list") : tr("Chat full width"),
-                  systemImage: columns == .detailOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-        }
-        // ⌃⌘S, the shortcut iPad apps use to show and hide the sidebar.
-        .keyboardShortcut("s", modifiers: [.control, .command])
     }
 
     /// Your to-dos: the To-dos tab.
