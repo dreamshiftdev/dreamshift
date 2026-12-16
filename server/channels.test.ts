@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { until } from './testuntil.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-ch-'));
 const data = path.join(dir, 'data');
@@ -18,12 +19,13 @@ const ch = await import('./channels.ts');
 
 // A messenger with buttons that records what it sends.
 const sent: { parts: string[]; choices?: { label: string }[]; card?: string }[] = [];
+let up = true; // false: the messenger reconnects
 let refuse = ''; // the messenger's error for the next send (a blocked bot, a closed socket)
 ch.registerChannel({
   id: 'email',
   label: 'Fake',
   available: () => true,
-  live: () => true,
+  live: () => up,
   linked: () => true,
   format: (md) => md,
   maxLen: 4000,
@@ -229,4 +231,24 @@ test('POST /api/chat/send: a message the messenger refused is an error, not { ok
 test('toPlainText: code keeps its tags and its # lines', () => {
   assert.equal(ch.toPlainText('```bash\n# install deps\necho "<b>hi</b>"\n```'), '# install deps\necho "<b>hi</b>"\n');
   assert.equal(ch.toPlainText('Use `List<String>` and **bold** here'), 'Use List<String> and bold here');
+});
+
+test('what the agent sends while the messenger reconnects goes out in order once it is back', async () => {
+  sent.length = 0;
+  up = false;
+  store.addEvent(task.id, { kind: 'assistant', text: 'The answer.' } as never);
+  const answered = store.addEvent(task.id, { kind: 'ask', question: 'Answered in the app?', options: [{ label: 'Yes' }] } as never);
+  await settle();
+  store.patchEvent(task.id, answered.id, { answered: 'Yes' });
+  const open = store.addEvent(task.id, { kind: 'ask', question: 'Which one?', options: [{ label: 'A' }, { label: 'B' }] } as never);
+  await settle();
+  up = true;
+  await until('the open question', () => sent.some((m) => m.card === open.id), 3000).catch(() => {});
+  assert.deepEqual(
+    sent.map((m) => [m.parts.join('').split('\n')[0], m.choices]),
+    [
+      ['The answer.', undefined],
+      ['❓ **Which one?**', [{ label: 'A' }, { label: 'B' }]],
+    ],
+  );
 });

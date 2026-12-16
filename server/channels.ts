@@ -13,8 +13,9 @@
 // with a one-time link code the person makes in the app (`linkCode`): they send it to the bot once and are allowed
 // from then on. Only the person (never an agent) makes a link code or changes a token.
 //
-// Data per person: <data>/assistant/<person>.json (the chat task, the messenger it answers on). Each adapter keeps
-// its own state under <data>/channels/<channel>/<person>/ (config.json, secret.json, both 0600 in a 0700 folder).
+// Data per person: <data>/assistant/<person>.json (the chat task, the messenger it answers on, the messages that wait
+// for a messenger to connect again). Each adapter keeps its own state under <data>/channels/<channel>/<person>/
+// (config.json, secret.json, both 0600 in a 0700 folder).
 // The chat log (chatlog.ts) stays in <data>/whatsapp/<person>/chat for every messenger.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,7 +25,7 @@ import type { Ctx } from './ctx.ts';
 import { routeLink, shareLink } from '../web/netlinks.ts';
 import { publicHosts } from './mode.ts';
 import { meshName } from './routes/router.ts';
-import { isMultiplayer, getPerson } from './people.ts';
+import { isMultiplayer, getPerson, listPeople } from './people.ts';
 import { DATA_DIR, getEvents, getTask, listTasks, onChange, type ChatEvent, type Task } from './store.ts';
 import { joinVoice, saveVoice, voiceResult } from './voice.ts';
 import { agentEntry, appendChat } from './chatlog.ts';
@@ -90,15 +91,20 @@ export const keyOf = (person: string | null) => (person && /^[a-z0-9_-]+$/i.test
 
 // ---------- the person's chat (which task, which messenger) ----------
 
-/** `n`: the number of the person's last message ("[#12]"), kept so numbers go on after a restart. */
-type ChatState = { taskId: string | null; via: ChannelId | null; n?: number };
+/** A message to the person's chat: an event of a chat task (its text is made when it goes out, for the messenger that
+ *  takes it, and a question answered by then does not go out), or a text as it is. */
+type ChatMsg = { at: number; log?: boolean } & ({ task: string; event: string } | Outgoing);
+type Outgoing = { text: string; media: string[]; choices?: { label: string }[]; card?: string };
+/** `n`: the number of the person's last message ("[#12]"), kept so numbers go on after a restart. `waiting`: messages
+ *  made while no linked messenger was connected, oldest first. */
+type ChatState = { taskId: string | null; via: ChannelId | null; n?: number; waiting?: ChatMsg[] };
 const stateFile = (person: string | null) => path.join(DATA_DIR, 'assistant', `${keyOf(person)}.json`);
 
 /** The chat task and the messenger it answers on. Before this file existed the WhatsApp config held the task. */
 export function chatState(person: string | null): ChatState {
   try {
     const s = JSON.parse(fs.readFileSync(stateFile(person), 'utf8')) as Partial<ChatState>;
-    return { taskId: s.taskId ?? null, via: s.via && CHANNEL_IDS.includes(s.via) ? s.via : null, ...(typeof s.n === 'number' ? { n: s.n } : {}) };
+    return { taskId: s.taskId ?? null, via: s.via && CHANNEL_IDS.includes(s.via) ? s.via : null, ...(typeof s.n === 'number' ? { n: s.n } : {}), ...(s.waiting?.length ? { waiting: s.waiting } : {}) };
   } catch {
     try {
       const wa = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'whatsapp', keyOf(person), 'config.json'), 'utf8')) as { taskId?: string | null };
@@ -458,7 +464,7 @@ export function cardDone(ev: DoneEv, buttons = false, lang: Language = 'en'): st
 
 /** What an event of the chat task sends (markdown, media, a card's choices), or null. */
 /** `before`: the agent's text right before the event (`textBefore`); a card that only repeats it leaves its question out. */
-export function outgoingMd(ev: ChatEvent, buttons = false, lang: Language = 'en', before: string | null = null): { text: string; media: string[]; choices?: { label: string }[]; card?: string } | null {
+export function outgoingMd(ev: ChatEvent, buttons = false, lang: Language = 'en', before: string | null = null): Outgoing | null {
   if (ev.hidden) return null;
   if (ev.kind === 'assistant') return ev.text.trim() ? { text: ev.text, media: [] } : null;
   if (ev.kind === 'ask') {
@@ -734,33 +740,81 @@ function checkMedia(person: string | null, c: Channel, media: string[]) {
   );
 }
 
-/** Sends markdown (and media, and a card's choices) to the person's chat, in order, on the messenger they use. */
+/** How long a message waits for a messenger to connect again. */
+const WAIT_MS = 24 * 60 * 60_000;
+/** The people whose chat has waiting messages (`ChatState.waiting`). */
+const waitingFor = new Set<string | null>();
+
+/** Sends markdown (and media, and a card's choices) to the person's chat, in order, on the messenger they use. While a
+ *  linked messenger reconnects the message waits for it. */
 /** `strict`: the returned promise fails when this message did not go out (the queue goes on either way), and a file the
- *  messenger cannot send stops the whole message. */
+ *  messenger cannot send stops the whole message; it never waits. */
 export function say(person: string | null, md: string, media: string[] = [], o: { log?: boolean; choices?: { label: string }[]; card?: string; via?: Channel; strict?: boolean } = {}): Promise<void> {
-  const key = keyOf(person);
-  const job = (queues.get(key) ?? Promise.resolve()).then(async () => {
-    const c = o.via ?? replyChannel(person);
-    if (!c) {
-      if (o.strict) throw new Error('No messenger is connected');
-      return;
-    }
-    if (o.strict) checkMedia(person, c, media);
-    if (o.log !== false) appendChat(person, { ...agentEntry(Date.now(), md), ...(media.length ? { text: [md, ...media.map((f) => `[sent ${path.basename(f)}]`)].join('\n') } : {}) });
-    const re = replyRef(md);
-    const q = re.ref ? refMsg(person, re.ref) : undefined;
-    const parts = chunks(re.text, c.maxLen).map((p) => c.format(p)).filter((p) => p.trim());
-    await c.send(person, { parts, media, ...(o.choices?.length ? { choices: o.choices, ...(o.card ? { card: o.card } : {}) } : {}), ...(q && q.channel === c.id ? { quote: q.native } : {}) });
-  });
-  const safe = job.catch((e) => console.error(`[chat] ${key}: send failed: ${(e as Error).message}`));
-  queues.set(key, safe);
-  return o.strict ? job : safe;
+  return post(person, { at: Date.now(), text: md, media, choices: o.choices, card: o.card, log: o.log }, o);
 }
 
-/** One line from Dreamshift itself to the person's chat while a messenger is up (logins.ts: a connector that broke);
- *  nothing otherwise. It goes past the chat task: the agent does not see it. */
+function post(person: string | null, m: ChatMsg, o: { via?: Channel; strict?: boolean } = {}): Promise<void> {
+  const job = inTurn(person, async () => {
+    await sendWaiting(person);
+    const c = o.via && (o.strict || o.via.live(person)) ? o.via : replyChannel(person);
+    if (c) {
+      if (o.strict && 'text' in m) checkMedia(person, c, m.media);
+      return sendOn(c, person, m);
+    }
+    if (o.strict) throw new Error('No messenger is connected');
+    if (!linkedLabels(person).length) return;
+    writeChatState(person, { waiting: [...(chatState(person).waiting ?? []), m] });
+    waitingFor.add(person);
+  });
+  return o.strict ? job : job.catch(() => {});
+}
+
+/** Runs after the person's earlier messages; a failure is logged and the next one goes on. */
+function inTurn(person: string | null, run: () => Promise<void>): Promise<void> {
+  const key = keyOf(person);
+  const job = (queues.get(key) ?? Promise.resolve()).then(run);
+  queues.set(key, job.catch((e) => console.error(`[chat] ${key}: send failed: ${(e as Error).message}`)));
+  return job;
+}
+
+/** Sends what waits, oldest first, once a messenger is connected. Only in the person's turn (`inTurn`). */
+async function sendWaiting(person: string | null): Promise<void> {
+  for (;;) {
+    const [m, ...rest] = chatState(person).waiting ?? [];
+    if (!m) return;
+    const late = Date.now() - m.at >= WAIT_MS;
+    const c = replyChannel(person);
+    if (!c && !late) return void waitingFor.add(person);
+    // Off the list before it goes out: a service that stops in the middle never sends it twice.
+    writeChatState(person, { waiting: rest });
+    if (late || !c) console.error(`[chat] ${keyOf(person)}: message of ${new Date(m.at).toISOString()} not sent: no messenger was connected for 24 hours`);
+    else await sendOn(c, person, m).catch((e) => console.error(`[chat] ${keyOf(person)}: send failed: ${(e as Error).message}`));
+  }
+}
+
+async function sendOn(c: Channel, person: string | null, m: ChatMsg): Promise<void> {
+  const out = 'event' in m ? eventMd(person, m.task, m.event, c) : m;
+  if (!out) return;
+  const { text: md, media, choices, card } = out;
+  if (m.log !== false) appendChat(person, { ...agentEntry(Date.now(), md), ...(media.length ? { text: [md, ...media.map((f) => `[sent ${path.basename(f)}]`)].join('\n') } : {}) });
+  const re = replyRef(md);
+  const q = re.ref ? refMsg(person, re.ref) : undefined;
+  const parts = chunks(re.text, c.maxLen).map((p) => c.format(p)).filter((p) => p.trim());
+  await c.send(person, { parts, media, ...(choices?.length ? { choices, ...(card ? { card } : {}) } : {}), ...(q && q.channel === c.id ? { quote: q.native } : {}) });
+}
+
+/** What an event of the chat sends on this messenger (buttons or numbers); null for a question that is not open any more. */
+function eventMd(person: string | null, task: string, id: string, c: Channel): Outgoing | null {
+  const events = getEvents(task);
+  const ev = events.find((e) => e.id === id);
+  if (!ev || (ev.kind === 'ask' && !openAsk([ev]))) return null;
+  // The card's question already went out as the agent's text just before: only the hint (and buttons) follow.
+  return outgoingMd(ev, !!c.buttons, langOf(person), ev.kind === 'ask' ? textBefore(events, id) : null);
+}
+
+/** One line from Dreamshift itself to the person's chat (logins.ts: a connector that broke); nothing without a linked
+ *  messenger. It goes past the chat task: the agent does not see it. */
 export async function notifyChat(person: string | null, text: string): Promise<void> {
-  if (!chatLive(person)) return;
   await say(person, ownWords(person, text));
 }
 
@@ -825,15 +879,22 @@ export function startChannels() {
     // Text right after an open question in the same turn ("Waiting for your pick.", or the question once more in
     // other words): the question is the message (whatsappNote: no text after ask_user).
     if (m.event.kind === 'assistant' && afterOpenAsk(getEvents(task.id), m.event.id)) return;
-    const c = replyChannel(person);
-    // The card's question already went out as the agent's text just before: only the hint (and buttons) follow.
-    const before = m.event.kind === 'ask' ? textBefore(getEvents(task.id), m.event.id) : null;
-    const out = outgoingMd(m.event, !!c?.buttons, langOf(person), before);
-    if (!out) return;
+    if (!outgoingMd(m.event)) return;
     remember(m.event.id);
-    // The same messenger the text was made for (buttons or numbers), even if `via` changes meanwhile.
-    void say(person, out.text, out.media, { choices: out.choices, card: out.card, ...(c ? { via: c } : {}) });
+    void post(person, { at: Date.now(), task: task.id, event: m.event.id });
   });
+  // Messages that waited when the service stopped go on waiting.
+  for (const person of isMultiplayer() ? listPeople().map((p) => p.id) : [null]) {
+    const list = chatState(person).waiting ?? [];
+    for (const w of list) if ('event' in w) remember(w.event);
+    if (list.length) waitingFor.add(person);
+  }
+  setInterval(() => {
+    for (const person of [...waitingFor]) {
+      waitingFor.delete(person); // sendWaiting adds them again while something waits
+      void inTurn(person, () => sendWaiting(person)).catch(() => {});
+    }
+  }, 500).unref();
   typing ??= setInterval(() => {
     for (const t of listTasks()) {
       if (!t.busy || !isChatTask(t)) continue;
