@@ -102,9 +102,9 @@
 .df-node small { color: var(--ink-muted); font-size: var(--fs-xs); }
 .df-icons { position: relative; display: inline-flex; gap: 6px; align-items: center; justify-content: center; height: 34px; padding: 0 11px; border-radius: var(--radius-md); background: var(--surface-hover); color: var(--ink); }
 .df-icons svg { width: 17px; height: 17px; }
-.df-node.main { min-width: 132px; padding: 14px 20px; border-radius: var(--radius-lg); background: var(--ink); color: var(--bg); box-shadow: 0 8px 22px color-mix(in srgb, var(--ink) 14%, transparent); }
-.df-node.main b { color: var(--bg); }
-.df-node.main .df-icons { width: 32px; height: 32px; padding: 0; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--bg) 14%, transparent); color: var(--bg); }
+.df-node.main { min-width: 132px; padding: 14px 20px; border-radius: var(--radius-lg); background: var(--surface-hover); color: var(--ink); border: 1px solid var(--line); }
+.df-node.main b { color: var(--ink); }
+.df-node.main .df-icons { width: 32px; height: 32px; padding: 0; border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line-soft); }
 .df-live { position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 3px color-mix(in srgb, var(--live) 28%, transparent); animation: df-pulse 2s ease-in-out infinite; }
 .df-link { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
 .df-link small { display: inline-flex; align-items: center; gap: 3px; color: var(--ink-muted); font-size: var(--fs-xs); white-space: nowrap; }
