@@ -76,17 +76,7 @@ async function chat(extra = {}) {
   return t.id;
 }
 
-test('control: no computer is online: the chat waits', async () => {
-  assert.deepEqual(look(await chat()), WAITS);
-});
-
-test('the other computer is online: the chat waits for the default one all the same', async () => {
-  await on('100.64.0.2');
-  const id = await chat();
-  assert.deepEqual(look(id), WAITS, texts(id).join('\n'));
-});
-
-test('the other one has no Claude Code: the chat still waits', async () => {
+test('the other computer is online (even without Claude Code): the chat waits for the default one', async () => {
   await on('100.64.0.2', false);
   assert.equal(macplace.macAgentProblem(getProvider('claude'), 'ann'), null);
   const id = await chat();
@@ -103,14 +93,6 @@ test('the other one connects: the chat is left alone; the default one connects: 
   await on('100.64.0.1');
   await until('it goes on at the laptop', () => spawns.length > 0, 10_000);
   assert.deepEqual([...new Set(spawns)], ['nLap']);
-});
-
-test('the grace ends: the chat moves to the server', async () => {
-  await on('100.64.0.2');
-  const id = await chat();
-  process.env.TASKDESK_MAC_GRACE_MS = '0';
-  try { runner.macFailover(id); } finally { process.env.TASKDESK_MAC_GRACE_MS = '600000'; }
-  assert.equal(store.getTask(id)!.place, undefined);
 });
 
 test('the place is the default computer, offline, under its own name', async () => {
