@@ -462,16 +462,16 @@ export function accountOfConnector(person: string, connector: string): Account |
   return CONNECTOR.test(connector) ? allAccountsOf(person).find((a) => a.connector === connector) : undefined;
 }
 
-/** The task's active grant for this account that covers the mode (write covers read). */
-export function activeGrant(taskId: string, accountId: string, mode: Mode): Grant | undefined {
+/** The task's active grant for this person's account that covers the mode (write covers read). */
+export function activeGrant(taskId: string, accountId: string, mode: Mode, person: string): Grant | undefined {
   sweep();
-  return load().grants.find((g) => g.taskId === taskId && g.account === accountId && g.state === 'active' && (mode === 'read' || g.mode === 'write') && tokens.has(g.id));
+  return load().grants.find((g) => g.person === person && g.taskId === taskId && g.account === accountId && g.state === 'active' && (mode === 'read' || g.mode === 'write') && tokens.has(g.id));
 }
 
-/** The task's open request for this account that covers the mode, if any. */
-export function pendingGrant(taskId: string, accountId: string, mode: Mode): Grant | undefined {
+/** The task's open request for this person's account that covers the mode, if any. */
+export function pendingGrant(taskId: string, accountId: string, mode: Mode, person: string): Grant | undefined {
   sweep();
-  return load().grants.find((g) => g.taskId === taskId && g.account === accountId && g.state === 'pending' && (mode === 'read' || g.mode === 'write'));
+  return load().grants.find((g) => g.person === person && g.taskId === taskId && g.account === accountId && g.state === 'pending' && (mode === 'read' || g.mode === 'write'));
 }
 
 export function request(input: { person: string; taskId: string; taskTitle: string; account: Account; mode?: Mode; reason: string; minutes?: number }): Grant {
