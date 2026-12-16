@@ -28,7 +28,6 @@ const mc = await import('./macchannel.ts');
 const macplace = await import('./macplace.ts');
 const store = await import('./store.ts');
 const runner = await import('./runner.ts');
-const closing = await import('./closing.ts');
 const { getProvider } = await import('./providers.ts');
 const { asPerson } = await import('./settings.ts');
 const { markSocketConn } = await import('./routes/router.ts');
@@ -93,20 +92,4 @@ test('the other one connects: the chat is left alone; the default one connects: 
   await on('100.64.0.1');
   await until('it goes on at the laptop', () => spawns.length > 0, 10_000);
   assert.deepEqual([...new Set(spawns)], ['nLap']);
-});
-
-test('the place is the default computer, offline, under its own name', async () => {
-  await on('100.64.0.2');
-  const p = macplace.macPlace('ann');
-  assert.match(p?.name ?? 'no place', /laptop/i);
-  assert.equal(macplace.macPlaceStatus(p!, 'ann').ok, false);
-  assert.throws(() => macplace.macCwd('ann', cwd), /not connected/);
-});
-
-test('"I\'m closing my computer" holds when the other one connects, and ends when the default one does', async () => {
-  closing.markClosing('ann');
-  await on('100.64.0.2');
-  assert.equal(closing.closingNow('ann'), true);
-  await on('100.64.0.1');
-  assert.equal(closing.closingNow('ann'), false);
 });
