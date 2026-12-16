@@ -4,7 +4,7 @@
 // agents are whole agents without a quick call, so they are not offered.
 import { KINDS, accountOf, modelName, listProviders, providerModels, readKeyFor, tierModelsFor, type Provider } from '../providers.ts';
 import { isMultiplayer } from '../people.ts';
-import { defaultProvider, looksReady } from '../modelready.ts';
+import { defaultProvider, looksReady, subscriptionsShown } from '../modelready.ts';
 import { providerRank } from '../../web/vendors.ts';
 import { openModel } from '../openmodels.ts';
 
@@ -89,6 +89,42 @@ export async function mainCleanupModel(person: string | null | undefined, provid
   if (p.kind === 'openrouter') return { provider: p.id, model: cheapOpen() };
   const model = use.model || p.models.find(Boolean);
   return model ? { provider: p.id, model } : null;
+}
+
+/** The cheap model of one provider for the clean-up: Haiku on Claude, a subscription's fast model, OpenRouter's cheap
+ *  open model, an endpoint's first model. null: no quick call or no model known. */
+async function cheapModelOf(p: Provider, tiers: Tiers, cheapOpen: () => string): Promise<string | null> {
+  if (!QUICK_KINDS.has(p.kind)) return null;
+  if (p.kind === 'claude') return 'haiku';
+  if (AGENT_KINDS.has(p.kind)) return (await tiers(p)).fast || null;
+  if (p.kind === 'openrouter') return cheapOpen();
+  return p.models.find(Boolean) ?? null;
+}
+
+/** Automatic (no pick): the models the clean-up tries in turn, at most `max`. First the main provider's cheap model
+ *  (`mainCleanupModel`), then the cheap model of each other subscription in the person's order (Settings › AI
+ *  providers, the same order a chat falls back in when a subscription runs out: fallback.ts), ready ones only. So a
+ *  Claude that is out of quota hands the clean-up to Codex or Antigravity, as it hands over chats; a provider paid per
+ *  use (OpenRouter, an API key) only when it is the main provider. */
+export async function autoCleanupModels(
+  person: string | null | undefined,
+  providers: Provider[] = listProviders(),
+  cheapOpen = () => openModel('cheap'),
+  tiers: Tiers = tiersOf(person),
+  ready: (p: Provider) => boolean = (p) => looksReady(p, person ?? null),
+  subs: () => Provider[] = () => subscriptionsShown(person ?? null, providers),
+  max = 3,
+): Promise<{ provider: string; model: string }[]> {
+  const out: { provider: string; model: string }[] = [];
+  const main = await mainCleanupModel(person, providers, cheapOpen, tiers);
+  if (main) out.push(main);
+  for (const p of subs()) {
+    if (out.length >= max) break;
+    if (accountOf(p) || out.some((c) => c.provider === p.id) || !ready(p)) continue;
+    const model = await cheapModelOf(p, tiers, cheapOpen).catch(() => null);
+    if (model) out.push({ provider: p.id, model });
+  }
+  return out;
 }
 
 /** One clean-up through the chosen provider and model. `context`: what follows the transcript in the message (the box's
