@@ -584,6 +584,12 @@ export const I = {
       <path d="M5 12h14M13 6l6 6-6 6" />
     </Svg>
   ),
+  handover: () => (
+    <Svg size={15}>
+      <path d="M3 12h11M10 7l5 5-5 5" />
+      <circle cx="19" cy="12" r="2.5" />
+    </Svg>
+  ),
   swap: () => (
     <Svg>
       <path d="M4 8h14l-3-3M20 16H6l3 3" />
@@ -784,5 +790,5 @@ export function RowMark({ mark, label: own }: { mark: RowMarkKind; label?: strin
 const ROW_MARK_LABEL: Record<RowMarkKind, string> = { // i18n-ignore
   // i18n-ignore
   working: 'Working', question: 'Needs you', passkey: 'Waits for your passkey', error: 'Error', limit: 'Limit',
-  done: 'Done', later: 'Later', workflow: 'Workflow', archived: 'Archived', idle: 'Idle',
+  done: 'Done', later: 'Later', workflow: 'Scheduled', archived: 'Archived', idle: 'Idle',
 };

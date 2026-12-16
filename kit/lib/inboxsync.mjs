@@ -894,14 +894,18 @@ export async function readable({ fetcher = fetch, dir = CONFIG_DIR } = {}) {
 
 // ---- sending (the person's Send: exactly the approved text, in the same conversation) ----
 
-/** "A <a@x>, \"B, C\" <b@x>" → its addresses, commas inside quotes kept. */
+/** "A <a@x>, \"B, C\" <b@x>" → its addresses, commas inside quotes kept. A semicolon separates too, as Outlook copies
+ *  a list ("a@x; b@x"), so what New mail accepts (web/mailview.ts splitAddressList) is also what it sends. A group
+ *  (RFC 5322: "Team: a@x, b@x;", and "undisclosed-recipients:;" of a mail sent only in Bcc) gives its members: the
+ *  label before the colon is no address, and the semicolon ends the group. */
 export function splitAddresses(v) {
   const out = []
   let cur = ''
   let quoted = false
   for (const ch of String(v ?? '')) {
     if (ch === '"') quoted = !quoted
-    if (ch === ',' && !quoted) {
+    if (ch === ':' && !quoted && !/[@<]/.test(cur)) cur = ''
+    else if ((ch === ',' || ch === ';') && !quoted) {
       if (cur.trim()) out.push(cur.trim())
       cur = ''
     } else cur += ch
@@ -1314,6 +1318,8 @@ export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
         html: html ?? undefined,
         text: html ? undefined : clip(tidyText(parts.text ?? '')) || undefined,
         from: header(m.payload, 'From').slice(0, 400),
+        // Where a reply goes (gmailReply answers Reply-To before From): the compose shows it in To.
+        replyTo: header(m.payload, 'Reply-To').slice(0, 400) || undefined,
         to: header(m.payload, 'To').slice(0, 2000) || undefined,
         cc: header(m.payload, 'Cc').slice(0, 2000) || undefined,
         files: parts.files.slice(0, 30).map(f => ({ name: f.name, size: f.size, mime: f.mime })),

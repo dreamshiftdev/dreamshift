@@ -47,7 +47,7 @@ enum SettingsTree {
         Entry(id: "passwords", label: "Passwords and keys", group: "Connections", icon: "lock.shield"), // i18n-ignore
         Entry(id: "secrets", label: "Keys", group: "Connections", icon: "key", parent: "passwords"), // i18n-ignore
         Entry(id: "browser", label: "Agent browser", group: "Connections", icon: "globe"), // i18n-ignore
-        Entry(id: "chats", label: "Chat apps", group: "Connections", icon: "bubble.left.and.bubble.right"), // i18n-ignore
+        Entry(id: "chats", label: "Messenger apps", group: "Connections", icon: "bubble.left.and.bubble.right"), // i18n-ignore
         Entry(id: "webhooks", label: "Webhooks", group: "Connections", icon: "link"), // i18n-ignore
         Entry(id: "mac", label: "Your computer", group: "Taskdesk", icon: "laptopcomputer"), // i18n-ignore
         Entry(id: "places", label: "Environments", group: "Taskdesk", icon: "macbook.and.iphone"), // i18n-ignore
@@ -75,8 +75,8 @@ enum SettingsTree {
         ]
     }
 
-    /// Settings › Chats (`BehaviorView`): how the task list, Needs you and new tasks act. The Inbox and Bring in
-    /// sessions blocks are the computer's (web only).
+    /// Settings › Chats (`BehaviorView`): how the task list, Needs you and new tasks act. Bring in
+    /// sessions is the computer's (web only). The Inbox switch is Settings › App › Advanced (web only).
     enum Behavior {
         static let taskList = "Chat list" // i18n-ignore
         static let workingSeparately = "Working chats in their own tab" // i18n-ignore
@@ -100,12 +100,14 @@ enum SettingsTree {
         ]
     }
 
-    /// Settings › Notifications (`NotificationsView`): push to this phone, then the kinds that reach it.
+    /// Settings › Notifications (`NotificationsView`): push to this phone, its sound when a task needs you, then the kinds
+    /// that reach it.
     enum Notifications {
         static let notifications = "Notifications" // i18n-ignore
+        static let sound = "Sound when a chat needs you" // i18n-ignore
         static let reaches = "What reaches this device" // i18n-ignore
         static let groups = [
-            Group(title: "", rows: [notifications]),
+            Group(title: "", rows: [notifications, sound]),
             Group(title: reaches, rows: []),
         ]
     }
@@ -132,24 +134,29 @@ enum SettingsTree {
         ]
     }
 
-    /// Settings › App (`AppView`): the app itself: its language, Developer tools, links, how this phone feels, help.
+    /// Settings › App (`AppView`): the app itself: its language, Developer tools, visible sections, links, how this phone feels, help.
     enum App {
         static let language = "Language" // i18n-ignore
         static let developer = "Developer tools" // i18n-ignore
         static let clipboard = "Agents may use the clipboard" // i18n-ignore
+        static let sidebar = "Sidebar" // i18n-ignore
+        static let later = "Later" // i18n-ignore
+        static let scheduled = "Scheduled" // i18n-ignore
+        static let todos = "To-dos" // i18n-ignore
+        static let bots = "Bots" // i18n-ignore
         static let links = "Links" // i18n-ignore
         static let openLinks = "Open links in" // i18n-ignore
         static let thisDevice = "This device" // i18n-ignore
         static let fullWidth = "Chat full width on a wide screen" // i18n-ignore
         static let haptics = "Haptics" // i18n-ignore
-        static let quickLink = "Quick link" // i18n-ignore
         static let help = "Help" // i18n-ignore
         static let welcomeTour = "Welcome tour" // i18n-ignore
         static let privacy = "Privacy policy" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [language, developer, clipboard]),
+            Group(title: sidebar, rows: [later, scheduled, todos, bots]),
             Group(title: links, rows: [openLinks]),
-            Group(title: thisDevice, rows: [fullWidth, haptics, quickLink]),
+            Group(title: thisDevice, rows: [fullWidth, haptics]),
             Group(title: help, rows: [welcomeTour, privacy]),
         ]
     }
@@ -285,12 +292,12 @@ enum SettingsTree {
 
     /// Settings › Your computer (`MacView`): the computer (Computer use, Import, Closing), Security, then the phone's own
     /// blocks (the computer's requests this phone approves with Approve commands first, and its access now) and the
-    /// Command history. This computer (keep awake, private chats) is the computer's own (web only).
+    /// Command history. This computer (keep awake) is the computer's own (web only).
     enum Mac {
         /// The Computer use module's own switch (agents use apps on the computer, Cua Driver).
         static let computerUse = "Computer use" // i18n-ignore
         static let importFromComputer = "Import from your computer" // i18n-ignore
-        static let closing = "Closing your computer? Move its tasks here first" // i18n-ignore
+        static let closing = "Closing your computer? Move its chats here first" // i18n-ignore
         static let security = "Security" // i18n-ignore
         static let runWithoutAsking = "Run on my computer without asking" // i18n-ignore
         static let approveFirst = "Approve commands first" // i18n-ignore
@@ -317,9 +324,9 @@ enum SettingsTree {
         static let computers = "Computers" // i18n-ignore
         static let phones = "Phones" // i18n-ignore
         static let sshEnvironments = "SSH environments" // i18n-ignore
-        static let whereNewTasks = "Where new tasks run" // i18n-ignore
-        static let useComputer = "Use my computer for tasks" // i18n-ignore
-        static let tasksAtOnce = "Tasks on my computer at once" // i18n-ignore
+        static let whereNewTasks = "Where new chats run" // i18n-ignore
+        static let useComputer = "Use my computer for chats" // i18n-ignore
+        static let tasksAtOnce = "Chats on my computer at once" // i18n-ignore
         static let sharedLinks = "Shared links" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [addPhone, addComputer, addServer, addSSH]),
@@ -338,7 +345,7 @@ enum SettingsTree {
         static let byProvider = "By provider" // i18n-ignore
         static let perDay = "Per day" // i18n-ignore
         static let perPerson = "Per person" // i18n-ignore
-        static let perTask = "Per task" // i18n-ignore
+        static let perTask = "Per chat" // i18n-ignore
         static let groups = [
             Group(title: whatYouPay, rows: []),
             Group(title: byProvider, rows: []),
@@ -365,7 +372,7 @@ enum SettingsTree {
         ]
     }
 
-    /// Settings › Chat apps (`ChatAppsView`): the Personal assistant's own switch on top, then one row per messenger
+    /// Settings › Messenger apps (`ChatAppsView`): the Personal assistant's own switch on top, then one row per messenger
     /// that opens its page.
     enum Chats {
         static let assistant = "Personal assistant" // i18n-ignore
@@ -395,7 +402,7 @@ enum SettingsTree {
         static let create = "Create webhook" // i18n-ignore
         static let name = "Name" // i18n-ignore
         static let folder = "Default folder" // i18n-ignore
-        static let allowReply = "May reply to existing tasks" // i18n-ignore
+        static let allowReply = "May reply to existing chats" // i18n-ignore
         static let token = "Secret token" // i18n-ignore
         static let groups = [
             Group(title: newURL, rows: []),
@@ -408,7 +415,7 @@ enum SettingsTree {
     enum Browser {
         static let liveView = "Live view" // i18n-ignore
         static let exits = "Network exit per site" // i18n-ignore
-        static let signOut = "Sign out after each task" // i18n-ignore
+        static let signOut = "Sign out after each chat" // i18n-ignore
         /// On the child pages Network exit per site and Sign out after each task (not in the spec).
         static let addSite = "Add a site" // i18n-ignore
         /// On the child page Network exit per site (not in the spec, like the web's `browser-sites`).

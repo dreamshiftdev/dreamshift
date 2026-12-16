@@ -68,10 +68,10 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: The app connects to your Taskdesk server over the Taskdesk network.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID unlocks a protected account or a website login when you approve an agent's request.
-        INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing QR code from Taskdesk, and take photos to attach to a task.
+        INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing QR code from Taskdesk, and take photos to attach to a chat.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictation records your voice and turns it into text, on this device or in Taskdesk.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Dictation shows your words live while you speak, and can make the final text on this device.
-        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Save images and videos from a task to your photos.
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Save images and videos from a chat to your photos.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: Taskdesk/Info.plist
@@ -103,6 +103,7 @@ targets:
     sources:
       - TaskdeskNotify
       - Taskdesk/PushSeal.swift
+      - Taskdesk/PushSound.swift  # the phone's "Sound when a task needs you" on a task's push
       - Taskdesk/I18n.swift  # tr(): the app's language, without the App Group: the phone's own language (L10n)
       - path: Taskdesk/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
         buildPhase: resources

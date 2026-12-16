@@ -117,15 +117,19 @@ function oauthKey(item: Record<string, unknown> | null, name: string, url: strin
 }
 
 /** OAuth for an HTTP connector with this Mac's login. A refresh is written back, so Claude Code here keeps working. */
-function keychainAuth(name: string, url: string): OAuthClientProvider {
+export function keychainAuth(name: string, url: string): OAuthClientProvider {
   let kept: OAuthEntry | null = null; // a refresh the Keychain did not take
-  const entry = (): OAuthEntry | null => {
+  // The SDK reads redirectUrl and clientMetadata sync, after it awaited clientInformation(): the last read's value.
+  let redirectUri: string | undefined;
+  const entry = async (): Promise<OAuthEntry | null> => {
     if (kept) return kept;
-    const item = readLive();
+    const item = await readLive();
     const k = oauthKey(item, name, url);
-    return k ? ((item!.mcpOAuth as Record<string, OAuthEntry>)[k] ?? null) : null;
+    const e = k ? ((item!.mcpOAuth as Record<string, OAuthEntry>)[k] ?? null) : null;
+    redirectUri = e?.redirectUri;
+    return e;
   };
-  const redirect = () => entry()?.redirectUri ?? 'http://localhost/callback';
+  const redirect = () => redirectUri ?? 'http://localhost/callback';
   return {
     get redirectUrl() {
       return redirect();
@@ -133,12 +137,12 @@ function keychainAuth(name: string, url: string): OAuthClientProvider {
     get clientMetadata() {
       return { redirect_uris: [redirect()], client_name: 'Claude Code' };
     },
-    clientInformation() {
-      const e = entry();
+    async clientInformation() {
+      const e = await entry();
       return e?.clientId ? { client_id: e.clientId, ...(e.clientSecret ? { client_secret: e.clientSecret } : {}) } : undefined;
     },
-    tokens() {
-      const e = entry();
+    async tokens() {
+      const e = await entry();
       if (!e?.accessToken) return undefined;
       return {
         access_token: e.accessToken,
@@ -147,10 +151,10 @@ function keychainAuth(name: string, url: string): OAuthClientProvider {
         ...(e.expiresAt ? { expires_in: Math.max(0, Math.round((e.expiresAt - Date.now()) / 1000)) } : {}),
       };
     },
-    saveTokens(t) {
+    async saveTokens(t) {
       const fresh = { accessToken: t.access_token, ...(t.refresh_token ? { refreshToken: t.refresh_token } : {}), ...(t.expires_in ? { expiresAt: Date.now() + t.expires_in * 1000 } : {}) };
       try {
-        updateLive((item) => {
+        await updateLive((item) => {
           const k = oauthKey(item, name, url);
           if (!k) return;
           const all = item.mcpOAuth as Record<string, OAuthEntry>;
@@ -158,7 +162,7 @@ function keychainAuth(name: string, url: string): OAuthClientProvider {
         });
         kept = null;
       } catch (e) {
-        kept = { ...(entry() ?? {}), ...fresh };
+        kept = { ...((await entry()) ?? {}), ...fresh };
         console.error(`taskdesk: ${name}: the refreshed login could not be saved to the Keychain (${(e as Error).message}); it is kept in memory`);
       }
     },
