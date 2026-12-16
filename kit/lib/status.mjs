@@ -123,7 +123,9 @@ export function statusCommand(args, o) {
       return console.log(`- ${LABEL[sec]}: ${titleOf(gone)}`)
     }
     case 'move': {
-      const [from, which, to] = [section(words[0]), words[1], words[2] && section(words[2])]
+      // The to-section is the last word; the words between it and the from-section name the item (number or title).
+      const [from, to] = [section(words[0]), words.length > 2 && section(words.at(-1))]
+      const which = words.slice(1, -1).join(' ')
       if (!which || !to) throw new Error('taskdesk status move <section> <number|words> <to-section>')
       const it = changeStatus(o.by, s => {
         const [x] = (s[from] ??= []).splice(find(s[from], which), 1)
@@ -302,6 +304,7 @@ export function handoffCommand({ brief, command, open } = {}) {
   if (!command && !open) return console.log(text)
   const cmd = claudeCommand(text)
   if (!open) return console.log(cmd)
+  if (process.platform !== 'darwin') throw new Error(`--open requires macOS Terminal.app. Run this in a POSIX shell:\n${cmd}`)
   const esc = cmd.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
   const r = spawnSync('osascript', ['-e', `tell application "Terminal" to do script "${esc}"`, '-e', 'tell application "Terminal" to activate'], { encoding: 'utf8' })
   if (r.status !== 0) throw new Error(`Could not open a Terminal window (${(r.stderr || '').trim()}). Run it yourself:\n${cmd}`)

@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 // kit.ts, the multiplayer connector routes and the person's session connectors, against a fake sudo, a fake run-as
 // wrapper and a fake taskdesk (no root, no systemd, no real kit): argv, key values on stdin only, JSON parsing,
 // timeouts, the gateway sign-in round trip and that one person never reaches the other's kit.
@@ -26,8 +27,8 @@ const opt = (f) => (args.includes(f) ? args[args.indexOf(f) + 1] : undefined);
 const [cmd, sub, name] = pos;
 const out = (o) => process.stdout.write(JSON.stringify(o));
 if (cmd === 'list') out({ connectors: Object.entries(st.connectors).map(([n, c]) => ({ name: n, type: 'http', kind: c.kind, state: c.state, waitsFor: c.waitsFor ?? [], describe: n + ' thing' })) });
-else if (cmd === 'gateway' && sub === 'status') out({ person: user.slice(3), port: 7391, connectors: Object.entries(st.connectors).map(([n, c]) => ({ name: n, kind: c.kind, ...(c.kind === 'login' ? { signedIn: !!st.logins[n], renews: true } : {}) })) });
-else if (cmd === 'gateway' && sub === 'login' && args.includes('--start')) out({ connector: name, url: 'https://auth.example.com/authorize?redirect_uri=' + encodeURIComponent(opt('--redirect')) + (opt('--redirect').startsWith('http://127.0.0.1:') ? '&state=s1' : ''), state: 's1', expiresAt: '2030-01-01T00:00:00Z' });
+else if (cmd === 'gateway' && sub === 'status') out({ person: user.slice(3), port: 7391, connectors: Object.entries(st.connectors).map(([n, c]) => ({ name: n, kind: c.kind, ...(c.kind === 'login' ? { signedIn: !!st.logins[n], renews: true } : {}), ...(c.level ? { level: c.level } : {}), ...(c.clear !== undefined ? { clear: c.clear } : {}), ...(c.sealed !== undefined ? { sealed: c.sealed } : {}) })) });
+else if (cmd === 'gateway' && sub === 'login' && args.includes('--start')) out({ connector: name, url: 'https://auth.example.com/authorize?redirect_uri=' + encodeURIComponent(opt('--redirect')) + (opt('--redirect').startsWith('http://127.0.0.1:') || opt('--redirect').startsWith('https://signin.example.com:8444/') ? '&state=s1' : ''), state: 's1', expiresAt: '2030-01-01T00:00:00Z' });
 else if (cmd === 'gateway' && sub === 'login' && opt('--finish')) {
   const u = new URL(opt('--finish'));
   if (u.searchParams.get('state') !== 's1') { out({ ok: false, connector: name, error: 'Unknown or expired sign-in.' }); process.exit(1); }
@@ -113,6 +114,7 @@ after(() => {
 });
 
 const argvLog = () => (fs.existsSync(path.join(log, 'argv')) ? fs.readFileSync(path.join(log, 'argv'), 'utf8') : '');
+const stopLog = () => (fs.existsSync(path.join(log, 'stop')) ? fs.readFileSync(path.join(log, 'stop'), 'utf8') : '');
 const state = (user: string) => JSON.parse(fs.readFileSync(path.join(dir, `${user}.json`), 'utf8'));
 async function call(person: string | null, method: string, p: string, body?: unknown, host = 'td.example.com') {
   // http.request, not fetch: fetch does not let a caller set Host.
@@ -151,8 +153,9 @@ test('kitJson: no JSON, a JSON error and a timeout are errors with the kit messa
   const t0 = Date.now();
   await assert.rejects(kit.kitText(alice, ['hang'], { timeoutMs: 300 }), /took too long/);
   assert.ok(Date.now() - t0 < 5000);
-  for (let i = 0; i < 100 && !fs.existsSync(path.join(log, 'stop')); i++) await new Promise((r) => setTimeout(r, 30));
-  assert.match(fs.readFileSync(path.join(log, 'stop'), 'utf8'), /td-kit-alice-/);
+  // The wrapper's `echo … >> stop` creates the file before it writes the line: wait for the line, not the file.
+  for (let i = 0; i < 100 && !/td-kit-alice-/.test(stopLog()); i++) await new Promise((r) => setTimeout(r, 30));
+  assert.match(stopLog(), /td-kit-alice-/);
 });
 
 test('setKey: the value goes on stdin, never into argv; the gateway key is off limits', async () => {
@@ -217,6 +220,7 @@ test('gateway sign-in: start returns the link, the callback finishes it for its 
   const start = await call('alice', 'POST', '/api/connectors/login', { name: 'notion' });
   assert.equal(start.status, 200);
   assert.match(String(start.json.url), /^https:\/\/auth\.example\.com\/authorize\?redirect_uri=https%3A%2F%2Ftd\.example\.com%2Foauth%2Fcb%2Falice%2Fnotion$/);
+  assert.doesNotMatch(argvLog().split('\n').filter(l => l.includes('gateway login notion --start')).at(-1) ?? '', /--client-id/);
   // Bob cannot finish Alice's sign-in, nor can a request without a person or on an unknown host.
   assert.equal((await call('bob', 'GET', '/oauth/cb/alice/notion?code=c&state=s1')).status, 403);
   assert.equal((await call(null, 'GET', '/oauth/cb/alice/notion?code=c&state=s1')).status, 403);
@@ -279,7 +283,7 @@ test('a desktop app on the Taskdesk network signs in through its own loopback li
   try {
     const none = await call('alice', 'POST', '/api/logins/login', { name: 'notion' });
     assert.equal(none.status, 400);
-    assert.match(String(none.json.error), /Sign in from the desktop app/);
+    assert.match(String(none.json.error), /sign in from the desktop app/i);
     // Only http://127.0.0.1:<port>/oauth/cb, never Taskdesk's own ports or another host.
     for (const redirect of ['https://evil.example.com/oauth/cb', 'http://127.0.0.1:5270/oauth/cb', 'http://localhost:43210/oauth/cb', 'http://127.0.0.1:43210/x'])
       assert.equal((await call('alice', 'POST', '/api/logins/login', { name: 'notion', redirect })).status, 400, redirect);
@@ -351,4 +355,69 @@ test('waitsForOf: a key the gateway names but the store lacks is what the connec
   assert.deepEqual(waitsForOf([], { keys: ['X_KEY'], protected: 'google' }, have), []);
   assert.deepEqual(waitsForOf([], { keys: ['X_KEY'] }, null), []);
   assert.deepEqual(waitsForOf([], undefined, have), []);
+});
+
+test('a cancelled kit request never starts the wrapper', async () => {
+  const before = argvLog();
+  await assert.rejects(kit.kitJson(alice, ['list'], { signal: AbortSignal.abort() }), /cancelled/);
+  assert.equal(argvLog(), before);
+});
+
+test('completed kit calls release their abort listeners on success and failure', async () => {
+  const { signal } = new AbortController();
+  await kit.kitJson(alice, ['list'], { signal });
+  assert.equal(getEventListeners(signal, 'abort').length, 0);
+  await assert.rejects(kit.kitJson(alice, ['garbage'], { signal }), /did not print JSON/);
+  assert.equal(getEventListeners(signal, 'abort').length, 0);
+});
+
+test('gatewayStatus preserves sealed and clear flags for connseal', async () => {
+  const file = path.join(dir, 'td-alice.json');
+  const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+  st.connectors['google-clear'] = { kind: 'local', state: 'registered', level: 'approval', clear: true, sealed: false };
+  st.connectors['google-sealed'] = { kind: 'local', state: 'registered', level: 'approval', clear: false, sealed: true };
+  fs.writeFileSync(file, JSON.stringify(st));
+  try {
+    const status = await kit.gatewayStatus(alice);
+    const clearRow = status.connectors.find((c) => c.name === 'google-clear');
+    const sealedRow = status.connectors.find((c) => c.name === 'google-sealed');
+    assert.equal(clearRow?.level, 'approval');
+    assert.equal(clearRow?.clear, true);
+    assert.equal(clearRow?.sealed, undefined);
+    assert.equal(sealedRow?.level, 'approval');
+    assert.equal(sealedRow?.sealed, true);
+    assert.equal(sealedRow?.clear, undefined);
+  } finally {
+    delete st.connectors['google-clear'];
+    delete st.connectors['google-sealed'];
+    fs.writeFileSync(file, JSON.stringify(st));
+  }
+});
+
+test("the phones' Connect a service says how each service connects and what to add (as the web's Connect)", async () => {
+  const { catalogFor } = await import('./routes/logins.ts');
+  const list = catalogFor(['notion']);
+  const notion = list.find((e) => e.id === 'notion');
+  assert.deepEqual({ how: notion?.how, add: notion?.add, connected: notion?.connected }, { how: 'login', add: 'com.notion/mcp', connected: 'notion' });
+  const slack = list.find((e) => e.id === 'slack');
+  assert.equal(slack?.how, 'key');
+  assert.equal(slack?.connected, null);
+});
+
+test('gateway sign-in on the own address: the kit gets the client metadata document as --client-id', async () => {
+  const S = await import('./signinreturn.ts');
+  const fake = { tick: async () => {}, stop: async () => {}, port: () => 8444, problem: () => null };
+  S.setSigninReturn({ cfg: { host: 'signin.example.com', port: 8444, addr: '127.0.0.1', cert: 'x' }, l: fake });
+  try {
+    const r = await call('alice', 'POST', '/api/connectors/login', { name: 'notion' });
+    assert.equal(r.status, 200);
+    // On the own address the browser gets the bound start link, not the provider's address.
+    assert.match(String(r.json.url), /^https:\/\/signin\.example\.com:8444\/oauth\/start\/[A-Za-z0-9_-]+$/);
+    assert.match(
+      argvLog(),
+      /-- gateway login notion --start --redirect https:\/\/signin\.example\.com:8444\/oauth\/cb\/alice\/notion --client-id https:\/\/signin\.example\.com:8444\/oauth\/client-metadata\/alice\/notion\.json --json/,
+    );
+  } finally {
+    S.setSigninReturn(null);
+  }
 });

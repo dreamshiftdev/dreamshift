@@ -1,6 +1,7 @@
 // Bug reports to the Taskdesk team (bugreport.ts, docs/bug-reports.md). Every client uses the same calls:
 //   GET  /api/bug-reports              the person's sent reports, whether offers are on, whether sending is on
-//   POST /api/bug-reports/preview      the report exactly as it would leave (masked; the screenshot as its size)
+//   POST /api/bug-reports/preview      the report exactly as it would leave (masked; the screenshot as its size), and
+//                                      `issue` {title, body, url}: it as a GitHub issue for the dialogs' fallback
 //   POST /api/bug-reports              send it (the person's own click only, never an agent)
 //   GET  /api/bug-reports/<id>         an offered report (from an offer card's "See it first"), as a preview
 //   POST /api/bug-reports/github       take it to GitHub instead (the preferred way): a new task opens the issue and the fix
@@ -19,7 +20,7 @@ import { getSettings, saveSettings, userName } from '../settings.ts';
 import { githubReportOf, startGithubReport } from './tasks.ts';
 import { githubLogin } from '../github.ts';
 import { getPerson } from '../people.ts';
-import { buildReport, getStored, offerDraft, offerReport, overLimit, previewOf, reportRepo, reportUrl, reportsOf, sendReport, SCREENSHOT_MAX_BYTES, type BuildInput, type ClientInfo, type Parts } from '../bugreport.ts';
+import { buildReport, getStored, issueOf, offerDraft, offerReport, overLimit, prefilledIssueUrl, previewOf, reportRepo, reportUrl, reportsOf, sendReport, SCREENSHOT_MAX_BYTES, type BuildInput, type ClientInfo, type Parts } from '../bugreport.ts';
 
 const BODY = Math.ceil(SCREENSHOT_MAX_BYTES * 1.4) + 64 * 1024;
 
@@ -27,7 +28,7 @@ const BODY = Math.ceil(SCREENSHOT_MAX_BYTES * 1.4) + 64 * 1024;
 function inputOf(ctx: Ctx, body: Record<string, unknown>): BuildInput | { error: string; status: number } {
   const taskId = typeof body.task === 'string' && body.task ? body.task : null;
   const task = taskId ? getTask(taskId) : null;
-  if (taskId && (!task || !can(ctx, task, 'read'))) return { error: 'No such task.', status: 404 };
+  if (taskId && (!task || !can(ctx, task, 'read'))) return { error: 'No such chat.', status: 404 };
   const inc = (body.include && typeof body.include === 'object' ? body.include : {}) as Partial<Record<keyof Parts, unknown>>;
   const include: Partial<Parts> = {};
   for (const k of ['system', 'errors', 'steps', 'screenshot'] as const) if (typeof inc[k] === 'boolean') include[k] = inc[k] as boolean;
@@ -41,6 +42,7 @@ function inputOf(ctx: Ctx, body: Record<string, unknown>): BuildInput | { error:
     include,
     client: (body.client && typeof body.client === 'object' ? body.client : undefined) as ClientInfo | undefined,
     clientErrors: Array.isArray(body.clientErrors) ? (body.clientErrors as unknown[]).filter((x): x is string => typeof x === 'string') : undefined,
+    clientPerf: Array.isArray(body.clientPerf) ? (body.clientPerf as unknown[]).filter((x): x is string => typeof x === 'string') : undefined,
     screenshot: typeof body.screenshot === 'string' ? body.screenshot : null,
   };
 }
@@ -62,17 +64,17 @@ export function register(router: Router) {
       // "self": the asking agent's task; in single-user mode the actor is 'system' and `via` names the task.
       const taskId = raw === 'self' ? (ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via ?? '') : raw;
       const task = getTask(taskId);
-      if (!task || !can(ctx, task, 'reply')) return json(res, 404, { error: 'No such task.' });
+      if (!task || !can(ctx, task, 'reply')) return json(res, 404, { error: 'No such chat.' });
       // An agent's issue text (bug or idea) for the person to approve: a card with the text and Send (offerDraft).
       if (typeof body.text === 'string' && body.text.trim()) {
         // Only the task's own agent (or the person): another task's agent would replace this task's open card.
-        if (byOf(ctx, task.id).foreign) return json(res, 403, { ok: false, error: 'Only the agent of this task puts its card up.' });
+        if (byOf(ctx, task.id).foreign) return json(res, 403, { ok: false, error: 'Only the agent of this chat puts its card up.' });
         const r = offerDraft(task.id, body.kind === 'idea' ? 'idea' : 'bug', String(body.title ?? ''), body.text);
         if (!r.ok) return json(res, 400, { ok: false, error: `Not shown: ${r.why}.` });
         // One open card at a time: it replaces the agent's earlier open card (not one whose command waits for a computer).
         for (const a of openAsks(task.id)) if (a.id !== r.card && !waitsForComputer(a)) closeAsk(task.id, a.id, 'Replaced by a newer card.');
         updateTask(task.id, { status: 'input', pending: 'ask' });
-        return json(res, 200, { ok: true, report: r.id, text: `Shown to ${userName(task.owner ?? null) || 'the person'} on a card with the exact text and a Send button. End your turn now. Send is the approval: Taskdesk then starts a task that posts it and tells you; a message from them means they want a change (put the new text up the same way).` });
+        return json(res, 200, { ok: true, report: r.id, text: `Shown to ${userName(task.owner ?? null) || 'the person'} on a card with the exact text and the buttons Report it (via GitHub) and Report it (via Email). End your turn now. Their click is the approval: via GitHub Taskdesk starts a chat that posts it, via Email it goes to support@taskdesk.dev; either way you are told. A message from them means they want a change (put the new text up the same way).` });
       }
       const summary = String(body.summary ?? '').trim().slice(0, 500);
       if (!summary) return json(res, 400, { error: 'summary: one sentence about what went wrong' });
@@ -106,7 +108,10 @@ export function register(router: Router) {
       // An offered report previews as it will be sent: its source and error summary.
       const offered = typeof body.offer === 'string' ? getStored(body.offer) : null;
       const mine = offered && (offered.person ?? null) === (ctx.person ?? null) ? offered : null;
-      return json(res, 200, { report: previewOf(buildReport({ ...input, ...(mine ? { source: mine.report.source, summary: mine.report.summary, id: mine.id } : {}) })), sending: reportUrl() !== null });
+      const report = buildReport({ ...input, ...(mine ? { source: mine.report.source, summary: mine.report.summary, id: mine.id } : {}) });
+      // `issue`: the report as a GitHub issue for the dialog's fallback (Copy report, Open a prefilled GitHub issue).
+      const issue = issueOf(report);
+      return json(res, 200, { report: previewOf(report), sending: reportUrl() !== null, issue: { ...issue, url: prefilledIssueUrl(reportRepo(), issue) } });
     }
     if (parts.length === 3 && method === 'GET') {
       const s = getStored(parts[2]);

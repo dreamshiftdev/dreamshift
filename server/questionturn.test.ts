@@ -4,6 +4,7 @@
 // Runs against a fake sudo, a fake run-as wrapper and a fake Claude Code speaking the SDK's stream-json.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { until as pollUntil } from './testuntil.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -71,6 +72,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     out({ type: 'control_request', request_id: doneCall, request: { subtype: 'mcp_message', server_name: 'taskdesk', message: { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'report_done', arguments: { summary: ANSWER } } } } });
     return;
   }
+  if (JSON.stringify(m.message).includes('import fail')) { said('m1', 'Stripe says usage limit reached.'); return end('Stripe says usage limit reached.'); }
   out({ type: 'assistant', message: { id: 'm1', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'text', text: 'Because the cache was cold.' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 } }, parent_tool_use_id: null, session_id: sid, uuid: 'a1' });
   out({ type: 'result', subtype: 'success', is_error: false, result: 'Because the cache was cold.', session_id: sid, total_cost_usd: 0, duration_ms: 1, duration_api_ms: 1, num_turns: 1, usage: {}, modelUsage: {}, permission_denials: [], uuid: 'r1' });
   process.exit(0);
@@ -120,12 +122,14 @@ process.on('exit', () => {
   } catch {}
 });
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async (what: string, ok: () => boolean, ms = 10_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await wait(50)) if (ok()) return;
-  const dump = store.listTasks().map((t) => [t.id, t.status, t.pending, store.getEvents(t.id).map((e) => e.kind)]);
-  assert.fail(`timed out: ${what} ${JSON.stringify(dump)} ${fs.readdirSync(log)}`);
-};
+const until = (what: string, ok: () => boolean, ms = 10_000) =>
+  pollUntil(what, ok, ms, {
+    poll: 50,
+    detail: () => {
+      const dump = store.listTasks().map((t) => [t.id, t.status, t.pending, store.getEvents(t.id).map((e) => e.kind)]);
+      return `${JSON.stringify(dump)} ${fs.readdirSync(log)}`;
+    },
+  });
 const newTask = () => store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
 
 test('a question after a done card: the answer shows with the done card, the message is stamped asks', async () => {
@@ -210,4 +214,12 @@ test('a question only on a done task: the answer is stored once, no second done 
   assert.deepEqual(dones.map((e) => e.id), [d.id], 'no second done card');
   assert.equal(openDoneOf(evs as never)?.id, d.id, 'the done card from before shows again under the answer');
   assert.equal(store.getTask(task.id)?.status, 'input');
+});
+
+test("an answer that names another service's usage limit is an answer, not Claude at its limit (#3393)", async () => {
+  const task = newTask();
+  await send(task.id, 'Why did the import fail?', 'wait', 'person', undefined, { person: 'sam' });
+  await until('the turn ended', () => !isRunning(task.id));
+  assert.equal(store.getTask(task.id)?.pending, 'reply');
+  assert.ok(store.getEvents(task.id).some((e) => e.kind === 'assistant' && e.text === 'Stripe says usage limit reached.'));
 });

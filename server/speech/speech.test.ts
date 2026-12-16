@@ -13,7 +13,7 @@ process.env.TASKDESK_SPEECH_MODELS = path.join(tmp, 'models');
 process.env.HF_HOME = path.join(tmp, 'hf');
 
 const { SPEECH_MODELS, effectiveLanguage, recommend, setupModel, speechModel } = await import('./catalog.ts');
-const { prefsOf } = await import('./prefs.ts');
+const { prefsOf, automaticEngines } = await import('./prefs.ts');
 const { cloudRequest, customUrl } = await import('./cloud.ts');
 const { removeSpeechFillerWords, makeSpeechTextCorrector } = await import('./words.ts');
 const store = await import('./store.ts');
@@ -49,6 +49,11 @@ test('effectiveLanguage: the only language, the pick, auto when it detects, else
   assert.equal(effectiveLanguage({ languages: ['en', 'de'], supportsLanguageDetection: false }, 'de'), 'de');
   assert.equal(effectiveLanguage({ languages: ['en', 'de'], supportsLanguageDetection: true }, 'auto'), 'auto');
   assert.equal(effectiveLanguage({ languages: ['de', 'en'], supportsLanguageDetection: false }, 'auto'), 'en');
+});
+
+test('automaticEngines: Apple Speech first where it runs (a Mac on macOS 26), else the local model, then the old path', () => {
+  assert.deepEqual(automaticEngines({ apple: true }), ['apple', 'local', 'legacy']);
+  assert.deepEqual(automaticEngines({ apple: false }), ['local', 'legacy']);
 });
 
 test('prefsOf: defaults, unknown values dropped, a custom address only with http(s)', () => {
@@ -95,6 +100,7 @@ test('cloud: each provider gets its own address, key header and fields', () => {
 
 test('words: filler words out, the dictionary spells names', () => {
   assert.equal(removeSpeechFillerWords('Um, I think, uh, we should go.', 'en'), 'I think, we should go.');
+  assert.equal(removeSpeechFillerWords('Hm, ähm, ich wollte öhm kurz fragen, ähem.', 'de'), 'ich wollte kurz fragen,');
   const fix = makeSpeechTextCorrector(['Taskdesk'], [{ term: 'Taskdesk', aliases: ['task desk'] }]);
   assert.equal(fix('Open task desk now'), 'Open Taskdesk now');
 });
@@ -131,13 +137,50 @@ test('store: downloads with resume, checks the hash, refuses a wrong file', asyn
   }
 });
 
+test('store: fetchInto rejects cleanly when opening the output file fails instead of crashing', async () => {
+  const body = crypto.randomBytes(256);
+  const m = { id: 'test/eisdir', revision: 'r', filename: 'eisdir.gguf', size: 1_000_000, sha256: '0'.repeat(64) };
+  const part = path.join(store.MODELS_DIR, 'eisdir.gguf.part');
+  fs.mkdirSync(part, { recursive: true });
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(body, { status: 206 })) as typeof fetch;
+  try {
+    await assert.rejects(
+      store.fetchInto(m, part, { downloaded: 0, abort: new AbortController() }),
+      (err: NodeJS.ErrnoException) => err.code === 'EISDIR',
+    );
+  } finally {
+    globalThis.fetch = real;
+    fs.rmSync(part, { recursive: true, force: true });
+  }
+});
+
 test('clean-up without a pick: a cheap model of the main provider', async () => {
   const { mainCleanupModel } = await import('./llm.ts');
   const prov = (id: string, kind: string, models: string[] = []) => ({ id, name: id, kind, models }) as never;
-  assert.deepEqual(mainCleanupModel(null, [prov('claude', 'claude')]), { provider: 'claude', model: 'haiku' });
-  assert.deepEqual(mainCleanupModel(null, [prov('or', 'openrouter')], () => 'cheap/model'), { provider: 'or', model: 'cheap/model' });
-  assert.deepEqual(mainCleanupModel(null, [prov('ol', 'ollama', ['qwen3'])]), { provider: 'ol', model: 'qwen3' });
-  assert.equal(mainCleanupModel(null, [prov('cx', 'codex')]), null);
+  const tiers = async (p: { kind: string }) => (p.kind === 'codex' ? { strong: 'gpt-big', fast: 'gpt-mini' } : p.kind === 'antigravity' ? { strong: 'gemini-pro', fast: 'gemini-flash' } : { strong: '', fast: '' });
+  const none = async () => ({ strong: '', fast: '' });
+  assert.deepEqual(await mainCleanupModel(null, [prov('claude', 'claude')]), { provider: 'claude', model: 'haiku' });
+  assert.deepEqual(await mainCleanupModel(null, [prov('or', 'openrouter')], () => 'cheap/model'), { provider: 'or', model: 'cheap/model' });
+  assert.deepEqual(await mainCleanupModel(null, [prov('ol', 'ollama', ['qwen3'])]), { provider: 'ol', model: 'qwen3' });
+  // Every subscription gets its own cheap model: ChatGPT (Codex) and Gemini (Antigravity) too.
+  assert.deepEqual(await mainCleanupModel(null, [prov('cx', 'codex')], undefined, tiers), { provider: 'cx', model: 'gpt-mini' });
+  assert.deepEqual(await mainCleanupModel(null, [prov('ag', 'antigravity')], undefined, tiers), { provider: 'ag', model: 'gemini-flash' });
+  assert.equal(await mainCleanupModel(null, [prov('cx', 'codex')], undefined, none), null);
+});
+
+test('clean-up choices: every subscription offers its fast and strong model', async () => {
+  const { cleanupChoices } = await import('./llm.ts');
+  const prov = (id: string, kind: string, models: string[] = []) => ({ id, name: id, kind, models }) as never;
+  const tiers = async (p: { kind: string }) => (p.kind === 'codex' ? { strong: 'gpt-big', fast: 'gpt-mini' } : { strong: '', fast: '' });
+  const out = await cleanupChoices(null, [prov('claude', 'claude'), prov('cx', 'codex'), prov('codex-2', 'codex'), prov('ag', 'antigravity'), prov('kiro', 'acp')], tiers);
+  assert.deepEqual(
+    out.map((c) => [c.provider, c.models]),
+    [
+      ['claude', ['haiku', 'sonnet']],
+      ['cx', ['gpt-mini', 'gpt-big']],
+    ],
+  );
 });
 
 test('Taskdesk is always in the dictionary but never listed', async () => {
@@ -220,4 +263,37 @@ test('fitsMachine: large models are not offered on a computer without a GPU', as
   assert.equal(fitsMachine(large, 'cpu'), false);
   assert.equal(fitsMachine(small, 'cpu'), true);
   assert.equal(fitsMachine(small, undefined), false);
+});
+
+test('prefsOf: snippets and learned words are normalized and deduplicated', async () => {
+  const { prefsOf, automaticEngines } = await import('./prefs.ts');
+  const p = prefsOf({
+    words: [
+      { term: 'AcmeCorp', aliases: [], learned: true },
+      { term: 'acmecorp', aliases: [] },
+      { term: 'Taskdesk', aliases: [], learned: true },
+    ],
+    snippets: [
+      { cue: 'my link', text: 'https://example.com' },
+      { cue: 'MY LINK', text: 'https://duplicate.example.com' },
+      { cue: 'x', text: 'too short cue' },
+      { cue: 'empty text', text: '   ' },
+    ],
+  });
+  assert.deepEqual(p.words, [{ term: 'AcmeCorp', aliases: [], learned: true }]);
+  assert.deepEqual(p.snippets, [{ cue: 'my link', text: 'https://example.com' }]);
+});
+
+test('learnSpeechWords: adds cleaned words, skips builtins, keeps hand-added casing', async () => {
+  const { learnSpeechWords, setSpeechPrefs, speechPrefs } = await import('./prefs.ts');
+  setSpeechPrefs(null, { words: [{ term: 'MyBrand', aliases: [] }] });
+  const r1 = learnSpeechWords(null, ['AcmeCorp.', 'mybrand', 'Taskdesk', 'a', 'one two three four five']);
+  assert.deepEqual(r1.added, ['AcmeCorp']);
+  assert.deepEqual(speechPrefs(null).words, [
+    { term: 'MyBrand', aliases: [] },
+    { term: 'AcmeCorp', aliases: [], learned: true },
+  ]);
+  const r2 = learnSpeechWords(null, ['acmecorp']);
+  assert.deepEqual(r2.added, []);
+  assert.equal(speechPrefs(null).words[1]?.term, 'acmecorp');
 });

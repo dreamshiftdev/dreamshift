@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Codex } from '@openai/codex-sdk';
 import { ENGINES, ENGINE_IDS, can, unsupported, type EngineCaps } from './engines.ts';
-import { KINDS, LOOP_KINDS, elsewhereProblem, engineOf, type Provider } from './providers.ts';
+import { KINDS, LOOP_KINDS, elsewhereProblem, engineOf, runsElsewhere, type Provider } from './providers.ts';
 import { SECRET_KEYS, runAsCommand } from './runas.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -36,7 +36,15 @@ test('unsupported says why, in words, and null when the engine can', () => {
       else assert.match(why!, /My provider/);
     }
   assert.equal(unsupported('codex', 'rewind', 'Codex'), null);
+  assert.equal(unsupported('antigravity', 'rewind', 'Gemini'), null);
   assert.equal(unsupported('antigravity', 'compact', 'Gemini'), null);
+  assert.equal(unsupported('acp', 'compact', 'ACP'), null);
+  assert.equal(unsupported('acp', 'rewind', 'ACP'), null);
+  assert.equal(unsupported('loop', 'rewind', 'Loop'), null);
+  for (const e of ENGINE_IDS) {
+    assert.equal(can(e, 'rewind'), true, `${e}.rewind`);
+    assert.equal(can(e, 'compact'), true, `${e}.compact`);
+  }
 });
 
 test('other places follow the engine caps, then the address', (t) => {
@@ -48,13 +56,19 @@ test('other places follow the engine caps, then the address', (t) => {
   assert.equal(elsewhereProblem(p('claude'), 'Box', 'Here'), null);
   assert.equal(elsewhereProblem(p('openrouter'), 'Box', 'Here'), null);
   assert.match(elsewhereProblem(p('ollama'), 'Box', 'Here')!, /listens at/);
-  for (const kind of ['codex', 'antigravity'] as const) {
-    assert.equal(can(engineOf(p(kind)), 'elsewhere'), false);
-    assert.match(elsewhereProblem(p(kind), 'Box', 'Here')!, /runs only on Here/);
-  }
+  // Codex runs on both too, with that machine's own install and sign-in (codexlaunch.ts, codexbroker.ts).
+  assert.equal(can(engineOf(p('codex')), 'elsewhere'), true);
+  assert.equal(can(engineOf(p('codex')), 'ssh'), true);
+  assert.equal(elsewhereProblem(p('codex'), 'Box', 'Here'), null);
+  assert.equal(elsewhereProblem(p('codex'), 'Box', 'Here', true), null);
+  // Antigravity runs on both, with that machine's own install and sign-in; "Auto" still keeps it here.
+  assert.equal(elsewhereProblem(p('antigravity'), 'Box', 'Here'), null);
+  assert.equal(elsewhereProblem(p('antigravity'), 'Box', 'Here', true), null);
+  assert.equal(runsElsewhere(p('antigravity')), false);
+  assert.equal(runsElsewhere(p('claude')), true);
   // On the own loop OpenRouter runs only here (in the service's process).
   process.env.TASKDESK_OWN_LOOP = '1';
-  assert.match(elsewhereProblem(p('openrouter'), 'Box', 'Here')!, /runs only on Here/);
+  assert.match(elsewhereProblem(p('openrouter'), 'Box', 'Here')!, /runs only on here/);
 });
 
 test('the run-as wrapper and runas.ts agree on modes and secret keys', () => {
@@ -144,6 +158,36 @@ test('codexas.ts refuses without a person to run as', async () => {
   await assert.rejects(codex.startThread({ skipGitRepoCheck: true }).run('x'), /not an agent user|codexas/);
 });
 
+test('Codex keeps the JSONL failure when exec exits with only the stdin banner', async () => {
+  const { codexStreamFailure, codexExitFailure } = await import('./runner.ts');
+  const provider = { id: 'codex', kind: 'codex' as const, name: 'OpenAI Codex', models: [''] };
+  const exit = 'Codex Exec exited with code 1: Reading prompt from stdin...\n';
+  const show = (outcome: Parameters<typeof codexExitFailure>[0]) => codexExitFailure(outcome, exit, provider, 'Alice');
+  const credits = { error: null, limit: null };
+  const text = 'Your workspace is out of credits. Ask your workspace owner to refill in order to continue.';
+  codexStreamFailure(credits, text);
+  codexStreamFailure(credits, text); // Both `error` and `turn.failed` carry the same message.
+  assert.deepEqual(credits, { error: null, limit: { text, resetsAt: null } });
+  assert.equal(show(credits), null);
+
+  const failure = { error: null, limit: null };
+  codexStreamFailure(failure, 'The selected model is unavailable.');
+  assert.equal(show(failure), 'The selected model is unavailable.');
+  assert.equal(show({ error: null, limit: null }), 'Codex stopped (exit code 1) without saying why. Send the message again to go on.');
+  assert.match(show({ error: '401 Unauthorized', limit: null }) ?? '', /not signed in for Alice/);
+});
+
+test('a Codex exit without a failure of its own drops the banner and connector warnings, keeps real errors', async () => {
+  const { codexExitText } = await import('./runner.ts');
+  const warn = (s: string) => `2026-12-14T01:06:00.965720Z  WARN codex_mcp_startup: MCP server unavailable server_name="${s}" reason="initialization failed"`;
+  const noise = `Codex Exec exited with code 1: Reading prompt from stdin...\n${warn('a')}\n${warn('a')}\n`;
+  assert.equal(codexExitText(noise), 'Codex stopped (exit code 1) without saying why. Send the message again to go on.');
+  const real = `${noise}2026-12-14T01:08:37.000000Z ERROR codex_exec: stream disconnected before completion\n`;
+  assert.equal(codexExitText(real), 'Codex Exec exited with code 1: 2026-12-14T01:08:37.000000Z ERROR codex_exec: stream disconnected before completion');
+  assert.equal(codexExitText('Codex Exec exited with code 2: \x1b[31merror: unexpected argument\x1b[0m'), 'Codex Exec exited with code 2: error: unexpected argument');
+  assert.equal(codexExitText('something else'), 'something else');
+});
+
 test('a Codex turn without a sign-in says how to sign in, not the raw transport error', async () => {
   const { CODEX_SIGNED_OUT, codexSignedOut } = await import('./runner.ts');
   assert.ok(CODEX_SIGNED_OUT.test('Codex Exec exited with code 1: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header'));
@@ -152,6 +196,7 @@ test('a Codex turn without a sign-in says how to sign in, not the raw transport 
   assert.match(agySignedOut({ id: 'agy', kind: 'antigravity', name: 'Google Antigravity', models: [''] } as never, 'Tim'), /not signed in for Tim: Tim signs in once/);
   const { notABug } = await import('./bugreport.ts');
   assert.ok(notABug(agySignedOut({ id: 'agy', kind: 'antigravity', name: 'Google Antigravity', models: [''] } as never, 'Tim')));
+  assert.ok(notABug(elsewhereProblem({ id: 'ollama', kind: 'ollama', name: 'Ollama', baseUrl: 'http://127.0.0.1:11434', models: [''] }, 'My Mac', 'Server')!));
   // Both move the task on to the next ready provider (Claude first), like a quota hit.
   const { signedOutError } = await import('./fallback.ts');
   assert.ok(signedOutError(agySignedOut({ id: 'agy', kind: 'antigravity', name: 'Google Antigravity', models: [''] } as never, 'Tim')));

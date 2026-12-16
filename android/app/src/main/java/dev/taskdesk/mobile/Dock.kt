@@ -3,6 +3,7 @@ package dev.taskdesk.mobile
 import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.api.NextStep
 import dev.taskdesk.mobile.api.Option
+import dev.taskdesk.mobile.api.Proposal
 
 /**
  * The open cards and how past cards were answered: the rules of web/dock.ts (docs/cards.md), the same as the web and the
@@ -15,9 +16,11 @@ data class Dock(
     val proposal: ChatEvent? = null,
     /** The open done card, only when nothing else is open. */
     val done: ChatEvent? = null,
+    /** The decision stack whose cards wait (Stack.kt), only when no question is open. */
+    val stack: ChatEvent? = null,
 ) {
     /** The one card the dock draws. */
-    val card: ChatEvent? get() = ask ?: proposal ?: done
+    val card: ChatEvent? get() = ask ?: stack ?: proposal ?: done
 }
 
 object Cards {
@@ -26,9 +29,10 @@ object Cards {
     fun askIsOpen(e: ChatEvent): Boolean =
         e.kind == "ask" && e.answered != true && e.closed == null && e.hidden == null && e.deciding != true
 
-    /** A person's message that moves the work on: not a question only (wait), not an Explain, not one the agent only answered. */
+    /** A person's message that moves the work on: not a question only (wait), not an Explain, not one the agent only answered,
+     *  not a voice message in which nothing was said (the service gives it to nobody). */
     fun movesOn(e: ChatEvent): Boolean =
-        e.kind == "user" && e.hidden == null && (e.by == "person" || e.by == "coordinator" || e.handover == true) && e.explain != true && e.asks != true && e.mode != "wait"
+        e.kind == "user" && e.hidden == null && (e.by == "person" || e.by == "coordinator" || e.handover == true) && e.explain != true && e.asks != true && e.mode != "wait" && e.voice?.state != "empty"
 
     fun openDoneOf(events: List<ChatEvent>): ChatEvent? {
         for (e in events.asReversed()) {
@@ -48,14 +52,42 @@ object Cards {
         return (0 until maxOf(last, 0)).map { events[it] }.filter { askIsOpen(it) && it.proposal == null }.map { it.id }.toSet()
     }
 
-    /** The open cards. `live`: the task is not archived (an archived task has none). */
-    fun dockOf(events: List<ChatEvent>, live: Boolean): Dock {
-        if (!live) return Dock()
+    /** The replies of a Bot takeover card's two buttons (server routes/tasks.ts answerProposal, web/takeover.ts). */
+    const val TAKEOVER_YES = "takeover-yes"
+    const val TAKEOVER_NO = "takeover-no"
+
+    /**
+     * Whether a card with this proposal shows to `me` (web/takeover.ts `proposalShown`, the cases of
+     * web/takeover.cases.json): a Bot takeover offer only for the person it is offered to (`me` null: single-user, no
+     * person, never); every other proposal and a plain question for everyone.
+     */
+    fun proposalShown(p: Proposal?, me: String?): Boolean = p?.kind != "takeover" || (me != null && p.to == me)
+
+    /**
+     * A handover offered to `me` that waits for their answer (web/takeover.ts `offeredToMe`, the `offered` cases of
+     * web/takeover.cases.json): it heads my list, above the pins, with its own mark.
+     */
+    fun offeredToMe(o: dev.taskdesk.mobile.api.TaskItem.OwnerOffer?, status: String?, me: String?): Boolean =
+        me != null && o != null && o.to == me && o.taken != true && status != "archived"
+
+    /** The open cards. `live`: the task is not archived (an archived task has none, but a takeover card offered to me,
+     *  web/dock.ts). `me`: the viewer's person id
+     *  (null on a single-user Taskdesk): a takeover offer for someone else is never this person's card. */
+    fun dockOf(events: List<ChatEvent>, live: Boolean, me: String? = null): Dock {
+        if (!live) return Dock(proposal = events.lastOrNull { askIsOpen(it) && it.proposal?.kind == "takeover" && me != null && proposalShown(it.proposal, me) })
         val byVoice = voiceAnswered(events)
         val open = events.filter { askIsOpen(it) && it.id !in byVoice }
         open.lastOrNull { it.proposal == null }?.let { return Dock(ask = it) }
-        open.lastOrNull { it.proposal != null }?.let { return Dock(proposal = it) }
+        Stacks.openStack(events)?.let { return Dock(stack = it) }
+        open.lastOrNull { it.proposal != null && proposalShown(it.proposal, me) }?.let { return Dock(proposal = it) }
         return Dock(done = openDoneOf(events))
+    }
+
+    /** What the toast says after a proposal's option (`reply`: the option's reply): a takeover's yes or no, else "Sent". */
+    fun proposalResult(p: Proposal?, reply: String): String = when {
+        p?.kind == "takeover" && reply == TAKEOVER_YES -> tr("Taken over")
+        p?.kind == "takeover" && reply == TAKEOVER_NO -> tr("Said no")
+        else -> tr("Sent")
     }
 
     /** A question card that wants a written answer: it has `input`, or nothing to click. */
@@ -108,6 +140,8 @@ object Cards {
     fun sideQuestion(card: ChatEvent, text: String): Boolean {
         if (card.proposal != null || wantsText(card) || !asksSomething(text)) return false
         val t = text.trim()
+        // The answers of a card with several questions repeat the questions (and their "?"): an answer.
+        if (MultiAsk.isPagedAnswer(card, t)) return false
         // A pick (also "option + note" with a "?" in the note) is an answer.
         val replies = card.options.orEmpty().filter { !it.isRemind }.map { it.replyText.trim() }.filter { it.isNotEmpty() }
         if (replies.any { t == it || t.startsWith("$it\n") }) return false
@@ -122,7 +156,7 @@ object Cards {
         val waiting = mutableListOf<ChatEvent>()
         for (e in events) {
             if (e.hidden != null) continue
-            if (e.kind == "ask" && e.answered == true && e.closed == null && e.proposal == null) waiting += e
+            if (e.kind == "ask" && e.answered == true && e.byOrchestrator != true && e.closed == null && e.proposal == null) waiting += e
             else if (byPerson(e) && waiting.isNotEmpty()) {
                 // A side question the card stayed open for (stamped `asks`) answers no card: the pick after it does.
                 val left = mutableListOf<ChatEvent>()
@@ -161,7 +195,8 @@ object Cards {
                     if (t == r || t.startsWith("$r\n\n")) note = t.substring(r.length)
                 }
                 if (note != null) {
-                    note = note.split("\n\n").filter { !it.trim().startsWith("(Started as their own tasks") }.joinToString("\n\n").trim()
+                    // Taskdesk's own line (server routes/tasks.ts), in its older wording ("tasks") too.
+                    note = note.split("\n\n").filter { b -> b.trim().let { !it.startsWith("(Started as their own chats") && !it.startsWith("(Started as their own tasks") } }.joinToString("\n\n").trim()
                     out[w.id] = DoneAnswer(e.id, note)
                 }
                 waiting = null
@@ -187,7 +222,8 @@ object Cards {
     fun sentAfterCard(events: List<ChatEvent>, cardId: String): Int {
         val at = events.indexOfFirst { it.id == cardId }
         if (at < 0) return 0
-        return events.drop(at + 1).count { it.kind == "user" && it.hidden == null && (it.by == "person" || it.by == "coordinator") && it.voice?.state != "empty" }
+        // A question on a card (`cardQ`, CardQA.kt) shows inside the card with its answer: it folds nothing.
+        return events.drop(at + 1).count { it.kind == "user" && it.hidden == null && (it.by == "person" || it.by == "coordinator") && it.voice?.state != "empty" && it.cardQ == null }
     }
 
     /** Whether the open card shows as its folded line. `fold`: a card folded at once by a tap on this phone (an
@@ -202,6 +238,7 @@ object Cards {
         fun first(t: String?) = t.orEmpty().replace(Regex("[*`_#>]"), "").lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
         return when {
             card.kind == "done" -> "Done · " + first(card.summary)
+            card.proposal?.kind == "risky-login" || card.proposal?.kind == "hard-site" || card.proposal?.kind == "site-blocked" -> "Taskdesk warns · " + first(card.question)
             card.proposal != null -> "Taskdesk suggests · " + first(card.question)
             else -> first(card.question)
         }

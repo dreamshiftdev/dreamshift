@@ -33,6 +33,41 @@ test('an idle list is dropped and comes back the same from its file, patches inc
   assert.equal((store.getEvents(t.id).find((e) => e.id === tool.id) as { isError?: boolean }).isError, true);
 });
 
+test('the first event after a partial last line survives a reload', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  const file = path.join(dir, 'data', 'events', `${t.id}.jsonl`);
+  fs.writeFileSync(file, '{"id":');
+  const next = store.addEvent(t.id, { kind: 'assistant', text: 'after restart' });
+  store.sweepEvents(0);
+  assert.deepEqual(store.getEvents(t.id), [next]);
+});
+
+test('a disk-full append can be retried without losing either event on reload', (ctx) => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  const first = store.addEvent(t.id, { kind: 'assistant', text: 'first' });
+  ctx.mock.method(fs, 'appendFileSync', (file: fs.PathOrFileDescriptor, line: string) => {
+    fs.writeFileSync(file, line.slice(0, 6), { flag: 'a' });
+    throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+  }, { times: 1 });
+  const second = store.addEvent(t.id, { kind: 'assistant', text: 'second' });
+  assert.equal(store.writeProblem(), 'disk full');
+  assert.equal(store.flushTasks(), true);
+  store.sweepEvents(0);
+  assert.equal(store.eventsLoaded(t.id), false);
+  assert.deepEqual(store.getEvents(t.id), [first, second]);
+});
+
+test('a complete last event without a newline can still be patched', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  const ask = store.addEvent(t.id, card);
+  const file = path.join(dir, 'data', 'events', `${t.id}.jsonl`);
+  fs.truncateSync(file, fs.statSync(file).size - 1);
+  store.sweepEvents(0);
+  store.patchEvent(t.id, ask.id, { answered: true });
+  store.sweepEvents(0);
+  assert.deepEqual(store.getEvents(t.id), [{ ...ask, answered: true }]);
+});
+
 test('a working task keeps its list in memory', () => {
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
   store.addEvent(t.id, { kind: 'assistant', text: 'working' });
@@ -80,6 +115,37 @@ test('a list with lines not written yet is never dropped', () => {
   } finally {
     fs.renameSync(aside, events);
   }
+});
+
+test('an unwritable event file does not hold up another task’s appends or retries', () => {
+  const a = store.createTask({ prompt: 'a', cwd: dir, model: 'm' });
+  const b = store.createTask({ prompt: 'b', cwd: dir, model: 'm' });
+  const fileA = path.join(dir, 'data', 'events', `${a.id}.jsonl`);
+  const fileB = path.join(dir, 'data', 'events', `${b.id}.jsonl`);
+  const savedTexts = (file: string) => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line).text);
+  store.getEvents(a.id);
+  store.getEvents(b.id);
+  fs.mkdirSync(fileA); // Appending to a directory fails even when the tests run as root.
+  try {
+    store.addEvent(a.id, { kind: 'assistant', text: 'first A' });
+    fs.mkdirSync(fileB);
+    try {
+      store.addEvent(b.id, { kind: 'assistant', text: 'first B' });
+    } finally {
+      fs.rmdirSync(fileB);
+    }
+    assert.equal(store.flushTasks(), false, 'A is still blocked');
+    assert.ok(store.writeProblem());
+    assert.deepEqual(savedTexts(fileB), ['first B']);
+    store.addEvent(b.id, { kind: 'assistant', text: 'second B' });
+    assert.deepEqual(savedTexts(fileB), ['first B', 'second B']);
+    store.addEvent(a.id, { kind: 'assistant', text: 'second A' });
+  } finally {
+    fs.rmdirSync(fileA);
+  }
+  assert.equal(store.flushTasks(), true);
+  assert.equal(store.writeProblem(), null);
+  assert.deepEqual(savedTexts(fileA), ['first A', 'second A']);
 });
 
 test('over the budget the least recently used lists go first; a working task’s stays', () => {
@@ -142,4 +208,40 @@ test('a read error is not taken for an empty chat', () => {
   fs.rmdirSync(file);
   fs.writeFileSync(file, keep);
   assert.equal(store.getEvents(t.id).length, 1);
+});
+
+test('deleting a task removes its chat from disk', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  store.addEvent(t.id, { kind: 'assistant', text: 'secret' });
+  const file = path.join(dir, 'data', 'events', `${t.id}.jsonl`);
+  store.deleteTask(t.id);
+  assert.equal(fs.existsSync(file), false);
+});
+
+test('a turn that goes on after Delete writes no chat again (an incognito task leaves nothing on disk)', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm', incognito: true });
+  const tool = store.addEvent(t.id, { kind: 'tool', name: 'Bash', summary: 'ls', input: '{}' });
+  const file = path.join(dir, 'data', 'events', `${t.id}.jsonl`);
+  store.deleteTask(t.id);
+  // The stopped engine's last stream lines still arrive.
+  store.addEvent(t.id, { kind: 'assistant', text: 'late secret' });
+  store.patchEvent(t.id, tool.id, { result: 'late result' });
+  store.flushTasks();
+  assert.equal(fs.existsSync(file), false);
+  assert.deepEqual(store.getEvents(t.id), []);
+});
+
+test('a retried append whose first try wrote part of it shows each event once (#2894)', (ctx) => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  let calls = 0;
+  ctx.mock.method(fs, 'appendFileSync', (file: fs.PathOrFileDescriptor, data: string) => {
+    // The first append fails before writing; the second writes the first line and half of the next, then fails.
+    if (++calls === 2) fs.writeFileSync(file, data.slice(0, data.indexOf('\n', data.indexOf('{')) + 7), { flag: 'a' });
+    throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+  }, { times: 2 });
+  const first = store.addEvent(t.id, { kind: 'assistant', text: 'first' });
+  const second = store.addEvent(t.id, { kind: 'assistant', text: 'second' });
+  assert.equal(store.flushTasks(), true);
+  store.sweepEvents(0);
+  assert.deepEqual(store.getEvents(t.id), [first, second]);
 });

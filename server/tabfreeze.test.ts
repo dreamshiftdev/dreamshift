@@ -63,12 +63,34 @@ test('which tabs freeze: idle web pages only; never a kept, busy, frozen or blan
 
 class FakeChrome extends EventEmitter {
   sent: { method: string; sessionId?: string }[] = [];
+  /** How long Chrome takes to apply a tab switch after it answered (Infinity: never); until then the tab reads hidden. */
+  applyMs = 0;
+  shown: string | null = null;
+  switches: string[] = [];
+  /** Switches that came while one before was not applied yet. */
+  early = 0;
+  private applying = 0;
   send(s: string) {
-    const m = JSON.parse(s) as { id: number; method: string; sessionId?: string };
+    const m = JSON.parse(s) as { id: number; method: string; sessionId?: string; params?: { targetId?: string; frameId?: string; contextId?: number } };
     this.sent.push({ method: m.method, sessionId: m.sessionId });
-    const p = (JSON.parse(s) as { params?: { targetId?: string } }).params;
-    const result = m.method === 'Target.getTargets' ? { targetInfos: ['tab-a', 'tab-b'].map((targetId) => ({ targetId, type: 'page' })) } : m.method === 'Browser.getWindowForTarget' ? { windowId: 1 } : m.method === 'Target.attachToBrowserTarget' ? { sessionId: `browser-${this.sent.length}` } : m.method === 'Target.attachToTarget' ? { sessionId: `s-${p?.targetId}` } : {};
-    setImmediate(() => this.emit('message', JSON.stringify({ id: m.id, result, ...(m.sessionId ? { sessionId: m.sessionId } : {}) })));
+    const p = m.params;
+    const tab = p?.targetId ?? p?.frameId ?? (m.sessionId?.startsWith('s-') ? m.sessionId.slice(2) : undefined);
+    const reply = (body: object) => setImmediate(() => this.emit('message', JSON.stringify({ id: m.id, ...body, ...(m.sessionId ? { sessionId: m.sessionId } : {}) })));
+    if (m.method === 'Target.activateTarget' && p?.targetId) this.activate(p.targetId);
+    const result = m.method === 'Target.getTargets' ? { targetInfos: ['tab-a', 'tab-b'].map((targetId) => ({ targetId, type: 'page' })) } : m.method === 'Browser.getWindowForTarget' ? { windowId: 1 } : m.method === 'Target.attachToBrowserTarget' ? { sessionId: `browser-${this.sent.length}` } : m.method === 'Target.attachToTarget' ? { sessionId: `s-${p?.targetId}` } : m.method === 'Page.createIsolatedWorld' ? { executionContextId: 1 } : m.method === 'Runtime.evaluate' && p?.contextId !== undefined ? { result: { value: this.shown === tab ? 'visible' : 'hidden' } } : {};
+    reply({ result });
+  }
+  private activate(targetId: string) {
+    this.switches.push(targetId);
+    if (this.applying > 0) this.early++;
+    if (this.applyMs === 0) this.shown = targetId;
+    else if (Number.isFinite(this.applyMs)) {
+      this.applying++;
+      setTimeout(() => {
+        this.applying--;
+        this.shown = targetId;
+      }, this.applyMs);
+    }
   }
 }
 
@@ -153,6 +175,21 @@ test('the mux: a tab thawed in the background is shown once more before a client
   view.client.close();
 });
 
+test('the mux: redraw sends each tab switch only after Chrome applied the one before', async () => {
+  // Given: a Chrome that applies a switch 100 ms after it answered (a loaded machine), and a tab thawed in the background
+  const chrome = new FakeChrome();
+  chrome.applyMs = 100;
+  const mux = new CdpMux(chrome);
+  const view = await mux.caller('view');
+  mux.markFrozen('tab-a', async () => {});
+  await view.cdp.call('Runtime.evaluate', {}, (await view.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: 'tab-a', flatten: true })).sessionId);
+  // When
+  await view.cdp.call('Target.activateTarget', { targetId: 'tab-a' });
+  // Then
+  assert.deepEqual({ switches: chrome.switches, early: chrome.early }, { switches: ['tab-a', 'tab-b', 'tab-a'], early: 0 });
+  view.client.close();
+});
+
 /** A windowed Chrome on its own Xvfb display (the server browser's way: a real window, background throttling off). */
 async function windowed(): Promise<CdpMuxT> {
   if (browser?.mux && !browser.mux.dead) return browser.mux;
@@ -171,6 +208,23 @@ async function windowed(): Promise<CdpMuxT> {
   browser = new ServerBrowser({ name: 'default', bin: BIN!, dir: path.join(TMP, 'profile'), sandbox: process.env.CI ? false : undefined, headless: false, display });
   const mux = await browser.start();
   assert.ok(mux, `Chrome did not start: ${browser.error}`);
+  // Wait for Chrome's Xvfb window/compositor to produce a frame before background-tab tests start:
+  // on loaded Linux CI runners, activating a never-painted background tab before the window has painted
+  // can leave requestAnimationFrame stalled even for tabs that were never frozen.
+  const init = await mux.caller('internal');
+  init.client.exempt = true;
+  try {
+    const { targetInfos } = await init.cdp.call<{ targetInfos: { targetId: string; type: string }[] }>('Target.getTargets', {});
+    const page = targetInfos.find((t) => t.type === 'page');
+    if (page) {
+      await init.cdp.call('Target.activateTarget', { targetId: page.targetId }).catch(() => {});
+      const { sessionId } = await init.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: page.targetId, flatten: true });
+      await init.cdp.call('Runtime.evaluate', { expression: 'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))', awaitPromise: true }, sessionId, 5_000).catch(() => {});
+      void init.cdp.call('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
+  } finally {
+    init.client.close();
+  }
   return mux;
 }
 const url = () => `http://127.0.0.1:${(site.address() as { port: number }).port}/`;

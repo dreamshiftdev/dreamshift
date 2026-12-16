@@ -16,14 +16,21 @@ test("updateView: a step without a percent moves, at a third of its share", () =
   const v = updateView({ where: "mac", phase: "building" });
   assert.equal(v.moving, true);
   assert.equal(v.line, "Building the new version…");
-  assert.deepEqual(v.steps.map((s) => s.state), ["done", "done", "now", "todo"]);
-  assert.ok(v.percent > 50 && v.percent < 75);
+  assert.deepEqual(v.steps.map((s) => s.state), ["done", "done", "now", "todo", "todo"]);
+  assert.ok(v.percent > 40 && v.percent < 60);
+});
+
+test("updateView: after the Mac's restart, the kit and tools show as their own step, not as Restart", () => {
+  const v = updateView({ where: "mac", phase: "finishing" });
+  assert.equal(v.line, "Setting up connectors and tools…");
+  assert.deepEqual(v.steps.map((s) => [s.label, s.state]), [["Download", "done"], ["Install", "done"], ["Build", "done"], ["Restart", "done"], ["Finish", "now"]]);
+  assert.equal(parseMacProgress('{"phase":"finishing","at":1000}', 0)?.phase, "finishing");
 });
 
 test("updateView: the Mac's git download shows its percent", () => {
   const v = updateView({ where: "mac", phase: "downloading", percent: 40 });
   assert.equal(v.detail, "40 %");
-  assert.equal(v.percent, 10);
+  assert.equal(v.percent, 8); // 40 % of the first of five steps
 });
 
 test("updateView: the ends", () => {
@@ -62,8 +69,8 @@ test("serverFeed: the server's update after an admin asked", () => {
   assert.equal(serverFeed({ pending: true, state: "current", checkedAt: asked - 60_000 }, asked).phase, "starting");
   assert.equal(serverFeed({ state: "current", checkedAt: asked - 60_000 }, asked).phase, "starting"); // not looked yet
   assert.equal(serverFeed({ state: "waiting", message: "2 working" }, asked).phase, "waiting");
-  assert.match(serverFeed({ state: "waiting", message: "long text", working: 2, waitUntil: asked + 600_000 }, asked).message!, /^2 tasks working · by \d{1,2}:\d\d.* at the latest$/);
-  assert.equal(serverFeed({ state: "waiting", message: "long text", working: 1 }, asked).message, "1 task working");
+  assert.match(serverFeed({ state: "waiting", message: "long text", working: 2, waitUntil: asked + 600_000 }, asked).message!, /^2 chats working · by \d{1,2}:\d\d.* at the latest$/);
+  assert.equal(serverFeed({ state: "waiting", message: "long text", working: 1 }, asked).message, "1 chat working");
   assert.equal(serverFeed({ state: "updating" }, asked).phase, "installing");
   assert.equal(serverFeed({ state: "updating" }, asked, true).phase, "restarting");
   assert.equal(serverFeed({ state: "updated", updatedAt: asked + 5000, checkedAt: asked + 5000 }, asked).phase, "ready");
@@ -102,7 +109,7 @@ test("autoHideMs: the panel hides 2 s after Updated / Up to date, never while it
     assert.equal(autoHideMs({ where, phase: "ready" }), 2000);
     assert.equal(autoHideMs({ where, phase: "latest" }), 2000);
     assert.equal(autoHideMs({ where, phase: "failed", message: "boom" }), null);
-    for (const phase of ["starting", "waiting", "downloading", "installing", "building", "restarting", "app"] as const) assert.equal(autoHideMs({ where, phase }), null);
+    for (const phase of ["starting", "waiting", "downloading", "installing", "building", "restarting", "app", "finishing"] as const) assert.equal(autoHideMs({ where, phase }), null);
   }
   assert.equal(autoHideMs(null), null);
 });

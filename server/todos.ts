@@ -1,3 +1,4 @@
+import { applyDueFields } from './duefields.ts';
 // The person's to-do list (docs/todos.md): the issues they do themselves (server/issues.ts), with a due date,
 // reminders and a group. The open to-dos of their done cards are issues too (`syncCardTodos` in issues.ts). The
 // reminders: a timer every 30 s sends a push to the person's phones for every reminder that is due (push.ts
@@ -5,8 +6,9 @@
 // (tested in todos.test.ts).
 import { getEvents, listTasks, patchEvent, type ChatEvent, type Task } from './store.ts';
 import { isMultiplayer, listPeople } from './people.ts';
-import { cleanDue, cleanRemind, dueFires, pastFires, remindLabel, type Fire } from '../web/todos.ts';
-import { addGroup as addIssueGroup, addIssue, allGroups, allIssues, findIssue, listIssues, meOf, myTodos, removeGroup as removeIssueGroup, removeIssue, resetIssuesCache, saveFired, updateGroup as updateIssueGroup, updateIssue, type Group, type Issue } from './issues.ts';
+import { dueZone, personZone } from './cronzone.ts';
+import { dueFires, pastFires, remindLabel, type Fire } from '../web/todos.ts';
+import { addGroup as addIssueGroup, addIssue, allGroups, allIssues, findIssue, issueZone, listIssues, meOf, myTodos, remindsWhom, removeGroup as removeIssueGroup, removeIssue, resetIssuesCache, saveFired, updateGroup as updateIssueGroup, updateIssue, type Group, type Issue } from './issues.ts';
 
 // The to-dos are issues now (server/issues.ts): "my to-dos" are the issues a person does themselves. These calls keep
 // the to-do API (/api/todos, the phone apps, the agents' `api` calls) as it was.
@@ -83,21 +85,14 @@ function fieldsOf(person: string | null, body: Record<string, unknown>): { error
     if ('error' in g) return { error: g.error, set };
     set.group = g.id;
   }
-  if ('due' in body) {
-    if (body.due === null || body.due === '') set.due = null;
-    else {
-      const d = cleanDue(body.due);
-      if (!d) return { error: 'due must be "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM" (local time).', set };
-      set.due = d;
-    }
-  }
-  if ('remind' in body) set.remind = cleanRemind(body.remind);
+  const error = applyDueFields(body, set);
+  if (error) return { error, set };
   return { set };
 }
 
-/** A new due date or new reminders: the ones already past never fire late. */
-function rearm<T extends { due?: string | null; remind?: number[]; fired?: string[] }>(t: T, now = Date.now()) {
-  t.fired = t.due ? pastFires(t.due, t.remind ?? [], now) : [];
+/** A new due date or new reminders: the ones already past never fire late. The due date is in `person`'s zone. */
+function rearm<T extends { due?: string | null; remind?: number[]; fired?: string[] }>(t: T, person: string | null, now = Date.now()) {
+  t.fired = t.due ? pastFires(t.due, t.remind ?? [], now, dueZone(personZone(person))) : [];
 }
 
 // ---------- card to-dos ----------
@@ -115,7 +110,7 @@ export function cardTodoFields(person: string | null, current: { due?: string | 
   const next = { due: 'due' in out ? (out.due as string | undefined) : current.due, remind: 'remind' in out ? (out.remind as number[]) : current.remind };
   if (next.due !== current.due || JSON.stringify(next.remind ?? []) !== JSON.stringify(current.remind ?? [])) {
     const t = { ...next, fired: [] as string[] };
-    rearm(t);
+    rearm(t, person);
     out.fired = t.fired;
   }
   return out;
@@ -138,13 +133,14 @@ export function checkTodoReminders(send: (n: DueNote) => void, now = Date.now())
   const groupName = (id?: string | null) => (id ? groups.find((g) => g.id === id)?.name : undefined);
   // An issue reminds the person who does it; one an agent does (or nobody yet) reminds the person who made it.
   const toWhom = (i: Issue): string | null => {
-    const who = i.assignee && i.assignee !== 'agent' ? i.assignee : i.creator;
+    const who = remindsWhom(i);
     return who === 'me' || !isMultiplayer() ? null : who;
   };
   let changed = false;
   for (const t of allIssues()) {
     if (t.done || t.status === 'canceled' || !t.due) continue;
-    const { send: fire, skip } = dueFires(t.due, t.remind ?? [], t.fired ?? [], now);
+    // The due date is that person's wall-clock time, so it fires at their 15:00, not the server's.
+    const { send: fire, skip } = dueFires(t.due, t.remind ?? [], t.fired ?? [], now, issueZone(t));
     if (!fire.length && !skip.length) continue;
     t.fired = [...(t.fired ?? []), ...fire.map((x) => x.key), ...skip.map((x) => x.key)];
     changed = true;

@@ -32,10 +32,10 @@ export const CATALOG: CatalogEntry[] = [
   { id: "box", title: "Box", about: "Files, folders and metadata", add: "https://mcp.box.com/mcp", how: "app", group: "work", color: "#0061d5" }, // i18n-ignore
   { id: "notion", title: "Notion", about: "Search, read and edit pages and databases", add: "com.notion/mcp", how: "login", group: "tasks", popular: true, color: "#191919" }, // i18n-ignore
   { id: "atlassian", title: "Jira and Confluence", about: "Issues, pages and Loom (Atlassian)", add: "com.atlassian/atlassian-mcp-server", how: "login", group: "tasks", color: "#0052cc" }, // i18n-ignore
-  { id: "asana", title: "Asana", about: "Projects, tasks and goals", add: "https://mcp.asana.com/v2/mcp", how: "app", group: "tasks", color: "#f06a6a" }, // i18n-ignore
-  { id: "clickup", title: "ClickUp", about: "Tasks, docs and goals", add: "https://mcp.clickup.com/mcp", how: "login", group: "tasks", color: "#7b68ee" }, // i18n-ignore
+  { id: "asana", title: "Asana", about: "Projects, chats and goals", add: "https://mcp.asana.com/v2/mcp", how: "app", group: "tasks", color: "#f06a6a" }, // i18n-ignore
+  { id: "clickup", title: "ClickUp", about: "Chats, docs and goals", add: "https://mcp.clickup.com/mcp", how: "login", group: "tasks", color: "#7b68ee" }, // i18n-ignore
   { id: "monday", title: "monday.com", about: "Boards, items and updates", add: "com.monday/monday.com", how: "key", group: "tasks", color: "#ff3d57" }, // i18n-ignore
-  { id: "todoist", title: "Todoist", about: "Tasks and projects", add: "net.todoist/mcp", how: "login", group: "tasks", color: "#e44332" }, // i18n-ignore
+  { id: "todoist", title: "Todoist", about: "Chats and projects", add: "net.todoist/mcp", how: "login", group: "tasks", color: "#e44332" }, // i18n-ignore
   { id: "airtable", title: "Airtable", about: "Bases, tables and records", add: "com.airtable/mcp", how: "login", group: "tasks", color: "#18bfff" }, // i18n-ignore
   { id: "github", title: "GitHub", about: "Repos, issues, pull requests and Actions", add: "io.github.github/github-mcp-server", how: "key", group: "code", popular: true, color: "#24292f" }, // i18n-ignore
   { id: "linear", title: "Linear", about: "Issues, projects and cycles", add: "linear", how: "key", group: "code", popular: true, color: "#5e6ad2" }, // i18n-ignore
@@ -85,9 +85,9 @@ export const logoOf = (e: CatalogEntry) => `/connectors/${e.logo ?? `${e.id}.svg
 
 export const HOW_TEXT: Record<CatalogEntry["how"], string> = {
   login: "Sign in in a small window",
-  key: "A Taskdesk task gets the API key for you",
-  app: "A Taskdesk task sets up the sign-in for you",
-  account: "A Taskdesk task signs in the account with you",
+  key: "A Taskdesk chat gets the API key for you",
+  app: "A Taskdesk chat sets up the sign-in for you",
+  account: "A Taskdesk chat signs in the account with you",
   none: "No sign-in needed",
 };
 
@@ -97,6 +97,30 @@ export const byAgent = (e: Pick<CatalogEntry, "how">) => e.how === "key" || e.ho
 // Parts of an address or registry name that say nothing about the service.
 const GENERIC = ["mcp", "com", "io", "net", "ai", "app", "dev", "api", "v1", "v2", "server", "github", "www"];
 
+/**
+ * Google: the open connector (workspace-mcp) needs a Google OAuth client, and a self-hosted install ships none
+ * (kit/docs/connectors.md "Google": Google's terms keep Taskdesk's own clients out of this repository; only Taskdesk
+ * Cloud servers have them). So the brief tries every way without a new Google Cloud project first, in this order:
+ * which account; a client already here (the key store, or Taskdesk Cloud's); on a person's own computer Claude's own
+ * Gmail/Calendar/Drive connectors (a shared server's Claude accounts are setup tokens everyone shares, which carry no
+ * one's claude.ai connectors); and only then a card that says why a project is needed and what it takes, the project
+ * itself only after a yes.
+ */
+function googleSteps({ shared, signIn }: { shared: boolean; signIn: (n: string) => string }): string[] {
+  const add = `\`taskdesk add google --account <short name> --email <address>\`, then sign it in: ${signIn("<the connector's name>")} Only a step only I can do goes on a card.`;
+  const kit = 'the kit is two folders up from `readlink -f "$(command -v taskdesk)"`';
+  return [
+    "Ask me on a card which Google account to connect (offer the addresses you know from my saved logins), unless only one fits.",
+    `Use a Google OAuth client that is already here: \`taskdesk secret list --all\` names GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET (someone of the team made one; never print a value), or this is a Taskdesk Cloud server and \`/etc/taskdesk/oauth/google.json\` has a \`desktop\` client (the kit takes it by itself). Then ${add}`,
+    ...(!shared
+      ? [
+          `No client here: on this computer of mine, offer Claude's own Gmail, Google Calendar and Google Drive connectors on a card, when Claude Code here is signed in with my claude.ai login (\`claude auth status\`; an API key or a long-lived setup token does not count). They need no Google Cloud project: I turn them on at claude.ai › Settings › Connectors and Claude sessions here get them by themselves (\`claude mcp list\` shows them as "claude.ai Gmail" and so on). Say on the card that they reach only Claude sessions, not Codex, Antigravity or other models, and have fewer tools than the open connector (no archive, labels or filters in Gmail). On my pick, wait until I turned them on, then check them.`,
+        ]
+      : []),
+    `Only when none of these fits${shared ? "" : " (or I want the open connector after all)"}: put up one card that says why a Google Cloud project is needed (Google gives no OAuth client without one, and this install has none yet) and what it takes (about 10 minutes in the Google Cloud console under my Google account: a project, the APIs, the consent screen published, a Desktop client; one client serves the whole team), with No as an option. Never start a project on your own. Only on my yes: make it yourself in ${shared ? "the server browser" : "the browser"} (sign in with \`login_fill\` where you can), following the kit's docs/connectors.md, section "Google" (${kit}). Import its JSON with \`taskdesk secret import <file>\` (never print it), delete the file, \`taskdesk apply\`, then ${add}`,
+  ];
+}
+
 /** Is an entry already connected? A connector named like the entry, or one whose name starts with it (google-work). */
 export function connectedAs(e: CatalogEntry, names: string[]): string | null {
   const id = e.id.toLowerCase();
@@ -105,6 +129,17 @@ export function connectedAs(e: CatalogEntry, names: string[]): string | null {
     const x = n.toLowerCase();
     return x === id || x.startsWith(`${id}-`) || last.includes(x);
   }) ?? null;
+}
+
+// Connector names that do not start with the catalog id (the kit calls Microsoft 365 "microsoft").
+const NAME_ALIAS: Record<string, string> = { microsoft: "ms365" };
+
+/** The catalog entry of a connected connector, by its name (google-work, hubspot-acme, microsoft-janik), or null. */
+export function entryOf(name: string): CatalogEntry | null {
+  const x = name.toLowerCase();
+  const head = x.split("-")[0];
+  const id = NAME_ALIAS[head] ?? head;
+  return CATALOG.find((e) => e.id === id) ?? CATALOG.find((e) => connectedAs(e, [x]) === x) ?? null;
 }
 
 /** The name a new connector got: the one in `after` that was not in `before`. */
@@ -147,7 +182,9 @@ export function connectPrompt(e: CatalogEntry, { shared = false, failed }: { sha
               `Then the sign-in: ${signIn(name)} Only a step only I can do (2FA, a consent only I may give) goes on a card, with the link.`,
               "When the service has no developer console for me, or another official way works without an own app (a personal access token), use that instead.",
             ]
-          : e.how === "account"
+          : e.id === "google"
+            ? googleSteps({ shared, signIn })
+            : e.how === "account"
             ? [
                 `Ask me on a card which ${e.title} account to connect (offer the addresses you know from my saved logins), unless only one fits.`,
                 `\`taskdesk add ${e.add} --account <short name> --email <address>\`, then sign it in: ${signIn("<the connector's name>")} Only a step only I can do goes on a card.`,

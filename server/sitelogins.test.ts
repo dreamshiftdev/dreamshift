@@ -13,7 +13,7 @@ const sl = await import('./sitelogins.ts');
 const sealed = await import('./sealed.ts');
 const op = await import('./onepass.ts');
 const flow = await import('./loginflow.ts');
-const { FILL_FN } = await import('./loginfill.ts');
+const { FILL_FN, sameSiteFrame } = await import('./loginfill.ts');
 const { _personOf, _openRequests, _phoneOnly } = await import('./routes/sitelogins.ts');
 
 // ---------- fakes ----------
@@ -265,6 +265,71 @@ test('the page function checks its own address again and fills only login fields
   assert.equal(inputs[0].value, 'u');
   assert.equal(inputs[1].value, 'p');
   assert.ok(!JSON.stringify(ok).includes('"p"'), 'the result never carries a value');
+});
+
+test('a child frame on the same registrable domain as the tab may get the login, nothing else (#1432)', () => {
+  assert.equal(sameSiteFrame('https://idmsa.apple.com/appleauth/auth/signin', 'appstoreconnect.apple.com'), 'idmsa.apple.com', "Apple's widget in App Store Connect");
+  assert.equal(sameSiteFrame('https://IDMSA.apple.com./x', 'AppStoreConnect.apple.com.'), 'idmsa.apple.com');
+  assert.equal(sameSiteFrame('https://idmsa.apple.com/', 'developer.apple.com'), 'idmsa.apple.com');
+  assert.equal(sameSiteFrame('https://accounts.example.com/', 'example.com'), 'accounts.example.com');
+  assert.equal(sameSiteFrame('https://login.other-site.com/', 'app.example.com'), undefined, 'another registrable domain');
+  assert.equal(sameSiteFrame('https://idmsa.apple.com/', 'evil.example'), undefined);
+  assert.equal(sameSiteFrame('http://idmsa.apple.com/', 'appstoreconnect.apple.com'), undefined, 'the frame is not https');
+  assert.equal(sameSiteFrame('https://apple.com.evil.io/', 'appstoreconnect.apple.com'), undefined, 'a lookalike');
+  assert.equal(sameSiteFrame('https://bob.github.io/', 'alice.github.io'), undefined, 'two tenants of a public suffix are two sites');
+  assert.equal(sameSiteFrame('https://evil.s3.amazonaws.com/', 'console.amazonaws.com'), undefined, 'a tenant under a deeper public suffix');
+  assert.equal(sameSiteFrame('https://evil.vercel.app/', 'good.vercel.app'), undefined);
+  assert.equal(sameSiteFrame('https://github.io/', 'github.io'), undefined, 'a public suffix itself is no site');
+  assert.equal(sameSiteFrame('https://localhost/', 'localhost'), undefined);
+  assert.equal(sameSiteFrame('https://192.0.2.1/', '192.0.2.1'), undefined);
+  assert.equal(sameSiteFrame('about:blank', 'appstoreconnect.apple.com'), undefined);
+  assert.equal(sameSiteFrame(undefined, 'appstoreconnect.apple.com'), undefined);
+  assert.equal(sameSiteFrame('https://idmsa.apple.com/', undefined), undefined, 'no checked tab host: no frame');
+  const mk = (type: string, name: string) => {
+    const el: Record<string, unknown> = { type, name, id: name, placeholder: '', autocomplete: '', disabled: false, readOnly: false, maxLength: -1, form: null, labels: [] };
+    el.getAttribute = () => null;
+    el.getBoundingClientRect = () => ({ width: 100, height: 20 });
+    el.focus = () => {};
+    el.dispatchEvent = () => {};
+    el.compareDocumentPosition = () => 4;
+    return el;
+  };
+  // `top`: the frame is the tab's page itself; else a child frame under these ancestor origins (nearest first).
+  const run = (opts: { top?: boolean; ancestors?: string[]; frameHost?: string; hostname?: string; tabSite?: string }) => {
+    const inputs = [mk('email', 'accountName'), mk('password', 'password')];
+    for (const i of inputs) Object.defineProperty(i, 'value', { value: '', writable: true, configurable: true });
+    const proto = {};
+    Object.defineProperty(proto, 'value', { set(this: { value: string }, v: string) { Object.defineProperty(this, 'value', { value: v, writable: true, configurable: true }); }, configurable: true });
+    class Ev { type: string; constructor(t: string) { this.type = t; } }
+    const win: Record<string, unknown> = {};
+    win.top = opts.top ? win : {};
+    const fn = new Function('location', 'document', 'getComputedStyle', 'HTMLInputElement', 'Event', 'KeyboardEvent', 'window', `return (${FILL_FN})(arguments[7]);`);
+    const r = fn({ hostname: opts.hostname ?? 'idmsa.apple.com', protocol: 'https:', ancestorOrigins: opts.ancestors ?? ['https://appstoreconnect.apple.com'] }, { querySelectorAll: () => inputs, querySelector: () => null }, () => ({ visibility: 'visible', display: 'block' }), { prototype: proto }, Ev, Ev, win,
+      { hosts: ['appstoreconnect.apple.com'], tabHost: 'appstoreconnect.apple.com', frameHost: 'frameHost' in opts ? opts.frameHost : 'idmsa.apple.com', tabSite: 'tabSite' in opts ? opts.tabSite : 'apple.com', username: 'u', password: 'p', submit: false });
+    return { r, typed: inputs.map((i) => i.value) };
+  };
+  const ok = run({});
+  assert.equal(ok.r.ok, true, "Apple's sign-in widget in App Store Connect is filled");
+  assert.deepEqual(ok.typed, ['u', 'p']);
+  const unlisted = run({ frameHost: undefined });
+  assert.equal(unlisted.r.error, 'host', 'without the frame host the server allowed the frame stays refused');
+  assert.equal(unlisted.r.frame, true);
+  assert.equal(unlisted.r.fields.password, true, 'it says it has a password field');
+  assert.deepEqual(unlisted.typed, ['', ''], 'nothing typed');
+  assert.ok(!JSON.stringify(unlisted.r).includes('"p"'));
+  assert.equal(run({ ancestors: ['https://evil.example'] }).r.error, 'host', 'the top page is not the checked tab host');
+  assert.equal(run({ ancestors: ['https://idmsa.apple.com', 'http://appstoreconnect.apple.com'] }).r.error, 'host', 'the top page is not https');
+  assert.equal(run({ ancestors: [] }).r.error, 'host', 'no ancestor origins: refused');
+  assert.equal(run({ ancestors: ['https://appstoreconnect.apple.com:8443'] }).r.ok, true, 'the host counts, like the server check, not the port');
+  assert.equal(run({ ancestors: ['https://appstoreconnect.apple.com.evil.io'] }).r.error, 'host', 'a lookalike top page');
+  assert.equal(run({ top: true }).r.error, 'host', 'the widget opened as the tab itself is not the checked host');
+  assert.equal(run({ top: true }).r.frame, undefined);
+  assert.equal(run({ hostname: 'idmsa.apple.com.evil.io' }).r.error, 'host', 'a lookalike frame host');
+  assert.equal(run({ hostname: 'login.apple.com' }).r.error, 'host', 'the frame moved to another host since the server allowed it');
+  assert.equal(run({ ancestors: ['https://widgets.other-site.com', 'https://appstoreconnect.apple.com'] }).r.error, 'host', 'a frame of the site nested in a third-party frame');
+  assert.equal(run({ ancestors: ['http://www.apple.com', 'https://appstoreconnect.apple.com'] }).r.error, 'host', 'a frame in between that is not https');
+  assert.equal(run({ ancestors: ['https://www.apple.com', 'https://appstoreconnect.apple.com'] }).r.ok, true, 'frames in between on the same site');
+  assert.equal(run({ tabSite: undefined }).r.error, 'host', 'without the site the server computed: refused');
 });
 
 test('the page function sends the form only to https on the same site, else fills and leaves it', () => {
@@ -572,8 +637,8 @@ test('a site without a known item: the approval lists the vault once and fetches
 });
 
 test('setup routes: the person or their own agent (a task tool), never another person\'s agent', () => {
-  assert.equal(_personOf({ person: null, actor: { kind: 'system' } }, true), '');
-  assert.equal(_personOf({ person: null, actor: { kind: 'system' }, via: 't1' }, true), '');
+  assert.equal(_personOf({ person: null, actor: { kind: 'system' } }), '');
+  assert.equal(_personOf({ person: null, actor: { kind: 'system' }, via: 't1' }), '');
 });
 
 test('review fixes: the approval is the one the phone showed, a deny during the fetch wins, only the setup\'s token opens a vault', async () => {
@@ -603,6 +668,35 @@ test('review fixes: tier changes need a remove first; at most a few requests per
   const base = Date.now();
   for (let i = 0; i < sl.MAX_REQUESTS_10MIN; i++) sl.requestLogin({ person: 'alice', taskId: 't30', taskTitle: 'x', reason: `reason ${i}`, site: `s${i}.de`, host: `s${i}.de`, vaults: ['privat-auf-anfrage'] }, base + i * (sl.BUNDLE_MS + 1));
   assert.throws(() => sl.requestLogin({ person: 'alice', taskId: 't30', taskTitle: 'x', reason: 'again', site: 'x.de', host: 'x.de', vaults: ['privat-auf-anfrage'] }, base + 9 * 60_000 - 1), /times in 10 minutes/);
+});
+
+test('approved requests never count against the limit; denied ones do, and the error says when to ask again', async () => {
+  await setup();
+  const base = Date.now();
+  const ask = (i: number, at: number) => sl.requestLogin({ person: 'alice', taskId: 't31', taskTitle: 'x', reason: `reason ${i}`, site: `a${i}.de`, host: `a${i}.de`, vaults: ['privat-auf-anfrage'] }, at);
+  // A workflow that asks on every run and the person says yes each time (Touch ID): the approval ends with the run.
+  for (let i = 0; i < sl.MAX_REQUESTS_10MIN + 2; i++) {
+    const g = sl.getLoginGrant(ask(i, base + i * (sl.BUNDLE_MS + 1)).grant.id)!;
+    Object.assign(g, { by: 'mac', state: 'ended', endedBy: 'used', decidedAt: base });
+  }
+  assert.equal(sl.recentAsks('t31', base + 9 * 60_000), 0);
+  // Denied ones count: after the limit the task waits, and is told for how long when nothing is open.
+  for (let i = 0; i < sl.MAX_REQUESTS_10MIN; i++) sl.denyLogin('alice', ask(10 + i, base + 20 * 60_000 + i * (sl.BUNDLE_MS + 1)).grant.id);
+  assert.throws(() => ask(99, base + 29 * 60_000 + 1), /without an approval\. Ask again in 1 minute\./);
+});
+
+test('a vault whose name gives the id of another (Cyrillic, Japanese, …) is refused, never replaces it', async () => {
+  await setup();
+  const first = `ops_${'C'.repeat(60)}`;
+  const second = `ops_${'D'.repeat(60)}`;
+  const token = path.join(process.env.TASKDESK_SECRETS_DIR!, 'onepassword', 'alice', 'vault');
+  sl.putVault('alice', { name: 'Личное', account: 'x', tier: 'free', token: first });
+  assert.throws(() => sl.putVault('alice', { name: 'Работа', account: 'y', tier: 'free', token: second }), /"Личное" is set up already with the same id as "Работа"/);
+  assert.equal(sl.vaultsOf('alice').find((v) => v.slug === 'vault')?.name, 'Личное');
+  assert.equal(fs.readFileSync(token, 'utf8'), first, 'the first vault keeps its token');
+  // The same vault set up again still replaces it.
+  sl.putVault('alice', { name: 'Личное', account: 'x', tier: 'free', token: second });
+  assert.equal(fs.readFileSync(token, 'utf8'), second);
 });
 
 test('the browser scrubs a filled password from everything agents get (evaluate, the sent form)', async () => {
@@ -660,7 +754,7 @@ test("the app's approval card lists every kind of a task's approval: logins and 
   const vault = await import('./vault.ts');
   const sms = await import('./smscode.ts');
   const login = sl.requestLogin({ person: 'alice', taskId: 'card-t', taskTitle: 'Card check', reason: 'sign in', site: 'mybank.de', host: 'banking.mybank.de', vaults: ['privat-auf-anfrage'], item: { vault: 'privat-auf-anfrage', id: ids.bank, title: 'Bank' } }).grant;
-  const acc = vault.addAccount('alice', 'google', 'alice@example.com');
+  const acc = vault._addAccount('alice', 'google', 'alice@example.com');
   const prot = vault.request({ person: 'alice', taskId: 'card-t', taskTitle: 'Card check', account: acc, reason: 'read mails' });
   const code = sms.requestSms({ person: 'alice', taskId: 'card-t', taskTitle: 'Card check', reason: 'bank TAN', site: 'mybank.de', host: 'banking.mybank.de' }).req;
   const req = _openRequests('alice').find((r) => r.id === login.id)!;
@@ -668,7 +762,7 @@ test("the app's approval card lists every kind of a task's approval: logins and 
   assert.equal(req.onMac, false, 'no Mac here: only "Open on iPhone"');
   const only = _phoneOnly('alice').filter((r) => r.taskId === 'card-t');
   assert.deepEqual(only.map((r) => [r.kind, r.id]).sort(), [['protected', prot.id], ['sms', code.id]].sort());
-  assert.match(only.find((r) => r.kind === 'protected')!.what, /alice@example\.com \(read only\)/);
+  assert.match(only.find((r) => r.kind === 'protected')!.what, /^google-example \(alice@example\.com\) \(read only\)$/);
   assert.match(only.find((r) => r.kind === 'sms')!.what, /SMS code for mybank\.de/);
   sl.denyLogin('alice', login.id);
   vault.deny('alice', prot.id);
@@ -784,4 +878,79 @@ test('archived, deleted or handed over: the task\'s open requests close and its 
   assert.equal(sl.getLoginGrant(open.id)!.endedBy, 'task');
   await assert.rejects(sl.approveLogin('alice', open.id, {}, open.rev, fakeOp), /expired already/);
   assert.equal(sl.getLoginGrant(other.id)!.state, 'pending', 'another task keeps its request');
+});
+
+test('free-vault fill history survives a service restart and subsequent saves', async () => {
+  await setup();
+  sl.logFreeFill('alice', 't9', 'Sign in to GitHub', 'work', { item: 'GitHub', site: 'github.com', kind: 'login', status: 'ok' });
+  sl.logFreeFill('alice', 't9', 'Sign in to GitHub', 'work', { item: 'GitHub', site: 'github.com', kind: 'otp', status: 'ok' });
+  assert.equal(sl.freeFillsOf('alice').length, 2);
+  sl._restart();
+  // A later save (e.g. updating a person setting) must not drop the reloaded fills.
+  sl.setPhoneKey('alice', phone.pub, undefined);
+  sl._restart();
+  assert.equal(sl.freeFillsOf('alice').length, 2);
+});
+
+test('a site that locks server sign-ins (Meta): a warning card first, the fill only after the person chose Sign in anyway; the own browser is never warned', async () => {
+  await setup();
+  const store = await import('./store.ts');
+  const task = store.createTask({ prompt: 'Post in Meta Business Suite', cwd: os.tmpdir(), model: 'sonnet' });
+  const c = { ...ctx, taskId: task.id };
+  const b = browser('https://business.facebook.com/login');
+  const server: import('./loginflow.ts').FlowDeps = { ...b.deps, tab: async () => b.state.tab && { ...b.state.tab, where: 'server' as const } };
+  type Ask = Extract<import('./store.ts').ChatEvent, { kind: 'ask' }>;
+  const cards = () => store.getEvents(task.id).filter((e): e is Ask => e.kind === 'ask' && e.proposal?.kind === 'risky-login');
+
+  const r = await flow.loginFill(c, { reason: 'Post the update' }, 'login', server);
+  assert.ok(!r.isError);
+  assert.match(r.text, /Not filled: Meta often locks/);
+  assert.equal(b.state.fills.length, 0, 'nothing filled');
+  assert.equal(opCalls.length, 0, 'not even the password manager was asked');
+  assert.equal(cards().length, 1);
+  assert.equal((cards()[0].proposal as { site?: string }).site, 'facebook.com');
+  assert.deepEqual(cards()[0].options.map((o) => o.reply), ['risky-yes', 'risky-setup', 'risky-no']);
+
+  // Asked again while the card is open: no second card.
+  const again = await flow.loginFill(c, { reason: 'Post the update' }, 'login', server);
+  assert.match(again.text, /still open/);
+  assert.equal(cards().length, 1);
+
+  // Not from the server: the card is answered but nothing is allowed.
+  store.patchEvent(task.id, cards()[0].id, { answered: true, proposal: { ...cards()[0].proposal, ok: false } });
+  await flow.loginFill(c, { reason: 'Post the update' }, 'login', server);
+  assert.equal(cards().length, 2, 'a new warning; the no did not allow it');
+
+  // Sign in anyway (the person's click, answerProposal): the flow goes on for that site in that task.
+  store.patchEvent(task.id, cards()[1].id, { answered: true, proposal: { ...cards()[1].proposal, ok: true } });
+  const go = await flow.loginFill(c, { reason: 'Post the update' }, 'login', server);
+  assert.doesNotMatch(go.text, /Not filled: Meta/);
+  assert.match(go.text, /No login for business\.facebook\.com/, 'it went on to the vaults');
+  assert.equal(cards().length, 2);
+
+  // The person's own Chrome (browser_mac) is no server: no warning there.
+  const other = store.createTask({ prompt: 'x', cwd: os.tmpdir(), model: 'sonnet' });
+  const computer: import('./loginflow.ts').FlowDeps = { ...b.deps, tab: async () => b.state.tab && { ...b.state.tab, where: 'computer' as const } };
+  const own = await flow.loginFill({ ...ctx, taskId: other.id }, { reason: 'x', browser: 'computer' }, 'login', computer);
+  assert.doesNotMatch(own.text, /Not filled: Meta/);
+  assert.equal(store.getEvents(other.id).filter((e) => e.kind === 'ask').length, 0);
+
+  // Other sites are not on the list.
+  const { riskyOf } = await import('./hardsites.ts');
+  assert.equal(riskyOf('github.com'), null);
+  assert.equal(riskyOf('instagram.com'), 'Meta');
+  assert.equal(riskyOf('linkedin.com'), 'LinkedIn');
+  assert.equal(riskyOf('paypal.com'), 'PayPal');
+  assert.equal(riskyOf('whatsapp.com'), null);
+
+  // A server with a home IP (here its own settings name the careful exit, like Taskdesk Cloud) never warns again.
+  process.env.TASKDESK_BROWSER_EXITS = 'careful=http://127.0.0.1:9';
+  try {
+    const later = store.createTask({ prompt: 'x', cwd: os.tmpdir(), model: 'sonnet' });
+    const lr = await flow.loginFill({ ...ctx, taskId: later.id }, { reason: 'x' }, 'login', server);
+    assert.doesNotMatch(lr.text, /Not filled/);
+    assert.equal(store.getEvents(later.id).filter((e) => e.kind === 'ask').length, 0);
+  } finally {
+    delete process.env.TASKDESK_BROWSER_EXITS;
+  }
 });

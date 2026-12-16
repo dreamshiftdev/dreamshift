@@ -140,6 +140,8 @@ step('an unsigned app in place');
   const a = mkdirs(root, 'apps-own');
   const bin = path.join(mkdirs(appIn(a), 'Contents', 'MacOS'), 'cua-driver');
   fs.writeFileSync(bin, '#!/bin/sh\necho "cua-driver 0.0.1"\n', { mode: 0o755 });
+  // The Mac reads the installed version from Info.plist (#1425): give the unsigned app a readable older version so the check reaches codesign.
+  fs.writeFileSync(path.join(appIn(a), 'Contents', 'Info.plist'), '<plist><dict><key>CFBundleShortVersionString</key><string>0.0.1</string></dict></plist>\n');
   const before = fs.readFileSync(bin, 'utf8');
   const r = await keeperFor({ apps: a, home: mkdirs(root, 'home-own'), consent: async () => true, name: 's4' }).check();
   ok(r.did === 'failed' && /not Cua AI's signed release/.test(r.error || ''), `refused: ${JSON.stringify(r)}`);

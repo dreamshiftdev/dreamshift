@@ -21,12 +21,18 @@ class Link implements Transport {
   onerror?: (e: Error) => void;
   private next = 1;
   private readonly waiting = new Map<number, (a: Answer) => void>();
-  readonly ready: Promise<void>;
+  private closed = false;
+  private finishConnecting!: () => void;
+  private readonly ready: Promise<void>;
   constructor(server: SdkServer) {
-    this.ready = server.instance.connect(this);
+    // A turn can end while connect is still pending. Release its callers even if it never finishes.
+    const stopped = new Promise<void>((resolve) => (this.finishConnecting = resolve));
+    this.ready = Promise.race([server.instance.connect(this), stopped]);
   }
   async start() {}
   async close() {
+    this.closed = true;
+    this.finishConnecting();
     for (const [, done] of this.waiting) done({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Taskdesk: the connector closed.' } });
     this.waiting.clear();
   }
@@ -41,6 +47,7 @@ class Link implements Transport {
   }
   async request(msg: Rpc): Promise<Answer> {
     await this.ready;
+    if (this.closed) return { jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32000, message: 'Taskdesk: the connector closed.' } };
     const id = this.next++;
     const out = new Promise<Answer>((resolve) => this.waiting.set(id, resolve));
     this.onmessage?.({ jsonrpc: '2.0', id, method: msg.method ?? '', ...(msg.params ? { params: msg.params } : {}) } as JSONRPCMessage);
@@ -50,20 +57,29 @@ class Link implements Transport {
 }
 
 const sets = new Map<string, Map<string, Link>>();
+/** The turn that registered a task's set: a turn's end drops only its own set, never a newer turn's. */
+const owners = new Map<string, object>();
 
 /** The connectors of a task's turn (replaces the earlier set). Names are what the engine shows as the server. */
-export function registerEngineServers(taskId: string, servers: Record<string, SdkServer>): string[] {
+export function registerEngineServers(taskId: string, servers: Record<string, SdkServer>, owner?: object): string[] {
   dropEngineServers(taskId);
   const links = new Map<string, Link>();
   for (const [name, s] of Object.entries(servers)) if (s && typeof s === 'object' && s.instance) links.set(name, new Link(s));
   sets.set(taskId, links);
+  if (owner) owners.set(taskId, owner);
   return [...links.keys()];
 }
 
-/** The turn ended: its connectors go (the upstream processes stay shared in mcpproxy.ts). */
-export function dropEngineServers(taskId: string) {
+/**
+ * The turn ended: its connectors go (the upstream processes stay shared in mcpproxy.ts). With `owner` only when that
+ * turn's set is still the task's: a newer turn of the task can start while the old one ends (a message right after a
+ * phone approval), and its connectors must stay.
+ */
+export function dropEngineServers(taskId: string, owner?: object) {
+  if (owner && owners.get(taskId) !== owner) return;
   const old = sets.get(taskId);
   sets.delete(taskId);
+  owners.delete(taskId);
   for (const l of old?.values() ?? []) void l.close();
 }
 
@@ -81,7 +97,7 @@ export const CALLER = 'connectors';
 const CALLER_TOOLS = [
   {
     name: 'call_tool',
-    description: 'Call any tool of a task connector. Without tool: list its tools.',
+    description: 'Call any tool of a connector of this chat. Without tool: list its tools.',
     inputSchema: { type: 'object', properties: { server: { type: 'string' }, tool: { type: 'string' }, arguments: { type: 'object' } }, required: ['server'] },
   },
 ];
@@ -106,7 +122,7 @@ async function callerAnswer(taskId: string, msg: Rpc): Promise<Answer> {
   // The taskdesk tools too: agy may not show ask_user or report_done (it shows only a few tools per server).
   const own = a.server === 'taskdesk' && taskdeskHandler ? { request: (m: Rpc) => taskdeskHandler!(taskId, m) as Promise<Answer> } : null;
   const link = own ?? (a.server ? links?.get(a.server) : undefined);
-  if (!link) return text(`No connector "${a.server ?? ''}" here. This task's connectors: ${['taskdesk', ...(links?.keys() ?? [])].join(', ')}.`, true);
+  if (!link) return text(`No connector "${a.server ?? ''}" here. This chat's connectors: ${['taskdesk', ...(links?.keys() ?? [])].join(', ')}.`, true);
   if (p.name === 'list_tools' || (p.name === 'call_tool' && !a.tool)) {
     const r = await link.request({ id: 0, method: 'tools/list' });
     if (r.error) return text(r.error.message, true);
@@ -115,7 +131,13 @@ async function callerAnswer(taskId: string, msg: Rpc): Promise<Answer> {
     return text(JSON.stringify(tools));
   }
   if (p.name === 'call_tool') {
-    const r = await link.request({ id: 0, method: 'tools/call', params: { name: a.tool, arguments: a.arguments ?? {} } });
+    // The guards check the target by its name and with `arguments` as an object (unwrapCallTool in
+    // kit/lib/pretool.mjs): a name in a list, or JSON as text or a list, would reach a lenient connector without any
+    // guard seeing it, so only a text name and an object go out.
+    if (typeof a.tool !== 'string') return text('`tool` must be the tool\'s name as text.', true);
+    const input: unknown = a.arguments ?? {};
+    if (typeof input !== 'object' || Array.isArray(input)) return text('`arguments` must be a JSON object, not text or a list. Call the tool again with an object.', true);
+    const r = await link.request({ id: 0, method: 'tools/call', params: { name: a.tool, arguments: input } });
     return r.error ? text(r.error.message, true) : ok(r.result);
   }
   return text(`Unknown tool ${p.name}.`, true);
@@ -126,7 +148,7 @@ export async function handleEngineMcp(taskId: string, server: string, msg: Rpc):
   if (msg.id === undefined || msg.id === null) return null;
   if (server === CALLER && !sets.get(taskId)?.has(CALLER)) return callerAnswer(taskId, msg);
   const link = sets.get(taskId)?.get(server);
-  if (!link) return { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `Taskdesk: no connector "${server}" in this task's turn.` } };
+  if (!link) return { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `Taskdesk: no connector "${server}" in this chat's turn.` } };
   return link.request(msg);
 }
 

@@ -14,7 +14,7 @@ export type OptionDescriptor =
 /** A task's picks: descriptor id → choice id or on/off. A missing id means the model's default. */
 export type Traits = Record<string, string | boolean>;
 
-const LEVEL_LABEL: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra', ultrathink: 'Ultrathink' };
+const LEVEL_LABEL: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra', persistent: 'Persistent', ultrathink: 'Ultrathink' };
 export const levelLabel = (id: string) => LEVEL_LABEL[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
 
 /** The ids that are the model's reasoning control (Claude `effort`, Codex `reasoningEffort`, ACP `thought_level`, …). */
@@ -104,6 +104,16 @@ export function validTraits(options: OptionDescriptor[], traits: Traits | undefi
     if (d.type === 'boolean' ? typeof v === 'boolean' : typeof v === 'string' && d.options.some((o) => o.id === v)) out[d.id] = v as string | boolean;
   }
   return out;
+}
+
+/** The picks after setting one option: a select's default and a switch's off are "no pick" (the model's default).
+ *  The picker on the web and on the phones (iOS ModelOptions.swift, Android ModelOptions.kt; web/modeloptions.cases.json). */
+export function nextTraits(options: OptionDescriptor[], traits: Traits | undefined, id: string, v: string | boolean): Traits {
+  const next: Traits = { ...validTraits(options, traits), [id]: v };
+  const d = options.find((o) => o.id === id);
+  if (d && d.type === 'select' && d.options.find((o) => o.isDefault)?.id === v) delete next[id];
+  if (v === false) delete next[id];
+  return next;
 }
 
 /** `role: 'reasoning'`: an ACP agent's thought_level option under its own id (Kiro's `effortLevel`). */

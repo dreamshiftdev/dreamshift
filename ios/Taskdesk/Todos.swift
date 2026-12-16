@@ -26,16 +26,34 @@ enum TodoRules {
     static func hasTime(_ due: String) -> Bool { due.contains("T") }
     static func date(_ due: String) -> Date? { parts(due).flatMap { Calendar.current.date(from: $0) } }
 
+    /// Date formatters by locale, time zone and format: making one is slow, and the to-do and issue lists ask for a
+    /// label per row on every redraw. Only used on the main thread (the views).
+    private static var formatters: [String: DateFormatter] = [:]
+    private static func formatter(_ format: String, _ locale: Locale) -> DateFormatter {
+        let zone = TimeZone.current
+        let key = "\(locale.identifier)|\(zone.identifier)|\(format)"
+        if let f = formatters[key] { return f }
+        let f = DateFormatter()
+        f.locale = locale
+        f.timeZone = zone
+        f.dateFormat = format
+        formatters[key] = f
+        return f
+    }
+
     static func label(_ due: String, now: Date = Date()) -> (text: String, tone: Tone) {
         guard let d = date(due) else { return (due, .later) }
+        return label(due, at: d, now: now)
+    }
+
+    /// The label of a due date already parsed (`d` = `date(due)`).
+    static func label(_ due: String, at d: Date, now: Date = Date()) -> (text: String, tone: Tone) {
         let cal = Calendar.current
-        let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: d)).day ?? 0
-        let f = DateFormatter()
+        let days = daysAway(d, now: now)
         // Day and month names in the app's language (English as before: en_US_POSIX, like the web and Android, TodoRules.kt).
         let german = L10n.shared.lang == .de
-        f.locale = german ? L10n.shared.locale : Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "HH:mm"
-        let time = hasTime(due) ? " \(f.string(from: d))" : ""
+        let locale = german ? L10n.shared.locale : Locale(identifier: "en_US_POSIX")
+        let time = hasTime(due) ? " \(formatter("HH:mm", locale).string(from: d))" : ""
         let overdue = hasTime(due) ? d < now : days < 0
         if overdue {
             if days < 0 { return (days == -1 ? tr("Yesterday") + time : tr("{n} days overdue", ["n": -days]), .overdue) }
@@ -43,17 +61,24 @@ enum TodoRules {
         }
         if days == 0 { return (tr("Today") + time, .today) }
         if days == 1 { return (tr("Tomorrow") + time, .soon) }
-        if days < 7 { f.dateFormat = "EEE"; return ("\(f.string(from: d))\(time)", days <= 3 ? .soon : .later) }
-        f.dateFormat = cal.component(.year, from: d) == cal.component(.year, from: now) ? (german ? "d. MMM" : "d MMM") : (german ? "d. MMM yyyy" : "d MMM yyyy")
-        return ("\(f.string(from: d))\(time)", .later)
+        if days < 7 { return ("\(formatter("EEE", locale).string(from: d))\(time)", days <= 3 ? .soon : .later) }
+        let format = cal.component(.year, from: d) == cal.component(.year, from: now) ? (german ? "d. MMM" : "d MMM") : (german ? "d. MMM yyyy" : "d MMM yyyy")
+        return ("\(formatter(format, locale).string(from: d))\(time)", .later)
     }
 
+    /// Calendar days from today to `d`: 0 today, 1 tomorrow, -1 yesterday.
+    static func daysAway(_ d: Date, now: Date) -> Int {
+        let cal = Calendar.current
+        return cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: d)).day ?? 0
+    }
+
+    /// Which heading a to-do sorts under: by calendar day, like its label, so a day is never split in two.
     static func bucket(_ due: String?, now: Date = Date()) -> String {
         guard let due, let d = date(due) else { return "No date" }
-        switch label(due, now: now).tone {
+        switch label(due, at: d, now: now).tone {
         case .overdue: return "Overdue"
         case .today: return "Today"
-        default: return d.timeIntervalSince(now) < 7 * 86400 ? "Next 7 days" : "Later"
+        default: return daysAway(d, now: now) < 7 ? "Next 7 days" : "Later"
         }
     }
 
@@ -92,21 +117,23 @@ struct TodoEntry: Identifiable, Equatable {
 
 extension Store {
     /// My open to-dos, own and from done cards, earliest due first; the ones without a date after them, newest first.
-    var todoEntries: [TodoEntry] {
+    /// Read through `Store.todoEntries`, which keeps the result until the list or the to-dos change.
+    func makeTodoEntries() -> [TodoEntry] {
         var out = ownTodos.filter { $0.done != true }.map { TodoEntry(id: "own:\($0.id)", text: $0.text, notes: $0.notes, due: $0.due, remind: $0.remind ?? [], group: $0.group, at: $0.at, own: $0, task: $0.taskId.flatMap { task($0) }, agentTask: $0.agentTask, priority: $0.priority ?? 0) }
         for t in tasks where !isTeammates(t) {
             for td in t.openTodos ?? [] {
                 out.append(TodoEntry(id: "\(t.id)#\(td.i)", text: td.text, due: td.due, remind: td.remind ?? [], group: td.group, at: t.updatedAt, task: t, index: td.i, agentTask: td.agentTask))
             }
         }
-        return out.sorted { a, b in
-            switch (a.due.flatMap(TodoRules.date), b.due.flatMap(TodoRules.date)) {
-            case let (x?, y?): return x == y ? a.at > b.at : x < y
+        // Each due date parsed once, not on every comparison.
+        return out.map { (e: $0, d: $0.due.flatMap(TodoRules.date)) }.sorted { a, b in
+            switch (a.d, b.d) {
+            case let (x?, y?): return x == y ? a.e.at > b.e.at : x < y
             case (.some, nil): return true
             case (nil, .some): return false
-            default: return a.at > b.at
+            default: return a.e.at > b.e.at
             }
-        }
+        }.map(\.e)
     }
     var doneOwnTodos: [OwnTodo] { ownTodos.filter { $0.done == true }.sorted { ($0.doneAt ?? 0) > ($1.doneAt ?? 0) } }
     func todoGroup(_ id: String?) -> TodoGroup? { todoGroups.first { $0.id == id } }
@@ -133,8 +160,8 @@ extension Store {
         }
     }
 
-    /// The task an agent does this to-do in, when it is still in the list.
-    func agentTask(of e: TodoEntry) -> TaskItem? { e.agentTask.flatMap { task($0) } }
+    /// The live task an agent does this to-do in: in the list and not archived.
+    func agentTask(of e: TodoEntry) -> TaskItem? { e.agentTask.flatMap { task($0) }.flatMap { $0.status == "archived" ? nil : $0 } }
 
     /// "Let an agent do it" (web/Todos.tsx): a new task does the to-do and ticks it when done. Returns its id to open.
     func handTodoToAgent(_ e: TodoEntry, note: String? = nil) async -> String? {
@@ -299,7 +326,7 @@ struct TodoEditor: View {
                     Section {
                         if let openTask {
                             if let agent = store.agentTask(of: e) {
-                                Button(tr("Open the agent's task")) { dismiss(); openTask(agent.id) }
+                                Button(tr("Open the agent's chat")) { dismiss(); openTask(agent.id) }
                             } else {
                                 Button {
                                     Task { await handOff(e) }
@@ -308,7 +335,7 @@ struct TodoEditor: View {
                             }
                         }
                         if let t = e.task, let openTask {
-                            Button(tr("Open the task")) { dismiss(); openTask(t.id) }
+                            Button(tr("Open the chat")) { dismiss(); openTask(t.id) }
                         }
                         if let own = e.own {
                             Button(tr("Delete"), role: .destructive) {
@@ -318,7 +345,7 @@ struct TodoEditor: View {
                     } footer: {
                         VStack(alignment: .leading, spacing: 4) {
                             if store.agentTask(of: e) == nil && openTask != nil {
-                                Text(e.own == nil ? tr("A new task does this to-do and ticks it when done.") : tr("A new task does this to-do and ticks it when done; the notes go along."))
+                                Text(e.own == nil ? tr("A new chat does this to-do and ticks it when done.") : tr("A new chat does this to-do and ticks it when done; the notes go along."))
                             }
                             if e.own == nil, let t = e.task { Text(tr("From the done card of “{title}”.", ["title": t.title])) }
                         }
@@ -398,11 +425,6 @@ struct TodoRowView: View {
     let entry: TodoEntry
     let group: TodoGroup?
     var done = false
-    /// The task an agent does it in: "Agent on it", and the trailing button opens it.
-    var agent: TaskItem? = nil
-    /// "Let an agent do it" (the trailing ▷); nil hides the button.
-    var handOff: (() -> Void)? = nil
-    var openAgent: (() -> Void)? = nil
     let tick: () -> Void
 
     var body: some View {
@@ -416,8 +438,7 @@ struct TodoRowView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.text).font(.body).foregroundStyle(done ? Palette.inkFaint : Palette.ink).strikethrough(done).multilineTextAlignment(.leading)
                 let due = entry.due.map { TodoRules.label($0) }
-                let agentLine = agent != nil && !done ? (agent?.status == "archived" ? tr("Agent finished") : tr("Agent on it")) : nil
-                if due != nil || group != nil || agentLine != nil || entry.priority > 0 || (entry.task != nil && entry.own == nil) {
+                if due != nil || group != nil || entry.priority > 0 || (entry.task != nil && entry.own == nil) {
                     HStack(spacing: 8) {
                         if let due, !done {
                             HStack(spacing: 3) {
@@ -436,28 +457,12 @@ struct TodoRowView: View {
                             .accessibilityLabel(tr(IssueRules.priorities[entry.priority]))
                         }
                         if let group { GroupTag(group: group).foregroundStyle(Palette.inkFaint) }
-                        if let agentLine { Text(agentLine).fontWeight(.medium).foregroundStyle(Palette.inkMuted) }
                         if let t = entry.task, entry.own == nil { Text(IssueKey.split(t.title).title).foregroundStyle(Palette.inkFaint).lineLimit(1) }
                     }
                     .font(.caption)
                 }
             }
             Spacer(minLength: 0)
-            if !done {
-                if agent != nil, let openAgent {
-                    Button(action: openAgent) {
-                        Image(systemName: "arrow.right.circle").font(.system(size: 18)).foregroundStyle(Palette.inkMuted).frame(width: 28, height: 28).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(tr("Open the agent's task"))
-                } else if agent == nil, let handOff {
-                    Button(action: handOff) {
-                        Image(systemName: "play").font(.system(size: 15)).foregroundStyle(Palette.inkMuted).frame(width: 28, height: 28).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(tr("Let an agent do it: {text}", ["text": entry.text]))
-                }
-            }
         }
         .contentShape(Rectangle())
     }

@@ -34,3 +34,23 @@ test('add, list, read and remove a shared sound; only its owner or an admin remo
   assert.equal(fs.existsSync(path.join(data, 'sounds', `${s.id}.bin`)), false);
   fs.rmSync(data, { recursive: true });
 });
+
+test('a list of sounds that does not read is set aside, and the next add starts a new one', () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-sounds-'));
+  addSound(mp3, 'door.mp3', 'alice', data);
+  const index = path.join(data, 'sounds', 'index.json');
+  fs.writeFileSync(index, '[{"id":"s-');
+  assert.deepEqual(listSounds(data), []);
+  assert.equal(fs.readdirSync(path.join(data, 'sounds')).filter((f) => f.startsWith('index.json.broken-')).length, 1);
+  addSound(mp3, 'bell.mp3', 'bob', data);
+  assert.equal(listSounds(data).length, 1);
+  fs.rmSync(data, { recursive: true });
+});
+
+test('no list of sounds yet: empty, and the first add makes it', () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-sounds-'));
+  assert.deepEqual(listSounds(data), []);
+  addSound(mp3, 'door.mp3', 'alice', data);
+  assert.equal(listSounds(data).length, 1);
+  fs.rmSync(data, { recursive: true });
+});

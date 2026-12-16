@@ -5,7 +5,7 @@
 //   POST   /api/issues/groups                 { name, color?, shared?, key? } → the group
 //   POST   /api/issues/groups/:id             { name?, color?, shared?, key? }
 //   DELETE /api/issues/groups/:id             its issues stay, without a group
-//   POST   /api/issues/labels                 { name, color?, was? } adds, recolours or renames (was) a label
+//   POST   /api/issues/labels                 { name, color?, was? } adds, recolours or renames (was) a label, only on the issues the caller sees
 //   DELETE /api/issues/labels/:name
 //   POST   /api/issues/import/linear          { teams?: ["LIN"] } the open Linear issues, once (again: only new ones)
 //   GET    /api/issues/:idOrKey
@@ -13,7 +13,7 @@
 //   DELETE /api/issues/:idOrKey
 import type { Router } from './router.ts';
 import { isAdmin } from '../authz.ts';
-import { json, readBody, route } from './router.ts';
+import { json, jsonCached, readBody, route } from './router.ts';
 import { addGroup, addIssue, findIssue, listIssues, removeGroup, removeIssue, removeLabel, restoreIssue, setLabel, updateGroup, updateIssue, type Issue } from '../issues.ts';
 import { importLinear } from '../issueimport.ts';
 import { tidyLater } from '../issuetidy.ts';
@@ -30,7 +30,9 @@ export function register(router: Router) {
       if (parts.length === 2) {
         if (method === 'GET') {
           const task = url.searchParams.get('task');
-          return json(res, 200, listIssues(person, task ? { task } : {}));
+          const open = url.searchParams.get('open') === 'mine' ? 'mine' : undefined;
+          // With an ETag (router.ts jsonCached): the phones read it with every list poll and mostly get a 304.
+          return jsonCached(req, res, listIssues(person, { ...(task ? { task } : {}), ...(open ? { open } : {}) }));
         }
         if (method === 'POST') {
           const body = await readBody(req);
@@ -57,9 +59,9 @@ export function register(router: Router) {
         return json(res, 404, { error: 'Not found' });
       }
       if (parts[2] === 'labels') {
-        if (parts.length === 3 && method === 'POST') return json(res, 200, setLabel(await readBody(req)));
+        if (parts.length === 3 && method === 'POST') return json(res, 200, setLabel(person, await readBody(req)));
         if (parts.length === 4 && method === 'DELETE') {
-          removeLabel(decodeURIComponent(parts[3]));
+          removeLabel(person, decodeURIComponent(parts[3]));
           return json(res, 200, { ok: true });
         }
         return json(res, 404, { error: 'Not found' });

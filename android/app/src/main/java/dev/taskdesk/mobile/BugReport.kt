@@ -21,7 +21,7 @@ object ErrorLog {
     private val entries = ArrayDeque<Entry>()
 
     fun add(message: String, error: Throwable? = null, now: Long = System.currentTimeMillis()) = synchronized(this) {
-        val msg = message.lineSequence().firstOrNull().orEmpty().trim().take(300).ifEmpty { error?.javaClass?.simpleName ?: "Error" }
+        val msg = message.lineSequence().firstOrNull().orEmpty().trim().take(300).ifEmpty { error?.javaClass?.simpleName ?: "Error" } // i18n-ignore: a log line for the bug report, not UI
         val last = entries.lastOrNull()
         if (last != null && last.message == msg) {
             entries[entries.size - 1] = last.copy(at = now, count = last.count + 1)
@@ -97,8 +97,8 @@ object BugReports {
     /** The sheet's line above its buttons: why GitHub is the preferred way. `github`: the person's GitHub login. */
     fun githubNote(repo: String?, github: String?): String {
         val r = repo?.takeIf { it.isNotBlank() } ?: REPO
-        return if (github.isNullOrBlank()) tr("Preferred: an agent opens a public issue in {repo} by its contribution guide and, when it can, a pull request with the fix. You see the text before it posts. It asks you to sign in to GitHub first.", "repo" to r)
-        else tr("Preferred: an agent opens a public issue in {repo} by its contribution guide and, when it can, a pull request with the fix. You see the text before it posts.", "repo" to r)
+        return if (github.isNullOrBlank()) tr("Preferred: an agent prepares a public issue in {repo} with steps to reproduce the problem. You see the text before it posts. It asks you to sign in to GitHub first.", "repo" to r)
+        else tr("Preferred: an agent prepares a public issue in {repo} with steps to reproduce the problem. You see the text before it posts.", "repo" to r)
     }
 
     /** Settings › Bug reports, the GitHub row. */

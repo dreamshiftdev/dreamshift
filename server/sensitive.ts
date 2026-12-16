@@ -10,7 +10,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { siteHost } from './browserproxy.ts';
 import { bareHost, type Cookie } from './sitefilter.ts';
+import { setAside } from './setaside.ts';
 
 /** The default list: each entry covers the host and all its subdomains. A server adds its own product's admin
  *  (for example app.example.com) to the list in its data file (POST /api/browser/sensitive, admins). */
@@ -36,8 +38,6 @@ export const IDLE_WIPE_MS = 30 * 60_000;
 /** The storage Storage.clearDataForOrigin clears (cookies go separately, by exact domain). */
 export const STORAGE_TYPES = 'local_storage,indexeddb,cache_storage,service_workers,file_systems';
 
-const HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-
 /** A site pattern the person may type ("https://Dash.Cloudflare.com/x" → "dash.cloudflare.com"), or null. Keeps
  *  subdomains (admin.google.com stays itself), drops a leading "*." or ".". */
 export function normPattern(input: string): string | null {
@@ -48,8 +48,7 @@ export function normPattern(input: string): string | null {
   } catch {
     return null;
   }
-  h = h.replace(/[/:?#].*$/, '').replace(/^\*?\./, '').replace(/\.$/, '');
-  return HOST.test(h) ? h : null;
+  return siteHost(h.replace(/[/:?#].*$/, '').replace(/^\*?\./, '').replace(/\.$/, ''));
 }
 
 /** The pattern a host belongs to (the pattern itself or a subdomain of it), or null. KEEP_HOSTS never match. */
@@ -84,7 +83,10 @@ export function loadSensitive(env: NodeJS.ProcessEnv = process.env): SensitiveCo
     const raw = JSON.parse(fs.readFileSync(sensitiveFile(env), 'utf8')) as { sites?: unknown };
     const sites = Array.isArray(raw.sites) ? [...new Set(raw.sites.map((s) => normPattern(String(s))).filter((s): s is string => !!s))] : [...DEFAULT_SENSITIVE];
     return { sites };
-  } catch {
+  } catch (e) {
+    // Only a missing file is the default list; one that does not read is kept aside (setaside.ts), so the next save
+    // does not write the defaults over the person's own sites.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(sensitiveFile(env), e);
     return { sites: [...DEFAULT_SENSITIVE] };
   }
 }
@@ -267,7 +269,7 @@ function localStorageHosts(profileDir: string): string[] {
     for (const f of fs.readdirSync(dir)) {
       if (!/\.(log|ldb)$/.test(f)) continue;
       const text = fs.readFileSync(path.join(dir, f)).toString('latin1');
-      for (const m of text.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,63})/gi)) out.add(m[1].toLowerCase());
+      for (const m of text.matchAll(/https?:\/\/([a-z0-9.-]+\.(xn--[a-z0-9-]+|[a-z]{2,63}))/gi)) out.add(m[1].toLowerCase());
     }
   } catch {}
   return [...out];

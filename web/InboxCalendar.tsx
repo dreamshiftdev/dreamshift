@@ -3,12 +3,12 @@
 // account; ← / → (and the arrow buttons) step a day, T goes back to today. Read only. Below a narrow width the pane
 // leaves the row and opens over the list instead (InboxPage.tsx decides; css/inbox-calendar.css). The rules are in
 // inboxcalendar.ts.
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { api } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Button, CloseX, IconButton, Spinner } from "./ui.tsx";
+import { Button, CloseX, IconButton, Shimmer, SkeletonRows } from "./ui.tsx";
 import { avatarHue } from "./inbox-rules.ts";
-import { dayOf, dayRange, nowIndex, shiftDay as shift, type Agenda, type CalEvent, type JoinKind } from "./inboxcalendar.ts";
+import { dayOf, dayRange, nowIndex, relativeDay, shiftDay as shift, type Agenda, type CalEvent, type JoinKind } from "./inboxcalendar.ts";
 import { getLang, langLocale, useT } from "./i18n.ts";
 
 /** The browser's own time zone: the day's bounds and the times are in it. */
@@ -30,19 +30,22 @@ export function CalendarPane({ day, setDay, now, full, onClose, onChannels }: { 
   const tr = useT();
   const tz = localZone();
   const key = `${tz}|${day}`;
+  const dayRef = useRef(day);
+  dayRef.current = day;
   const [data, setData] = useState<Agenda | null>(() => kept.get(key)?.v ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const load = (fresh = false) => {
+    const reqDay = day;
     setBusy(true);
     setError(null);
-    api.inboxCalendar(day, tz, fresh).then(
+    api.inboxCalendar(reqDay, tz, fresh).then(
       (v) => {
         kept.set(`${v.tz}|${v.day}`, { at: Date.now(), v });
-        if (v.day === day) setData(v);
+        if (v.day === dayRef.current) setData(v);
       },
-      (e) => setError((e as Error).message),
-    ).finally(() => setBusy(false));
+      (e) => { if (reqDay === dayRef.current) setError((e as Error).message); },
+    ).finally(() => { if (reqDay === dayRef.current) setBusy(false); });
   };
   useEffect(() => {
     const k = kept.get(key);
@@ -59,7 +62,7 @@ export function CalendarPane({ day, setDay, now, full, onClose, onChannels }: { 
   const date = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: tz }).format(noon);
   const short = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", timeZone: tz }).format(noon);
   const hm = (t: number) => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(t);
-  const rel = day === today ? tr("Today") : day === dayOf(now + 86_400_000, tz) ? tr("Tomorrow") : day === dayOf(now - 86_400_000, tz) ? tr("Yesterday") : null;
+  const rel = relativeDay(day, today);
 
   const events = data?.events ?? [];
   const many = (data?.accounts.length ?? 0) > 1;
@@ -100,7 +103,7 @@ export function CalendarPane({ day, setDay, now, full, onClose, onChannels }: { 
 
   const body = () => {
     if (error) return <p className="ib-cal-note ib-sync-err">{error}</p>;
-    if (!data) return <div className="ib-cal-note"><Spinner size="sm" label={tr("Loading…")} /></div>;
+    if (!data) return <SkeletonRows rows={4} className="ib-cal-note" label={tr("Loading…")} />;
     if (!data.accounts.length)
       return (
         <div className="ib-cal-empty">
@@ -157,11 +160,11 @@ export function CalendarPane({ day, setDay, now, full, onClose, onChannels }: { 
     <aside className={`ib-cal ${full ? "full" : ""}`} aria-label={tr("Calendar")}>
       <header className="ib-cal-head">
         <div className="ib-cal-day">
-          <strong>{rel ?? weekday}</strong>
+          <strong>{rel ? tr(rel) : weekday}</strong>
           <span className="muted">{rel ? short : date}</span>
         </div>
         <span className="ib-sp" />
-        {busy && data && <Spinner size="sm" label={tr("Loading…")} />}
+        {busy && data && <Shimmer className="muted">{tr("Loading…")}</Shimmer>}
         {day !== today && (
           <Button size="sm" variant="ghost" tip={tr("Back to today · T")} onClick={() => setDay(today)}>
             {tr("Today")}

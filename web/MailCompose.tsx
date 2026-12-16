@@ -3,8 +3,13 @@
 // ⌘↵ sends it in code (POST /api/inbox/compose, the person's own click only), Esc closes and keeps the draft on this
 // device (`inbox:compose`). The rules are in mailcompose.ts; App.tsx mounts it while the Inbox shows.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { inOverlay } from "./typing.ts";
 import { api } from "./api.ts";
 import { Button, CloseX, IconButton, Select } from "./ui.tsx";
+import { Popover, PopoverAnchor, PopoverContent } from "./components/ui/popover.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
+import { Label } from "./components/ui/label.tsx";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { INBOX_COMPOSE } from "./inboxcommands.ts";
@@ -61,35 +66,41 @@ function Recipients({ field, label, value, onChange, contacts, taken, inputRef }
   const id = `mc-${field}`;
   return (
     <div className="mc-row">
-      <label htmlFor={id} className="mc-label">
+      <Label htmlFor={id} className="mc-label">
         {label}
-      </label>
-      <div className="mc-field">
-        <input
-          id={id}
-          ref={inputRef}
-          value={value}
-          onChange={(e) => (onChange(e.target.value), setFocus(true))}
-          onFocus={() => setFocus(true)}
-          onBlur={() => window.setTimeout(() => setFocus(false), 120)}
-          onKeyDown={onKey}
-          autoComplete="off"
-          spellCheck={false}
-          role="combobox"
-          aria-expanded={hits.length > 0}
-          aria-controls={`${id}-list`}
-        />
-        {hits.length > 0 && (
-          <div className="mc-suggest" role="listbox" id={`${id}-list`}>
-            {hits.map((c, i) => (
-              <div key={c.email} role="option" aria-selected={i === active} className={`mc-opt ${i === active ? "on" : ""}`} onMouseDown={(e) => (e.preventDefault(), pick(c))} onMouseMove={() => setActive(i)}>
-                <span className="mc-opt-name">{c.name || c.email}</span>
-                {c.name && <span className="mc-opt-mail">{c.email}</span>}
-              </div>
-            ))}
+      </Label>
+      {/* The suggestions: a listbox attached to the field (a popover under it); the focus stays in the field. */}
+      <Popover open={hits.length > 0} onOpenChange={(o) => o || setFocus(false)}>
+        <PopoverAnchor asChild>
+          <div className="mc-field">
+            <Input
+              bare
+              id={id}
+              ref={inputRef}
+              value={value}
+              onChange={(e) => (onChange(e.target.value), setFocus(true))}
+              onFocus={() => setFocus(true)}
+              onBlur={() => window.setTimeout(() => setFocus(false), 120)}
+              onKeyDown={onKey}
+              autoComplete="off"
+              spellCheck={false}
+              role="combobox"
+              aria-expanded={hits.length > 0}
+              aria-controls={`${id}-list`}
+              aria-autocomplete="list"
+              aria-activedescendant={hits.length ? `${id}-o${active}` : undefined}
+            />
           </div>
-        )}
-      </div>
+        </PopoverAnchor>
+        <PopoverContent className="mc-suggest" role="listbox" id={`${id}-list`} aria-label={label} alignOffset={-8} onOpenAutoFocus={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()} onCloseAutoFocus={(e) => e.preventDefault()} onInteractOutside={(e) => e.target === inputRef?.current && e.preventDefault()}>
+          {hits.map((c, i) => (
+            <div key={c.email} id={`${id}-o${i}`} role="option" aria-selected={i === active} className={`mc-opt ${i === active ? "on" : ""}`} onMouseDown={(e) => (e.preventDefault(), pick(c))} onMouseMove={() => setActive(i)}>
+              <span className="mc-opt-name">{c.name || c.email}</span>
+              {c.name && <span className="mc-opt-mail">{c.email}</span>}
+            </div>
+          ))}
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }
@@ -98,7 +109,6 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
   const tr = useT();
   const [draft, setDraft] = useState<MailDraft | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
-  const [posting, setPosting] = useState(false);
   const [unsure, setUnsure] = useState<string | null>(null);
   // Send timing (SendTiming.tsx): "Remind me if no reply" (⌘⇧H) and Send later (⌘⇧↵).
   const [remind, setRemind] = useState<Remind | null>(null);
@@ -142,7 +152,7 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
   const discard = () => (keepDraft(null), setDraft(null), flash(tr("Draft discarded")));
   // ⌘↵ sends after the person's undo window, held on the service (Undo puts the draft back here); `at`: Send later.
   const send = (anyway = false, at?: number) => {
-    if (!draft || posting) return;
+    if (!draft) return;
     if (unsure && !anyway) return flash(tr("Check your Sent mail first: it may have gone out. Send anyway sends it again."));
     // One key per send attempt (`scope` in sendTimed): the service answers a repeat with the first answer and never
     // sends twice. After a send that may have left ("Not sure it went out") only "Send anyway" makes a new attempt.
@@ -155,21 +165,21 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
       return flash(bad.bad ? tr("Not a mail address: {text}", { text: bad.bad }) : tr("Name who it goes to."));
     }
     if (!draft.text.trim() && !draft.subject.trim()) return flash(tr("Nothing to send: write a subject or a text.")), body.current?.focus();
-    setPosting(true);
     const clean = (v: string) => v.trim().replace(/,\s*$/, "");
     const who = clean(draft.to);
-    sendTimed({ kind: "compose", scope: COMPOSE_SCOPE, source: draft.source, body: { to: who, cc: clean(draft.cc), bcc: clean(draft.bcc), subject: draft.subject, text: draft.text }, sendAt: at, remind, what: tr("Sent {name}", { name: draft.subject.trim() ? `“${draft.subject.trim().slice(0, 40)}”` : who }), snapshot: { ...draft } }).then(
+    const source = draft.source;
+    const snap = { ...draft };
+    const rem = remind;
+    // Instant close: the toast tracks the send in the background; Undo or a failure brings the draft back.
+    keepDraft(null);
+    setDraft(null);
+    setRemind(null);
+    if (at) flash(tr("Scheduled for {when}", { when: whenAt(at) }), { undo: true });
+    sendTimed({ kind: "compose", scope: COMPOSE_SCOPE, source, body: { to: who, cc: clean(snap.cc), bcc: clean(snap.bcc), subject: snap.subject, text: snap.text }, sendAt: at, remind: rem, what: tr("Sent {name}", { name: snap.subject.trim() ? `“${snap.subject.trim().slice(0, 40)}”` : who }), snapshot: snap }).then(
       (r) => {
-        setPosting(false);
-        keepDraft(null);
-        setDraft(null);
-        setRemind(null);
-        if (r.item.state === "waiting" && !r.item.undo) flash(tr("Scheduled for {when}", { when: whenAt(r.item.sendAt) }), { undo: true });
-        else if (r.item.state === "sent") flash(tr("Sent to {who}", { who }));
         onSent?.(r.item.thread ?? null);
       },
       (e: Error & { unsure?: boolean; network?: boolean }) => {
-        setPosting(false);
         if (e.unsure || /^Not sure it went out/.test(e.message)) return setUnsure(e.message);
         // No answer: the service may have the send. The same key again returns it, never a second mail.
         if (e.network) return flash(e.message);
@@ -188,7 +198,7 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
   useEffect(() => {
     if (!draft) return;
     const on = (e: KeyboardEvent) => {
-      if (!panel.current?.contains(document.activeElement)) return;
+      if (!panel.current?.contains(document.activeElement) || inOverlay(e)) return;
       // The snippet picker, Send later's picker and the Remind me menu close themselves first.
       if (snippetPickerOpen() || document.querySelector(".snd-menu") || document.activeElement?.closest(".snd-picker")) return;
       if (e.key === "Escape" && !document.activeElement?.closest(".mc-field")) (e.preventDefault(), e.stopImmediatePropagation(), close());
@@ -236,26 +246,26 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
       {draft.extra && <Recipients field="cc" label={tr("Cc")} value={draft.cc} onChange={(v) => set({ cc: v })} contacts={contacts} taken={taken} inputRef={refs.cc} />}
       {draft.extra && <Recipients field="bcc" label={tr("Bcc")} value={draft.bcc} onChange={(v) => set({ bcc: v })} contacts={contacts} taken={taken} inputRef={refs.bcc} />}
       <div className="mc-row">
-        <label htmlFor="mc-subject" className="mc-label">
+        <Label htmlFor="mc-subject" className="mc-label">
           {tr("Subject")}
-        </label>
-        <input id="mc-subject" ref={subject} className="mc-subject" value={draft.subject} onChange={(e) => set({ subject: e.target.value })} spellCheck />
+        </Label>
+        <Input bare id="mc-subject" ref={subject} className="mc-subject" value={draft.subject} onChange={(e) => set({ subject: e.target.value })} spellCheck />
       </div>
-      <textarea ref={body} className="mc-body" value={draft.text} onChange={(e) => set({ text: e.target.value })} aria-label={tr("Text")} placeholder={tr("Write your mail…")} />
+      <Textarea bare ref={body} className="mc-body" value={draft.text} onChange={(e) => set({ text: e.target.value })} aria-label={tr("Text")} placeholder={tr("Write your mail…")} />
       <footer className="mc-foot">
         {unsure ? (
           <>
             <span className="mc-unsure">{tr("Not sure it went out. Check your Sent mail before you send again.")}</span>
-            <Button variant="outline" size="sm" disabled={posting} onClick={() => send(true)}>
+            <Button variant="outline" size="sm" onClick={() => send(true)}>
               {tr("Send anyway")}
             </Button>
           </>
         ) : (
           <>
-            <Button variant="primary" size="sm" kbd="⌘↵" disabled={posting || !draft.source} onClick={() => send()}>
-              {posting ? tr("Sending…") : tr("Send")}
+            <Button variant="primary" size="sm" kbd="⌘↵" disabled={!draft.source} onClick={() => send()}>
+              {tr("Send")}
             </Button>
-            <IconButton size="sm" label={tr("Send later")} tip={tr("Send later · ⌘⇧↵")} disabled={posting || !draft.source} onClick={() => setLaterOpen(true)}>
+            <IconButton size="sm" label={tr("Send later")} tip={tr("Send later · ⌘⇧↵")} disabled={!draft.source} onClick={() => setLaterOpen(true)}>
               <I.clock />
             </IconButton>
             <RemindControl value={remind} onChange={setRemind} open={remindOpen} setOpen={setRemindOpen} keyHint="⌘⇧H" />

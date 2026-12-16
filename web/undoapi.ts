@@ -30,9 +30,9 @@ const setupBack: Record<string, string> = { done: "undone", undone: "done", skip
 export const UNDO_TABLE: Record<string, Entry> = {
   // Tasks and the agent. Archive, unarchive and reminders record at the click (App.tsx remember).
   action: {
-    what: (a) => (a[1] === "stop" ? t("Stopped the agent") : a[1] === "unschedule" ? t("Ended the workflow") : t("Deleted a task")),
+    what: (a) => (a[1] === "stop" ? t("Stopped the agent") : a[1] === "unschedule" ? t("Ended the schedule") : t("Deleted a chat")),
     skip: (a) => !["stop", "unschedule", "delete"].includes(String(a[1])),
-    why: (a) => (a[1] === "unschedule" ? t("Ask the task's agent to schedule it again.") : t("The task is gone.")),
+    why: (a) => (a[1] === "unschedule" ? t("Ask the chat's agent to schedule it again.") : t("The chat is gone.")),
     inverse: (api, a) => (a[1] === "stop" ? () => api.action(...([a[0], "resume"] as never[])) : null),
   },
   setContext: {
@@ -42,6 +42,10 @@ export const UNDO_TABLE: Record<string, Entry> = {
   setTraits: {
     what: () => t("Changed the model options"),
     inverse: (api, a) => () => api.setTraits(...([a[0], a[2] ?? {}, a[1]] as never[])),
+  },
+  setRouteMode: {
+    what: () => t("Changed the Automatic mode"),
+    inverse: (api, a) => (a[2] ? () => api.setRouteMode(...([a[0], a[2], a[1]] as never[])) : null),
   },
   setFavorites: {
     what: () => t("Changed the favorite models"),
@@ -65,16 +69,17 @@ export const UNDO_TABLE: Record<string, Entry> = {
   command: { what: () => t("Ran a command"), why: () => t("It already ran.") },
   replyVoice: { what: () => t("Sent a voice message"), why: MESSAGE },
   explain: { what: () => t("Asked the agent to explain an option"), why: MESSAGE },
+  stackAsk: { what: () => t("Asked the agent about a card"), why: MESSAGE },
   next: { what: () => t("Picked a next step"), why: MESSAGE },
   nextMany: { what: () => t("Picked next steps"), why: MESSAGE },
-  compact: { what: () => t("Compacted the session"), why: () => t("The summary already replaced the conversation.") },
-  rewind: { what: () => t("Rewound the task"), why: () => t("The later messages and file changes are gone from the session.") },
-  startNow: { what: () => t("Started a waiting task now"), why: () => t("Its turn already started; stop it with X.") },
-  setPlace: { what: () => t("Moved a task to another place"), why: () => t("It moved with a handover; move it back with ⇧P.") },
+  compact: { what: () => t("Compacted the chat"), why: () => t("The summary already replaced the conversation.") },
+  rewind: { what: () => t("Rewound the chat"), why: () => t("The later messages and file changes are gone from the chat.") },
+  startNow: { what: () => t("Started a waiting chat now"), why: () => t("Its turn already started; stop it with X.") },
+  setPlace: { what: () => t("Moved a chat to another place"), why: () => t("It moved with a handover; move it back with ⇧P.") },
   brief: { what: () => t("Asked for a brief"), why: MESSAGE },
   replyBugCard: { what: () => t("Answered the bug report card"), why: () => t("The answer is already sent.") },
   bugSend: { what: () => t("Sent a bug report"), why: () => t("The report is already sent.") },
-  bugGithub: { what: () => t("Took a bug report to GitHub"), why: () => t("A task already started on it; stop it with X.") },
+  bugGithub: { what: () => t("Took a bug report to GitHub"), why: () => t("A chat already started on it; stop it with X.") },
   fixSystem: {
     what: () => t("Started an agent to free up this computer"),
     inverse: (api, _a, t) => {
@@ -83,13 +88,14 @@ export const UNDO_TABLE: Record<string, Entry> = {
     },
   },
   // Bots and workflows
+  handoverTask: { what: () => t("Changed the handover offer"), why: () => t("Take an offer back with Hand over to… (⇧L).") },
   takeBot: { what: () => t("Answered the Bot offer"), why: () => t("The answer is already sent.") },
   endBot: { what: () => t("Ended a Bot"), why: () => t("Make it a Bot again in Hire a Bot (⇧N).") },
-  unscheduleJob: { what: () => t("Ended a workflow job"), why: () => t("Ask the task's agent to schedule it again.") },
-  pauseJob: { what: () => t("Paused a workflow job"), inverse: (api, a) => () => api.resumeJob(...([a[0], a[1]] as never[])) },
-  resumeJob: { what: () => t("Resumed a workflow job"), inverse: (api, a) => () => api.pauseJob(...([a[0], a[1]] as never[])) },
-  runJob: { what: () => t("Ran a workflow now"), why: () => t("The run already started.") },
-  moveJob: { what: () => t("Moved a workflow job"), why: () => t("Move it back in the panel.") },
+  unscheduleJob: { what: () => t("Ended a schedule"), why: () => t("Ask the chat's agent to schedule it again.") },
+  pauseJob: { what: () => t("Paused a schedule"), inverse: (api, a) => () => api.resumeJob(...([a[0], a[1]] as never[])) },
+  resumeJob: { what: () => t("Resumed a schedule"), inverse: (api, a) => () => api.pauseJob(...([a[0], a[1]] as never[])) },
+  runJob: { what: () => t("Ran a scheduled chat now"), why: () => t("The run already started.") },
+  moveJob: { what: () => t("Moved a schedule"), why: () => t("Move it back in the panel.") },
   // Setup checklist: ticks and skips go back.
   setupItem: {
     what: (a) => ({ done: t("Ticked a setup item"), undone: t("Unticked a setup item"), skip: t("Put a setup item off"), decline: t("Said no to a setup item"), unskip: t("Brought a setup item back") })[String(a[1])] ?? t("Changed a setup item"),
@@ -125,6 +131,10 @@ export const UNDO_TABLE: Record<string, Entry> = {
   // Claude accounts
   loginAccount: { what: () => t("Signed in to Claude"), why: SECRET },
   addAccount: { what: () => t("Added a Claude account"), why: SECRET },
+  claudeFromComputerStart: { what: () => t("Started a Claude key on your computer"), why: SECRET },
+  claudeFromComputerCode: { what: () => t("Sent the sign-in code"), why: SECRET },
+  claudeFromComputerCancel: { what: () => t("Cancelled the Claude key on your computer"), why: () => t("Start it again on the AI account screen.") },
+  signInOnComputer: { what: () => t("Opened a sign-in page on your computer"), why: () => t("Close the page there; nothing was signed in yet.") },
   accountRemove: { what: () => t("Removed a Claude account"), why: () => t("Add it again with ⇧A.") },
   providerAccountOrder: { what: () => t("Changed the account order"), why: () => t("Change it again in Models.") },
   providerAccountSharing: { what: () => t("Changed who may use an account"), why: () => t("Change it again on the account.") },
@@ -133,10 +143,14 @@ export const UNDO_TABLE: Record<string, Entry> = {
   usagePlan: { what: () => t("Set an account's plan"), why: () => t("Pick the plan again on the Usage page.") },
   // Server
   setServerUpdate: { what: () => t("Changed server updates"), why: () => t("An update cannot be taken back; change the setting again.") },
+  // Team changes server access or issues a one-time credential.
+  setPersonAdmin: { what: () => t("Changed a person's role"), why: SECURITY },
+  removePerson: { what: () => t("Removed a person from the server"), why: SECURITY },
+  newInvite: { what: () => t("Made an invite link"), why: SECURITY },
   // WhatsApp
-  whatsappLink: { what: () => t("Linked WhatsApp"), why: () => t("Unlink it in Settings › Personal assistant › WhatsApp.") },
+  whatsappLink: { what: () => t("Linked WhatsApp"), why: () => t("Unlink it in Settings › Messenger apps › WhatsApp.") },
   whatsappUnlink: { what: () => t("Unlinked WhatsApp"), why: () => t("Link it again with a new QR code.") },
-  whatsappAllow: { what: () => t("Changed who may write on WhatsApp"), why: () => t("Change the list again in Settings › Personal assistant › WhatsApp.") },
+  whatsappAllow: { what: () => t("Changed who may write on WhatsApp"), why: () => t("Change the list again in Settings › Messenger apps › WhatsApp.") },
   whatsappInvite: { what: () => t("Made a WhatsApp invite"), why: () => t("The code is out; it runs out after 24 h.") },
   whatsappNewChat: { what: () => t("Started a new WhatsApp chat"), why: () => t("The old chat is in the chat log.") },
   // Passwords and website logins
@@ -160,17 +174,24 @@ export const UNDO_TABLE: Record<string, Entry> = {
   passwordImport: { what: () => t("Imported passwords"), why: () => t("Delete them in Passwords.") },
   passwordCopy: { what: () => t("Copied a vault"), why: () => t("Delete the copy in Passwords.") },
   passwordStopSync: { what: () => t("Stopped a vault's sync"), why: () => t("Copy it in again to sync.") },
+  // Settings › Passwords and keys › Keys (docs/secrets.md): a key went to the server; a level is a security setting.
+  secretSet: { what: () => t("Saved a key"), why: SECRET },
+  secretLevel: { what: () => t("Changed a key's level"), why: SECURITY },
+  secretDelete: { what: () => t("Deleted a key"), why: () => t("It is in its vault's archive; store it again on Settings › Passwords and keys › Keys.") },
+  secretTitle: { what: () => t("Renamed a key"), why: () => t("Rename it again on Settings › Passwords and keys › Keys.") },
   // Your computer and the phone
   macPairing: { what: () => t("Paired a computer"), why: SECURITY },
   macUnpair: { what: () => t("Unpaired a computer"), why: SECURITY },
   macPrimary: { what: () => t("Changed the default computer"), why: () => t("Pick it again in ⇧D.") },
   macAuto: { what: () => t("Changed “Run without asking”"), why: SECURITY },
-  macClosing: { what: () => t("Moved tasks off your computer"), why: () => t("They go on on the server; move one back with ⇧P.") },
+  macClosing: { what: () => t("Moved chats off your computer"), why: () => t("They go on on the server; move one back with ⇧P.") },
   macGuard: { what: () => t("Changed the Mac guard"), why: SECURITY },
   macGuardForget: { what: () => t("Forgot the phone"), why: SECURITY },
+  macGuardWindow: { what: () => t("Changed how long an approval lasts"), why: SECURITY },
   cuaGrant: { what: () => t("Gave Cua Driver a permission"), why: SECURITY },
-  meshJoin: { what: () => t("Made a join code"), why: SECURITY },
+  meshJoin: { what: () => t("Made an invite link"), why: SECURITY },
   meshRemove: { what: () => t("Removed a device"), why: SECURITY },
+  deleteMeshShare: { what: () => t("Stopped a shared link"), why: () => t("Its link is gone; share the port again for a new link.") },
   // Published pages: public at once, so no Undo (Unpublish is the way back; a page unpublished needs Publish again).
   publish: { what: () => t("Published a page"), why: () => t("It was public at once; Unpublish it in its full screen.") },
   unpublish: { what: () => t("Unpublished a page"), why: () => t("Its link is gone; Publish it again for a new link.") },
@@ -184,9 +205,14 @@ export const UNDO_TABLE: Record<string, Entry> = {
   deleteKey: { what: () => t("Deleted a key"), why: SECRET },
   replaceSecret: { what: () => t("Replaced a key"), why: SECRET },
   loginAgain: { what: () => t("Signed in again"), why: SECRET },
+  loginDevice: { what: () => t("Signed in again"), why: SECRET },
+  setConnectorLevel: { what: () => t("Changed a connector's level"), why: () => t("Set it again in Connectors.") },
+  githubLogout: { what: () => t("Signed out of GitHub"), why: () => t("Sign in again in Settings › Connectors › GitHub.") },
   // The GitHub App of the sign-in: a change drops the old app's token, so going back needs a new sign-in too.
-  setGithubApp: { what: () => t("Changed the GitHub App"), why: () => t("Set the other app again in Settings › GitHub and sign in again.") },
+  setGithubApp: { what: () => t("Changed the GitHub App"), why: () => t("Set the other app again in Settings › Connectors › GitHub and sign in again.") },
   // Server browser
+  setHomeIp: { what: () => t("Changed the home IP settings"), why: () => t("Change it again in the browser's settings.") },
+  setCardTick: { what: () => t("Changed a card's tickbox"), why: () => t("Click it again on the card.") },
   browserRoute: { what: () => t("Changed where a site goes out"), why: () => t("Change it again in the browser's settings.") },
   setSensitiveSites: { what: () => t("Changed the sensitive sites"), why: () => t("Change the list again.") },
   macBrowserSettings: { what: () => t("Changed the Taskdesk Chrome settings"), why: () => t("Change them again.") },
@@ -231,6 +257,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   siteLoginsAskMac: { what: () => t("Asked your computer for an approval"), why: () => t("The request is out; deny it there.") },
   siteLoginsAskPhone: { what: () => t("Asked your phone for an approval"), why: () => t("The request is out; deny it there.") },
   siteLoginsDeny: { what: () => t("Denied a login request"), why: SECURITY },
+  approvalsEnd: { what: () => t("Ended an access"), why: () => t("An ended access never comes back by Undo: the agent asks again and you approve it anew.") },
   macForgetRefused: { what: () => t("Forgot a refused computer"), why: SECURITY },
   chromeBridgeInstall: { what: () => t("Installed the browser connection"), why: SECURITY },
   chromeBridgeReload: { what: () => t("Reloaded the browser connection"), why: () => t("It already reloaded.") },
@@ -239,6 +266,10 @@ export const UNDO_TABLE: Record<string, Entry> = {
   webPushSubscribe: { what: () => t("Turned on notifications in this browser"), why: () => t("Turn them off again in Settings › Notifications.") },
   webPushRemove: { what: () => t("Turned off notifications in this browser"), why: () => t("Turn them on again in Settings › Notifications.") },
   onboardingFinish: { what: () => t("Finished the welcome tour"), why: () => t("Open it again with ⌘K › Welcome tour.") },
+  // Incoming webhooks (Settings › Webhooks): secret tokens and reply permissions stay explicit clicks.
+  createWebhook: { what: () => t("Created a webhook"), why: SECURITY },
+  updateWebhook: { what: () => t("Changed a webhook"), why: SECURITY },
+  revokeWebhook: { what: () => t("Revoked a webhook"), why: SECURITY },
   // To-do labels (the To-dos page)
   importLinear: { what: () => t("Imported from Linear"), why: () => t("Delete the to-dos you do not want.") },
   deleteIssueLabel: { what: () => t("Deleted a label"), why: () => t("Make it again; to-dos lost it.") },
@@ -247,26 +278,52 @@ export const UNDO_TABLE: Record<string, Entry> = {
 /** Change calls whose place of the click records the step itself (with a real inverse where there is one): the
  *  table must not record them a second time. */
 export const AT_CLICK = [
-  "setModel", "use", "switchAccount", "defaultPlace", "openSideChat", "setSeen", "create", "todoTask", "reply", "setBugOffers",
+  // A Codex or Antigravity account's usage cap (ModelsPage.tsx saveProviderCap): its undo puts the cap before back.
+  "providerCap",
+  "setModel", "use", "switchAccount", "defaultPlace", "openSideChat", "setSeen", "create", "todoTask", "reply", "setBugOffers", "setClipboard",
   "remind", "fork", "setBot", "nameJob", "cronJob", "setWork", "rename", "saveSettings", "accountOrder", "providerEmail",
   "addTodo", "editTodo", "deleteTodo", "addTodoGroup", "editTodoGroup", "deleteTodoGroup",
   "addIssue", "editIssue", "deleteIssue", "restoreIssue", "addIssueGroup", "editIssueGroup", "deleteIssueGroup",
   "speechPrefs", "speechMachine",
-  "inboxSetRules", "inboxSetSplits", "inboxSetAuto", "inboxAddSource", "inboxEditSource", "inboxEditThread", "inboxGmail", "inboxSlackReact",
+  "inboxSetRules", "inboxSetAuto", "inboxAddSource", "inboxEditSource", "inboxEditThread", "inboxGmail", "inboxSlackReact",
   // Send timing (SendTiming.tsx): the held send's Undo cancels it, a cancelled send later comes back, the undo window goes back.
   "inboxOutSend", "inboxOutCancel", "inboxOutRestore", "inboxFollowUpCancel", "inboxUndoWindow",
+  // Decision stack (Stack.tsx): a pick records its undo (stackUndo), close records reopen (stackClose); stackUndo itself is the way back.
+  "stackPick", "stackUndo", "stackClose",
+  // Keybindings (Keybindings.tsx): a changed key and "Reset all" record their step, whose undo saves the keys as they were.
+  "setKeybinding", "resetKeybindings",
 ];
 /** Calls that change nothing a person would take back: they read, check, open or preview something, or keep an edit
  *  that has its own undo (the file editor's ⌘Z). */
 export const NO_STEP = [
-  "saveFile", "rewindPreview", "inboxSession", "inboxSync", "inboxSearch", "inboxOpen", "inboxContacts", "snippets", "inboxOutbox", "passwordPreview", "passwordGenerate", "terminal", "openTerminal",
-  "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus", "retryVoice", "cancelVoice",
+  "saveFile", "rewindPreview", "inboxSession", "inboxSync", "inboxSearch", "inboxOpen", "inboxContacts", "snippets", "inboxOutbox", "passwordPreview", "passwordGenerate", "passwordReveal", "terminal", "openTerminal",
+  "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "providerCheck", "addAccountStatus", "retryVoice", "cancelVoice",
   // The tour's answers: each step has its own Back in the tour.
   "onboardingStep",
-  // The desktop app reports its own version (Settings › General › Versions); nothing the person changed.
+  // The bug report preview (web/BugReport.tsx): it only builds the report to show; nothing is sent or saved.
+  "bugPreview",
+  // A closed Add phone box drops its typed phone code (server/paircodes.ts): a code shown again is a new one.
+  "meshJoinDrop",
+  // A widget page's preview address: only adds the page to the task's page list in the local browser, like opening it.
+  "widgetLocalBrowser",
+  // The profile picture (Settings › Updates and system): the row itself is the way back (Use initials, Use account picture, Upload…).
+  "setProfilePicture",
+  // A dev server (web/devservers.ts): starting it again is its own undo; nothing of the person's data changes.
+  "devServerStart", "devServerRestart", "devServerStop",
+  // The desktop app reports its own version (Settings › Maintenance › Versions); nothing the person changed.
   "deviceSeen",
+  // clipboard_set (server/clipboard.ts): a window says it is in use, a device reports a copy; nothing to take back.
+  "clipboardHere", "clipboardCopied",
   // The app reports the person's time zone on start (App.tsx): no click of the person's.
   "setTimeZone",
+  // Learned dictionary words from edits to dictated text (web/dictlearn.ts): automatic background learning, removable in Settings › Voice › Dictionary.
+  "speechLearn",
+  // Bring in chats (web/ImportSessions.tsx): the new tasks are the result; archive one to take it back.
+  "importSessions",
+  // Add a person (Settings › Team): makes a Linux user on the server; a person is removed by an admin on the server, not by Undo.
+  "addPerson",
+  // Settings › Passwords and keys › Keys: showing a value and checking a key change nothing.
+  "secretReveal", "secretCheck",
 ];
 
 /** Wraps every listed call of the api so that it records its step at the click (dropped again when the call fails). */

@@ -7,6 +7,7 @@ import { readKeyFor } from '../providers.ts';
 import { isMultiplayer } from '../people.ts';
 import { internalAddress } from '../netaddr.ts';
 import type { Cloud, CloudProvider } from './prefs.ts';
+import { openaiUrl } from './openaibase.ts';
 
 export const KEY_NAMES: Record<CloudProvider, string> = {
   openai: 'OPENAI_API_KEY',
@@ -46,6 +47,11 @@ export function cloudKey(provider: CloudProvider, person: string | null | undefi
   return null;
 }
 
+/** The server's own OpenAI key from the env (either name), if any. */
+function serverOpenaiKey(): string | null {
+  return process.env[`TASKDESK_SECRET_${KEY_NAMES.openai}`]?.trim() || process.env.TASKDESK_SECRET_OPENAI_KEY?.trim() || null;
+}
+
 /** Whether a cloud choice can run now: a key (a custom endpoint may go without), and an address for a custom one. */
 export function cloudReady(c: Cloud | null, person: string | null | undefined): boolean {
   if (!c) return false;
@@ -71,9 +77,10 @@ export function cloudRequest(c: Cloud, key: string | null, wav: Buffer, language
     // Gemini has no transcription endpoint: the audio goes into one generateContent call with an instruction to write
     // down exactly what is said (the clean-up runs after it, as for every engine). Thinking off: a transcript is no task.
     const lang = language === 'auto' ? '' : ` The speech is in ${language === 'de' ? 'German' : language === 'en' ? 'English' : language}.`;
+    const mixed = language === 'en' ? '' : ' Keep English words, technical terms, and product names in English when mixed into another language.';
     const words = terms.length ? ` Names and terms the speaker uses: ${terms.join(', ').slice(0, 800)}.` : '';
     const body = {
-      contents: [{ role: 'user', parts: [{ text: `Transcribe this audio verbatim. Reply with the transcript only, no comments; reply with nothing when no one speaks.${lang}${words}` }, { inline_data: { mime_type: 'audio/wav', data: wav.toString('base64') } }] }],
+      contents: [{ role: 'user', parts: [{ text: `Transcribe this audio verbatim. Reply with the transcript only, no comments; reply with nothing when no one speaks.${lang}${mixed}${words}` }, { inline_data: { mime_type: 'audio/wav', data: wav.toString('base64') } }] }],
       generationConfig: { temperature: 0, thinkingConfig: { thinkingBudget: 0 } },
     };
     return {
@@ -108,7 +115,9 @@ export function cloudRequest(c: Cloud, key: string | null, wav: Buffer, language
   }
   // xAI ignores options after the file part.
   file();
-  const url = c.provider === 'custom' ? customUrl(c.url ?? '') : URLS[c.provider as keyof typeof URLS];
+  // The server's own OpenAI key goes where TASKDESK_OPENAI_BASE_URL says (a gateway may hold the real one); a person's
+  // own OpenAI key always goes to OpenAI itself.
+  const url = c.provider === 'custom' ? customUrl(c.url ?? '') : c.provider === 'openai' && key && key === serverOpenaiKey() ? openaiUrl('/audio/transcriptions') : URLS[c.provider as keyof typeof URLS];
   return { url, init: { method: 'POST', headers: key ? { authorization: `Bearer ${key}` } : {}, body: form } };
 }
 

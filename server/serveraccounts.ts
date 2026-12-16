@@ -13,6 +13,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setAside } from './setaside.ts';
 
 export type ServerAccount = { label: string; id: string; email: string; org: string; plan: string; token: string };
 /** What survives a restart (no tokens): the active account, limits until their reset, rejected tokens. */
@@ -150,7 +151,7 @@ export function saveState(s: ServerState) {
 }
 
 /** A token was rejected by Claude: the text Claude Code shows for a bad or expired login. */
-export const AUTH_ERROR = /OAuth (token|session) (has )?expired|invalid (api key|bearer token|x-api-key|authentication)|authentication_error|\b401\b.*(unauthori[sz]ed|auth)|Please run \/login|^Not logged in\b/i;
+export const AUTH_ERROR = /OAuth (token|session) (has )?expired|OAuth token (has been )?revoked|\blogin reached its time limit|invalid (api key|bearer token|x-api-key|authentication)|authentication_error|\b401\b.*(unauthori[sz]ed|auth)|Please run \/login|^Not logged in\b/i;
 
 /** What Claude Code says, as its last words of a failed turn, when the account itself cannot be used. Each only counts
  * as the whole short message Claude Code ends with (see accountProblem), never as text inside the work. */
@@ -246,6 +247,9 @@ export type RegAccount = {
   importedFromEnv?: boolean;
   /** The admin confirmed the env line is gone: never import or fall back to it again. */
   envRetired?: boolean;
+  /** A full Claude login of its owner (claudelogin.ts): their tasks get their claude.ai connectors. Never shared, since
+   *  its token reaches the owner's connectors. */
+  full?: boolean;
 };
 /** `removed`: accounts a person removed in the app whose token line is still in the service env: never imported again. */
 export type Registry = { accounts: RegAccount[]; removed?: string[] };
@@ -274,12 +278,11 @@ export function defaultOwnership(label: string, people: RegPerson[], env: NodeJS
     ? [...new Set(sharedRaw.split(/[\s,]+/).map((s) => s.trim().toLowerCase()).filter((s) => s === '*' || ids.has(s)))]
     : null;
   const ownerRaw = get('OWNER').toLowerCase();
-  const firstAdmin = people.find((p) => p.admin)?.id ?? people[0]?.id ?? COMPANY;
   let owner: string;
   if (ownerRaw === COMPANY) owner = COMPANY;
   else if (ownerRaw && ids.has(ownerRaw)) owner = ownerRaw;
   else if (!ownerRaw && ids.has(label.toLowerCase())) owner = label.toLowerCase();
-  else owner = firstAdmin;
+  else owner = COMPANY;
   const sharedWith = (shared ?? (owner === COMPANY ? ['*'] : [])).filter((s) => s !== owner);
   return { owner, sharedWith };
 }
@@ -342,8 +345,8 @@ export function orderFor(reg: Registry, person: string, order: string[]): RegAcc
   return orderedAccounts(reg.accounts, person, order, (key) => findAccount(reg, key));
 }
 
-/** Explicit preferences first, then other eligible accounts owned by this person, then shared accounts. */
-export function orderedAccounts<T extends Pick<RegAccount, 'owner' | 'sharedWith'>>(accounts: T[], person: string,
+/** Explicit preferences first, then other eligible accounts owned or sourced by this person, then shared accounts. */
+export function orderedAccounts<T extends Pick<RegAccount, 'owner' | 'sharedWith'> & { source?: string }>(accounts: T[], person: string,
   order: string[], find: (key: string) => T | undefined): T[] {
   const out: T[] = [];
   for (const key of order) {
@@ -351,7 +354,8 @@ export function orderedAccounts<T extends Pick<RegAccount, 'owner' | 'sharedWith
     if (a && mayUse(a, person) && !out.includes(a)) out.push(a);
   }
   const rest = accounts.filter((a) => mayUse(a, person) && !out.includes(a));
-  return [...out, ...rest.filter((a) => a.owner === person), ...rest.filter((a) => a.owner !== person)];
+  const isOwn = (a: T) => a.owner === person || a.source === person;
+  return [...out, ...rest.filter(isOwn), ...rest.filter((a) => !isOwn(a))];
 }
 
 /** The account for a new turn of this person's task: the pin when usable, else the first usable one in the order. */
@@ -515,7 +519,9 @@ export function checkResult(status: number, get: (name: string) => string | null
     // not JSON
   }
   message = message.replace(/\s+/g, ' ').trim().slice(0, 200);
-  if (status >= 200 && status < 300) return u.status === 'rejected' ? { kind: 'limited', usage: u.usage, resetsAt: u.resetsAt } : { kind: 'ok', usage: u.usage };
+  // A refused limit that extra usage pays for (overage allowed) is no limit: Claude Code goes on with it.
+  const extraPays = /^allowed/.test(get('anthropic-ratelimit-unified-overage-status') ?? '');
+  if (status >= 200 && status < 300) return u.status === 'rejected' && !extraPays ? { kind: 'limited', usage: u.usage, resetsAt: u.resetsAt } : { kind: 'ok', usage: u.usage };
   if (status === 429) return u.status === 'rejected' ? { kind: 'limited', usage: u.usage, resetsAt: u.resetsAt } : { kind: 'unknown' };
   if (status === 401) return { kind: 'problem', reason: message || 'Claude rejected the token (401).', auth: true };
   if (status === 403) return { kind: 'problem', reason: message || 'Claude refused this account (403).', auth: /oauth|token/i.test(message) && !/organi[sz]ation/i.test(message) };
@@ -641,7 +647,9 @@ const registryFile = () => path.join(dataDir(), 'accounts.json');
 export function loadRegistry(): Registry {
   try {
     return cleanRegistry(JSON.parse(fs.readFileSync(registryFile(), 'utf8')));
-  } catch {
+  } catch (e) {
+    // Only a missing file starts empty; a file that does not read is kept aside, not saved over.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(registryFile(), e);
     return { accounts: [] };
   }
 }
@@ -676,8 +684,9 @@ export function writePersonOrder(person: string, order: string[]) {
   let s: Record<string, unknown> = {};
   try {
     s = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
-  } catch {
-    // first setting of this person
+  } catch (e) {
+    // Only a missing file is the first setting of this person; a file that does not read is kept aside.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, e);
   }
   s.accountOrder = order;
   fs.mkdirSync(path.dirname(file), { recursive: true });

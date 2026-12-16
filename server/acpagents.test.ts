@@ -4,11 +4,12 @@
 // status probe against a fake ACP agent.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AGENTS, AGENTS_ROOT, AGENT_ID, WRAPPER_MODES, agentEnv, agentSpec, antigravityModel, fullAccessCalls, learn, learnedOptions, modelCall, readOnlyCalls, resumeWay, sessionModels, sessionOptions, traitCalls, withConfig, withInstructions, type AcpSession } from './acpagents.ts';
+import { AGENTS, AGENTS_ROOT, AGENT_ID, WRAPPER_MODES, agentEnv, agentSpec, antigravityModel, fullAccessCalls, learn, learnedOptions, lowReasoningCalls, modelCall, readOnlyCalls, readPlan, resumeWay, sessionModels, sessionOptions, traitCalls, withConfig, withInstructions, type AcpSession } from './acpagents.ts';
 import { ENGINES, can } from './engines.ts';
 import { runAsCommand } from './runas.ts';
 import { AGENT_VENDOR, vendorOf } from '../web/vendors.ts';
@@ -93,18 +94,59 @@ test('the wrapper has one mode per agent with exactly its file and env, and no o
   assert.doesNotMatch(wrapper, /exe=\$\{?[0-9@*]/);
 });
 
+test('the wrapper copies exactly the auth files the agent table names, and no other ACP mode', () => {
+  const found = new Map<string, string[]>();
+  for (const m of wrapper.matchAll(/^\s*(acp-[a-z0-9-]+)\)\s+auth_files=\(([^)]*)\) ;;$/gm)) {
+    found.set(m[1], [...m[2].matchAll(/"([^"]+)"/g)].map((x) => x[1]));
+  }
+  for (const a of AGENTS) assert.deepEqual(found.get(`acp-${a.id}`) ?? [], a.authFiles ?? [], a.id);
+  for (const mode of found.keys()) assert.ok(AGENTS.some((a) => `acp-${a.id}` === mode), mode);
+  assert.match(wrapper, /\*\) die "no shared auth file for \$mode"/);
+  assert.ok(wrapper.includes('[^A-Za-z0-9._/-]'), 'auth_owned rejects a character outside a relative path');
+});
+
+test('auth_owned accepts only a regular file under the home, owned by that user', () => {
+  const start = wrapper.indexOf('auth_owned() {');
+  const end = wrapper.indexOf('valid_unit()', start);
+  assert.ok(start > 0 && end > start);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-auth-owned-'));
+  try {
+    fs.mkdirSync(path.join(home, '.grok'));
+    fs.writeFileSync(path.join(home, '.grok', 'auth.json'), '{"token":"x"}\n');
+    fs.writeFileSync(path.join(home, 'ok'), 'x');
+    fs.symlinkSync('/etc/passwd', path.join(home, '.grok', 'link'));
+    const script = `${wrapper.slice(start, end)}
+uid=$(id -u)
+auth_owned "$1" ".grok/auth.json" "$uid" || exit 10
+auth_owned "$1" ".grok/../ok" "$uid" && exit 11
+auth_owned "$1" "/etc/passwd" "$uid" && exit 12
+auth_owned "$1" ".grok/link" "$uid" && exit 13
+auth_owned "$1" $'a;rm' "$uid" && exit 14
+auth_owned "$1" "a b" "$uid" && exit 15
+auth_owned "$1" ".grok/auth.json" 0 && exit 16
+exit 0
+`;
+    const r = spawnSync('bash', ['-c', script, 'auth-owned', home], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test('runAsCommand: the acp modes of the table, nothing else', () => {
   const p = { linuxUser: 'td-alice' };
   const cmd = runAsCommand(p, 'acp-kiro', ['acp'], { cwd: '/home/td-alice/x', unit: 'td-task-a' });
   assert.deepEqual(cmd.args.slice(2, 6), ['start', 'td-alice', 'acp-kiro', 'td-task-a']);
   assert.throws(() => runAsCommand(p, 'acp-unknown', [], { cwd: '/home/td-alice' }), /unknown mode/);
-  assert.throws(() => runAsCommand(p, 'acp-kiro', [], { cwd: '/home/td-alice', relay: true }), /no relay/);
+  // ACP agents run under the relay too (a turn outlives a restart of the service; acpreattach.test.ts).
+  assert.ok(runAsCommand(p, 'acp-kiro', [], { cwd: '/home/td-alice', relay: true }).args.includes('--relay'));
+  assert.throws(() => runAsCommand(p, 'pty', [], { cwd: '/home/td-alice', relay: true }), /no relay/);
 });
 
-test('the acp engine: runs as the owner on a shared server, no rewind, fork, manual compaction or live messages', () => {
+test('the acp engine: runs as the owner on a shared server, on other places and in an incognito box, supports rewind and manual compaction', () => {
   assert.equal(can('acp', 'sharedServer'), true);
-  for (const c of ['rewind', 'forkSession', 'compact', 'liveMessages', 'incognito', 'elsewhere'] as const) assert.equal(ENGINES.acp[c], false, c);
-  assert.equal(ENGINES.acp.contextSize, true);
+  for (const c of ['rewind', 'compact', 'contextSize', 'elsewhere', 'ssh', 'incognito'] as const) assert.equal(ENGINES.acp[c], true, c);
+  for (const c of ['forkSession', 'liveMessages'] as const) assert.equal(ENGINES.acp[c], false, c);
 });
 
 test('agentEnv: fixed env and PATH folders first', () => {
@@ -165,6 +207,12 @@ test('traitCalls: only options the session has, only listed values, only changes
   ]);
   assert.deepEqual(traitCalls(KIRO, 's1', { effortLevel: 'ultra', web: 'yes', mode: 'kiro_default' }, kiro), []);
   assert.deepEqual(traitCalls(KIRO, 's1', undefined, kiro), []);
+  // Automatic's routed effort applies to the session's reasoning control when no explicit trait overrides it.
+  assert.deepEqual(traitCalls(KIRO, 's1', undefined, kiro, 'low').map((c) => c.params), [{ sessionId: 's1', configId: 'effortLevel', value: 'low' }]);
+  assert.deepEqual(traitCalls(KIRO, 's1', undefined, kiro, 'high').map((c) => c.params), [{ sessionId: 's1', configId: 'effortLevel', value: 'high' }]);
+  assert.deepEqual(traitCalls(KIRO, 's1', undefined, kiro, 'medium'), [], 'already at medium');
+  assert.deepEqual(traitCalls(KIRO, 's1', { effortLevel: 'low' }, kiro, 'high').map((c) => c.params), [{ sessionId: 's1', configId: 'effortLevel', value: 'low' }], 'explicit trait wins');
+  assert.deepEqual(traitCalls(KIRO, 's1', undefined, kiro, 'xhigh'), [], 'unsupported level falls back to recommended (medium)');
 });
 
 test('fullAccessCalls: the agent\'s own setting, else a full-access mode the session lists', () => {
@@ -261,4 +309,92 @@ test('Antigravity maps a legacy model variant to its ACP model and effort', () =
   assert.deepEqual(antigravityModel(session, 'gemini-4-neon-medium'), { model: 'gemini-4-neon', effort: 'medium' });
   assert.equal(antigravityModel(session, 'gemini-4-neon'), null);
   assert.equal(antigravityModel(session, 'gemini-4-carbon-medium'), null);
+});
+
+test('lowReasoningCalls: sets a session thought_level to low for short one-shot calls', () => {
+  const session: AcpSession = {
+    configOptions: [
+      {
+        id: 'thought_level',
+        name: 'Thinking Level',
+        category: 'thought_level',
+        type: 'select',
+        currentValue: 'high',
+        options: [{ value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }],
+      },
+    ],
+  };
+  assert.deepEqual(lowReasoningCalls(session, 's1'), [
+    { method: 'session/set_config_option', params: { sessionId: 's1', configId: 'thought_level', value: 'low' } },
+  ]);
+  assert.deepEqual(lowReasoningCalls({ configOptions: [] }, 's1'), []);
+});
+
+test('Grok Build: xAI\'s agent, full access only in turns (one-shots stay read only), found in ~/.grok/bin', async () => {
+  const spec = agentSpec('grok-build')!;
+  assert.equal(spec.vendor, 'xai');
+  assert.equal(vendorOf('acp', 'grok-build'), 'xai');
+  assert.deepEqual(spec.args, ['agent', 'stdio']);
+  assert.ok(!spec.args.includes('--always-approve'), 'a one-shot must not run tools without asking');
+  assert.deepEqual(spec.turnMeta, { yoloMode: true });
+  assert.equal(spec.keyEnv, 'XAI_API_KEY');
+  assert.equal(pins.agents['grok-build'].cmd, 'grok');
+  // Its own installer puts it in ~/.grok/bin (not always on the service's PATH).
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-grok-'));
+  const was = { HOME: process.env.HOME, PATH: process.env.PATH };
+  try {
+    fs.mkdirSync(path.join(home, '.grok/bin'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.grok/bin/grok'), '#!/bin/sh\n', { mode: 0o755 });
+    process.env.HOME = home;
+    process.env.PATH = '/usr/bin:/bin';
+    const { acpBin } = await import('./acpprobe.ts');
+    assert.equal(acpBin(spec), path.join(home, '.grok/bin/grok'));
+  } finally {
+    process.env.HOME = was.HOME;
+    process.env.PATH = was.PATH;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('readPlan: Grok Build\'s _x.ai/billing gives the plan and its weekly usage', () => {
+  const raw = { config: { creditUsagePercent: 37, currentPeriod: { type: 'USAGE_PERIOD_TYPE_WEEKLY', start: '2026-12-12T14:33:16.225+00:00', end: '2026-12-19T14:33:16.225+00:00' }, prepaidBalance: { val: 0 } }, subscription_tier: 'SuperGrok' };
+  assert.deepEqual(readPlan('xai-billing', raw), { tier: 'SuperGrok', usage: [{ group: 'SuperGrok', window: 'week', pct: 37, resetsAt: Date.parse('2026-12-19T14:33:16.225Z') }] });
+  assert.equal(readPlan('xai-billing', { config: { currentPeriod: { type: 'USAGE_PERIOD_TYPE_DAILY' }, creditUsagePercent: 140 } })?.usage[0]?.pct, 100);
+  assert.equal(readPlan('xai-billing', { config: { currentPeriod: { type: 'USAGE_PERIOD_TYPE_DAILY' }, creditUsagePercent: 5 } })?.usage[0]?.window, 'day');
+  assert.equal(readPlan('xai-billing', null), null);
+  assert.equal(readPlan('xai-billing', { config: {} }), null);
+  assert.equal(agentSpec('grok-build')?.plan?.method, '_x.ai/billing');
+});
+
+test('acpSpawn puts the CLI folder first on PATH when a companion node sits beside it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-acp-node-'));
+  const brokenDir = path.join(dir, 'broken-bin');
+  const nvmDir = path.join(dir, 'nvm-bin');
+  fs.mkdirSync(brokenDir);
+  fs.mkdirSync(nvmDir);
+  fs.writeFileSync(path.join(brokenDir, 'node'), '#!/bin/sh\necho "broken node" >&2\nexit 134\n', { mode: 0o755 });
+  fs.symlinkSync(process.execPath, path.join(nvmDir, 'node'));
+  const bin = path.join(nvmDir, 'pi-acp');
+  fs.writeFileSync(bin, FAKE, { mode: 0o755 });
+
+  const was = { PATH: process.env.PATH, BIN: process.env.TASKDESK_ACP_PI_ACP_BIN, DATA: process.env.TASKDESK_DATA };
+  try {
+    process.env.PATH = `${brokenDir}:${nvmDir}:/usr/bin:/bin`;
+    process.env.TASKDESK_ACP_PI_ACP_BIN = bin;
+    process.env.TASKDESK_DATA = dir;
+    const { probe, forgetProbe } = await import('./acpprobe.ts');
+    const spec = agentSpec('pi-acp')!;
+    forgetProbe('pi-acp');
+    const r = await probe(spec, null, 10_000);
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(r.models.map((m) => m.id), ['auto', 'claude-sonnet-5.5']);
+    forgetProbe('pi-acp');
+  } finally {
+    process.env.PATH = was.PATH;
+    if (was.BIN === undefined) delete process.env.TASKDESK_ACP_PI_ACP_BIN;
+    else process.env.TASKDESK_ACP_PI_ACP_BIN = was.BIN;
+    if (was.DATA === undefined) delete process.env.TASKDESK_DATA;
+    else process.env.TASKDESK_DATA = was.DATA;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

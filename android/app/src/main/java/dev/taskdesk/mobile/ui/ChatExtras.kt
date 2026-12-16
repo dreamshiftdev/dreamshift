@@ -2,6 +2,7 @@ package dev.taskdesk.mobile.ui
 
 import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,9 +52,9 @@ object ChatMenu {
      *  busy=false; #1357). The iPhone's `t.busy || t.status == "working"`. */
     fun stops(t: TaskItem): Boolean = t.busy || t.status == "working"
 
-    /** "Compact session": a Claude session (Codex and Antigravity cannot), not incognito, while the agent is idle. */
+    /** "Compact chat": every engine can (server/engines.ts), not incognito, while the agent is idle. */
     fun compacts(t: TaskItem): Boolean =
-        (t.provider == null || t.provider == "claude") && t.incognito != true && !t.busy && t.status != "working" && t.status != "archived"
+        t.incognito != true && !t.busy && t.status != "working" && t.status != "archived"
 
     /** "Runs on": the places but Auto, when there is a choice, never for an incognito task. */
     fun placesFor(t: TaskItem, places: List<Place>): List<Place> {
@@ -156,7 +156,7 @@ fun QueuedBar(sendingNow: Boolean, enabled: Boolean, onSendNow: () -> Unit, onCa
             tr("Queued"), style = MaterialTheme.typography.labelSmall, color = p.inkMuted,
             modifier = Modifier.background(p.surfaceStrong, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
         )
-        if (sendingNow) Text(tr("Sending now…"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(start = 6.dp))
+        if (sendingNow) ShimmerText(tr("Sending now…"), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall)
         else {
             TextButton(onClick = onSendNow, enabled = enabled) { Text(tr("Send now"), style = MaterialTheme.typography.labelMedium) }
             TextButton(onClick = onCancel, enabled = enabled) { Text(tr("Cancel"), style = MaterialTheme.typography.labelMedium) }
@@ -181,10 +181,8 @@ fun OutboxBubble(item: VoiceOutbox.Item, onRetry: () -> Unit, onDelete: () -> Un
         Column(Modifier.widthIn(max = 320.dp).background(p.bubble, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(tr("Voice message · {time}", "time" to "${secs / 60}:${"%02d".format(secs % 60)}"), color = p.ink)
             if (item.typed.isNotBlank()) Text(item.typed, color = p.ink, maxLines = 4, overflow = TextOverflow.Ellipsis)
-            if (item.failed == null) Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(10.dp), color = p.inkFaint, strokeWidth = 1.5.dp)
-                Text("  " + tr("Sending…"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
-            } else Text(tr("Not sent: {error}", "error" to item.failed), style = MaterialTheme.typography.labelSmall, color = p.danger)
+            if (item.failed == null) ShimmerText(tr("Sending…"), style = MaterialTheme.typography.labelSmall)
+            else Text(tr("Not sent: {error}", "error" to item.failed), style = MaterialTheme.typography.labelSmall, color = p.danger)
         }
         if (item.failed != null) Row {
             TextButton(onClick = onRetry) { Text(tr("Retry")) }
@@ -234,5 +232,44 @@ fun RemindAtDialog(onPick: (Long) -> Unit, onDismiss: () -> Unit) {
             confirmButton = { TextButton(onClick = { onPick(at) }, enabled = !past) { Text(tr("Set reminder")) } },
             dismissButton = { TextButton(onClick = { day = null }) { Text(tr("Back")) } },
         )
+    }
+}
+
+/** The Working line at the end of the chat (web/Chat.tsx `.working`, iPhone `workingLine`): three live dots, what the
+ *  agent does right now (Task.now) and Stop. It shows from the moment a reply leaves this phone until the turn ends, so
+ *  the person sees the agent took the message and thinks. A task waiting for room shows its reason and Start now. */
+@Composable
+fun WorkingLine(
+    task: dev.taskdesk.mobile.api.TaskItem,
+    enabled: Boolean,
+    onStop: () -> Unit,
+    onStartNow: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val wait = task.placeWait?.takeIf { !task.busy }
+    val now = task.now?.takeIf { task.busy && it.text.isNotBlank() }
+    Row(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        WorkWave(Modifier.height(16.dp))
+        val step = now?.step
+        val of = now?.of
+        Text(
+            when {
+                wait != null -> if (wait.reason.isBlank()) tr("Waiting for room") else tr("Waiting for room: {reason}", "reason" to wait.reason)
+                now != null && step != null && of != null && of > 0 -> now.text + " · " + tr("step {step} of {of}", "step" to step, "of" to of)
+                now != null -> now.text
+                else -> tr("Working…")
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = p.inkMuted,
+            maxLines = if (wait != null) 2 else 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (wait != null) TextButton(onClick = onStartNow, enabled = enabled) { Text(tr("Start now"), style = MaterialTheme.typography.labelMedium) }
+        else if (task.busy) TextButton(onClick = onStop, enabled = enabled) { Text(tr("Stop"), style = MaterialTheme.typography.labelMedium) }
     }
 }

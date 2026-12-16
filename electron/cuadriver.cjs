@@ -178,7 +178,7 @@ function linkAction(lstat, { target = null, targetExists = false, app = '', path
   return rel === '' || (!rel.startsWith('..') && !paths.isAbsolute(rel)) ? 'replace' : 'leave';
 }
 
-/** Whether the person said yes to computer use: only an explicit yes (the tour's "on", Settings › Features). */
+/** Whether the person said yes to computer use: only an explicit yes (the tour's "on", Settings › Your computer › Computer use). */
 const consented = (settings) => settings?.features?.computerUse === true;
 
 /** The welcome tour asks the app to install (server/installer.ts on the desktop app's service): file names in ~/.taskdesk. */
@@ -235,7 +235,7 @@ function unpackCommand(zip, dest, env = process.env) {
   };
 }
 
-/** Cua Driver sends no telemetry from Taskdesk's runs (as private.ts does on a Mac). */
+/** Cua Driver sends no telemetry from Taskdesk's runs (as the Mac's own service does). */
 const TELEMETRY_OFF = { CUA_DRIVER_RS_TELEMETRY_ENABLED: '0', DO_NOT_TRACK: '1' };
 
 /** What the person turned off: TASKDESK_CUA=0 everything, TASKDESK_CUA_UPDATE=0 the updates. */

@@ -7,7 +7,11 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
 import { cleanup, transcribe, type BoxDraft } from './dictate.ts';
+import { applySnippets } from './dictformat.ts';
+import { speechPrefs } from './speech/prefs.ts';
 import { uploadPaths } from './uploadpaths.ts';
+import { ATTACHED } from '../web/imagerefs.ts';
+import { pickedHeadAt } from '../web/picker.ts';
 
 const DIR = path.join(DATA_DIR, 'voice');
 
@@ -209,7 +213,10 @@ let runner: Run = defaultRun;
 async function defaultRun(wav: Buffer, lang: string, person: string | null, signal: AbortSignal, draft?: BoxDraft | null): Promise<string> {
   const raw = await transcribe(wav, lang, { person, voice: true, signal });
   if (!raw) return '';
-  return cleanup(raw, person, draft).catch(() => raw);
+  return cleanup(raw, person, draft).catch(() => {
+    const snips = speechPrefs(person).snippets;
+    return snips.length ? applySnippets(raw, snips).text : raw;
+  });
 }
 
 /** The event's voice field for a result. */
@@ -219,8 +226,20 @@ export function voiceMeta(v: VoiceRef, r?: VoiceResult): VoiceMeta {
   return { id: v.id, seconds: v.seconds, state: r.state, ...(r.text ? { text: r.text } : {}), ...(r.error ? { error: r.error } : {}), ...as };
 }
 
-/** Typed text and transcript as one message (what the chat shows and the agent reads). */
-export const joinVoice = (typed: string, said: string) => [typed.trim(), said.trim()].filter(Boolean).join('\n\n');
+/** Where the blocks the composer appends to the typed text start (picked elements, then the file list), else -1. */
+function tailAt(typed: string): number {
+  const at = [pickedHeadAt(typed)?.at ?? -1, typed.indexOf(ATTACHED)].filter((i) => i >= 0);
+  return at.length ? Math.min(...at) : -1;
+}
+
+/** Typed text and transcript as one message (what the chat shows and the agent reads). The transcript goes before the
+ *  picked elements and the file list, so every client's parser (splitPicks, splitAttachments and their iPhone and
+ *  Android ports) still reads them, and the spoken words show as text, not as file names. */
+export function joinVoice(typed: string, said: string): string {
+  const i = tailAt(typed);
+  if (i < 0) return [typed.trim(), said.trim()].filter(Boolean).join('\n\n');
+  return [typed.slice(0, i).trim(), said.trim(), typed.slice(i).trim()].filter(Boolean).join('\n\n');
+}
 
 /** What the agent reads for a voice message. `asText`: dictated text the person sent before it was ready. */
 export function voiceForAgent(typed: string, r: VoiceResult, id: string, asText = false): string {

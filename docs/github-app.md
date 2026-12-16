@@ -1,6 +1,6 @@
 # Your own GitHub App
 
-Agents reach GitHub through one sign-in: `taskdesk github login` (Settings › GitHub, the setup checklist, the welcome tour). It is the device flow of a GitHub App: a one-time code you type at github.com/login/device, no password and no secret in Taskdesk. The token goes to `gh`, git's credential helper and the `github` connector, and reaches only the repositories you install the app on. It lasts 8 hours; Taskdesk renews it every 30 minutes with its refresh token.
+Agents reach GitHub through one sign-in: `taskdesk github login` (Settings › Connectors › GitHub, the setup checklist, the welcome tour). It is the device flow of a GitHub App: a one-time code you type at github.com/login/device, no password and no secret in Taskdesk. The token goes to `gh`, git's credential helper and the `github` connector, and reaches only the repositories you install the app on. It lasts 8 hours; Taskdesk renews it every 30 minutes with its refresh token.
 
 By default that app is **Taskdesk Agents** (github.com/apps/taskdesk-agents), the app of the Taskdesk team. You can use a GitHub App of your own instead.
 
@@ -39,15 +39,21 @@ After you create it, the app's settings page shows its **Client ID** (`Iv23…`,
 
 Each person on a server signs in to GitHub with their own account, so each person sets the app (all to the same one, usually):
 
-- **Settings › GitHub › Use your own GitHub App:** the app's slug and client ID, then **Use this app**. **Use Taskdesk Agents** goes back.
+- **Settings › Connectors › GitHub › Use your own GitHub App:** the app's slug and client ID, then **Use this app**. **Use Taskdesk Agents** goes back.
 - Or in a terminal, as that person: `taskdesk github app set --slug acme-taskdesk-agents --client-id Iv23…` (`taskdesk github app` shows the app in use, `taskdesk github app reset` goes back).
 
 Taskdesk checks both before it saves them: a slug has only lowercase letters, digits and single dashes; a client ID starts with `Iv1.` or `Iv23`. The setting lives next to the token, in the person's `~/.config/taskdesk/github-app-config.json`.
 
-Then sign in again (Settings › GitHub › Sign in to GitHub, or `taskdesk github login`), and install your app on the repositories agents may work in: the sign-in prints the install link (`github.com/apps/<slug>/installations/new`), and Settings › GitHub › Pick repositories opens it.
+Then sign in again (Settings › Connectors › GitHub › Sign in to GitHub, or `taskdesk github login`), and install your app on the repositories agents may work in: the sign-in prints the install link (`github.com/apps/<slug>/installations/new`), and Settings › Connectors › GitHub › Pick repositories opens it.
 
 ## When you change the app
 
 A token belongs to the app that issued it. So a change of the app signs you out of GitHub: Taskdesk deletes the saved token (`github-app.json`) and takes it out of `gh` when `gh` holds it, and the page tells you to sign in again. Taskdesk never sends a refresh token to another app's client ID: the token record keeps the client ID it came from, and `taskdesk github refresh` stops with "the sign-in ended" instead of renewing a token of the other app. Setting the same app again keeps the sign-in.
 
-Code: `kit/lib/github.mjs` (sign-in, renewal, `setApp`), `kit/lib/githubapp.mjs` (the default app and the checks), `server/github.ts` and `GET`/`POST /api/github/app` (`server/routes/setup.ts`), `web/GithubSettings.tsx`. Tests: `kit/test/github.test.mjs`.
+## Sign out
+
+Settings › Connectors › GitHub › **Sign out** (click it twice; ⌘K → GitHub: Sign out… opens it), or `taskdesk github logout` in a terminal as that person: `gh` forgets its github.com logins and Taskdesk deletes the saved token (`github-app.json`). New chats then have no GitHub access until you sign in again. Chats that already run elsewhere (another place, a server) keep the copy of the token they got at their start until they end, at most the token's 8 hours; to end it at once, revoke Taskdesk Agents (or your own app) at github.com/settings/applications. The GitHub App setting, the `github` connector and the repositories you picked on GitHub stay, so the next sign-in works as before. git's credential helper stays too: it only asks `gh`, which has no login now. The sign-out API refuses agents (`POST /api/github/logout` answers 403 to an agent); an agent with a terminal as you could still run `gh auth logout` itself, like any other command.
+
+The phone apps have the same page (Settings › GitHub, also from Connectors' GitHub row): sign-in by device code, Sign out, Pick repositories (GitHub's install page in the phone's browser) and your own app.
+
+Code: `kit/lib/github.mjs` (sign-in, renewal, `setApp`, `logout`), `kit/lib/githubapp.mjs` (the default app and the checks), `server/github.ts` and `GET`/`POST /api/github/app`, `POST /api/github/logout` (`server/routes/setup.ts`), `web/GithubSettings.tsx`, the phones' `ios/Taskdesk/GithubSettingsView.swift` and Android's `GithubPage` (`ui/SettingsSections.kt`). Tests: `kit/test/github.test.mjs`, `server/githublogout.test.ts`.

@@ -104,15 +104,15 @@ function digestOf(req: http.IncomingMessage, ms: number): Promise<string | undef
 
 /**
  * Runs `handle` once per (who, method, path, key). `who` names the caller (the person, or "" single-user), so one
- * person's key never answers another's request. Without a valid key, or for GET/HEAD, `handle` just runs.
+ * person's key never answers another's request. The key is the `Idempotency-Key` header unless the caller names one
+ * (a webhook's delivery id). Without a valid key, or for GET/HEAD, `handle` just runs.
  * A repeat of a finished request gets the kept answer (with `Idempotent-Replay: true`), or 422 when its body differs;
  * a repeat of a running one waits for it first. The answer is kept even when the phone left before it came (the
  * repeat then gets it). A first request whose handler threw or never answered, or whose answer is not worth keeping
  * (`keepable`), is forgotten: one waiting repeat becomes the first and runs, the others wait for it.
  */
-export async function idempotent(who: string, req: http.IncomingMessage, res: http.ServerResponse, handle: () => Promise<unknown> | unknown, now = Date.now()): Promise<void> {
+export async function idempotent(who: string, req: http.IncomingMessage, res: http.ServerResponse, handle: () => Promise<unknown> | unknown, now = Date.now(), key: unknown = req.headers[IDEMPOTENCY_HEADER]): Promise<void> {
   const method = req.method ?? 'GET';
-  const key = req.headers[IDEMPOTENCY_HEADER];
   if (method === 'GET' || method === 'HEAD' || !validKey(key)) {
     await handle();
     return;
@@ -185,6 +185,7 @@ function capture(res: http.ServerResponse): { after: () => Promise<Answer | null
   const chunks: Buffer[] = [];
   let size = 0;
   let tooBig = false;
+  const writeHead = res.writeHead.bind(res) as (...a: unknown[]) => http.ServerResponse;
   const write = res.write.bind(res) as (...a: unknown[]) => boolean;
   const end = res.end.bind(res) as (...a: unknown[]) => http.ServerResponse;
   const add = (chunk: unknown, enc?: unknown) => {
@@ -194,6 +195,13 @@ function capture(res: http.ServerResponse): { after: () => Promise<Answer | null
     if (size > MAX_BODY) tooBig = true;
     else chunks.push(b);
   };
+  // Headers given to writeHead are not in getHeaders(): set them first, so the kept answer has them too (the JSON
+  // content type, a gzipped answer's encoding).
+  res.writeHead = ((status: number, ...rest: unknown[]) => {
+    const h = rest.find((x) => x && typeof x === 'object' && !Array.isArray(x)) as http.OutgoingHttpHeaders | undefined;
+    if (h && !res.headersSent) for (const [k, v] of Object.entries(h)) if (v !== undefined) res.setHeader(k, v);
+    return writeHead(status, ...rest.filter((x) => typeof x === 'string'));
+  }) as typeof res.writeHead;
   res.write = ((chunk: unknown, ...rest: unknown[]) => {
     add(chunk, rest[0]);
     return write(chunk, ...rest);

@@ -12,7 +12,7 @@ import { compactWindow, openTasks, parseTokens, rotationOn, runningAgents, scanT
 import { wantedAutoCompact } from '../lib/compact.mjs'
 import { claudeCommand, handoffBrief, shellQuote } from '../lib/status.mjs'
 import { toDeny } from '../lib/mcp.mjs'
-import { claudeMdFiles, memoryFile, missedCompactions } from '../lib/budget.mjs'
+import { claudeMdFiles, memoryFile, missedCompactions, recentTranscripts } from '../lib/budget.mjs'
 import { contextReminder, contextStep, suggestMessage } from '../hooks/status-reminder.mjs'
 import { insideGitTree, instructions, snapshot, snapshotDir } from '../hooks/pre-compact.mjs'
 
@@ -33,6 +33,10 @@ test('parseTokens and the auto-compact window, in Claude Code\'s order', () => {
   assert.equal(compactWindow({ model: 'claude-opus-5-5', env: {} }), 1000000, 'native 1M model')
   assert.equal(compactWindow({ model: 'claude-opus-4-6', env: {} }), 200000)
   assert.equal(compactWindow({ model: 'claude-opus-4-6[1m]', env: {} }), 1000000)
+  for (const model of ['claude-3-5-haiku-20241022', 'claude-3-haiku-20240307', 'claude-3-7-sonnet-20250219', 'claude-3-opus-20240229'])
+    assert.equal(compactWindow({ model, env: {} }), 200000, `${model}: its date is no version`)
+  for (const model of ['claude-opus-4-7', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'])
+    assert.equal(compactWindow({ model, env: {} }), 1000000, `${model}: still 1M`)
   const settings = { modelSettings: { 'claude-opus-5-5': { autoCompactWindow: 400000 } }, autoCompactWindow: 300000 }
   assert.equal(compactWindow({ model: 'claude-opus-5-5', settings, env: {} }), 400000, 'per-model window first')
   assert.equal(compactWindow({ model: 'claude-sonnet-5-5', settings, env: {} }), 300000, 'then the top-level key')
@@ -175,8 +179,9 @@ test('handoff brief: one standard text, and a shell line that survives quoting',
   assert.equal(claudeCommand('go', "/a b/c'd"), `cd '/a b/c'\\''d' && claude 'go'`)
 })
 
-test('taskdesk handoff --brief / --command / --open', () => {
+test('taskdesk handoff --brief / --command / --open', t => {
   const root = tmp()
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const kitHome = path.join(root, 'kit')
   const coord = path.join(root, 'coord')
   const bin = path.join(root, 'bin')
@@ -187,22 +192,30 @@ test('taskdesk handoff --brief / --command / --open', () => {
   fs.writeFileSync(path.join(coord, 'HANDOFF.md'), '# Handoff\n')
   fs.writeFileSync(path.join(coord, 'STATUS.json'), JSON.stringify({ handoff: path.join(coord, 'HANDOFF.md'), repos: ['owner/app'] }))
   fs.writeFileSync(path.join(bin, 'osascript'), `#!/bin/sh\nprintf '%s\\n' "$@" > '${path.join(root, 'osa.log')}'\n`, { mode: 0o755 })
-  const env = { ...process.env, HOME: root, TASKDESK_KIT_HOME: kitHome, PATH: `${bin}:${process.env.PATH}` }
+  const env = { ...process.env, HOME: root, USERPROFILE: root, TASKDESK_KIT_HOME: kitHome, PATH: `${bin}${path.delimiter}${process.env.PATH}` }
   const kit = (...a) => spawnSync(process.execPath, [path.join(KIT, 'bin', 'taskdesk'), ...a], { cwd: root, env, encoding: 'utf8' })
   let r = kit('handoff', '--brief')
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, new RegExp(`handoff file ${path.join(coord, 'HANDOFF.md').replace(/[.\\/]/g, '\\$&')}`))
   assert.match(r.stdout, /Repos: owner\/app\./)
   r = kit('handoff', '--brief', '--command')
-  assert.match(r.stdout, /^cd '.*' && claude 'Coordinator mode: /)
-  r = kit('handoff', '--brief', '--open')
   assert.equal(r.status, 0, r.stderr)
-  assert.match(fs.readFileSync(path.join(root, 'osa.log'), 'utf8'), /tell application "Terminal" to do script "cd .* && claude 'Coordinator mode: /)
+  assert.match(r.stdout, /^cd '.*' && claude 'Coordinator mode: /)
+  const command = r.stdout.trimEnd()
+  r = kit('handoff', '--brief', '--open')
+  if (process.platform === 'darwin') {
+    assert.equal(r.status, 0, r.stderr)
+    assert.match(fs.readFileSync(path.join(root, 'osa.log'), 'utf8'), /tell application "Terminal" to do script "cd .* && claude 'Coordinator mode: /)
+  } else {
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /--open requires macOS Terminal\.app/)
+    assert.equal(r.stderr.trimEnd().split(/\r?\n/).at(-1), command)
+    assert.equal(fs.existsSync(path.join(root, 'osa.log')), false)
+  }
   assert.notEqual(kit('handoff').status, 0, 'needs --brief')
   fs.rmSync(path.join(coord, 'HANDOFF.md'))
   r = kit('handoff', '--brief')
   assert.match(r.stderr, /does not exist yet/)
-  fs.rmSync(root, { recursive: true, force: true })
 })
 
 test('pre-compact: local snapshot (never in a git tree), compact instructions, only in coordinator sessions', () => {
@@ -314,17 +327,30 @@ test('doctor budget: CLAUDE.md with imports, MEMORY.md, sessions that did not co
   const mdir = path.join(home, '.claude', 'projects', '-w-proj', 'memory')
   fs.mkdirSync(mdir, { recursive: true })
   fs.writeFileSync(path.join(mdir, 'MEMORY.md'), '- a\n- b\n')
-  assert.equal(memoryFile('/w/proj', home).lines, 3)
+  assert.equal(memoryFile('/w/proj', home).lines, 2)
   assert.equal(memoryFile('/w/other', home), null)
   const ok = path.join(home, 'ok.jsonl')
   const bad = path.join(home, 'bad.jsonl')
   fs.writeFileSync(ok, [assistant(200000), boundary(220000), assistant(30000)].join('\n'))
   fs.writeFileSync(bad, [assistant(200000), assistant(330000)].join('\n'))
   const settings = { modelSettings: { 'claude-opus-5-5': { autoCompactWindow: 400000 } } }
-  const missed = missedCompactions([ok, bad], { pct: '55', settings })
+  const missed = missedCompactions([ok, bad], { pct: '55', settings, env: {} })
   assert.deepEqual(missed.map(m => [path.basename(m.file), m.pct, m.limit]), [['bad.jsonl', 83, 65]])
-  assert.deepEqual(missedCompactions([bad], { pct: undefined, settings }), [])
+  assert.deepEqual(missedCompactions([bad], { pct: undefined, settings, env: {} }), [])
+  assert.deepEqual(missedCompactions([bad], { pct: '55', settings, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '500000' } }).map(m => [m.pct, m.window]), [[66, 500000]], 'the variable wins here too')
   fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('recentTranscripts skips dangling links and directories', t => {
+  const home = tmp()
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const dir = path.join(home, '.claude', 'projects', '-w')
+  fs.mkdirSync(dir, { recursive: true })
+  const valid = path.join(dir, 'valid.jsonl')
+  fs.writeFileSync(valid, '{}\n')
+  fs.symlinkSync(path.join(dir, 'missing'), path.join(dir, 'stale.jsonl'))
+  fs.mkdirSync(path.join(dir, 'directory.jsonl'))
+  assert.deepEqual(recentTranscripts(home), [valid])
 })
 
 test('doctor budget lines in a fresh home: no crash, hooks off, MCP counted, missed compaction flagged', () => {
@@ -338,7 +364,9 @@ test('doctor budget lines in a fresh home: no crash, hooks off, MCP counted, mis
   fs.mkdirSync(proj, { recursive: true })
   fs.writeFileSync(path.join(proj, 'abcdef12-session.jsonl'), [assistant(100000), assistant(340000)].join('\n'))
   const code = `import('${path.join(KIT, 'lib', 'budget.mjs')}').then(m => console.log(m.budgetLines({ cwd: '/w' }).join('\\n')))`
-  const r = spawnSync(process.execPath, ['-e', code], { env: { ...process.env, HOME: home, TASKDESK_KIT_HOME: kitHome }, encoding: 'utf8' })
+  // Not the compact window of the shell that runs the tests (a Claude Code or Taskdesk session sets it).
+  const { CLAUDE_CODE_AUTO_COMPACT_WINDOW, CLAUDE_CODE_DISABLE_1M_CONTEXT, ...env } = process.env
+  const r = spawnSync(process.execPath, ['-e', code], { env: { ...env, HOME: home, TASKDESK_KIT_HOME: kitHome }, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /CLAUDE\.md: none/)
   assert.match(r.stdout, /MCP: +1 of 2 registered server\(s\) on; off: b/)

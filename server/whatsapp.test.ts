@@ -12,6 +12,7 @@ process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 
 const wa = await import('./whatsapp.ts');
+const { until } = await import('./testuntil.ts');
 const ch = await import('./channels.ts');
 type Ev = Parameters<typeof wa.outgoing>[0];
 const ev = (e: Record<string, unknown>): Ev => ({ id: String(e.id ?? Math.random()), at: 1, ...e }) as Ev;
@@ -20,15 +21,20 @@ test('numbers: country code kept, formats normalized, junk refused', () => {
   assert.equal(wa.normalizeNumber('+1 555 0123'), '15550123');
   assert.equal(wa.normalizeNumber('001 555 0123'), '15550123');
   assert.equal(wa.normalizeNumber('15550123'), '15550123');
+  assert.equal(wa.normalizeNumber('+49 (0) 170 1234567'), '491701234567'); // private-scan: allow made-up number
+  assert.equal(wa.normalizeNumber('0049 (0)170 1234567'), '491701234567');
   assert.equal(wa.normalizeNumber('12'), null);
   assert.equal(wa.normalizeNumber('abc'), null);
 });
 
-test('sender: phone jid, LID with its phone twin, LID mapped, groups and own messages not direct', () => {
-  assert.equal(wa.senderNumber({ remoteJid: '15550123@s.whatsapp.net' }), '15550123');
-  assert.equal(wa.senderNumber({ remoteJid: '1234567@lid', remoteJidAlt: '15550123@s.whatsapp.net' }), '15550123');
-  assert.equal(wa.senderNumber({ remoteJid: '1234567@lid' }), null);
-  assert.equal(wa.senderNumber({ remoteJid: '1234567@lid' }, () => '15550123:2@s.whatsapp.net'), '15550123');
+test('sender: phone jid, LID with its phone twin, LID mapped, groups and own messages not direct', async () => {
+  assert.equal(await wa.senderNumber({ remoteJid: '15550123@s.whatsapp.net' }), '15550123');
+  assert.equal(await wa.senderNumber({ remoteJid: '1234567@lid', remoteJidAlt: '15550123@s.whatsapp.net' }), '15550123');
+  assert.equal(await wa.senderNumber({ remoteJid: '1234567@lid' }), null);
+  assert.equal(await wa.senderNumber({ remoteJid: '1234567@lid' }, () => '15550123:2@s.whatsapp.net'), '15550123');
+  // Baileys 7: the LID lookup is async
+  assert.equal(await wa.senderNumber({ remoteJid: '1234567@lid' }, async () => '15550123@s.whatsapp.net'), '15550123');
+  assert.equal(await wa.senderNumber({ remoteJid: '1234567@lid' }, async () => null), null);
   assert.equal(wa.isDirect({ remoteJid: '12345-678@g.us' }), false); // private-scan: allow fake WhatsApp group id
   assert.equal(wa.isDirect({ remoteJid: 'status@broadcast' }), false);
   assert.equal(wa.isDirect({ remoteJid: '15550123@s.whatsapp.net', fromMe: true }), false);
@@ -75,6 +81,15 @@ test('a typed number answers the open card or picks next steps; other text is a 
   // after the person wrote, the done card is no longer open
   assert.deepEqual(wa.routeReply([done, ev({ kind: 'user', text: 'hi', by: 'person', mode: 'continue' })], '1'), { action: 'reply', body: { text: '1' } });
   assert.deepEqual(wa.routeReply([], 'hi', 'v1'), { action: 'reply', body: { text: 'hi', voice: 'v1' } });
+});
+
+test('a GitHub card in the messenger says to answer 1 to send it', () => {
+  const card = ev({ id: 'g1', kind: 'ask', question: 'Send this bug report to the Taskdesk team on GitHub?', context: '**Title**\n\nBody', report: 'br_1', options: [{ label: 'Send', reply: 'report-send' }, { label: 'Not now', reply: 'report-no' }], links: [], commands: [] });
+  assert.deepEqual(wa.routeReply([card], '1'), { action: 'reply', body: { text: 'report-send', askId: 'g1' } });
+  assert.match(wa.outgoing(card)!.text, /Answer 1 to send it, 2 to drop it/);
+  const both = ev({ id: 'g2', kind: 'ask', question: 'Report this bug report to the Taskdesk team?', context: '**Title**\n\nBody', report: 'br_2', options: [{ label: 'Report it (via GitHub)', reply: 'report-send' }, { label: 'Report it (via Email)', reply: 'report-email' }, { label: 'Not now', reply: 'report-no' }], links: [], commands: [] });
+  assert.deepEqual(wa.routeReply([both], '2'), { action: 'reply', body: { text: 'report-email', askId: 'g2' } });
+  assert.match(wa.outgoing(both)!.text, /Answer 1 for GitHub, 2 for email, 3 to drop it/);
 });
 
 test('shared line: a guest joins with a one-time code and then writes to their own agent', () => {
@@ -135,6 +150,8 @@ test('the prompt names the configured folder and no fixed person, path or routin
   assert.match(p, /~\/assistant\/wa\/threads\.md/);
   assert.doesNotMatch(p, /\.claude\/wa/);
   assert.doesNotMatch(p, /\bTim\b|Janik|reminders\.json|7:30/);
+  assert.match(p, /no ask_user for it/, 'the routine question goes out once, not as text and card');
+  assert.match(p, /Never both a question in your text and the same question on ask_user/);
   assert.match(whatsappNote('Cara'), /~\/\.claude\/wa\/threads\.md/);
 });
 
@@ -175,4 +192,105 @@ test('incoming messages of one line go one after the other: a voice note is not 
   void ch.inOrder('line-d', () => new Promise(() => {}));
   await ch.inOrder('line-d', async () => void got.push('after hung'), 20);
   assert.deepEqual(got.slice(-2), ['after failure', 'after hung']);
+});
+
+test('unlink while connect() is awaiting version check aborts without creating a socket', async () => {
+  let resolveVersion!: (v: { version: [number, number, number] }) => void;
+  const versionPromise = new Promise<{ version: [number, number, number] }>((r) => (resolveVersion = r));
+  let onVersionCalled!: () => void;
+  const versionCalled = new Promise<void>((r) => (onVersionCalled = r));
+  let socketsMade = 0;
+  wa.setBaileysForTest({
+    useMultiFileAuthState: async () => ({ state: { creds: {}, keys: {} }, saveCreds: async () => {} }),
+    fetchLatestWaWebVersion: () => {
+      onVersionCalled();
+      return versionPromise;
+    },
+    makeWASocket: () => {
+      socketsMade++;
+      return { ev: { on() {} }, end() {}, logout: async () => {} };
+    },
+    makeCacheableSignalKeyStore: (k: unknown) => k,
+    Browsers: { ubuntu: () => ['Ubuntu', 'Chrome', '1'] },
+    DisconnectReason: { loggedOut: 401, restartRequired: 515 },
+  } as never);
+  try {
+    const linking = wa.link('race-user');
+    await versionCalled;
+    await wa.unlink('race-user');
+    resolveVersion({ version: [2, 3000, 1] });
+    const st = await linking;
+    assert.equal(socketsMade, 0);
+    assert.equal(st.state, 'off');
+  } finally {
+    wa.setBaileysForTest(null);
+  }
+});
+
+// The person's own WhatsApp (the number they write from, on the allowlist) can never be the linked one: a WhatsApp
+// account cannot chat with itself. Refused before the link (pairing code) and right after it (a QR code scanned with it).
+function fakeBaileys(me: string) {
+  const handlers: Record<string, (u: unknown) => void> = {};
+  const calls = { logout: 0, pair: 0 };
+  const mock = {
+    useMultiFileAuthState: async () => ({ state: { creds: {}, keys: {} }, saveCreds: async () => {} }),
+    fetchLatestWaWebVersion: async () => ({ version: [2, 3000, 1] }),
+    makeWASocket: () => ({
+      user: { id: `${me}:7@s.whatsapp.net` },
+      ev: { on: (name: string, fn: (u: unknown) => void) => void (handlers[name] = fn) },
+      end() {},
+      logout: async () => void calls.logout++,
+      requestPairingCode: async () => (calls.pair++, 'ABCDEFGH'),
+    }),
+    makeCacheableSignalKeyStore: (k: unknown) => k,
+    Browsers: { ubuntu: () => ['Ubuntu', 'Chrome', '1'] },
+    DisconnectReason: { loggedOut: 401, restartRequired: 515 },
+  };
+  return { mock, handlers, calls };
+}
+
+test('quotedText: replies sent as a voice note, photo, video, file or sticker keep the quoted message (and captions)', () => {
+  assert.equal(wa.quotedText({ extendedTextMessage: { text: 'yes', contextInfo: { quotedMessage: { conversation: 'Book the 9am flight?' } } } }), 'Book the 9am flight?');
+  assert.equal(wa.quotedText({ audioMessage: { mimetype: 'audio/ogg', contextInfo: { quotedMessage: { conversation: 'Book the 9am flight?' } } } }), 'Book the 9am flight?');
+  assert.equal(wa.quotedText({ ephemeralMessage: { message: { imageMessage: { caption: 'here it is', contextInfo: { quotedMessage: { extendedTextMessage: { text: 'Send the receipt' } } } } } } }), 'Send the receipt');
+  assert.equal(wa.quotedText({ videoMessage: { contextInfo: { quotedMessage: { imageMessage: { caption: 'Invoice #42' } } } } }), 'Invoice #42');
+  assert.equal(wa.quotedText({ documentWithCaptionMessage: { message: { documentMessage: { fileName: 'signed.pdf', contextInfo: { quotedMessage: { documentMessage: { caption: 'Contract draft' } } } } } } }), 'Contract draft');
+  assert.equal(wa.quotedText({ stickerMessage: { contextInfo: { quotedMessage: { conversation: 'Done!' } } } }), 'Done!');
+  assert.equal(wa.quotedText({ audioMessage: { contextInfo: { quotedMessage: { imageMessage: {} } } } }), undefined);
+  assert.equal(wa.quotedText({ conversation: 'hello' }), undefined);
+});
+
+test('the own WhatsApp number is refused as the linked one', async () => {
+  const person = { person: 'gina', actor: { kind: 'person', person: 'gina' } } as const;
+  wa.setAllow(person, ['+1 555 0177']);
+  const own = fakeBaileys('15550177');
+  wa.setBaileysForTest(own.mock as never);
+  try {
+    // A pairing code for the own number: refused before anything starts.
+    await assert.rejects(wa.link('gina', '+1 555 0177'), /your own WhatsApp number/);
+    assert.equal(own.calls.pair, 0);
+    // A QR code scanned with the own WhatsApp: logged out again at once, the error says why.
+    const linking = wa.link('gina');
+    await until('the socket listens', () => own.handlers['connection.update']);
+    own.handlers['connection.update']({ qr: 'qr-data' });
+    await linking;
+    own.handlers['connection.update']({ connection: 'open' });
+    const st = await wa.status('gina');
+    assert.equal(st.state, 'off');
+    assert.match(st.error ?? '', /your own WhatsApp number/);
+    await until('logged out again', () => own.calls.logout === 1);
+    // The linked number cannot be put on the allowlist either.
+    const second = fakeBaileys('15550188');
+    wa.setBaileysForTest(second.mock as never);
+    const l2 = wa.link('gina');
+    await until('the second socket listens', () => second.handlers['connection.update']);
+    second.handlers['connection.update']({ qr: 'qr-data' });
+    await l2;
+    second.handlers['connection.update']({ connection: 'open' });
+    assert.equal((await wa.status('gina')).state, 'connected');
+    assert.throws(() => wa.setAllow(person, ['+15550177', '+15550188']), /linked to/);
+    await wa.unlink('gina');
+  } finally {
+    wa.setBaileysForTest(null);
+  }
 });

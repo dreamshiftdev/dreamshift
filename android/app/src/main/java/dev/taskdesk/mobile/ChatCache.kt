@@ -2,6 +2,7 @@ package dev.taskdesk.mobile
 
 import android.content.Context
 import dev.taskdesk.mobile.api.ChatEvent
+import dev.taskdesk.mobile.api.Me
 import dev.taskdesk.mobile.api.TaskItem
 import dev.taskdesk.mobile.api.json
 import kotlinx.serialization.SerializationException
@@ -17,6 +18,9 @@ class ChatCache(ctx: Context) {
 
     fun tasks(): List<TaskItem> = read("tasks.json") { json.decodeFromString(ListSerializer(TaskItem.serializer()), it) }.orEmpty()
     fun saveTasks(list: List<TaskItem>) = write("tasks.json", json.encodeToString(ListSerializer(TaskItem.serializer()), list))
+    /** Who the phone acted as when the list was saved: the next start filters Mine before GET /api/me answers. */
+    fun me(): Me? = read("me.json") { json.decodeFromString(Me.serializer(), it) }
+    fun saveMe(me: Me) = write("me.json", json.encodeToString(Me.serializer(), me))
 
     fun events(id: String): List<ChatEvent> = read(name(id)) { json.decodeFromString(ListSerializer(ChatEvent.serializer()), it) }.orEmpty()
     fun saveEvents(id: String, list: List<ChatEvent>) {
@@ -30,7 +34,8 @@ class ChatCache(ctx: Context) {
     private fun name(id: String) = "chat-" + id.filter { it.isLetterOrDigit() || it == '-' } + ".json"
     private fun <T> read(name: String, parse: (String) -> T): T? = runCatching { File(dir, name).takeIf { it.exists() }?.readText()?.let(parse) }.getOrNull()
     private fun write(name: String, text: String) {
-        runCatching { val tmp = File(dir, "$name.tmp"); tmp.writeText(text); tmp.renameTo(File(dir, name)) }
+        // The folder moves away while another server is current (ServerFiles): made again when it is not there.
+        runCatching { dir.mkdirs(); val tmp = File(dir, "$name.tmp"); tmp.writeText(text); tmp.renameTo(File(dir, name)) }
     }
 
     companion object {

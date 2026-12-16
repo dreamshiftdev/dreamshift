@@ -5,18 +5,7 @@
 import { isMultiplayer } from './people.ts';
 import { getSettings } from './settings.ts';
 import { listTasks, updateTask } from './store.ts';
-
-const formats = new Map<string, Intl.DateTimeFormat>();
-/** A formatter for wall-clock parts in `tz` (undefined: the server's zone, keyed by TZ so a test that changes it gets a new one). */
-function partsFormat(tz: string | undefined): Intl.DateTimeFormat {
-  const key = tz ?? `local:${process.env.TZ ?? ''}`;
-  let f = formats.get(key);
-  if (!f) {
-    f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
-    formats.set(key, f);
-  }
-  return f;
-}
+import { instantOf, wallOf } from '../web/wallclock.ts';
 
 /** A time zone name this server knows ("America/Los_Angeles"), else null. */
 export function zoneOrNull(tz: unknown): string | null {
@@ -28,45 +17,35 @@ export function zoneOrNull(tz: unknown): string | null {
   }
 }
 
-/** The wall clock of `tz` at instant `t`, as a UTC time stamp (its UTC fields are the wall clock's fields). */
-function wallOf(t: number, tz: string | undefined): number {
-  const p: Record<string, number> = {};
-  for (const x of partsFormat(tz).formatToParts(new Date(t))) if (x.type !== 'literal') p[x.type] = Number(x.value);
-  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+/** A to-do's due date in the person's zone (web/todos.ts `Zone`): turns its wall clock into the instant, a skipped time
+ *  into the time the clock skipped to, a doubled one into the first. Undefined without a known zone (the server's). */
+export function dueZone(tz: string | null | undefined): ((wall: number) => number) | undefined {
+  const zone = zoneOrNull(tz);
+  return zone ? (wall) => instantOf(wall, -Infinity, zone)! : undefined;
 }
 
 const DAY = 86_400_000;
-/** The offset of `tz` from UTC at instant `t` (ms). */
-const offsetAt = (t: number, tz: string | undefined) => wallOf(t - (((t % 1000) + 1000) % 1000), tz) - (t - (((t % 1000) + 1000) % 1000));
-
-/**
- * The first instant after `from` whose wall clock in `tz` reads `wall`. A time the clock skips (spring forward, 2:30)
- * is the time it skipped to (3:30); a time it shows twice (fall back, 1:30) is the first one after `from`. Null: none.
- */
-function instantOf(wall: number, from: number, tz: string | undefined): number | null {
-  const offsets = new Set([offsetAt(wall - DAY, tz), offsetAt(wall, tz), offsetAt(wall + DAY, tz)]);
-  const hits = [...offsets].map((o) => wall - o).filter((t) => offsetAt(t, tz) === wall - t).sort((a, b) => a - b);
-  const at = hits.length ? hits.find((t) => t > from) : wall - offsetAt(wall - DAY, tz);
-  return at !== undefined && at > from ? at : null;
-}
-
 /** Next time (ms) a 5-field cron matches, after `from`, on the wall clock of `tz` (the server's zone when none or
  *  unknown). Null when the cron is invalid. */
 export function nextCron(expr: string, from: number, tz?: string | null): number | null {
   const f = expr.trim().split(/\s+/);
   if (f.length !== 5) return null;
-  const parse = (field: string, min: number, max: number): Set<number> | null => {
+  // `max`: the highest number the field may name; `open`: where `*` and a step without an end ("1/2") stop;
+  // `sunday7`: the day of week, where 7 is Sunday too (see `dow` below).
+  const parse = (field: string, min: number, max: number, open = max, sunday7 = false): Set<number> | null => {
     const out = new Set<number>();
     for (const part of field.split(',')) {
       const m = part.match(/^(\*|\d+(?:-\d+)?)(?:\/(\d+))?$/);
       if (!m) return null;
       const step = m[2] ? Number(m[2]) : 1;
       let lo = min;
-      let hi = max;
+      let hi = open;
       if (m[1] !== '*') {
         const [a, b] = m[1].split('-').map(Number);
         lo = a;
-        hi = b ?? (m[2] ? max : a);
+        hi = b ?? (m[2] ? open : a);
+        // Sunday as 7 at the start of a part that runs below it ("7-1", "7/2") is 0, as it always was here.
+        if (sunday7 && lo === 7 && hi < 7) lo = 0;
       }
       if (step < 1 || lo < min || hi > max || lo > hi) return null;
       for (let v = lo; v <= hi; v += step) out.add(v);
@@ -77,13 +56,26 @@ export function nextCron(expr: string, from: number, tz?: string | null): number
   const hour = parse(f[1], 0, 23);
   const dom = parse(f[2], 1, 31);
   const mon = parse(f[3], 1, 12);
-  const dow = parse(f[4].replace(/\b7\b/g, '0'), 0, 6);
+  // Day of week: 0 and 7 are both Sunday (crontab(5)). Numbers go up to 7, so a range may end on Sunday ("6-7" the
+  // weekend, "0-7" every day); `*` and a step without an end still stop at Saturday. Then 7 counts as 0.
+  const dow7 = parse(f[4], 0, 7, 6, true);
+  const dow = dow7 && new Set([...dow7].map((v) => v % 7));
   if (!min || !hour || !dom || !mon || !dow) return null;
-  const domAny = f[2] === '*';
-  const dowAny = f[4] === '*';
+  // A day field that starts with `*` (`*`, `*/1`, `*/2`) is a star field, not a restriction (crontab(5)): with it the
+  // two day fields must both match, so `*/2` still keeps only every other day. Only two restricted day fields use
+  // cron's OR rule below.
+  const anyDay = (field: string) => field.startsWith('*');
+  const domAny = anyDay(f[2]);
+  const dowAny = anyDay(f[4]);
   const zone = zoneOrNull(tz) ?? undefined;
   // Walk the wall clock (a UTC date whose fields are the zone's), then turn the match into an instant.
-  const d = new Date(wallOf(from, zone));
+  const wall = wallOf(from, zone);
+  // Right after the clock jumped forward, the times it skipped still run (2:30 at 3:30, #2468). `jump`: how far it
+  // went forward in the last day. For that long the walk starts on the clock from before the jump; a skipped time's
+  // run waits in `skipped`, and the earlier of it and the first match after `wall` is next.
+  const jump = wall - wallOf(from - DAY, zone) - DAY;
+  const d = new Date(jump > 0 ? wallOf(from - jump, zone) + jump : wall);
+  let skipped = Infinity;
   d.setUTCSeconds(0, 0);
   d.setUTCMinutes(d.getUTCMinutes() + 1);
   for (let i = 0; i < 200_000; i++) {
@@ -92,7 +84,7 @@ export function nextCron(expr: string, from: number, tz?: string | null): number
       d.setUTCHours(0, 0, 0, 0);
       continue;
     }
-    const dayOk = domAny && dowAny ? true : domAny ? dow.has(d.getUTCDay()) : dowAny ? dom.has(d.getUTCDate()) : dom.has(d.getUTCDate()) || dow.has(d.getUTCDay());
+    const dayOk = domAny || dowAny ? dom.has(d.getUTCDate()) && dow.has(d.getUTCDay()) : dom.has(d.getUTCDate()) || dow.has(d.getUTCDay());
     if (!dayOk) {
       d.setUTCDate(d.getUTCDate() + 1);
       d.setUTCHours(0, 0, 0, 0);
@@ -107,7 +99,8 @@ export function nextCron(expr: string, from: number, tz?: string | null): number
       continue;
     }
     const at = instantOf(d.getTime(), from, zone);
-    if (at !== null) return at;
+    if (at !== null && d.getTime() > wall) return Math.min(at, skipped);
+    skipped = Math.min(skipped, at ?? Infinity);
     d.setUTCMinutes(d.getUTCMinutes() + 1, 0, 0);
   }
   return null;
@@ -123,10 +116,28 @@ export function personZone(owner?: string | null): string | null {
   }
 }
 
+/** A zone name as TZ reads it. Node also takes an offset such as "+05:30" as a zone, which TZ reads otherwise. */
+const ZONE_NAME = /^[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+)*$/;
+
+/** The TZ of an agent turn of this task (#2864): the person's zone, so the engine's "today" and `date` in its shell are
+ *  theirs, on every engine and place. Nothing without a known zone (the machine's own, as before) and nothing in an
+ *  incognito task (it knows nothing of the person). */
+export function sessionZoneEnv(task: { owner?: string | null; incognito?: boolean }): Record<string, string> {
+  if (task.incognito) return {};
+  const tz = personZone(task.owner);
+  return tz && ZONE_NAME.test(tz) ? { TZ: tz } : {};
+}
+
 /** The time zone a job of this task runs in: its own (set when it was made or edited in the app), else the person's
  *  current one, else null (the server's). */
 export function jobZone(task: { owner?: string | null }, job: { tz?: string | null }): string | null {
   return zoneOrNull(job.tz) ?? personZone(task.owner);
+}
+
+/** A clock time for an activity row or a message to the agent: "09:00", in `tz`, else the server's zone. */
+export function clockLabel(at: number, tz?: unknown): string {
+  const zone = zoneOrNull(tz);
+  return new Date(at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) });
 }
 
 /** A time for an activity row: "Mon 21 Nov, 09:00", in `tz`, else the server's zone. */
@@ -138,7 +149,8 @@ export function timeLabel(at: number, tz?: unknown): string {
 
 /**
  * The person's app reported a new time zone: their jobs without a zone of their own plan their next run on its wall
- * clock now (not only after the next run). A run that is already due, a paused job and a job with its own zone stay.
+ * clock now (not only after the next run), paused ones too, so Resume runs at the new zone's time. An active run
+ * that is already due and a job with its own zone stay.
  */
 export function replanJobs(owner: string | null, now = Date.now()): number {
   let n = 0;
@@ -148,7 +160,7 @@ export function replanJobs(owner: string | null, now = Date.now()): number {
     if (!jobs?.length) continue;
     let changed = false;
     const next = jobs.map((j) => {
-      if (j.paused || zoneOrNull(j.tz) || j.nextRunAt <= now) return j;
+      if (zoneOrNull(j.tz) || (!j.paused && j.nextRunAt <= now)) return j;
       const at = nextCron(j.cron, now, jobZone(t, j));
       if (at === null || at === j.nextRunAt) return j;
       changed = true;

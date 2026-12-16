@@ -6,8 +6,10 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { serviceNodeDir } from './env.ts';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 /** Runs `code` (an ES module body that prints JSON) with this env, in a fresh process (started through `wrap`, if given). */
 function inMode(env: Record<string, string>, code: string, wrap: string[] = []): unknown {
@@ -47,7 +49,7 @@ console.log(JSON.stringify({
 test('the Mac is the default and ignores the server variables', () => {
   const r = inMode({ TASKDESK_PUBLIC_HOSTS: 'td.example.ts.net' }, probe) as Record<string, unknown>;
   assert.equal(r.mode, 'mac');
-  assert.equal(r.hub, 'This Mac');
+  assert.equal(r.hub, 'This computer');
   assert.deepEqual(r.hosts, []);
   assert.deepEqual(r.caps, { keychain: true, electron: true, awake: true, dictation: true, chromeLocal: true });
   assert.deepEqual(r.login, {});
@@ -69,7 +71,8 @@ test('server mode: one token from the environment, no Keychain, no secrets in th
   assert.deepEqual(r.hosts, ['td.example.ts.net', 'other.example']);
   assert.deepEqual(r.caps, { keychain: false, electron: false, awake: false, dictation: true, chromeLocal: false });
   assert.deepEqual(r.leaked, []);
-  assert.equal(r.path[1], '/usr/local/bin');
+  // The Node that runs the service comes right after ~/.local/bin unless it is a system one (#3429).
+  assert.equal(r.path[1], serviceNodeDir()[0] ?? '/usr/local/bin');
   assert.deepEqual(r.login, { CLAUDE_CODE_OAUTH_TOKEN: 'sk-test-token' });
   assert.equal(r.accounts.length, 1);
   assert.equal(r.accounts[0].email, 'server token');
@@ -79,7 +82,25 @@ test('server mode: one token from the environment, no Keychain, no secrets in th
   assert.equal(r.sw.ok, false);
   assert.match(r.sw.message, /not available in server mode/i);
   assert.equal(r.key, 'or-test-key');
-  assert.match(r.keyCmd, /TASKDESK_SECRET_OPENROUTER_API_KEY/);
+  // A key is stored in the vaults now (Settings › Passwords and keys › Keys or the kit); the env file's copy is read until the move.
+  assert.match(r.keyCmd, /secret set OPENROUTER_API_KEY/);
+});
+
+test("server mode: Taskdesk's `#!/usr/bin/env node` launchers run on the service's own Node (#3429)", { skip: serviceNodeDir().length === 0 && 'the service runs a system Node: the PATH is unchanged' }, () => {
+  // codexas.ts and codexlocal.ts start through `env node`. With /usr/bin ahead of the service's Node, a /usr/bin/node
+  // that is older or has no TypeScript support ran them, and every Codex turn failed with ERR_UNKNOWN_FILE_EXTENSION.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mode-home-'));
+  try {
+    const probeNode = `
+const { spawnSync } = await import('node:child_process');
+const e = await import('./env.ts');
+const r = spawnSync('/usr/bin/env', ['node', '-p', 'process.execPath'], { env: e.cleanEnv(), encoding: 'utf8' });
+console.log(JSON.stringify(r.stdout.trim()));
+`;
+    assert.equal(inMode({ TASKDESK_MODE: 'server', HOME: home }, probeNode), process.execPath);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test('server mode without a token shows the account as expired', () => {
@@ -186,6 +207,18 @@ test('server mode: an Opus-only or extra-usage limit does not limit the whole ac
      console.log(JSON.stringify({ now: a.claudeLogin().account, ready: a.serverAccountReady(), wide: [a.limitIsAccountWide('five_hour'), a.limitIsAccountWide('seven_day_opus'), a.limitIsAccountWide(undefined)] }));`,
   ) as Record<string, any>;
   assert.deepEqual(r, { now: 'a', ready: true, wide: [true, false, true] });
+});
+
+test('server mode: a weekly limit that extra usage pays for keeps the account usable (company accounts)', () => {
+  const r = inMode(
+    { TASKDESK_MODE: 'server', TASKDESK_ACCOUNT_A_TOKEN: 't-a', TASKDESK_ACCOUNT_B_TOKEN: 't-b' },
+    `const a = await import('./accounts.ts');
+     a.noteRateLimit({ status: 'rejected', rateLimitType: 'seven_day_overage_included', overageStatus: 'allowed', isUsingOverage: true }, 'a');
+     a.noteRateLimit({ status: 'rejected', rateLimitType: 'seven_day', overageStatus: 'allowed_warning' }, 'a');
+     console.log(JSON.stringify({ now: a.claudeLogin().account, ready: a.serverAccountReady(),
+       stops: [a.limitStops({ status: 'rejected' }), a.limitStops({ status: 'rejected', overageStatus: 'rejected' }), a.limitStops({ status: 'rejected', isUsingOverage: true }), a.limitStops({ status: 'allowed' })] }));`,
+  ) as Record<string, any>;
+  assert.deepEqual(r, { now: 'a', ready: true, stops: [true, true, false, false] });
 });
 
 test('server mode: terminals get the active account so claude works there; on the Mac they do not', () => {

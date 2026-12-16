@@ -52,6 +52,18 @@ test("readable: mail text without entities, invisible filler or blank runs", () 
   assert.equal(readable("Hallo &#x1F44B;, &zwnj;&zwnj; es gibt &amp; mehr"), "Hallo 👋, es gibt & mehr");
   assert.equal(readable("  Hi \n \u00a0\u200c\u00a0\u200c\n\n\n\n   Ende  "), "Hi\n\nEnde");
   assert.equal(readable("&bogus; stays"), "&bogus; stays");
+  // Emoji sequences and Persian words keep their joiners; a lone surrogate reference stays as written.
+  assert.equal(readable("👨&zwj;👩 family"), "👨\u200d👩 family");
+  assert.equal(readable("می‌خواهم"), "می‌خواهم");
+  assert.equal(readable("a &#xD800; b"), "a &#xD800; b");
+  assert.equal(
+    readable("&constructor; &toString; &valueOf; &hasOwnProperty; &isPrototypeOf; &__proto__;"),
+    "&constructor; &toString; &valueOf; &hasOwnProperty; &isPrototypeOf; &__proto__;",
+  );
+  assert.equal(
+    readable("A&NBSP;&AMP;&NBSP;&LT;B&GT;&NBSP;&QUOT;C&QUOT;&NBSP;&APOS;D&APOS;&ZWNJ;&ZWJ;&SHY;&Amp;"),
+    "A & <B> \"C\" 'D'&",
+  );
 });
 
 test("foldThread: the newest and the unanswered messages open, older ones one line, a long run folded", () => {
@@ -88,4 +100,54 @@ test("sourceCounts: a chip counts every thread its Inbox list shows, FYI too, no
   assert.equal(c.get("a"), 3);
   assert.equal(c.get("b"), 1);
   assert.equal(c.get("c"), undefined);
+});
+
+import { keptThreads } from "./inbox-rules.ts";
+test("keptThreads: an older mail just opened from the search is kept, open threads first", () => {
+  const day = 86_400_000;
+  const now = 100 * day;
+  const t = (id: string, at: number, state: "done" | "needs" = "done", updatedAt = at) => ({ id, lastAt: at, updatedAt, messages: [], state });
+  const full = Array.from({ length: 5 }, (_, i) => t(`d${i}`, now - i * day));
+  // Opened now, its newest message a month old: read in as Done.
+  const opened = t("old", now - 30 * day, "done", now);
+  const kept = keptThreads([...full, opened], 5).map((x) => x.id);
+  assert.ok(kept.includes("old"));
+  assert.ok(!kept.includes("d4"));
+  // Still newest first by message.
+  assert.deepEqual(kept, ["d0", "d1", "d2", "d3", "old"]);
+  // An open thread is never cut for a Done one.
+  const open = t("open", now - 60 * day, "needs");
+  assert.ok(keptThreads([...full, open], 5).some((x) => x.id === "open"));
+  // Under the limit: everything, newest first.
+  assert.deepEqual(keptThreads([t("a", 1), t("b", 2)], 5).map((x) => x.id), ["b", "a"]);
+});
+
+import { threadOrder } from "./inbox-rules.ts";
+test("threadOrder: keeps nested replies at depth >= 2, self-replies, and reply cycles", () => {
+  const m = (id: string, at: number, reply?: string) => ({ id, from: "Ann", at, text: id, reply });
+  const fmt = (xs: ShownMessage[]) => xs.map((x) => `${x.id}:${x.depth}`);
+  // Depth-2 and depth-3 reply chains stay ordered under their parent.
+  assert.deepEqual(
+    fmt(threadOrder([m("r3", 4, "r2"), m("root", 1), m("r2", 3, "r1"), m("r1", 2, "root"), m("other", 5)])),
+    ["root:0", "r1:1", "r2:1", "r3:1", "other:0"],
+  );
+  // Branching nested replies keep each subtree together in chronological order.
+  assert.deepEqual(
+    fmt(threadOrder([m("root", 1), m("a", 2, "root"), m("b", 3, "root"), m("a1", 4, "a"), m("b1", 5, "b")])),
+    ["root:0", "a:1", "a1:1", "b:1", "b1:1"],
+  );
+  // Self-replies act as roots and keep their own children.
+  assert.deepEqual(
+    fmt(threadOrder([m("self", 1, "self"), m("child", 2, "self")])),
+    ["self:0", "child:1"],
+  );
+  // Two-node reply cycles and replies attached to them are never dropped.
+  assert.deepEqual(
+    fmt(threadOrder([m("b", 2, "a"), m("a", 1, "b")])),
+    ["a:0", "b:1"],
+  );
+  assert.deepEqual(
+    fmt(threadOrder([m("r", 1), m("c2", 3, "c1"), m("c1", 2, "c2"), m("c3", 4, "c2")])),
+    ["r:0", "c1:0", "c2:1", "c3:1"],
+  );
 });

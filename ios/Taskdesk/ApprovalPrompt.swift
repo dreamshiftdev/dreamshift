@@ -6,7 +6,7 @@ import UIKit
 /// a website login, a card payment, a change in 1Password, an SMS code, your Mac) pops up over whatever is on screen,
 /// one at a time, with what it is, who asks and why, and two big buttons: Approve with Face ID and Deny. It opens
 /// from the request's push, when the app comes to the front, and while the app is open. "Later" hides that request
-/// here; it stays on Settings › Protected / Your Mac until it is decided or runs out. The decisions run the same code
+/// here; it stays on Settings › Passwords and keys / Your computer until it is decided or runs out. The decisions run the same code
 /// as those pages (ApproveActions.swift).
 @MainActor
 final class ApprovalCenter: ObservableObject {
@@ -21,6 +21,17 @@ final class ApprovalCenter: ObservableObject {
     private var window: UIWindow?
     private var poll: AnyCancellable?
     private var loading = false
+    /// The last answer of GET /api/vault as it came (JSON): the one copy every reader of the open requests uses (the
+    /// popup here, a task's ApprovalsCard, Push.checkVault), so only this poll asks the server.
+    @Published private(set) var vault: Data?
+    /// Its ETag (an unchanged answer is a 304, server mobile.ts) and when it was last asked.
+    private var vaultEtag: String?
+    private var loadedAt: Date?
+    /// The server `items` came from: a decision goes only there. `round` counts `reset()`s, so an answer that was under
+    /// way during a server switch (also there and back) never shows.
+    private var source: Pairing?
+    private var round = 0
+    private var relink = RelinkPrompt()
 
     var shown: [PendingApproval] { items.filter { !later.contains($0.id) } }
 
@@ -29,12 +40,23 @@ final class ApprovalCenter: ObservableObject {
         #if DEBUG
         // Simulator shots: `-demoApproval login|card|mac|sms|connector` shows that request with demo data.
         if let k = UserDefaults.standard.string(forKey: "demoApproval") {
-            items = Self.demo(k)
+            if k == "login-used" || k == "login-error" {
+                let ok = k == "login-used"
+                let reply = LoginApprovalResult(
+                    grant: .init(state: "ended", endedBy: ok ? "used" : "error"),
+                    connectors: [.init(name: "Google Drive", mode: "read", state: ok ? "active" : "ended")])
+                let request = Self.demo("secret")[0]
+                result = (request.id, reply.note(kind: "secret", minutes: 120), false, ok ? nil : request)
+            } else {
+                items = Self.demo(k)
+            }
+            source = Pairing.load()
             update()
             return
         }
         #endif
         guard poll == nil else { return }
+        relink.beginVisit()
         poll = Timer.publish(every: 6, on: .main, in: .common).autoconnect().sink { [weak self] _ in Task { @MainActor in await self?.refresh() } }
         Task { await refresh() }
     }
@@ -43,18 +65,53 @@ final class ApprovalCenter: ObservableObject {
         poll = nil
     }
 
+    /// Another server became current (Store.connect), or the last one went: nothing of the old server's requests stays.
+    func reset() {
+        round += 1
+        relink = RelinkPrompt()
+        source = nil
+        vaultEtag = nil
+        loadedAt = nil
+        if vault != nil { vault = nil }
+        if !items.isEmpty { items = [] }
+        if !later.isEmpty { later = [] }
+        if result != nil { result = nil }
+        update()
+    }
+
     /// Reads the open requests from Taskdesk and shows or hides the popup. `force`: a push or a tap asked for it, so a
     /// request put off with Later comes back.
     func refresh(force: Bool = false) async {
         #if DEBUG
         if UserDefaults.standard.string(forKey: "demoApproval") != nil { return }
         #endif
-        guard force || !loading, let pairing = Pairing.load(), let data = try? await API(pairing: pairing).send("/api/vault", timeout: 10) else { return }
+        // `loading` is set before the request: a poll while one is under way is skipped (a push or a tap still goes).
+        guard force || !loading, let pairing = Pairing.load() else { return }
         loading = true
         defer { loading = false }
+        // A forced read takes the whole answer: a request put off with Later comes back even when nothing changed.
+        let asked = round
+        guard let r = try? await API(pairing: pairing).exchange("/api/vault", timeout: 10, ifNoneMatch: force ? nil : vaultEtag) else { return }
+        // Another server became current while this read ran (Store.connect → reset): its requests are not this server's.
+        guard Self.fits(asked: pairing, round: asked, current: Pairing.load(), now: round) else { return }
+        loadedAt = Date()
+        vaultEtag = r.etag
+        // A popup can have closed or been put off since the last read, even when the answer is unchanged.
+        if r.notModified { showRelinkIfNeeded(); return }
+        let data = r.data
+        if vault != data { vault = data }
         let page = try? JSONDecoder().decode(VaultPage.self, from: data)
         let logins = (try? JSONDecoder().decode(LoginsEnvelope.self, from: data))?.logins
-        if let logins { ItemVaults.learn(logins) }
+        if let logins {
+            ItemVaults.learn(logins)
+            // Sealed connector approvals held on this phone: answer any remint ask and drop ended ones.
+            let activeIds = Set(logins.grants.filter { $0.state == "active" || $0.state == "approving" }.map(\.id))
+            let remintIds = logins.grants.filter { $0.remint == true }.map(\.id)
+            Task {
+                await MintHolder.shared.prune(activeIds: activeIds)
+                for id in remintIds { await MintHolder.shared.remint(id: id, api: API(pairing: pairing)) }
+            }
+        }
         var list: [PendingApproval] = []
         for g in page?.mac?.grants ?? [] where g.state == "pending" { list.append(.mac(g)) }
         if let logins { for g in logins.grants where g.state == "pending" { list.append(.login(g, logins)) } }
@@ -64,7 +121,56 @@ final class ApprovalCenter: ObservableObject {
         later.formIntersection(list.map(\.id))
         // A request on screen keeps its object while the person looks at it (only its decided state ends it).
         items = list
+        source = pairing
+        relink.computer = logins?.relink.map { $0.mac ?? $0.host }
         update()
+        showRelinkIfNeeded()
+    }
+
+    private func showRelinkIfNeeded() {
+        guard poll != nil, relink.computer != nil, shown.isEmpty, result == nil else { return }
+        // Never dismiss a draft or compete with another sheet. A later poll can try again.
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+        guard let root = scene?.keyWindow?.rootViewController else { return }
+        if relink.shouldOpen(available: root.presentedViewController == nil) { Push.shared.openMac = true }
+    }
+
+    /// The person can also have opened the page by hand or from a notification before the next poll.
+    func displayedRelink(_ request: LoginRelink, on pairing: Pairing) {
+        guard pairing == Pairing.load() else { return }
+        relink.displayed(request.mac ?? request.host)
+    }
+
+    /// A push can bring the next poll forward. Only a pending request on this server can open the page.
+    /// A different server still needs its banner so the person can choose to switch.
+    func refreshRelink(sid: String?) async -> Bool {
+        guard poll != nil, let current = Pairing.load(), sid == nil || sid == current.id else { return false }
+        let asked = round
+        await refresh()
+        return poll != nil && Self.fits(asked: current, round: asked, current: Pairing.load(), now: round)
+            && relink.computer != nil
+    }
+
+    /// May an answer read from `asked` in `round` show? Only while that server is still current and no reset ran since.
+    nonisolated static func fits(asked: Pairing, round: Int, current: Pairing?, now: Int) -> Bool {
+        round == now && asked == current
+    }
+
+    /// The server a request on screen came from, which its decision goes to; nil when the request is gone (a server
+    /// switch reset the list), so nothing is opened with Face ID or sent to another server.
+    nonisolated static func server(of id: String, items: [String], failed: String?, source: Pairing?) -> Pairing? {
+        items.contains(id) || failed == id ? source : nil
+    }
+
+    func server(of id: String) -> Pairing? {
+        Self.server(of: id, items: items.map(\.id), failed: result?.failed?.id, source: source)
+    }
+
+    /// For a reader that polls too (ApprovalsCard): reads again only when the copy here is older than `age` seconds.
+    func refresh(olderThan age: TimeInterval) async {
+        if let at = loadedAt, Date().timeIntervalSince(at) < age { return }
+        await refresh()
     }
 
     /// Brings one request to the front of the popup (a task's approval card), also one put off with Later.
@@ -82,28 +188,29 @@ final class ApprovalCenter: ObservableObject {
 
     func finished(_ id: String, _ note: ApproveActions.Note?, denied: Bool = false, failed: PendingApproval? = nil) {
         items.removeAll { $0.id == id }
-        if let note {
-            result = (id, note, denied, failed)
-            // A failure waits for the person (Try again or Later); it never turns into a request whose only way out is Deny.
-            if failed != nil {
-                update()
-                Task { await refresh() }
-                return
-            }
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(note.ok ? 1.4 : 3.5))
-                guard let self, self.result?.id == id else { return }
-                self.result = nil
-                self.update()
-            }
-        }
+        if let note { showResult(id, note, denied: denied, failed: failed) }
         update()
         Task { await refresh() }
     }
 
-    /// After a failure: Later closes it (a request that is still open on Taskdesk, an SMS code or the Mac, waits under
-    /// Later; a login or an account request ended with the failure, and the agent was told it may ask again).
-    func dismissFailure() {
+    /// Shows the outcome. A failure with Try again waits for the person (Try again, Later or a tap outside); it never
+    /// turns into a request whose only way out is Deny. Every other outcome closes by itself.
+    private func showResult(_ id: String, _ note: ApproveActions.Note, denied: Bool = false, failed: PendingApproval? = nil) {
+        result = (id, note, denied, failed)
+        update()
+        guard failed == nil else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(note.ok && !note.text.contains("\n") ? 1.4 : 3.5))
+            guard let self, self.result?.id == id, self.result?.failed == nil else { return }
+            self.result = nil
+            self.update()
+        }
+    }
+
+    /// Closes the outcome now: Later, a tap outside or a swipe down (a request that is still open on Taskdesk, an SMS
+    /// code or the Mac, waits under Later; a login or an account request ended with the failure, and the agent was
+    /// told it may ask again).
+    func dismissResult() {
         guard let r = result else { return }
         if let a = r.failed { later.insert(a.id) }
         result = nil
@@ -116,15 +223,15 @@ final class ApprovalCenter: ObservableObject {
         guard let r = result, let a = r.failed else { return }
         switch a {
         case .login, .connector:
-            guard let pairing = Pairing.load() else { return }
+            guard let pairing = server(of: a.id) else { return }
             switch await ApproveActions.retry(api: API(pairing: pairing), path: a.path) {
             case .success(let id):
                 result = nil
                 await refresh(force: true)
                 await show(a.isConnector ? "c:\(id)" : "l:\(id)")
             case .failure(let e):
-                result = (r.id, (false, e.localizedDescription), false, nil)
-                update()
+                // Closes by itself like every outcome without Try again (it used to stay with no way out).
+                showResult(r.id, (false, e.localizedDescription))
             }
         case .sms, .mac:
             later.remove(a.id)
@@ -169,10 +276,13 @@ extension ApprovalCenter {
     static func demo(_ kind: String) -> [PendingApproval] {
         func decode<T: Decodable>(_ json: String) -> T { try! JSONDecoder().decode(T.self, from: Data(json.utf8)) }
         let now = Date().timeIntervalSince1970 * 1000
-        let logins: WebLoginsPage = decode(#"{"person":"demo","minutes":120,"vaults":[],"grants":[]}"#)
+        let logins: WebLoginsPage = decode(#"{"person":"demo","minutes":120,"vaults":[{"slug":"private","name":"Private","tier":"request","manager":"onepassword"}],"grants":[]}"#)
         switch kind {
         case "card":
             let g: LoginGrantItem = decode(#"{"id":"d1","taskTitle":"Book the train to Munich","reason":"Pay the ICE ticket Berlin to Munich on 12 Dec, seat 42","sites":["bahn.de"],"items":[{"vault":"private","id":"x","title":"Visa •••• 4242","host":"bahn.de"}],"vaults":["private"],"vaultNames":{"private":"Private"},"minutes":10,"state":"pending","fills":[],"kind":"card","amount":"€89.90","submit":false}"#)
+            return [.login(g, logins)]
+        case "store-card": // the App Store screenshots (SHOTS_ONLY=store): the same payment as Android's demo
+            let g: LoginGrantItem = decode(#"{"id":"d6","taskTitle":"Renew the domain","reason":"Renew the company domain for one year","sites":["registrar.example"],"items":[{"vault":"private","id":"x","title":"Company Visa •••• 4242","host":"registrar.example"}],"vaults":["private"],"vaultNames":{"private":"Private"},"minutes":10,"state":"pending","fills":[],"kind":"card","amount":"$12.00","submit":true}"#)
             return [.login(g, logins)]
         case "mac":
             let g: MacGrantItem = decode(#"{"id":"d2","taskId":"t","taskTitle":"Build the iOS app","mac":"m","scopes":["shell"],"minutes":120,"reason":"xcodebuild -scheme Taskdesk test","state":"pending"}"#)
@@ -184,7 +294,8 @@ extension ApprovalCenter {
             let page: VaultPage = decode(#"{"providers":[],"accounts":[{"id":"a","provider":"google","email":"demo@example.com","connector":"google-private"}],"grants":[{"id":"d4","taskId":"t","taskTitle":"Find the flight booking","account":"a","reason":"Search the mail for the Lufthansa booking of next week","minutes":30,"mode":"read","state":"pending","calls":[]}]}"#)
             return [.connector(page.grants[0], page)]
         default:
-            let g: LoginGrantItem = decode(#"{"id":"d5","taskTitle":"Check the electricity bill","reason":"Sign in to download the November invoice","sites":["energy.example"],"items":[{"vault":"private","id":"y","title":"Energy portal","host":"energy.example"}],"vaults":["private"],"vaultNames":{"private":"Private"},"minutes":120,"state":"pending","fills":[]}"#)
+            var g: LoginGrantItem = decode(#"{"id":"d5","taskTitle":"Check the electricity bill","reason":"Sign in to download the November invoice","sites":["energy.example"],"items":[{"vault":"private","id":"y","title":"Energy","host":"energy.example"}],"vaults":["private"],"vaultNames":{"private":"Private"},"minutes":120,"state":"pending","fills":[]}"#)
+            if kind == "secret" { g.kind = "secret"; return [.login(g, logins)] }
             return [.login(g, logins), .sms(decode("{\"id\":\"d6\",\"taskId\":\"t\",\"taskTitle\":\"x\",\"reason\":\"x\",\"site\":\"x\",\"host\":\"x\",\"state\":\"pending\",\"createdAt\":\(now),\"until\":\(now)}"))]
         }
     }
@@ -240,47 +351,104 @@ struct ApprovalFace {
         case .connector(let g, let page):
             let write = g.mode == "write"
             return ApprovalFace(symbol: "lock.shield.fill", kind: tr("Protected account"), headline: page.name(g.account),
-                                rows: [(tr("Access"), write ? tr("Read and write") : tr("Read only")), (tr("Task"), g.taskTitle), (tr("Lasts"), "\(g.minutes) min")],
+                                rows: [(tr("Access"), write ? tr("Read and write") : tr("Read only")), (tr("Chat"), g.taskTitle), (tr("Lasts"), "\(g.minutes) min")],
                                 reason: g.reason, warning: write ? tr("The agent can also send, change and delete.") : nil, danger: write)
         case .mac(let g):
             let window = MacGuardKey.window
             return ApprovalFace(symbol: "laptopcomputer", kind: tr("Your computer"), headline: g.scopeText.prefix(1).uppercased() + g.scopeText.dropFirst(),
-                                rows: [(tr("Task"), g.taskTitle), (tr("Lasts"), window == 0 ? tr("This step only") : tr("All tasks, {time}", ["time": MacGuardKey.windowText(window)]))],
+                                rows: [(tr("Chat"), g.taskTitle), (tr("Lasts"), window == 0 ? tr("This step only") : tr("All chats, {time}", ["time": MacGuardKey.windowText(window)]))],
                                 reason: g.reason, danger: true)
         case .sms(let r):
             return ApprovalFace(symbol: "message.fill", kind: tr("SMS code"), headline: r.site,
-                                rows: [(tr("Task"), r.taskTitle)] + (r.from.map { [(tr("SMS from"), $0)] } ?? []),
+                                rows: [(tr("Chat"), r.taskTitle)] + (r.from.map { [(tr("SMS from"), $0)] } ?? []),
                                 reason: r.reason)
-        case .login(let g, _):
+        case .login(let g, let page):
             var f: ApprovalFace
             if let s = g.shown {
                 let sites = (s.sites ?? []).joined(separator: ", ")
                 if s.kind == "logins-change" {
                     let lines = ShownChange.lines(s) ?? []
                     f = ApprovalFace(symbol: "square.and.pencil", kind: tr("Change in 1Password"), headline: lines.first ?? tr("Change"), lines: Array(lines.dropFirst()),
-                                     rows: [(tr("Task"), s.task)], reason: s.reason)
+                                     rows: [(tr("Chat"), s.task)], reason: s.reason)
                 } else if let c = s.card {
                     f = ApprovalFace(symbol: "creditcard.fill", kind: tr("Payment"), headline: sites, big: c.amount.isEmpty ? nil : c.amount,
-                                     rows: [(tr("Card"), s.items?.first.map(itemLabel) ?? tr("Card")), (tr("Task"), s.task), (tr("Valid for"), c.submit ? tr("One payment, Taskdesk presses pay") : tr("One payment"))],
+                                     rows: [(tr("Card"), s.items?.first.map(itemLabel) ?? tr("Card")), (tr("Chat"), s.task), (tr("Valid for"), paymentScope(c.submit))],
                                      reason: s.reason, danger: true)
                 } else {
                     f = ApprovalFace(symbol: "key.fill", kind: tr("Website login"), headline: sites,
-                                     lines: (s.items ?? []).map { "\(itemLabel($0)) · \(s.vaultName($0.vault))" },
-                                     rows: [(tr("Task"), s.task), (tr("Lasts"), tr("{n} h, only these logins", ["n": (s.minutes ?? 120) / 60]))], reason: s.reason)
+                                     lines: (s.items ?? []).map { ApprovalFace.itemLine(ApprovalFace.repeatsSite($0.title, hosts: (s.sites ?? []) + [$0.host]) ? nil : itemLabel($0), vault: s.vaultName($0.vault), manager: page.manager(of: $0.vault)) },
+                                     rows: [(tr("Chat"), s.task), (tr("Lasts"), tr("{n} h, only these logins", ["n": (s.minutes ?? 120) / 60]))], reason: s.reason)
                 }
+            } else if let m = g.mint, m.reveal == true {
+                // Fixed device wording so the server cannot disguise a reveal ("Fills at once") as a normal approval.
+                f = ApprovalFace(symbol: "exclamationmark.triangle.fill", kind: tr("Connector sign-in"),
+                                 headline: tr("Hand {name} back to the server?", ["name": m.name]),
+                                 rows: [(tr("Effect"), tr("Every chat can then use it without asking."))],
+                                 reason: tr("Its sign-in goes back to the server, readable by it."), danger: true)
+            } else if g.mint != nil {
+                f = ApprovalFace(symbol: "key.fill", kind: tr("Connector sign-in"),
+                                 headline: g.sites.joined(separator: ", "),
+                                 rows: [(tr("Chat"), g.taskTitle), (tr("Lasts"), "\(g.minutes / 60) h")],
+                                 reason: g.reason,
+                                 warning: tr("This phone refreshes the sign-in itself; the server gets only an access token that ends within an hour."))
             } else {
                 let card = g.kind == "card"
                 f = ApprovalFace(symbol: card ? "creditcard.fill" : g.kind == "change" ? "square.and.pencil" : "key.fill",
                                  kind: card ? tr("Payment") : g.kind == "change" ? tr("Change in 1Password") : tr("Website login"),
                                  headline: g.sites.joined(separator: ", "), big: card ? g.amount : nil,
-                                 lines: g.items.map { "\($0.id == nil ? tr("Any login for {host}", ["host": $0.host]) : $0.title) · \(g.vaultNames?[$0.vault] ?? $0.vault)" }, // i18n-ignore
-                                 rows: [(tr("Task"), g.taskTitle), (tr("Lasts"), card ? tr("One payment") : "\(g.minutes / 60) h")], reason: g.reason, danger: card)
+                                 lines: g.items.map { ApprovalFace.itemLine($0.id == nil ? tr("Any login for {host}", ["host": $0.host]) : ApprovalFace.repeatsSite($0.title, hosts: g.sites + [$0.host]) ? nil : $0.title, vault: g.vaultNames?[$0.vault] ?? $0.vault, manager: page.manager(of: $0.vault)) },
+                                 rows: [(tr("Chat"), g.taskTitle), (tr("Lasts"), card ? paymentScope(g.submit == true) : "\(g.minutes / 60) h")], reason: g.reason, danger: card)
             }
-            if !g.opens.isEmpty { f.warning = tr("Opens the vault token of {vaults} for this fetch.", ["vaults": g.opens.joined(separator: ", ")]) }
             if ApproveActions.loginCannotShow(g) { f.cannot = tr("This change cannot be shown as it would be signed. Update Taskdesk on the server, then look again.") }
             return f
         }
     }
+
+    @MainActor private static func paymentScope(_ submit: Bool) -> String {
+        submit ? tr("One payment, Taskdesk presses pay") : tr("One payment, the agent presses pay")
+    }
+
+    /// Does a login's title only repeat its site ("Salesforce" for salesforce.com)? Then the popup leaves it out.
+    nonisolated static func repeatsSite(_ title: String, hosts: [String]) -> Bool {
+        let t = title.lowercased().filter { $0.isLetter || $0.isNumber }
+        guard !t.isEmpty else { return true }
+        return hosts.contains { h in
+            let host = h.lowercased().hasPrefix("www.") ? String(h.lowercased().dropFirst(4)) : h.lowercased()
+            let whole = host.filter { $0.isLetter || $0.isNumber }
+            let name = (host.split(separator: ".").dropLast().last.map(String.init) ?? host).filter { $0.isLetter || $0.isNumber }
+            return t == whole || t == name
+        }
+    }
+
+    /// One login's line under the site: its title (left out when it only repeats the site), vault and password manager.
+    nonisolated static func itemLine(_ title: String?, vault: String, manager: String?) -> String {
+        [title, vault, managerName(manager)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// "Work · 1Password": each vault once, with its password manager when known.
+    nonisolated static func source(_ vaults: [(String, String?)]) -> String? {
+        var seen = Set<String>()
+        let parts = vaults.compactMap { v -> String? in
+            let line = [v.0, managerName(v.1)].compactMap { $0 }.joined(separator: " · ")
+            return seen.insert(line).inserted ? line : nil
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
+    nonisolated static func managerName(_ m: String?) -> String? {
+        switch m {
+        case "onepassword": return "1Password"
+        case "bitwarden": return "Bitwarden"
+        case "keepassxc": return "KeePassXC"
+        case "taskdesk": return "Taskdesk"
+        default: return nil
+        }
+    }
+}
+
+extension WebLoginsPage {
+    /// The password manager of a vault, from the vault list (nil when the list does not name it).
+    func manager(of slug: String) -> String? { vaults.first { $0.slug == slug }?.manager }
 }
 
 struct ApprovalPrompt: View {
@@ -290,12 +458,36 @@ struct ApprovalPrompt: View {
     @State private var auto: (code: String, sender: String?)?
     @State private var appeared = false
     @FocusState private var codeFocus: Bool
+    @State private var requestHeight: CGFloat = 460
+    @State private var drag: CGFloat = 0
+
+    /// Tap outside or swipe down: always closes, also while a call is under way (an approval that finishes after it
+    /// still shows its outcome, which closes the same way).
+    private func close() {
+        if center.result != nil { center.dismissResult() }
+        else if let a = center.shown.first { center.putOff(a.id) }
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
+            // A tap outside the card closes it: an outcome at once, a request goes to Later (like its Later button).
             Color.black.opacity(appeared ? 0.45 : 0).ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { close() }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(tr("Close"))
             if appeared {
                 card
+                    .offset(y: drag)
+                    .simultaneousGesture(
+                        DragGesture()
+                            .onChanged { v in drag = max(0, v.translation.height) }
+                            .onEnded { v in
+                                // A swipe down closes it the same way; a short pull springs back.
+                                if v.translation.height > 80 || v.predictedEndTranslation.height > 200 { close() }
+                                withAnimation(.spring(duration: 0.3)) { drag = 0 }
+                            }
+                    )
                     .transition(.move(edge: .bottom))
             }
         }
@@ -327,7 +519,11 @@ struct ApprovalPrompt: View {
             Image(systemName: !n.ok ? "xmark.octagon.fill" : denied ? "hand.raised.fill" : "checkmark.circle.fill")
                 .font(.system(size: 64)).foregroundStyle(!n.ok ? Palette.danger : denied ? Palette.inkMuted : Palette.live)
                 .symbolEffect(.bounce, value: n.text)
-            Text(failed != nil ? tr("Approval failed") : !n.ok ? tr("Not done") : denied ? tr("Denied") : tr("Approved")).font(.title2.weight(.bold))
+            if case .login(let g, _)? = failed, g.kind == "secret" {
+                Text(tr("Approval results")).font(.title2.weight(.bold))
+            } else {
+                Text(failed != nil ? tr("Approval failed") : !n.ok ? tr("Not done") : denied ? tr("Denied") : tr("Approved")).font(.title2.weight(.bold))
+            }
             Text(n.text).font(.callout).foregroundStyle(Palette.inkMuted).multilineTextAlignment(.center)
             if let a = failed {
                 // Not a denial: the agent is told what failed and may ask again.
@@ -337,16 +533,17 @@ struct ApprovalPrompt: View {
                     if canRetry(a) {
                         Button { Task { busy = true; await center.tryAgain(); busy = false } } label: {
                             HStack {
-                                if busy { ProgressView().tint(Palette.onInk) } else { Image(systemName: "arrow.clockwise") }
+                                Image(systemName: "arrow.clockwise")
                                 Text(tr("Try again"))
                             }
                             .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
                             .foregroundStyle(Palette.onInk)
                             .background(Palette.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .shimmer(busy)
                         }
                         .disabled(busy)
                     }
-                    Button { center.dismissFailure() } label: {
+                    Button { center.dismissResult() } label: {
                         Text(tr("Later")).font(.headline).frame(maxWidth: .infinity, minHeight: 48)
                             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Palette.line, lineWidth: 1))
                     }
@@ -377,21 +574,24 @@ struct ApprovalPrompt: View {
 
             ScrollView {
                 VStack(spacing: 14) {
-                    ZStack {
-                        Circle().fill(f.danger ? Palette.dangerSoft : Palette.infoSoft).frame(width: 72, height: 72)
-                        Image(systemName: f.symbol).font(.system(size: 30, weight: .semibold)).foregroundStyle(f.danger ? Palette.danger : Palette.info)
+                    if !a.isSMS || !codeFocus {
+                        ZStack {
+                            Circle().fill(f.danger ? Palette.dangerSoft : Palette.infoSoft).frame(width: 72, height: 72)
+                            Image(systemName: f.symbol).font(.system(size: 30, weight: .semibold)).foregroundStyle(f.danger ? Palette.danger : Palette.info)
+                        }
+                        .padding(.top, 14)
                     }
-                    .padding(.top, 14)
                     VStack(spacing: 4) {
                         Text(f.kind.uppercased()).font(.caption.weight(.bold)).tracking(0.8).foregroundStyle(Palette.inkFaint)
                         if let big = f.big, !big.isEmpty { Text(big).font(.system(size: 40, weight: .bold).monospacedDigit()) }
                         Text(f.headline).font(f.big == nil ? .title2.weight(.bold) : .headline).multilineTextAlignment(.center)
-                            .lineLimit(a.isMac ? 6 : 3).fontDesign(a.isMac ? .monospaced : .default)
+                            .lineLimit(3)
                         ForEach(Array(f.lines.enumerated()), id: \.offset) { _, l in
                             Text(l).font(.subheadline).foregroundStyle(Palette.inkMuted).multilineTextAlignment(.center)
                         }
                     }
-                    Text(f.reason).font(.body).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                    .padding(.top, a.isSMS && codeFocus ? 14 : 0)
+                    Text(f.reason).font(a.isMac ? .system(.subheadline, design: .monospaced) : .body).multilineTextAlignment(.center).frame(maxWidth: .infinity)
                         .padding(12).background(Palette.bubble, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     VStack(spacing: 0) {
                         ForEach(Array(f.rows.enumerated()), id: \.offset) { n, row in
@@ -409,19 +609,23 @@ struct ApprovalPrompt: View {
                     if case .sms = a { smsField }
                 }
                 .padding(.horizontal, 20)
+                .padding(.bottom, 6)
+                // Measure the content, not the viewport. Long requests still scroll above the buttons.
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { requestHeight = ceil($0) }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: 460)
+            .frame(maxHeight: min(requestHeight, 460))
 
             VStack(spacing: 10) {
                 Button { Task { await approve(a) } } label: {
                     HStack {
-                        if busy { ProgressView().tint(Palette.onInk) } else { Image(systemName: Biometry.name == "Touch ID" ? "touchid" : "faceid") }
+                        Image(systemName: Biometry.name == "Touch ID" ? "touchid" : "faceid")
                         Text(approveLabel(a))
                     }
                     .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
                     .foregroundStyle(Palette.onInk)
                     .background(Palette.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .shimmer(busy)
                 }
                 .disabled(busy || f.cannot != nil || (a.isSMS && SMSCode.clean(code).count < 3))
                 .opacity(busy || f.cannot != nil || (a.isSMS && SMSCode.clean(code).count < 3) ? 0.5 : 1)
@@ -466,7 +670,7 @@ struct ApprovalPrompt: View {
     }
 
     private func approve(_ a: PendingApproval) async {
-        guard let pairing = Pairing.load() else { return }
+        guard let pairing = center.server(of: a.id) else { return }
         let api = API(pairing: pairing)
         busy = true
         defer { busy = false }
@@ -479,11 +683,12 @@ struct ApprovalPrompt: View {
         }
         // Face ID cancelled: the request stays, nothing happened.
         guard let note else { return }
+        Haptics.decided(ok: note.ok)
         center.finished(a.id, note, failed: note.ok ? nil : a)
     }
 
     private func deny(_ a: PendingApproval) async {
-        guard let pairing = Pairing.load() else { return }
+        guard let pairing = center.server(of: a.id) else { return }
         busy = true
         defer { busy = false }
         let failed = await ApproveActions.deny(api: API(pairing: pairing), path: a.path)

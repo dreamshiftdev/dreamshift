@@ -1,3 +1,4 @@
+import { applyDueFields } from './duefields.ts';
 // Issues (docs/todos.md): the person's to-dos grown into an issue tracker like Linear, shared with the team.
 // One file for the whole server, <data>/issues.json: every issue, the groups and the labels. Before it each person had
 // their own to-do file (<data>/todos.json, <data>/people/<id>/todos.json); `migrate` moves them in once and keeps the old
@@ -10,9 +11,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { DATA_DIR, broadcast, getEvents, getTask, listTasks, onChange, patchEvent, type ChatEvent, type Task } from './store.ts';
+import { DATA_DIR, broadcast, eventsLoaded, getEvents, getTask, listTasks, onChange, patchEvent, type ChatEvent, type Task } from './store.ts';
+import { setAside } from './setaside.ts';
 import { isMultiplayer, listPeople } from './people.ts';
-import { cleanDue, cleanGroupName, cleanRemind, nextColor, pastFires } from '../web/todos.ts';
+import { dueZone, personZone } from './cronzone.ts';
+import { cleanDue, cleanGroupName, nextColor, pastFires, type Zone } from '../web/todos.ts';
 import { cleanLabel, groupKeyFor, ISSUE_STATUSES, type IssueStatus } from '../web/issues.ts';
 
 export type { IssueStatus } from '../web/issues.ts';
@@ -69,6 +72,11 @@ let cache: File | null = null;
 /** A person's id in issues: their id, or 'me' on a single-person install. */
 export const meOf = (person: string | null) => person ?? 'me';
 
+/** Whom an issue reminds: the person who does it; one an agent does (or nobody yet) reminds the person who made it. */
+export const remindsWhom = (i: Pick<Issue, 'assignee' | 'creator'>): string => (i.assignee && i.assignee !== 'agent' ? i.assignee : i.creator);
+/** Its due date is that person's wall-clock time: their zone (Settings `timeZone`), else the server's. */
+export const issueZone = (i: Pick<Issue, 'assignee' | 'creator'>): Zone | undefined => dueZone(personZone(remindsWhom(i)));
+
 function load(): File {
   if (cache) return cache;
   let text: string | null = null;
@@ -87,11 +95,9 @@ function load(): File {
   let raw: Partial<File>;
   try {
     raw = JSON.parse(text) as Partial<File>;
-  } catch {
-    // A broken file stays next to it (never overwritten); the tracker starts again from the old to-dos.
-    const aside = `${FILE()}.broken-${Date.now()}`;
-    fs.renameSync(FILE(), aside);
-    console.error(`[issues] issues.json did not read as JSON; kept as ${path.basename(aside)}`);
+  } catch (e) {
+    // Kept aside; the tracker starts again from the old to-dos.
+    setAside(FILE(), e);
     return load();
   }
   cache = { version: 1, issues: Array.isArray(raw.issues) ? raw.issues : [], groups: Array.isArray(raw.groups) ? raw.groups : [], labels: Array.isArray(raw.labels) ? raw.labels : [], seq: raw.seq ?? {} };
@@ -230,11 +236,13 @@ function ensureLabels(f: File, names: string[]) {
 
 export type IssueList = { issues: Issue[]; groups: Group[]; labels: Label[]; people: { id: string; name: string }[]; me: string };
 
-export function listIssues(person: string | null, opts: { task?: string } = {}): IssueList {
+export function listIssues(person: string | null, opts: { task?: string; open?: 'mine' } = {}): IssueList {
   const f = load();
   const me = meOf(person);
   let issues = f.issues.filter((i) => sees(f, me, i));
   if (opts.task) issues = issues.filter((i) => i.agentTask === opts.task || i.taskId === opts.task);
+  // `open=mine`: the person's own open to-dos (what an agent checks before it ticks one it finished).
+  if (opts.open === 'mine') issues = issues.filter((i) => i.assignee === me && !closed(i.status));
   const people = isMultiplayer() ? listPeople().map((p) => ({ id: p.id, name: p.name })) : [{ id: 'me', name: 'You' }];
   const used = new Set(issues.flatMap((i) => i.labels));
   return { issues, groups: f.groups.filter((g) => seesGroup(me, g)), labels: f.labels.filter((l) => used.has(l.name)), people, me };
@@ -303,15 +311,8 @@ function fieldsOf(f: File, me: string, body: Record<string, unknown>): { error?:
       set.assignee = p.id;
     }
   }
-  if ('due' in body) {
-    if (body.due === null || body.due === '') set.due = null;
-    else {
-      const d = cleanDue(body.due);
-      if (!d) return { error: 'due must be "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM" (local time).', set };
-      set.due = d;
-    }
-  }
-  if ('remind' in body) set.remind = cleanRemind(body.remind);
+  const error = applyDueFields(body, set);
+  if (error) return { error, set };
   if ('taskId' in body) set.taskId = isTaskId(body.taskId) ? (body.taskId as string) : null;
   if ('agentTask' in body) set.agentTask = isTaskId(body.agentTask) ? (body.agentTask as string) : null;
   if ('order' in body && Number.isFinite(Number(body.order))) set.order = Number(body.order);
@@ -351,6 +352,7 @@ function apply(f: File, i: Issue, set: Partial<Issue>, by: string) {
     if (set.status === 'done') Object.assign(i, { done: true, doneAt: now });
     else delete i.done, delete i.doneAt;
   }
+  const previousRecipient = remindsWhom(i);
   if ('assignee' in set && (set.assignee ?? null) !== i.assignee) {
     i.assignee = set.assignee ?? null;
     log(i, by, i.assignee === 'agent' ? 'gave it to an agent' : i.assignee ? `gave it to ${personName(i.assignee)}` : 'took it off everyone');
@@ -371,7 +373,7 @@ function apply(f: File, i: Issue, set: Partial<Issue>, by: string) {
     if (v == null || (Array.isArray(v) && !v.length)) delete (i as Record<string, unknown>)[k];
     else (i as Record<string, unknown>)[k] = v;
   }
-  if (timing) i.fired = i.due ? pastFires(i.due, i.remind ?? [], now) : [];
+  if (timing || previousRecipient !== remindsWhom(i)) i.fired = i.due ? pastFires(i.due, i.remind ?? [], now, issueZone(i)) : [];
   i.updatedAt = now;
 }
 
@@ -536,31 +538,45 @@ export function removeGroup(person: string | null, id: string) {
   save(f);
 }
 
-export function setLabel(body: Record<string, unknown>): Label {
+/** Labels are one list for the whole server, but a person changes them only on the issues they see: a rename or a
+ *  removal leaves the label on everyone else's issues, and a label someone else's issue still carries keeps its colour. */
+const hiddenUse = (f: File, me: string, name: string) => f.issues.some((i) => !sees(f, me, i) && i.labels.includes(name));
+
+export function setLabel(person: string | null, body: Record<string, unknown>): Label {
   const f = load();
+  const me = meOf(person);
   const n = cleanLabel(body.name);
   if (!n) throw new Error('A label needs a name.');
   const was = typeof body.was === 'string' ? f.labels.find((l) => l.name.toLowerCase() === String(body.was).toLowerCase()) : undefined;
-  let l = was ?? f.labels.find((x) => x.name.toLowerCase() === n.toLowerCase());
+  const color = typeof body.color === 'string' && /^#[0-9a-f]{6}$/i.test(body.color) ? body.color.toLowerCase() : undefined;
+  // `was` itself becomes the label only when nobody else's issue keeps its old name (also a change of case only).
+  const free = was && !hiddenUse(f, me, was.name);
+  const same = f.labels.find((x) => x.name.toLowerCase() === n.toLowerCase());
+  let l = same && (same !== was || free || was.name === n) ? same : free ? was : undefined;
+  if (was && was.name !== n) {
+    for (const i of f.issues) if (sees(f, me, i)) i.labels = i.labels.map((x) => (x === was.name ? n : x));
+    if (l === was) was.name = n;
+    else if (!hiddenUse(f, me, was.name)) f.labels.splice(f.labels.indexOf(was), 1);
+  }
   if (!l) {
-    l = { name: n, color: nextColor(f.labels.map((x) => x.color)) };
+    l = { name: n, color: was?.color ?? nextColor(f.labels.map((x) => x.color)) };
     f.labels.push(l);
   }
-  if (was && was.name !== n) {
-    for (const i of f.issues) i.labels = i.labels.map((x) => (x === was.name ? n : x));
-    was.name = n;
+  if (color && color !== l.color) {
+    if (hiddenUse(f, me, l.name)) throw new Error(`"${l.name}" is also on issues you do not see, so its colour stays.`);
+    l.color = color;
   }
-  if (typeof body.color === 'string' && /^#[0-9a-f]{6}$/i.test(body.color)) l.color = body.color.toLowerCase();
   save(f);
   return l;
 }
 
-export function removeLabel(name: string) {
+export function removeLabel(person: string | null, name: string) {
   const f = load();
+  const me = meOf(person);
   const l = f.labels.find((x) => x.name.toLowerCase() === name.toLowerCase());
   if (!l) throw new Error('No such label.');
-  f.labels.splice(f.labels.indexOf(l), 1);
-  for (const i of f.issues) i.labels = i.labels.filter((x) => x !== l.name);
+  for (const i of f.issues) if (sees(f, me, i)) i.labels = i.labels.filter((x) => x !== l.name);
+  if (!hiddenUse(f, me, l.name)) f.labels.splice(f.labels.indexOf(l), 1);
   save(f);
 }
 
@@ -585,12 +601,12 @@ export function issueForTask(person: string | null, task: Task): Issue | null {
   const f = load();
   const me = meOf(person);
   const now = Date.now();
-  const title = (task.title || task.prompt).replace(/\s+/g, ' ').trim().slice(0, 120) || 'New task';
+  const title = (task.title || task.prompt).replace(/\s+/g, ' ').trim().slice(0, 120) || 'New chat';
   const i: Issue = { id: randomUUID().slice(0, 8), key: '', text: title, status: 'progress', priority: 0, labels: [], assignee: 'agent', creator: me, agentTask: task.id, auto: true, order: Math.min(0, ...f.issues.map((x) => x.order ?? 0)) - 1, at: now, updatedAt: now };
   const g = groupForFolder(f, me, task.cwd);
   if (g) i.group = g;
   i.key = nextKey(f, i.group);
-  i.activity = [{ at: now, by: 'taskdesk', text: 'made it for a new task' }];
+  i.activity = [{ at: now, by: 'taskdesk', text: 'made it for a new chat' }];
   f.issues.push(i);
   save(f);
   return i;
@@ -601,7 +617,8 @@ export function startedByAgent(person: string | null, ref: string, taskId: strin
   const f = load();
   const i = findIssue(person, ref);
   if (!i) return;
-  apply(f, i, { agentTask: taskId, assignee: 'agent', status: 'progress' }, meOf(person));
+  // The to-do stays the person's (on their list, with the agent's state): the agent does it and ticks it.
+  apply(f, i, { agentTask: taskId, assignee: i.assignee && i.assignee !== 'agent' ? i.assignee : meOf(person), status: 'progress' }, meOf(person));
   save(f);
   pushToCard(i);
 }
@@ -759,6 +776,20 @@ export function issueOfCard(taskId: string, index: number): Issue | undefined {
   return card ? load().issues.find((i) => i.card?.task === taskId && i.card.event === card.id && i.card.i === index) : undefined;
 }
 
+/** A task moved to another person (handover): its open card to-dos assigned to the old owner go with it. */
+export function moveCardTodos(taskId: string, from: string, to: string): number {
+  if (!from || !to || from === to) return 0;
+  const f = load();
+  let moved = 0;
+  for (const i of f.issues) {
+    if (i.card?.task !== taskId || i.assignee !== from || closed(i.status)) continue;
+    apply(f, i, { assignee: to }, 'taskdesk');
+    moved++;
+  }
+  if (moved) save(f);
+  return moved;
+}
+
 /** Makes the open to-dos of a task's newest done card issues of the task's person (assigned to them, `taskId` links
  *  the task) and keeps them in step with the card: ticked, text, due date, reminders, group. Idempotent: one issue per
  *  card to-do. A newer card that lists the same open to-do (same text) keeps its issue; an open one it no longer lists
@@ -766,8 +797,9 @@ export function issueOfCard(taskId: string, index: number): Issue | undefined {
 export function syncCardTodos(taskId: string): boolean {
   const task = getTask(taskId);
   if (!task || task.incognito) return false;
-  const f = load();
   const card = newestDone(taskId);
+  if (!eventsLoaded(taskId)) return false; // A failed history read leaves the existing card links alone.
+  const f = load();
   const todos = card?.todos ?? [];
   const mine = f.issues.filter((i) => i.card?.task === taskId);
   if (!todos.length && !mine.length) return false;
@@ -792,7 +824,7 @@ export function syncCardTodos(taskId: string): boolean {
       n.key = nextKey(f, n.group);
       if (t.due) {
         n.due = t.due;
-        n.fired = t.fired ?? pastFires(t.due, t.remind ?? [], now);
+        n.fired = t.fired ?? pastFires(t.due, t.remind ?? [], now, issueZone(n));
       }
       if (t.remind?.length) n.remind = t.remind;
       if (t.agentTask) n.agentTask = t.agentTask;
@@ -895,9 +927,12 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
   let added = 0;
   let skipped = 0;
   const groups = new Set<string>();
+  const f = load();
+  // Looked up, not searched: thousands at once must not hold up the service.
+  const here = new Set(f.issues.map((i) => i.ext?.linear));
+  const keys = new Set(f.issues.map((i) => i.key));
   for (const x of list) {
-    const f = load();
-    if (f.issues.some((i) => i.ext?.linear === x.ext.linear)) {
+    if (here.has(x.ext.linear)) {
       skipped++;
       continue;
     }
@@ -906,7 +941,7 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
     const num = Number(x.key.split('-').pop());
     // Its Linear key when the group has that key and the number is free; else the group's next one.
     let key = `${g.key}-${num}`;
-    if (!Number.isFinite(num) || f.issues.some((i) => i.key === key)) key = nextKey(f, g.id);
+    if (!Number.isFinite(num) || keys.has(key)) key = nextKey(f, g.id);
     else f.seq[g.key] = Math.max(f.seq[g.key] ?? 0, num);
     ensureLabels(f, x.labels);
     const now = Date.now();
@@ -916,13 +951,15 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
     if (x.due && cleanDue(x.due)) {
       i.due = x.due;
       // Already past: no late "due now" push for every imported issue.
-      i.fired = pastFires(x.due, [], now);
+      i.fired = pastFires(x.due, [], now, issueZone(i));
     }
     if (x.status === 'done') Object.assign(i, { done: true, doneAt: now });
     f.issues.push(i);
+    here.add(x.ext.linear);
+    keys.add(key);
     added++;
   }
-  save(load());
+  save(f);
   return { added, skipped, groups: [...groups] };
 }
 

@@ -149,16 +149,20 @@ if [ "$ROOT" != "$APP" ] && git -c safe.directory="$ROOT" -C "$ROOT" rev-parse -
   g() { git -c safe.directory="$ROOT" -c safe.directory="$ROOT/.git" -C "$ROOT" "$@"; }
   DEPLOY_HEAD="$(g rev-parse HEAD)"
   if [ "${DEPLOY_BRANCH:-0}" != 1 ]; then
+    # shellcheck source=scripts/update-channel.sh
+    . "$ROOT/scripts/update-channel.sh"
     TRUNK="$(g symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || true)"
     [ -n "$TRUNK" ] || TRUNK=master
     why=""
     if [ -n "$(g status --porcelain --untracked-files=no 2>/dev/null)" ]; then
       why="the checkout $ROOT has uncommitted changes"
-    elif [ "${TASKDESK_DEPLOY_TRUNK:-0}" != 1 ] && ! g merge-base --is-ancestor HEAD "refs/remotes/origin/$TRUNK" 2>/dev/null; then
-      why="$(g rev-parse --short HEAD) in $ROOT is not on origin/$TRUNK (an unmerged branch, or fetch first)"
+    elif [ "${TASKDESK_DEPLOY_TRUNK:-0}" != 1 ] \
+      && ! g merge-base --is-ancestor HEAD "refs/remotes/origin/$TRUNK" 2>/dev/null \
+      && ! td_on_release_branch g HEAD; then
+      why="$(g rev-parse --short HEAD) in $ROOT is not on origin/$TRUNK or origin/release/X.Y (an unmerged branch, or fetch first)"
     elif [ -f "$DEPLOYED_FILE" ]; then
       live="$(cat "$DEPLOYED_FILE")"
-      if g cat-file -e "$live^{commit}" 2>/dev/null && ! g merge-base --is-ancestor "$live" HEAD; then
+      if g cat-file -e "$live^{commit}" 2>/dev/null && ! td_update_is_forward g "$live" HEAD; then
         why="$(g rev-parse --short HEAD) is older than the live $(g rev-parse --short "$live") (pull first)"
       fi
     fi
@@ -183,8 +187,9 @@ ARCH="$(dpkg --print-architecture)"
 
 if [ "${WITH_HARDEN:-0}" = 1 ]; then
   step "Hardening (WITH_HARDEN=1)"
-  "$ROOT/scripts/server/harden.sh" 2>&1 | sed 's/^/  /'
-  [ "${PIPESTATUS[0]}" = 0 ] || fail "scripts/server/harden.sh failed (see above)"
+  rc=0
+  "$ROOT/scripts/server/harden.sh" 2>&1 | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] || fail "scripts/server/harden.sh failed (see above)"
 fi
 
 # Background jobs: downloads that need nothing from each other run side by side with the main steps (the Chrome
@@ -228,7 +233,7 @@ apt_key() {  # apt_key URL FILE: a repository's signing key, swapped in at once
   rm -f "$2.new"
   return 1
 }
-PKGS=(ca-certificates curl gnupg git jq rsync sudo unzip build-essential python3 ffmpeg procps qrencode xvfb xauth xfonts-base
+PKGS=(ca-certificates curl gnupg git jq rsync sudo acl unzip build-essential python3 ffmpeg procps qrencode xvfb xauth xfonts-base
   libgl1-mesa-dri xdotool openssh-client less fonts-liberation fonts-noto-color-emoji fonts-noto-core)
 # cmake: scripts/server/dictation.sh builds whisper.cpp with it (speech to text, below).
 [ "${WITH_DICTATION:-0}" != 1 ] || PKGS+=(cmake)
@@ -267,7 +272,7 @@ if [ "${SKIP_TAILSCALE:-0}" != 1 ] && ! have tailscale; then
 fi
 apt_update
 apt_get install -y -qq --no-install-recommends "${PKGS[@]}" >/dev/null
-ok "git, curl, jq, rsync, build tools, ffmpeg, qrencode, keepassxc-cli, fonts"
+ok "git, curl, jq, rsync, acl, build tools, ffmpeg, qrencode, keepassxc-cli, fonts"
 # The folders the units and tmpfiles below go to (a container without systemd has none of them).
 install -d -m 0755 /etc/systemd/system /etc/tmpfiles.d
 
@@ -440,6 +445,9 @@ dictation_job() { TASKDESK_USER="$USER_NAME" TASKDESK_HOME="$HOME_DIR" "$ROOT/sc
 [ "${WITH_DICTATION:-0}" != 1 ] || bg_start dictation dictation_job
 # The Codex CLI of that lockfile, shared root-owned, so every person runs Codex as themselves (OpenAI Codex engine).
 "$APP/scripts/install-codex.sh" "$APP" | sed 's/^/  /' || warn "Codex CLI not installed: the OpenAI Codex provider stays off on this server"
+# Claude Code of the same lockfile, shared root-owned the same way: a new person runs it as themselves, with nothing
+# installed in their home (add-person.sh installs no engine; people added before keep their own ~/.local/bin/claude).
+"$APP/scripts/install-claude.sh" "$APP" | sed 's/^/  /' || warn "Claude Code not installed for everyone: new people get no Claude engine until it is"
 
 step "Kit (connectors, gateway, keys, accounts) in /opt/taskdesk/kit"
 # One copy for every person's user: root-owned and readable, updated with every deploy. Each person's own files stay
@@ -579,14 +587,16 @@ fi
 
 if [ "${WITH_LIMITS:-0}" = 1 ]; then
   step "Memory limits (WITH_LIMITS=1)"
-  "$APP/scripts/server/limits.sh" 2>&1 | sed 's/^/  /'
-  [ "${PIPESTATUS[0]}" = 0 ] || warn "scripts/server/limits.sh failed (see above)"
+  rc=0
+  "$APP/scripts/server/limits.sh" 2>&1 | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] || warn "scripts/server/limits.sh failed (see above)"
 fi
 
 if [ "${CPU_PRIORITY:-1}" != 0 ]; then
   step "CPU priority"
-  "$APP/scripts/server/cpu.sh" 2>&1 | sed 's/^/  /'
-  [ "${PIPESTATUS[0]}" = 0 ] || warn "scripts/server/cpu.sh failed (see above)"
+  rc=0
+  "$APP/scripts/server/cpu.sh" 2>&1 | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] || warn "scripts/server/cpu.sh failed (see above)"
 fi
 
 step "Service"
@@ -726,15 +736,21 @@ if systemd_up; then
     fi
   fi
   systemctl enable taskdesk >/dev/null 2>&1
-  # Restart only when what the service runs changed: server/, native/, its packages, the unit and drop-ins. A change
-  # to web/ only needs the new build above: the open web UI reloads itself and working tasks keep running (like
-  # `pnpm watch` on a Mac). The stamp is written after a restart, so an install that failed before it restarts next time.
-  # RESTART=1 restarts always, RESTART=0 never.
+  # Restart only when what the service runs changed: server/, the web/ and kit/ files it imports
+  # (scripts/service-files.mjs), native/, its packages, the unit and drop-ins. A change to the web UI only needs the new
+  # build above: the open web UI reloads itself and working tasks keep running (like `pnpm watch` on a Mac). The stamp
+  # is written after a restart, so an install that failed before it restarts next time. When the list of imported files
+  # cannot be made, it restarts. RESTART=1 restarts always, RESTART=0 never.
   STAMP="$ETC/running-server.sha256"
-  SERVER_HASH="$(cd "$APP" && { find server native deploy/taskdesk.service package.json pnpm-lock.yaml -type f -print0 2>/dev/null || true; \
+  # shellcheck source=scripts/update-channel.sh
+  . "$APP/scripts/update-channel.sh"
+  shared_ok=1
+  td_service_files "$APP" || shared_ok=0
+  SERVER_HASH="$(cd "$APP" && { find server native deploy/taskdesk.service package.json pnpm-lock.yaml ${TD_SERVICE_FILES[@]+"${TD_SERVICE_FILES[@]}"} -type f -print0 2>/dev/null || true; \
     find "$(dirname "$DROPIN")" -name '*.conf' -print0 2>/dev/null || true; } | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
   restart=0
   [ "$SERVER_HASH" != "$(cat "$STAMP" 2>/dev/null)" ] && restart=1
+  [ "$shared_ok" = 1 ] || restart=1
   systemctl is-active --quiet taskdesk || restart=1
   case "${RESTART:-}" in 1) restart=1 ;; 0) restart=0 ;; esac
   if [ "$restart" = 1 ]; then
@@ -808,6 +824,24 @@ else
   fi
 fi
 
+step "Adding people from the app"
+# Settings › Team (server/addperson.ts) leaves a request in $DATA/people/request.json; the path unit starts
+# scripts/server/people-request.sh as root from the root-owned deploy checkout (like the updates above), which runs
+# add-person.sh and this script again, and writes /var/lib/taskdesk-people/status.json. Several people only.
+if ! systemd_up; then
+  info "no systemd: add people by hand with scripts/add-person.sh"
+elif [ -n "${UPD_DIR:-}" ] && { [ "${TASKDESK_MULTIPLAYER:-}" = 1 ] || [ -f "$DROPIN" ]; }; then
+  install -d -m 0750 -o root -g taskdesk /var/lib/taskdesk-people
+  user_dir 0750 "$DATA/people"
+  sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-people.service" >/etc/systemd/system/taskdesk-people.service
+  sed "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-people.path" >/etc/systemd/system/taskdesk-people.path
+  chmod 0644 /etc/systemd/system/taskdesk-people.service /etc/systemd/system/taskdesk-people.path
+  systemctl daemon-reload
+  systemctl enable --now taskdesk-people.path >/dev/null 2>&1 \
+    && ok "an admin can add people from the app (Settings › Team)" \
+    || warn "could not start taskdesk-people.path: systemctl status taskdesk-people.path"
+fi
+
 step "Security hardening from the app"
 # The setup item "Server security" (and POST /api/server-security) leaves a plain word in $DATA/security/request; the
 # path unit starts scripts/server/secure.sh as root from the root-owned deploy checkout (like the updates above), which
@@ -831,7 +865,7 @@ else
 fi
 
 step "Speech to text from the app"
-# "Install local dictation" (Settings › Behavior, POST /api/server-dictation) leaves the word `install` in
+# "Install local dictation" (Settings › Sessions, POST /api/server-dictation) leaves the word `install` in
 # $DATA/dictation/request; the path unit starts scripts/server/dictation.sh as root from the root-owned deploy checkout,
 # which builds whisper.cpp, downloads the model, sets TASKDESK_DICTATION=1 and writes /var/lib/taskdesk-dictation/status.json.
 if ! systemd_up; then
@@ -844,7 +878,7 @@ elif [ -n "${UPD_DIR:-}" ]; then
   chmod 0644 /etc/systemd/system/taskdesk-dictation.service /etc/systemd/system/taskdesk-dictation.path
   systemctl daemon-reload
   systemctl enable --now taskdesk-dictation.path >/dev/null 2>&1 \
-    && ok "local speech to text can be installed from the app (Settings › Behavior)" \
+    && ok "local speech to text can be installed from the app (Settings › Sessions)" \
     || warn "could not start taskdesk-dictation.path: systemctl status taskdesk-dictation.path"
 else
   info "no root-owned deploy checkout: the app cannot install speech to text; run sudo $ROOT/scripts/server/dictation.sh install by hand"
@@ -857,7 +891,13 @@ fi
 if [ "${WITH_BACKUP:-0}" = 1 ]; then
   step "Backups (WITH_BACKUP=1)"
   "$APP/scripts/server/backup.sh" 2>&1 | sed 's/^/  /' || warn "scripts/server/backup.sh failed (see above)"
+elif [ -f /usr/local/sbin/taskdesk-backup ]; then
+  # Backups set up earlier: the installed taskdesk-backup comes along with every update (fixes to restore, too).
+  install -m 0750 -o root -g root "$ROOT/scripts/server/taskdesk-backup" /usr/local/sbin/taskdesk-backup && ok "taskdesk-backup updated"
 fi
+# An update runs none of the optional scripts again: the commands they copied into /usr/local get this version here.
+step "Installed server commands"
+"$APP/scripts/server/refresh-commands.sh" 2>&1 | sed 's/^/  /' || warn "scripts/server/refresh-commands.sh failed (see above)"
 
 TS_NAME=""
 if have tailscale; then TS_NAME="$( (tailscale status --json 2>/dev/null || true) | jq -r '.Self.DNSName // empty' 2>/dev/null | sed 's/\.$//' || true)"; fi

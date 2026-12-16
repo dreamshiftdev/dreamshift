@@ -40,6 +40,10 @@ final class VoiceNote: ObservableObject {
     @Published var started = Date()
     @Published var hint = false
     let live = VoiceLive()
+    /// The box it records for: a task id, or `DictationJobs.newTask` (VoiceRecorder holds one per box).
+    let box: String
+
+    init(box: String = "") { self.box = box }
 
     static let cancelAt: CGFloat = -110
     static let lockAt: CGFloat = -70
@@ -81,19 +85,18 @@ struct VoiceMicButton: View {
     /// The second tap without `send`: stop, transcribe and put the text into the box.
     let stop: () -> Void
 
-    /// Prepared at appear, so the first tap clicks at once.
-    @State private var press = UIImpactFeedbackGenerator(style: .medium)
-
     private var recording: Bool { voice.phase != .idle }
 
     var body: some View {
         Button {
             if recording {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                Haptics.light()
                 if let send { send() } else { stop() }
             } else {
                 guard !dictation.busy else { return }
-                press.impactOccurred(intensity: 0.9)
+                // The mic is one: while another box records (its pill shows), this one waits.
+                guard VoiceRecorder.shared.mayStart(voice.box) else { Haptics.warning(); return }
+                Haptics.medium()
                 prepare()
                 withAnimation(.spring(response: 0.22, dampingFraction: 0.7)) { voice.begin(); voice.phase = .locked }
                 Task { await dictation.start(); if case .failed = dictation.state { voice.reset() } }
@@ -121,7 +124,7 @@ struct VoiceMicButton: View {
             .contentShape(Rectangle().inset(by: -8))
         }
         .buttonStyle(.plain)
-        .onAppear { press.prepare(); Dictation.prewarm() }
+        .onAppear { Haptics.prepare(.medium); Dictation.prewarm() } // ready, so the first tap clicks at once
         .accessibilityLabel(recording ? (send != nil ? tr("Send voice message") : tr("Stop recording")) : tr("Record a voice reply"))
     }
 }
@@ -199,14 +202,6 @@ struct VoiceRecordingBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !dictation.live.isEmpty {
-                Text(dictation.live)
-                    .font(.footnote).foregroundStyle(Palette.inkMuted)
-                    .lineLimit(3).truncationMode(.head)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
-                    .transition(.opacity)
-            }
             if voice.phase == .locked {
                 locked.transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
             } else { holding }
@@ -233,7 +228,7 @@ struct VoiceRecordingBar: View {
     private var locked: some View {
         HStack(spacing: 8) {
             Button {
-                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                Haptics.warning()
                 dictation.cancel()
                 withAnimation { voice.reset() }
             } label: {
@@ -246,7 +241,7 @@ struct VoiceRecordingBar: View {
             LiveWaveform(live: voice.live)
             if let done {
                 Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    Haptics.light()
                     done()
                 } label: {
                     Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.onInk)
@@ -289,7 +284,7 @@ private struct LiveWaveform: View {
 }
 
 /// Red dot that blinks once a second and the time since the start, as m:ss.
-private struct RecordClock: View {
+struct RecordClock: View {
     let started: Date
 
     var body: some View {
@@ -332,10 +327,13 @@ struct VoiceObserving<Content: View>: View {
     let dictation: Dictation
     @ViewBuilder var content: () -> Content
     @State private var state: Dictation.State = .idle
+    @State private var live = ""
 
     var body: some View {
-        let _ = state
-        content().onReceive(dictation.$state.removeDuplicates()) { state = $0 }
+        let _ = (state, live)
+        content()
+            .onReceive(dictation.$state.removeDuplicates()) { state = $0 }
+            .onReceive(dictation.$live.removeDuplicates()) { live = $0 }
     }
 }
 
@@ -368,7 +366,9 @@ struct VoiceBubble: View {
     /// nothing (POST voice-retry); `look` says which one shows (#1254, as on the web).
     var cancel: (() -> Void)? = nil
     var retry: (() -> Void)? = nil
-    @EnvironmentObject private var store: Store
+    // The player's play/pause state only: its time (10 times a second while one plays) is observed by the playing
+    // bubble's clock and bar alone (VoicePlayer.progress), so the other bubbles do not redraw. The store is not observed
+    // either (its api only, on a tap).
     @ObservedObject private var player = VoicePlayer.shared
 
     /// Sent and on Taskdesk: it can be played (a message still on its way has no id yet).
@@ -429,7 +429,7 @@ struct VoiceBubble: View {
                 .buttonStyle(.plain)
                 .disabled(busy)
                 .opacity(busy ? 0.5 : 1)
-                .accessibilityHint(action == .cancel ? tr("Stops transcribing; the agent gets the recording and the task goes on") : tr("Transcribes the recording again; the agent gets the text"))
+                .accessibilityHint(action == .cancel ? tr("Stops transcribing; the agent gets the recording and the chat goes on") : tr("Transcribes the recording again; the agent gets the text"))
             }
         }
         .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 10)
@@ -443,12 +443,12 @@ struct VoiceBubble: View {
             HStack(spacing: 6) {
                 if playable {
                     Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        player.toggle(voice.id, api: store.api)
+                        Haptics.light()
+                        player.toggle(voice.id, api: Store.live?.api)
                     } label: {
                         Group {
                             if mine && player.loading {
-                                ProgressView().controlSize(.mini).tint(Palette.onInk)
+                                ShimmerMark(size: 10)
                             } else {
                                 Image(systemName: mine && player.playing ? "pause.fill" : "play.fill")
                                     .font(.system(size: 11, weight: .bold))
@@ -473,21 +473,15 @@ struct VoiceBubble: View {
                 Text(tr("Voice message")).font(.caption.weight(.semibold)).foregroundStyle(Palette.info)
                 Spacer(minLength: 10)
                 if voice.seconds > 0 {
-                    Text(Self.clock(mine && (player.playing || player.time > 0) ? player.time : voice.seconds, min: mine ? 0 : 1))
-                        .font(.caption.monospacedDigit()).foregroundStyle(Palette.inkFaint)
+                    if mine {
+                        VoiceClock(progress: player.progress, playing: player.playing, seconds: voice.seconds)
+                    } else {
+                        Text(Self.clock(voice.seconds, min: 1)).font(.caption.monospacedDigit()).foregroundStyle(Palette.inkFaint)
+                    }
                 }
             }
             // While it plays: how far, as a thin bar under the head.
-            if mine && (player.playing || player.time > 0) {
-                GeometryReader { g in
-                    Capsule().fill(Palette.info.opacity(0.18))
-                        .overlay(alignment: .leading) {
-                            Capsule().fill(Palette.info).frame(width: g.size.width * min(1, player.time / max(0.1, player.duration)))
-                        }
-                }
-                .frame(height: 3)
-                .transition(.opacity)
-            }
+            if mine { VoiceProgressBar(progress: player.progress, playing: player.playing, duration: player.duration) }
             if mine, let e = player.error { Text(e).font(.caption2).foregroundStyle(Palette.danger) }
         }
         .animation(.easeOut(duration: 0.2), value: mine && player.playing)
@@ -536,7 +530,13 @@ final class VoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var current: String?
     @Published private(set) var playing = false
     @Published private(set) var loading = false
-    @Published private(set) var time: Double = 0
+    /// How far the voice message plays, in its own object: it changes 10 times a second, and only the playing bubble's
+    /// clock and bar observe it (all bubbles observe the player).
+    let progress = VoiceProgress()
+    private(set) var time: Double {
+        get { progress.time }
+        set { if progress.time != newValue { progress.time = newValue } }
+    }
     @Published private(set) var duration: Double = 1
     @Published private(set) var error: String?
 
@@ -624,22 +624,46 @@ final class VoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 }
 
+/// The playing voice message's time (VoicePlayer.progress).
+@MainActor
+final class VoiceProgress: ObservableObject {
+    @Published fileprivate(set) var time: Double = 0
+}
+
+/// The playing bubble's clock: its time while it plays (or paused part way), else its length.
+private struct VoiceClock: View {
+    @ObservedObject var progress: VoiceProgress
+    let playing: Bool
+    let seconds: Double
+    var body: some View {
+        Text(VoiceBubble.clock(playing || progress.time > 0 ? progress.time : seconds, min: 0))
+            .font(.caption.monospacedDigit()).foregroundStyle(Palette.inkFaint)
+    }
+}
+
+/// The playing bubble's thin bar of how far it played.
+private struct VoiceProgressBar: View {
+    @ObservedObject var progress: VoiceProgress
+    let playing: Bool
+    let duration: Double
+    var body: some View {
+        if playing || progress.time > 0 {
+            GeometryReader { g in
+                Capsule().fill(Palette.info.opacity(0.18))
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(Palette.info).frame(width: g.size.width * min(1, progress.time / max(0.1, duration)))
+                    }
+            }
+            .frame(height: 3)
+            .transition(.opacity)
+        }
+    }
+}
+
 /// "Transcribing…" with a light that sweeps across it, while Taskdesk makes the text.
 private struct VoiceTranscribing: View {
-    @State private var sweep: CGFloat = 0
-
     var body: some View {
-        let label = Text(tr("Transcribing…")).font(.callout)
-        label.foregroundStyle(Palette.inkFaint)
-            .overlay {
-                GeometryReader { g in
-                    LinearGradient(colors: [.clear, Palette.ink.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: g.size.width * 0.55)
-                        .offset(x: -g.size.width * 0.55 + sweep * g.size.width * 1.55)
-                }
-                .mask(label)
-            }
-            .onAppear { withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { sweep = 1 } }
+        ShimmerText(tr("Transcribing…"), font: .callout)
             .accessibilityLabel(tr("Transcribing"))
     }
 }

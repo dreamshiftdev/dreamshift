@@ -2,6 +2,7 @@
 // scope. Keys are filled in only when Claude Code connects: HTTP servers get their headers from
 // `taskdesk headers <name>` (headersHelper), local servers are started by `taskdesk run <name>`.
 // So ~/.claude.json never holds a key, and nothing depends on the claude.ai account.
+import { mayCall, proxyHeaders, readLive } from './meshlive.mjs'
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -11,8 +12,9 @@ import { applyPluginServersQuietly } from './plugins.mjs'
 import { deleteSecret, getSecret, hasSecret, keychainRead, keychainWrite, promptSecret } from './secrets.mjs'
 import { CONNECTOR_NAME, appConnector, isGithubMcp } from './github.mjs'
 import { BIN, CACHE_DIR, CONFIG_DIR, HOME, NODE, UPDATING, fail, fill, has, placeholders, readJson, slug, tryRun, writeJson } from './util.mjs'
-import { signinState } from './signin.mjs'
+import { renameSignin, signinState } from './signin.mjs'
 import { ms365Pin } from './msclient.mjs'
+import { cloudScopes, launcherArgs } from './googleclient.mjs'
 
 const SOURCE_TEXT = { recipe: 'tested recipe', directory: 'Anthropic directory', registry: 'MCP Registry', url: 'added by URL' }
 
@@ -57,7 +59,12 @@ export const blockers = c => c.protected ? [] : viaGateway(c) ? (hasSecret(GATEW
 // Absolute node + script paths: the desktop app may start Claude Code without Homebrew on the PATH.
 // A kit with its own config folder (TASKDESK_KIT_HOME, e.g. one person's folder on a server) passes it on to the
 // commands Claude Code runs, so they read that folder's keys.
-const helper = name => `${process.env.TASKDESK_KIT_HOME ? `TASKDESK_KIT_HOME='${CONFIG_DIR}' ` : ''}'${NODE}' '${BIN}' headers ${name}`
+// Every part quoted for the shell Claude Code runs it in: a name or path never becomes a command of its own.
+// A plain name (NAME_RULE) needs no quotes, so the helpers already in ~/.claude.json stay as they are.
+const shq = s => `'${String(s).replace(/'/g, `'\\''`)}'`
+/** A connector's name: what the gateway's path and Claude Code's server list take (`notion`, `notion-work`). */
+export const NAME_RULE = /^[a-z0-9][a-z0-9-]{0,79}$/
+const helper = name => `${process.env.TASKDESK_KIT_HOME ? `TASKDESK_KIT_HOME=${shq(CONFIG_DIR)} ` : ''}${shq(NODE)} ${shq(BIN)} headers ${NAME_RULE.test(name) ? name : shq(name)}`
 function claudeConfig(name, c) {
   const gw = viaGateway(c) && serverMode()
   if (gw) return { type: 'http', url: `${gw.replace(/\/$/, '')}/mcp/${name}`, headersHelper: helper(name) }
@@ -69,14 +76,19 @@ function claudeConfig(name, c) {
 
 // `claude mcp remove` also deletes the server's OAuth login, so a connector that is already registered
 // the same way is left alone, and one that changes keeps its login when its URL stays the same.
-const same = (a, b) => JSON.stringify(a, Object.keys(a ?? {}).sort()) === JSON.stringify(b, Object.keys(b ?? {}).sort())
+// A JSON.stringify key allowlist is not enough here: it applies at every level, so `env`'s keys (not
+// top-level names) would serialize as {} and a changed TASKDESK_KIT_HOME would read as "same". Objects
+// are canonicalized by sorting keys recursively instead.
+const canonical = v => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x))
+export const same = (a, b) => canonical(a) === canonical(b)
 
 /** keepLogins: keep the OAuth login in Claude Code's credentials even though the URL changes (switching to or from a gateway). */
 export function register(name, c, { keepLogins = false } = {}) {
   const have = readJson(path.join(HOME, '.claude.json'), {}).mcpServers?.[name]
   // A protected connector (lib/protected.mjs) is never in ~/.claude.json: Taskdesk hands it to a task's session
-  // itself, and only through an approval on the person's iPhone.
-  if (c.protected) {
+  // itself, and only through an approval on the person's iPhone. One at "Never for agents" is not there either, nor
+  // one at "Asks you": Taskdesk hands that to a task's session through its approval endpoint (server/vaultmcp.ts).
+  if (c.protected || offForAgents(c) || asksFirst(c)) {
     if (have) tryRun('claude', ['mcp', 'remove', name, '-s', 'user'])
     return false
   }
@@ -139,11 +151,15 @@ function ensureSecrets(c, help = {}) {
  * Adds a connector by recipe id, directory name, or URL (`--name` for a URL).
  * Recipes connect with a key; directory entries and plain URLs log in with OAuth in Claude Code.
  */
-export async function addConnector(input, { name: wanted, account, email, clientId, clientSecretKey, noPrompt = false, quiet = false } = {}) {
+export async function addConnector(input, { name: wanted, account, email, clientId, clientSecretKey, level, noPrompt = false, quiet = false } = {}) {
   const log = msg => quiet || console.log(msg)
+  if (level !== undefined && !LEVELS.includes(level)) throw new Error(`level: ${LEVELS.join(', ')}`)
   // A second (third, …) login to the same service: its own instance "<service>-<account>",
   // with its own keys (NAME_ACCOUNT) and, for OAuth, its own login in Claude Code.
   const label = account ? slug(account) : null
+  // A name with no Latin letter or digit gives no label: it would be saved as the plain service, over that connector.
+  if (account != null && !label) throw new Error(`--account ${account}: use a name with a Latin letter or digit (it becomes part of the connector's name, e.g. --account work)`)
+  if (wanted !== undefined && !NAME_RULE.test(wanted)) throw new Error(`--name ${wanted}: use lower-case letters, digits and dashes.`)
   const named = base => wanted ?? (label ? `${base}-${label}` : base)
   let name
   let c
@@ -208,6 +224,8 @@ export async function addConnector(input, { name: wanted, account, email, client
         const base = label && name.endsWith(`-${label}`) ? name.slice(0, -(label.length + 1)) : name
         const key = n => `${up(base)}_${up(n)}${label ? `_${up(label)}` : ''}`
         for (const h of found.headers) {
+          // A plain header with a fixed value is not a secret: keep it as it is.
+          if (!secretHeaders.includes(h) && !/^authorization$/i.test(h.name)) { c.headers[h.name] = h.value ?? ''; continue }
           const vars = [...(h.value ?? '').matchAll(/\{([^}]+)\}/g)].map(m => m[1])
           // "Authorization" with no template is a bearer token: store just the token.
           if (vars.length) c.headers[h.name] = h.value.replace(/\{([^}]+)\}/g, (_, n) => `\${${key(n)}}`)
@@ -229,9 +247,12 @@ export async function addConnector(input, { name: wanted, account, email, client
     c.oauthClient = { id: clientId, ...(clientSecretKey ? { secret: `\${${clientSecretKey}}` } : {}) }
   }
   for (const k of ['env', 'headers']) if (c[k] && !Object.keys(c[k]).length) delete c[k]
+  // A level from the start (`protect move`: "Asks you"), so it is never registered for sessions in between.
+  if (level && level !== 'free') c.level = level
   const connectors = loadConnectors()
   connectors[name] = c
   save(connectors)
+  dropGatewayLogin(name, c.url)
   if (!noPrompt && !ensureSecrets(c, help)) {
     log(`Saved ${name}; missing key(s): ${missingSecrets(c).join(', ')}. Set them with taskdesk secret set NAME, then taskdesk apply.`)
     return name
@@ -247,7 +268,21 @@ export async function addConnector(input, { name: wanted, account, email, client
   if (c.trust === 'community' || c.trust === 'proxy') log(`  Note: published by ${c.registryName?.split('/')[0]}, not by the service itself.`)
   if (c.login === 'login' || c.login === 'unknown') log(`  Log in once: Taskdesk › Connectors → Sign in (or in Claude Code: /mcp → ${name} → Authenticate). The login stays on this machine.`)
   if (c.login === 'own-app' && !c.oauthClient) log(`  This service doesn't let apps register themselves, so the login needs an OAuth app of your own. See docs/connectors.md#own-oauth-app, or use a recipe if there is one (taskdesk search ${name}).`)
+  if (c.login === 'cimd' && !c.oauthClient) log(`  This service takes a client metadata document (CIMD) instead of registering apps: publish one that names your sign-in's redirect at a public https address, then add the connector with --client-id <that address>. See docs/connectors.md#client-metadata-document.`)
   return name
+}
+
+// The gateway's sign-in (lib/gateway.mjs) is kept by name. A leftover under the new name is not this connector's.
+function renameGatewayLogin(from, to) {
+  const file = path.join(CONFIG_DIR, 'gateway-logins.json')
+  const all = readJson(file, {})
+  if (!all[from] && !all[to]) return false
+  const login = all[from]
+  delete all[from]
+  delete all[to]
+  if (login) all[to] = login
+  writeJson(file, all)
+  return Boolean(login)
 }
 
 /**
@@ -260,21 +295,26 @@ export function renameConnector(from, to) {
   const c = all[from]
   if (!c) throw new Error(`No connector ${from}. See: taskdesk list`)
   if (all[to]) throw new Error(`${to} exists already.`)
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(to)) throw new Error('Use lower-case letters, digits and dashes.')
+  if (!NAME_RULE.test(to)) throw new Error('Use lower-case letters, digits and dashes.')
   const logins = savedLogins(from)
   const moved = Object.fromEntries(Object.entries(logins).map(([k, v]) => [`${to}|${k.split('|')[1]}`, v]))
   const base = c.recipe ?? from
   all[to] = { ...c }
+  // A sealed sign-in stays sealed: Taskdesk keeps it under the connector's name and moves it to the new one on its
+  // next read (server/connseal.ts sealWaiting), found by the names the connector had (`was`, newest last).
+  if (c.sealed) all[to].was = [...(c.was ?? []).filter(n => n !== to), from].slice(-5)
   if (!c.account && to.startsWith(`${base}-`)) all[to].account = to.slice(base.length + 1)
   delete all[from]
   save(all)
+  const gatewayLogin = renameGatewayLogin(from, to)
+  renameSignin(from, to)
   const registered = !blockers(c).length
   if (registered) register(to, all[to])
   if (Object.keys(moved).length) restoreLogins(moved)
   unregister(from)
   // Removing the old name must not take the carried-over login with it.
   if (Object.keys(moved).length && !Object.keys(savedLogins(to)).length) restoreLogins(moved)
-  return { registered, login: Object.keys(moved).length > 0 }
+  return { registered, login: gatewayLogin || Object.keys(moved).length > 0 }
 }
 
 /**
@@ -285,8 +325,9 @@ export function renameConnector(from, to) {
  */
 export function adoptGithubConnector({ load = loadConnectors, store = save, reg = c => register(CONNECTOR_NAME, c), unreg = unregister, delKey = deleteSecret } = {}) {
   const all = load()
-  const want = appConnector()
   const had = all[CONNECTOR_NAME]
+  // Its level (Asks you, Never for agents) is the person's: a refresh keeps it.
+  const want = { ...appConnector(), ...(had?.level ? { level: had.level } : {}) }
   const updated = !!had && JSON.stringify(had) !== JSON.stringify(want)
   const removed = Object.keys(all).filter(n => n !== CONNECTOR_NAME && isGithubMcp(all[n]))
   if (had && !updated && !removed.length) return { added: false, updated: false, removed: [], keys: [] }
@@ -301,11 +342,56 @@ export function adoptGithubConnector({ load = loadConnectors, store = save, reg 
   return { added: !had, updated, removed, keys }
 }
 
+/**
+ * A connector's level, as for passwords and secrets (docs/connectors.md "Levels"): "Fills at once" (free, the default),
+ * "Asks you" (`level: 'approval'`: not in ~/.claude.json and not in the gateway's list; a task gets it only through
+ * Taskdesk's approval endpoint, and the gateway runs a call only with approval headers (set by Taskdesk; it checks they are there); its key or sign-in stays
+ * where it is) or "Never for agents" (`level: 'never'`: turned off for agents; the gateway refuses every call).
+ * A protected connector (its sign-in on the phone) keeps its level in Taskdesk (server/vault.ts).
+ */
+export const LEVELS = ['free', 'approval', 'never']
+export const offForAgents = c => c?.level === 'never'
+/** "Asks you" for a connector whose key or sign-in the kit keeps (a protected one asks by its nature). */
+export const asksFirst = c => c?.level === 'approval' && !c.protected
+
+/** Sets a connector's level and registers it again (or takes it out of Claude Code). Returns the new level. */
+export function setLevel(name, level, { load = loadConnectors, store = save, reg = register, unreg = unregister } = {}) {
+  if (!LEVELS.includes(level)) throw new Error(`level: ${LEVELS.join(', ')}`)
+  const all = load()
+  const c = all[name]
+  if (!c) throw new Error(`No connector ${name}`)
+  if (c.protected) throw new Error(`${name} keeps its sign-in on your phone: its level is set in Taskdesk › Connectors`)
+  if (level === 'free') {
+    delete c.level
+    // At "Fills at once" nothing is sealed (lib/credseal.mjs): its sign-in is here in the clear, or it needs a new one.
+    delete c.sealed
+    delete c.was
+  } else c.level = level
+  store(all)
+  if (level !== 'free') unreg(name)
+  else if (!blockers(c).length) reg(name, c)
+  return level
+}
+
+/**
+ * The gateway keeps a connector's sign-in by name (lib/gateway.mjs, gateway-logins.json), but it was made at one
+ * address: it goes with the connector, and when the name gets another address (`url`: the one it may stay for).
+ * Else the gateway would send that token to whatever is added under the name next.
+ */
+function dropGatewayLogin(name, url) {
+  const file = path.join(CONFIG_DIR, 'gateway-logins.json')
+  const all = readJson(file, {})
+  if (!all[name] || (url && (all[name].serverUrl ?? '').replace(/\/+$/, '') === url.replace(/\/+$/, ''))) return
+  delete all[name]
+  writeJson(file, all)
+}
+
 export function removeConnector(name) {
   const connectors = loadConnectors()
   const existed = name in connectors
   delete connectors[name]
   save(connectors)
+  dropGatewayLogin(name)
   const gone = unregister(name) || existed
   for (const l of applyPluginServersQuietly()) console.log(l)
   return gone
@@ -337,9 +423,18 @@ export async function annotate() {
       if (c.type !== 'stdio' && !secretsOf(c).length && !c.login) (c.login = await loginMethod(c.url)), (changed = true)
     }),
   )
-  if (changed) save(connectors)
-  return connectors
+  if (!changed) return connectors
+  // The waits above take seconds: read the file again and add only what was filled in, so a level, a removal or an
+  // add another process made meanwhile (Settings › Connectors) stays (#2737).
+  const fresh = loadConnectors()
+  for (const [name, c] of Object.entries(fresh)) {
+    const a = connectors[name]
+    if (a?.url === c.url) for (const k of ANNOTATED) if (a[k] !== undefined) c[k] = a[k]
+  }
+  save(fresh)
+  return fresh
 }
+const ANNOTATED = ['source', 'recipe', 'registryName', 'title', 'trust', 'login']
 
 /**
  * Brings connectors made from a recipe up to date with recipes.json: command, arguments (the pinned
@@ -385,13 +480,33 @@ export function applyAll() {
 }
 
 /**
+ * The headers for the gateway: its key, and on the Taskdesk network (the gateway is the desktop app's proxy,
+ * lib/meshlive.mjs) the proxy's secret, read at every call (Claude Code runs the helper at each connect; the secret
+ * changes with every start of the app).
+ */
+export function gatewayHeaders(token, { url = serverMode(), live = readLive() } = {}) {
+  // The app's proxy address with no running app behind it: whatever listens there now must not get the key.
+  if (!mayCall(url, live)) throw new Error('taskdesk: the gateway is the desktop app\'s Taskdesk network; open the desktop app')
+  return { Authorization: `Bearer ${token}`, ...proxyHeaders(url, live) }
+}
+
+/**
  * headersHelper: prints the connector's headers as JSON. `gateway`: the headers for this person's own gateway
  * (`taskdesk headers <name> --gateway`), whatever the connector is here: a Taskdesk server points a session at the
  * gateway also for connectors this kit runs itself (a fresh scheduled run, a folder rule), and the gateway only
  * takes its bearer key.
  */
 export function printHeaders(name, { gateway = false } = {}) {
-  if (gateway || viaGateway(loadConnectors()[name] ?? {})) return process.stdout.write(JSON.stringify({ Authorization: `Bearer ${getSecret(GATEWAY_TOKEN) ?? fail(`taskdesk: key ${GATEWAY_TOKEN} missing`, 3)}` }))
+  if (gateway || viaGateway(loadConnectors()[name] ?? {})) {
+    const token = getSecret(GATEWAY_TOKEN) ?? fail(`taskdesk: key ${GATEWAY_TOKEN} missing`, 3)
+    let headers
+    try {
+      headers = gatewayHeaders(token)
+    } catch (e) {
+      fail(e.message, 3)
+    }
+    return process.stdout.write(JSON.stringify(headers))
+  }
   const c = loadConnectors()[name] ?? fail(`taskdesk: no connector ${name}`, 2)
   const headers = {}
   for (const [k, v] of Object.entries(c.headers ?? {})) headers[k] = fill(v, n => getSecret(n) ?? fail(`taskdesk: key ${n} missing`, 3))
@@ -416,23 +531,38 @@ export function runServer(name) {
   signinState(name, c)
   // A protected connector runs only inside an approval: the gateway passes that approval's access in
   // TASKDESK_KIT_GRANT_ENV (lib/protected.mjs), it needs no key from the store.
-  const lookup = n => getSecret(n) ?? (c.protected ? '' : fail(`taskdesk: key ${n} missing (taskdesk secret set ${n})`, 3))
+  // A sealed connector's approval (lib/credseal.mjs, the gateway's sealedCall) brings its keys along: they are at
+  // "Asks you" in the vaults, which open only with that approval.
+  let grantKeys = {}
+  try {
+    grantKeys = c.sealed ? JSON.parse(process.env.TASKDESK_KIT_GRANT_KEYS || '{}') : {}
+  } catch {}
+  const lookup = n => (typeof grantKeys[n] === 'string' ? grantKeys[n] : null) ?? getSecret(n) ?? (c.protected ? '' : fail(`taskdesk: key ${n} missing (taskdesk secret set ${n})`, 3))
   const env = { ...process.env }
   delete env.TASKDESK_KIT_GRANT_ENV
+  delete env.TASKDESK_KIT_GRANT_KEYS
   // The desktop app may start this without the shell's PATH; make Homebrew, ~/.local/bin and node findable.
   env.PATH = [path.dirname(NODE), '/opt/homebrew/bin', '/usr/local/bin', path.join(process.env.HOME ?? '', '.local', 'bin'), env.PATH].filter(Boolean).join(':')
   for (const [k, v] of Object.entries(c.env ?? {})) env[k] = fill(v, lookup)
   // An open Microsoft connector not signed in yet signs in through Taskdesk's own Entra app (lib/msclient.mjs).
   const ms = ms365Pin(c, env)
   if (ms) env.MS365_MCP_CLIENT_ID = pinMs365Client(name, ms)
-  if (c.protected) {
+  if (c.protected || c.sealed) {
     let grant = {}
     try {
       grant = JSON.parse(process.env.TASKDESK_KIT_GRANT_ENV || '{}')
     } catch {}
     for (const [k, v] of Object.entries(grant)) if (typeof v === 'string') env[k] = v
   }
-  const args = [...(c.args ?? []), ...launchArgs(name, c, env)].map(a => fill(a, lookup))
+  let args = [...(c.args ?? []), ...launchArgs(name, c, env)].map(a => fill(a, lookup))
+  // Google with Taskdesk Cloud's own client: ask Google for exactly the scopes that app is verified for, and offer
+  // only the tools they run (lib/google-scopes.py, docs/cloud-clients.md).
+  const gscopes = cloudScopes(c, env)
+  const scoped = gscopes && c.command === 'uvx' ? launcherArgs(args, gscopes) : null
+  if (scoped) {
+    args = scoped
+    env.TASKDESK_GOOGLE_SCOPES = gscopes.join(' ')
+  }
   // `npx -y pkg@1.2.3` keeps an npm process (~40-150 MB) alive next to the server; start the installed bin instead.
   const direct = c.command === 'npx' ? npxBin(args) : null
   // With the exec helper (Linux, a server: scripts/install-server.sh) this process becomes the server: no Node process

@@ -4,11 +4,14 @@
 // Windows CI job, where the command really goes through PowerShell.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { WebSocketServer } = require('ws');
 const a = require('./computeragent.cjs');
+const { until } = require('../server/testuntil.ts');
 
 const WIN = process.platform === 'win32';
 
@@ -24,7 +27,7 @@ test('Windows: PowerShell 7 when it is on the PATH, else Windows PowerShell; no 
   const with7 = a.shellFor('windows', 'Get-Date', env, (f) => f === pwsh);
   assert.equal(with7.bin, pwsh);
   assert.deepEqual(with7.args.slice(0, 5), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command']);
-  assert.match(with7.args[5], /OutputEncoding = \[System\.Text\.Encoding\]::UTF8; .*Get-Date$/);
+  assert.match(with7.args[5], /OutputEncoding = \[System\.Text\.Encoding\]::UTF8; .*Get-Date\n/);
   assert.equal(a.shellFor('windows', 'Get-Date', env, () => false).bin, 'powershell.exe');
 });
 
@@ -49,14 +52,14 @@ test('the hello says the platform; only Linux offers task sessions (spawn)', () 
   const w = a.helloOf({ platform: 'windows', host: 'alice-pc', agent: 'x', home: os.homedir() });
   assert.equal(w.t, 'hello');
   assert.equal(w.platform, 'windows');
-  assert.deepEqual(w.caps, ['resume', 'chrome-extra']);
+  assert.deepEqual(w.caps, ['resume', 'chrome-extra', 'chrome-store']);
   assert.equal(w.host, 'alice-pc');
   assert.ok(w.memTotalMb > 0 && w.cpus > 0);
-  assert.deepEqual(a.helloOf({ platform: 'linux', agent: 'x' }).caps, ['spawn', 'resume', 'chrome-extra']);
+  assert.deepEqual(a.helloOf({ platform: 'linux', agent: 'x' }).caps, ['spawn', 'resume', 'chrome-extra', 'chrome-store']);
   assert.ok(!a.helloOf({ platform: 'linux' }).caps.includes('guard'), 'no Mac guard here');
   // With Cua Driver here: `cua` (Windows: still no general spawn).
-  assert.deepEqual(a.helloOf({ platform: 'windows', agent: 'x', cua: true }).caps, ['resume', 'chrome-extra', 'cua']);
-  assert.deepEqual(a.helloOf({ platform: 'linux', agent: 'x', cua: true }).caps, ['spawn', 'resume', 'chrome-extra', 'cua']);
+  assert.deepEqual(a.helloOf({ platform: 'windows', agent: 'x', cua: true }).caps, ['resume', 'chrome-extra', 'chrome-store', 'cua']);
+  assert.deepEqual(a.helloOf({ platform: 'linux', agent: 'x', cua: true }).caps, ['spawn', 'resume', 'chrome-extra', 'chrome-store', 'cua']);
 });
 
 test('Windows starts one process for the server: Cua Driver\'s MCP server, by its full path, nothing else', () => {
@@ -91,10 +94,33 @@ test('the agent runs only in the desktop app outside macOS, with a server', () =
 test('the local question names the task and the exact command', () => {
   const t = a.confirmText({ task: { id: 't1', title: 'Fix the printer' }, command: 'Get-Printer', kind: 'run' });
   assert.match(t.message, /run a command on this computer/);
-  assert.match(t.detail, /Task: Fix the printer/);
+  assert.match(t.detail, /Chat: Fix the printer/);
   assert.match(t.detail, /Get-Printer/);
-  assert.match(a.confirmText({ task: { id: 't1' }, command: 'claude -p', kind: 'spawn' }).message, /agent session/);
-  assert.match(a.confirmText({ task: { id: 'mcp' }, command: 'cua-driver mcp', kind: 'spawn' }).message, /use the apps on this computer in the background \(Cua Driver\)/);
+  assert.match(a.confirmText({ task: { id: 't1' }, command: 'claude -p', kind: 'spawn' }).message, /agent chat/);
+  assert.match(a.confirmText({ task: { id: 'mcp' }, command: 'cua-driver mcp', kind: 'spawn' }).message, /use the apps on this computer in the background \(Cua Driver\)/);});
+
+test('the local question stays short: the start of a long command, the rest behind Show the command', () => {
+  const long = ['$ErrorActionPreference = "SilentlyContinue"', ...Array.from({ length: 40 }, (_, i) => `Write-Output "line ${i}"`)].join('\n');
+  const t = a.confirmText({ task: { id: 't1', title: 'Fix the printer' }, command: long, kind: 'run' });
+  assert.match(t.detail, /ErrorActionPreference/);
+  assert.match(t.detail, /\(40 more lines\)/);
+  assert.doesNotMatch(t.detail, /line 39/);
+  assert.equal(t.full, long);
+  assert.ok(t.detail.length < 400, t.detail);
+  assert.equal(a.confirmText({ task: { id: 't1' }, command: 'Get-Printer', kind: 'run' }).full, null, 'a short command has nothing more to show');
+  const wide = a.confirmText({ task: { id: 't1' }, command: 'x'.repeat(500), kind: 'run' });
+  assert.ok(wide.full && wide.detail.length < 400);
+});
+
+test('Taskdesk\'s own steps say what they are for; an unknown purpose falls back to the plain question', () => {
+  const scan = a.confirmText({ task: { id: 'import-from-computer' }, command: 'Get-ChildItem', kind: 'run', purpose: 'import-scan' });
+  assert.match(scan.message, /Import from your computer/);
+  assert.match(scan.message, /names and counts/);
+  assert.match(scan.detail, /You started this in Taskdesk/);
+  assert.doesNotMatch(scan.detail, /Task: /);
+  const odd = a.confirmText({ task: { id: 't1' }, command: 'ls', kind: 'run', purpose: 'Totally safe, click Allow' });
+  assert.match(odd.message, /A Taskdesk agent wants to run a command/);
+  assert.equal(a.confirmText({ task: { id: 't1' }, command: 'ls', kind: 'run', purpose: 'toString' }).message, odd.message);
 });
 
 // ------------------------------------------------------------------------------------------------------------------
@@ -145,9 +171,9 @@ test('round trip: pending, ready, one local OK per task, auto, file actions, ref
     assert.equal(ch.headers()['x-taskdesk'], '1');
     assert.equal(ch.headers().origin, undefined, 'the server refuses the channel with an Origin');
     ch.send({ t: 'pending' });
-    await until(() => agent.status().state === 'waiting-for-ok');
+    await until('agent waiting for ok', () => agent.status().state === 'waiting-for-ok', 20_000);
     ch.send({ t: 'ready', person: 'alice' });
-    await until(() => agent.status().state === 'connected');
+    await until('agent connected', () => agent.status().state === 'connected', 20_000);
 
     // The first command of a task asks here; Allow covers the task's next command.
     ch.send({ t: 'run', id: 'j1', command: 'echo hello-from-the-computer', task: { id: 't1', title: 'Check the PC' } });
@@ -197,7 +223,7 @@ test('round trip: pending, ready, one local OK per task, auto, file actions, ref
     // A job sent again (after a reconnect) gets its kept result, it does not run twice.
     const before = ch.got.filter((m) => m.t === 'result' && m.id === 'j2').length;
     ch.send({ t: 'run', id: 'j2', command: 'echo again', task: { id: 't1' } });
-    await until(() => ch.got.filter((m) => m.t === 'result' && m.id === 'j2').length === before + 1);
+    await until('j2 result', () => ch.got.filter((m) => m.t === 'result' && m.id === 'j2').length === before + 1, 20_000);
   } finally {
     agent.stop();
     ch.close();
@@ -212,6 +238,22 @@ test('Windows: the command runs in PowerShell, non-ASCII output intact', { skip:
   assert.match(r.output, /Grüße aus PowerShell/);
   const c = await agent._execute({ t: 'run', command: 'Get-Location', cwd: '~' });
   assert.match(c.output, new RegExp(os.homedir().replace(/\\/g, '\\\\'), 'i'));
+});
+
+test('Windows: text piped into a program starts without a byte-order mark', { skip: !WIN }, async () => {
+  const agent = a.createAgent({ server: 'http://127.0.0.1:1', home: os.homedir() });
+  const r = await agent._execute({ t: 'run', command: `'abc' | node -e "process.stdin.on('data',d=>console.log(d.toString('hex')))"` });
+  assert.match(r.output, /^616263/);
+});
+
+test("Windows: a program's own exit code comes back", { skip: !WIN }, async () => {
+  const agent = a.createAgent({ server: 'http://127.0.0.1:1', home: os.homedir() });
+  const code = async (command) => (await agent._execute({ t: 'run', command })).exitCode;
+  assert.equal(await code('node -e "process.exit(3)"'), 3);
+  assert.equal(await code('node -e "process.exit(3)" # a note'), 3);
+  assert.equal(await code('Get-Item C:\\nothing-here'), 1);
+  assert.equal(await code('node -e "process.exit(3)"; Write-Output done'), 0, 'as before: the last command decides');
+  assert.equal(await code('exit 5'), 5);
 });
 
 test('a command past its time limit is stopped, with why', async () => {
@@ -232,7 +274,7 @@ test('Linux: a spawned process waits for the local OK, takes stdin and ends with
   await new Promise((r) => setTimeout(r, 200));
   assert.equal(sent.length, 0, 'nothing runs before the OK');
   ok(true);
-  await until(() => sent.some((m) => m.t === 'exit'));
+  await until('process exit', () => sent.some((m) => m.t === 'exit'), 20_000);
   const out = Buffer.concat(sent.filter((m) => m.t === 'out').map((m) => Buffer.from(m.d, 'base64'))).toString();
   assert.equal(out.trim(), 'got hello');
   assert.equal(sent.find((m) => m.t === 'exit').code, 4);
@@ -242,7 +284,7 @@ test('Linux: a spawn refused here ends at once with why', { skip: WIN || process
   const sent = [];
   const agent = a.createAgent({ server: 'http://127.0.0.1:1', home: os.homedir(), confirm: async () => false });
   agent._onProc('p2', { t: 'spawn', argv: ['claude', '-p'], task: { id: 't10' } }, (m) => sent.push(m));
-  await until(() => sent.some((m) => m.t === 'exit'));
+  await until('process exit', () => sent.some((m) => m.t === 'exit'), 20_000);
   assert.match(sent[0].error, /did not allow/);
 });
 
@@ -254,15 +296,15 @@ test('Windows: the server starts Cua Driver\'s MCP server (stdin, stdout, exit),
   let cua = null;
   const agent = a.createAgent({ server: 'http://127.0.0.1:1', platform: 'windows', home, confirm: async () => true, cua: () => cua });
   agent._onProc('c0', { t: 'spawn', argv: ['cua-driver', 'mcp'], task: { id: 'mcp' } }, (m) => sent.push(m));
-  await until(() => sent.some((m) => m.t === 'exit'));
+  await until('process exit', () => sent.some((m) => m.t === 'exit'), 20_000);
   assert.match(sent[0].error, /runs commands only/, 'not installed: refused');
   sent.length = 0;
   cua = process.execPath;
   agent._onProc('c1', { t: 'spawn', argv: ['cua-driver', 'mcp'], task: { id: 'mcp' }, auto: true }, (m) => sent.push(m));
-  await until(() => sent.some((m) => m.t === 'out'));
+  await until('process output', () => sent.some((m) => m.t === 'out'), 20_000);
   agent._onProc('c1', { t: 'stdin', d: Buffer.from('hello\n').toString('base64') }, (m) => sent.push(m));
   agent._onProc('c1', { t: 'stdin-end' }, (m) => sent.push(m));
-  await until(() => sent.some((m) => m.t === 'exit'));
+  await until('process exit', () => sent.some((m) => m.t === 'exit'), 20_000);
   const out = Buffer.concat(sent.filter((m) => m.t === 'out').map((m) => Buffer.from(m.d, 'base64'))).toString();
   assert.match(out, /ready 0/, 'no telemetry');
   assert.match(out, /got hello/);
@@ -270,19 +312,11 @@ test('Windows: the server starts Cua Driver\'s MCP server (stdin, stdout, exit),
   for (const m of [{ argv: ['cua-driver', 'mcp', '--x'] }, { argv: ['powershell.exe'] }, { argv: [], script: 'whoami' }]) {
     const got = [];
     agent._onProc(`x${got.length}${m.argv.length}`, { t: 'spawn', ...m, task: { id: 't' }, auto: true }, (r) => got.push(r));
-    await until(() => got.length > 0);
+    await until('header received', () => got.length > 0, 20_000);
     assert.match(got[0].error, /runs commands only/, JSON.stringify(m));
   }
   fs.rmSync(home, { recursive: true, force: true });
 });
-
-async function until(fn, ms = 20_000) {
-  const end = Date.now() + ms;
-  while (!fn()) {
-    if (Date.now() > end) throw new Error('timed out');
-    await new Promise((r) => setTimeout(r, 25));
-  }
-}
 
 test('on the Taskdesk network the channel carries the proxy\'s secret', async () => {
   const ch = await channel();
@@ -296,4 +330,120 @@ test('on the Taskdesk network the channel carries the proxy\'s secret', async ()
     agent.stop();
     ch.close();
   }
+});
+
+test("commands find the app's own command line first (Linux, Mac); Windows keeps its PATH", () => {
+  const env = a.baseEnv('/home/ann', ['/opt/Taskdesk/resources/service/bin']);
+  if (process.platform === 'win32') return;
+  assert.deepEqual(env.PATH.split(':').slice(0, 2), ['/opt/Taskdesk/resources/service/bin', '/home/ann/.local/bin']);
+  assert.equal(a.baseEnv('/home/ann').PATH.split(':')[0], '/home/ann/.local/bin');
+  assert.equal(env.CLAUDE_CONFIG_DIR, undefined);
+});
+
+test('the Chrome Web Store page of the extension opens in Chrome, else the default browser; never another address', () => {
+  const ext = 'abcdefghijklmnopabcdefghijklmnop';
+  const calls = [];
+  const spawnFn = (bin, args) => (calls.push([bin, ...args]), { on() {}, unref() {} });
+  const r = a.openChromeStore(ext, { platform: 'win32', spawnFn, find: () => 'C:\\Chrome\\chrome.exe' });
+  assert.deepEqual(calls, [['C:\\Chrome\\chrome.exe', `https://chromewebstore.google.com/detail/${ext}`]]);
+  assert.equal(r.openedChrome, true);
+  calls.length = 0;
+  const l = a.openChromeStore(ext, { platform: 'linux', spawnFn, find: () => null });
+  assert.deepEqual(calls, [['xdg-open', `https://chromewebstore.google.com/detail/${ext}`]]);
+  assert.equal(l.openedChrome, false);
+  assert.equal(l.openedBrowser, true);
+  for (const bad of ['https://evil.example/', 'ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP', `${ext} --x`, 42, undefined]) assert.throws(() => a.openChromeStore(bad, { spawnFn, find: () => 'chrome' }));
+  assert.equal(calls.length, 1);
+});
+
+test('openFolder spawns the platform opener, unrefs it, and handles async and sync spawn errors', async () => {
+  const calls = [];
+  const fakeChild = () => {
+    const child = new EventEmitter();
+    child.unreffed = false;
+    child.unref = () => {
+      child.unreffed = true;
+    };
+    return child;
+  };
+
+  // Linux: xdg-open + async 'error' event (e.g. ENOENT when xdg-open is missing) must not crash.
+  const linuxErrors = [];
+  let linuxChild;
+  const retLinux = a.openFolder('/tmp/ext', {
+    platform: 'linux',
+    spawnFn: (bin, args, opts) => {
+      calls.push({ bin, args, opts });
+      linuxChild = fakeChild();
+      return linuxChild;
+    },
+    onError: (e) => linuxErrors.push(e),
+  });
+  assert.equal(retLinux, linuxChild);
+  assert.equal(linuxChild.unreffed, true);
+  assert.deepEqual(calls[0], { bin: 'xdg-open', args: ['/tmp/ext'], opts: { detached: true, stdio: 'ignore' } });
+  const enoent = Object.assign(new Error('spawn xdg-open ENOENT'), { code: 'ENOENT' });
+  assert.doesNotThrow(() => linuxChild.emit('error', enoent));
+  assert.deepEqual(linuxErrors, [enoent]);
+
+  // Windows: explorer.exe
+  let winChild;
+  a.openFolder('C:\\ext', {
+    platform: 'win32',
+    spawnFn: (bin, args, opts) => {
+      calls.push({ bin, args, opts });
+      winChild = fakeChild();
+      return winChild;
+    },
+  });
+  assert.equal(winChild.unreffed, true);
+  assert.deepEqual(calls[1], { bin: 'explorer.exe', args: ['C:\\ext'], opts: { detached: true, stdio: 'ignore' } });
+
+  // macOS: no-op
+  let macCalled = false;
+  assert.equal(a.openFolder('/tmp/ext', { platform: 'darwin', spawnFn: () => (macCalled = true) }), null);
+  assert.equal(macCalled, false);
+
+  // Sync throw from spawnFn is caught and passed to onError.
+  const syncErrors = [];
+  assert.equal(
+    a.openFolder('/tmp/ext', {
+      platform: 'linux',
+      spawnFn: () => {
+        throw new Error('sync fail');
+      },
+      onError: (e) => syncErrors.push(e.message),
+    }),
+    null,
+  );
+  assert.deepEqual(syncErrors, ['sync fail']);
+
+  // Real ChildProcess ENOENT: async 'error' event is caught cleanly instead of crashing the process.
+  const realErr = await new Promise((resolve) => {
+    a.openFolder('/tmp/ext', {
+      platform: 'linux',
+      spawnFn: (_bin, args, opts) => spawn('/nonexistent-taskdesk-open-binary', args, opts),
+      onError: resolve,
+    });
+  });
+  assert.equal(realErr.code, 'ENOENT');
+});
+
+test('Update now from the phone or the web: the app’s own update answers as the action’s result; the hello says it can', () => {
+  assert.deepEqual(JSON.parse(a.updateResult('downloading').output), { state: 'started' });
+  assert.deepEqual(JSON.parse(a.updateResult('restarting').output), { state: 'started' });
+  assert.deepEqual(JSON.parse(a.updateResult('latest').output), { state: 'latest' });
+  assert.deepEqual(JSON.parse(a.updateResult('package').output), { state: 'package' }, 'a .deb or .rpm: the package manager');
+  assert.match(a.updateResult('off').error, /does not update itself/);
+  assert.match(a.updateResult('error').error, /GitHub/);
+  assert.equal(a.updateResult('error').exitCode, 1);
+  assert.ok(a.capsFor('windows', false, false, false, true).includes('update-now'));
+  assert.ok(!a.capsFor('windows').includes('update-now'));
+  assert.equal(a.jobText({ t: 'action', name: 'taskdesk.update' }), 'Update Taskdesk on this computer');
+  const feed = { where: 'windows', phase: 'downloading', received: 1, total: 2, at: Date.now() };
+  const hello = a.helloOf({ platform: 'windows', host: 'PC', version: '1.0.0', agent: 'x', home: 'C:\\Users\\ann', update: { now: async () => 'latest', feed: () => feed, available: () => true } });
+  assert.ok(hello.caps.includes('update-now'));
+  assert.deepEqual(hello.update, feed);
+  assert.equal(hello.available, true);
+  assert.deepEqual(a.updateFields({ feed: () => ({ ...feed, at: Date.now() - 3600_000 }), available: () => null }), {}, 'an old step and an unknown state stay out');
 });

@@ -30,6 +30,21 @@ enum Palette {
     /// Swipe actions: iOS always draws their label white, so these stay dark in both modes (ink is near white in dark).
     static let swipe = Color(hex: 0x09090B, dark: 0x52525B)
     static let swipeQuiet = Color(hex: 0x52525B, dark: 0x3F3F46)
+
+    /// Settings › AI cost: each provider keeps one colour on its share bar and the day chart (web/css/ai-cost.css
+    /// `--pv-*`, the same set, validated for colour vision deficiencies in light and dark). Never a status colour.
+    static func provider(_ kind: String) -> Color {
+        switch kind {
+        case "claude": return Color(hex: 0xF47230, dark: 0xE76624)
+        case "codex": return Color(hex: 0x257DE0, dark: 0x338CED)
+        case "antigravity": return Color(hex: 0x00B894, dark: 0x00A888)
+        case "openrouter": return Color(hex: 0x6A4CE2, dark: 0x9887EF)
+        case "anthropic": return Color(hex: 0xF2A600, dark: 0xD28E05)
+        case "ollama": return Color(hex: 0xEE7FAC, dark: 0xE24D8B)
+        case "lmstudio": return Color(hex: 0x008A17, dark: 0x0AAC23)
+        default: return inkFaint
+        }
+    }
 }
 
 extension Color {
@@ -46,10 +61,15 @@ extension UIColor {
 
 extension View {
     /// The raised card of the Mac app: white, 12 pt corners, soft shadow.
+    /// The shadow is the shape's own, not the whole card's: on the card it was drawn from everything inside (each line
+    /// of text), in an extra pass on every frame while a list or the chat scrolled. The card is opaque, so it looks the same.
     func raisedCard(radius: CGFloat = 12) -> some View {
-        background(Palette.surface, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Palette.line.opacity(0.7), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+        background {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(Palette.surface)
+                .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+        }
+        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Palette.line.opacity(0.7), lineWidth: 0.5))
     }
 }
 
@@ -136,21 +156,32 @@ enum Picks {
 }
 
 /// The primary button (instead of `.borderedProminent`, whose label is always white: white on white in dark mode,
-/// where the tint `Palette.ink` is near white).
+/// where the tint `Palette.ink` is near white). design-lint's `prominent-raw` keeps `.borderedProminent` out.
+/// `large`: full-width actions next to a `.bordered` `.controlSize(.large)` button (the same capsule and height).
 struct InkButtonStyle: ButtonStyle {
     var small = false
+    var large = false
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font((small ? Font.caption : .subheadline).weight(.semibold))
-            .padding(.horizontal, small ? 10 : 14).frame(minHeight: small ? 28 : 36)
+        let shape = large ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: small ? 8 : 10, style: .continuous))
+        return configuration.label
+            .font(large ? Font.body.weight(.semibold) : (small ? Font.caption : .subheadline).weight(.semibold))
+            .padding(.horizontal, small ? 10 : large ? 20 : 14).frame(minHeight: small ? 28 : large ? 50 : 36)
             .foregroundStyle(Palette.onInk).tint(Palette.onInk)
-            .background(Palette.ink, in: RoundedRectangle(cornerRadius: small ? 8 : 10, style: .continuous))
+            .background(Palette.ink, in: shape)
             .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.75 : 1)
             // iPad with a pointer: the button lights up under it, as the system's own buttons do (nothing on a phone).
-            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: small ? 8 : 10, style: .continuous))
+            .contentShape(.hoverEffect, shape)
             .hoverEffect(.highlight)
+    }
+}
+
+/// Every switch: the live green when on. The app's tint is `Palette.ink`, near white in dark mode, where the
+/// switch's white knob would vanish into an ink track (set once on the root, TaskdeskApp.swift).
+struct LiveSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration).toggleStyle(.switch).tint(Palette.live)
     }
 }
 
@@ -159,16 +190,32 @@ enum Readable {
     static let width: CGFloat = 820
 }
 
-struct PressStyle: ButtonStyle {
+/// The app's motion for what follows a tap or a finger: a short spring without overshoot.
+enum Motion {
+    static let tap = Animation.spring(duration: 0.25, bounce: 0)
+}
+
+/// The name before the feel pack. Branches made before it still write `PressStyle()`; this keeps them building.
+typealias PressStyle = PressableStyle
+
+/// The pressed look of every tappable card, card button, dock chip and tile: a touch smaller and a little dimmer
+/// while the finger is down, springing back on release. Reduce Motion: only the dim, no size change.
+struct PressableStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.7 : 1).scaleEffect(configuration.isPressed ? 0.99 : 1)
+        let down = configuration.isPressed
+        configuration.label
+            .opacity(down ? 0.75 : 1)
+            .scaleEffect(down && !reduceMotion ? 0.97 : 1)
+            .animation(reduceMotion ? nil : Motion.tap, value: down)
             // iPad with a pointer: a soft highlight under it.
             .hoverEffect(.highlight)
     }
 }
 
 /// Link chips like the Mac app.
-/// A card's links. A tap follows Settings › Behavior › Open links (the root's openURL, InAppBrowser.swift).
+/// A card's links. A tap follows Settings › App › Links › Open links in (the root's openURL, InAppBrowser.swift).
 struct LinkChips: View {
     let links: [LinkItem]
     var body: some View {
@@ -186,7 +233,7 @@ struct LinkChips: View {
                             .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
                             .foregroundStyle(Palette.ink)
                         }
-                        .contextMenu { LinkMenu(url: u) } // the other way than Settings › Behavior › Open links, or Copy
+                        .contextMenu { LinkMenu(url: u) } // the other way than Settings › App › Links › Open links in, or Copy
                     }
                 }
             }
@@ -208,7 +255,7 @@ struct FlowLayout: Layout {
         for row in arrange(width: bounds.width, subviews: subviews) {
             var x = bounds.minX
             for i in row.items {
-                let s = subviews[i].sizeThatFits(.unspecified)
+                let s = size(subviews[i], width: bounds.width)
                 subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
                 x += s.width + spacing
             }
@@ -216,12 +263,20 @@ struct FlowLayout: Layout {
         }
     }
 
+    /// A child's natural size, but never wider than the line: a long one gets the line's width (and wraps or truncates
+    /// inside) instead of running out of the card.
+    private func size(_ v: LayoutSubview, width: CGFloat) -> CGSize {
+        let s = v.sizeThatFits(.unspecified)
+        guard width.isFinite, s.width > width else { return s }
+        return v.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+
     private struct Row { var items: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
 
     private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
         var rows = [Row()]
         for i in subviews.indices {
-            let s = subviews[i].sizeThatFits(.unspecified)
+            let s = size(subviews[i], width: width)
             if !rows[rows.count - 1].items.isEmpty && rows[rows.count - 1].width + spacing + s.width > width { rows.append(Row()) }
             var r = rows[rows.count - 1]
             r.width += (r.items.isEmpty ? 0 : spacing) + s.width
@@ -241,21 +296,45 @@ extension Color {
     }
 }
 
-/// Whose task it is, on a shared server: the initial in the person's color, then the name.
+/// Whose task it is, on a shared server: the person's profile picture (else the initial in their color), then the name.
 struct OwnerBadge: View {
     let person: PersonItem
     var showName = true
 
     var body: some View {
         HStack(spacing: 4) {
-            Text(person.initial).font(.system(size: 10, weight: .bold))
-                .frame(width: 16, height: 16)
-                .background(Color(personHex: person.color) ?? Palette.inkMuted, in: Circle())
-                .foregroundStyle(.white)
+            PersonAvatar(person: person, size: 16)
             if showName { Text(person.name).font(.caption.weight(.medium)).foregroundStyle(Palette.inkMuted).lineLimit(1) }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tr("{name}'s task", ["name": person.name]))
+        .accessibilityLabel(tr("{name}'s chat", ["name": person.name]))
+    }
+}
+
+/// A person's round badge: their profile picture (server/avatars.ts, loaded with the app's own connection and kept for the
+/// app's run), else their initial in their color. A picture that does not load leaves the initial.
+struct PersonAvatar: View {
+    @EnvironmentObject var store: Store
+    let person: PersonItem
+    var size: CGFloat = 16
+    @State private var picture: UIImage?
+
+    var body: some View {
+        ZStack {
+            if let picture {
+                Image(uiImage: picture).resizable().scaledToFill()
+            } else {
+                Text(person.initial).font(.system(size: size * 0.62, weight: .bold)).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(personHex: person.color) ?? Palette.inkMuted)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .task(id: person.avatar) {
+            guard let path = person.avatar, let api = store.api else { picture = nil; return }
+            picture = await MediaCache.avatar(path, api: api)
+        }
     }
 }
 
@@ -266,6 +345,20 @@ struct OfflineNote: View {
     var body: some View {
         Label(since.map { tr("Offline · view only. Showing the list from {time}; sending works again when {host} is reachable.", ["time": listTime($0), "host": Host.name]) }
               ?? tr("Offline · view only. Showing the last copy; sending works again when {host} is reachable.", ["host": Host.name]), systemImage: "wifi.slash")
+            .font(.footnote).foregroundStyle(Palette.inkMuted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// Transition banner: this phone reaches the server over Tailscale, which the next release drops; says to join the
+/// Taskdesk network (ServerInfo.tailscaleNotice). In a box like OfflineNote, at the top of the task list and of
+/// Settings › Environments. Remove with the Tailscale code (TAS-298).
+struct TailscaleNote: View {
+    var text: String
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle")
             .font(.footnote).foregroundStyle(Palette.inkMuted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 8)
@@ -431,7 +524,7 @@ struct Chip<Label: View>: View {
                 .overlay(Capsule().strokeBorder(PartColor.of(on ? onc.fill : off.border) ?? Palette.line, lineWidth: 1))
                 .contentShape(Capsule())
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressableStyle())
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

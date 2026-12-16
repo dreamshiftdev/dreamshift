@@ -122,10 +122,26 @@ test('fields: status keeps done in step, bad values are refused, a backlog issue
 test('labels: made when used, renamed and removed everywhere', () => {
   const i = issues.addIssue(ann, { title: 'Label me', labels: ['bug'] });
   assert.ok(issues.listIssues('ann').labels.some((l) => l.name === 'bug'));
-  issues.setLabel({ was: 'bug', name: 'Bug' });
+  issues.setLabel('ann', { was: 'bug', name: 'Bug' });
   assert.deepEqual(issues.findIssue('ann', i.id)!.labels, ['Bug']);
-  issues.removeLabel('bug');
+  issues.removeLabel('ann', 'bug');
   assert.deepEqual(issues.findIssue('ann', i.id)!.labels, []);
+});
+
+test('labels: Bob cannot rename, recolour or remove a label on Ann\'s private issue', () => {
+  const a = issues.addIssue(ann, { title: 'Ann alone', labels: ['secret'] });
+  const b = issues.addIssue(bob, { title: 'Bob alone', labels: ['secret'] });
+  const colour = issues.listIssues('ann').labels.find((l) => l.name === 'secret')!.color;
+  issues.setLabel('bob', { was: 'secret', name: 'open' });
+  assert.deepEqual(issues.findIssue('ann', a.id)!.labels, ['secret'], 'rename stays on his issues');
+  assert.deepEqual(issues.findIssue('bob', b.id)!.labels, ['open']);
+  assert.throws(() => issues.setLabel('bob', { name: 'secret', color: '#123456' }), /colour stays/);
+  assert.equal(issues.listIssues('ann').labels.find((l) => l.name === 'secret')!.color, colour);
+  issues.removeLabel('bob', 'secret');
+  assert.deepEqual(issues.findIssue('ann', a.id)!.labels, ['secret'], 'removal too');
+  issues.removeLabel('ann', 'secret');
+  assert.deepEqual(issues.findIssue('ann', a.id)!.labels, []);
+  assert.ok(!issues.listIssues('ann').labels.some((l) => l.name === 'secret'), 'gone once nobody uses it');
 });
 
 test('the board: lanes and what a drop changes', () => {
@@ -202,10 +218,12 @@ test('a task a person starts gets its issue; it follows the task: title, folder 
   const h = issues.addIssue(ann, { title: 'Handed over', assignee: null });
   const t4 = store.createTask({ prompt: 'x', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
   issues.startedByAgent('ann', h.id, t4.id);
-  assert.deepEqual([issues.findIssue('ann', h.id)!.status, issues.findIssue('ann', h.id)!.assignee], ['progress', 'agent']);
+  // It stays on the person's list (assigned to them) while the agent does it.
+  assert.deepEqual([issues.findIssue('ann', h.id)!.status, issues.findIssue('ann', h.id)!.assignee], ['progress', 'ann']);
+  assert.ok(issues.listIssues('ann', { open: 'mine' }).issues.some((i) => i.id === h.id), 'open=mine lists it');
   store.deleteTask(t4.id);
   const back = issues.findIssue('ann', h.id)!;
-  assert.deepEqual([back.status, back.assignee, back.agentTask], ['backlog', null, undefined]);
+  assert.deepEqual([back.status, back.assignee, back.agentTask], ['todo', 'ann', undefined]);
 
   // The WhatsApp chat, Bots and incognito tasks get none; a task that becomes a Bot loses its issue.
   const wa = store.createTask({ prompt: 'hi', cwd: dir, model: 'm', owner: 'ann', channel: 'whatsapp' } as Parameters<typeof store.createTask>[0]);
@@ -288,6 +306,40 @@ test('done-card to-dos are issues of the task\'s person: once each, ticked both 
   assert.equal(kept.card, undefined);
 });
 
+test('an unreadable card history keeps the existing board items', () => {
+  issues.watchTasks();
+  const task = store.createTask({ prompt: 'Trip', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const card = store.addEvent(task.id, { kind: 'done', summary: 'Trip booked', links: [], todos: [{ text: 'Pack' }, { text: 'Pay deposit' }] });
+  const pack = issues.issueOfCard(task.id, 0)!;
+  const pay = issues.issueOfCard(task.id, 1)!;
+  issues.updateIssue(ann, pay.id, { priority: 1, notes: 'Pay on Friday' });
+  const linked = () => issues.listIssues('ann').issues
+    .filter((i) => i.card?.task === task.id)
+    .map(({ id, status, priority, notes, card }) => ({ id, status, priority, notes, card }));
+  const before = structuredClone(linked());
+  assert.equal(before.length, 2);
+
+  store.sweepEvents(0);
+  assert.equal(store.eventsLoaded(task.id), false);
+  const file = path.join(data, 'events', task.id + '.jsonl');
+  fs.renameSync(file, file + '.saved');
+  fs.mkdirSync(file); // EISDIR, as in storeevents.test.ts
+  try {
+    issues.syncCardTodos(task.id);
+    assert.deepEqual(linked(), before, 'a failed read keeps both card links and the manual edit');
+  } finally {
+    fs.rmdirSync(file);
+    fs.renameSync(file + '.saved', file);
+  }
+  issues.syncCardTodos(task.id);
+  assert.deepEqual(linked(), before, 'a healthy read keeps the original issue IDs');
+
+  store.patchEvent(task.id, card.id, { hidden: true });
+  assert.equal(issues.findIssue('ann', pack.id)!.status, 'canceled');
+  assert.equal(issues.findIssue('ann', pay.id)!.status, 'todo');
+  assert.equal(linked().length, 0, 'rewinding the only card detaches both issues');
+});
+
 const issueOnCard = (taskId: string, i: number) => (store.getEvents(taskId).findLast((e) => e.kind === 'done') as { todos?: { done?: boolean }[] } | undefined)?.todos?.[i];
 
 test('the Linear import: statuses, keys, labels, people by email; again only the new ones', () => {
@@ -365,4 +417,18 @@ test('addFieldsFor: direct + in each board lane and list section lands in the ri
   assert.deepEqual(rules.addFieldsFor({ kind: 'who', who: 'agent' }, 'ann'), { status: 'backlog', assignee: null, startAgent: true });
   assert.deepEqual(rules.addFieldsFor({ kind: 'who', who: 'none' }, 'ann'), { status: 'backlog', assignee: null });
   assert.deepEqual(rules.addFieldsFor({ kind: 'who', who: 'bob' }, 'ann'), { status: 'todo', assignee: 'bob' });
+});
+
+test('changing only the assignee re-arms a reminder still ahead in their zone', async (t) => {
+  const { saveSettings } = await import('./settings.ts');
+  const { dueFires } = await import('../web/todos.ts');
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-12T09:00Z'));
+  saveSettings({ timeZone: 'Asia/Tokyo' }, 'ann');
+  saveSettings({ timeZone: 'America/Los_Angeles' }, 'bob');
+  const due = '2026-12-12T10:00';
+  const issue = issues.addIssue(ann, { title: 'Call', due });
+  assert.deepEqual(issue.fired, ['0@' + due]);
+  const moved = issues.updateIssue(ann, issue.id, { assignee: 'bob' });
+  const { send } = dueFires(due, [], moved.fired ?? [], Date.parse('2026-12-12T18:00Z'), issues.issueZone(moved));
+  assert.deepEqual(send.map((f) => f.before), [0]);
 });

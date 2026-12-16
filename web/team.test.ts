@@ -28,10 +28,10 @@ test('multiplayer: owner-only actions on a teammate’s task are refused with wh
   asBen();
   assert.equal(canDo(task('a', 'ben'), 'archive'), true);
   assert.equal(canDo(task('a', 'ana'), 'terminal'), false);
-  assert.equal(onlyText(task('a', 'ana'), 'archive'), 'Only Ana can archive this task.');
+  assert.equal(onlyText(task('a', 'ana'), 'archive'), 'Only Ana can archive this chat.');
   // A task without an owner (from before multiplayer) is the admin's.
   assert.equal(isMine(task('old')), false);
-  assert.equal(onlyText(task('old'), 'rename'), 'Only the admin can rename this task.');
+  assert.equal(onlyText(task('old'), 'rename'), 'Only the admin can rename this chat.');
   asAna();
   assert.equal(isMine(task('old')), true);
 });
@@ -60,6 +60,18 @@ test('Mine keeps only what I own or a Bot that asks me; Everyone keeps all', () 
   assert.equal(nextWho('all'), 'mine');
 });
 
+test('Mine also keeps a teammate’s task offered to me, until I take it', () => {
+  asBen();
+  const offered = { ...task('o', 'ana'), status: 'input', ownerOffer: { to: 'ben', from: 'ana', at: 1 } } as unknown as Task;
+  const toAna = { ...task('p', 'ana'), status: 'input', ownerOffer: { to: 'ana', from: 'ana', at: 1 } } as unknown as Task;
+  const taken = { ...task('q', 'ana'), status: 'working', ownerOffer: { to: 'ben', from: 'ana', at: 1, taken: true } } as unknown as Task;
+  const offeredBot = { ...task('r', 'ana'), status: 'working', bot: { name: 'r', team: ['ben'] }, ownerOffer: { to: 'ben', from: 'ana', at: 1 } } as unknown as Task;
+  const list = [task('b', 'ben'), offered, toAna, taken, offeredBot];
+  assert.deepEqual(filterTasks(list, 'mine').map((t) => t.id), ['b', 'o', 'r']);
+  asAna();
+  assert.deepEqual(filterTasks(list, 'mine').map((t) => t.id), ['o', 'p', 'q', 'r'], 'the owner still sees it in Mine');
+});
+
 test('answered by: the first person message after the answered card', () => {
   asAna();
   const evs = [
@@ -79,12 +91,12 @@ test('answered by: the first person message after the answered card', () => {
 
 test('a teammate’s reply on my task is announced; my own and replies on other tasks are not', () => {
   asAna();
-  const msg = (person?: string, by: 'person' | 'agent' = 'person') => ev({ kind: 'user', by, person, text: 'x', mode: 'continue' }, 'm');
+  const msg = (person?: string, by: 'person' | 'system' = 'person') => ev({ kind: 'user', by, person, text: 'x', mode: 'continue' }, 'm');
   assert.equal(teammateNote(msg('ben'), task('a', 'ana')), 'Ben replied on “Task a”');
   assert.equal(teammateNote(msg('ben'), task('a', 'ana'), true), 'Ben answered “Task a”');
   assert.equal(teammateNote(msg('ana'), task('a', 'ana')), null);
   assert.equal(teammateNote(msg('ana'), task('b', 'ben')), null);
-  assert.equal(teammateNote(msg('ben', 'agent'), task('a', 'ana')), null);
+  assert.equal(teammateNote(msg('ben', 'system'), task('a', 'ana')), null);
   assert.equal(teammateNote(ev({ kind: 'assistant', text: 'x' }, 'z'), task('a', 'ana')), null);
   assert.equal(teammateNote(msg('ben'), undefined), null);
 });
@@ -102,6 +114,9 @@ test('connector state in words', () => {
   assert.deepEqual(connectorState(c({}), [], now), { ok: true, text: 'Ready' });
   assert.deepEqual(connectorState(c({ state: 'waiting', waitsFor: ['A_KEY', 'B_KEY'] }), ['A_KEY'], now), { ok: false, text: 'Waits for B_KEY' });
   assert.deepEqual(connectorState(c({ state: 'not registered' }), [], now), { ok: false, text: 'Not set up' });
+  assert.deepEqual(connectorState(c({ state: 'not registered', off: true }), [], now), { ok: true, text: 'Never for agents' });
+  assert.deepEqual(connectorState(c({ state: 'not registered', protected: true }), [], now), { ok: true, text: 'Asks you · sign-in on your phone' });
+  assert.deepEqual(connectorState(c({ state: 'not registered', asks: true }), [], now), { ok: true, text: 'Asks you · on your phone' });
   assert.deepEqual(connectorState(c({ kind: 'login' }), [], now), { ok: false, text: 'Not signed in' });
   assert.deepEqual(connectorState(c({ kind: 'login', signedIn: true, expiresAt: '2026-11-22T12:00:00Z' }), [], now), { ok: true, text: 'Signed in · renews in 3 days' });
   assert.deepEqual(connectorState(c({ kind: 'login', signedIn: true, expiresAt: '2026-11-19T15:00:00Z', renews: false }), [], now), { ok: true, text: 'Signed in · ends in 3h' });

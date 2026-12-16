@@ -4,11 +4,12 @@
 // End to end encrypted: the phone makes a random AES-256 key and gives it only to its own server (POST /api/push,
 // `key`); the server seals the whole notification (title, text, buttons, task id) with it, and the relay passes on
 // only that blob, the badge number and an opaque collapse id. The app's notification service extension
-// (ios/TaskdeskNotify) opens it on the phone; Apple and the relay see "Taskdesk / A task needs you". Android: the blob
+// (ios/TaskdeskNotify) opens it on the phone; Apple and the relay see "Taskdesk / A chat needs you". Android: the blob
 // is the FCM data map (fcm.ts fcmData), sent as a data message with only `e`; the app (android push/PushSeal.kt)
 // opens it and shows the notification itself, so Google sees no text at all.
 // TASKDESK_PUSH_RELAY: the relay's address (default below), `off` = never use it. Spec: push-relay/README.md.
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
+import { clip } from './channels.ts';
 import { fcmData } from './fcm.ts';
 
 export const DEFAULT_RELAY = 'https://push-relay.taskdesk.dev/api/taskdesk-push/v1';
@@ -102,7 +103,7 @@ function fit(key: Buffer, payload: { aps?: Aps; [k: string]: unknown }, shape: (
   let sealed = seal(key, shape(payload));
   for (const max of [160, 60]) {
     if (sealed.length <= MAX_SEALED) return sealed;
-    const cut = (s?: string) => (s && s.length > max ? `${s.slice(0, max - 1)}…` : s);
+    const cut = (s?: string) => (s && s.length > max ? `${clip(s, max - 1)}…` : s);
     const { answer, ...rest } = payload;
     const a = payload.aps?.alert;
     payload = { ...rest, ...(typeof answer === 'string' && answer.length <= max ? { answer } : {}), ...(a ? { aps: { ...payload.aps, alert: { ...a, title: cut(a.title), subtitle: cut(a.subtitle), body: cut(a.body) } } } : {}) };
@@ -133,7 +134,8 @@ export async function relayRegister(base: string, token: string, env: 'productio
 
 export async function relaySend(base: string, creds: { handle: string; secret: string }, body: RelayBody): Promise<RelayResult> {
   try {
-    const { status, data } = await post(`${base}/send`, { ...creds, ...body });
+    // Only the handle and the secret: a device's saved relay entry also holds the relay's address.
+    const { status, data } = await post(`${base}/send`, { handle: creds.handle, secret: creds.secret, ...body });
     if (status === 200) return { ok: true };
     return { ok: false, status, reason: String(data.reason ?? data.error ?? ''), ...(status === 410 ? { gone: true } : {}), ...(status === 401 ? { unknown: true } : {}) };
   } catch (e) {
@@ -143,7 +145,7 @@ export async function relaySend(base: string, creds: { handle: string; secret: s
 
 export async function relayUnregister(base: string, creds: { handle: string; secret: string }): Promise<void> {
   try {
-    await post(`${base}/unregister`, creds);
+    await post(`${base}/unregister`, { handle: creds.handle, secret: creds.secret });
   } catch {
     // the relay deletes unused phones after 90 days anyway
   }

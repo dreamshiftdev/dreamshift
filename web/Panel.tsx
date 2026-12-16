@@ -1,6 +1,8 @@
 // Right-hand details panel: the task's summary (when it says more than the title), running subagents, everything the
 // session made (artifacts, links, media, files), the context and the environment (place, folder, branch, model). The
 // lower sections fold and move (panelorder.ts).
+import { perEvent } from './evcache.ts';
+import { keyText } from './keys.ts';
 import { type ReactElement, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { record } from './undo.ts';
 import { api, type ChatEvent, type GitInfo, type LinearIssue, type Link, type Subagent, type Task } from './api.ts';
@@ -8,17 +10,20 @@ import { I } from './icons.tsx';
 import { ModelLabel } from './Models.tsx';
 import { placeName, usePlaces } from './Places.tsx';
 import { isArtifact, viewArtifact } from './Artifact.tsx';
+import { safeHref } from './links.ts';
 import { duration, kTok, tildify } from './md.tsx';
 import { isServerMode } from './mode.ts';
 import { isMine } from './team.ts';
 import { JobButtons, pausedTip } from './jobs.tsx';
 import { ArtifactsPanel } from './Artifacts.tsx';
 import { WorkPanel } from './WorkList.tsx';
-import { planOf, showPlan } from './plan.ts';
+import { planOfList, showPlan } from './plan.ts';
 import { StepsPanel } from './Steps.tsx';
 import { t, uiLocale, useT } from './i18n.ts';
+import { cronText } from './cron.ts';
+export { cronText };
 import { contextPct, loadFolded, loadOrder, moveBy, moveTo, saveFolded, saveOrder, type SectionId, toggleFold } from './panelorder.ts';
-import { Dot, Progress, Segmented, Badge } from "./ui.tsx";
+import { Dot, Empty, Progress, Segmented, Badge, Button, IconButton, Skeleton } from "./ui.tsx";
 
 const URL_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
 const MEDIA_RE = /\.(mp4|webm|mov|png|jpe?g|gif|webp)$/i;
@@ -61,7 +66,7 @@ function SubagentRow({ a, now }: { a: Subagent; now: number }) {
   return (
     <div className={`subagent ${a.status}`} title={a.summary ?? a.description}>
       <span className="subagent-mark">
-        {running ? <span className="spin sm" /> : a.status === 'completed' ? <I.check /> : <I.stop />}
+        {running ? <Skeleton shape="circle" /> : a.status === 'completed' ? <I.check /> : <I.stop />}
       </span>
       <div className="subagent-body">
         <div className="subagent-title">{a.description}</div>
@@ -85,9 +90,9 @@ function useMore<T>(items: T[], limit = LIMIT) {
   const shown = open ? items : items.slice(0, limit);
   const more =
     items.length > limit ? (
-      <button type="button" className="link-btn pmore" onClick={() => setOpen((v) => !v)}>
+      <Button variant="ghost" size="sm" className="link-btn pmore" onClick={() => setOpen((v) => !v)}>
         {open ? tr('Show less') : tr('Show {n} more', { n: items.length - limit })}
-      </button>
+      </Button>
     ) : null;
   return [shown, more] as const;
 }
@@ -157,9 +162,9 @@ function Connectors({ task, onEdit }: { task: Task; onEdit: () => void }) {
     <>
       <dt>{tr('Connectors')}</dt>
       <dd>
-        <button type="button" className="link-btn model-btn warn-text" data-tip={`${broken.map((s) => `${s.name}: ${s.status}`).join(', ')} · ${why} · ⇧M`} onClick={onEdit}>
-          {broken.length === 1 ? tr('{n} needs attention', { n: 1 }) : tr('{n} need attention', { n: broken.length })}
-        </button>
+        <Button variant="ghost" size="sm" className="link-btn model-btn warn-text" data-tip={`${broken.map((s) => `${s.name}: ${s.status}`).join(', ')} · ${why} · ⇧M`} onClick={onEdit}>
+          <span className="model-text">{broken.length === 1 ? tr('{n} needs attention', { n: 1 }) : tr('{n} need attention', { n: broken.length })}</span>
+        </Button>
       </dd>
     </>
   );
@@ -172,7 +177,7 @@ function firstSentence(text: string) {
 }
 
 type PanelProps = { task: Task; events: ChatEvent[] | undefined; info: GitInfo | null; onConnectors: () => void; onPreview?: (l: Link) => void;
-  /** The person's own default (Settings › Behavior › Compact at): 1M instead of 400k. */
+  /** The person's own default (Settings › AI providers › Compact long chats at): 1M instead of 400k. */
   fullContext?: boolean };
 
 type OutKind = 'artifact' | 'pr' | 'local' | 'link' | 'media' | 'doc' | 'file';
@@ -181,14 +186,11 @@ type Output = { key: string; kind: OutKind; label: string; url?: string; path?: 
 
 const EDIT_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'];
 
-/** Every artifact, link, media file and changed file of the session, in the order they first came up. */
-function collectOutputs(events: ChatEvent[]): Output[] {
-  const out = new Map<string, Output>();
-  const put = (o: Output, label?: string) => {
-    const old = out.get(o.key);
-    if (!old) out.set(o.key, o);
-    else if (label && !old.label) old.label = label;
-  };
+/** What one event adds to the outputs (`label`: a label for an output that came up without one). Cached per event: the
+ *  URL scan of every message is the costly part, and a long chat has thousands. */
+type Found = { o: Output; label?: string } | { edit: string; at: number; added: number; removed: number };
+const foundIn = perEvent((ev: ChatEvent): Found[] => {
+  const found: Found[] = [];
   const addUrl = (url: string, label: string, at: number) => {
     let clean = url.replace(/[.,;:]+$/, '');
     const pr = clean.match(PR_RE);
@@ -196,28 +198,39 @@ function collectOutputs(events: ChatEvent[]): Output[] {
     if (clean.startsWith('file://')) {
       const path = safeDecode(clean.slice(7));
       const name = path.split('/').pop() ?? path;
-      put({ key: `f:${path}`, kind: MEDIA_RE.test(path) ? 'media' : 'doc', label: label || name, path, at }, label);
+      found.push({ o: { key: `f:${path}`, kind: MEDIA_RE.test(path) ? 'media' : 'doc', label: label || name, path, at }, label });
       return;
     }
     if (LOCAL_RE.test(clean) && clean.includes('/media?path=')) return;
     const kind: OutKind = isArtifact(clean) ? 'artifact' : PR_RE.test(clean) ? 'pr' : LOCAL_RE.test(clean) ? 'local' : 'link';
-    put({ key: clean, kind, label, url: clean, at }, label);
+    found.push({ o: { key: clean, kind, label, url: clean, at }, label });
   };
   const scan = (text: string | undefined, at: number) => {
     for (const m of (text ?? '').matchAll(URL_RE)) addUrl(m[2] ?? m[3], m[1] ?? '', at);
   };
+  if (ev.kind === 'ask' || ev.kind === 'done') {
+    for (const l of ev.links) addUrl(l.url, l.label, ev.at);
+    for (const path of ev.media ?? []) found.push({ o: { key: `f:${path}`, kind: 'media', label: path.split('/').pop() ?? path, path, at: ev.at } });
+    scan(ev.kind === 'ask' ? `${ev.question}\n${ev.context ?? ''}` : ev.summary, ev.at);
+  } else if (ev.kind === 'assistant' || ev.kind === 'user') scan(ev.text, ev.at);
+  else if (ev.kind === 'tool' && ev.file && EDIT_TOOLS.includes(ev.name)) found.push({ edit: ev.file, at: ev.at, added: ev.added ?? 0, removed: ev.removed ?? 0 });
+  return found;
+});
+
+/** Every artifact, link, media file and changed file of the session, in the order they first came up. */
+function collectOutputs(events: ChatEvent[]): Output[] {
+  const out = new Map<string, Output>();
   for (const ev of events) {
-    if (ev.kind === 'ask' || ev.kind === 'done') {
-      for (const l of ev.links) addUrl(l.url, l.label, ev.at);
-      for (const path of ev.media ?? []) put({ key: `f:${path}`, kind: 'media', label: path.split('/').pop() ?? path, path, at: ev.at });
-      scan(ev.kind === 'ask' ? `${ev.question}\n${ev.context ?? ''}` : ev.summary, ev.at);
-    } else if (ev.kind === 'assistant' || ev.kind === 'user') scan(ev.text, ev.at);
-    else if (ev.kind === 'tool' && ev.file && EDIT_TOOLS.includes(ev.name)) {
-      const key = `e:${ev.file}`;
-      const f = out.get(key) ?? { key, kind: 'file' as const, label: ev.file.split('/').pop() ?? ev.file, path: ev.file, at: ev.at, added: 0, removed: 0 };
-      f.added = (f.added ?? 0) + (ev.added ?? 0);
-      f.removed = (f.removed ?? 0) + (ev.removed ?? 0);
-      out.set(key, f);
+    for (const f of foundIn(ev)) {
+      if ('edit' in f) {
+        const key = `e:${f.edit}`;
+        const old = out.get(key);
+        out.set(key, { key, kind: 'file', label: old?.label ?? f.edit.split('/').pop() ?? f.edit, path: f.edit, at: old?.at ?? f.at, added: (old?.added ?? 0) + f.added, removed: (old?.removed ?? 0) + f.removed });
+        continue;
+      }
+      const old = out.get(f.o.key);
+      if (!old) out.set(f.o.key, { ...f.o });
+      else if (f.label && !old.label) old.label = f.label;
     }
   }
   return [...out.values()].sort((a, b) => a.at - b.at);
@@ -265,9 +278,10 @@ function OutputRow({ o }: { o: Output }) {
         {body}
       </button>
     );
-  if (o.url || media)
+  const href = safeHref(o.url) ?? (media ? `${location.origin}${media}` : null);
+  if (href)
     return (
-      <a className="out-row" href={o.url ?? `${location.origin}${media}`} target="_blank" rel="noreferrer" title={`${tr(KIND_NAME[o.kind])} · ${o.url ?? o.path}`}>
+      <a className="out-row" href={href} target="_blank" rel="noreferrer" title={`${tr(KIND_NAME[o.kind])} · ${o.url ?? o.path}`}>
         {body}
       </a>
     );
@@ -330,7 +344,7 @@ function Env({ task, info, onConnectors }: Omit<PanelProps, 'events'>) {
   );
 }
 
-/** How full the session's context is. Where it compacts is a setting (Settings › Behavior › Compact at; ⇧K for one
+/** How full the session's context is. Where it compacts is a setting (Settings › AI providers › Compact long chats at; ⇧K for one
  *  task), not a control here. Other engines can report their own capacity. */
 function ContextSection({ task, fullContext }: { task: Task; fullContext: boolean }) {
   const tr = useT();
@@ -355,7 +369,8 @@ function TaskBrief({ task }: { task: Task }) {
   useEffect(() => {
     if (!task.brief && task.prompt) api.brief(task.id).catch(() => {});
   }, [task.id, task.brief, task.prompt]);
-  const text = task.brief ?? firstSentence(task.prompt);
+  // A task can come without its prompt (an older or imported one): no brief then, never a crash.
+  const text = task.brief ?? (task.prompt ? firstSentence(task.prompt) : '');
   // The header shows the title already: no second copy of it.
   if (!text || text.trim().replace(/[.!?]$/, '') === task.title.trim()) return null;
   return (
@@ -388,9 +403,9 @@ function RunningCard({ list }: { list: Subagent[] }) {
         <SubagentRow key={a.id} a={a} now={now} />
       ))}
       {done.length > 0 && (
-        <button type="button" className="link-btn psub-toggle" onClick={() => setShowDone((v) => !v)}>
+        <Button variant="ghost" size="sm" className="link-btn psub-toggle" onClick={() => setShowDone((v) => !v)}>
           {showDone ? tr('Hide {n} finished', { n: done.length }) : tr('Show {n} finished', { n: done.length })}
-        </button>
+        </Button>
       )}
       {showDone && done.map((a) => <SubagentRow key={a.id} a={a} now={now} />)}
     </section>
@@ -430,11 +445,16 @@ function Movable({ sections }: { sections: Record<SectionId, ReactNode> }) {
     for (const id of order) {
       const h = refs.current[id]?.querySelector<HTMLElement>(':scope > section > h3');
       if (!h) continue;
-      h.tabIndex = 0;
-      h.setAttribute('role', 'button');
-      h.setAttribute('aria-expanded', String(!folded.includes(id)));
+      // Only what changed: this runs on every render (each live event), and every attribute written restyles the
+      // heading's siblings; outside the Mac the key observer (keys.ts) wrote the title back as "Alt+↑" each time too.
+      const set = (a: string, v: string) => {
+        if (h.getAttribute(a) !== v) h.setAttribute(a, v);
+      };
+      set('tabindex', '0');
+      set('role', 'button');
+      set('aria-expanded', String(!folded.includes(id)));
       // A title, not data-tip: the tooltip would take the ::after the chevron uses.
-      h.title = folded.includes(id) ? tr('Open (↵) · drag or ⌥↑ ⌥↓ to move') : tr('Fold (↵) · drag or ⌥↑ ⌥↓ to move');
+      set('title', keyText(folded.includes(id) ? tr('Open (↵) · drag or ⌥↑ ⌥↓ to move') : tr('Fold (↵) · drag or ⌥↑ ⌥↓ to move')));
     }
   });
   // True when the event is on the section's own heading, not on a control inside it.
@@ -508,11 +528,23 @@ function Movable({ sections }: { sections: Record<SectionId, ReactNode> }) {
   );
 }
 
+/** The right panel's Background jobs tab: the subagents this task runs (and the finished ones behind a toggle). The
+ *  session's background shells are not in the task's data, so they are not listed here. */
+export function JobsPanel({ task }: { task: Task }) {
+  const tr = useT();
+  const list = task.subagents ?? [];
+  return (
+    <div className="rp-jobs">
+      {list.length ? <RunningCard key={`j${task.id}`} list={list} /> : <Empty size="sm" center icon={<I.orchestrator />} title={tr('No background jobs')}>{tr('Subagents the agent starts show here while they run.')}</Empty>}
+    </div>
+  );
+}
+
 /** Running subagents on top in a raised card, then one list of everything the session made, newest first, with filter chips. */
 export function Panel({ task, events, info, onConnectors, onPreview, fullContext = false }: PanelProps) {
   const tr = useT();
   const outputs = useMemo(() => collectOutputs(events ?? []).reverse(), [events]);
-  const steps = useMemo(() => planOf(events ?? []), [events]);
+  const steps = useMemo(() => planOfList(events ?? []), [events]);
   const linear = useLinear(task.id, events?.length ?? 0);
   const [filter, setFilter] = useState('all');
   const kinds = FILTERS.find((f) => f.id === filter)?.kinds ?? [];
@@ -570,25 +602,8 @@ export function schedTitle(prompt: string) {
   return t.length > 60 ? `${t.slice(0, 57)}…` : t;
 }
 
-/** A cron line in plain words: "Daily at 08:00, 13:00", "Every 20 min", "Mon–Fri at 09:00". */
-export function cronText(cron: string) {
-  const [mi, h, dom, mon, dow] = cron.trim().split(/\s+/);
-  if (!mi || dow === undefined) return cron;
-  const nums = (f: string) => (/^[\d,]+$/.test(f) ? f.split(',').map(Number) : null);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const days: Record<string, string> = { '*': t('Daily'), '1-5': t('Mon–Fri'), '0,6': t('Weekends'), '6,0': t('Weekends'), '1': t('Mondays'), '2': t('Tuesdays'), '3': t('Wednesdays'), '4': t('Thursdays'), '5': t('Fridays'), '6': t('Saturdays'), '0': t('Sundays'), '7': t('Sundays') };
-  const day = dom === '*' && mon === '*' ? days[dow] : undefined;
-  if (!day) return cron;
-  const m = nums(mi);
-  if (h === '*' && mi.startsWith('*/') && dow === '*') return t('Every {n} min', { n: mi.slice(2) });
-  if (h === '*' && m && dow === '*') return m.length === 1 ? (m[0] === 0 ? t('Every hour') : t('Hourly at :{min}', { min: pad(m[0]) })) : t('Every {n} min', { n: Math.round(60 / m.length) });
-  const hs = nums(h);
-  if (m?.length === 1 && hs) return t('{day} at {times}', { day, times: hs.map((x) => `${pad(x)}:${pad(m[0])}`).join(', ') });
-  if (h.startsWith('*/') && m?.length === 1) return t('Every {n} h', { n: h.slice(2) });
-  return cron;
-}
 
-/** The scheduled runs of this task's workflow, each with its own delete button (the whole workflow: ⌘K "End this workflow"). */
+/** The scheduled runs of this task's workflow, each with its own delete button (the whole workflow: ⌘K "End this schedule"). */
 function Scheduled({ task }: { task: Task }) {
   const tr = useT();
   const jobs = task.workflow?.jobs ?? [];
@@ -607,10 +622,10 @@ function Scheduled({ task }: { task: Task }) {
               className="sched-prompt"
               onDoubleClick={() => {
                 if (!isMine(task)) return;
-                const t = window.prompt(tr('Name of this scheduled job'), j.title || schedTitle(j.prompt));
-                if (t !== null) (record(tr('Renamed the job “{name}”', { name: j.title || schedTitle(j.prompt) }), () => api.nameJob(task.id, j.id, j.title ?? '')), void api.nameJob(task.id, j.id, t));
+                const t = window.prompt(tr('Name of this schedule'), j.title || schedTitle(j.prompt));
+                if (t !== null) (record(tr('Renamed the schedule “{name}”', { name: j.title || schedTitle(j.prompt) }), () => api.nameJob(task.id, j.id, j.title ?? '')), void api.nameJob(task.id, j.id, t));
               }}
-              title={[j.prompt, j.fresh ? tr('Each run is a short session of its own') : '', j.model ? tr('Model: {model}', { model: j.model }) : '', j.gate ? (j.skips ? tr('Gate: {gate} ({n} skipped)', { gate: j.gate, n: j.skips }) : tr('Gate: {gate}', { gate: j.gate })) : '', j.connectors?.length ? tr('Connectors: {list}', { list: j.connectors.join(', ') }) : '', j.tally ? tr('Since {date}: {checks} checks, {runs} runs, {quiet} quiet', { date: new Date(j.tally.since).toLocaleDateString(uiLocale()), checks: j.tally.checks, runs: j.tally.runs, quiet: j.tally.quiet }) : '', tr('Double-click to rename')].filter(Boolean).join('\n')}
+              title={[j.prompt, j.fresh ? tr('Each run is a short chat of its own') : '', j.model ? tr('Model: {model}', { model: j.model }) : '', j.gate ? (j.skips ? tr('Gate: {gate} ({n} skipped)', { gate: j.gate, n: j.skips }) : tr('Gate: {gate}', { gate: j.gate })) : '', j.connectors?.length ? tr('Connectors: {list}', { list: j.connectors.join(', ') }) : '', j.tally ? tr('Since {date}: {checks} checks, {runs} runs, {quiet} quiet', { date: new Date(j.tally.since).toLocaleDateString(uiLocale()), checks: j.tally.checks, runs: j.tally.runs, quiet: j.tally.quiet }) : '', tr('Double-click to rename')].filter(Boolean).join('\n')}
             >
               {j.title || schedTitle(j.prompt)}
             </div>
@@ -623,16 +638,14 @@ function Scheduled({ task }: { task: Task }) {
                 {j.paused ? tr('Paused') : tr('Next {when}', { when: nextRunText(j.nextRunAt) })}
               </span>
               {!j.paused && j.failures ? (
-                <Badge tone="warn" tip={tr('Runs in a row that ended with Failed:; at 3 the job pauses')}>{tr('{n} failed', { n: j.failures })}</Badge>
+                <Badge tone="warn" tip={tr('Runs in a row that ended with Failed:; at 3 the schedule pauses')}>{tr('{n} failed', { n: j.failures })}</Badge>
               ) : null}
             </div>
             <JobButtons task={task} job={j} />
           </div>
-          <button
-            type="button"
-            className="icon-btn sm"
-            data-tip={tr('Delete this scheduled run')}
-            aria-label={tr('Delete this scheduled run')}
+          <IconButton
+            size="sm"
+            label={tr('Delete this scheduled run')}
             disabled={!isMine(task)}
             onClick={() => {
               setGone((g) => [...g, j.id]);
@@ -643,7 +656,7 @@ function Scheduled({ task }: { task: Task }) {
             }}
           >
             <I.close />
-          </button>
+          </IconButton>
         </div>
       ))}
     </section>
@@ -654,9 +667,10 @@ function Scheduled({ task }: { task: Task }) {
 function PlaceLabel({ task }: { task: Task }) {
   const tr = useT();
   const { places } = usePlaces();
+  const name = placeName(places, task.place);
   return (
-    <button type="button" className="link-btn model-btn" data-tip={tr('Where the agent runs · ⇧P')} onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'place' }))}>
-      {placeName(places, task.place)}
-    </button>
+    <Button variant="ghost" size="sm" className="link-btn model-btn" data-tip={`${name} · ${tr('Where the agent runs · ⇧P')}`} onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'place' }))}>
+      <span className="model-text">{name}</span>
+    </Button>
   );
 }

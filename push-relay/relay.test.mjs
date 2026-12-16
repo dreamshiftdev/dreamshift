@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeD1 } from './fake-d1.mjs';
 import { generateKeyPairSync } from 'node:crypto';
-import relay, { apnsPayload, checkRegister, checkSend, fcmMessage, GENERIC, LIMITS } from './src/index.js';
+import relay, { apnsPayload, checkRegister, checkSend, fcmMessage, GENERIC, LIMITS, MAX_PER_TOKEN, STALE_MS } from './src/index.js';
 
 const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
@@ -62,13 +62,85 @@ test('a wrong secret or an unknown handle sends nothing', async () => {
   assert.equal(apple.length, 0);
 });
 
-test('a new sign-up of the same phone replaces the old handle', async () => {
+test('one phone, several servers: each sign-up of the same token gets its own handle and the others keep working', async () => {
   const e = env(fakeD1());
   const a = await (await call(e, 'register', { token: TOKEN })).json();
   const b = await (await call(e, 'register', { token: TOKEN })).json();
   assert.notEqual(a.handle, b.handle);
-  assert.equal((await call(e, 'send', { handle: a.handle, secret: a.secret, type: 'badge', badge: 0 })).status, 401);
+  assert.equal((await call(e, 'send', { handle: a.handle, secret: a.secret, type: 'badge', badge: 0 })).status, 200);
   assert.equal((await call(e, 'send', { handle: b.handle, secret: b.secret, type: 'badge', badge: 0 })).status, 200);
+  assert.equal(e.DB.db.prepare('SELECT COUNT(*) AS n FROM devices WHERE token = ?').get(TOKEN).n, 2);
+});
+
+test(`at most ${MAX_PER_TOKEN} active sign-ups per token: unauthenticated sign-ups never evict active rows, only stale ones (>30d) or authenticated replacements`, async () => {
+  const e = env(fakeD1());
+  const realNow = Date.now;
+  let t = 1_700_000_000_000;
+  Date.now = () => (t += 1000);
+  try {
+    const regs = [];
+    for (let i = 0; i < MAX_PER_TOKEN; i++) regs.push(await (await call(e, 'register', { token: TOKEN }, `192.0.2.${i + 1}`)).json());
+    const other = await (await call(e, 'register', { token: 'cd'.repeat(32) }, '192.0.2.50')).json();
+    // A 9th unauthenticated sign-up is refused with 429 and evicts nothing.
+    const refused = await call(e, 'register', { token: TOKEN }, '192.0.2.99');
+    assert.equal(refused.status, 429);
+    assert.equal(e.DB.db.prepare('SELECT COUNT(*) AS n FROM devices WHERE token = ?').get(TOKEN).n, MAX_PER_TOKEN);
+    for (const r of regs) assert.equal((await call(e, 'send', { handle: r.handle, secret: r.secret, type: 'badge', badge: 0 })).status, 200);
+    // A server holding its own handle + secret can replace its own registration without hitting the cap.
+    const rotated = await (await call(e, 'register', { token: TOKEN, handle: regs[0].handle, secret: regs[0].secret }, '192.0.2.1')).json();
+    assert.equal(rotated.ok, true);
+    assert.equal((await call(e, 'send', { handle: regs[0].handle, secret: regs[0].secret, type: 'badge', badge: 0 })).status, 401);
+    assert.equal((await call(e, 'send', { handle: rotated.handle, secret: rotated.secret, type: 'badge', badge: 0 })).status, 200);
+    // Once a row is stale (> STALE_MS without a send), a new sign-up may reclaim that stale slot (not active ones).
+    t += STALE_MS + 60_000;
+    // Touch every row except regs[1] so only regs[1] is stale.
+    for (const r of [rotated, ...regs.slice(2)]) assert.equal((await call(e, 'send', { handle: r.handle, secret: r.secret, type: 'badge', badge: 0 })).status, 200);
+    const ninth = await (await call(e, 'register', { token: TOKEN }, '192.0.2.100')).json();
+    assert.equal(ninth.ok, true);
+    assert.equal((await call(e, 'send', { handle: regs[1].handle, secret: regs[1].secret, type: 'badge', badge: 0 })).status, 401, 'the stale row went');
+    for (const r of [rotated, ...regs.slice(2), ninth]) assert.equal((await call(e, 'send', { handle: r.handle, secret: r.secret, type: 'badge', badge: 0 })).status, 200);
+    assert.equal((await call(e, 'send', { handle: other.handle, secret: other.secret, type: 'badge', badge: 0 })).status, 200, 'another token is not touched');
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('holding only a push token cannot evict another server\'s registration', async () => {
+  const e = env(fakeD1());
+  answer = () => ({ status: 200 });
+  const victim = await (await call(e, 'register', { token: TOKEN }, '192.0.2.1')).json();
+  assert.equal(victim.ok, true);
+  // Attacker spams /register with only TOKEN across many IPs.
+  for (let i = 0; i < MAX_PER_TOKEN + 5; i++) await call(e, 'register', { token: TOKEN }, `198.51.100.${i + 1}`);
+  // Victim's registration still works.
+  assert.equal((await call(e, 'send', { handle: victim.handle, secret: victim.secret, type: 'badge', badge: 1 })).status, 200);
+  // Wrong secret cannot replace victim's registration either.
+  assert.equal((await call(e, 'register', { token: TOKEN, handle: victim.handle, secret: 'x'.repeat(32) }, '198.51.100.99')).status, 401);
+  assert.equal((await call(e, 'send', { handle: victim.handle, secret: victim.secret, type: 'badge', badge: 1 })).status, 200);
+});
+
+test('the migration to several sign-ups per token keeps the rows that were there', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const fs = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  const dir = new URL('./migrations/', import.meta.url);
+  const files = fs.readdirSync(dir).filter((x) => x.endsWith('.sql')).sort();
+  for (const f of files.filter((x) => x < '0003')) db.exec(fs.readFileSync(new URL(f, dir), 'utf8'));
+  db.prepare("INSERT INTO devices (handle, token, env, secret_hash, created, last, platform) VALUES ('h1', ?, 'production', 's1', 1, 2, 'apns'), ('h2', ?, 'production', 's2', 3, 4, 'fcm')").run(TOKEN, FCM_TOKEN);
+  for (const f of files.filter((x) => x >= '0003')) db.exec(fs.readFileSync(new URL(f, dir), 'utf8'));
+  assert.deepEqual(db.prepare('SELECT handle, token, env, secret_hash, created, last, platform FROM devices ORDER BY handle').all().map((r) => ({ ...r })), [
+    { handle: 'h1', token: TOKEN, env: 'production', secret_hash: 's1', created: 1, last: 2, platform: 'apns' },
+    { handle: 'h2', token: FCM_TOKEN, env: 'production', secret_hash: 's2', created: 3, last: 4, platform: 'fcm' },
+  ]);
+  db.prepare("INSERT INTO devices (handle, token, env, secret_hash, created, last) VALUES ('h3', ?, 'production', 's3', 5, 6)").run(TOKEN);
+});
+
+test('the migration keeps the rows and the platform and drops UNIQUE on the token', () => {
+  const e = env(fakeD1());
+  const cols = e.DB.db.prepare('PRAGMA table_info(devices)').all().map((c) => c.name);
+  assert.deepEqual(cols.sort(), ['created', 'env', 'handle', 'last', 'platform', 'secret_hash', 'token']);
+  const unique = e.DB.db.prepare('PRAGMA index_list(devices)').all().filter((i) => i.unique && i.origin !== 'pk');
+  assert.deepEqual(unique, []);
 });
 
 test('limits: sends per phone and hour, sign-ups per address and hour', async () => {

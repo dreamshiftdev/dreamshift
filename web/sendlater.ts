@@ -52,8 +52,8 @@ export type OutItem = {
   sentAt?: number;
   cancelledAt?: number;
   remind?: Remind;
-  /** The conversation as it was before the send held it (a send later puts it in Done): Cancel puts it back. */
-  before?: { state: string; snoozeUntil?: number | null; draft?: string | null };
+  /** The conversation as it was before the send held it (a reply or send later puts it in Done): Cancel puts it back. */
+  before?: { state: string; unread?: boolean; snoozeUntil?: number | null; draft?: string | null };
   /** The result of the send (its message, the new mail's thread). */
   result?: { messageId?: string; url?: string };
 };
@@ -228,3 +228,27 @@ export function attemptKey(scope: string, what = ""): string {
   return key;
 }
 export const endAttempt = (scope: string): void => void attempts.delete(scope);
+
+/** The reply box when a send's text comes back (Undo, Edit of a send later, a failure): what is in the box now (a newer
+ *  draft, or text typed since) stays under it, so neither is lost. The service keeps a newer draft too (inboxsend.ts). */
+export function givenBackText(back: string, now: string): string {
+  if (!now.trim() || now.trim() === back.trim()) return back;
+  if (!back.trim() || now.includes(back.trim())) return now;
+  return `${back.trimEnd()}\n\n${now.trimStart()}`;
+}
+
+/**
+ * Undo of a send whose POST has not answered yet: cancel it on the service by its send key at once, so a slow answer
+ * cannot let it go out after the undo window. A cancel that fails (the service may not have the send yet) is tried once
+ * more after the send's own request settled; a send whose request failed went nowhere. Rejects when it could not be
+ * cancelled, so Undo never says "undone" while the mail still goes out.
+ */
+export async function cancelInFlight(cancel: () => Promise<unknown>, pending: Promise<unknown>): Promise<void> {
+  try {
+    await cancel();
+    return;
+  } catch {}
+  const held = await pending.then(() => true, () => false);
+  if (!held) return;
+  await cancel();
+}

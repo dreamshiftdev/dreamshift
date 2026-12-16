@@ -1,4 +1,5 @@
 // This machine: the setup check, folders, disk/memory/CPU and "Let an agent fix it", keep awake, the build, terminals, dictation.
+import type http from 'node:http';
 import { cleanEnv } from '../env.ts';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -12,12 +13,15 @@ import { modelFor } from './accounts.ts';
 import { claudeBin } from '../runner.ts';
 import { recentFolders, subfolders } from '../folderpick.ts';
 import { getProvider, listProviders } from '../providers.ts';
-import { modelsReady } from '../modelready.ts';
+import { defaultProvider, modelsReady } from '../modelready.ts';
 import { claudeInstalled } from '../claudebin.ts';
 import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '../accounts.ts';
 import { broadcast, createTask, getEvents, getTask, listTasks } from '../store.ts';
+import { PIC_HEADER, avatarState, avatarUrl, noteSsoPicture, setUpload, useSsoPicture, withAvatars } from '../avatars.ts';
+import { viaTailscale, viaUnixSocket } from '../identity.ts';
 import { readRoutes, routeOutcomes } from '../routelog.ts';
 import { boxDraftOf, cleanup, dictationStatus, finishText, guessLanguage, transcribe } from '../dictate.ts';
+import { applySnippets, spokenMarks } from '../dictformat.ts';
 import { languagesOf, speechPrefs } from '../speech/prefs.ts';
 import { saveVoice, voiceOf, voiceText } from '../voice.ts';
 import { openTerminal } from '../terminal.ts';
@@ -25,9 +29,11 @@ import { botsShown, getSettings, userName } from '../settings.ts';
 import { systemFixPrompt } from '../prompts.ts';
 import { awakeStatus, sudoersReady } from '../awake.ts';
 import { systemStatus, type SystemStatus } from '../system.ts';
-import { loadHistory } from '../loadhistory.ts';
-import { MODE, caps, hubName, isServer } from '../mode.ts';
-import { linkedServer, privateMode } from '../private.ts';
+import { computerDir, loadHistory } from '../loadhistory.ts';
+import { macStatusOf } from '../macchannel.ts';
+import { MODE, caps, isServer } from '../mode.ts';
+import { serverLabel } from '../servername.ts';
+import { linkedServer } from '../linkedserver.ts';
 import { uiCaps } from '../caps.ts';
 import { mobileListening } from '../mobile.ts';
 import { pushConfigured } from '../push.ts';
@@ -36,8 +42,8 @@ import { providers as vaultProviders } from '../vault.ts';
 import { hasVaults } from '../sitelogins.ts';
 import { incognitoAvailable } from '../incognito.ts';
 import { whatsappAvailable } from '../whatsapp.ts';
-import type { Ctx } from '../ctx.ts';
-import { ctxPerson, insideHome, isAdmin, personHome, trackTerminal } from '../authz.ts';
+import { byAgent, type Ctx } from '../ctx.ts';
+import { actingPerson, ctxPerson, insideHome, isAdmin, personHome, trackTerminal } from '../authz.ts';
 import { isMultiplayer, listPeople, publicPeople, renamePerson, type Person } from '../people.ts';
 import { runAs } from '../runas.ts';
 import { origin, sendAs } from './tasks.ts';
@@ -153,7 +159,7 @@ export function setupBase(ctx: Ctx) {
     return {
       name: userName(), claude: true, login: DEMO_LOGIN, chrome: caps.chromeLocal, extension: caps.chromeLocal,
       profiles: caps.chromeLocal ? [{ name: 'Work', email: 'alex@example.com', extension: true }] : [],
-      folders: 12, connections: DEMO_CONNECTIONS, kit: false, walkthrough: true, root: ROOT, mode: MODE, hub: hubName(), private: privateMode(), incognito: false, whatsapp: false, caps: capsFor(ctx),
+      folders: 12, connections: DEMO_CONNECTIONS, kit: false, walkthrough: true, root: ROOT, mode: MODE, hub: serverLabel(getSettings().language), incognito: false, whatsapp: false, caps: capsFor(ctx),
     };
   const claude = claudeInstalled();
   const profiles = chromeProfiles();
@@ -171,10 +177,8 @@ export function setupBase(ctx: Ctx) {
     root: ROOT,
     /** 'mac' or 'server' (TASKDESK_MODE): the app hides what only works on a Mac. */
     mode: MODE,
-    /** The machine's name: "This Mac", or the server's hostname. */
-    hub: hubName(),
-    /** The Mac's own Taskdesk while a server is set up: private sessions, cut off from the server (private.ts). */
-    private: privateMode(),
+    /** The machine's name: "This computer", or the server's "<name>'s server" in the person's language (servername.ts). */
+    hub: serverLabel(getSettings().language),
     /** This server can run incognito tasks (incognito.ts): New task shows the switch. */
     incognito: incognitoAvailable(),
     /** This server runs the WhatsApp chat (whatsapp.ts; TASKDESK_WHATSAPP=off turns it off): the app shows WhatsApp. */
@@ -264,15 +268,18 @@ export function register(router: Router) {
     const { parts, method } = route(req, url);
     if (parts[1] === 'dictate' && parts[2] === 'cleanup' && method === 'POST') {
       const body = await readBody(req);
+      const prefs = speechPrefs(ctx.person);
       let text = String(body.text ?? '').slice(0, 20000);
       // `finish`: text made on the person's device (Apple Speech on their Mac or phone): it gets the fixes every engine
-      // here gets first (their dictionary, filler words), then the clean-up.
-      if (body.finish === true) text = finishText(text, speechPrefs(ctx.person), /^[a-z]{2,3}$/.test(String(body.language)) ? String(body.language) : 'auto');
-      if (body.polish === false) return json(res, 200, { text });
+      // here gets first (their dictionary, filler words, spoken marks), then the clean-up and snippets.
+      if (body.finish === true) text = finishText(text, prefs, /^[a-z]{2,3}$/.test(String(body.language)) ? String(body.language) : 'auto');
+      else text = spokenMarks(text);
+      const withSnippets = (t: string) => (prefs.snippets.length ? applySnippets(t, prefs.snippets).text : t);
+      if (body.polish === false) return json(res, 200, { text: withSnippets(text) });
       try {
         return json(res, 200, { text: await cleanup(text, ctx.person, boxDraftOf(body.before, body.after)) });
       } catch (e) {
-        return json(res, 503, { error: (e as Error).message, text });
+        return json(res, 503, { error: (e as Error).message, text: withSnippets(text) });
       }
     }
     // A voice message (voice.ts): saved and transcribed in the background; the reply or new task carries its id.
@@ -285,7 +292,7 @@ export function register(router: Router) {
         chunks.push(chunk as Buffer);
       }
       if (!dictationStatus(ctx.person).installed) return json(res, 503, { error: 'Speech to text is not set up on this Taskdesk.' });
-      if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Behavior).' });
+      if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Voice).' });
       try {
         // `before`/`after`: the box's text around the cursor (dictation into a box), for the clean-up.
         return json(res, 200, saveVoice(Buffer.concat(chunks), ctx.person, url.searchParams.get('lang') ?? 'auto', boxDraftOf(url.searchParams.get('before'), url.searchParams.get('after'))));
@@ -309,7 +316,7 @@ export function register(router: Router) {
         return json(res, 200, { ...s, installed: s.installed && !off, off, languages: languagesOf(speechPrefs(ctx.person), getSettings(ctx.person).language) });
       }
       if (method === 'POST') {
-        if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Behavior).' });
+        if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Voice).' });
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of req) {
@@ -331,18 +338,44 @@ export function register(router: Router) {
       const p = ctxPerson(ctx);
       // addsAccounts: the app (also the phone) adds Claude accounts and provider keys through the API here (a single
       // computer, or a shared server); a single-user server takes them in its env file.
-      if (!p) return json(res, 200, { person: null, name: userName(), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, caps: capsFor(ctx) });
-      return json(res, 200, { person: p.id, name: p.name, admin: p.admin, multiplayer: true, addsAccounts: true, people: publicPeople(), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, caps: capsFor(ctx) });
+      // `tailscale`: this device came over Tailscale, the apps show the banner of the release before it goes (TAS-298).
+      const tailscale = viaTailscale(req) ? { tailscale: true } : {};
+      if (!p) return json(res, 200, { ...tailscale, person: null, name: userName(), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, caps: capsFor(ctx) });
+      // The picture of the person's sign-in account, as `tailscale serve` names it (trusted like the login header: only
+      // on serve's socket, only once): kept as a copy in the background; everyone's apps load the people again then.
+      const pic = viaUnixSocket(req) ? singleHeader(req, PIC_HEADER) : null;
+      if (pic) void noteSsoPicture(p.id, pic).then((changed) => changed && broadcast({ type: 'me' }));
+      return json(res, 200, { ...tailscale, person: p.id, name: p.name, admin: p.admin, avatar: avatarUrl(p.id), multiplayer: true, addsAccounts: true, people: withAvatars(publicPeople()), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, caps: capsFor(ctx) });
     }
     // Multiplayer: who is on this Taskdesk (names and colors for owners and authors); single-user: nobody.
     if (parts[1] === 'people' && parts.length === 2 && method === 'GET') {
-      return json(res, 200, isMultiplayer() ? listPeople().map((p) => ({ id: p.id, name: p.name, ...(p.color ? { color: p.color } : {}) })) : []);
+      return json(res, 200, isMultiplayer() ? withAvatars(listPeople().map((p) => ({ id: p.id, name: p.name, ...(p.color ? { color: p.color } : {}) }))) : []);
+    }
+    // The person's own profile picture: GET what is set, POST {data: base64 image} to upload, {mode: 'sso'} to
+    // go back to the sign-in account's picture. Without either picture the apps draw the initial. Like the name, never an agent's: it is how people see each other.
+    if (parts[1] === 'profile-picture' && parts.length === 2) {
+      if (!isMultiplayer()) return json(res, 404, { error: 'A shared server only.' });
+      const me = ctxPerson(ctx);
+      if (!me) return json(res, 403, { error: 'You are not a person of this server.' });
+      if (method === 'GET') return json(res, 200, avatarState(me.id));
+      if (method !== 'POST') return false;
+      if (ctx.actor.kind === 'agent' || ctx.via || !actingPerson(ctx)) return json(res, 403, { error: 'Only the person changes their profile picture.' });
+      const body = await readBody(req, 2 * 1024 * 1024);
+      try {
+        if (typeof body.data === 'string') setUpload(me.id, Buffer.from(body.data.replace(/^data:[^,]*,/, ''), 'base64'));
+        else if (body.mode === 'sso') await useSsoPicture(me.id);
+        else return json(res, 400, { error: 'data or mode sso is needed.' });
+      } catch (e) {
+        return json(res, 400, { error: (e as Error).message });
+      }
+      broadcast({ type: 'me' });
+      return json(res, 200, avatarState(me.id));
     }
     // An admin renames another person (POST /api/people/<id> {name}); everyone renames only themselves (POST /api/settings
     // {name}). Never an agent: names are how people see each other.
     if (parts[1] === 'people' && parts.length === 3 && method === 'POST') {
       if (!isMultiplayer()) return json(res, 404, { error: 'A shared server only.' });
-      if (!isAdmin(ctx) || ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only an admin renames another person (everyone renames themselves in Settings › General).' });
+      if (!isAdmin(ctx) || ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only an admin renames another person (everyone renames themselves in Settings › Profile).' });
       const body = await readBody(req);
       const p = renamePerson(parts[2], typeof body.name === 'string' ? body.name : '');
       if (!p) return json(res, 400, { error: 'An existing person and a name of one line.' });
@@ -367,9 +400,17 @@ export function register(router: Router) {
     }
     if (parts[1] === 'awake' && method === 'GET') return json(res, 200, awakeStatus());
     // Settings › Load: the last 1 to 30 days of one-minute samples as chart buckets, stats and the upgrade verdict.
+    // Server mode: `computer` names the person's paired computer (null without one); `?machine=computer` gives its
+    // history instead of the server's (loadhistory.ts keeps it while the computer is online).
     if (parts[1] === 'system' && parts[2] === 'history' && method === 'GET') {
       const days = Math.min(30, Math.max(1, Math.round(Number(url.searchParams.get('days')) || 7)));
-      return json(res, 200, loadHistory(days));
+      const paired = isServer() ? macStatusOf(ctx.person).paired : null;
+      const computer = paired ? { name: paired.name } : null;
+      if (url.searchParams.get('machine') === 'computer') {
+        if (!paired) return json(res, 404, { error: 'No computer is paired.' });
+        return json(res, 200, { ...loadHistory(days, computerDir(ctx.person)), computer });
+      }
+      return json(res, 200, { ...loadHistory(days), computer });
     }
     if (parts[1] === 'system' && method === 'GET' && parts.length === 2) return json(res, 200, DEMO ? DEMO_SYSTEM : await systemStatus());
     if (parts[1] === 'system' && parts[2] === 'fix' && method === 'POST') {
@@ -382,13 +423,15 @@ export function register(router: Router) {
       const s = DEMO ? DEMO_SYSTEM : await systemStatus();
       const problems = systemProblems(s);
       if (!problems.length) return json(res, 400, { error: 'Disk, memory and CPU are fine right now.' });
+      // The person's default for new tasks; on Automatic (no saved pick) the provider Automatic starts on, not Claude:
+      // a person on ChatGPT or Gemini alone has no Claude to run it.
       const use = getSettings().use;
-      const provider = use && listProviders().some((p) => p.id === use.provider) ? use.provider : 'claude';
+      const provider = use && listProviders().some((p) => p.id === use.provider) ? use.provider : defaultProvider(me ?? null).provider;
       const model = await modelFor(getProvider(provider), provider === use?.provider ? use.model : undefined);
       if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(provider).name} first.` });
       const task = createTask({
         prompt: systemFixPrompt(ctxPerson(ctx)?.name ?? userName(), problems), cwd: homeOf(ctx), provider, model, place: 'mac',
-        title: `Free up ${problemNames(s)} on ${isServer() ? 'this server' : 'this Mac'}`, systemFix: true, ...origin(ctx),
+        title: `Free up ${problemNames(s)} on ${isServer() ? 'this server' : 'this computer'}`, systemFix: true, ...origin(ctx),
       });
       void sendAs(ctx, task.id, task.prompt, 'continue');
       return json(res, 200, task);
@@ -406,7 +449,12 @@ export function register(router: Router) {
       const rows = readRoutes(since, until, ctx.person);
       const outcomes = routeOutcomes(rows, (id) => (getTask(id) ? getEvents(id).filter((e) => e.kind === 'user').length : undefined));
       const count = (v: string) => outcomes.filter((o) => o.verdict === v).length;
-      return json(res, 200, { summary: { tasks: outcomes.length, sonnet: outcomes.filter((o) => o.start === 'sonnet').length, opus: outcomes.filter((o) => o.start === 'opus').length, underPicks: count('under-pick'), check: count('check') }, outcomes, rows });
+      const effort = {
+        low: outcomes.filter((o) => o.startEffort === 'low').length,
+        medium: outcomes.filter((o) => o.startEffort === 'medium').length,
+        high: outcomes.filter((o) => o.startEffort === 'high').length,
+      };
+      return json(res, 200, { summary: { tasks: outcomes.length, sonnet: outcomes.filter((o) => o.start === 'sonnet').length, opus: outcomes.filter((o) => o.start === 'opus').length, effort, underPicks: count('under-pick'), check: count('check') }, outcomes, rows });
     }
     if (parts[1] === 'setup' && method === 'GET') return json(res, 200, await setupCheck(ctx));
     if (parts[1] === 'build') {
@@ -422,7 +470,7 @@ export function register(router: Router) {
       const cwd = expandHome(String(body.cwd || homeOf(ctx)), homeOf(ctx));
       if (me && !insideHome(me, cwd)) return json(res, 400, { error: 'Pick a folder in your home folder.' });
       // claude: Claude Code itself (for /mcp sign-ins of connectors), else a shell.
-      const id = openTerminal({ cwd, ...(body.claude === true ? { command: 'claude' } : {}) });
+      const id = openTerminal({ cwd, ...(body.claude === true ? { command: 'claude' } : {}), person: !byAgent(ctx) });
       trackTerminal(id, ctx.person);
       return json(res, 200, { terminalId: id });
     }
@@ -440,4 +488,16 @@ function uiBuild(): string {
   } catch {
     return '0'; // not built
   }
+}
+
+/** The value of exactly one header of this name, or null (missing, sent twice, or empty). */
+function singleHeader(req: http.IncomingMessage, name: string): string | null {
+  let value: string | null = null;
+  let count = 0;
+  for (let i = 0; i + 1 < req.rawHeaders.length; i += 2) {
+    if (req.rawHeaders[i].toLowerCase() !== name) continue;
+    count++;
+    value = req.rawHeaders[i + 1];
+  }
+  return count === 1 && value?.trim() ? value.trim() : null;
 }

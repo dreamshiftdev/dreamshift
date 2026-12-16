@@ -48,6 +48,11 @@ class DockTest {
         assertNull(both.proposal)
         assertEquals(q.id, both.ask?.id)
         assertEquals(Dock(), Cards.dockOf(listOf(user("a"), q), false))
+        // A takeover offered to me stays on an archived task (web/dock.test.ts).
+        val offer = ask("Take over X?", proposal = Proposal("takeover", to = "ben"))
+        assertEquals(offer.id, Cards.dockOf(listOf(user("a"), q, offer), false, "ben").proposal?.id)
+        assertNull(Cards.dockOf(listOf(user("a"), q, offer), false, "ana").proposal)
+        assertNull(Cards.dockOf(listOf(user("a"), q, offer), false).proposal)
     }
 
     @Test fun doneCardStaysThroughSideQuestions() {
@@ -60,6 +65,14 @@ class DockTest {
         assertEquals(d.id, Cards.openDoneOf(listOf(user("a"), d, user("Now do Y", hidden = "rewound")))?.id)
         assertEquals(d.id, Cards.openDoneOf(listOf(user("a"), d, user("restarted", by = "system")))?.id)
         assertEquals(d.id, Cards.openDoneOf(listOf(user("a"), d, user("Why X?", asks = true), said("Because.")))?.id)
+    }
+
+    @Test fun emptyVoiceDoesNotCloseDoneCard() {
+        val d = done()
+        assertEquals(d.id, Cards.openDoneOf(listOf(user("a"), d, user("", voice = "empty")))?.id)
+        // A voice message on its way moves on, as it answers a question card before it.
+        assertNull(Cards.openDoneOf(listOf(user("a"), d, user("", voice = "pending"))))
+        assertNull(Cards.openDoneOf(listOf(user("a"), d, user("more"))))
     }
 
     @Test fun archiveUnderTheLastText() {
@@ -157,6 +170,9 @@ class DockTest {
         val t = ask("Name?", answered = true, input = InputField())
         val named = user("Atlas?", asks = true)
         assertEquals(named.id, Cards.cardAnswers(listOf(t, named))[t.id]?.evId)
+        // A card the orchestrator answered: no later message of the person is its answer.
+        val o = ask("Region?", answered = true).copy(byOrchestrator = true)
+        assertNull(Cards.cardAnswers(listOf(o, user("EU")))[o.id])
     }
 
     @Test fun voiceMessageOnItsWayAnswersTheCardBefore() {

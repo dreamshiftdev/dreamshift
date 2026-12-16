@@ -55,7 +55,7 @@ class BotsTodosTest {
         assertFalse(same.changed(info))
         val e = same.copy(name = "Finder", budget = "")
         assertTrue(e.changed(info))
-        assertEquals(mapOf("face" to "🔭", "name" to "Finder", "job" to "Finds customers", "budget" to 0.0, "level" to 1), e.body())
+        assertEquals(mapOf("face" to "🔭", "name" to "Finder", "job" to "Finds customers", "budget" to 0.0, "level" to 1, "company" to "", "unit" to ""), e.body())
         assertEquals("🔭 Finder", e.title("🔭 Scout", info))
         assertNull("a title the person changed stays", e.title("Lead finder", info))
         // A drawn glyph face has no text form: the title is just the name, and its color comes from the face.
@@ -69,9 +69,21 @@ class BotsTodosTest {
 
     @Test fun newTask() {
         repeat(50) { assertTrue(NewTaskRules.newId().matches(Regex("^[0-9a-f]{8}$"))) }
-        assertEquals("New task", NewTaskRules.title("  \n"))
+        assertEquals("New chat", NewTaskRules.title("  \n"))
         assertEquals("Fix the login", NewTaskRules.title("Fix the login\nand the tests"))
+        assertEquals("Fix the login", NewTaskRules.title("[image #1] [image #2] Fix the login"))
+        assertEquals("Fix the login", NewTaskRules.title("[image #1]\n\nFix the login"))
+        assertEquals("New chat", NewTaskRules.title("[image #1]"))
         assertEquals("x".repeat(77) + "…", NewTaskRules.title("x".repeat(100)))
+    }
+
+    /** New tasks that did not start wait in a list (web/newdraft.test.ts): each empty New task takes one, its project's first. */
+    @Test fun failedStartsWait() {
+        val waiting = listOf("Check the totals" to "reports", "Write the release notes" to null)
+        assertNull(NewTaskRules.take(waiting, "docs") { it.second })
+        val (first, rest) = NewTaskRules.take(waiting, null) { it.second }!!
+        assertEquals("Check the totals", first.first)
+        assertEquals(listOf("Write the release notes" to null), rest)
     }
 
     /** #1106: the chat of a new task reads before its create reached the server; that 404 is no error line. */
@@ -88,9 +100,9 @@ class BotsTodosTest {
 
     /** #1106: an error line a read left goes with the next read that works; an action's error stays. */
     @Test fun errorLineAfterGoodRead() {
-        assertNull(NewTaskRules.afterGoodRead("No such task", "No such task"))
+        assertNull(NewTaskRules.afterGoodRead("No such chat", "No such chat"))
         assertEquals("Only the owner can do this.", NewTaskRules.afterGoodRead("Only the owner can do this.", null))
-        assertEquals("Not sent", NewTaskRules.afterGoodRead("Not sent", "No such task"))
+        assertEquals("Not sent", NewTaskRules.afterGoodRead("Not sent", "No such chat"))
         assertNull(NewTaskRules.afterGoodRead(null, null))
     }
 

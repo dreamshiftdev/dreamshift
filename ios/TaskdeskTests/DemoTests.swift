@@ -15,13 +15,56 @@ final class DemoTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(tasks.count, 8)
         for t in tasks { _ = try JSONDecoder().decode([ChatEvent].self, from: get("/api/tasks/\(t.id)/events")) }
         let me = try JSONDecoder().decode(Me.self, from: get("/api/me"))
-        XCTAssertEqual(me.caps?.vault, false)
+        XCTAssertEqual(me.caps?.vault, true)
         _ = try JSONDecoder().decode(TodosPage.self, from: get("/api/todos"))
+        _ = try JSONDecoder().decode(IssueList.self, from: get("/api/issues"))
         _ = try JSONDecoder().decode([Folder].self, from: get("/api/folders"))
         _ = try JSONDecoder().decode([PlaceItem].self, from: get("/api/places"))
         _ = try JSONDecoder().decode(UsageSummary.self, from: get("/api/usage?days=7"))
         _ = try JSONDecoder().decode([AccountUsage].self, from: get("/api/accounts"))
         XCTAssertThrowsError(try get("/api/vault/requests"))
+    }
+
+    /// The demo shows exactly the sample tasks, to-dos and issues of web/demo.json (the file every app shares), and every
+    /// relative time of it (`ago`, `remindInDays`, `dueInDays`, …) is resolved: none of its keys reach an answer.
+    func testSameAsSharedFile() throws {
+        let url = try XCTUnwrap(Bundle(for: DemoTests.self).url(forResource: "demo", withExtension: "json"))
+        let shared = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        func pairs(_ list: Any?, _ title: String) -> [String] {
+            ((list as? [[String: Any]]) ?? []).map { "\($0["id"] as? String ?? "")|\($0[title] as? String ?? "")" }
+        }
+        let tasks = try JSONSerialization.jsonObject(with: get("/api/tasks")) as? [[String: Any]] ?? []
+        let todos = try JSONSerialization.jsonObject(with: get("/api/todos")) as? [String: Any] ?? [:]
+        let issues = try JSONSerialization.jsonObject(with: get("/api/issues")) as? [String: Any] ?? [:]
+        XCTAssertFalse(tasks.isEmpty)
+        XCTAssertEqual(pairs(tasks, "title"), pairs(shared["tasks"], "title"))
+        XCTAssertEqual(pairs(todos["todos"], "text"), pairs(shared["todos"], "text"))
+        XCTAssertEqual(pairs(todos["groups"], "name"), pairs(shared["todoGroups"], "name"))
+        XCTAssertEqual(pairs(issues["issues"], "text"), pairs(shared["issues"], "text"))
+        XCTAssertEqual(pairs(issues["groups"], "name"), pairs(shared["issueGroups"], "name"))
+
+        let relative: Set<String> = ["ago", "remindInDays", "pinnedAgo", "dueInDays", "dueTime", "doneAgo", "folder"]
+        for row in tasks + (todos["todos"] as? [[String: Any]] ?? []) + (issues["issues"] as? [[String: Any]] ?? []) {
+            XCTAssertTrue(relative.isDisjoint(with: row.keys), "\(row["id"] ?? "") still has \(relative.intersection(row.keys))")
+        }
+        // Each relative time became a real one: tasks have their folder and time, Later and pins are set.
+        let now = Date().timeIntervalSince1970 * 1000
+        for t in try JSONDecoder().decode([TaskItem].self, from: get("/api/tasks")) {
+            XCTAssertTrue(t.cwd.hasPrefix(shared["dir"] as? String ?? "-"), t.id)
+            XCTAssertLessThanOrEqual(t.updatedAt, now)
+        }
+        let t7 = tasks.first { $0["id"] as? String == "t7" }
+        XCTAssertGreaterThan(t7?["remindAt"] as? Double ?? 0, now, "remindInDays puts it in Later")
+        XCTAssertNotNil((tasks.first { $0["id"] as? String == "t6" })?["pins"] as? [String: Double])
+        let page = try JSONDecoder().decode(TodosPage.self, from: get("/api/todos"))
+        XCTAssertEqual(page.todos.first { $0.id == "o1" }?.due, TodoRules.dayString(Date()) + "T17:00")
+        XCTAssertEqual(page.todos.first { $0.id == "o3" }?.due?.count, 10, "a day without a time")
+        XCTAssertNotNil(page.todos.first { $0.id == "o4" }?.doneAt)
+        let list = try JSONDecoder().decode(IssueList.self, from: get("/api/issues"))
+        XCTAssertEqual(list.issues.first { $0.key == "CO-9" }?.due, TodoRules.dayString(Date()))
+        XCTAssertNotNil(list.issues.first { $0.key == "CO-8" }?.doneAt)
+        // The tasks that work at the start come back with the shared done card.
+        XCTAssertEqual(Set(((shared["working"] as? [String: Any]) ?? [:]).keys), Set(tasks.filter { $0["busy"] as? Bool == true }.compactMap { $0["id"] as? String }))
     }
 
     func testReplyWorksThenNewTask() throws {
@@ -38,6 +81,54 @@ final class DemoTests: XCTestCase {
         try post("/api/tasks/\(made.id)/archive", [:])
         let all = try JSONDecoder().decode([TaskItem].self, from: get("/api/tasks"))
         XCTAssertEqual(all.first { $0.id == made.id }?.status, "archived")
+    }
+
+    /// `-demoTeam 1` (the shots of Bot settings and the takeover card): a shared server whose Bots decode, a takeover
+    /// card shown only to Alice, and Take it over makes the Bot hers.
+    func testTeamFlavour() throws {
+        UserDefaults.standard.set(true, forKey: "demoTeam")
+        defer { UserDefaults.standard.removeObject(forKey: "demoTeam"); Demo.reset() }
+        Demo.reset()
+        let me = try JSONDecoder().decode(Me.self, from: get("/api/me"))
+        XCTAssertTrue(me.multiplayer)
+        XCTAssertEqual(try JSONDecoder().decode([PersonItem].self, from: get("/api/people")).count, 3)
+        let bots = try JSONDecoder().decode([BotStats].self, from: get("/api/bots"))
+        XCTAssertEqual(bots.first { $0.id == "b1" }?.bot.unit, "Engineering / Platform")
+        XCTAssertEqual(bots.first { $0.id == "b1" }?.bot.team, ["bob"])
+        let b2 = try JSONDecoder().decode([TaskItem].self, from: get("/api/tasks")).first { $0.id == "b2" }
+        XCTAssertEqual(b2?.ownerOffer?.to, "demo")
+        let card = try JSONDecoder().decode([ChatEvent].self, from: get("/api/tasks/b2/events")).first { $0.proposal?.kind == "takeover" }
+        XCTAssertTrue(Takeover.shown(card?.proposal, me: "demo"))
+        XCTAssertFalse(Takeover.shown(card?.proposal, me: "bob"))
+        try post("/api/tasks/b2/reply", ["text": Takeover.yes, "askId": card?.id ?? "", "mode": "continue"])
+        let after = try JSONDecoder().decode([TaskItem].self, from: get("/api/tasks")).first { $0.id == "b2" }
+        XCTAssertEqual(after?.owner, "demo")
+        XCTAssertNil(after?.ownerOffer)
+        XCTAssertEqual(try JSONDecoder().decode([ChatEvent].self, from: get("/api/tasks/b2/events")).first { $0.id == card?.id }?.answered, true)
+    }
+
+    /// #1813: the card payment of "Renew the domain" (t12) shows through /api/vault, like Android's demo, and
+    /// approving or denying it answers the task like a real card_fill would.
+    func testCardPaymentApproval() throws {
+        // Reading the chat (ChatCache.prefetch does that for the newest chats at launch) asks nothing yet.
+        _ = try get("/api/tasks/t12/events")
+        XCTAssertEqual(try JSONDecoder().decode(LoginsEnvelope.self, from: get("/api/vault")).logins?.grants.isEmpty, true)
+        try post("/api/tasks/t12/seen", ["unread": false]) // opening the chat asks, as login_fill/card_fill would
+        let logins = try JSONDecoder().decode(LoginsEnvelope.self, from: get("/api/vault")).logins
+        let grant = logins?.grants.first { $0.id == "demo-pay" }
+        XCTAssertEqual(grant?.taskId, "t12")
+        XCTAssertEqual(grant?.state, "pending")
+        XCTAssertEqual(grant?.kind, "card")
+        XCTAssertEqual(grant?.amount, "$12.00")
+        XCTAssertNotNil(grant?.shown, "the signed text decodes (v2, same id and rev)")
+
+        try post("/api/vault/logins/demo-pay/approve", [:])
+        let after = try JSONDecoder().decode(LoginsEnvelope.self, from: get("/api/vault")).logins
+        XCTAssertEqual(after?.grants.first { $0.id == "demo-pay" }?.state, "active")
+        let t = try JSONDecoder().decode([TaskItem].self, from: get("/api/tasks")).first { $0.id == "t12" }
+        XCTAssertEqual(t?.pending, "done")
+        let events = try JSONDecoder().decode([ChatEvent].self, from: get("/api/tasks/t12/events"))
+        XCTAssertTrue(events.contains { $0.text?.contains("Paid $12.00") == true })
     }
 
     func testRequestsToTheDemoHostStayInTheApp() async throws {

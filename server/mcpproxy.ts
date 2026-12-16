@@ -13,7 +13,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -41,13 +41,26 @@ let cache: Record<string, Cached> | null = null;
 function loadCache(): Record<string, Cached> {
   if (!cache) {
     try {
-      cache = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')) as Record<string, Cached>;
+      const raw: unknown = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
+      cache = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, Cached>) : {};
+      for (const [key, entry] of Object.entries(cache)) {
+        if (!Number.isFinite(entry?.at) || !entry.lists || typeof entry.lists !== 'object' || Array.isArray(entry.lists)) delete cache[key];
+      }
     } catch {
       cache = {};
     }
   }
   return cache;
 }
+const fresh = (c: Cached | undefined) => !!c && Date.now() - c.at < CACHE_TTL;
+
+/** Reconnecting refreshes the handshake, not the age of the lists. Discard expired lists together. */
+function currentEntry(key: string): Cached {
+  const entries = loadCache();
+  if (!fresh(entries[key])) entries[key] = { at: Date.now(), lists: {} };
+  return entries[key];
+}
+
 let saveTimer: NodeJS.Timeout | null = null;
 /** Entries unused this long go when the file is written: a stale entry is fetched again at its next use anyway, and
  *  without this the file only grew (one server: 48 MB, 185 of 191 entries past CACHE_TTL), rewritten whole each time. */
@@ -104,15 +117,19 @@ function oauthKey(item: Record<string, unknown> | null, name: string, url: strin
 }
 
 /** OAuth for an HTTP connector with this Mac's login. A refresh is written back, so Claude Code here keeps working. */
-function keychainAuth(name: string, url: string): OAuthClientProvider {
+export function keychainAuth(name: string, url: string): OAuthClientProvider {
   let kept: OAuthEntry | null = null; // a refresh the Keychain did not take
-  const entry = (): OAuthEntry | null => {
+  // The SDK reads redirectUrl and clientMetadata sync, after it awaited clientInformation(): the last read's value.
+  let redirectUri: string | undefined;
+  const entry = async (): Promise<OAuthEntry | null> => {
     if (kept) return kept;
-    const item = readLive();
+    const item = await readLive();
     const k = oauthKey(item, name, url);
-    return k ? ((item!.mcpOAuth as Record<string, OAuthEntry>)[k] ?? null) : null;
+    const e = k ? ((item!.mcpOAuth as Record<string, OAuthEntry>)[k] ?? null) : null;
+    redirectUri = e?.redirectUri;
+    return e;
   };
-  const redirect = () => entry()?.redirectUri ?? 'http://localhost/callback';
+  const redirect = () => redirectUri ?? 'http://localhost/callback';
   return {
     get redirectUrl() {
       return redirect();
@@ -120,12 +137,12 @@ function keychainAuth(name: string, url: string): OAuthClientProvider {
     get clientMetadata() {
       return { redirect_uris: [redirect()], client_name: 'Claude Code' };
     },
-    clientInformation() {
-      const e = entry();
+    async clientInformation() {
+      const e = await entry();
       return e?.clientId ? { client_id: e.clientId, ...(e.clientSecret ? { client_secret: e.clientSecret } : {}) } : undefined;
     },
-    tokens() {
-      const e = entry();
+    async tokens() {
+      const e = await entry();
       if (!e?.accessToken) return undefined;
       return {
         access_token: e.accessToken,
@@ -134,10 +151,10 @@ function keychainAuth(name: string, url: string): OAuthClientProvider {
         ...(e.expiresAt ? { expires_in: Math.max(0, Math.round((e.expiresAt - Date.now()) / 1000)) } : {}),
       };
     },
-    saveTokens(t) {
+    async saveTokens(t) {
       const fresh = { accessToken: t.access_token, ...(t.refresh_token ? { refreshToken: t.refresh_token } : {}), ...(t.expires_in ? { expiresAt: Date.now() + t.expires_in * 1000 } : {}) };
       try {
-        updateLive((item) => {
+        await updateLive((item) => {
           const k = oauthKey(item, name, url);
           if (!k) return;
           const all = item.mcpOAuth as Record<string, OAuthEntry>;
@@ -145,7 +162,7 @@ function keychainAuth(name: string, url: string): OAuthClientProvider {
         });
         kept = null;
       } catch (e) {
-        kept = { ...(entry() ?? {}), ...fresh };
+        kept = { ...((await entry()) ?? {}), ...fresh };
         console.error(`taskdesk: ${name}: the refreshed login could not be saved to the Keychain (${(e as Error).message}); it is kept in memory`);
       }
     },
@@ -177,26 +194,36 @@ export class MacStdioTransport implements Transport {
   async start() {
     const p = spawnOnMac(this.o.person, { argv: this.o.argv, cwd: '~', taskId: 'mcp', label: this.o.label, kind: 'tool' });
     this.proc = p;
-    p.stdout.on('data', (d: Buffer) => {
-      this.buf.append(d);
-      for (;;) {
-        let m: JSONRPCMessage | null;
-        try {
-          m = this.buf.readMessage();
-        } catch (e) {
-          this.onerror?.(e as Error);
-          continue;
-        }
-        if (!m) break;
-        this.onmessage?.(m);
-      }
-    });
+    p.stdout.on('data', (d: Buffer) => this.onData(d));
     p.stderr.on('data', () => {});
     p.on('error', (e: Error) => this.onerror?.(e));
     p.once('exit', () => {
       this.proc = null;
       this.onclose?.();
     });
+  }
+  /** One chunk of the computer process's output: every complete message to `onmessage`. Over the read buffer's limit
+   *  (10 MiB unread, such as one huge tool result) `append` throws; the error goes to `onerror` and this process ends,
+   *  as the SDK's own stdio transport does, so one connector fails and the service keeps running (#1864). */
+  onData(d: Buffer) {
+    try {
+      this.buf.append(d);
+    } catch (e) {
+      this.onerror?.(e as Error);
+      this.close().catch(() => {});
+      return;
+    }
+    for (;;) {
+      let m: JSONRPCMessage | null;
+      try {
+        m = this.buf.readMessage();
+      } catch (e) {
+        this.onerror?.(e as Error);
+        continue;
+      }
+      if (!m) break;
+      this.onmessage?.(m);
+    }
   }
   async send(m: JSONRPCMessage) {
     const p = this.proc;
@@ -233,7 +260,7 @@ async function openTransport(name: string, cfg: Cfg, cwd: string): Promise<Trans
   throw new Error(`${name}: connector type "${type}" is not supported on another place`);
 }
 
-type Up = { client: Promise<Client>; last: number; timer: NodeJS.Timeout | null };
+type Up = { client: Promise<Client>; last: number; timer: NodeJS.Timeout | null; /** Calls running on this connection now. */ busy: number };
 const ups = new Map<string, Up>();
 /** The processes of the shared local connectors, stopped when the service exits. */
 const pids = new Set<number>();
@@ -250,6 +277,7 @@ process.on('exit', () => {
 function closeUp(key: string) {
   const u = ups.get(key);
   if (!u) return;
+  if (u.timer) clearTimeout(u.timer);
   ups.delete(key);
   void u.client.then((c) => c.close()).catch(() => {});
 }
@@ -273,25 +301,31 @@ function upstream(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: st
           ups.delete(key);
         }
       };
-      const entry = (loadCache()[cacheKey] ??= { at: Date.now(), lists: {} });
+      const entry = currentEntry(cacheKey);
       entry.init = { capabilities: c.getServerCapabilities() ?? {}, serverInfo: c.getServerVersion() ?? { name, version: '0' }, instructions: c.getInstructions() };
-      entry.at = Date.now();
       saveCache();
       return c;
     })();
     client.catch(() => {
       if (ups.get(key)?.client === client) ups.delete(key);
     });
-    u = { client, last: Date.now(), timer: null };
+    u = { client, last: Date.now(), timer: null, busy: 0 };
     ups.set(key, u);
   }
   u.last = Date.now();
   if (u.timer) clearTimeout(u.timer);
-  const mine = u;
-  u.timer = setTimeout(() => {
-    if (ups.get(key) === mine && Date.now() - mine.last >= IDLE_MS) closeUp(key);
-  }, IDLE_MS + 1000);
+  armIdle(key, u, IDLE_MS + 1000);
   return u.client;
+}
+
+/** Closes the connection once it has been idle for IDLE_MS; a connection with a call running is never idle. */
+function armIdle(key: string, u: Up, ms: number) {
+  u.timer = setTimeout(() => {
+    if (ups.get(key) !== u) return;
+    const idle = u.busy > 0 ? 0 : Date.now() - u.last;
+    if (idle >= IDLE_MS) closeUp(key);
+    else armIdle(key, u, IDLE_MS - idle + 1000);
+  }, ms);
 }
 
 /** A connector that runs on the person's Mac (not on a Windows PC or a Linux desktop): macOS-only notes apply. */
@@ -299,8 +333,36 @@ const macOs = (cfg: Cfg) => (cfg.type as string | undefined) === 'mac' && (!cfg.
 
 type Req = { jsonrpc: '2.0'; id: string | number; method: string; params?: Record<string, unknown> };
 
-async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: string, m: Req): Promise<{ result?: unknown; error?: { code: number; message: string; data?: unknown } }> {
-  const fresh = (c: Cached | undefined) => !!c && Date.now() - c.at < CACHE_TTL;
+/** One request on the shared connection. A 404 for its session means the server forgot it (restart, expiry) and did not
+ *  handle the request, so it is sent once more on a new connection. The old one closes after its last call: closing it
+ *  earlier would fail the calls still waiting on it, which get their own 404. */
+async function request(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: string, m: Req, signal?: AbortSignal, again = false) {
+  if (signal?.aborted) throw signal.reason ?? new Error('Cancelled');
+  const client = await upstream(key, cacheKey, name, cfg, cwd);
+  if (signal?.aborted) throw signal.reason ?? new Error('Cancelled');
+  const running = ups.get(key);
+  if (running) running.busy++;
+  try {
+    return await client.request({ method: m.method, params: m.params } as never, ResultSchema, { signal, timeout: CALL_TIMEOUT, resetTimeoutOnProgress: true });
+  } catch (e) {
+    const lost = e instanceof StreamableHTTPError && e.code === 404 && !!client.transport?.sessionId;
+    if (!lost || again) throw e;
+    // Another call may have opened the new connection already: that one stays.
+    if (running && ups.get(key) === running) {
+      if (running.timer) clearTimeout(running.timer);
+      ups.delete(key);
+    }
+  } finally {
+    if (running) {
+      running.busy--;
+      running.last = Date.now();
+      if (!running.busy && ups.get(key) !== running) void client.close().catch(() => {});
+    }
+  }
+  return request(key, cacheKey, name, cfg, cwd, m, signal, true);
+}
+
+async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: string, m: Req, signal?: AbortSignal): Promise<{ result?: unknown; error?: { code: number; message: string; data?: unknown } }> {
   const cached = loadCache()[cacheKey];
   if (m.method === 'ping') return { result: {} };
   if (m.method === 'initialize') {
@@ -308,10 +370,9 @@ async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd
       const c = await upstream(key, cacheKey, name, cfg, cwd);
       // A connector already running (its upstream kept) does not run upstream's first-start code again: renew the
       // entry here, also when pruneCache took it while the connector ran.
-      const entry = (loadCache()[cacheKey] ??= { at: Date.now(), lists: {} });
-      if (!fresh(entry) || !entry.init) {
+      const entry = currentEntry(cacheKey);
+      if (!entry.init) {
         entry.init = { capabilities: c.getServerCapabilities() ?? {}, serverInfo: c.getServerVersion() ?? { name, version: '0' }, instructions: c.getInstructions() };
-        entry.at = Date.now();
         saveCache();
       }
     }
@@ -322,10 +383,9 @@ async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd
   }
   const isList = m.method.endsWith('/list') && !m.params?.cursor;
   if (isList && fresh(cached) && cached!.lists[m.method]) return { result: cached!.lists[m.method] };
-  const client = await upstream(key, cacheKey, name, cfg, cwd);
-  const result = await client.request({ method: m.method, params: m.params } as never, ResultSchema, { timeout: CALL_TIMEOUT, resetTimeoutOnProgress: true });
+  const result = await request(key, cacheKey, name, cfg, cwd, m, signal);
   if (isList) {
-    const entry = (loadCache()[cacheKey] ??= { at: Date.now(), lists: {} });
+    const entry = currentEntry(cacheKey);
     // The same list again (the common case) changes nothing on disk: no rewrite of the whole file.
     if (JSON.stringify(entry.lists[m.method]) !== JSON.stringify(result)) {
       entry.lists[m.method] = result;
@@ -372,15 +432,71 @@ export type ProxyOpts = {
   cacheKey?: string;
 };
 
+/**
+ * The kit's own entry for a connector of this computer (`connectors.json`: its account, email, scopes …), or '' when
+ * the kit does not manage it. A kit connector's address stays the same when its account changes (`taskdesk add google
+ * --account x --email new@…`), so without this the cached initialize (whose instructions name the account) and lists
+ * of the old account were served to new sessions for up to a day. Person-scoped names (`name@person`) are left out:
+ * their kit is the person's own, not the one in this home.
+ */
+let kitFile: { path: string; mtimeMs: number; connectors: Record<string, unknown> } | null = null;
+export function kitStamp(name: string, file = path.join(process.env.TASKDESK_KIT_HOME ?? path.join(os.homedir(), '.config', 'taskdesk'), 'connectors.json')): string {
+  if (name.includes('@')) return '';
+  const base = name.split('#')[0];
+  let mtimeMs: number;
+  try {
+    mtimeMs = fs.statSync(file).mtimeMs;
+  } catch {
+    return '';
+  }
+  if (!kitFile || kitFile.path !== file || kitFile.mtimeMs !== mtimeMs) {
+    let connectors: Record<string, unknown> = {};
+    try {
+      const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as { connectors?: unknown };
+      if (raw?.connectors && typeof raw.connectors === 'object' && !Array.isArray(raw.connectors)) connectors = raw.connectors as Record<string, unknown>;
+    } catch {
+      // A half-written or broken file: treat it as no kit entry; the next change of the file reads it again.
+    }
+    kitFile = { path: file, mtimeMs, connectors };
+  }
+  const entry = kitFile.connectors[base];
+  return entry === undefined ? '' : JSON.stringify(entry);
+}
+
 export function proxyServer(name: string, config: McpServerConfig, cwd = os.homedir(), opts: ProxyOpts = {}): McpSdkServerConfigWithInstance {
   const cfg = config as Cfg;
-  const key = `${name}:${crypto.createHash('sha1').update(JSON.stringify(cfg) + (cfg.type && cfg.type !== 'stdio' ? '' : cwd)).digest('hex').slice(0, 12)}`;
+  const key = `${name}:${crypto.createHash('sha1').update(JSON.stringify(cfg) + (cfg.type && cfg.type !== 'stdio' ? '' : cwd) + kitStamp(name)).digest('hex').slice(0, 12)}`;
   const cacheKey = opts.cacheKey ?? key;
   let page: number | null = null; // this session's page
+  const inflight = new Map<string | number, AbortController>();
+  const cancelOne = (id: string | number, reason: string) => {
+    const ac = inflight.get(id);
+    if (!ac) return;
+    inflight.delete(id);
+    ac.abort(reason);
+  };
+  const cancelAll = (reason: string) => {
+    for (const [id, ac] of [...inflight]) {
+      inflight.delete(id);
+      ac.abort(reason);
+    }
+  };
   const instance = {
     async connect(t: Transport) {
+      const prevOnClose = t.onclose;
+      t.onclose = () => {
+        cancelAll('Session closed');
+        prevOnClose?.();
+      };
       t.onmessage = (msg: JSONRPCMessage) => {
-        if (!('method' in msg) || !('id' in msg)) return; // notifications and stray responses
+        if ('method' in msg && !('id' in msg)) {
+          if (msg.method === 'notifications/cancelled') {
+            const params = (msg as { params?: { requestId?: string | number; reason?: string } }).params;
+            if (params?.requestId !== undefined) cancelOne(params.requestId, params.reason ?? 'Cancelled');
+          }
+          return;
+        }
+        if (!('method' in msg) || !('id' in msg)) return; // stray responses
         let m = msg as unknown as Req;
         const call = m.method === 'tools/call' ? (m.params as ToolCall | undefined) : undefined;
         const paged = call?.name ? pageTools(cacheKey) : null;
@@ -394,27 +510,35 @@ export function proxyServer(name: string, config: McpServerConfig, cwd = os.home
           void t.send({ jsonrpc: '2.0', id: m.id, result: realPointerRefusal(why, userName(cfg.person ?? null), macOs(cfg)) } as JSONRPCMessage).catch(() => {});
           return;
         }
+        const ac = new AbortController();
+        inflight.set(m.id, ac);
         const tabs = opts.tabs;
         const run = (): Promise<Awaited<ReturnType<typeof answer>>> => {
-          if (!tabs || m.method !== 'tools/call') return answer(key, cacheKey, name, cfg, cwd, m);
+          if (!tabs || m.method !== 'tools/call') return answer(key, cacheKey, name, cfg, cwd, m, ac.signal);
           // One call at a time per browser, so every tab a call touches belongs to its task (chrome-devtools-mcp
           // runs its tools one at a time anyway).
           const prev = callChains.get(key) ?? Promise.resolve();
           const mine = prev
             .catch(() => {})
             .then(async () => {
+              if (ac.signal.aborted) throw ac.signal.reason ?? new Error('Cancelled');
               tabs.mark(tabs.task, call?.name);
               try {
-                return await answer(key, cacheKey, name, cfg, cwd, m);
+                return await answer(key, cacheKey, name, cfg, cwd, m, ac.signal);
               } finally {
                 tabs.mark(null);
               }
             });
-          callChains.set(key, mine.catch(() => {}));
+          const tail = mine.catch(() => {});
+          callChains.set(key, tail);
+          void tail.finally(() => {
+            if (callChains.get(key) === tail) callChains.delete(key);
+          });
           return mine;
         };
         run()
           .then((r) => {
+            if (ac.signal.aborted) return null;
             if (paged && call?.name && r.result && !(r.result as ToolResult).isError) {
               const pid = (m.params as ToolCall).arguments?.pageId;
               if (call.name === 'new_page') page = selectedPage(r.result as ToolResult) ?? page;
@@ -424,16 +548,25 @@ export function proxyServer(name: string, config: McpServerConfig, cwd = os.home
             if (macOs(cfg) && call?.name && r.result) return { ...r, result: withPanelNote(call.name, r.result) };
             return r;
           })
-          .then((r) => t.send({ jsonrpc: '2.0', id: m.id, ...(r.error ? { error: r.error } : { result: r.result }) } as JSONRPCMessage))
+          .then((r) => {
+            if (!r || ac.signal.aborted) return;
+            return t.send({ jsonrpc: '2.0', id: m.id, ...(r.error ? { error: r.error } : { result: r.result }) } as JSONRPCMessage);
+          })
           .catch((e: unknown) => {
+            if (ac.signal.aborted) return;
             const err = e as { code?: unknown; message?: string; data?: unknown };
             const code = typeof err.code === 'number' ? err.code : -32603;
             void t.send({ jsonrpc: '2.0', id: m.id, error: { code, message: err.message ?? String(e), ...(err.data !== undefined ? { data: err.data } : {}) } } as JSONRPCMessage).catch(() => {});
+          })
+          .finally(() => {
+            if (inflight.get(m.id) === ac) inflight.delete(m.id);
           });
       };
       await t.start();
     },
-    async close() {},
+    async close() {
+      cancelAll('Proxy closed');
+    },
   };
   return { type: 'sdk', name, instance } as unknown as McpSdkServerConfigWithInstance;
 }

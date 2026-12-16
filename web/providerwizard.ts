@@ -9,7 +9,7 @@ export type WizardStep = 'provider' | 'identity' | 'config' | 'signin';
 /** Words in the step list (translated where shown). */
 export const STEP_LABEL: Record<WizardStep, string> = {
   provider: 'Provider', // i18n-ignore: tr() at render
-  identity: 'Name', // i18n-ignore: tr() at render
+  identity: 'Account email', // i18n-ignore: tr() at render
   config: 'Settings', // i18n-ignore: tr() at render
   signin: 'Sign in', // i18n-ignore: tr() at render
 };
@@ -104,7 +104,7 @@ export const configProblems = (kind: ProviderKind, v: Values) => fieldsOf(kind).
 /** The steps of an entry. Claude adds an account (its own sign-in), no name or settings. */
 export function stepsOf(e: Pick<CatalogEntry, 'kind'>): WizardStep[] {
   if (e.kind === 'claude') return ['provider', 'signin'];
-  return ['provider', 'identity', ...(fieldsOf(e.kind).length ? (['config'] as const) : []), 'signin'];
+  return ['provider', fieldsOf(e.kind).length ? 'config' : 'identity', 'signin'];
 }
 export function nextStep(e: Pick<CatalogEntry, 'kind'>, at: WizardStep): WizardStep | null {
   const s = stepsOf(e);
@@ -116,6 +116,34 @@ export function prevStep(e: Pick<CatalogEntry, 'kind'>, at: WizardStep): WizardS
   return i > 0 ? s[i - 1] : null;
 }
 
+/** What Back does from the current step. Going back from Sign in on an unfinished provider created in this wizard
+ *  removes the draft when the user can edit providers, so editing the name or picking another provider never leaves
+ *  an orphan or creates a duplicate. */
+export function backAction(o: {
+  step: WizardStep;
+  entry: CatalogEntry | null;
+  providers: Pick<ProviderStatus, 'id' | 'kind' | 'agent'>[];
+  created: Pick<ProviderStatus, 'id'> | null;
+  prov: Pick<ProviderStatus, 'id' | 'ready'> | null;
+  canEdit: boolean;
+}): { step: WizardStep | 'close'; removeId?: string } {
+  if (o.step === 'provider' || !o.entry) return { step: 'close' };
+  if (o.step === 'signin') {
+    if (o.created && !o.prov?.ready) {
+      if (o.canEdit) return { step: prevStep(o.entry, o.step) ?? 'provider', removeId: o.created.id };
+      return { step: 'provider' };
+    }
+    if (o.prov && reuses(o.entry, o.providers)) return { step: 'provider' };
+  }
+  return { step: prevStep(o.entry, o.step) ?? 'provider' };
+}
+
+/** Merges an updated or newly added provider into a list by id without duplicates. */
+export function mergeProvider<P extends { id: string }>(list: P[], updated: P): P[] {
+  const i = list.findIndex((x) => x.id === updated.id);
+  return i >= 0 ? list.map((x, j) => (j === i ? updated : x)) : [...list, updated];
+}
+
 /** The providers already added for this entry. */
 export const existingOf = <P extends Pick<ProviderStatus, 'id' | 'kind' | 'agent'>>(e: Pick<CatalogEntry, 'kind' | 'agent'>, providers: P[]): P[] =>
   providers.filter((p) => p.kind === e.kind && (e.kind !== 'acp' || p.agent === e.agent) && p.id !== 'claude');
@@ -124,25 +152,31 @@ export const existingOf = <P extends Pick<ProviderStatus, 'id' | 'kind' | 'agent
  *  instead of adding a second one. Several of a kind (two OpenRouter keys, two endpoints) are fine. */
 export const reuses = (e: CatalogEntry, providers: Pick<ProviderStatus, 'id' | 'kind' | 'agent'>[]) => !e.multi && e.kind !== 'claude' && existingOf(e, providers).length > 0;
 
-/** The name the Name step suggests: the label, numbered when one of that kind is there (the server numbers ids the same way). */
-export function suggestedName(e: CatalogEntry, providers: Pick<ProviderStatus, 'id' | 'kind' | 'agent' | 'name'>[]): string {
-  const n = existingOf(e, providers).length;
-  return n ? `${e.label} ${n + 1}` : e.label;
-}
-
 /** The add call's body. */
-export function addBody(e: CatalogEntry, name: string, v: Values): { kind: ProviderKind; agent?: string; name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[] } {
+export function addBody(e: CatalogEntry, email: string, v: Values): { kind: ProviderKind; agent?: string; email?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[] } {
   const fields = fieldsOf(e.kind);
   const has = (id: Field['id']) => fields.some((f) => f.id === id && fieldShown(f, v));
   const models = has('models') ? (v.models ?? '').split(/[\s,]+/).filter(Boolean) : [];
   return {
     kind: e.kind,
     ...(e.agent ? { agent: e.agent } : {}),
-    // The suggested name is the default: sent only when the person changed it (an agent's first add stays a default).
-    ...(name.trim() && name.trim() !== e.label ? { name: name.trim() } : {}),
+    ...(email.trim() ? { email: email.trim() } : {}),
     ...(has('baseUrl') ? { baseUrl: (v.baseUrl ?? '').trim() } : {}),
     ...(e.kind === 'anthropic' ? (v.auth === 'none' ? { keyless: true } : { key: (v.key ?? '').trim() || undefined }) : {}),
     ...(models.length ? { models } : {}),
+  };
+}
+
+/** The update call's body when a provider created in this wizard session is edited after going back. */
+export function updateBody(e: CatalogEntry, email: string, v: Values): { email?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[] } {
+  const fields = fieldsOf(e.kind);
+  const has = (id: Field['id']) => fields.some((f) => f.id === id && fieldShown(f, v));
+  const models = has('models') ? (v.models ?? '').split(/[\s,]+/).filter(Boolean) : undefined;
+  return {
+    ...(email.trim() ? { email: email.trim() } : {}),
+    ...(has('baseUrl') ? { baseUrl: (v.baseUrl ?? '').trim() } : {}),
+    ...(e.kind === 'anthropic' ? (v.auth === 'none' ? { keyless: true } : { keyless: false, key: (v.key ?? '').trim() || undefined }) : {}),
+    ...(models ? { models } : {}),
   };
 }
 

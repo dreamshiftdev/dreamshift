@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LimitBook, byRoom, fallbackOf, firstLive, isSubscription, orderSubscriptions, pickFallback, quotaText, rankFallbacks, resetsIn, roomOf, sameKindFirst, signedOutError, tierModels } from './fallback.ts';
+import { LimitBook, byRoom, cappedUntil, exhaustedUntil, overWindowCap, fallbackOf, firstLive, isSubscription, limitMarkOf, limitNote, orderSubscriptions, pickFallback, quotaText, rankFallbacks, resetsIn, roomOf, sameKindFirst, signedOutError, tierModels } from './fallback.ts';
 
 const c = (id: string, ready = true) => ({ id, ready });
 const none = () => false;
@@ -23,11 +23,42 @@ test('resetsIn reads Antigravity, Codex and general API reset durations', () => 
   assert.equal(resetsIn('quota reached'), null);
 });
 
+test('resetsIn reads milliseconds and decimal seconds, as OpenAI-compatible APIs word a short rate limit', () => {
+  // "820ms" is not 820 minutes: the task would wait for 13.7 hours instead of a second.
+  assert.equal(resetsIn('Rate limit reached for gpt-4o-mini on requests per min (RPM): Limit 3, Used 3, Requested 1. Please try again in 820ms.'), 820);
+  assert.equal(resetsIn('Please try again in 1.5s.'), 1500);
+  assert.equal(resetsIn('Please try again in 6m0s.'), 6 * 60_000);
+});
+
+test('resetsIn distinguishes spelled-out milliseconds from minutes', () => {
+  assert.equal(resetsIn('Please try again in 820 milliseconds.'), 820);
+  assert.equal(resetsIn('Retry in 1 millisecond'), 1);
+  assert.equal(resetsIn('Resets in 1 minute 2 seconds 50 milliseconds'), 62_050);
+  assert.equal(resetsIn('Retry in 1 month'), null);
+});
+
 test('quotaText: the short quota note counts, the agent work does not', () => {
   assert.equal(quotaText('⚠ Third-party quota reached. Please switch to Gemini models or upgrade your subscription to increase your limits. Resets in 4h55m16s.'), true);
   assert.equal(quotaText('Now the App edits.'), false);
   assert.equal(quotaText(''), false);
   assert.equal(quotaText(`${'x'.repeat(600)} quota reached`), false);
+});
+
+test('limitNote: an agent\'s own error line counts, its answer about a quota does not', () => {
+  const answer = "The upload failed: the bucket's quota exceeded its 5 GB.";
+  const agy = '⚠ agent executor error: generating and executing: Error 429, Message: Individual quota reached. Resets in 4h55m16s., Status: RESOURCE_EXHAUSTED';
+  const copilot = 'Error: 402 You have run out of credits.';
+  const cursor = 'Error: T: [resource_exhausted] Error';
+  const mark = (agent: string) => limitMarkOf('acp', agent);
+  assert.equal(limitNote(agy, limitMarkOf('antigravity')), agy);
+  assert.equal(limitNote(`I read the file.\n${agy}`, limitMarkOf('antigravity')), agy, 'only the error line, not the words before it');
+  assert.equal(limitNote(copilot, mark('github-copilot-cli')), copilot);
+  assert.equal(limitNote(`Let me read the comments:\n\n${cursor}`, mark('cursor')), cursor);
+  for (const m of [limitMarkOf('antigravity'), mark('github-copilot-cli'), mark('cursor'), mark('grok-build'), limitMarkOf('codex'), limitMarkOf('loop'), limitMarkOf('claude')]) assert.equal(limitNote(answer, m), null, m);
+  const log = `${'x'.repeat(600)}\nThe log says:\nError: Storage quota exceeded\nDelete old files or raise the limit.`;
+  assert.equal(limitNote(log, mark('cursor')), null, 'an error the answer quotes is not its own: that one is the last line');
+  // How Kiro ends a turn at a limit is not known: any short text with the words counts.
+  assert.equal(limitNote('Quota exceeded.', mark('kiro')), 'Quota exceeded.');
 });
 
 test('LimitBook: per person and provider, until the time, and clearable', () => {
@@ -52,6 +83,10 @@ test('isSubscription: Claude, Antigravity and Codex on a plan; never pay per use
   assert.equal(isSubscription({ kind: 'openrouter' }, true), false);
   assert.equal(isSubscription({ kind: 'anthropic' }, false), false);
   assert.equal(isSubscription({ kind: 'ollama' }, false), false);
+  // An ACP agent whose sign-in is a plan (Grok Build), only without an API key; other ACP agents never.
+  assert.equal(isSubscription({ kind: 'acp', agent: 'grok-build' }, false), true);
+  assert.equal(isSubscription({ kind: 'acp', agent: 'grok-build' }, true), false);
+  assert.equal(isSubscription({ kind: 'acp', agent: 'kiro' }, false), false);
   assert.equal(isSubscription({ kind: 'lmstudio' }, false), false);
 });
 
@@ -88,8 +123,28 @@ test('tierModels: strong and fast of each subscription from its own list', () =>
     { id: 'gpt-6-luna', description: 'Fast and affordable model for easier tasks.' },
   ];
   assert.deepEqual(tierModels('codex', codex), { strong: 'gpt-6.2-astra', fast: 'gpt-6.2-sol' });
+  const codexDefaultStrong = [
+    { id: 'gpt-6.3-astra', description: 'Our most capable and intuitive model.', isDefault: true },
+    { id: 'gpt-6.2-sol', description: 'Fast, go-to model for coding and everyday work.' },
+    { id: 'gpt-6-luna', description: 'Fast and affordable model for easier tasks.' },
+  ];
+  assert.deepEqual(tierModels('codex', codexDefaultStrong), { strong: 'gpt-6.3-astra', fast: 'gpt-6.2-sol' });
   const gemini = [{ id: 'gemini-4-flash', label: 'Gemini 4 Flash' }, { id: 'gemini-4-pro', label: 'Gemini 4 Pro' }];
   assert.deepEqual(tierModels('antigravity', gemini), { strong: 'gemini-4-pro', fast: 'gemini-4-flash' });
+  const gemini4 = [
+    { id: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)' },
+    { id: 'gemini-4-neon', label: 'Gemini 4 Neon', isDefault: true },
+    { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
+    { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
+  ];
+  assert.deepEqual(tierModels('antigravity', gemini4), { strong: 'gemini-4-neon', fast: 'gemini-4-carbon' });
+  assert.deepEqual(tierModels('antigravity', [gemini4[1], gemini4[3]]), { strong: 'gemini-4-neon', fast: 'gemini-4-hydrogen' });
+  const grok = [
+    { id: 'grok-4.7', label: 'Grok 4.7', isDefault: true },
+    { id: 'grok-4.7-build-fast', label: 'Grok 4.7 Fast' },
+    { id: 'grok-4.6', label: 'Grok 4.6' },
+  ];
+  assert.deepEqual(tierModels('acp', grok), { strong: 'grok-4.7', fast: 'grok-4.7-build-fast' });
   assert.deepEqual(tierModels('codex', []), { strong: '', fast: '' });
   assert.deepEqual(tierModels('codex', [{ id: 'only', isDefault: true }]), { strong: 'only', fast: 'only' });
 });
@@ -114,7 +169,7 @@ test('firstLive: skips a provider whose live check fails, throws or hangs', asyn
 
 test('signedOutError: an expired Antigravity or Codex sign-in, not other errors', () => {
   assert.equal(signedOutError('Antigravity is not signed in for Tim: Tim signs in once (⇧A → Antigravity → Sign in), then send the message again.'), true);
-  assert.equal(signedOutError('Codex is not signed in for Tim. Sign in with ChatGPT once (⇧A → Codex → S, or Settings › Models), or add an OpenAI API key; then send the message again.'), true);
+  assert.equal(signedOutError('Codex is not signed in for Tim. Sign in with ChatGPT once (⇧A → Codex → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.'), true);
   assert.equal(signedOutError('Claude Code process exited with code 1'), false);
   assert.equal(signedOutError(null), false);
 });
@@ -129,4 +184,29 @@ test('sameKindFirst: a limited Codex or Antigravity account moves to the next ac
   assert.deepEqual(sameKindFirst(subs, 'codex').map((s) => s.id), ['codex-2', 'codex-3', 'claude', 'antigravity']);
   assert.deepEqual(sameKindFirst(subs, 'antigravity').map((s) => s.id), ['antigravity', 'claude', 'codex-2', 'codex-3']);
   assert.deepEqual(sameKindFirst(subs, undefined), subs);
+});
+
+test('exhaustedUntil: returns capped reset time only when a live window is at 100 %', () => {
+  const now = 1_000_000;
+  assert.equal(exhaustedUntil(null, now), null);
+  assert.equal(exhaustedUntil([], now), null);
+  assert.equal(exhaustedUntil([{ pct: 60, resetsAt: now + 60_000 }], now), null);
+  assert.equal(exhaustedUntil([{ pct: 100, resetsAt: now - 1000 }], now), null);
+  assert.equal(exhaustedUntil([{ pct: 100, resetsAt: now + 30_000 }], now, 180_000), now + 30_000);
+  assert.equal(exhaustedUntil([{ pct: 100, resetsAt: now + 3_600_000 }], now, 180_000), now + 180_000);
+  assert.equal(exhaustedUntil([{ pct: 100, resetsAt: null }], now, 180_000), now + 60_000);
+  assert.equal(exhaustedUntil([{ pct: 100, resetsAt: now + 90_000 }, { pct: 100, resetsAt: now + 20_000 }], now, 180_000), now + 20_000);
+});
+
+test('overWindowCap and cappedUntil: a Codex/Antigravity account stops at its usage cap like a Claude account', () => {
+  const now = 1_000_000;
+  const w = [{ window: '5h', pct: 82, resetsAt: now + 3_600_000 }, { window: 'week', pct: 40, resetsAt: now + 86_400_000 }];
+  assert.equal(overWindowCap(w, null, now), null);
+  assert.equal(overWindowCap(w, { fiveHour: 90 }, now), null);
+  assert.deepEqual(overWindowCap(w, { fiveHour: 80 }, now), { window: 'fiveHour', pct: 82, cap: 80, resetsAt: now + 3_600_000 });
+  assert.equal(overWindowCap(w, { sevenDay: 40 }, now)?.window, 'sevenDay');
+  assert.equal(overWindowCap([{ window: '5h', pct: 95, resetsAt: now - 1 }], { fiveHour: 80 }, now), null, 'a passed reset is not over');
+  assert.equal(cappedUntil(w, { fiveHour: 50 }, now), now + 3 * 60_000, 'checked again within 3 min');
+  assert.equal(cappedUntil([{ window: '5h', pct: 60, resetsAt: now + 30_000 }], { fiveHour: 50 }, now), now + 30_000);
+  assert.equal(cappedUntil(w, { fiveHour: 90 }, now), null);
 });

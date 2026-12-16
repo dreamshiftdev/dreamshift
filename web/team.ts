@@ -2,11 +2,12 @@
 // teammate may do. App sets it once /api/me answers; components read it while they render (like mode.ts).
 // Single-user (the Mac, or a server without people.json): nothing changes, every helper says "mine" and "allowed".
 import type { ChatEvent, KitConnector, Task } from './api.ts';
-import { inBotTeam, needsPerson, viewOf, type PeopleTask, type ViewTask } from './view.ts';
+import { inBotTeam, needsPerson, offeredTo, viewOf, type PeopleTask, type ViewTask } from './view.ts';
 import { t as tr } from './i18n.ts';
 
-export type PersonInfo = { id: string; name: string; color?: string; admin: boolean };
-export type Me = { person: string | null; name?: string; admin?: boolean; multiplayer: boolean; people?: PersonInfo[]; workingChip?: boolean };
+/** `avatar`: the address of the person's profile picture (server/avatars.ts), when they have one; else the initial. */
+export type PersonInfo = { id: string; name: string; color?: string; admin: boolean; avatar?: string };
+export type Me = { person: string | null; name?: string; admin?: boolean; avatar?: string; multiplayer: boolean; people?: PersonInfo[]; workingChip?: boolean; /** Came over Tailscale: the banner of the release before it goes (TAS-298). */ tailscale?: boolean };
 
 const SINGLE: Me = { person: null, multiplayer: false };
 let me: Me = SINGLE;
@@ -21,6 +22,8 @@ export const myId = () => me.person;
 export const amAdmin = () => !me.multiplayer || me.admin === true;
 
 export const personOf = (id: string | null | undefined): PersonInfo | undefined => (id ? me.people?.find((p) => p.id === id) : undefined);
+/** The address of a person's profile picture, or undefined (draw the initial). */
+export const personAvatar = (id: string | null | undefined): string | undefined => personOf(id)?.avatar;
 export const personName = (id: string | null | undefined): string => (id ? (personOf(id)?.name ?? id) : 'the admin');
 
 // A calm colour per person when people.json gives none (stable for the id).
@@ -43,22 +46,23 @@ export function isMine(t: Pick<Task, 'owner'>): boolean {
 /** Things only the owner of a task may do (server/authz.ts). Reply, answer, next step, stop and resume are shared. */
 export type OwnerAction = 'archive' | 'unarchive' | 'delete' | 'rename' | 'remind' | 'schedule' | 'model' | 'place' | 'command' | 'terminal' | 'open-claude' | 'browser';
 
-export const canDo = (t: Pick<Task, 'owner'> | null | undefined, _action: OwnerAction): boolean => !t || isMine(t);
+export const canDo = (t: (Pick<Task, 'owner'> & PeopleTask) | null | undefined, action: OwnerAction): boolean =>
+  !t || isMine(t) || (action === 'unarchive' && !!me.person && offeredTo(t, me.person));
 
 // One sentence per action (one key each, so German can order the words its own way).
 const ONLY: Record<OwnerAction, string> = {
-  archive: 'Only {name} can archive this task.',
-  unarchive: 'Only {name} can unarchive this task.',
-  delete: 'Only {name} can delete this task.',
-  rename: 'Only {name} can rename this task.',
-  remind: 'Only {name} can set a reminder on this task.',
-  schedule: 'Only {name} can change the schedule of this task.',
-  model: 'Only {name} can change the model of this task.',
-  place: 'Only {name} can move this task.',
-  command: 'Only {name} can run commands of this task.',
-  terminal: 'Only {name} can open a terminal of this task.',
-  'open-claude': 'Only {name} can open this task in Claude Code.',
-  browser: 'Only {name} can use the browser of this task.',
+  archive: 'Only {name} can archive this chat.',
+  unarchive: 'Only {name} can unarchive this chat.',
+  delete: 'Only {name} can delete this chat.',
+  rename: 'Only {name} can rename this chat.',
+  remind: 'Only {name} can set a reminder on this chat.',
+  schedule: 'Only {name} can change the schedule of this chat.',
+  model: 'Only {name} can change the model of this chat.',
+  place: 'Only {name} can move this chat.',
+  command: 'Only {name} can run commands of this chat.',
+  terminal: 'Only {name} can open a terminal of this chat.',
+  'open-claude': 'Only {name} can open this chat in the CLI.',
+  browser: 'Only {name} can use the browser of this chat.',
 };
 
 /** "Only Alice can archive this task." */
@@ -70,12 +74,13 @@ export const nextWho = (w: Who): Who => (w === 'mine' ? 'all' : 'mine');
 /**
  * The task list for the filter. Single-user: all. "Everyone": all, also the Bots a teammate works with.
  * "Mine": only the tasks I own; a teammate's Bot only in Needs you,
- * and only when it asks me (view.ts `needsPerson`).
+ * and only when it asks me (view.ts `needsPerson`). A teammate's task or Bot offered to me (handover.ts) too, until I
+ * take it or say no: its takeover card is only for me.
  */
 export const filterTasks = <T extends Pick<Task, 'owner'> & PeopleTask & ViewTask>(tasks: T[], who: Who): T[] => {
   if (!me.multiplayer || who === 'all') return tasks;
   const p = me.person;
-  return tasks.filter((t) => (t.bot && p && viewOf(t) === 'input' ? needsPerson(t, p) : isMine(t)));
+  return tasks.filter((t) => (p && offeredTo(t, p)) || (t.bot && p && viewOf(t) === 'input' ? needsPerson(t, p) : isMine(t)));
 };
 /** A Bot I see in my Bots: mine or one I am on the team of. */
 export const myBot = (t: PeopleTask) => !me.multiplayer || !me.person || inBotTeam(t, me.person) || (!t.owner && me.admin === true);
@@ -94,7 +99,8 @@ export const authorOf = (e: UserEv, task: Pick<Task, 'owner'>): string | undefin
  */
 export function answeredBy(events: ChatEvent[], askId: string, task: Pick<Task, 'owner'>): string | undefined {
   const i = events.findIndex((e) => e.id === askId);
-  if (i === -1 || events[i].kind !== 'ask' || !events[i].answered) return undefined;
+  const ask = events[i];
+  if (i === -1 || ask.kind !== 'ask' || !ask.answered || ask.byOrchestrator) return undefined;
   for (const e of events.slice(i + 1)) if (isPersonEv(e)) return authorOf(e, task);
   return undefined;
 }
@@ -135,7 +141,11 @@ export function connectorState(c: KitConnector, keys: string[], now = Date.now()
     const missing = c.waitsFor.filter((k) => !keys.includes(k));
     return { ok: false, text: tr('Waits for {keys}', { keys: (missing.length ? missing : c.waitsFor).join(', ') || tr('a key') }) };
   }
-  if (c.protected) return { ok: true, text: tr('Protected · sign-in on your phone') };
+  if (c.off) return { ok: true, text: tr('Never for agents') };
+  if (c.protected) return { ok: true, text: tr('Asks you · sign-in on your phone') };
+  // "Asks you": not registered for sessions (Taskdesk hands it over after the approval), but its sign-in still counts.
+  if (c.asks && c.kind === 'login' && (!c.signedIn || untilText(c.expiresAt, now) === 'expired')) return { ok: false, text: c.signedIn ? tr('Sign-in expired') : tr('Not signed in') };
+  if (c.asks) return { ok: true, text: tr('Asks you · on your phone') };
   if (c.state !== 'registered') return { ok: false, text: tr('Not set up') };
   if (c.kind === 'login') {
     if (!c.signedIn) return { ok: false, text: tr('Not signed in') };

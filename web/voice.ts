@@ -2,11 +2,20 @@
 // (server/voice.ts). The recording becomes a 16 kHz mono 16-bit WAV, the format the speech to text takes.
 import { firstMic, loadOrder } from './mics.ts';
 import { clientOs } from './device.ts';
+import { altGrText } from './keys.ts';
 
-export type Recording = { wav: Blob; seconds: number; heard: boolean };
+export type Recording = {
+  wav: Blob;
+  seconds: number;
+  heard: boolean;
+  /** Live on-device preview heard while recording. */
+  live?: string;
+  /** Apple Speech can start its final pass once the live recognizer has exited. */
+  liveStopped?: Promise<void>;
+};
 
-/** Float samples (any rate) to a 16 kHz mono 16-bit WAV. */
-export function encodeWav(samples: Float32Array, rate: number): Blob {
+/** Float samples (any rate) downsampled to 16 kHz mono 16-bit PCM. */
+export function downsamplePcm16(samples: Float32Array, rate: number): Int16Array {
   const out = Math.floor((samples.length * 16000) / rate);
   const pcm = new Int16Array(out);
   const step = rate / 16000;
@@ -19,6 +28,12 @@ export function encodeWav(samples: Float32Array, rate: number): Blob {
     const v = Math.max(-1, Math.min(1, sum / (b - a)));
     pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
   }
+  return pcm;
+}
+
+/** Float samples (any rate) to a 16 kHz mono 16-bit WAV. */
+export function encodeWav(samples: Float32Array, rate: number): Blob {
+  const pcm = downsamplePcm16(samples, rate);
   const buf = new ArrayBuffer(44 + pcm.byteLength);
   const d = new DataView(buf);
   const str = (o: number, s: string) => [...s].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));
@@ -51,14 +66,24 @@ export class Recorder {
   private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
   private node: ScriptProcessorNode | null = null;
+  private closed = false;
   private chunks: Float32Array[] = [];
+  private pcmPending: Float32Array[] = [];
+  private pcmSamples = 0;
   private loud = 0;
   private lastLevel = 0;
   started = 0;
   private onLevel: (l: number) => void;
+  private onPcm?: (pcm: ArrayBuffer) => void;
 
-  constructor(onLevel: (l: number) => void) {
+  constructor(onLevel: (l: number) => void, onPcm?: (pcm: ArrayBuffer) => void) {
     this.onLevel = onLevel;
+    this.onPcm = onPcm;
+  }
+
+  /** The microphone's track while recording (live text listens to the same microphone, web/livetext.ts). */
+  get track(): MediaStreamTrack | undefined {
+    return this.stream?.getAudioTracks()[0];
   }
 
   static supported(): boolean {
@@ -70,6 +95,8 @@ export class Recorder {
     const order = loadOrder();
     const chosen = order.length ? firstMic(order, await navigator.mediaDevices.enumerateDevices().catch(() => [])).deviceId : null;
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...(chosen ? { deviceId: { ideal: chosen } } : {}) } });
+    // Cancelled or stopped while it opened (a headset takes a second, the browser may still ask): it must not stay on.
+    if (this.closed) return this.close();
     this.ctx = new AudioContext();
     const src = this.ctx.createMediaStreamSource(this.stream);
     // ScriptProcessor: deprecated but everywhere, and no worklet file to serve.
@@ -77,8 +104,25 @@ export class Recorder {
     this.node.onaudioprocess = (e) => {
       const block = new Float32Array(e.inputBuffer.getChannelData(0));
       this.chunks.push(block);
+      const rate = this.ctx?.sampleRate ?? 48000;
+      if (this.onPcm) {
+        this.pcmPending.push(block);
+        this.pcmSamples += block.length;
+        if (this.pcmSamples >= rate * 0.2) {
+          const all = new Float32Array(this.pcmSamples);
+          let o = 0;
+          for (const c of this.pcmPending) {
+            all.set(c, o);
+            o += c.length;
+          }
+          this.pcmPending = [];
+          this.pcmSamples = 0;
+          const pcm = downsamplePcm16(all, rate);
+          this.onPcm(pcm.buffer as ArrayBuffer);
+        }
+      }
       const db = dbfs(block);
-      if (db > -42) this.loud += block.length / (this.ctx?.sampleRate ?? 48000);
+      if (db > -42) this.loud += block.length / rate;
       const now = performance.now();
       if (now - this.lastLevel > 80) {
         this.lastLevel = now;
@@ -109,9 +153,12 @@ export class Recorder {
   cancel() {
     this.close();
     this.chunks = [];
+    this.pcmPending = [];
+    this.pcmSamples = 0;
   }
 
   private close() {
+    this.closed = true;
     this.node?.disconnect();
     if (this.node) this.node.onaudioprocess = null;
     this.stream?.getTracks().forEach((t) => t.stop());
@@ -151,6 +198,14 @@ export function cancelableVoice<E extends { id: string; kind: string; voice?: { 
   }
   return undefined;
 }
+
+type VoiceKey = { key: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean; code: string; getModifierState?: (k: string) => boolean };
+// AltGr characters (Ctrl+Alt on Windows and Linux) are typing, not Ctrl+Alt shortcuts (keys.ts altGrText).
+const voiceMod = (e: VoiceKey) => e.ctrlKey && e.altKey && !e.metaKey && !altGrText(e);
+/** ^⌥T in a task: transcribe its newest failed voice message again (Chat.tsx). */
+export const isVoiceRetryKey = (e: VoiceKey) => voiceMod(e) && e.code === 'KeyT';
+/** ^⌥X in a task: cancel the transcription of its newest voice message still transcribing (Chat.tsx, #1238). */
+export const isVoiceCancelKey = (e: VoiceKey) => voiceMod(e) && e.code === 'KeyX';
 
 /** A voice bubble's line and its button, on the web, the iPhone and Android alike (voicebubble.cases.json): Cancel while
  *  it transcribes, Transcribe again once it failed, was cancelled or heard nothing (#1238, #1254). A message still on its

@@ -76,7 +76,7 @@ test("a message from another task's agent gets a row right before it", async () 
   const i = evs.findIndex((e) => e.kind === 'activity');
   assert.ok(i >= 0 && evs[i].kind === 'activity' && evs[i].text === 'Message from the agent of' && evs[i].ref?.id === a.id);
   const msg = evs.slice(i).find((e) => e.kind === 'user');
-  assert.ok(msg && msg.kind === 'user' && msg.text.endsWith('\nUse the brand tone.') && msg.text.startsWith('[A note from the agent of the task "Sender"'), 'the message follows');
+  assert.ok(msg && msg.kind === 'user' && msg.text.endsWith('\nUse the brand tone.') && msg.text.startsWith('[A note from the agent of the chat "Sender"'), 'the message follows');
   assert.equal(msg.kind === 'user' && msg.by, 'system', 'a note of another agent is not the person\'s message');
 });
 
@@ -95,14 +95,17 @@ test('schedule: fresh with no connectors by default, a gate for more than hourly
   const no = (await own.schedule({ cron: '*/10 * * * *', prompt: 'Check.' })) as { isError?: boolean; content: { text: string }[] };
   assert.equal(no.isError, true);
   assert.match(no.content[0].text, /more than once an hour/);
-  await own.schedule({ cron: '*/10 * * * *', prompt: 'Check.', gate: 'exit 1' });
+  await own.schedule({ cron: ' */10  * * * * ', prompt: 'Check.', gate: 'exit 1' });
   let job = store.getTask(t.id)!.workflow!.jobs[0];
+  assert.equal(job.cron, '*/10 * * * *');
   assert.equal(job.fresh, true);
   assert.deepEqual(job.connectors, []);
   const id = job.id;
-  store.updateTask(t.id, { workflow: { jobs: [{ ...job, paused: Date.now(), failures: 3 }] } });
+  store.updateTask(t.id, { workflow: { jobs: [{ ...job, cron: '*/10   * * * *', paused: Date.now(), failures: 3 }] } });
   await own.schedule({ cron: '*/10 * * * *', prompt: 'Check again.', gate: 'exit 1', connectors: ['slack-acme'] });
   job = store.getTask(t.id)!.workflow!.jobs[0];
+  assert.equal(store.getTask(t.id)!.workflow!.jobs.length, 1);
+  assert.equal(job.cron, '*/10 * * * *');
   assert.equal(job.id, id);
   assert.equal(job.paused ?? null, null);
   assert.deepEqual(job.connectors, ['slack-acme']);
@@ -110,9 +113,24 @@ test('schedule: fresh with no connectors by default, a gate for more than hourly
   const daily = store.getTask(t.id)!.workflow!.jobs.find((j) => j.cron === '0 9 * * *')!;
   assert.equal(daily.fresh, undefined);
   assert.equal(daily.connectors, undefined);
-  await own.unschedule({ cron: '0 9 * * *' });
+  store.updateTask(t.id, { workflow: { jobs: [job, { ...daily, cron: ' 0  9 * * *' }] } });
+  await own.unschedule({ cron: '0\t9 * * *' });
   assert.deepEqual(store.getTask(t.id)!.workflow!.jobs.map((j) => j.cron), ['*/10 * * * *']);
   assert.match(((await own.run_input({})) as { content: { text: string }[] }).content[0].text, /No scheduled run/);
+});
+
+test('cancelling one job with different cron spacing renews the warning about the remaining schedule', async () => {
+  const t = task('Two recurring jobs');
+  const own = tools(t.id);
+  await own.schedule({ cron: '0 9 * * *', prompt: 'First job', title: 'First' });
+  const report = () => own.report_done({ summary: 'Finished' });
+  assert.match((await report()).content[0].text, /still has an active recurring job/);
+
+  await own.schedule({ cron: '0 12 * * *', prompt: 'Second job', title: 'Second' });
+  const cancelled = await own.unschedule({ cron: '0  12 * * *' });
+  assert.ok(!cancelled.isError, cancelled.content[0].text);
+  assert.deepEqual(store.getTask(t.id)!.workflow!.jobs.map((job) => job.cron), ['0 9 * * *']);
+  assert.match((await report()).content[0].text, /still has an active recurring job/);
 });
 
 test('undo (restore) leaves its own row: Archive then Undo shows Unarchived (undo)', async () => {
@@ -139,7 +157,7 @@ test('ui open_artifact / open_browser leave one page row with the address and wh
   await t.ui({ action: 'open_browser', url: 'https://example.com/' });
   const pages = store.getEvents(a.id).flatMap((e) => (e.kind === 'activity' && e.act === 'page' ? [[e.text, e.url, e.where, e.label]] : []));
   assert.deepEqual(pages, [
-    ['Opened box.tailxxxx.ts.net:5300 in the preview', 'https://box.tailXXXX.ts.net:5300/', 'preview', 'Plan page'],
+    ['Opened box.tailxxxx.ts.net:5300 in the local browser', 'https://box.tailXXXX.ts.net:5300/', 'local-browser', 'Plan page'],
     ['Opened example.com in the browser', 'https://example.com/', 'browser', ''],
   ]);
 });
@@ -155,4 +173,26 @@ test('widget: one row with the title and the html; empty or too big is refused',
   assert.ok(big.isError);
   const rows = store.getEvents(a.id).flatMap((e) => (e.kind === 'activity' && e.act === 'widget' ? [[e.text, e.title, e.html, e.folded]] : []));
   assert.deepEqual(rows, [['Made a visual: Calls per month', 'Calls per month', '<input type="range">', true]]);
+});
+
+test("archive without a named task is refused: a misnamed id field never ends the agent's own task", async () => {
+  const t = task('Keep me');
+  const own = tools(t.id);
+  const r = await own.task_action({ task: 'other', action: 'archive' } as never);
+  assert.equal(r.isError, true);
+  assert.notEqual(store.getTask(t.id)!.status, 'archived');
+  assert.ok(!(await own.task_action({ taskId: 'self', action: 'archive' })).isError, 'self names this task');
+  assert.equal(store.getTask(t.id)!.status, 'archived');
+});
+
+test('a title cut at its limit never ends in half an emoji (the iPhone cannot read a lone surrogate)', async () => {
+  const long = `${'a'.repeat(89)}😀 and more`;
+  const b = task('Cart bug');
+  const r = await tools(task('Landing page').id).task_action({ taskId: b.id, action: 'rename', title: long });
+  assert.ok(!r.isError, r.content[0].text);
+  assert.equal(store.getTask(b.id)!.title, 'a'.repeat(89), 'rename: the emoji goes whole');
+  const fresh = store.createTask({ prompt: 'Fix the cart', cwd: dir, model: 'opus' });
+  await tools(fresh.id).set_title({ title: long });
+  assert.equal(store.getTask(fresh.id)!.title, 'a'.repeat(89), 'set_title: the emoji goes whole');
+  assert.doesNotMatch(store.getTask(fresh.id)!.title, /[\ud800-\udbff]$/);
 });

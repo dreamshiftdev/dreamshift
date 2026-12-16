@@ -6,10 +6,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { until } from './testuntil.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-heavy-'));
 process.env.TASKDESK_HEAVY_DIR = path.join(dir, 'slots');
-const { HEAVY_TIMEOUT_MS, heavyInput, heavyMarks, heavySlots, heavyText, heavyWaits, isHeavy, wrapHeavy } = await import('./heavy.ts');
+const { HEAVY_TIMEOUT_MS, heavyGitHook, heavyInput, hooksPathOf, heavyMarks, heavySlots, heavyText, heavyWaits, isHeavy, wrapHeavy } = await import('./heavy.ts');
 const SCRIPT = path.join(import.meta.dirname, '..', 'kit', 'bin', 'heavy-slot');
 const hasFlock = spawnSync('sh', ['-c', 'command -v flock']).status === 0;
 
@@ -32,6 +33,8 @@ test('heavy commands: type checks, linters, test runners, builds, browser tests'
     'yarn test',
     'pnpm --filter web build',
     'pnpm run test:unit',
+    'pnpm typecheck:app',
+    'pnpm run lint:fix',
     'bun run build',
     'git pull && pnpm build',
     'scripts/check.sh; pnpm lint',
@@ -84,16 +87,140 @@ test('the hook wraps a heavy command, keeps the rest of the input and lifts the 
   assert.equal(heavyInput({ command: 'tsc', timeout: 900_000 }, 2, '/s')!.timeout, 900_000);
 });
 
+test('git commit / push count as heavy when their hook runs a heavy command (plain hooks and husky)', () => {
+  const repo = fs.mkdtempSync(path.join(dir, 'repo-'));
+  const git = (...a: string[]) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
+  git('init', '-q');
+  // No hooks: light.
+  assert.equal(heavyGitHook('git commit -m "run the tests"', repo), false);
+  assert.equal(heavyGitHook('git push', repo), false);
+  // husky: core.hooksPath .husky/_, whose hook hands over to .husky/<hook>.
+  fs.mkdirSync(path.join(repo, '.husky', '_'), { recursive: true });
+  for (const h of ['pre-commit', 'pre-push']) fs.writeFileSync(path.join(repo, '.husky', '_', h), '#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n');
+  git('config', 'core.hooksPath', '.husky/_');
+  fs.writeFileSync(path.join(repo, '.husky', 'pre-commit'), '# pnpm test would be slow\nnpx lint-staged\n');
+  fs.writeFileSync(path.join(repo, '.husky', 'pre-push'), 'pnpm typecheck:app || exit 1\npnpm exec vitest run --changed "$base"\n');
+  assert.equal(heavyGitHook('git commit -m "x"', repo), false, 'a commented-out test does not count');
+  assert.equal(heavyGitHook('git push -u origin topic', repo), true);
+  assert.equal(heavyGitHook('git add -A && git push', repo), true);
+  assert.equal(heavyGitHook('timeout 5400 git push -u origin topic', repo), true);
+  assert.equal(heavyGitHook('git push --no-verify', repo), false);
+  assert.equal(heavyGitHook('git push', undefined), false);
+  // The folder of the command's own `cd` and `git -C`.
+  const sub = path.join(repo, 'sub');
+  fs.mkdirSync(sub);
+  assert.equal(heavyGitHook(`cd ${repo} && git push`, os.tmpdir()), true);
+  assert.equal(heavyGitHook(`git -C ${sub} push`, os.tmpdir()), true);
+  assert.equal(heavyGitHook('git push', os.tmpdir()), false);
+  // A plain .git/hooks pre-commit with a type check.
+  git('config', '--unset', 'core.hooksPath');
+  fs.writeFileSync(path.join(repo, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\nnpx tsc --noEmit\n');
+  assert.equal(heavyGitHook('git commit -am "fix"', repo), true);
+  assert.equal(heavyGitHook('git commit -n -m "fix"', repo), false);
+  assert.equal(heavyGitHook('git commit --no-verify -m "fix"', repo), false);
+  // The hook wraps it like any heavy command.
+  assert.match(String(heavyInput({ command: 'git commit -m "fix"' }, 2, '/s', repo)?.command), /^\. '\/s' 2 120 /);
+  assert.equal(heavyInput({ command: 'git commit -m "fix"' }, 2, '/s'), null);
+});
+
+test('the hook is found without running git: links out, gitfile worktrees, hooksPath forms, config that runs commands', () => {
+  const repo = fs.mkdtempSync(path.join(dir, 'safe-'));
+  const git = (...a: string[]) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
+  git('init', '-q');
+  git('-c', 'user.email=a@example.com', '-c', 'user.name=a', 'commit', '-q', '--allow-empty', '-m', 'init');
+  // A hook that is a link to a file outside the repo is not read (it could be the service's own secret).
+  const outside = path.join(fs.mkdtempSync(path.join(dir, 'outside-')), 'secret');
+  fs.writeFileSync(outside, 'pnpm test\n');
+  fs.symlinkSync(outside, path.join(repo, '.git', 'hooks', 'pre-push'));
+  assert.equal(heavyGitHook('git push', repo), false, 'a hook linked outside the repo');
+  // A link inside the repo is fine (scripts/pre-push shared by the team).
+  fs.rmSync(path.join(repo, '.git', 'hooks', 'pre-push'));
+  fs.mkdirSync(path.join(repo, 'scripts'));
+  fs.writeFileSync(path.join(repo, 'scripts', 'pre-push'), 'pnpm test\n');
+  fs.symlinkSync('../../scripts/pre-push', path.join(repo, '.git', 'hooks', 'pre-push'));
+  assert.equal(heavyGitHook('git push', repo), true, 'a hook linked inside the repo');
+  // A FIFO as the hook never blocks.
+  fs.rmSync(path.join(repo, '.git', 'hooks', 'pre-push'));
+  if (spawnSync('mkfifo', [path.join(repo, '.git', 'hooks', 'pre-push')]).status === 0) assert.equal(heavyGitHook('git push', repo), false);
+  fs.rmSync(path.join(repo, '.git', 'hooks', 'pre-push'), { force: true });
+  // Config that would make git run a command (core.fsmonitor): never run, the hook is read from the files.
+  const ran = path.join(dir, 'fsmonitor-ran');
+  git('config', 'core.fsmonitor', `touch ${ran}; false`);
+  fs.writeFileSync(path.join(repo, '.git', 'hooks', 'pre-commit'), 'npx tsc --noEmit\n');
+  assert.equal(heavyGitHook('git commit -m x', repo), true);
+  assert.equal(fs.existsSync(ran), false, 'no git ran in the repo');
+  // core.hooksPath: relative to the work tree, quoted, a hook folder linked out of the repo, `~`.
+  fs.mkdirSync(path.join(repo, 'hooks dir'));
+  fs.writeFileSync(path.join(repo, 'hooks dir', 'pre-push'), 'vitest run\n');
+  git('config', 'core.hooksPath', 'hooks dir');
+  assert.equal(heavyGitHook('git push', repo), true, 'a quoted relative hooksPath');
+  assert.equal(heavyGitHook('git push', path.join(repo, 'scripts')), true, 'from a subfolder of the work tree');
+  const outHooks = fs.mkdtempSync(path.join(dir, 'outhooks-'));
+  fs.writeFileSync(path.join(outHooks, 'pre-push'), 'pnpm test\n');
+  git('config', 'core.hooksPath', outHooks);
+  assert.equal(heavyGitHook('git push', repo), false, 'a hooksPath outside the repo');
+  git('config', 'core.hooksPath', '~/hooks');
+  assert.equal(heavyGitHook('git push', repo), false, 'a hooksPath in some home');
+  git('config', '--unset', 'core.hooksPath');
+  // A linked worktree (a .git file): the hooks of the main repo, the husky script in the worktree.
+  const wt = path.join(dir, `wt-${path.basename(repo)}`);
+  git('worktree', 'add', '-q', '--detach', wt);
+  assert.ok(fs.statSync(path.join(wt, '.git')).isFile());
+  assert.equal(heavyGitHook('git commit -m x', wt), true, 'the main repo hook from a worktree');
+  assert.equal(heavyGitHook('git push', wt), false);
+  fs.mkdirSync(path.join(wt, '.husky', '_'), { recursive: true });
+  fs.writeFileSync(path.join(wt, '.husky', '_', 'pre-push'), '. "$(dirname "$0")/h"\n');
+  fs.writeFileSync(path.join(wt, '.husky', 'pre-push'), 'pnpm run lint:fix\n');
+  fs.writeFileSync(path.join(repo, '.git', 'config'), fs.readFileSync(path.join(repo, '.git', 'config'), 'utf8') + '[core]\n\thooksPath = .husky/_ # husky\n');
+  assert.equal(heavyGitHook('git push', wt), true, 'husky in a worktree');
+  // A gitfile pointing at a git folder of someone else's would be refused by owner; one that is not a git folder reads as nothing.
+  const fake = fs.mkdtempSync(path.join(dir, 'fake-'));
+  fs.writeFileSync(path.join(fake, '.git'), `gitdir: ${outHooks}\n`);
+  assert.equal(heavyGitHook('git push', fake), false);
+  // A huge hook file is not read.
+  fs.writeFileSync(path.join(repo, '.git', 'hooks', 'pre-commit'), '#'.repeat(70_000) + '\ntsc\n');
+  fs.writeFileSync(path.join(repo, '.git', 'config'), fs.readFileSync(path.join(repo, '.git', 'config'), 'utf8').replace(/\[core\]\n\thooksPath.*\n$/, ''));
+  assert.equal(heavyGitHook('git commit -m x', repo), false);
+});
+
+test('hooksPathOf reads core.hooksPath like git does', () => {
+  assert.equal(hooksPathOf('[core]\n\tbare = false\n'), undefined);
+  assert.equal(hooksPathOf('[core]\n\thooksPath = .husky/_\n'), '.husky/_');
+  assert.equal(hooksPathOf('[Core]\n\tHooksPath=".husky/_" ; comment\n'), '.husky/_');
+  assert.equal(hooksPathOf('[core]\n\thooksPath = a\n[remote "origin"]\n\thooksPath = b\n'), 'a');
+  assert.equal(hooksPathOf('[core]\n\thooksPath = a\n[core]\n\thooksPath = b\n'), 'b');
+  assert.equal(hooksPathOf('[core] hooksPath = c\n'), 'c');
+});
+
+test('script suffixes count, watchers do not', () => {
+  assert.equal(isHeavy('pnpm typecheck:app'), true);
+  assert.equal(isHeavy('pnpm lint-staged'), false);
+  assert.equal(isHeavy('pnpm test:watch'), false);
+  assert.equal(isHeavy('pnpm build:watch'), false);
+  assert.equal(isHeavy('pnpm testing'), false);
+});
+
 const sh = (cmd: string, env: Record<string, string> = {}) =>
   new Promise<{ code: number | null; out: string; err: string; ms: number }>((resolve) => {
     const t = Date.now();
-    const c = spawn('bash', ['-c', cmd], { env: { ...process.env, ...env } });
+    const c = spawn('bash', ['--norc', '-c', cmd], { env: { ...process.env, ...env } });
     let out = '';
     let err = '';
     c.stdout.on('data', (d) => (out += d));
     c.stderr.on('data', (d) => (err += d));
     c.on('close', (code) => resolve({ code, out, err, ms: Date.now() - t }));
   });
+
+test('a marker that links to a file outside the folder is not read; the real ones beside it are', () => {
+  const real = fs.mkdtempSync(path.join(dir, 'marks-'));
+  const slots = path.join(dir, 'marks-link'); // the folder itself may sit behind a link (/var/run, /tmp on a Mac)
+  fs.symlinkSync(real, slots);
+  const other = path.join(dir, 'other-file');
+  fs.writeFileSync(other, 'cccccccc\t1700000000\tnot a marker\n');
+  fs.symlinkSync(other, path.join(slots, 'wait.424243'));
+  fs.writeFileSync(path.join(slots, 'wait.424244'), 'dddddddd\t1700000000\tslow build\n');
+  assert.deepEqual(heavyMarks(slots, () => true), [{ kind: 'wait', pid: 424244, task: 'dddddddd', since: 1_700_000_000_000, label: 'slow build' }]);
+});
 
 test('slot script: one slot, the second command waits, gets it when the first ends, and keeps its exit code', { skip: !hasFlock }, async () => {
   const first = sh(wrapHeavy('sleep 1.5; echo first', 1, 10, SCRIPT), { TASKDESK_TASK: 'aaaaaaaa' });
@@ -130,12 +257,33 @@ test('slot script: two slots run two at once; a killed holder frees its slot', {
   const [ra, rb] = await Promise.all([a, b]);
   assert.ok(ra.ms < 2500 && rb.ms < 2500, `both ran at once (${ra.ms}, ${rb.ms} ms)`);
   // Its children hold the slot too (a command it started in the background); Bash's own kill ends the whole group.
-  const c = spawn('bash', ['-c', wrapHeavy('sleep 30', 1, 10, SCRIPT)], { detached: true });
+  const c = spawn('bash', ['--norc', '-c', wrapHeavy('sleep 30', 1, 10, SCRIPT)], { detached: true });
   await new Promise((r) => setTimeout(r, 300));
   process.kill(-c.pid!, 'SIGKILL');
   await new Promise((r) => setTimeout(r, 100));
   const d = await sh(wrapHeavy('echo free', 1, 5, SCRIPT));
   assert.equal(d.out.trim(), 'free');
+});
+
+test('slot script: a background child does not keep a released slot (#1770)', { skip: !hasFlock }, async () => {
+  const a = await sh(wrapHeavy('(sleep 30 >/dev/null 2>&1 & echo $!)', 1, 5, SCRIPT));
+  const bg = Number(a.out.trim());
+  assert.ok(Number.isInteger(bg) && bg > 1, a.err || a.out);
+  try {
+    assert.equal(a.code, 0, a.err);
+    process.kill(bg, 0);
+    assert.deepEqual(heavyMarks(), []);
+    const b = await sh(wrapHeavy('echo next', 1, 0, SCRIPT));
+    assert.equal(b.code, 0, b.err);
+    assert.equal(b.out.trim(), 'next');
+    assert.doesNotMatch(b.err, /waits for one/);
+  } finally {
+    try {
+      process.kill(bg);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e;
+    }
+  }
 });
 
 test('slot script: cd and variables of the command stay in the shell (Bash keeps its folder)', { skip: !hasFlock }, async () => {
@@ -166,4 +314,57 @@ test('slot script in a folder of another owner (like the server one, made by roo
   // / is not ours to write: nothing gets made, the command runs at once.
   const r = await sh(wrapHeavy('echo ok', 1, 5, SCRIPT), { TASKDESK_HEAVY_DIR: '/' });
   assert.equal(r.out.trim(), 'ok');
+});
+
+// Codex and the ACP agents (agy): no hook can change their command, so their shell reads kit/bin/heavy-env (BASH_ENV).
+const ENVFILE = path.join(import.meta.dirname, '..', 'kit', 'bin', 'heavy-env');
+const engineEnv = (task: string, slots = '1') => ({ BASH_ENV: ENVFILE, TASKDESK_HEAVY_SLOTS: slots, TASKDESK_TASK: task, TD_HEAVY_HELD: '' });
+
+test('heavy-env (BASH_ENV): a heavy bash -c waits for a slot, keeps its exit code, light ones and nested shells run at once', { skip: !hasFlock }, async () => {
+  const first = sh('vitest() { sleep 1.5; echo first; }; vitest run', engineEnv('cccccccc'));
+  await until('the first holds the slot', () => heavyMarks().some((m) => m.kind === 'run' && m.task === 'cccccccc'), 3000);
+  // A light command does not wait; a shell inside the heavy command (TD_HEAVY_HELD) does not take a second slot.
+  const light = await sh('echo light', engineEnv('dddddddd'));
+  assert.ok(light.ms < 1000, `light waited ${light.ms} ms`);
+  const second = sh('tsc() { echo second; return 4; }; tsc --noEmit', engineEnv('eeeeeeee'));
+  await until('the second waits', () => heavyWaits(heavyMarks(), 1).get('eeeeeeee')?.inUse === 1, 3000);
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal(a.out.trim(), 'first');
+  assert.equal(b.out.trim(), 'second');
+  assert.equal(b.code, 4);
+  assert.match(b.err, /got a heavy-job slot/);
+  const nested = await sh("vitest() { bash -c 'jest() { echo inner; }; jest'; }; vitest run", engineEnv('ffffffff'));
+  assert.equal(nested.out.trim(), 'inner');
+  assert.deepEqual(heavyMarks(), [], 'markers are gone afterwards');
+});
+
+test("heavy-env: Codex's shell snapshot and the wrapper around each command take no slot; slots 0 is off", { skip: !hasFlock }, async () => {
+  const hold = sh('vitest() { sleep 1.5; }; vitest run', engineEnv('gggggggg'));
+  await until('the slot is held', () => heavyMarks().some((m) => m.task === 'gggggggg'), 3000);
+  for (const cmd of ['__CODEX_SNAPSHOT_OVERRIDE_0=x; : vitest run', '. "/home/x/.codex/shell_snapshots/a.tmp"; : tsc']) {
+    const r = await sh(cmd, engineEnv('hhhhhhhh'));
+    assert.ok(r.ms < 1000, `${cmd} waited ${r.ms} ms`);
+  }
+  const off = await sh(': vitest run', engineEnv('iiiiiiii', '0'));
+  assert.ok(off.ms < 1000);
+  await hold;
+});
+
+test('heavyEngineEnv: BASH_ENV, the slots and the task on Linux, nothing when off', async () => {
+  const { heavyEngineEnv } = await import('./heavy.ts');
+  const old = process.env.TASKDESK_HEAVY_SLOTS;
+  try {
+    process.env.TASKDESK_HEAVY_SLOTS = '3';
+    const env = heavyEngineEnv('t1');
+    if (process.platform === 'linux') {
+      assert.equal(env.TASKDESK_HEAVY_SLOTS, '3');
+      assert.equal(env.TASKDESK_TASK, 't1');
+      assert.match(env.BASH_ENV, /kit\/bin\/heavy-env$/);
+    } else assert.deepEqual(env, {});
+    process.env.TASKDESK_HEAVY_SLOTS = 'off';
+    assert.deepEqual(heavyEngineEnv('t1'), {});
+  } finally {
+    if (old === undefined) delete process.env.TASKDESK_HEAVY_SLOTS;
+    else process.env.TASKDESK_HEAVY_SLOTS = old;
+  }
 });

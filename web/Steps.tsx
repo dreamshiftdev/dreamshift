@@ -7,6 +7,8 @@
 import { useEffect, useState } from 'react';
 import { I, RowMark } from './icons.tsx';
 import { useT } from './i18n.ts';
+import { useOwns } from './chatowner.ts';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './components/ui/collapsible.tsx';
 import { planHead, stepText, type PlanItem } from './plan.ts';
 
 const OPEN_KEY = 'stepsOpen';
@@ -52,24 +54,27 @@ export function StepStrip({ plan }: { plan: PlanItem[] }) {
       localStorage.setItem(OPEN_KEY, was ? '0' : '1');
       return !was;
     });
+  const mine = useOwns();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!mine()) return;
       if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 't') {
         e.preventDefault();
         toggle();
       }
     };
     window.addEventListener('keydown', onKey);
-    window.addEventListener('taskdesk:steps', toggle);
+    const fromPalette = () => mine() && toggle();
+    window.addEventListener('taskdesk:steps', fromPalette);
     return () => {
       window.removeEventListener('keydown', onKey);
-      window.removeEventListener('taskdesk:steps', toggle);
+      window.removeEventListener('taskdesk:steps', fromPalette);
     };
   }, []);
   if (!current) return null;
   return (
-    <div className={`step-strip ${open ? 'open' : ''}`} data-testid="step-strip">
-      <button type="button" className="step-head" aria-expanded={open} data-tip={`${open ? tr('Hide the steps') : tr('Show all steps')} ⌃T`} onClick={toggle}>
+    <Collapsible open={open} onOpenChange={toggle} className={`step-strip ${open ? 'open' : ''}`} data-testid="step-strip">
+      <CollapsibleTrigger className="step-head" data-tip={`${open ? tr('Hide the steps') : tr('Show all steps')} ⌃T`}>
         {open ? (
           <span className="step-title">{tr('Steps')}</span>
         ) : (
@@ -84,9 +89,11 @@ export function StepStrip({ plan }: { plan: PlanItem[] }) {
         <span className={`chev ${open ? 'down' : ''}`}>
           <I.chevron />
         </span>
-      </button>
-      {open && <StepRows plan={plan} live />}
-    </div>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <StepRows plan={plan} live />
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 

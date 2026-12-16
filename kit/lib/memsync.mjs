@@ -7,7 +7,9 @@
 //   - A deletion is never copied: a file that was on both sides at the last sync and is now gone on one side is
 //     logged once and left alone on the other (delete it there by hand, or copy it back). A file changed on the other
 //     side after the last sync is copied back, so no edit is lost.
-//   - The server not reachable (no network, Tailscale off): skipped quietly.
+//   - The server not reachable (no network, Tailscale off, the desktop app not running on the Taskdesk network):
+//     skipped quietly. On the Taskdesk network the host is the server's name on it, reached through the desktop app's
+//     loopback SSH forward (lib/meshlive.mjs), so no Tailscale is needed.
 // The server side runs lib/memory-io.mjs's own text through `node -e` as that user, so it needs no kit update.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -15,7 +17,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { listMemory, readMemory, removeMemory, writeMemory } from './memory-io.mjs'
 import { CONFIG_DIR, HOME, readJson, writeJson } from './util.mjs'
-import { importClaude, Store, storeDir } from './memstore.mjs'
+import { readLive, sshDest } from './meshlive.mjs'
+import { importAll, Store, storeDir } from './memstore.mjs'
 
 export const INDEX = 'MEMORY.md'
 export const CONFIG_FILE = () => path.join(CONFIG_DIR, 'memory-sync.json')
@@ -110,7 +113,7 @@ export function planSync(local, remote, state = {}, localStones = {}, remoteSton
 }
 
 /** Runs one memory-io operation on the server, as `user` (sudo) or as the ssh user. Status 255: not reachable. */
-export function sshRemote(host, user) {
+export function sshRemote(host, user, { live = null, run = spawnSync, config } = {}) {
   const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'memory-io.mjs'), 'utf8')
   const main = `
 const [op, dir, backup] = process.argv.slice(1)
@@ -123,7 +126,8 @@ process.stdout.write(JSON.stringify(out))
   return (op, dir, input, backup = BACKUPS) => {
     const cmd = `node --input-type=module -e ${sq(script)} ${sq(op)} ${sq(dir)} ${sq(backup)}`
     const full = user ? `sudo -n -u ${sq(user)} -H env PATH=/usr/local/bin:/usr/bin:/bin bash -c ${sq(`cd ~ && ${cmd}`)}` : cmd
-    return spawnSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', host, full], {
+    // Read at every call: the app's SSH forward gets a new port with every start of the app.
+    return run('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', ...sshDest(host, live ?? readLive(), { config }), full], {
       input: input == null ? '' : JSON.stringify(input),
       encoding: 'utf8',
       maxBuffer: 1 << 28,
@@ -257,14 +261,14 @@ export function memorySync({ quiet = false, dryRun = false, host, user, local } 
   }
   const dir = macMemoryDir(cfg)
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
-  // What Claude Code on this computer wrote into its own folders comes in first. Pointing Claude Code at the store is
+  // What Claude Code, Codex and Antigravity on this computer kept in their own memories comes in first. Pointing Claude Code at the store is
   // the service's job (memory.ts, by the person's mode), never the sync's.
   if (!cfg.local && !dryRun) {
     try {
-      const r = importClaude({ home: HOME, store: new Store(dir) })
-      if (r.imported.length || r.updated.length) say(`imported from Claude Code: ${[...r.imported, ...r.updated].join(', ')}`)
+      const r = importAll({ home: HOME, store: new Store(dir) })
+      if (r.imported.length || r.updated.length) say(`imported from Claude Code, Codex and Antigravity: ${[...r.imported, ...r.updated].join(', ')}`)
     } catch (e) {
-      say(`import from Claude Code failed: ${e.message}`)
+      say(`import of the models' own memories failed: ${e.message}`)
     }
   }
   try {

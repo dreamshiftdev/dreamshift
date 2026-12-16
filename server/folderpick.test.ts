@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { aboutFolder, facts, freePath, makeRepo, projectsRoot, readChoice, recentFolders, slug, subfolders, within, type Candidate } from './folderpick.ts';
+import { aboutFolder, defaultFolderOf, facts, freePath, homeRelative, makeRepo, mergeFolderCandidates, projectsRoot, promptFolders, readChoice, recentFolders, rules, slug, subfolders, within, type Candidate } from './folderpick.ts';
 
 const root = '/home/p/Source';
 const cands: Candidate[] = [
-  { path: '/home/p/Source/app-private', recent: true, about: 'AI front desk', titles: ['Fix the forwarding test'] },
+  { path: '/home/p/Source/app-private', recent: true, about: 'AI front desk' },
   { path: '/home/p/Source/taskdesk', recent: false },
 ];
 const none = () => false;
@@ -44,6 +44,8 @@ test('a new folder: a clean name in the root, next free number when it exists', 
 
 test('slug and freePath', () => {
   assert.equal(slug('Größe Über Ärger'), 'grosse-uber-arger');
+  assert.equal(slug('Kış Bahçesi'), 'kis-bahcesi');
+  assert.equal(slug('Smørrebrød Łódź'), 'smorrebrod-lodz');
   assert.equal(slug('a'.repeat(60)).length, 40);
   assert.equal(freePath('/r', ''), '/r/new-project');
 });
@@ -53,11 +55,47 @@ test('projects root: ~/Source when it exists, else home', () => {
   assert.equal(projectsRoot('/home/p', none), '/home/p');
 });
 
-test('facts list each folder with what is known about it', () => {
+test('facts list each folder with what it is about, never titles of earlier tasks', () => {
   const f = facts(cands, root);
   assert.match(f, /Root folder: \/home\/p\/Source/);
-  assert.match(f, /- \/home\/p\/Source\/app-private \(about: AI front desk; recent tasks: "Fix the forwarding test"\)/);
+  assert.match(f, /- \/home\/p\/Source\/app-private \(about: AI front desk\)$/m);
   assert.match(f, /- \/home\/p\/Source\/taskdesk$/m);
+  assert.doesNotMatch(f, /recent tasks|Default folder/);
+  assert.match(facts(cands, root, '/home/p/Source/taskdesk'), /Default folder: \/home\/p\/Source\/taskdesk/);
+});
+
+test('rules: a folder only when the prompt names its project; no name goes to the default folder, else the root', () => {
+  const plain = rules('Alex', root);
+  assert.match(plain, /names its project/);
+  assert.match(plain, /names no project, pick the root folder \/home\/p\/Source/);
+  assert.doesNotMatch(plain, /recent tasks/);
+  assert.match(rules('Alex', root, '/home/p/Source/taskdesk'), /names no project, pick Alex's default folder \/home\/p\/Source\/taskdesk/);
+});
+
+test('the default folder is a valid answer even when it is not in the list', () => {
+  const fb = '/home/p/Source/notes';
+  assert.equal(readChoice('{"folder": "/home/p/Source/notes", "reason": "no project named"}', cands, root, none, fb)?.cwd, fb);
+  assert.equal(readChoice('{"folder": "/home/p/Source/notes"}', cands, root, none), null);
+});
+
+test('defaultFolderOf: ~/ and paths inside home that exist, nothing outside home', () => {
+  const home = '/home/p';
+  const there = (p: string) => p === '/home/p/Source/taskdesk' || p === '/home/p';
+  assert.equal(defaultFolderOf('~/Source/taskdesk', home, there), '/home/p/Source/taskdesk');
+  assert.equal(defaultFolderOf('/home/p/Source/taskdesk/', home, there), '/home/p/Source/taskdesk');
+  assert.equal(defaultFolderOf('~', home, there), '/home/p');
+  assert.equal(defaultFolderOf('~/Source/gone', home, there), null);
+  assert.equal(defaultFolderOf('/home/p/../q/Source', home, () => true), null);
+  assert.equal(defaultFolderOf('/home/pq/Source', home, () => true), null);
+  assert.equal(defaultFolderOf('/etc', home, () => true), null);
+  assert.equal(defaultFolderOf(null, home, there), null);
+  assert.equal(defaultFolderOf('  ', home, there), null);
+});
+
+test('homeRelative keeps a folder in home as ~/…', () => {
+  assert.equal(homeRelative('/home/p/Source/taskdesk', '/home/p'), '~/Source/taskdesk');
+  assert.equal(homeRelative('/home/p', '/home/p'), '~');
+  assert.equal(homeRelative('/srv/x', '/home/p'), '/srv/x');
 });
 
 test('aboutFolder reads package.json, else the README', () => {
@@ -66,6 +104,14 @@ test('aboutFolder reads package.json, else the README', () => {
   assert.equal(aboutFolder(dir), 'A tool that does a useful thing for people.');
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ description: 'From package.json' }));
   assert.equal(aboutFolder(dir), 'From package.json');
+});
+
+test('aboutFolder never follows a README link out of the folder', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-about-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'td-outside-'));
+  fs.writeFileSync(path.join(outside, 'secret'), 'A secret line that must never reach a prompt.\n');
+  fs.symlinkSync(path.join(outside, 'secret'), path.join(dir, 'README.md'));
+  assert.equal(aboutFolder(dir), undefined);
 });
 
 test('makeRepo makes a git repository', async () => {
@@ -100,4 +146,35 @@ test('subfolders: shallow first, relative, no hidden or build folders, capped', 
   assert.deepEqual(subfolders(root, 4, 2), ['docs', 'server']);
   assert.deepEqual(subfolders(path.join(root, 'missing')), []);
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('promptFolders extracts existing directories inside home, ignores outside/missing/files', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-home-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'td-out-'));
+  const unlisted = path.join(home, 'open-source', 'td-test-zeta');
+  const absListed = path.join(home, 'work', 'alpha');
+  const filePath = path.join(home, 'notes.txt');
+  fs.mkdirSync(unlisted, { recursive: true });
+  fs.mkdirSync(absListed, { recursive: true });
+  fs.writeFileSync(filePath, 'hi');
+
+  const prompt = `Use ~/open-source/td-test-zeta, ${absListed}. Also ignore ~/missing, ${filePath}, ${outside}, and ${home}. Repeat \`~/open-source/td-test-zeta\`.`;
+  assert.deepEqual(promptFolders(prompt, home), [unlisted, absListed]);
+
+  fs.rmSync(home, { recursive: true, force: true });
+  fs.rmSync(outside, { recursive: true, force: true });
+});
+
+test('mergeFolderCandidates prioritizes explicit paths, deduplicates, and readChoice accepts them', () => {
+  const discovered = [
+    { path: '/home/p/Source/a', recent: true },
+    { path: '/home/p/Source/b', recent: false },
+  ];
+  const merged = mergeFolderCandidates(discovered, ['/home/p/open-source/td-test-zeta', '/home/p/Source/a'], 2);
+  assert.deepEqual(merged, [
+    { path: '/home/p/open-source/td-test-zeta', recent: false },
+    { path: '/home/p/Source/a', recent: true },
+  ]);
+  const choice = readChoice('{"folder":"/home/p/open-source/td-test-zeta","reason":"named in prompt"}', merged, root, none);
+  assert.deepEqual(choice, { cwd: '/home/p/open-source/td-test-zeta', reason: 'named in prompt' });
 });

@@ -10,6 +10,32 @@ const REF = /\[image[ \u00A0]#(\d+)\]/g;
 /** The text with every label's no-break space made a plain one again, for sending. */
 export const plainRefs = (text: string) => text.replace(/\[image\u00A0#(\d+)\]/g, '[image #$1]');
 
+/** First non-empty line of a prompt with inline `[image #n]` labels removed, for optimistic titles and labels. */
+export function promptFirstLine(text: string): string {
+  return (
+    text
+      .replace(REF, ' ')
+      .split('\n')
+      .map((l) => l.replace(/[ \t]+/g, ' ').trim())
+      .find(Boolean) ?? ''
+  );
+}
+
+/** The first `max` characters of `text`, never through an emoji: half a surrogate pair is invalid JSON for the phone
+ *  apps' decoders. One character fewer when `max` would split a pair. Names with a length limit use it. */
+export function clip(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const c = text.charCodeAt(max - 1);
+  return text.slice(0, max > 0 && c >= 0xd800 && c <= 0xdbff ? max - 1 : max);
+}
+
+/** A line cut to `max` characters with "…", never through an emoji (clip). The server's first title (`promptTitle`
+ *  in server/firsttitle.ts) uses it too, so both agree. */
+export function cutLine(line: string, max: number): string {
+  if (line.length <= max) return line;
+  return `${clip(line, max - 3)}…`;
+}
+
 /** The text with the label of image `n` put in at `at` (spaces around it where needed); `caret` is right after it. */
 export function insertRef(text: string, at: number, n: number): { text: string; caret: number } {
   const i = Math.max(0, Math.min(at, text.length));
@@ -47,6 +73,22 @@ export function parseFileLine(line: string): { path: string; n?: number } {
   return m ? { path: m[1], n: Number(m[2]) } : { path: l };
 }
 
+/** The head of the file list the composer appends to a message (server/voice.ts puts a transcript before it). */
+export const ATTACHED = 'Attached files (open them with the Read tool):';
+
+/** Splits the file list the composer appends ("Attached files ...") off a message; `refs`: image number → its file. */
+export function splitAttachments(text: string): { body: string; files: string[]; refs: Map<number, string> } {
+  const i = text.indexOf(ATTACHED);
+  if (i < 0) return { body: text, files: [], refs: new Map() };
+  const lines = text
+    .slice(i + ATTACHED.length)
+    .split('\n')
+    .map(parseFileLine)
+    .filter((l) => l.path);
+  const refs = new Map(lines.filter((l) => l.n).map((l) => [l.n!, l.path] as [number, string]));
+  return { body: text.slice(0, i).trim(), files: lines.map((l) => l.path), refs };
+}
+
 /** The text split into plain parts and image labels, for showing the labels as chips. */
 export function refParts(text: string): Array<string | { n: number; raw: string }> {
   const out: Array<string | { n: number; raw: string }> = [];
@@ -60,14 +102,15 @@ export function refParts(text: string): Array<string | { n: number; raw: string 
   return out;
 }
 
-/** Backspace (`back`) or Delete right next to a label removes the whole label, like a chip; null: a normal key press. */
-export function deleteRef(text: string, caret: number, back: boolean): { text: string; caret: number } | null {
+/** The label right before the cursor (Backspace, `back`) or right after it (Delete), as [start, end]: that key takes the
+ *  whole label, like a chip. Null: a normal key press. */
+export function refNextTo(text: string, caret: number, back: boolean): [number, number] | null {
   if (back) {
     const m = /\[image[ \u00A0]#\d+\]$/.exec(text.slice(0, caret));
-    return m ? { text: text.slice(0, m.index) + text.slice(caret), caret: m.index } : null;
+    return m ? [m.index, caret] : null;
   }
   const m = /^\[image[ \u00A0]#\d+\]/.exec(text.slice(caret));
-  return m ? { text: text.slice(0, caret) + text.slice(caret + m[0].length), caret } : null;
+  return m ? [caret, caret + m[0].length] : null;
 }
 
 /** Where a dragged label lands in `text` near `at`: never inside a word or another label (the nearer edge wins). */

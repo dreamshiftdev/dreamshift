@@ -1,9 +1,24 @@
+import { checkPortOwnership } from './meshshare.ts';
+import { isMultiplayer, listPeople } from './people.ts';
+
 // Finish a browser sign-in for a program on this machine when the browser runs elsewhere (server mode: the person's
 // Mac or iPhone). Claude Code's /mcp logins, Codex and other CLIs wait for the browser on http://localhost:<port>/…;
 // on a server that address does not load in the person's browser. The person pastes the address the browser ended
 // on, and Taskdesk opens it here, where the waiting program gets it. Only http://localhost / 127.0.0.1 / [::1]
-// with a port the program opened, never Taskdesk's own ports; GET only, no redirects followed.
+// with a port the program opened, never Taskdesk's own or internal service ports, and only an address with the
+// sign-in's code (or error); in multiplayer mode on Linux the listening socket must belong to the caller's Linux user;
+// GET only, no redirects followed, and only for the person (routes/connectors.ts), never an agent.
 const OWN_PORTS = () => new Set([Number(process.env.TASKDESK_PORT ?? 5270), Number(process.env.TASKDESK_MOBILE_PORT ?? 5272)]);
+const BLOCKED_CALLBACK_PORTS = () =>
+  new Set([
+    ...OWN_PORTS(),
+    Number(process.env.BRIDGE_EXT_PORT ?? 5710),
+    Number(process.env.BRIDGE_CLIENT_PORT ?? 9333),
+    Number(process.env.CHROME_DEBUG_PORT ?? 9222),
+    Number(process.env.TASKDESK_GATEWAY_PORT ?? 7400),
+    50443,
+    ...listPeople().map((p) => p.gateway.port),
+  ]);
 
 /** The callback URL to open here, or an error for the person. */
 export function callbackUrl(input: string): { url: URL } | { error: string } {
@@ -16,15 +31,27 @@ export function callbackUrl(input: string): { url: URL } | { error: string } {
   if (u.protocol !== 'http:') return { error: 'Only http://localhost addresses: the page the browser could not open after the sign-in.' };
   if (!['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) return { error: 'Only localhost addresses: the page the browser could not open after the sign-in.' };
   const port = Number(u.port);
-  if (!port || port < 1024 || OWN_PORTS().has(port)) return { error: 'That port is not a sign-in waiting here.' };
+  if (!port || port < 1024 || BLOCKED_CALLBACK_PORTS().has(port)) return { error: 'That port is not a sign-in waiting here.' };
   if (u.username || u.password) return { error: 'The address must not contain a user or password.' };
+  // A sign-in comes back with a code (or an error): any other local address is not one, and is never opened here.
+  if (!u.searchParams.get('code') && !u.searchParams.get('error')) return { error: 'That is not the address a sign-in came back to: it has no code. Copy the whole address from the browser’s address bar.' };
   return { url: u };
 }
 
 /** Opens the callback here. Returns a short line for the person (never the page or the code). */
-export async function finishCallback(input: string): Promise<{ ok: boolean; message: string }> {
+export async function finishCallback(
+  input: string,
+  opts: { person?: string | null; multi?: boolean; checkPort?: typeof checkPortOwnership } = {},
+): Promise<{ ok: boolean; message: string }> {
   const c = callbackUrl(input);
   if ('error' in c) return { ok: false, message: c.error };
+  const multi = opts.multi ?? isMultiplayer();
+  if (multi) {
+    const check = opts.checkPort ?? checkPortOwnership;
+    if (check(Number(c.url.port), opts.person ?? '', true, { requireListening: true }) !== 'ok') {
+      return { ok: false, message: 'Nothing waits on that address here (the sign-in timed out or was finished). Start it again.' };
+    }
+  }
   try {
     const r = await fetch(c.url, { redirect: 'manual', signal: AbortSignal.timeout(15_000) });
     await r.body?.cancel().catch(() => {});
@@ -41,11 +68,13 @@ export async function finishCallback(input: string): Promise<{ ok: boolean; mess
 // state, exchanges the code with its own PKCE verifier and stores the login. No code or token is kept here.
 const SEGMENT = /^[a-z0-9][a-z0-9._-]{0,79}$/i;
 
-/** The redirect address for a person's connector sign-in, on the public name the request came in on. */
-export function gatewayRedirect(host: string, person: string, connector: string): string | null {
+/** The redirect address for a person's connector sign-in, on a public name (and port: the server's own sign-in
+ *  address on its Taskdesk network name, signinreturn.ts). */
+export function gatewayRedirect(host: string, person: string, connector: string, port?: number): string | null {
   const h = host.toLowerCase();
   if (!/^[a-z0-9.-]+$/.test(h) || !SEGMENT.test(person) || !SEGMENT.test(connector)) return null;
-  return `https://${h}/oauth/cb/${encodeURIComponent(person)}/${encodeURIComponent(connector)}`;
+  if (port !== undefined && (!Number.isInteger(port) || port < 0 || port > 65535)) return null;
+  return `https://${h}${port && port !== 443 ? `:${port}` : ''}/oauth/cb/${encodeURIComponent(person)}/${encodeURIComponent(connector)}`;
 }
 
 // The desktop app joined to the server's Taskdesk network (docs/mesh.md): the server's name there resolves only in the
@@ -86,7 +115,7 @@ export function loopbackCallback(input: string): string | null {
 }
 
 /** The pieces of /oauth/cb/<person>/<connector>?… and the full address the kit gets, or null for anything else. */
-export function gatewayCallback(host: string, pathname: string, search: string): { person: string; connector: string; url: string } | null {
+export function gatewayCallback(host: string, pathname: string, search: string, port?: number): { person: string; connector: string; url: string } | null {
   const m = /^\/oauth\/cb\/([^/]+)\/([^/]+)\/?$/.exec(pathname);
   if (!m) return null;
   let person: string;
@@ -97,7 +126,7 @@ export function gatewayCallback(host: string, pathname: string, search: string):
   } catch {
     return null;
   }
-  const base = gatewayRedirect(host, person, connector);
+  const base = gatewayRedirect(host, person, connector, port);
   if (!base || search.length > 8192 || /[\s\0]/.test(search)) return null;
   const q = new URLSearchParams(search);
   // A provider answers with a code and a state, or with an error; nothing else is a sign-in coming back.

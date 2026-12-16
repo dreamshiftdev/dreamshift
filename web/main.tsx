@@ -1,4 +1,6 @@
 import { localizeKeys } from './keys.ts';
+import { installKeymap } from './keymap.ts';
+import { guardComposing } from './typing.ts';
 import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { startTooltips } from './tooltip.ts';
@@ -7,6 +9,7 @@ import '@fontsource/geist/500.css';
 import '@fontsource/geist/600.css';
 import '@fontsource/geist-mono/400.css';
 import '@fontsource/geist-mono/500.css';
+import './tailwind.css';
 import './tokens.css';
 import './styles.css';
 import './featurestyles.ts';
@@ -14,12 +17,17 @@ import { App } from './App.tsx';
 import { reportError, watchErrors } from './errors.ts';
 import { BugReport } from './BugReport.tsx';
 import { t } from './i18n.ts';
+import { Button } from './ui.tsx';
 
 watchErrors();
+// Before any key handler: a key the input method is composing with is its own (typing.ts).
+guardComposing(window);
 
 if (navigator.userAgent.includes('Electron')) document.documentElement.classList.add('electron');
 // Windows and Linux: the key hints read Ctrl, Alt and Shift instead of ⌘, ⌥ and ⇧ (keys.ts).
 localizeKeys(document.body);
+// The person's own keys go in front of every key handler of the app (keymap.ts): installed before the app starts.
+installKeymap();
 // The Mac app draws its window buttons over the page (room for them: --mac-buttons); Windows and Linux have a title bar.
 if (navigator.userAgent.includes('Electron') && navigator.userAgent.includes('Macintosh')) document.documentElement.classList.add('mac-app');
 // A file dropped outside a drop zone must not open in the window.
@@ -67,13 +75,13 @@ class Crashed extends Component<{ children: ReactNode }, CrashState> {
         <div className="crashed-box">
           <b>{t('Taskdesk hit an error')}</b>
           <code>{error.message}</code>
-          <button type="button" className="btn" onClick={() => location.reload()} data-tip={t('Load again · R')}>
+          <Button onClick={() => location.reload()} data-tip={t('Load again · R')}>
             {t('Load again')}
-          </button>
+          </Button>
           {this.state.waiting && !this.state.sent && (
-            <button type="button" className="btn ghost" onClick={() => this.setState({ reporting: true })}>
+            <Button variant="ghost" onClick={() => this.setState({ reporting: true })}>
               {t('Report this bug')}
-            </button>
+            </Button>
           )}
           {this.state.sent && <span className="hint">{this.state.sent}</span>}
         </div>

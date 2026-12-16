@@ -11,7 +11,7 @@ Maintainers: how the cloud models were picked and tested is in [maintainers/voic
 | **A model on this machine** | A downloaded speech model run by [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (the `transcribe-cpp` npm package, prebuilt for macOS, Windows and Linux x64/arm64) in a worker process (`server/speech/`). | Nothing |
 | **Apple speech** (Mac, macOS 26) | Apple's on-device `SpeechAnalyzer` through the helper `~/.taskdesk/bin/taskdesk-applespeech` (`native/applespeech.swift`, built by `install.sh`). The iPhone app has the same choice for its own mic (iOS 26). | Nothing |
 | **Cloud** | OpenAI, OpenRouter, xAI, ElevenLabs, or your own OpenAI-compatible server (speaches/faster-whisper, LocalAI, vLLM), with your key. | The recording |
-| **Automatic** (default) | A downloaded model when there is one, else what Taskdesk did before (table below). | Depends |
+| **Automatic** (default) | Apple speech where it runs (a Mac on macOS 26; the person's language must be one Apple has), else a downloaded model when there is one, else what Taskdesk did before (table below). The order per platform is `automaticEngines` in `server/speech/prefs.ts`. | Depends |
 | **Off** | Nothing; the mic is hidden. | |
 
 ## On your own device
@@ -43,7 +43,7 @@ Every engine's text gets the same fixes:
 - **Silence filtering**: silence and noise are dropped before the model hears them (Silero VAD for local models, a loudness check before a cloud call), so no words are invented for them.
 - **Your dictionary**: names and words in your spelling, with aliases ("task desk" → Taskdesk). Local models that support it also get the words as vocabulary.
 - **Remove filler words**: um, uh, äh and the like, without a model.
-- **Clean-up**: a language model fixes punctuation and false starts, never translates. It runs on a cheap model of the person's main provider (the default for new tasks): Haiku on Claude, the cheap open model on OpenRouter, the chosen model of Ollama, LM Studio or a custom endpoint (`mainCleanupModel` in `server/speech/llm.ts`). Codex or Antigravity as the main provider, or a failed call: the earlier path (the local Qwen model on a Mac, else OpenAI with the server's key). Haiku is faster and cheaper than Sonnet and enough for this work.
+- **Clean-up**: a language model fixes punctuation and false starts, never translates. It runs on a cheap model of the person's main provider (the default for new chats): Haiku on Claude, the cheap open model on OpenRouter, the chosen model of Ollama, LM Studio or a custom endpoint (`mainCleanupModel` in `server/speech/llm.ts`). Codex or Antigravity as the main provider, or a failed call: the earlier path (the local Qwen model on a Mac, else OpenAI with the server's key). Haiku is faster and cheaper than Sonnet and enough for this work.
 
 **Hardware** picks itself (GPU when there is one, the model leaves memory 15 minutes after the last use); an admin can change it through `POST /api/speech/machine`.
 
@@ -56,6 +56,8 @@ Every engine's text gets the same fixes:
 | Mac | whisper.cpp large-v3-turbo on the Mac itself; nothing leaves the machine (never OpenRouter; OpenAI only with `TASKDESK_SECRET_OPENAI_KEY`) | |
 
 Without an OpenRouter key, voice messages use `gpt-transcribe` like dictation. Settings: `TASKDESK_VOICE_STT_MODEL` (an OpenRouter speech model, or `off`), `TASKDESK_STT_MODEL`, `TASKDESK_STT_RETRY_MODEL`, `TASKDESK_VOICE_STT_WAIT_MS`, `TASKDESK_VOICE_MERGE_WAIT_MS`.
+
+**Your language**: with one language (or a fixed one), these engines get it as Whisper's two-letter code ("pt-BR" is "pt"; `legacyLanguage` in `server/dictate.ts`), so they do not have to detect it. Several languages, or one Whisper does not know: the engine detects. An engine that refuses the code (Voxtral knows fewer languages than Whisper: Hebrew, Swahili, Welsh and others get a 400) is asked once more without it and detects. The cloud prompt's hint that German and English are often mixed goes only to German, English and detected speech; every other language gets the vocabulary alone.
 
 **Too-short check** (`looksCut` in `server/dictate.ts`): complete transcripts have 2.3 or more words per second of loud audio. Transcripts with skipped sentences had 0.3 to 0.9. Below 1.2 words per second (and at least 4 s of speech), the next engine transcribes the recording again, and the longer text wins.
 

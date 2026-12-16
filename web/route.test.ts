@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseRoute, routeHash, type Route } from "./route.ts";
+import { parseRoute, settingsSection, routeHash, type Route } from "./route.ts";
 
 test("every route survives a round trip through its address", () => {
   const all: Route[] = [
@@ -13,6 +13,7 @@ test("every route survives a round trip through its address", () => {
     { page: "snippets" },
     { page: "later" },
     { page: "design" },
+    { page: "project", id: "project-abc" },
     { page: "workflows" },
     { page: "bots" },
     { page: "hire" },
@@ -48,4 +49,19 @@ test("Scheduled has its own address; the old Workflows address still opens it", 
   assert.deepEqual(parseRoute("#/scheduled"), { page: "workflows" });
   assert.deepEqual(parseRoute("#/workflows"), { page: "workflows" });
   assert.equal(routeHash({ page: "workflows" }), "#/scheduled");
+});
+
+test("the old Settings › GitHub address opens the GitHub row's detail in Connectors (until 2027-06-30)", () => {
+  for (const h of ["#settings=github", "#/settings/github"]) assert.deepEqual(parseRoute(h), { page: "settings", section: "connector-github" }, h);
+  assert.equal(routeHash(parseRoute("#/settings/github")), "#/settings/connector-github");
+  // The old address is kept for a few releases only: remove it (and this test) after 2027-06-30.
+  assert.ok(Date.now() < Date.parse("2027-07-01"), "remove the github → connector-github alias in web/route.ts now");
+});
+
+test("an agent's #/settings/<section> link names its section (it opens Settings beside the chat, issue #1127)", () => {
+  assert.equal(settingsSection("#/settings/whatsapp"), "whatsapp");
+  assert.equal(settingsSection("#/settings/iphone"), "phone");
+  assert.equal(settingsSection("#/settings"), "general");
+  for (const u of [undefined, "", "/preview/abc/", "https://example.com/#/settings/whatsapp", "#/settingsx", "#/todos", "#/settings/<b>"])
+    assert.equal(settingsSection(u), null, String(u));
 });

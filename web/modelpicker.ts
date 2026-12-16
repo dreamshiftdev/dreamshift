@@ -7,7 +7,18 @@ export const FAV = '★';
 export type Fav = { provider: string; model: string };
 export const favKey = (f: Fav) => `${f.provider}\u0000${f.model}`;
 
-export type PickRow = { kind: 'model'; provider: string; id: string; label: string; isDefault?: boolean; typed?: boolean } | { kind: 'more'; provider: string; open: boolean };
+export type PickRow = { kind: 'model'; provider: string; id: string; label: string; isDefault?: boolean; typed?: boolean; recent?: boolean } | { kind: 'more'; provider: string; open: boolean };
+
+/** The providers as a task on `place` sees them: one whose agent cannot run there (`places`, e.g. not installed on
+ *  the person's computer, server/agentready.ts) shows as not ready, with that reason as its status, so the rail dims
+ *  it and its tab says why. Without a place (or a reason) the list stays as it is. */
+export function forPlace<T extends Pick<ProviderStatus, 'ready' | 'status' | 'places'>>(providers: T[], place: string | null | undefined): T[] {
+  if (!place) return providers;
+  return providers.map((p) => {
+    const why = p.places?.[place];
+    return why ? { ...p, ready: false, status: why } : p;
+  });
+}
 
 /** Rows of a provider tab before "Show more" (T3 folds legacy models; we fold the long tail of big lists). */
 export const SHOWN = 8;
@@ -25,13 +36,50 @@ export function kindTags(ps: { id: string; kind: string; agent?: string }[]): Ma
   return out;
 }
 
+/** Kinds whose providers are accounts of one service (several ChatGPT, Google or Grok sign-ins): the server already
+ *  moves a task to the next account of the same kind (fallback.ts sameKindFirst), so the picker shows them as one
+ *  provider, like Claude's accounts. OpenRouter keys and custom endpoints stay apart (different keys, bills or services). */
+const ACCOUNT_KINDS = new Set(['codex', 'antigravity', 'acp']);
+const accountKey = (p: { id: string; kind: string; agent?: string }) => (ACCOUNT_KINDS.has(p.kind) ? `${p.kind}:${p.agent ?? ''}` : `id:${p.id}`);
+
+/** One provider per service: the accounts of a kind fold into one entry, the current provider's when it is one of them,
+ *  else the first ready one, else the first, under the first account's name. `repOf` maps every provider id to the id that stands for it. */
+export function foldAccounts<T extends { id: string; kind: string; agent?: string; ready?: boolean; name?: string }>(ps: T[], current?: string): { shown: T[]; repOf: Map<string, string>; count: Map<string, number> } {
+  const groups = new Map<string, T[]>();
+  for (const p of ps) groups.set(accountKey(p), [...(groups.get(accountKey(p)) ?? []), p]);
+  const repOf = new Map<string, string>();
+  const count = new Map<string, number>();
+  const shown: T[] = [];
+  for (const g of groups.values()) {
+    const rep = g.find((p) => p.id === current) ?? g.find((p) => p.ready !== false) ?? g[0]!;
+    // The service's name is the first account's (the one set up first), not the account that stands for it.
+    shown.push(g.length > 1 && g[0]!.name ? { ...rep, name: g[0]!.name } : rep);
+    count.set(rep.id, g.length);
+    for (const p of g) repOf.set(p.id, rep.id);
+  }
+  return { shown, repOf, count };
+}
+
+/** Favourites and recent picks of a folded account, moved onto the account that stands for it (no doubles). */
+export function foldPicks(picks: Fav[], repOf: Map<string, string>): Fav[] {
+  const seen = new Set<string>();
+  const out: Fav[] = [];
+  for (const f of picks) {
+    const m = { provider: repOf.get(f.provider) ?? f.provider, model: f.model };
+    if (seen.has(favKey(m))) continue;
+    seen.add(favKey(m));
+    out.push(m);
+  }
+  return out;
+}
+
 /** The tab the picker opens on: the current provider when it is not ready (its setup notice shows), else Favorites when
- *  there are any (or Automatic is the current pick), else the current provider. */
-export function initialTab(o: { providers: Pick<ProviderStatus, 'id' | 'ready'>[]; favs: Fav[]; current: Fav; only?: string; auto?: boolean }): string {
+ *  there are favourites or recent picks (or Automatic is the current pick), else the current provider. */
+export function initialTab(o: { providers: Pick<ProviderStatus, 'id' | 'ready'>[]; favs: Fav[]; recents?: Fav[]; current: Fav; only?: string; auto?: boolean }): string {
   if (o.only) return o.only;
   const cur = o.providers.find((p) => p.id === o.current.provider);
   if (cur && cur.ready === false) return cur.id;
-  if (o.favs.length || (o.auto && o.current.provider === 'auto')) return FAV;
+  if (o.favs.length || o.recents?.length || (o.auto && o.current.provider === 'auto')) return FAV;
   return cur?.id ?? o.providers[0]?.id ?? FAV;
 }
 
@@ -58,8 +106,10 @@ export function score(words: string[], fields: string[], fav: boolean): number |
 
 export function rowsFor(o: {
   models: Model[];
-  providers: Pick<ProviderStatus, 'id' | 'name' | 'kind'>[];
+  providers: (Pick<ProviderStatus, 'id' | 'name' | 'kind'> & { ready?: boolean })[];
   favs: Fav[];
+  /** The last picks on this device, newest first (Favorites also shows each provider's last one). */
+  recents?: Fav[];
   tab: string;
   q: string;
   open: Set<string>;
@@ -100,7 +150,24 @@ export function rowsFor(o: {
       .map((f, i) => ({ f, i, m: allModels.find((m) => m.provider === f.provider && m.id === f.model) }))
       .sort((a, b) => (order.get(a.f.provider) ?? 0) - (order.get(b.f.provider) ?? 0) || (a.m ? allModels.indexOf(a.m) : 1e6 + a.i) - (b.m ? allModels.indexOf(b.m) : 1e6 + b.i))
       .map(({ f, m }): PickRow => (m ? row(m) : { kind: 'model', provider: f.provider, id: f.model, label: f.model }));
-    return [...(o.auto ? [AUTO_ROW] : []), ...favRows];
+    // Then, per provider that is ready, its last used model and its recommended one (when not a favourite already).
+    const seen = new Set(favRows.map((r) => (r.kind === 'model' ? favKey({ provider: r.provider, model: r.id }) : '')));
+    const more: PickRow[] = [];
+    const add = (r: PickRow & { kind: 'model' }) => {
+      const k = favKey({ provider: r.provider, model: r.id });
+      if (seen.has(k)) return;
+      seen.add(k);
+      more.push(r);
+    };
+    for (const p of o.providers) {
+      if (p.ready === false) continue;
+      const last = o.recents?.find((f) => f.provider === p.id);
+      const lastModel = last && allModels.find((m) => m.provider === p.id && m.id === last.model);
+      if (lastModel || (last && !isAntigravity(p.id))) add({ ...(lastModel ? (row(lastModel) as PickRow & { kind: 'model' }) : { kind: 'model', provider: p.id, id: last!.model, label: last!.model }), recent: true });
+      const rec = models.find((m) => m.provider === p.id && (m.isDefault || !m.id));
+      if (rec) add(row(rec) as PickRow & { kind: 'model' });
+    }
+    return [...(o.auto ? [AUTO_ROW] : []), ...favRows, ...more];
   }
   const mine = models.filter((m) => m.provider === o.tab);
   const sorted = [...mine.filter((m) => m.isDefault), ...mine.filter((m) => !m.isDefault && isFav(m)), ...mine.filter((m) => !m.isDefault && !isFav(m))];
@@ -108,6 +175,26 @@ export function rowsFor(o: {
   // The current model stays visible when folded.
   const open = o.open.has(o.tab) || sorted.findIndex((m) => m.provider === o.current.provider && m.id === o.current.model) >= SHOWN;
   return [...(open ? sorted : sorted.slice(0, SHOWN)).map(row), { kind: 'more', provider: o.tab, open }];
+}
+
+// ---- The last picks on this device, newest first (Favorites shows each provider's last one) ----
+
+const RECENT_KEY = 'model-recent';
+export function readRecents(): Fav[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((f) => f && typeof f.provider === 'string' && typeof f.model === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+export function saveRecent(p: Fav) {
+  if (p.provider === 'auto') return;
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify([p, ...readRecents().filter((f) => favKey(f) !== favKey(p))].slice(0, 20)));
+  } catch {
+    // storage blocked
+  }
 }
 
 // ---- The last picks per model on this device (they go with the next pick of that model) ----
@@ -133,3 +220,20 @@ export function saveSticky(p: Fav, t: Traits) {
     // storage blocked
   }
 }
+
+/** Automatic's modes (server/modelroute.ts, RouteMode): the Models page's setting and the picker's column for one task. */
+export const ROUTE_MODE_INFO: Record<'economy' | 'balanced' | 'quality', { label: string; tip: string }> = {
+  economy: { label: 'Economy', tip: 'More chats on the fast model, Low or Medium effort (never High)' }, // i18n-ignore: translated where shown
+  balanced: { label: 'Balanced', tip: 'The fast model only when sure; Low, Medium (preferred for standard tasks) or High effort' }, // i18n-ignore: translated where shown
+  quality: { label: 'Quality', tip: 'Every chat on the strong model, Medium or High effort (never Low)' }, // i18n-ignore: translated where shown
+};
+/** The id of Automatic's mode as a picker option (it lives in Task.route.mode, not in Task.traits). */
+export const ROUTE_MODE_ID = 'routeMode';
+/** Automatic's modes as the picker's right column; `isDefault` marks the person's own setting (shown as "Default"). */
+export const routeModeOption = (personMode: string) => ({
+  id: ROUTE_MODE_ID,
+  label: 'Mode', // i18n-ignore: translated where shown
+  type: 'select' as const,
+  role: 'reasoning' as const,
+  options: (Object.keys(ROUTE_MODE_INFO) as (keyof typeof ROUTE_MODE_INFO)[]).map((m) => ({ id: m, label: ROUTE_MODE_INFO[m].label, description: ROUTE_MODE_INFO[m].tip, ...(m === personMode ? { isDefault: true } : {}) })),
+});

@@ -1,6 +1,7 @@
 // pinned-installs hook: installs outside a lockfile need an exact version that is out for 3 days.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
 import { check, tooYoung } from '../hooks/pinned-installs.mjs'
 
 const loose = command => check({ tool_name: 'Bash', tool_input: { command } }).loose
@@ -53,6 +54,23 @@ test('pinned installs, lockfile installs and plain text pass', () => {
   assert.deepEqual(pinned('uvx workspace-mcp@2.7.1'), [{ eco: 'pypi', name: 'workspace-mcp', version: '2.7.1' }])
 })
 
+test('a redirection after an install is not a package', () => {
+  for (const c of [
+    'npm i -g typescript@5.9.3 2>&1 | tail -5',
+    'npm install --save-dev vitest@3.2.4 2>&1 | tail -20',
+    'npm install 2>&1 | tail -5',
+    'npm i -g typescript@5.9.3 &>/dev/null',
+    'pip install requests==2.32.5 2>&1 | tail -3',
+    'pip3 install --user requests==2.32.5 2>/dev/null',
+    'python3 -m pip install -q requests==2.32.5 > /tmp/pip.log',
+    'uv pip install requests==2.32.5 >> pip.log 2>&1',
+  ]) assert.deepEqual(loose(c), [], c)
+  // A redirection does not hide a package after it.
+  assert.deepEqual(loose('npm i -g typescript@5.9.3 2>&1 left-pad'), ['npm install -g left-pad'])
+  assert.deepEqual(loose('npm i -g > /dev/null left-pad'), ['npm install -g left-pad'])
+  assert.deepEqual(loose('pip install requests==2.32.5 &>/dev/null flask'), ['pip install flask'])
+})
+
 test('a pinned version younger than 3 days is refused; an unknown age passes', async () => {
   const now = Date.parse('2026-11-27T12:00:00Z')
   const lookup = async p => (p.name === 'fresh' ? now - 5 * 3_600_000 : p.name === 'old' ? now - 10 * 86_400_000 : null)
@@ -65,7 +83,7 @@ test('a security fix names its CVE and may skip the wait (still pinned)', async 
   const { execFileSync } = await import('node:child_process')
   const run = command => {
     try {
-      execFileSync(process.execPath, [new URL('../hooks/pinned-installs.mjs', import.meta.url).pathname], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), env: { ...process.env, TASKDESK_KIT_MIN_RELEASE_DAYS: '100000' } })
+      execFileSync(process.execPath, [fileURLToPath(new URL('../hooks/pinned-installs.mjs', import.meta.url))], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), env: { ...process.env, TASKDESK_KIT_MIN_RELEASE_DAYS: '100000' } })
       return 0
     } catch (e) {
       return e.status

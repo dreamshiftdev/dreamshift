@@ -1,20 +1,22 @@
 # WhatsApp
 
-Talk to your Taskdesk agent from WhatsApp, like to an assistant in a chat. You write (or send a voice note) to a WhatsApp number, and your agent answers there. It has the same access as your other Taskdesk tasks: the same connectors, the browser, schedules and files.
+Talk to your Taskdesk agent from WhatsApp, like to an assistant in a chat. You write (or send a voice note) to a WhatsApp number, and your agent answers there. It has the same access as your other Taskdesk chats: the same connectors, the browser, schedules and files.
 
 ## What you need
 
-- A WhatsApp number of its own for Taskdesk: a second SIM, an eSIM, or a WhatsApp Business number. Do not use your main number (see "Risks").
-- A phone with WhatsApp on that number, for the link step only.
+- A second WhatsApp account with a number of its own for Taskdesk. Never link your own WhatsApp: a WhatsApp account cannot chat with itself, and you write to the assistant from your own one. The easiest way: install **WhatsApp Business** as a second app on your phone and register it with a second number (a second SIM, an eSIM or a prepaid number).
+- A phone with that second WhatsApp, for the link step only.
 - `ffmpeg` on the machine that runs Taskdesk, for voice notes.
 
 ## Link a number
 
-1. Open Taskdesk › Settings › Personal assistant › WhatsApp (key `⇧H`, or ⌘K › "Add WhatsApp").
-2. Choose **QR code** (or **Code by phone number** when you cannot scan this screen).
-3. On the phone with the Taskdesk number: WhatsApp › Settings › Linked devices › Link a device. Scan the QR code, or tap "Link with phone number instead" and type the 8-character code.
-4. The page turns to **Linked**, and the WhatsApp row in Settings shows the same state.
-5. Under **Who may write to the assistant**, add your own WhatsApp number with its country code (e.g. `+1 555 0100`).
+1. Open Taskdesk › Settings › Messenger apps › WhatsApp (key `⇧H`, or ⌘K › "Add WhatsApp").
+2. **Step 1:** type your own WhatsApp number with its country code (e.g. `+1 555 0100`). It goes on **Who may write to the assistant** and is never linked.
+3. **Step 2:** set up the second WhatsApp (WhatsApp Business with a second number) and tick that you did.
+4. **Step 3:** choose **QR code** (or **Code by phone number** when you cannot scan this screen). In the second WhatsApp: Settings › Linked devices › Link a device. Scan the QR code, or tap "Link with phone number instead" and type the 8-character code.
+5. The page turns to **Linked**, and the WhatsApp row in Settings shows the same state.
+
+Taskdesk refuses your own number as the linked one: a pairing code for it is not made, and a QR code scanned with your own WhatsApp is logged out again at once, with a note what to do instead.
 
 Now write to the Taskdesk number from your own WhatsApp.
 
@@ -23,8 +25,8 @@ Now write to the Taskdesk number from your own WhatsApp.
 - Write or speak as in any chat. Voice notes are transcribed; photos and files reach the agent.
 - Questions come with numbered choices: answer `2`, or `1, 3`, or in words.
 - `/new` starts a fresh chat, `/stop` stops the agent, `/help` lists the commands.
-- The agent can set up routines with you (a morning briefing, reminders before appointments). They are ordinary Taskdesk schedules of the chat task; you can end them there.
-- The chat task does not show in the task lists or in Needs you. In the app it is the Personal Assistant under Bots (the sidebar's Bots list and All Bots); a click opens its chat, and what you type there goes to WhatsApp too.
+- The agent can set up routines with you (a morning briefing, reminders before appointments). They are ordinary Taskdesk schedules of that chat; you can end them there.
+- That chat does not show in the chat lists or in Needs you. In the app it is the Personal Assistant under Bots (the sidebar's Bots list and All Bots); a click opens its chat, and what you type there goes to WhatsApp too.
 
 ## Who can reach your agent
 
@@ -32,7 +34,7 @@ Only the numbers on your allowlist. Every other sender, every group, status and 
 
 ## Where the data is
 
-- `<data>/whatsapp/<person>/config.json`: the allowlist, the chat task, settings.
+- `<data>/whatsapp/<person>/config.json`: the allowlist, the chat, settings.
 - `<data>/whatsapp/<person>/auth/`: the linked-device keys (folder mode 0700). Whoever has these can read the number's chats.
 - `<data>/whatsapp/<person>/chat/YYYY-MM.jsonl`: every message in and out, so the agent can look up older messages.
 - The chat's own folder in your home (default `~/.claude/wa`): the agent's notes for the chat (`threads.md`, reminder lists). To use another folder, set `"notes": "assistant/wa"` (relative to your home, or `~/…`) in `config.json`. A path outside your home is ignored.

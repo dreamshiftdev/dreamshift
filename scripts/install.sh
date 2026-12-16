@@ -106,11 +106,16 @@ cat > "$PLIST" <<PL
 </dict></plist>
 PL
 # The service runs server/ directly: a restart is needed only when that code, the dependencies or this job changed.
-# A UI-only update keeps it (and the tasks on this Mac) running; the open window reloads itself from dist/.
-SERVICE_STAMP="$(cat "$PLIST" package.json pnpm-lock.yaml; find server electron/server.cjs -type f ! -name '*.test.ts' | LC_ALL=C sort | xargs cat)"
+# A UI-only update keeps it (and the tasks on this Mac) running; the open window reloads itself from dist/. The web/ and
+# kit/ files the service imports are its code too (scripts/service-files.mjs); when that list cannot be made, it restarts.
+# shellcheck source=scripts/update-channel.sh
+. "$ROOT/scripts/update-channel.sh"
+SHARED_OK=1
+td_service_files "$ROOT" || SHARED_OK=0
+SERVICE_STAMP="$(cat "$PLIST" package.json pnpm-lock.yaml; find server electron/server.cjs ${TD_SERVICE_FILES[@]+"${TD_SERVICE_FILES[@]}"} -type f ! -name '*.test.ts' -print0 | LC_ALL=C sort -z | xargs -0 cat)"
 SERVICE_STAMP="$(printf '%s' "$SERVICE_STAMP" | shasum | cut -c1-40)"
 SERVICE_STAMP_FILE="$HOME/.taskdesk/service.build"
-if [ "${FORCE_SERVICE:-0}" != 1 ] && [ "$(cat "$SERVICE_STAMP_FILE" 2>/dev/null)" = "$SERVICE_STAMP" ] && launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
+if [ "${FORCE_SERVICE:-0}" != 1 ] && [ "$SHARED_OK" = 1 ] && [ "$(cat "$SERVICE_STAMP_FILE" 2>/dev/null)" = "$SERVICE_STAMP" ] && launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
   ok "Service: unchanged, keeps running"
 elif [ -n "${TASKDESK_RESTART_MARK:-}" ]; then
   # Run through the Mac channel (run_on_mac, a card's "Run on Mac"): the service carries that channel, so restarting
@@ -189,16 +194,25 @@ LOGINS_SHORT="$(printf %s "$LOGINS_STAMP" | cut -c1-12)"
 if [ "${TASKDESK_SIGNED_LOGINS:-1}" != 0 ] && [ "$(cat "$LOGINS_APP.build" 2>/dev/null)" != "$LOGINS_SHORT" ]; then
   LARCH="$(uname -m)"; [ "$LARCH" = x86_64 ] && LARCH=x64
   LNAME="TaskdeskLogins-$LOGINS_SHORT-darwin-$LARCH.zip"
-  LURL="$(curl -fsSL --max-time 20 "https://api.github.com/repos/${TASKDESK_RELEASES_REPO:-taskdeskdev/taskdesk}/releases?per_page=30" 2>/dev/null \
+  # The rolling edge release first (every master build's files, docs/RELEASING.md "The desktop app"), then the newest
+  # releases (a beta or stable, and the desktop-v… releases from before).
+  LAPI="https://api.github.com/repos/${TASKDESK_RELEASES_REPO:-taskdeskdev/taskdesk}/releases"
+  LURL="$( { curl -fsSL --max-time 20 "$LAPI/tags/desktop-edge"; curl -fsSL --max-time 20 "$LAPI?per_page=30"; } 2>/dev/null \
     | grep -o "\"browser_download_url\": *\"https://[^\"]*/$LNAME\"" | head -1 | sed 's/.*"\(https:[^"]*\)"$/\1/')"
   if [ -n "$LURL" ]; then
     LTMP="$(mktemp -d)"
+    # Each tool's whole output is read first and matched after: under pipefail, `tool | grep -q` fails when grep stops
+    # at the first match and the tool then dies of SIGPIPE (exit 141), which refused every good helper.
+    LAPP="$LTMP/x/TaskdeskLogins.app"
     if curl -fsSL --max-time 120 "$LURL" -o "$LTMP/h.zip" && ditto -x -k "$LTMP/h.zip" "$LTMP/x" \
-      && codesign --verify --strict "$LTMP/x/TaskdeskLogins.app" 2>/dev/null \
-      && codesign -dv "$LTMP/x/TaskdeskLogins.app" 2>&1 | grep -q '^Identifier=dev.taskdesk.app.logins$' \
-      && codesign -dvv "$LTMP/x/TaskdeskLogins.app" 2>&1 | grep -q '^Authority=Developer ID Application:' \
-      && codesign -d --entitlements - --xml "$LTMP/x/TaskdeskLogins.app" 2>/dev/null | grep -q 'dev.taskdesk.logins' \
-      && spctl -a -t exec -vv "$LTMP/x/TaskdeskLogins.app" 2>&1 | grep -q 'source=Notarized Developer ID'; then
+      && codesign --verify --strict "$LAPP" 2>/dev/null \
+      && LSIG="$(codesign -dvv "$LAPP" 2>&1)" \
+      && LENT="$(codesign -d --entitlements - --xml "$LAPP" 2>/dev/null)" \
+      && LGK="$(spctl -a -t exec -vv "$LAPP" 2>&1)" \
+      && printf '%s\n' "$LSIG" | grep '^Identifier=dev.taskdesk.app.logins$' >/dev/null \
+      && printf '%s\n' "$LSIG" | grep '^Authority=Developer ID Application:' >/dev/null \
+      && printf '%s\n' "$LENT" | grep 'dev.taskdesk.logins' >/dev/null \
+      && printf '%s\n' "$LGK" | grep 'source=Notarized Developer ID' >/dev/null; then
       rm -rf "$LOGINS_APP.new" && mv "$LTMP/x/TaskdeskLogins.app" "$LOGINS_APP.new" && rm -rf "$LOGINS_APP" && mv "$LOGINS_APP.new" "$LOGINS_APP"
       printf '%s\n' "$LOGINS_SHORT" > "$LOGINS_APP.build"
       ok "Website logins: Taskdesk's signed helper (its key stays with it)"
@@ -285,7 +299,25 @@ fi
 # the permission then follows the identifier and that certificate. Untrusted is fine for codesign by its hash.
 LOCAL_SIGN="Taskdesk Local Signing"
 local_sign_id() { security find-identity -p codesigning 2>/dev/null | awk -v n="\"$LOCAL_SIGN\"" 'index($0, n) {print $2; exit}'; }
-SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development|Developer ID Application/ {print $2; exit}' || true)
+# An Apple certificate counts only while Apple has not revoked it: macOS moves an app signed with a revoked one to
+# the Trash as malware ("Malware removed and moved to the Trash"). `find-identity -v` still lists a revoked one as
+# valid, so each is checked with OCSP (offline the check passes, as before). "Apple Development: Created via API" are
+# the throwaway certificates of Xcode's cloud signing, which the TestFlight workflow revokes within the hour
+# (scripts/asc-dev-certs.mjs): never used here. SIGN_ID is the certificate's SHA-1 hash, so a renewed certificate of
+# the same name also rebuilds the app (the hash is in APP_STAMP).
+apple_sign_id() {
+  local hash name pem
+  pem=$(mktemp)
+  security find-identity -v -p codesigning 2>/dev/null \
+    | awk -F'"' '/Apple Development|Developer ID Application/ && !/Created via API/ {split($1, a, " "); print a[2] "\t" $2}' \
+    | while IFS=$'\t' read -r hash name; do
+        security find-certificate -a -Z -p -c "$name" 2>/dev/null \
+          | awk -v h="$hash" '/^SHA-1 hash:/ {on = ($3 == h); next} on && /BEGIN CERT/ {p = 1} p {print} p && /END CERT/ {exit}' > "$pem"
+        [ -s "$pem" ] && security verify-cert -c "$pem" -p codeSign -R ocsp -L -q >/dev/null 2>&1 && { echo "$hash"; break; }
+      done
+  rm -f "$pem"
+}
+SIGN_ID=$(apple_sign_id || true)
 if [ -z "$SIGN_ID" ] && [ "${TASKDESK_ADHOC_SIGN:-0}" != 1 ]; then
   SIGN_ID=$(local_sign_id || true)
   if [ -z "$SIGN_ID" ]; then
@@ -317,7 +349,10 @@ GO_BIN="$(command -v go 2>/dev/null || true)"
 [ -n "$GO_BIN" ] || GO_BIN="$( (ROOT="$PWD"; . ./scripts/mesh-go.sh; mesh_go_bin >&2; echo "$GO") 2>/dev/null || true)"
 HAS_GO=0
 [ -n "$GO_BIN" ] && HAS_GO=1
-APP_STAMP="recipe 4 | ${SIGN_ID:-adhoc} | go $HAS_GO | $(cat "${APP_FILES[@]}" "${MESH_FILES[@]}" native/fnkey.swift native/allowpanel.swift assets/Taskdesk.icns node_modules/electron/package.json | shasum | cut -c1-40)"
+# The app's version is Taskdesk's own (package.json), like the Windows and Linux builds; part of the stamp, so a release
+# rebuilds the app once and it never shows an old number.
+APP_VERSION="$(node -p "require('./package.json').version")"
+APP_STAMP="recipe 4 | v$APP_VERSION | ${SIGN_ID:-adhoc} | go $HAS_GO | $(cat "${APP_FILES[@]}" "${MESH_FILES[@]}" native/fnkey.swift native/allowpanel.swift assets/Taskdesk.icns node_modules/electron/package.json | shasum | cut -c1-40)"
 STAMP_FILE="$APP/Contents/Resources/app/.build"
 if [ -d "$APP" ] && [ "${FORCE_APP:-0}" != 1 ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$APP_STAMP" ]; then
   ok "App: unchanged, stays open ($APP)"
@@ -335,18 +370,19 @@ else
   # The drag helper next to System Settings for the permissions (electron/allowpanel.cjs); without it the Allow buttons
   # open the pane alone.
   swiftc -O native/allowpanel.swift -o "$STAGE/Contents/Resources/app/taskdesk-allow" 2>/dev/null || echo "Permissions: swiftc missing, no drag helper"
-  # The Taskdesk network's helper: join a server with a join code, without Tailscale.
+  # The Taskdesk network's helper: join a server with an invite link, without Tailscale.
   if [ "$HAS_GO" = 1 ]; then
-    (cd mesh && CGO_ENABLED=0 "$GO_BIN" build -trimpath -tags "$(cat cmd/taskdesk-net/build-tags)" -ldflags='-s -w' -o "$STAGE/Contents/Resources/app/taskdesk-net" ./cmd/taskdesk-net) || echo "Taskdesk network: the helper did not build, join codes off"
+    (cd mesh && CGO_ENABLED=0 "$GO_BIN" build -trimpath -tags "$(cat cmd/taskdesk-net/build-tags)" -ldflags='-s -w' -o "$STAGE/Contents/Resources/app/taskdesk-net" ./cmd/taskdesk-net) || echo "Taskdesk network: the helper did not build, invite links off"
   else
-    echo "Taskdesk network: Go could not be installed (scripts/mesh-go.sh), join codes off"
+    echo "Taskdesk network: Go could not be installed (scripts/mesh-go.sh), invite links off"
   fi
-  printf '{"name":"taskdesk","productName":"Taskdesk","version":"0.1.0","main":"main.cjs"}\n' > "$STAGE/Contents/Resources/app/package.json"
+  printf '{"name":"taskdesk","productName":"Taskdesk","version":"%s","main":"main.cjs"}\n' "$APP_VERSION" > "$STAGE/Contents/Resources/app/package.json"
   printf '%s\n' "$APP_STAMP" > "$STAGE/Contents/Resources/app/.build"
   cp assets/Taskdesk.icns "$STAGE/Contents/Resources/electron.icns"
   P="$STAGE/Contents/Info.plist"
-  /usr/libexec/PlistBuddy -c "Set :CFBundleName Taskdesk" -c "Set :CFBundleDisplayName Taskdesk" -c "Set :CFBundleIdentifier dev.taskdesk.app" "$P"
-  # taskdesk:// links (join codes from Settings › Taskdesk network) open with this app (main.cjs, open-url).
+  /usr/libexec/PlistBuddy -c "Set :CFBundleName Taskdesk" -c "Set :CFBundleDisplayName Taskdesk" -c "Set :CFBundleIdentifier dev.taskdesk.app" \
+    -c "Set :CFBundleShortVersionString $APP_VERSION" -c "Set :CFBundleVersion $APP_VERSION" "$P"
+  # taskdesk:// links (invite links from Settings › Environments › Taskdesk network) open with this app (main.cjs, open-url).
   /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" -c "Add :CFBundleURLTypes:0 dict" -c "Add :CFBundleURLTypes:0:CFBundleURLName string Taskdesk" \
     -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string taskdesk" "$P" 2>/dev/null || true
   [ -n "$SIGN_ID" ] && codesign --force --sign "$SIGN_ID" -i dev.taskdesk.fn "$STAGE/Contents/Resources/app/taskdesk-fn" 2>/dev/null || true
@@ -382,6 +418,9 @@ else
     ok "App: $APP"
   fi
 fi
+
+# The service runs the new version now; what follows (kit setup, Cua Driver) is its own step in the update panel.
+progress finishing
 
 # 3. Taskdesk's command line (kit/): it updates with this checkout. `taskdesk` on the PATH points here (also when
 # Taskdesk moved to its own copy); a Mac with saved choices gets its setup again (launchd jobs, hooks, connectors).
@@ -427,9 +466,9 @@ if [ -f "$HOME/.taskdesk/chrome-extension/config.js" ] && [ -d "$ROOT/chrome-ext
     && ok "Chrome extension: updated" || warn "Chrome extension: could not update files"
 fi
 if [ "${RESTART_AT_END:-0}" = 1 ]; then "$ROOT/scripts/restart-service.sh" --detached; fi
-# A Taskdesk server's join link (taskdesk://join?…: the end of its setup, Settings › Taskdesk network, or
+# A Taskdesk server's invite link (taskdesk://join?…: the end of its setup, Settings › Environments › Taskdesk network, or
 # `sudo taskdesk-join` on it): the app joins that server's network and opens on it. It asks once, naming the server
-# (open-url in electron/main.cjs), the same as pasting the link with File › Change Server….
+# (open-url in electron/main.cjs), the same as pasting the link with File › Server › Add Server….
 JOINING=0
 if [ -n "${TASKDESK_JOIN:-}" ]; then
   case "$TASKDESK_JOIN" in
@@ -437,14 +476,16 @@ if [ -n "${TASKDESK_JOIN:-}" ]; then
       if [ -d "$APP" ] && open -a "$APP" "$TASKDESK_JOIN" 2>/dev/null; then
         JOINING=1; ok "App: joining your server (click Join in the app)"
       else
-        warn "App: could not open the join link; open Taskdesk and paste it with File › Change Server…"
+        warn "App: could not open the invite link; open Taskdesk and paste it with File › Server › Add Server…"
       fi ;;
-    *) warn "TASKDESK_JOIN is not a join link (taskdesk://join?…); open Taskdesk and paste the link with File › Change Server…" ;;
+    *) warn "TASKDESK_JOIN is not an invite link (taskdesk://join?…); open Taskdesk and paste the link with File › Server › Add Server…" ;;
   esac
 fi
 echo
 echo "Done. Open Taskdesk:  open \"$APP\""
 echo "Log: ~/.taskdesk/service.log. The welcome tour starts on the first open."
 if [ "$JOINING" = 0 ]; then
-  echo "Have a Taskdesk server? Paste its join link (taskdesk://join?…) in the app: the welcome tour's Join your server, or File › Change Server…"
+  echo "Have a Taskdesk server? Paste its invite link (taskdesk://join?…) in the app: the welcome tour's "Taskdesk is already on my server", or File › Server › Add Server…"
 fi
+echo
+echo "Taskdesk is open source. If it saves you time, a star helps others find it: https://github.com/taskdeskdev/taskdesk"

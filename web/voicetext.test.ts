@@ -1,6 +1,7 @@
 // Dictation into a box (voicetext.ts): where the text goes, and Send while it is still being written down.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { setImmediate } from 'node:timers/promises';
 
 const store = new Map<string, string>();
 (globalThis as { localStorage?: unknown }).localStorage = {
@@ -19,7 +20,7 @@ let textReady = new Promise<string>((ok) => (ready = ok));
 };
 
 const v = await import('./voicetext.ts');
-const recording = { wav: new Blob([new Uint8Array(44)]), seconds: 2, heard: true } as never;
+const recording = { wav: new Blob([new Uint8Array(44)]), seconds: 2, heard: true };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 test('insertAt puts the text at the cursor with spaces where needed', () => {
@@ -72,7 +73,106 @@ test('Send while it is written down takes the recording; its text then goes nowh
   assert.deepEqual(got, []);
 });
 
-test('a failed transcription shows in the box until the next recording', async () => {
+test('previewOf keeps the live grey preview until the final text replaces it, or it is dropped/sent', async () => {
+  v._reset();
+  textReady = new Promise<string>((ok) => (ready = ok));
+  const got: string[] = [];
+  v.showBox('t4', (s) => got.push(s));
+  v.dictate('t4', { wav: new Blob([new Uint8Array(44)]), seconds: 2, heard: true, live: '  Hallo Welt  ' } as never);
+  assert.equal(v.previewOf('t4'), 'Hallo Welt');
+  ready('Hallo, Welt!');
+  for (let i = 0; i < 20 && v.working('t4'); i++) await tick();
+  assert.equal(v.previewOf('t4'), '');
+  assert.deepEqual(got, ['Hallo, Welt!']);
+
+  // Drop clears the preview immediately.
+  textReady = new Promise<string>((ok) => (ready = ok));
+  v.dictate('t4', { wav: new Blob([new Uint8Array(44)]), seconds: 1.5, heard: true, live: 'Zweiter Test' } as never);
+  assert.equal(v.previewOf('t4'), 'Zweiter Test');
+  v.dropWorking('t4');
+  assert.equal(v.previewOf('t4'), '');
+});
+
+// Start each recording immediately and choose when its transcription finishes.
+const { api } = await import('./api.ts');
+function dictations(t: TestContext) {
+  v._reset();
+  store.clear();
+  let id = 0;
+  const replies: Promise<string>[] = [];
+  t.mock.method(api, 'voice', async () => ({ id: String(id++), seconds: recording.seconds }));
+  t.mock.method(api, 'voiceText', async (id: string) => ({ state: 'done', text: await replies[Number(id)] }));
+  return (box: string, live = '') => {
+    let finish!: (text: string | Error) => void;
+    replies.push(new Promise<string>((resolve, reject) => {
+      finish = (s) => s instanceof Error ? reject(s) : resolve(s);
+    }));
+    v.dictate(box, { ...recording, live });
+    return (text: string | Error) => {
+      finish(text);
+      return setImmediate(); // Let the transcription's promise callbacks run before the next action.
+    };
+  };
+}
+
+test('a correction that finishes first goes after the original words, in one cursor insertion', async (t) => {
+  const record = dictations(t);
+  const got: string[] = [];
+  v.showBox('new', (s) => got.push(s));
+  const first = record('new', 'Monday');
+  const next = record('new', 'Tuesday');
+  await next('Actually, use Tuesday.');
+  assert.deepEqual(got, []);
+  assert.equal(v.previewOf('new'), 'Monday Tuesday');
+  await first('Schedule it for Monday.');
+  assert.deepEqual(got, ['Schedule it for Monday. Actually, use Tuesday.']);
+  assert.equal(v.working('new'), 0);
+});
+
+test('Send takes the whole pending dictation, including a later part that is already ready', async (t) => {
+  const record = dictations(t);
+  const first = record('send');
+  const next = record('send');
+  await next('two');
+  const take = v.takeWorking('send');
+  assert.ok(take);
+  assert.equal(await take.rec, null);
+  assert.equal(take.seconds, 4);
+  assert.equal(v.takeWorking('send'), null);
+  await first('one');
+  assert.equal(await take.text(), 'one two');
+  assert.equal(store.has('draft:send'), false);
+});
+
+test('Drop releases the box and a late result cannot change the next draft', async (t) => {
+  const record = dictations(t);
+  const first = record('drop');
+  const last = record('drop');
+  await last('old');
+  v.dropWorking('drop');
+  const fresh = record('drop');
+  await first(new Error('discarded'));
+  assert.equal(v.errorOf('drop'), null);
+  assert.equal(v.working('drop'), 1);
+  await fresh('new');
+  assert.equal(store.get('draft:drop'), 'new');
+});
+
+test('failed and empty recordings let the next words through', async (t) => {
+  const record = dictations(t);
+  const first = record('gap');
+  const empty = record('gap');
+  const last = record('gap');
+  await last('kept');
+  await first(new Error('no speech'));
+  assert.equal(store.has('draft:gap'), false);
+  await empty('  ');
+  assert.equal(store.get('draft:gap'), 'kept');
+  assert.equal(v.errorOf('gap'), 'no speech');
+  assert.equal(v.working('gap'), 0);
+});
+
+test('a failed transcription shows in the box until dismissed', async () => {
   v._reset();
   (globalThis as { fetch?: unknown }).fetch = async () => ({ ok: false, status: 503, json: async () => ({ error: 'Speech to text is not set up on this Taskdesk.' }) });
   v.dictate('t3', recording);
@@ -80,6 +180,66 @@ test('a failed transcription shows in the box until the next recording', async (
   assert.equal(v.errorOf('t3'), 'Speech to text is not set up on this Taskdesk.');
   v.clearError('t3');
   assert.equal(v.errorOf('t3'), null);
+});
+
+test('a failed dictation retries the same recording and puts its text in the box', async (t) => {
+  v._reset();
+  const uploads: Blob[] = [];
+  let fail = true;
+  t.mock.method(api, 'voice', async (wav: Blob) => {
+    uploads.push(wav);
+    return { id: String(uploads.length), seconds: 2 };
+  });
+  t.mock.method(api, 'voiceText', async () => fail ? { state: 'failed', error: 'Transcription failed' } : { state: 'done', text: 'Recovered words' });
+  const got: string[] = [];
+  v.showBox('reply', (text) => got.push(text));
+  v.dictate('reply', recording);
+  for (let i = 0; i < 20 && v.working('reply'); i++) await tick();
+  assert.equal(v.errorOf('reply'), 'Transcription failed');
+  assert.deepEqual(got, []);
+
+  fail = false;
+  assert.equal(v.retryFailed('reply'), true);
+  for (let i = 0; i < 20 && v.working('reply'); i++) await tick();
+  assert.deepEqual(uploads, [recording.wav, recording.wav]);
+  assert.deepEqual(got, ['Recovered words']);
+  assert.equal(v.errorOf('reply'), null);
+});
+
+test('a new dictation keeps an older failed recording until Close discards it', async (t) => {
+  v._reset();
+  let calls = 0;
+  t.mock.method(api, 'voice', async () => {
+    if (++calls === 1) throw new Error('Upload failed');
+    return { id: String(calls), seconds: 2 };
+  });
+  t.mock.method(api, 'voiceText', async () => ({ state: 'done', text: 'New words' }));
+  const got: string[] = [];
+  v.showBox('new', (text) => got.push(text));
+  v.dictate('new', recording);
+  for (let i = 0; i < 20 && v.working('new'); i++) await tick();
+  assert.equal(v.errorOf('new'), 'Upload failed');
+
+  v.dictate('new', recording);
+  for (let i = 0; i < 20 && v.working('new'); i++) await tick();
+  assert.deepEqual(got, ['New words']);
+  assert.equal(v.errorOf('new'), 'Upload failed');
+  v.clearError('new');
+  assert.equal(v.errorOf('new'), null);
+  assert.equal(v.retryFailed('new'), false);
+});
+
+test('two failed dictations remain available in recording order', async (t) => {
+  const record = dictations(t);
+  const first = record('two');
+  const second = record('two');
+  await second(new Error('second failed'));
+  await first(new Error('first failed'));
+  assert.equal(v.errorOf('two'), 'first failed');
+  v.clearError('two');
+  assert.equal(v.errorOf('two'), 'second failed');
+  v.clearError('two');
+  assert.equal(v.errorOf('two'), null);
 });
 
 test("fitQuery: box text for the URL stays under 4 KB encoded, keeping the part next to the cursor", async () => {
@@ -91,4 +251,14 @@ test("fitQuery: box text for the URL stays under 4 KB encoded, keeping the part 
   const after = fitQuery("НАЧАЛО" + cyr, "start");
   assert.ok(after.startsWith("НАЧАЛО"));
   assert.equal(fitQuery("short", "end"), "short");
+});
+
+test("fitQuery: a long text with emoji is cut between emoji, not through one", async () => {
+  const { fitQuery } = await import("./api.ts");
+  for (const text of ["Hi " + "😀".repeat(600) + " see you", "x" + "👍🏽".repeat(400)]) {
+    for (const keep of ["start", "end"] as const) {
+      const t = fitQuery(text, keep);
+      assert.ok(t && encodeURIComponent(t).length <= 4000, `${keep}: ${t.length}`);
+    }
+  }
 });

@@ -12,7 +12,8 @@
 // One client at a time: a new attach replaces the old one. A client that goes away is only a detach: the child keeps
 // running, its stdin stays open.
 //
-// Relay → client: the child's stdout lines from <from> on (never start with NUL), and frames that start with NUL:
+// Relay → client: the child's stdout lines from <from> on (never start with NUL; a last line without a newline gets
+// one), and frames that start with NUL:
 //   "\0e <json string>\n"  stderr of the child      "\0x <code>\n"  the child exited (128+n for a signal)
 //   "\0g\n"                <from> is not kept (any more): the client must not go on with this session
 // Client → relay: first "\0a <from>\n", then the child's stdin. A line that starts with NUL is a command:
@@ -54,10 +55,11 @@ export class Spool {
     this.partial = Buffer.from(data.subarray(at));
     return out;
   }
-  /** The rest of a last line without its newline (the child's stdout ended). */
+  /** The rest of a last line that came without its newline (the child's stdout ended). It gets one here: the frames
+   *  that follow (stderr, the exit code) must start a line of their own. */
   flush() {
     if (!this.partial.length) return [];
-    const line = this.add(this.partial);
+    const line = this.add(Buffer.concat([this.partial, Buffer.from('\n')]));
     this.partial = Buffer.alloc(0);
     return [line];
   }
@@ -131,6 +133,7 @@ function serve(sockPath, argv) {
   let stdoutDone = false;
   let detachedAt = Date.now();
   let lingerTimer = null;
+  let stopping = false;
 
   const child = spawn(argv[0], argv.slice(1), { stdio: ['pipe', 'pipe', 'pipe'] });
   child.stdin.on('error', () => {});
@@ -162,6 +165,7 @@ function serve(sockPath, argv) {
       client.end(`\0x ${exitCode}\n`, () => done());
       return;
     }
+    if (stopping) return done();
     if (!lingerTimer) lingerTimer = setTimeout(done, LINGER_MS);
   }
   function done() {
@@ -224,6 +228,11 @@ function serve(sockPath, argv) {
   });
   server.listen(sockPath, () => fs.chmodSync(sockPath, 0o600));
   for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => {
+    if (s === 'SIGTERM') {
+      // An explicit stop has no future client. A normal service restart only detaches.
+      stopping = true;
+      if (!client || client.destroyed) finish();
+    }
     child.kill('SIGTERM');
   });
 }

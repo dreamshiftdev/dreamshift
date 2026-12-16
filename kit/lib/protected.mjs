@@ -1,8 +1,9 @@
-// Protected connectors: the same connectors as every other one (same MCP servers, same tools), but their sign-in
-// lives only on the person's iPhone (Taskdesk's server/vault.ts, ios VaultView). Nothing here holds a refresh token.
+// Protected connectors (the phone-held kind, going): the same connectors as every other one (same MCP servers, same
+// tools), but their sign-in lives only on the person's phone (Taskdesk's server/vault.ts, ios VaultView). Nothing here holds a refresh token.
 //
-// - `taskdesk protect add google|microsoft --name n --email e` writes the connector with `protected` set; it is
-//   never registered in ~/.claude.json (connectors.mjs `register`), so no session reaches it on its own.
+// - Until PHONE_ACCOUNTS_UNTIL (2027-06-30): new ones are no longer added (Google and Microsoft sign in on the
+//   server now); an existing entry with `protected` set is never registered in ~/.claude.json (connectors.mjs
+//   `register`), so no session reaches it on its own. `taskdesk protect move <name>` turns it into the server's own.
 // - Taskdesk gives a task's session the connector through its own endpoint and asks the person to approve it on
 //   the phone; the phone then mints a short-lived access token and Taskdesk sends it with each call to this gateway
 //   (x-taskdesk-grant, x-taskdesk-grant-token, x-taskdesk-grant-mode). The gateway uses it for that call
@@ -16,57 +17,59 @@ import os from 'node:os'
 import path from 'node:path'
 import { loadConnectors, saveConnectors } from './connectors.mjs'
 import { readJson, writeJson } from './util.mjs'
+import { GOOGLE_KEYS } from './googleclient.mjs'
 
-const NAME = /^[a-z0-9][a-z0-9-]{1,39}$/
-const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/
+/** The day the phone-held kind goes (server/vault.ts PHONE_ACCOUNTS_UNTIL): until then old ones still run here. */
+export const PHONE_ACCOUNTS_UNTIL = '2027-06-30'
 
-/** The server of each provider: the same ones the open connectors use, started with the approval's access. */
-export const PROTECTED_SPECS = {
-  google: email => ({
-    source: 'recipe',
-    recipe: 'google',
-    type: 'stdio',
-    command: 'uvx',
-    args: ['workspace-mcp@2.7.0', '--tool-tier', 'complete'],
-    requires: ['uvx'],
-    env: { USER_GOOGLE_EMAIL: email, WORKSPACE_MCP_PORT_FALLBACK_COUNT: '20' },
-  }),
-  microsoft: () => ({
-    source: 'recipe',
-    recipe: 'ms365',
-    type: 'stdio',
-    command: 'npx',
-    args: ['-y', '@softeria/ms-365-mcp-server@0.193.0'],
-    requires: ['npx'],
-    env: { MS365_MCP_TENANT_ID: 'consumers' },
-  }),
+/** The recipe a phone-held account moves to: the same MCP server, signed in on the server. */
+const RECIPE = { google: 'google', microsoft: 'ms365' }
+
+/**
+ * `taskdesk protect move <name>`: a Google or Microsoft account whose sign-in an older Taskdesk kept on the phone
+ * becomes the kit's own account connector under the same name and address (`google` / `ms365` recipe, like
+ * `taskdesk add google --email`), at "Asks you" from the first moment (`level: approval`, so it is never registered for
+ * sessions, also not while it waits for its sign-in). The sign-in itself follows on the server (Taskdesk ›
+ * Connectors). Returns { name, provider, email }.
+ */
+export async function moveToServer(name, { load = loadConnectors, add, level = 'approval', hasKey } = {}) {
+  const c = load()[name]
+  // Moved already (a second click, a retry after a break halfway): nothing to do.
+  if (c && !c.protected && (c.recipe === 'google' || c.recipe === 'ms365')) return { name, provider: c.recipe === 'google' ? 'google' : 'microsoft', email: c.email ?? null, moved: true }
+  if (!c?.protected) throw new Error(`${name} is not an account whose sign-in is on the phone`)
+  const provider = c.protected.provider
+  const email = String(c.protected.email ?? c.email ?? '').trim().toLowerCase()
+  if (!RECIPE[provider] || !email) throw new Error(`${name}: no provider or address to sign in again`)
+  if (level !== 'approval' && level !== 'never') throw new Error('level: approval or never')
+  // Google signs in on the server with a Desktop client (the person's own keys, or Taskdesk Cloud's): without one the
+  // moved connector could never sign in, so the phone's sign-in stays until there is one.
+  if (provider === 'google') {
+    const has = hasKey ?? (await import('./secrets.mjs')).hasSecret
+    if (!GOOGLE_KEYS.every((k) => has(k))) throw new Error(`This server has no Google sign-in set up yet (${GOOGLE_KEYS.join(', ')}, kit/docs/connectors.md "Google"): ${name} keeps its sign-in on your phone until then.`)
+  }
+  const addConnector = add ?? (await import('./connectors.mjs')).addConnector
+  await addConnector(RECIPE[provider], { name, email, level, noPrompt: true, quiet: true })
+  return { name, provider, email }
 }
 
-/** Adds (or updates) a protected connector. Returns its entry. */
-export function protectConnector({ provider, name, email }, { load = loadConnectors, save = saveConnectors } = {}) {
-  if (!PROTECTED_SPECS[provider]) throw new Error('protect add: google or microsoft')
-  if (!NAME.test(name ?? '')) throw new Error('protect add: --name like google-private (a-z, 0-9, -)')
-  const mail = String(email ?? '').trim().toLowerCase()
-  if (!EMAIL.test(mail)) throw new Error('protect add: --email <address>')
-  const all = load()
-  if (all[name] && !all[name].protected) throw new Error(`${name} is an open connector already; pick another name`)
-  const c = { ...PROTECTED_SPECS[provider](mail), email: mail, protected: { provider, email: mail } }
-  all[name] = c
-  save(all)
-  return { name, ...c }
-}
-
-/** The approval's access as environment for `taskdesk run` (TASKDESK_KIT_GRANT_ENV), per provider. */
-export function grantEnv(c, token, { dir, expiresAt, scopes } = {}) {
-  const p = c.protected?.provider
+/**
+ * The approval's access as environment for `taskdesk run` (TASKDESK_KIT_GRANT_ENV), per provider: a phone-held
+ * account's, or a sealed Google or Microsoft account's (the access token its approving device minted, the gateway's
+ * sealedCall; `account` the address it signed in as). Only the access token, never a refresh token.
+ */
+export function grantEnv(c, token, { dir, expiresAt, scopes, account } = {}) {
+  const p = c.protected?.provider ?? (c.env?.MS365_MCP_TOKEN_CACHE_PATH ? 'microsoft' : c.env?.WORKSPACE_MCP_CREDENTIALS_DIR ? 'google' : null)
   if (p === 'microsoft') return { env: { MS365_MCP_OAUTH_TOKEN: token } }
   if (p === 'google') {
     // workspace-mcp reads its login from a file: one with this access token only (no refresh token), in a folder of
     // this approval that goes when the approval's server stops.
+    const email = String(c.protected?.email ?? account ?? c.email ?? '').trim().toLowerCase()
+    if (!email || /[/\\\0]/.test(email) || email.startsWith('.')) throw new Error('No account address for this sign-in.')
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    const file = path.join(dir, `${c.protected.email}.json`)
-    fs.writeFileSync(file, JSON.stringify({ token, refresh_token: null, token_uri: 'https://oauth2.googleapis.com/token', client_id: 'taskdesk-protected', client_secret: '', scopes: scopes ?? null, expiry: new Date(expiresAt ?? Date.now() + 3600_000).toISOString().replace('Z', '') }), { mode: 0o600 })
-    return { env: { WORKSPACE_MCP_CREDENTIALS_DIR: dir, GOOGLE_OAUTH_CLIENT_ID: 'taskdesk-protected', GOOGLE_OAUTH_CLIENT_SECRET: 'none' }, dir }
+    const file = path.join(dir, `${email}.json`)
+    fs.writeFileSync(file, JSON.stringify({ token, refresh_token: null, token_uri: 'https://oauth2.googleapis.com/token', client_id: 'taskdesk-access-only', client_secret: '', scopes: scopes ?? null, expiry: new Date(expiresAt ?? Date.now() + 3600_000).toISOString().replace('Z', '') }), { mode: 0o600 })
+    // A phone-held account had no client of the server's; a sealed one keeps its own (its scopes, Taskdesk Cloud's).
+    return { env: { WORKSPACE_MCP_CREDENTIALS_DIR: dir, ...(c.protected ? { GOOGLE_OAUTH_CLIENT_ID: 'taskdesk-protected', GOOGLE_OAUTH_CLIENT_SECRET: 'none' } : {}) }, dir }
   }
   return { env: {} }
 }
@@ -90,8 +93,14 @@ export function readOnlyTool(cache, tool) {
   return cache?.tools?.find(t => t.name === tool)?.annotations?.readOnlyHint === true
 }
 
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
+
+/** Only loopback requests come from Taskdesk itself; remote clients (e.g. Tailscale) cannot send approvals. */
+export const isLoopback = req => LOOPBACK.has(req?.socket?.remoteAddress)
+
 /** The approval headers Taskdesk sends with a call, or null. */
 export function grantOf(req) {
+  if (req.socket !== undefined && !isLoopback(req)) return null
   const id = req.headers['x-taskdesk-grant']
   const token = req.headers['x-taskdesk-grant-token']
   const mode = req.headers['x-taskdesk-grant-mode'] === 'write' ? 'write' : 'read'

@@ -1,5 +1,5 @@
 // Telegram: the person talks to their Taskdesk agent through a Telegram bot of their own (channels.ts is the chat).
-// The person makes a bot with @BotFather and pastes its token in Settings › Messengers › Telegram. Taskdesk reads the
+// The person makes a bot with @BotFather and pastes its token in Settings › Messenger apps › Telegram. Taskdesk reads the
 // bot's messages by long polling (getUpdates), so nothing needs a public address. Only Telegram users on the person's
 // allowlist reach the agent: a new user joins by opening the bot's link with a one-time code (t.me/<bot>?start=TD-…)
 // or by sending the code. Every other sender, group or channel is ignored without an answer.
@@ -9,12 +9,19 @@
 //
 // Data per person: <data>/channels/telegram/<person>/config.json (allowlist, the chat id, the bot's name) and
 // secret.json (the bot token), 0600 in a 0700 folder. Routes: routes/channels.ts. Plain fetch, no library.
-import fs from 'node:fs';
 import path from 'node:path';
-import { mediaServable } from './routes/media.ts';
+import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { claimCode, inOrder, inbound, keyOf, linkCode, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
+import { claimCode, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
+import { serverTextIn } from '../web/i18n/server.ts';
+
+/** The bot's command menu (setMyCommands); German comes from web/i18n/de/server.ts. */
+const TG_COMMANDS = [
+  { command: 'new', description: 'Start a fresh chat' },
+  { command: 'stop', description: 'Stop what the agent does' },
+  { command: 'help', description: 'What I can do' },
+];
 
 /** `names`: how each allowed account calls itself ("Ada (@ada)"), shown next to its id in Settings. */
 type Config = { allow: string[]; names?: Record<string, string>; chatId: string | null; bot: string | null; botId: string | null; offset: number };
@@ -54,7 +61,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 /** Markdown as Telegram HTML: bold, italic, strike, code, code blocks, links; everything else escaped. */
 export function toTelegram(md: string): string {
   const blocks: string[] = [];
-  let s = md.replace(/\r/g, '').replace(/```[a-zA-Z0-9]*\n?([\s\S]*?)```/g, (_m, code: string) => `\u0000${blocks.push(`<pre>${esc(code.replace(/\n$/, ''))}</pre>`) - 1}\u0000`);
+  let s = md.replace(/\r/g, '').replace(/```(?:[^\s`]*[ \t]*\n)?([\s\S]*?)```/g, (_m, code: string) => `\u0000${blocks.push(`<pre>${esc(code.replace(/\n$/, ''))}</pre>`) - 1}\u0000`);
   s = s.replace(/`([^`\n]+)`/g, (_m, code: string) => `\u0000${blocks.push(`<code>${esc(code)}</code>`) - 1}\u0000`);
   s = esc(s)
     .replace(/^#{1,6}\s+(.+)$/gm, '<b>$1</b>')
@@ -172,7 +179,9 @@ async function connect(person: string | null) {
       if (conn.state !== 'connected') {
         // Long polling and a webhook exclude each other: a webhook left from elsewhere would block getUpdates.
         await call(sec.token, 'deleteWebhook', {});
-        await call(sec.token, 'setMyCommands', { commands: [{ command: 'new', description: 'Start a fresh chat' }, { command: 'stop', description: 'Stop what the agent does' }, { command: 'help', description: 'What I can do' }] }).catch(() => {});
+        await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS }).catch(() => {});
+        // Telegram shows the menu in the language of the person's Telegram app: German gets its own.
+        await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS.map((c) => ({ ...c, description: serverTextIn('de', c.description) })), language_code: 'de' }).catch(() => {});
         conn.state = 'connected';
         conn.error = undefined;
         console.log(`[telegram] ${key}: connected as @${cfg.bot}`);
@@ -251,19 +260,29 @@ async function update(person: string | null, token: string, u: TgUpdate) {
     return;
   }
   files.write(person, { chatId: String(m.chat.id) });
-  if (who === 'joined') return say(person, 'Linked. This chat is your Taskdesk agent now. Write or send a voice note to start. /help shows the commands.', [], { via: telegramChannel });
+  if (who === 'joined') return say(person, ownWords(person, 'Linked. This chat is your Taskdesk agent now. Write or send a voice note to start. /help shows the commands.'), [], { via: telegramChannel });
   let audio: Buffer | undefined;
   const got: string[] = [];
+  // A file that cannot be loaded (over 20 MB) never takes the message and its caption with it.
+  let lost = false;
+  const load = (file: TgFile) =>
+    download(token, file).catch((e) => {
+      console.error(`[telegram] ${key}: ${(e as Error).message}`);
+      lost = true;
+      return undefined;
+    });
   const voice = m.voice ?? m.audio;
-  if (voice) audio = await download(token, voice);
+  if (voice) audio = await load(voice);
   const photo = m.photo?.length ? m.photo[m.photo.length - 1] : undefined;
   for (const [f, name] of [
     [photo, `telegram-${m.message_id}.jpg`],
     [m.document, m.document?.file_name ?? 'telegram-file'],
     [m.video, `telegram-${m.message_id}.mp4`],
   ] as const) {
-    if (f) got.push(saveFile(await download(token, f), name, 'tg', person));
+    const data = f && (await load(f));
+    if (data) got.push(saveFile(data, name, 'tg', person));
   }
+  if (lost) void say(person, ownWords(person, '⚠️ Taskdesk could not load a file from your message (a bot gets files up to 20 MB).'), [], { via: telegramChannel });
   const quoted = m.reply_to_message ? (m.reply_to_message.text ?? m.reply_to_message.caption ?? '') : undefined;
   await inbound(person, 'telegram', { text: text.replace(/^\/start(@\w+)?\s*$/i, '/help'), audio, files: got, quoted, native: { chat: m.chat.id, id: m.message_id } });
 }
@@ -301,12 +320,13 @@ export const telegramChannel: Channel = {
       }
     }
     for (const f of msg.media) {
-      if (!mediaServable(f)) continue;
+      const data = readMediaFor(person, f, MEDIA_MAX);
+      if (!data) continue;
       const ext = path.extname(f).toLowerCase();
       const kind = IMAGE.has(ext) ? 'photo' : ext === '.mp4' ? 'video' : 'document';
       const form = new FormData();
       form.set('chat_id', chat);
-      form.set(kind, new Blob([fs.readFileSync(f)]), path.basename(f));
+      form.set(kind, new Blob([data]), path.basename(f));
       await call(sec.token, kind === 'photo' ? 'sendPhoto' : kind === 'video' ? 'sendVideo' : 'sendDocument', form);
     }
   },

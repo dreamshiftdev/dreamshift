@@ -12,6 +12,8 @@ process.env.TASKDESK_DATA = TMP;
 
 const cb = await import('./chromebridge.ts');
 const { installChromeExtension } = await import('./macagent.ts');
+const { until } = await import('./testuntil.ts');
+const { CHROME_BETA_ID, CHROME_STORE_ID, LEGACY_STORE_ID } = await import('./chromestore.ts');
 
 test.after(() => {
   cb._resetChromeBridges();
@@ -151,7 +153,7 @@ test('bridge: agents see only their own and shared tabs; two clients of one task
 
   // Nothing is shared: no agent sees or reaches the person's tabs, also when the extension offers them.
   assert.deepEqual(await targets(a, 1), []);
-  const noAttach = await b.call(2, 'Target.attachToTarget', { targetId: 'T1' });
+  const noAttach = await b.call(2, 'Target.attachToTarget', { targetId: 'T1', flatten: true });
   assert.match((noAttach.error as { message: string }).message, /No such target/);
   assert.ok((await b.call(3, 'Target.closeTarget', { targetId: 'T1' })).error);
   assert.ok((await b.call(4, 'Runtime.evaluate', { expression: '1' }, 's-3-T1')).error, 'an unknown session is refused');
@@ -162,15 +164,15 @@ test('bridge: agents see only their own and shared tabs; two clients of one task
   await new Promise((r) => setTimeout(r, 30));
   assert.ok(a.events.some((e) => e.method === 'Target.attachedToTarget'));
   assert.ok((await a.call(7, 'Runtime.evaluate', { expression: '1' }, 'new-1')).result, 'its own session works');
-  assert.ok((await b.call(8, 'Target.attachToTarget', { targetId: 'N1' })).error, "another agent cannot take it");
+  assert.ok((await b.call(8, 'Target.attachToTarget', { targetId: 'N1', flatten: true })).error, "another agent cannot take it");
 
   // T1 shared with task Alpha: both its clients see it, task Beta does not; the claim keeps them from driving it at once.
   await cb.shareChromeTab('alice', 'tA', 1);
   assert.deepEqual(await targets(a, 9), ['T1']);
   assert.deepEqual(await targets(b, 10), []);
-  const attA = await a.call(11, 'Target.attachToTarget', { targetId: 'T1' });
+  const attA = await a.call(11, 'Target.attachToTarget', { targetId: 'T1', flatten: true });
   assert.equal((attA.result as { sessionId: string }).sessionId, 's-1-T1');
-  const attA2 = await a2.call(12, 'Target.attachToTarget', { targetId: 'T1' });
+  const attA2 = await a2.call(12, 'Target.attachToTarget', { targetId: 'T1', flatten: true });
   assert.match((attA2.error as { message: string }).message, /Task Alpha/);
   const focus = await a.call(13, 'Target.activateTarget', { targetId: 'T1' });
   assert.deepEqual(focus.result, {}, 'focus stealing is still a no-op');
@@ -178,7 +180,7 @@ test('bridge: agents see only their own and shared tabs; two clients of one task
   // A disconnects: the claim ends and its teammate client gets the tab.
   a.ws.close();
   await new Promise((r) => setTimeout(r, 40));
-  const attA2b = await a2.call(14, 'Target.attachToTarget', { targetId: 'T1' });
+  const attA2b = await a2.call(14, 'Target.attachToTarget', { targetId: 'T1', flatten: true });
   assert.equal((attA2b.result as { sessionId: string }).sessionId, 's-2-T1');
 
   // Popups: one of the shared tab (an OAuth window) and one of the agent's own tab.
@@ -201,9 +203,9 @@ test('bridge: agents see only their own and shared tabs; two clients of one task
   // Unshared: the session is gone and attaching again is refused, for the tab and for its popup.
   await cb.unshareChromeTab('alice', 'tA', 1);
   assert.ok((await a2.call(21, 'Runtime.evaluate', { expression: '1' }, 'p-shared')).error, "the popup's session ends with the share");
-  assert.ok((await a2.call(22, 'Target.attachToTarget', { targetId: 'P1' })).error, 'and the popup cannot be attached again');
+  assert.ok((await a2.call(22, 'Target.attachToTarget', { targetId: 'P1', flatten: true })).error, 'and the popup cannot be attached again');
   assert.ok((await a2.call(15, 'Runtime.evaluate', { expression: '1' }, 's-2-T1')).error);
-  assert.match(((await a2.call(16, 'Target.attachToTarget', { targetId: 'T1' })).error as { message: string }).message, /No such target/);
+  assert.match(((await a2.call(16, 'Target.attachToTarget', { targetId: 'T1', flatten: true })).error as { message: string }).message, /No such target/);
 
   // Cleanup
   a2.ws.close();
@@ -292,6 +294,21 @@ test('pairOffer: paste code holds server and code; connect link only with a stor
   else process.env.TASKDESK_CHROME_EXTENSION_ID = before;
 });
 
+test('pairOffer on a beta server: the beta item (the stable one while there is none), unless the person paired the stable one', () => {
+  cb._resetPairCodes();
+  const before = process.env.TASKDESK_CHROME_EXTENSION_ID;
+  delete process.env.TASKDESK_CHROME_EXTENSION_ID;
+  const beta = CHROME_BETA_ID || CHROME_STORE_ID;
+  const o = cb.pairOffer('gina', 'wss://td.example.com/chromebridge', Date.now(), 'beta');
+  assert.ok(o.connectUrl.startsWith(`chrome-extension://${beta}/connect.html#`));
+  assert.equal(o.storeUrl, `https://chromewebstore.google.com/detail/${beta}`);
+  assert.equal(cb.pairedStoreId('gina'), '');
+  process.env.TASKDESK_CHROME_EXTENSION_ID = 'abcdefghijklmnopabcdefghijklmnop';
+  assert.equal(cb.chromeStoreId('beta'), 'abcdefghijklmnopabcdefghijklmnop', 'a fork with its own listing has no beta item');
+  if (before === undefined) delete process.env.TASKDESK_CHROME_EXTENSION_ID;
+  else process.env.TASKDESK_CHROME_EXTENSION_ID = before;
+});
+
 test('/chromebridge/pair: only a Chrome extension origin, CORS for it, code traded once', async () => {
   cb._resetPairCodes();
   const ctx = { person: 'frank' } as unknown as Parameters<typeof cb.handleChromeBridgePair>[2];
@@ -344,4 +361,144 @@ test('the confirm page refuses inside a frame or without a tab, and asks twice b
   assert.ok(ext.ARM_MS >= 1000);
   const manifest = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/extension/manifest.json'), 'utf8'));
   assert.match(manifest.content_security_policy.extension_pages, /frame-ancestors 'none'/);
+});
+
+test('over the Taskdesk network the extension connects through the desktop app\'s relay, never to the network name', () => {
+  const mesh = 'taskdesk.mesh.internal';
+  const relay = 'ws://127.0.0.1:41000/chromebridge/v2';
+  assert.equal(cb.bridgeUrlFor('td.example.com', undefined, mesh), 'wss://td.example.com/chromebridge');
+  assert.equal(cb.bridgeUrlFor('myserver.tailxxxx.ts.net', relay, mesh), 'wss://myserver.tailxxxx.ts.net/chromebridge', 'Tailscale: as before');
+  assert.equal(cb.bridgeUrlFor(mesh, relay, mesh), relay);
+  assert.equal(cb.bridgeUrlFor(`${mesh}:80`, [relay], mesh), relay);
+  assert.equal(cb.bridgeUrlFor(mesh, undefined, mesh), '', 'a browser or an older app: no address');
+  assert.equal(cb.bridgeUrlFor(mesh, 'ws://127.0.0.1:41000/chromebridge', mesh), '', 'the v1 relay address (token in it) is never offered');
+  assert.equal(cb.bridgeUrlFor(mesh, 'wss://evil.example/chromebridge/v2', mesh), '');
+  assert.equal(cb.bridgeUrlFor(mesh, 'ws://127.0.0.1:80/chromebridge/v2', mesh), '', 'a low port is no relay');
+  assert.equal(cb.bridgeUrlFor(mesh, 'ws://127.0.0.1:41000/ws', mesh), '');
+  assert.equal(cb.bridgeUrlFor('127.0.0.1:5270', undefined, null), 'ws://127.0.0.1:5270/chromebridge');
+});
+
+test('from the phone app the extension gets the address the computer reaches, never the phone listener\'s', () => {
+  const mesh = 'taskdesk.mesh.internal';
+  assert.equal(cb.phoneBridgeUrl(['myserver.tailxxxx.ts.net', mesh], mesh, 41000), 'wss://myserver.tailxxxx.ts.net/chromebridge', 'Tailscale name first');
+  assert.equal(cb.phoneBridgeUrl([mesh, 'td.example.com'], mesh, null), 'wss://td.example.com/chromebridge', 'any name but the network one');
+  assert.equal(cb.phoneBridgeUrl(['td.example.com'], null, null), 'wss://td.example.com/chromebridge');
+  assert.equal(cb.phoneBridgeUrl([mesh], mesh, 41000), 'ws://127.0.0.1:41000/chromebridge/v2', 'network only: the computer\'s relay');
+  assert.ok(cb.isRelayUrl(cb.phoneBridgeUrl([mesh], mesh, 41000)));
+  assert.equal(cb.phoneBridgeUrl([mesh], mesh, null), '', 'the computer said no relay (offline, an older app)');
+  assert.equal(cb.phoneBridgeUrl([mesh], mesh, 80), '', 'a low port is no relay');
+  assert.equal(cb.phoneBridgeUrl([], null, 41000), '', 'no name and no network: nothing');
+});
+
+test('v2 proof: the extension and the server compute the same, bound to token, nonce and relay port', async () => {
+  const ext = await import(new URL('../chrome-extension/extension/shared.js', import.meta.url).href);
+  const n = 'ab'.repeat(32);
+  assert.equal(await ext.bridgeProof('tok', n, '127.0.0.1:41000'), cb.bridgeProof('tok', n, '127.0.0.1:41000'));
+  assert.notEqual(cb.bridgeProof('tok', n, '127.0.0.1:41000'), cb.bridgeProof('tok', n, '127.0.0.1:41001'));
+  assert.notEqual(cb.bridgeProof('tok', n, '127.0.0.1:41000'), cb.bridgeProof('other', n, '127.0.0.1:41000'));
+  assert.equal(ext.isRelay('ws://127.0.0.1:41000/chromebridge/v2'), true);
+  assert.equal(ext.isRelay('ws://127.0.0.1:41000/chromebridge'), false, 'an old relay address');
+  assert.equal(ext.validServer('ws://127.0.0.1:41000/chromebridge/v2'), true);
+});
+
+test('v2 over the relay: the token never goes on the wire; only a proof for the relay\'s own port attaches', async () => {
+  cb._resetChromeBridges();
+  const token = cb.getOrCreateBridgeToken('vera');
+  const srv = http.createServer((_req, res) => res.writeHead(404).end());
+  srv.on('upgrade', (req, sock, head) => cb.handleChromeBridgeUpgrade(req, sock, head, { person: 'vera', actor: { kind: 'person', person: 'vera' } } as never));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const port = (srv.address() as import('node:net').AddressInfo).port;
+  const origin = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
+  const open = (query: string, relayPort: string | null) =>
+    new WebSocket(`ws://127.0.0.1:${port}/chromebridge${query}`, { headers: { origin, ...(relayPort ? { 'x-taskdesk-chrome-relay-port': relayPort } : {}) } });
+  const refused = (ws: WebSocket) => new Promise<number>((r) => { ws.once('unexpected-response', (_q, res) => r(res.statusCode ?? 0)); ws.once('error', () => r(-1)); });
+  // Talk the challenge: answer with proofFor(nonce); resolves with the close code or 'authed'.
+  const talk = (ws: WebSocket, proofFor: (nonce: string) => string) =>
+    new Promise<string>((resolve) => {
+      ws.on('message', (raw) => {
+        const m = JSON.parse(String(raw)) as { challenge?: string; authed?: boolean };
+        if (m.challenge) {
+          assert.match(m.challenge, /^[0-9a-f]{64}$/);
+          ws.send(JSON.stringify({ auth: proofFor(m.challenge) }));
+        } else if (m.authed) resolve('authed');
+      });
+      ws.once('close', (code) => resolve(String(code)));
+    });
+
+  assert.equal(await refused(open('?v=2', null)), 401, 'no relay port named');
+  assert.equal(await refused(open(`?v=2&token=${token}`, '41000')), 401, 'a token in a v2 address');
+
+  const good = open('?v=2', '41000');
+  assert.equal(await talk(good, (n) => cb.bridgeProof(token, n, '127.0.0.1:41000')), 'authed');
+  good.send(JSON.stringify({ hello: { version: 'Chrome/145.0', userAgent: 'Chrome', extensionVersion: '1.2.0', tabCount: 3 } }));
+  await until('the v2 extension online', () => cb.chromeBridgeOnline('vera').online);
+  assert.equal(cb.chromeBridgeStatus('vera').extensionId, 'abcdefghijklmnopabcdefghijklmnop', 'the id from the Origin');
+  assert.equal(cb.chromeBridgeStatus('vera').legacyExtension, false);
+  good.close();
+
+  // A squatter on the relay's old port passes the challenge to the real relay (another port): the proof does not fit.
+  assert.equal(await talk(open('?v=2', '41001'), (n) => cb.bridgeProof(token, n, '127.0.0.1:41000')), '4001');
+  assert.equal(await talk(open('?v=2', '41000'), (n) => cb.bridgeProof('wrong', n, '127.0.0.1:41000')), '4001');
+  assert.equal(await talk(open('?v=2', '41000'), () => 'not json at all'), '4001');
+
+  // v1 (Tailscale) is unchanged: token in the address.
+  const v1 = open(`?token=${token}`, null);
+  await new Promise<void>((r) => v1.once('open', () => r()));
+  v1.close();
+  await new Promise<void>((r) => srv.close(() => r()));
+  cb._resetChromeBridges();
+});
+
+test('v2 handshake tolerates malformed WebSocket frames without crashing', async () => {
+  cb._resetChromeBridges();
+  cb.getOrCreateBridgeToken('vera');
+  const srv = http.createServer((_req, res) => res.writeHead(404).end());
+  srv.on('upgrade', (req, sock, head) => cb.handleChromeBridgeUpgrade(req, sock, head, { person: 'vera', actor: { kind: 'person', person: 'vera' } } as never));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const port = (srv.address() as import('node:net').AddressInfo).port;
+  const net = await import('node:net');
+  const crypto = await import('node:crypto');
+  const wsKey = crypto.randomBytes(16).toString('base64');
+  await new Promise<void>((resolve, reject) => {
+    const raw = net.connect(port, '127.0.0.1', () => {
+      raw.write(
+        `GET /chromebridge?v=2 HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
+        `Sec-WebSocket-Key: ${wsKey}\r\nSec-WebSocket-Version: 13\r\n` +
+        `Origin: chrome-extension://abcdefghijklmnopabcdefghijklmnop\r\nx-taskdesk-chrome-relay-port: 41000\r\n\r\n`,
+      );
+    });
+    let upgraded = false;
+    raw.on('data', (chunk) => {
+      if (!upgraded && chunk.toString().includes('101 Switching Protocols')) {
+        upgraded = true;
+        // Send a masked frame with RSV1=1 (protocol error) during the pre-auth window.
+        raw.write(Buffer.from([0xc1, 0x80, 0x00, 0x00, 0x00, 0x00]));
+      }
+    });
+    raw.on('close', () => resolve());
+    raw.on('error', reject);
+  });
+  await new Promise<void>((r) => srv.close(() => r()));
+  cb._resetChromeBridges();
+});
+
+test('a pair code made for the relay counts only through that relay\'s port', () => {
+  cb._resetPairCodes();
+  const offer = cb.pairOffer('wim', 'ws://127.0.0.1:41000/chromebridge/v2');
+  assert.equal(cb.redeemPairCode('wim', offer.code, Date.now(), null), null, 'not straight to the server');
+  assert.equal(cb.redeemPairCode('wim', offer.code, Date.now(), 41001), null, 'not through another port');
+  assert.equal(cb.redeemPairCode('wim', offer.code, Date.now(), 41000), cb.getBridgeToken('wim'));
+  const plain = cb.issuePairCode('wim');
+  assert.equal(cb.redeemPairCode('wim', plain.code, Date.now(), 41000), null, 'a Tailscale code never through a relay');
+});
+
+test('the first store item, gone from the store, is reported so the app can ask for the new one', () => {
+  cb._resetChromeBridges();
+  const ws = { readyState: WebSocket.OPEN, send() {}, on() {}, once() {}, close() {}, ping() {} } as unknown as WebSocket;
+  cb.attachBridgeExtension('lena', ws, `chrome-extension://${LEGACY_STORE_ID}`);
+  assert.equal(cb.chromeBridgeStatus('lena').legacyExtension, true);
+  cb.attachBridgeExtension('lena', ws, `chrome-extension://${CHROME_STORE_ID}`);
+  assert.equal(cb.chromeBridgeStatus('lena').legacyExtension, false);
+  assert.equal(cb.chromeBridgeStatus('lena').extensionId, CHROME_STORE_ID);
+  cb._resetChromeBridges();
 });

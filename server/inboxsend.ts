@@ -1,3 +1,7 @@
+// EXPERIMENTAL BETA — NOT READY TO USE:
+// The Inbox is an experimental beta feature and is NOT ready for general use. It is hidden by default for new users
+// and gated behind an explicit opt-in setting in Settings › App › Advanced (web/features.ts).
+//
 // Send timing in the Inbox (docs/inbox.md "Send timing"): Undo send, Send later and "Remind me if no reply". Every send
 // that waits lives here, on the service, never in a browser tab: closing the tab still sends it, and a restart sends it
 // when it starts again (it is in the file). One file per person: <data>/inbox-out.json or <data>/people/<id>/inbox-out.json.
@@ -13,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast } from './store.ts';
+import { setAside } from './setaside.ts';
 import { findThread, markSent, readInbox, updateThread, type InboxThread } from './inbox.ts';
 import { isMultiplayer, listPeople } from './people.ts';
 import { cleanRemind, cleanSendAt, cleanZone, dueSends, followUpStep, pruneItems, remindAt, tooLate, undoSecondsOf, type FollowUp, type OutBody, type OutData, type OutItem, type UndoSeconds } from '../web/sendlater.ts';
@@ -49,8 +54,7 @@ export function readOut(person: string | null): OutData {
     const raw = JSON.parse(fs.readFileSync(fileOf(person), 'utf8')) as Partial<OutData>;
     data = { ...(raw.undoSeconds !== undefined ? { undoSeconds: undoSecondsOf(raw.undoSeconds) } : {}), items: Array.isArray(raw.items) ? raw.items : [], followups: Array.isArray(raw.followups) ? raw.followups : [] };
   } catch (e) {
-    // A file that does not read must not be overwritten: its sends would be lost (or sent again from nothing).
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`The outbox file does not read: ${(e as Error).message}`);
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(fileOf(person), e);
   }
   cache.set(k, data);
   return data;
@@ -59,7 +63,6 @@ export function readOut(person: string | null): OutData {
 /** Written and flushed before anything goes out: the state on disk is never behind a send. */
 function save(person: string | null, data: OutData) {
   data.items = pruneItems(data.items, clock());
-  cache.set(person ?? '', data);
   const file = fileOf(person);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
@@ -71,6 +74,7 @@ function save(person: string | null, data: OutData) {
     fs.closeSync(fd);
   }
   fs.renameSync(tmp, file);
+  cache.set(person ?? '', data);
   broadcast({ type: 'inbox', person });
 }
 
@@ -171,45 +175,51 @@ export async function createSend(person: string | null, input: Record<string, un
     ...(remind ? { remind } : {}),
   };
   if (thread) {
-    // The draft leaves the compose while the send waits (no second Send of the same text); a send later also puts the
-    // conversation in Done, as after a send. Cancel puts both back.
-    item.before = { state: thread.state, snoozeUntil: thread.snoozeUntil ?? null, draft: thread.draft?.text ?? null };
+    // The draft leaves the compose while the send waits (no second Send of the same text); a reply also leaves the Inbox
+    // right away (Done), as after a send, so Send feels instant like Archive. Cancel or failure puts both back.
+    item.before = { state: thread.state, unread: thread.unread, snoozeUntil: thread.snoozeUntil ?? null, draft: thread.draft?.text ?? null };
   }
-  data.items.push(item);
-  save(person, data);
-  if (thread) await holdThread(person, item, thread);
-  // Undo window off: it goes now, in this call (the page shows the result at once).
-  if (sendAt <= now) await fire(person, item.id);
+  // Only publish a waiting send after the write succeeds. The clock reads this same cache.
+  save(person, { ...data, items: [...data.items, item] });
+  if (thread) holdThread(person, item, thread);
+  // Undo window off: start the send now in the background so Send returns at once (the toast tracks it).
+  if (sendAt <= now) void fire(person, item.id).catch((e: Error) => console.error(`[inbox-out] ${item.id}: ${e.message}`));
   return { item: readOut(person).items.find((i) => i.id === key) ?? item, created: true };
 }
 
-async function holdThread(person: string | null, item: OutItem, t: InboxThread) {
+function holdThread(person: string | null, item: OutItem, t: InboxThread) {
   const fields: Record<string, unknown> = {};
-  // A forward does not use the draft: the draft stays.
-  if (item.body.mode !== 'forward' && t.draft && t.draft.state !== 'sending') fields.draft = null;
-  if (!item.undo) Object.assign(fields, { state: 'done', unread: false, snoozeUntil: null });
+  // A forward does not use the draft and does not archive the conversation.
+  if (item.body.mode !== 'forward') {
+    if (t.draft && t.draft.state !== 'sending') fields.draft = null;
+    Object.assign(fields, { state: 'done', unread: false, snoozeUntil: null });
+  }
   if (!Object.keys(fields).length) return;
   const before = { state: t.state, unread: t.unread, snoozeUntil: t.snoozeUntil };
   try {
     const after = updateThread(person, t.id, fields, 'person');
-    if (!item.undo) await deps?.mirror?.(person, before, after);
+    // Send later archives in the real mailbox right away (in the background); an undo-window send mirrors once it goes out.
+    if (!item.undo) void Promise.resolve(deps?.mirror?.(person, before, after)).catch(() => {});
   } catch (e) {
     console.error(`[inbox-out] hold ${item.id}: ${(e as Error).message}`);
   }
 }
 
 /** The text of a send back in its conversation's compose (as the person's own draft), and the conversation back
- *  where it was (a send later had put it in Done). */
+ *  where it was (a reply send or send later had put it in Done). */
 async function giveBack(person: string | null, item: OutItem, error?: string) {
   if (item.kind !== 'reply' || !item.thread) return;
   const t = findThread(person, item.thread);
   if (!t) return;
   const fields: Record<string, unknown> = {};
-  // A failed send: a newer draft (the person's or an agent's, written while it waited) stays; the failed text is in the
-  // outbox's failed list.
-  const newer = !!error && !!t.draft && t.draft.state === 'ready' && t.draft.text !== item.body.text;
+  // A newer draft stays on failure or cancellation. Restore checks it before requeueing the old text.
+  const newer = t.draft?.state === 'ready' && t.draft.text !== item.body.text;
   if (item.body.mode !== 'forward' && item.body.text?.trim() && t.draft?.state !== 'sending' && !newer) fields.draft = item.body.text;
-  if (!item.undo && t.state === 'done' && !error) fields.state = item.before?.state && item.before.state !== 'done' ? item.before.state : 'needs';
+  if (item.body.mode !== 'forward' && t.state === 'done' && !error) {
+    fields.state = item.before?.state && item.before.state !== 'done' ? item.before.state : 'needs';
+    const until = item.before?.snoozeUntil;
+    if (!t.snoozeUntil && until && until > clock()) fields.snoozeUntil = until;
+  }
   if (error) Object.assign(fields, { state: 'needs', unread: true, snoozeUntil: null });
   if (!Object.keys(fields).length) return;
   const before = { state: t.state, unread: t.unread, snoozeUntil: t.snoozeUntil };
@@ -217,7 +227,7 @@ async function giveBack(person: string | null, item: OutItem, error?: string) {
     let after = updateThread(person, t.id, fields, 'person');
     // A send that failed shows as the conversation's failed draft ("Not sent: …"), as after a Send that failed.
     if (error && fields.draft !== undefined) after = markSent(person, t.id, { error });
-    if (before.state === 'done' && after.state !== 'done') await deps?.mirror?.(person, before, after);
+    if ((!item.undo || error) && before.state === 'done' && after.state !== 'done') void Promise.resolve(deps?.mirror?.(person, before, after)).catch(() => {});
   } catch (e) {
     console.error(`[inbox-out] give back ${item.id}: ${(e as Error).message}`);
   }
@@ -230,12 +240,11 @@ export async function cancelSend(person: string | null, id: string): Promise<Out
   if (!item) throw new Error('No such send');
   if (item.state === 'cancelled') return item;
   if (item.state !== 'waiting') throw new Error(item.state === 'sending' ? 'It is going out right now.' : 'It went out already.');
-  // One synchronous step from the check to the write: the clock cannot fire it in between.
-  item.state = 'cancelled';
-  item.cancelledAt = clock();
-  save(person, data);
-  await giveBack(person, item);
-  return item;
+  // Keep the cached waiting item intact if persisting the cancellation fails, and update it atomically before the clock can fire.
+  const cancelled: OutItem = { ...item, state: 'cancelled', cancelledAt: clock() };
+  save(person, { ...data, items: data.items.map((i) => (i === item ? cancelled : i)) });
+  await giveBack(person, cancelled);
+  return cancelled;
 }
 
 /** Undo of a Cancel (a send later only): it waits again, at its time (a time that passed: now). */
@@ -249,13 +258,11 @@ export async function restoreSend(person: string | null, id: string): Promise<Ou
   const t0 = item.thread ? findThread(person, item.thread) : undefined;
   if (t0 && item.body.mode !== 'forward' && t0.draft && t0.draft.state !== 'sending' && t0.draft.text !== item.body.text) throw new Error('You changed the text since: send it again from the compose.');
   const now = clock();
-  item.state = 'waiting';
-  item.cancelledAt = undefined;
-  item.sendAt = Math.max(item.sendAt, now);
-  save(person, data);
-  const t = item.thread ? findThread(person, item.thread) : undefined;
-  if (t) await holdThread(person, item, t);
-  return item;
+  // Keep the cached cancellation intact if restoring it fails.
+  const restored: OutItem = { ...item, state: 'waiting', cancelledAt: undefined, sendAt: Math.max(item.sendAt, now) };
+  save(person, { ...data, items: data.items.map((i) => (i === item ? restored : i)) });
+  if (t0) holdThread(person, restored, t0);
+  return restored;
 }
 
 const firing = new Set<string>();
@@ -297,6 +304,8 @@ export async function fire(person: string | null, id: string): Promise<OutItem |
     await giveBack(person, item, item.error);
     return item;
   }
+  // Replies share the thread's draft. Leave the next one waiting for a later tick while that draft is in use.
+  if (item.thread && item.body.mode !== 'forward' && data.items.some((i) => i.state === 'sending' && i.thread === item.thread && i.body.mode !== 'forward')) return item;
   firing.add(k);
   let it: OutItem;
   let r: SendResult;

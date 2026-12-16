@@ -4,8 +4,10 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { APP, APP_CONFIG, APP_TOKEN_KEY, DEFAULT_APP, INSTALL_URL, appFor, appProblem, appTokenAt, installUrl, isGithubMcp, login, needsRenewal, onlyAppLogin, record, refresh, setApp, tokenClientId } from '../lib/github.mjs'
+import { APP, APP_CONFIG, APP_TOKEN_KEY, DEFAULT_APP, INSTALL_URL, appFor, appProblem, appTokenAt, ghAccounts, guardRealGh, installUrl, isGithubMcp, login, logout, needsRenewal, onlyAppLogin, record, refresh, setApp, tokenClientId } from '../lib/github.mjs'
 
+// Every test injects a fake gh (`cli`, `gh`); should one miss it, gh still only sees a temp config folder.
+process.env.GH_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'td-gh-config-'))
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'td-gh-')), 'github-app.json')
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
@@ -103,6 +105,30 @@ test('refresh: nothing to do without a file or with a fresh token; a revoked one
   assert.equal(await refresh({ file, now, force: true, fetchImpl, gh: () => assert.fail('no gh') }), 'expired')
 })
 
+test('gh auth status: every account on github.com by its whole login, a managed user\'s short code included', () => {
+  const status = [
+    'github.com',
+    '  ✓ Logged in to github.com account alex_acme (keyring)',
+    '  - Active account: true',
+    '  ✓ Logged in to github.com account octo-cat (keyring)',
+    '  - Active account: false',
+  ].join('\n')
+  assert.deepEqual(ghAccounts(status), ['alex_acme', 'octo-cat'])
+  assert.deepEqual(ghAccounts(`${status}\n${status}`), ['alex_acme', 'octo-cat'])
+  assert.deepEqual(ghAccounts('You are not logged into any GitHub hosts.'), [])
+  // gh before 2.40: "Logged in to github.com as <login>".
+  assert.deepEqual(ghAccounts('github.com\n  ✓ Logged in to github.com as octo-cat (oauth_token)'), ['octo-cat'])
+})
+
+test('one way only: a managed user signed in through the app keeps the login', () => {
+  const file = tmp()
+  fs.writeFileSync(file, JSON.stringify(record({ access_token: 'ghu_app', expires_in: 28800 }, Date.now(), 'alex_acme')))
+  const out = []
+  const cli = { token: () => 'ghu_app', accounts: () => ghAccounts('  ✓ Logged in to github.com account alex_acme (keyring)'), logout: (u) => out.push(u) }
+  assert.equal(onlyAppLogin({ file, cli, gh: () => assert.fail('the token is already there') }), 'ok')
+  assert.deepEqual(out, [])
+})
+
 /** A fake GitHub CLI: its active token, its accounts and what was signed out. */
 function fakeCli(token, accounts) {
   const out = []
@@ -174,6 +200,11 @@ test('adoptGithubConnector: one github connector, old ones and their own keys go
   const again = adoptGithubConnector(io)
   assert.deepEqual(again, { added: false, updated: false, removed: [], keys: [] })
   assert.equal(regs.length, 1)
+  // Its level is the person's: a refresh keeps "Asks you" (and "Never for agents").
+  all.github.level = 'approval'
+  assert.deepEqual(adoptGithubConnector(io), { added: false, updated: false, removed: [], keys: [] })
+  assert.equal(all.github.level, 'approval')
+  assert.equal(regs.length, 1)
 })
 
 test('isGithubMcp matches only GitHub\'s MCP host', () => {
@@ -210,6 +241,48 @@ test('appFor: Taskdesk Agents by default; the own app once set; a broken file me
   assert.equal(appFor(file).own, false)
   fs.writeFileSync(path.join(path.dirname(file), APP_CONFIG), '{not json')
   assert.equal(appFor(file).clientId, DEFAULT_APP.clientId)
+})
+
+test('logout: gh forgets every github.com account and the token file goes; the app setting stays', () => {
+  const file = tmp()
+  fs.writeFileSync(file, JSON.stringify({ client_id: OWN.clientId, access_token: 'ghu_own', login: 'alex-demo' }))
+  setApp(OWN, { file, cli: fakeCli('ghu_own', ['alex-demo']).cli })
+  const out = []
+  let accounts = ['alex-demo', 'octo']
+  const cli = { token: () => null, accounts: () => accounts, logout: (u) => { out.push(u); accounts = accounts.filter(a => a !== u) } }
+  assert.deepEqual(logout({ file, cli }), { signedOut: true, login: 'alex-demo', left: [] })
+  assert.deepEqual(out, ['alex-demo', 'octo'])
+  assert.equal(fs.existsSync(file), false)
+  assert.equal(appFor(file).own, true, 'the own GitHub App is a setting, not part of the sign-in')
+  // Nothing to sign out: nothing happens. A login gh refuses to drop is reported.
+  assert.deepEqual(logout({ file: tmp(), cli: fakeCli(null, []).cli }), { signedOut: false, login: null, left: [] })
+  const stuck = fakeCli('gho_x', ['octo'])
+  assert.deepEqual(logout({ file: tmp(), cli: stuck.cli }), { signedOut: true, login: 'octo', left: ['octo'] })
+  // No account named, but gh still hands out a token (GH_TOKEN): not signed out.
+  const envToken = fakeCli('ghp_env', [])
+  const r = logout({ file: tmp(), cli: envToken.cli })
+  assert.equal(r.signedOut, true)
+  assert.equal(r.left.length, 1)
+  assert.doesNotMatch(r.left[0], /ghp_env/, 'never the token itself')
+  // gh cannot run (not installed): an error, never "signed out".
+  const noGh = { token: () => null, accounts: () => { throw new Error('The GitHub CLI (gh) could not run: ENOENT') }, logout: () => assert.fail('no gh') }
+  assert.throws(() => logout({ file: tmp(), cli: noGh }), /could not run/)
+})
+
+test('guardRealGh: inside a test gh may change a login only in a temp config folder', () => {
+  const ctx = { NODE_TEST_CONTEXT: 'child' }
+  assert.throws(() => guardRealGh({ ...ctx }), /Refused in a test/)
+  assert.throws(() => guardRealGh({ ...ctx, GH_CONFIG_DIR: path.join(os.userInfo().homedir, '.config', 'gh') }), /Refused in a test/)
+  assert.doesNotThrow(() => guardRealGh({ ...ctx, GH_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'td-gh-guard-')) }))
+})
+
+test('refresh: a sign-out while GitHub answers keeps the person signed out', async () => {
+  const file = tmp()
+  const now = Date.now()
+  fs.writeFileSync(file, JSON.stringify({ access_token: 'ghu_old', expires_at: now + 60_000, refresh_token: 'ghr_old', refresh_expires_at: now + 1e9, login: 'octo' }))
+  const { fetchImpl } = fakeGithub({ 'POST /login/oauth/access_token': () => (fs.rmSync(file), { access_token: 'ghu_new', expires_in: 28800, refresh_token: 'ghr_new' }) })
+  assert.equal(await refresh({ file, now, fetchImpl, gh: () => assert.fail('no token to gh after a sign-out') }), 'none')
+  assert.equal(fs.existsSync(file), false)
 })
 
 test('setApp: another app drops the saved token and gh\'s copy of it; the same app keeps it', () => {
@@ -276,4 +349,20 @@ test('refresh never sends a refresh token to another client ID than the one that
   const own = tmp()
   fs.writeFileSync(own, JSON.stringify({ client_id: OWN.clientId, access_token: 'ghu_own', expires_at: now + 60_000, refresh_token: 'ghr_own', refresh_expires_at: now + 1e9 }))
   assert.equal(await refresh({ file: own, now, fetchImpl: () => assert.fail('no call to GitHub'), gh: () => assert.fail('no gh') }), 'other-app')
+})
+
+test('refresh: a renewal another process made meanwhile is used, never read as "ended"; the request has a timeout', async () => {
+  const file = tmp()
+  const now = Date.now()
+  fs.writeFileSync(file, JSON.stringify({ client_id: APP.clientId, access_token: 'a', expires_at: now + 60_000, refresh_token: 'r1', refresh_expires_at: now + 1e9 }), { mode: 0o600 })
+  let signal
+  const fetchImpl = async (u, init = {}) => {
+    signal = init.signal
+    // The other process renewed first: its new token is on disk, and GitHub refuses our (used) one.
+    fs.writeFileSync(file, JSON.stringify({ client_id: APP.clientId, access_token: 'b', expires_at: now + 8 * 3600_000, refresh_token: 'r2', refresh_expires_at: now + 1e9 }))
+    return json({ error: 'bad_refresh_token' })
+  }
+  assert.equal(await refresh({ file, now, fetchImpl, gh: () => assert.fail('no gh') }), 'fresh')
+  assert.ok(signal instanceof AbortSignal)
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).refresh_token, 'r2')
 })

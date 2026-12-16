@@ -3,6 +3,7 @@
 // for every task (one Face ID, then any number of jobs), or for one job only ("every time").
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -18,6 +19,8 @@ process.env.TASKDESK_MODE = 'server';
 process.env.TASKDESK_MOBILE = '0';
 process.env.SHELL = '/bin/sh';
 process.env.TASKDESK_MAC_GUARD_FILE = path.join(dir, 'mac-guard.json');
+// The Mac app carries this service (electron/localservice.cjs): Update now asks the app through a request file.
+process.env.TASKDESK_DESKTOP = 'test';
 fs.writeFileSync(
   path.join(data, 'people.json'),
   JSON.stringify({ people: [{ id: 'ann', name: 'Ann', logins: ['ann@example.com'], linuxUser: 'td-ann', admin: true, git: { name: 'ann', email: 'ann@example.com' }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' }] }),
@@ -47,14 +50,6 @@ after(() => {
   server.close();
 });
 
-const until = async (fn: () => boolean, what: string, ms = 8_000) => {
-  const end = Date.now() + ms;
-  while (!fn()) {
-    if (Date.now() > end) throw new Error(`timed out: ${what}`);
-    await new Promise((r) => setTimeout(r, 25));
-  }
-};
-
 // The phone.
 const phone = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const jwk = phone.publicKey.export({ format: 'jwk' }) as { x: string; y: string };
@@ -83,18 +78,18 @@ test('setup: the Mac connects with a paired iPhone', async () => {
   assert.equal((await mac.setGuardHere(true)).ok, true);
   mac._setConfirm(null);
   agent.startMacAgent();
-  await until(() => agent.macAgentStatus().state === 'waiting-for-ok', 'pending');
+  await until('pending', () => agent.macAgentStatus().state === 'waiting-for-ok');
   mc.answerPairing('ann', true);
-  await until(() => mc.macConnected('ann'), 'connected');
+  await until('connected', () => mc.macConnected('ann'));
   assert.equal(mc.macGuardOf('ann')?.on, true);
 });
 
 test('one approval for 2 hours covers every task and every kind of job, and the other open requests', async () => {
   // Two tasks ask at the same time; the phone approves the first with its 2-hour setting.
   const a = run(t1.id, 'echo one');
-  await until(() => pendingOf().length === 1, 'first request');
+  await until('first request', () => pendingOf().length === 1);
   const b = run(t2.id, 'echo two');
-  await until(() => pendingOf().length === 2, 'second request');
+  await until('second request', () => pendingOf().length === 2);
   const first = pendingOf().find((g) => g.taskId === t1.id)!;
   const text = phoneSigns(first, 120);
   const g = await guard.approveMacGrant('ann', first.id, text, signText(text));
@@ -114,13 +109,38 @@ test('one approval for 2 hours covers every task and every kind of job, and the 
   await guard.endMacGrant('ann', g.id, r, signText(r));
   assert.equal(mac.guardInfo().grants.length, 0, 'the Mac dropped it too');
   void run(t1.id, 'echo after end').catch(() => {});
-  await until(() => pendingOf().length === 1, 'asks again');
+  await until('asks again', () => pendingOf().length === 1);
   guard.denyMacGrant('ann', pendingOf()[0].id);
+});
+
+test('End now in the app: no signature, the computer drops the grant too and the next step asks again', async () => {
+  const a = run(t1.id, 'echo app');
+  await until('request', () => pendingOf().length === 1);
+  const p = pendingOf()[0];
+  const text = phoneSigns(p, 60);
+  await guard.approveMacGrant('ann', p.id, text, signText(text));
+  assert.equal((await a).exitCode, 0);
+  assert.ok(mac.guardInfo().grants.includes(p.id));
+  const g = await guard.endMacGrant('ann', p.id, undefined, undefined, 'app');
+  assert.equal(g.state, 'ended');
+  assert.equal(g.endedBy, 'app');
+  assert.equal(mac.guardInfo().grants.includes(p.id), false, 'the computer dropped it without a signature');
+  void run(t1.id, 'echo after app end').catch(() => {});
+  await until('asks again', () => pendingOf().length === 1);
+  guard.denyMacGrant('ann', pendingOf()[0].id);
+});
+
+test('the unsigned end only takes away: an unknown or malformed id changes nothing', () => {
+  const before = mac.guardInfo().grants;
+  assert.equal(mac.endGrantHere('mac_ffffffffffff').ok, true);
+  assert.equal(mac.endGrantHere('../x').ok, false);
+  assert.equal(mac.endGrantHere(42).ok, false);
+  assert.deepEqual(mac.guardInfo().grants, before);
 });
 
 test('"every time": a grant covers exactly one job', async () => {
   const a = run(t1.id, 'echo once');
-  await until(() => pendingOf().length === 1, 'request');
+  await until('request', () => pendingOf().length === 1);
   const p = pendingOf()[0];
   const text = phoneSigns(p, 0);
   await guard.approveMacGrant('ann', p.id, text, signText(text));
@@ -129,8 +149,64 @@ test('"every time": a grant covers exactly one job', async () => {
   assert.equal(mac.guardInfo().grants.includes(p.id), false, 'spent on the Mac');
   // The next step asks again.
   void run(t1.id, 'echo twice').catch(() => {});
-  await until(() => pendingOf().length === 1, 'asks again');
+  await until('asks again', () => pendingOf().length === 1);
   guard.denyMacGrant('ann', pendingOf()[0].id);
+});
+
+test('Update now from the phone with the guard on: it waits for an approval like a command; denied, nothing starts', async () => {
+  assert.ok(mc.macHasCap('ann', 'update-now'));
+  const requestFile = agent.requestFile(dir);
+  fs.rmSync(requestFile, { force: true });
+  // Denied: the update never reaches the Mac.
+  const denied = mc.updateComputerNow('ann');
+  await until('request', () => pendingOf().length === 1);
+  assert.match(pendingOf()[0].reason, /update Taskdesk on the computer/);
+  assert.equal(pendingOf()[0].taskId, 'update');
+  guard.denyMacGrant('ann', pendingOf()[0].id);
+  const no = await denied;
+  assert.equal(no.ok, false);
+  assert.match(!no.ok ? no.error : '', /denied/);
+  assert.equal(fs.existsSync(requestFile), false);
+  // Approved for this one job: the Mac asks its app (the test takes the request like main.cjs does).
+  const yes = mc.updateComputerNow('ann');
+  await until('request', () => pendingOf().length === 1);
+  const p = pendingOf()[0];
+  const text = phoneSigns(p, 0);
+  await guard.approveMacGrant('ann', p.id, text, signText(text));
+  await until('the app is asked', () => fs.existsSync(requestFile));
+  fs.rmSync(requestFile);
+  const r = await yes;
+  assert.deepEqual(r, { ok: true, state: 'started', mac: mc.macStatus('ann').host });
+  assert.equal(mc.macStatus('ann').info?.update?.phase, 'starting');
+});
+
+test('approveMacGrant rejects a one-job approval if another command replaces the request during the roundtrip', async () => {
+  const job1 = run(t1.id, 'echo safe');
+  await until('safe request', () => pendingOf().length === 1);
+  const p = pendingOf()[0];
+  const text = phoneSigns(p, 0);
+  // Start phone approval (WS roundtrip to Mac is in flight), then immediately replace the pending request with a new command.
+  const approving = guard.approveMacGrant('ann', p.id, text, signText(text));
+  const job2 = run(t1.id, 'echo swapped');
+  await assert.rejects(approving, /does not match the request/);
+  assert.equal(guard.getMacGrant(p.id)?.state, 'pending', 'request stays pending for the new command');
+  assert.match(guard.getMacGrant(p.id)?.reason ?? '', /echo swapped/);
+  // Clean up both waiting jobs by denying the replaced request.
+  guard.denyMacGrant('ann', p.id);
+  const [r1, r2] = await Promise.all([job1, job2]);
+  assert.match(r1.error ?? '', /denied/);
+  assert.match(r2.error ?? '', /denied/);
+  mac.endAll();
+});
+
+test('approveMacGrant does not resurrect a request denied while the Mac roundtrip is in flight', async () => {
+  const p = guard.requestMacGrant('ann', t1.id, 'shell', 'echo race-deny');
+  const text = phoneSigns(p, 15);
+  const approving = guard.approveMacGrant('ann', p.id, text, signText(text));
+  guard.denyMacGrant('ann', p.id);
+  await assert.rejects(approving, /denied already/);
+  assert.equal(guard.getMacGrant(p.id)?.state, 'denied');
+  mac.endAll();
 });
 
 test('the Mac refuses what the phone did not sign: a reused one-job grant, a grant longer than a day', async () => {
@@ -153,6 +229,18 @@ test('the Mac keeps its grants across a restart of its service, and its hello en
   assert.equal(guard.getMacGrant(live[0])?.state, 'ended');
 });
 
+test('a live grant with 200 newer requests after it still ends with End now, on the Mac too', async () => {
+  const p = guard.requestMacGrant('ann', t1.id, 'shell', 'x');
+  const text = phoneSigns(p, 120);
+  await guard.approveMacGrant('ann', p.id, text, signText(text));
+  for (let i = 0; i < 210; i++) guard.denyMacGrant('ann', guard.requestMacGrant('ann', `newer-${i}`, 'shell', 'x').id);
+  assert.equal(guard.getMacGrant(p.id)?.state, 'active');
+  assert.ok(guard.macGrantsOf('ann').some((g) => g.id === p.id), 'the phone lists it');
+  const r = JSON.stringify({ v: 1, kind: 'revoke', id: p.id, mac: p.mac });
+  await guard.endMacGrant('ann', p.id, r, signText(r));
+  assert.equal(mac.guardInfo().grants.includes(p.id), false);
+});
+
 test('a grant the server holds but the Mac lost (a new pairing): the job asks again at once and runs after the approval', async () => {
   const p = guard.requestMacGrant('ann', t1.id, 'shell', 'x');
   const text = phoneSigns(p, 120);
@@ -161,7 +249,7 @@ test('a grant the server holds but the Mac lost (a new pairing): the job asks ag
   // The Mac drops it (as a new pairing does) without a new hello: the server still thinks it is live.
   mac._grants().delete(g.id);
   const job = run(t1.id, 'echo after re-pair');
-  await until(() => pendingOf().length === 1, 'asks again instead of failing');
+  await until('asks again instead of failing', () => pendingOf().length === 1);
   assert.equal(guard.getMacGrant(g.id)?.state, 'ended', 'the stale grant ended on the server');
   const q = pendingOf()[0];
   const t = phoneSigns(q, 120);
@@ -219,7 +307,7 @@ test('answered on the iPhone first: the dialog on the Mac closes and decides not
   shown.length = 0;
   answer = null;
   const r = run(t2.id, 'echo phone first');
-  await until(() => pendingOf().length === 1 && shown.length === 1, 'asked on both');
+  await until('asked on both', () => pendingOf().length === 1 && shown.length === 1);
   const p = pendingOf()[0];
   const text = phoneSigns(p, 60);
   await guard.approveMacGrant('ann', p.id, text, signText(text));
@@ -235,7 +323,7 @@ test('an unanswered request stays open after its job gave up; a later approval c
   await assert.rejects(guard.grantForJob('ann', t1.id, 'shell', 'late approval', undefined, 50), /Waiting for the approval/);
   const p = pendingOf().find((g) => g.taskId === t1.id)!;
   assert.ok(p, 'the request stays open');
-  await until(() => shown.length === 1, 'asked on the Mac');
+  await until('asked on the Mac', () => shown.length === 1);
   // Hours later it is still open (no time runs it out).
   p.createdAt = Date.now() - 6 * 3600_000;
   assert.equal(guard.macGrantsOf('ann').find((g) => g.id === p.id)?.state, 'pending');
@@ -252,7 +340,7 @@ test('an unanswered request stays open after its job gave up; a later approval c
   assert.equal(q.rev, 2);
   assert.equal(q.reason, 'another command');
   assert.equal(pendingOf().filter((g) => g.taskId === t1.id).length, 1, 'still one request for the task');
-  await until(() => shown.length === 2, 'the Mac shows the new command');
+  await until('the Mac shows the new command', () => shown.length === 2);
   assert.match(shown[1].info, /another command/);
   await assert.rejects(guard.approveMacGrant('ann', p.id, oldText, signText(oldText)), /does not match/);
   // Approved now on the phone ("every time"): it covers only that command.
@@ -269,7 +357,7 @@ test('the task archived, deleted or handed over: its open request closes, on the
   shown.length = 0;
   answer = null;
   const p = guard.requestMacGrant('ann', t2.id, 'shell', 'closed with the task');
-  await until(() => shown.length === 1, 'asked on the Mac');
+  await until('asked on the Mac', () => shown.length === 1);
   assert.equal(guard.endTaskMacGrants(t2.id), 1);
   assert.equal(guard.getMacGrant(p.id)?.state, 'expired');
   assert.equal(guard.getMacGrant(p.id)?.endedBy, 'task');
@@ -312,7 +400,7 @@ test('at start: requests of a task that is gone, and of a Mac no longer paired, 
   assert.equal(guard.getMacGrant(stays.id)?.state, 'pending');
   guard.denyMacGrant('ann', stays.id);
   // This Mac still shows the dialog of the request moved to another Mac in this test (that Mac gets the close): close it here.
-  await until(() => shown.some((x) => x.info.includes('an old Mac')), 'the dialog reached the Mac');
+  await until('the dialog reached the Mac', () => shown.some((x) => x.info.includes('an old Mac')));
   mac.dismissHere(unpaired.id);
 });
 
@@ -365,14 +453,48 @@ test('"Unpair this iPhone" while the Mac is away: it waits on the server and goe
   mac.pairBegin(sig.pairCommit(pub, nonce), null);
   assert.equal((await mac.pair(pub, async () => true, nonce)).ok, true);
   agent.stopMacAgent();
-  await until(() => !mc.macConnected('ann'), 'offline');
+  await until('offline', () => !mc.macConnected('ann'));
   const t = JSON.stringify({ v: 1, kind: 'unpair', mac: mac.guardInfo().mac, keep: true, at: Date.now() });
   assert.equal((await guard.unpairMac('ann', t, signText(t))).ok, false, 'not without asking to queue');
   assert.deepEqual(await guard.unpairMac('ann', t, signText(t), true), { ok: true, queued: true });
   assert.equal(guard.unpairQueued('ann'), true);
   assert.equal(mac.guardInfo().paired, true, 'the Mac did not hear it yet');
   agent.startMacAgent();
-  await until(() => mc.macConnected('ann'), 'back');
-  await until(() => !guard.unpairQueued('ann'), 'handed over');
+  await until('back', () => mc.macConnected('ann'));
+  await until('handed over', () => !guard.unpairQueued('ann'));
   assert.deepEqual({ on: mac.guardInfo().on, paired: mac.guardInfo().paired }, { on: true, paired: false });
+});
+
+test('the route: an agent never asks the computer to turn the guard off or forget the phone; the person (web or phone) only asks', async () => {
+  const { register } = await import('./routes/mac.ts');
+  let handler: ((ctx: never, req: never, res: never, url: URL) => Promise<unknown>) | null = null;
+  register({ add: (h: never) => (handler = h) } as never);
+  const call = async (p: string, body: unknown, ctx: Record<string, unknown>) => {
+    const req = Object.assign(new (await import('node:stream')).PassThrough(), { method: 'POST', url: p, headers: { 'content-type': 'application/json' } });
+    req.end(JSON.stringify(body));
+    let status = 0;
+    const res = { writeHead: (s: number) => ((status = s), res), setHeader: () => {}, end: () => {}, statusCode: 0 };
+    await handler!({ person: 'ann', ...ctx } as never, req as never, res as never, new URL(`http://x${p}`));
+    return status || res.statusCode;
+  };
+  const asAgent = { actor: { kind: 'agent', person: 'ann', taskId: t1.id } };
+  const viaAgent = { actor: { kind: 'person', person: 'ann' }, via: t1.id };
+  const person = { actor: { kind: 'person', person: 'ann' } };
+  assert.equal(mc.macGuardOf('ann')?.on, true);
+  shown.length = 0;
+  answer = { ok: true };
+  assert.equal(await call('/api/mac/guard', { on: false }, asAgent), 403);
+  assert.equal(await call('/api/mac/guard', { on: false }, viaAgent), 403, 'a person call an agent made for them');
+  assert.equal(await call('/api/mac/guard/forget', {}, asAgent), 403);
+  assert.equal(shown.length, 0, 'no dialog on the computer');
+  assert.equal(mc.macGuardOf('ann')?.on, true);
+  // The person's (or the phone's) "Turn off" only asks: the computer's Touch ID decides.
+  answer = { ok: false };
+  assert.equal(await call('/api/mac/guard', { on: false }, person), 400);
+  assert.match(shown[0].title, /turn the Computer guard OFF/);
+  assert.equal(mc.macGuardOf('ann')?.on, true, 'refused on the computer: still on');
+  // Turning it on may be asked by anyone of the person's; it is on already, and stays on.
+  answer = { ok: true };
+  assert.equal(await call('/api/mac/guard', { on: true }, asAgent), 200);
+  assert.equal(mc.macGuardOf('ann')?.on, true);
 });

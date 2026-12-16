@@ -11,7 +11,9 @@ import { pausedTip, runJobNow, toggleJob } from './jobs.tsx';
 import { isMine } from './team.ts';
 import { getLang, langLocale, t, useT } from './i18n.ts';
 import { STATUS_LABEL, sortWork, type WorkItem, type WorkStatus } from './worklist.ts';
-import { Dot, Empty, Segmented } from "./ui.tsx";
+import { safeHref } from './links.ts';
+import { Button, Dot, Empty, IconButton, Segmented } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
 
 export type WorkTab = 'doing' | 'backlog' | 'jobs' | 'done';
 /** Opens the work list on a tab (`add`: and puts the cursor into "Add work"). App opens the panel first. */
@@ -39,13 +41,13 @@ function ItemRow({ task, w, onRemove }: { task: Task; w: WorkItem; onRemove: (w:
   const facts = [w.from && tr('from {who}', { who: w.from }), w.status === 'done' && w.doneAt ? tr('done {when}', { when: since(w.doneAt) }) : since(w.createdAt)].filter(Boolean).join(' · ');
   return (
     <div className={`work-item ${w.status}`} data-testid="work-item">
-      <button type="button" className={`work-dot ${w.status}`} aria-label={tr('Move to {status}', { status: tr(STATUS_LABEL[next]) })} data-tip={tr('{now} · click: {next}', { now: tr(STATUS_LABEL[w.status]), next: tr(STATUS_LABEL[next]) })} onClick={() => (record(tr('Moved “{title}” to {status}', { title: w.title.slice(0, 40), status: tr(STATUS_LABEL[next]) }), () => api.setWork(task.id, { id: w.id, status: w.status })), set(task, { id: w.id, status: next }))}>
+      <IconButton size="xs" className={`work-dot ${w.status}`} label={tr('Move to {status}', { status: tr(STATUS_LABEL[next]) })} tip={tr('{now} · click: {next}', { now: tr(STATUS_LABEL[w.status]), next: tr(STATUS_LABEL[next]) })} onClick={() => (record(tr('Moved “{title}” to {status}', { title: w.title.slice(0, 40), status: tr(STATUS_LABEL[next]) }), () => api.setWork(task.id, { id: w.id, status: w.status })), set(task, { id: w.id, status: next }))}>
         {w.status === 'done' ? <I.check /> : null}
-      </button>
+      </IconButton>
       <div className="work-body">
         <div className="work-title">
-          {w.url ? (
-            <a href={w.url} target="_blank" rel="noreferrer">
+          {safeHref(w.url) ? (
+            <a href={safeHref(w.url)!} target="_blank" rel="noreferrer">
               {w.title}
             </a>
           ) : (
@@ -55,9 +57,9 @@ function ItemRow({ task, w, onRemove }: { task: Task; w: WorkItem; onRemove: (w:
         {w.note && <div className="work-note">{w.note}</div>}
         <div className="work-facts">{facts}</div>
       </div>
-      <button type="button" className="icon-btn sm work-x" aria-label={tr('Remove')} data-tip={tr('Remove from the list (Undo for a few seconds)')} onClick={() => onRemove(w)}>
+      <IconButton size="sm" className="work-x" label={tr('Remove')} tip={tr('Remove from the list (Undo for a few seconds)')} onClick={() => onRemove(w)}>
         <I.close />
-      </button>
+      </IconButton>
     </div>
   );
 }
@@ -87,22 +89,22 @@ function RoutineRow({ task, j }: { task: Task; j: WorkflowJob }) {
           onClick={() => setOpen(!open)}
           onDoubleClick={() => {
             if (!mine) return;
-            const name = window.prompt(tr('Name of this scheduled job'), title);
-            if (name !== null) (record(tr('Renamed the job “{title}”', { title }), () => api.nameJob(task.id, j.id, j.title ?? '')), void api.nameJob(task.id, j.id, name));
+            const name = window.prompt(tr('Name of this schedule'), title);
+            if (name !== null) (record(tr('Renamed the schedule “{title}”', { title }), () => api.nameJob(task.id, j.id, j.title ?? '')), void api.nameJob(task.id, j.id, name));
           }}
         >
           <I.chevron />
           <Dot tone={endTone(j.last?.end)} size="sm" className="work-last-dot" label={tr('Last run: {text}', { text: lastText(j) })} tip={tr('Last run: {text}', { text: lastText(j) })} />
           <span className="work-rtitle">{title}</span>
-          {j.paused ? <span className="work-rtag">{tr('paused')}</span> : j.failures ? <span className="work-rtag warn" data-tip={tr('Runs in a row that ended with Failed:; at 3 the job pauses')}>{tr('{n} failed', { n: j.failures })}</span> : null}
+          {j.paused ? <span className="work-rtag">{tr('paused')}</span> : j.failures ? <span className="work-rtag warn" data-tip={tr('Runs in a row that ended with Failed:; at 3 the schedule pauses')}>{tr('{n} failed', { n: j.failures })}</span> : null}
         </button>
         <span className="work-ricons">
-          <button type="button" className="icon-btn sm" aria-label={tr('Run now')} disabled={!mine || !!task.busy} data-tip={task.busy ? tr('The agent is working') : tr('Run now: a run at once, without the gate; the schedule stays · ⇧F')} onClick={() => runJobNow(task, j)}>
+          <IconButton size="sm" label={tr('Run now')} disabled={!mine || !!task.busy} tip={task.busy ? tr('The agent is working') : tr('Run now: a run at once, without the gate; the schedule stays · ⇧F')} onClick={() => runJobNow(task, j)}>
             <I.play />
-          </button>
-          <button type="button" className={`icon-btn sm ${j.paused ? 'on' : ''}`} aria-label={j.paused ? tr('Resume') : tr('Pause')} aria-pressed={!!j.paused} disabled={!mine} data-tip={j.paused ? tr('Resume: it runs on its schedule again · ⇧Z') : tr('Pause: no runs until you resume it · ⇧Z')} onClick={() => toggleJob(task, j)}>
+          </IconButton>
+          <IconButton size="sm" on={!!j.paused} label={j.paused ? tr('Resume') : tr('Pause')} disabled={!mine} tip={j.paused ? tr('Resume: it runs on its schedule again · ⇧Z') : tr('Pause: no runs until you resume it · ⇧Z')} onClick={() => toggleJob(task, j)}>
             <I.pause />
-          </button>
+          </IconButton>
         </span>
       </div>
       {open && (
@@ -117,9 +119,9 @@ function RoutineRow({ task, j }: { task: Task; j: WorkflowJob }) {
           </div>
           <div className="work-rmore" title={[j.prompt, j.gate ? tr('Gate: {gate}', { gate: j.gate }) + (j.skips ? tr(' ({n} skipped)', { n: j.skips }) : '') : '', j.tally ? tr('Since {date}: {checks} checks, {runs} runs, {quiet} quiet', { date: new Date(j.tally.since).toLocaleDateString(loc()), checks: j.tally.checks, runs: j.tally.runs, quiet: j.tally.quiet }) : ''].filter(Boolean).join('\n')}>
             {j.tally ? tr('{runs} runs, {quiet} quiet since {date}', { runs: j.tally.runs, quiet: j.tally.quiet, date: new Date(j.tally.since).toLocaleDateString(loc()) }) : tr('Double-click the title to rename')}
-            <button
-              type="button"
-              className="btn sm ghost danger"
+            <Button
+              variant="danger"
+              size="sm"
               disabled={!mine}
               onClick={() => {
                 setGone(true);
@@ -130,7 +132,7 @@ function RoutineRow({ task, j }: { task: Task; j: WorkflowJob }) {
               }}
             >
               {tr('Delete')}
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -157,7 +159,8 @@ function AddItem({ task, status, focus }: { task: Task; status: WorkStatus; focu
       }}
     >
       <I.plus />
-      <input
+      <Input
+        bare
         ref={ref}
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -233,9 +236,9 @@ export function WorkPanel({ task }: { task: Task }) {
       {removed && (
         <div className="work-undo">
           {tr('Removed “{title}”', { title: removed.title })}
-          <button type="button" className="link-btn" onClick={() => undo(removed)}>
+          <Button variant="ghost" size="sm" className="link-btn" onClick={() => undo(removed)}>
             {tr('Undo')}
-          </button>
+          </Button>
         </div>
       )}
       {shown ? shown.map((w) => <ItemRow key={w.id} task={task} w={w} onRemove={remove} />) : jobs.map((j) => <RoutineRow key={j.id} task={task} j={j} />)}

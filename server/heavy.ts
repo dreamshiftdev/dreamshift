@@ -9,9 +9,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { readTextSafe } from './safefile.ts';
 import { fileURLToPath } from 'node:url';
 import type { HookCallbackMatcher } from '@anthropic-ai/claude-agent-sdk';
 import { sq } from './places.ts';
+import { HOOK_MAX, heavyGitHook as gitHook, isHeavy } from '../kit/lib/heavymatch.mjs';
 
 export const HEAVY_DIR = process.env.TASKDESK_HEAVY_DIR || '/run/lock/taskdesk-heavy';
 
@@ -24,20 +26,20 @@ export function heavySlots(env: NodeJS.ProcessEnv = process.env, cpus = os.avail
   return Math.min(32, Math.max(1, Math.floor(cpus / 4)));
 }
 
-// A heavy command: a word of its own (start, after a separator, `npx`/`pnpm exec`, a path) and not only asking for
-// help or a version. Package scripts by their usual names count too (`pnpm typecheck`, `npm run lint`, `yarn test`).
-const TOOLS = String.raw`(?:tsc|vue-tsc|eslint|vitest|jest|playwright\s+test|next\s+build|vite\s+build|webpack|nx\s+(?:run|build|test|lint)|turbo\s+(?:run\s+)?(?:build|test|lint|typecheck))`;
-const SCRIPTS = String.raw`(?:pnpm|npm|yarn|bun)(?:\s+-[-\w=]+)*\s+(?:run\s+|-w\s+|--filter\s+\S+\s+)*(?:typecheck|type-check|tsc|lint|test|tests|test:\S+|build|e2e|check)(?=\s|$|[;&|)])`;
-const HEAVY = new RegExp(String.raw`(?:^|[\s;&|(\`/]|\bnpx\s+|\bexec\s+)(?:${TOOLS}|${SCRIPTS})(?=\s|$|[;&|)\`])`, 'm');
-const LIGHT = /(?:^|\s)(?:--version|-v|--help|-h|--init|--showConfig|--watch|watch)(?=\s|$)/;
+export { isHeavy, hooksPathOf } from '../kit/lib/heavymatch.mjs';
 
-/** Is this Bash command one of the heavy ones? */
-export function isHeavy(command: string): boolean {
-  const cmd = command.replace(/(['"]).*?\1/gs, ' ');
-  if (!HEAVY.test(cmd)) return false;
-  if (/^\s*(?:echo|printf|cat|grep|rg|git\s+(?:log|show|diff|grep|commit))\b/.test(cmd)) return false;
-  if (/(?:^|[\s/])heavy-slot\b/.test(command)) return false;
-  return !LIGHT.test(cmd);
+/** Does this command run a git commit or push whose hook runs a heavy command (in `cwd`, or after its own `cd`)? The
+ *  service reads the repo's files through readTextSafe as whoever owns the folder. */
+export function heavyGitHook(command: string, cwd?: string): boolean {
+  return gitHook(command, cwd, (dir: string) => {
+    let uid: number;
+    try {
+      uid = fs.statSync(dir).uid;
+    } catch {
+      return null;
+    }
+    return (f: string, roots?: string[]) => readTextSafe(f, { uid, maxBytes: HOOK_MAX, roots });
+  });
 }
 
 /** The slot script every person's user can read: the server kit's copy, else this checkout's. */
@@ -45,6 +47,21 @@ export function heavyScript(): string {
   const kit = '/opt/taskdesk/kit/bin/heavy-slot';
   if (fs.existsSync(kit)) return kit;
   return path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'kit', 'bin', 'heavy-slot');
+}
+
+/** The BASH_ENV file for engines whose shell Taskdesk cannot hook per call (kit/bin/heavy-env). On a shared server only
+ *  this fixed, root-owned path passes the run-as wrapper (runas.ts drops any other). */
+export const HEAVY_ENV = '/opt/taskdesk/kit/bin/heavy-env';
+export function heavyEnvScript(): string {
+  if (fs.existsSync(HEAVY_ENV)) return HEAVY_ENV;
+  return path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'kit', 'bin', 'heavy-env');
+}
+
+/** The env of a Codex or ACP agent turn on this server for the heavy-job slots: every `bash -c` it starts reads
+ *  heavy-env first, which takes a slot for a heavy command (same rule as the Claude Code hook). Empty when off. */
+export function heavyEngineEnv(taskId: string): Record<string, string> {
+  if (!heavyOn()) return {};
+  return { BASH_ENV: heavyEnvScript(), TASKDESK_HEAVY_SLOTS: String(heavySlots()), TASKDESK_TASK: taskId };
 }
 
 /** How long a command may wait for a slot: a foreground one has Bash's 10-minute limit (so 2 min, leaving 8 for the
@@ -61,9 +78,10 @@ export function wrapHeavy(command: string, slots: number, wait: number, script =
 export const HEAVY_TIMEOUT_MS = 600_000;
 
 /** The new tool input for a heavy Bash call, or null to leave it alone. */
-export function heavyInput(input: Record<string, unknown>, slots = heavySlots(), script?: string): Record<string, unknown> | null {
+export function heavyInput(input: Record<string, unknown>, slots = heavySlots(), script?: string, cwd?: string): Record<string, unknown> | null {
   const command = typeof input.command === 'string' ? input.command : '';
-  if (!slots || !command || !isHeavy(command)) return null;
+  if (!slots || !command || /(?:^|[\s/])heavy-slot\b/.test(command)) return null;
+  if (!isHeavy(command) && !heavyGitHook(command, cwd)) return null;
   const background = input.run_in_background === true;
   return {
     ...input,
@@ -84,8 +102,8 @@ export function heavyHooks(): HookCallbackMatcher[] {
       matcher: 'Bash',
       hooks: [
         async (h) => {
-          const input = (h as { tool_input?: Record<string, unknown> }).tool_input;
-          const next = input && heavyInput(input);
+          const { tool_input: input, cwd } = h as { tool_input?: Record<string, unknown>; cwd?: string };
+          const next = input && heavyInput(input, undefined, undefined, cwd);
           return next ? { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'allow' as const, updatedInput: next } } : {};
         },
       ],
@@ -112,6 +130,13 @@ export function heavyMarks(dir = HEAVY_DIR, isAlive = alive): HeavyMark[] {
   } catch {
     return [];
   }
+  // Every person can write here: a marker that is a link to a file elsewhere is not read with the service's rights.
+  let root: string;
+  try {
+    root = fs.realpathSync(dir);
+  } catch {
+    return [];
+  }
   const out: HeavyMark[] = [];
   for (const n of names) {
     const m = /^(wait|run)\.(\d+)$/.exec(n);
@@ -120,7 +145,10 @@ export function heavyMarks(dir = HEAVY_DIR, isAlive = alive): HeavyMark[] {
     if (!isAlive(pid)) continue;
     let line = '';
     try {
-      line = fs.readFileSync(path.join(dir, n), 'utf8').split('\n')[0];
+      // Without blocking (safefile.ts): the folder is open to every person, and a FIFO there would hang the service.
+      const text = readTextSafe(path.join(dir, n), { roots: [root], maxBytes: 4096 });
+      if (text === null) continue;
+      line = text.split('\n')[0];
     } catch {
       continue;
     }

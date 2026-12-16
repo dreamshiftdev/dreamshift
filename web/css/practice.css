@@ -1,0 +1,34 @@
+/* The welcome tour's practice: the real app in demo mode in a frame (web/Practice.tsx, demo.html?practice=1), the
+   coach card over it and the short "All set!" at the end (web/PracticeCoach.tsx); plus the keycaps of the first-time
+   key hints on real tasks (web/KeyHint.tsx). */
+.tour-practice { padding: 0; }
+.pr-frame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); animation: tour-step 260ms ease-out; }
+.practice-coach .pr-coach { position: fixed; right: 20px; bottom: 104px; z-index: var(--z-toast); }
+.pc-zero { position: fixed; inset: 0; z-index: var(--z-top); display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(6px); animation: tour-in 200ms ease-out; }
+.pc-zero-card { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px; text-align: center; animation: tour-step 300ms ease-out; }
+.pc-zero-card h1 { margin: 0; font-size: var(--fs-3xl); letter-spacing: -0.02em; }
+.pc-zero-card p { margin: 0 0 4px; max-width: 480px; color: var(--ink-muted); font-size: var(--fs-md); line-height: 22px; }
+.pr-coach { width: min(340px, calc(100% - 40px)); box-sizing: border-box; padding: 16px; border-radius: var(--radius-lg); background: var(--pill-bg); color: var(--pill-ink); box-shadow: 0 12px 40px color-mix(in srgb, var(--pill-bg) 28%, transparent); display: flex; flex-direction: column; gap: 10px; animation: tour-step 220ms ease-out; }
+.pr-coach.shake { animation: shake 280ms ease-in-out; }
+.pr-coach-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-2xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: color-mix(in srgb, var(--pill-ink) 55%, transparent); }
+.pr-coach-head button { background: none; border: 0; padding: 2px 4px; border-radius: var(--radius-2xs); color: color-mix(in srgb, var(--pill-ink) 70%, transparent); font: inherit; letter-spacing: 0; text-transform: none; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.pr-coach-head button:hover { background: color-mix(in srgb, var(--pill-ink) 10%, transparent); }
+.pr-coach kbd { background: transparent; color: var(--pill-ink); border-color: color-mix(in srgb, var(--pill-ink) 35%, transparent); }
+.pr-coach-say { font-size: var(--fs-lg); font-weight: 600; line-height: 23px; }
+.pr-coach-keys { display: flex; align-items: center; gap: 8px; }
+.pr-coach kbd.keycap { color: var(--pill-bg); background: var(--pill-ink); border-color: var(--line); }
+.pr-or { font-size: var(--fs-xs); color: color-mix(in srgb, var(--pill-ink) 60%, transparent); }
+.pr-coach-why, .pr-coach-miss { margin: 0; font-size: var(--fs-xs); line-height: 18px; color: color-mix(in srgb, var(--pill-ink) 70%, transparent); }
+.pr-coach-miss { color: color-mix(in srgb, var(--danger) 45%, var(--pill-ink)); }
+.pr-dots { display: flex; gap: 5px; }
+.pr-dots i { width: 18px; height: 4px; border-radius: var(--radius-2xs); background: color-mix(in srgb, var(--pill-ink) 18%, transparent); }
+.pr-dots i.done { background: var(--live); }
+.pr-dots i.on { background: var(--pill-ink); }
+kbd.keycap { min-width: 48px; height: 48px; padding: 0 12px; font-size: var(--fs-xl); font-weight: 600; color: var(--ink); border-radius: var(--radius-lg); border: 1px solid var(--line-soft); border-bottom-width: 3px; background: var(--surface); animation: keycap 1.6s ease-in-out infinite; }
+@keyframes keycap { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--live) 0%, transparent); } 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--live) 30%, transparent); } }
+@media (max-width: 640px) {
+  .practice-coach .pr-coach { left: 12px; right: 12px; width: auto; bottom: 76px; padding: 12px 14px; gap: 8px; }
+  .pr-coach-why { display: none; }
+  .pr-coach kbd.keycap { min-width: 40px; height: 40px; font-size: var(--fs-lg); }
+}
+@media (prefers-reduced-motion: reduce) { kbd.keycap, .pr-coach.shake { animation: none; } }

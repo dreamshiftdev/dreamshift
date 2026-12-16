@@ -7,7 +7,7 @@ import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, v
 
 process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-webpush-'));
 delete process.env.TASKDESK_SECRET_VAPID_PRIVATE_KEY;
-const { addWebSub, encrypt, endpointAllowed, notifyBrowsers, removeWebSub, sendWebPush, vapid, vapidAuth, vapidFrom, webSubscriptions } = await import('./webpush.ts');
+const { addWebSub, encrypt, endpointAllowed, noteBody, notifyBrowsers, removeWebSub, sendWebPush, setWebSubOff, vapid, vapidAuth, vapidFrom, webSubscriptions } = await import('./webpush.ts');
 
 const b64url = (b: Buffer) => b.toString('base64url');
 
@@ -145,4 +145,82 @@ test('vapidFrom: a private key with leading zero bytes (Node gives it as 31 byte
   const b = vapidFrom(b64url(full.subarray(1)));
   assert.equal(a.publicKey, b.publicKey);
   assert.throws(() => vapidFrom(b64url(Buffer.alloc(33, 1))), /32 bytes/);
+});
+
+test('a to-do reminder reaches the browser in the person\'s language; the to-do itself stays as written', async () => {
+  const { notifyTodo } = await import('./push.ts');
+  const { saveSettings } = await import('./settings.ts');
+  const b = browser();
+  addWebSub({ endpoint: `${FCM}-todo`, keys: b.keys }, null);
+  const sent: Buffer[] = [];
+  const orig = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (url === `${FCM}-todo`) sent.push(Buffer.from(init.body as Uint8Array));
+    return new Response(null, { status: 201 });
+  }) as unknown as typeof fetch;
+  const remind = () => notifyTodo({ person: null, key: '2880@2026-12-24', title: 'To-do due in 2 days', body: 'Done', ref: { todo: 't1' }, fire: { before: 2880 } });
+  try {
+    await remind();
+    saveSettings({ language: 'de' }, null);
+    await remind();
+  } finally {
+    globalThis.fetch = orig;
+    saveSettings({ language: 'en' }, null);
+  }
+  assert.deepEqual(sent.map((x) => JSON.parse(b.open(x)).title), ['To-do due in 2 days', 'To-do in 2 Tagen fällig']);
+  assert.equal(JSON.parse(b.open(sent[1])).body, 'Done', 'the to-do text is the person\'s own, even when it reads like a server text');
+});
+
+test('noteBody: cutting at the title or body limit never splits an emoji in two', () => {
+  const note = JSON.parse(noteBody({
+    title: 'a'.repeat(118) + '😀' + 'b'.repeat(10),
+    body: 'a'.repeat(398) + '😀' + 'b'.repeat(10),
+  }).toString('utf8')) as { title: string; body: string };
+  assert.equal(note.title, 'a'.repeat(118) + '…');
+  assert.equal(note.body, 'a'.repeat(398) + '…');
+});
+
+test('kinds per browser: a browser with a kind off gets no push of that kind, the others still come', async () => {
+  const { notifyTodo, notifyPerson, wants } = await import('./push.ts');
+  const quiet = browser();
+  const loud = browser();
+  addWebSub({ endpoint: `${FCM}-quiet`, keys: quiet.keys }, 'carol');
+  addWebSub({ endpoint: `${FCM}-loud`, keys: loud.keys }, 'carol');
+  assert.equal(setWebSubOff(`${FCM}-quiet`, 'carol', ['todo']), true);
+  assert.equal(setWebSubOff(`${FCM}-quiet`, 'dave', ['todo']), false, 'only the person\'s own subscription');
+  // A start of the web app subscribes again: the kinds stay with the endpoint.
+  addWebSub({ endpoint: `${FCM}-quiet`, keys: quiet.keys }, 'carol');
+  const sub = webSubscriptions().find((s) => s.endpoint === `${FCM}-quiet`);
+  assert.deepEqual(sub?.off, ['todo']);
+  assert.equal(wants(sub!, 'todo'), false);
+  assert.equal(wants(sub!, 'account'), true);
+  const hit: string[] = [];
+  const orig = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => {
+    hit.push(url);
+    return new Response(null, { status: 201 });
+  }) as unknown as typeof fetch;
+  try {
+    await notifyTodo({ person: 'carol', key: 'k1', title: 'To-do due', body: 'Pay', ref: { todo: 't9' }, fire: { before: 0 } });
+    assert.deepEqual(hit.filter((u) => u.includes('-quiet') || u.includes('-loud')), [`${FCM}-loud`], 'the to-do reminder skips the browser that turned it off');
+    hit.length = 0;
+    await notifyPerson('carol', 'A login broke', 'Sign in again');
+    assert.deepEqual(hit.sort(), [`${FCM}-loud`, `${FCM}-quiet`], 'a kind still on reaches both');
+  } finally {
+    globalThis.fetch = orig;
+  }
+  // A new endpoint of the same browser brings its kinds along; an empty list turns every kind on again.
+  addWebSub({ endpoint: `${FCM}-quiet2`, keys: quiet.keys, off: ['done'] }, 'carol');
+  assert.deepEqual(webSubscriptions().find((s) => s.endpoint === `${FCM}-quiet2`)?.off, ['done']);
+  setWebSubOff(`${FCM}-quiet2`, 'carol', []);
+  assert.equal(webSubscriptions().find((s) => s.endpoint === `${FCM}-quiet2`)?.off, undefined);
+});
+
+test('browsersFor: a task\'s push of one kind skips the browsers that turned it off', async () => {
+  const { browsersFor } = await import('./push.ts');
+  const base = { endpoint: `${FCM}-x`, p256dh: 'x', auth: 'x', person: 'erin', at: 0 };
+  const task = { owner: 'erin' } as Parameters<typeof browsersFor>[0];
+  assert.equal(browsersFor(task, 'done')({ ...base, off: ['done'] }), false);
+  assert.equal(browsersFor(task, 'question')({ ...base, off: ['done'] }), true);
+  assert.equal(browsersFor(task, 'done')(base), true);
 });

@@ -111,13 +111,24 @@ final class LiveBrowser: ObservableObject {
         videoOn = false
     }
 
+    /// The in-app demo's browser (DemoLive.swift): sample pages, nothing leaves the phone.
+    private var demo: DemoLive?
+
     private func connect() async {
+        if api.pairing.isDemo {
+            let d = DemoLive(startURL: startURL, onState: { [weak self] s in self?.apply(.state(s)) },
+                             onFrame: { [weak self] img in self?.frame = img; self?.page = DemoLive.size; self?.status = "Connected" }, // i18n-ignore: shown through tr()
+                             onFocus: { [weak self] f in self?.focus = f })
+            demo = d
+            startURL = nil
+            d.show()
+            return
+        }
         generation += 1
         let gen = generation
         status = "Connecting…" // i18n-ignore: shown through tr()
         do {
             let path = try await api.browserTicket(url: startURL)
-            startURL = nil // only the first connection opens the page; a reconnect shows what is there
             guard !closed, gen == generation, let req = api.liveSocketRequest(path) else { return }
             let s = URLSession(configuration: .default)
             let t = s.webSocketTask(with: req)
@@ -164,12 +175,16 @@ final class LiveBrowser: ObservableObject {
                 let parsed = text.flatMap(LiveBrowser.parse)
                 Task { @MainActor in
                     guard let self, gen == self.generation else { return }
+                    // A ticket alone doesn't open the page. Keep the URL until the socket connects.
+                    if self.startURL != nil { self.startURL = nil }
                     if let parsed { self.apply(parsed) }
                     self.receive(t, gen)
                 }
             case .failure:
                 Task { @MainActor in
                     guard let self, gen == self.generation, !self.closed else { return }
+                    // A successful upgrade can drop before the first message. Don't reopen that page.
+                    if (t.response as? HTTPURLResponse)?.statusCode == 101 { self.startURL = nil }
                     self.status = "Disconnected, connecting again…" // i18n-ignore: shown through tr()
                     self.retry(after: 2, gen)
                 }
@@ -235,6 +250,7 @@ final class LiveBrowser: ObservableObject {
     }
 
     func send(_ m: [String: Any]) {
+        if let demo { demo.input(m); return }
         guard let task, let data = try? JSONSerialization.data(withJSONObject: m), let s = String(data: data, encoding: .utf8) else { return }
         task.send(.string(s)) { _ in }
     }
@@ -243,8 +259,16 @@ final class LiveBrowser: ObservableObject {
     /// most two frames on their way and makes them no larger than shown.
     /// `focus`: tell this app when a tap focuses a text field, so the keyboard comes up by itself.
     func sendSize() {
-        let b = UIScreen.main.bounds.size
-        send(["t": "size", "ack": true, "focus": true, "w": Int(b.width.rounded()), "h": Int(b.height.rounded()), "dpr": Double(UIScreen.main.scale), "zoom": Double(zoom)])
+        let screen = Self.screen
+        let b = screen?.bounds.size ?? .zero
+        send(["t": "size", "ack": true, "focus": true, "w": Int(b.width.rounded()), "h": Int(b.height.rounded()), "dpr": Double(screen?.scale ?? 2), "zoom": Double(zoom)])
+    }
+
+    /// The screen the app shows on, from its window scene: on the iPhone Duo `UIScreen.main` is ambiguous (two displays,
+    /// Apple deprecates it there) and went stale when the app moved between them.
+    private static var screen: UIScreen? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return (scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)?.screen
     }
 
     /// The person zoomed the picture: frames as sharp as the zoom needs (the server keeps them at most 1600 px).
@@ -263,7 +287,7 @@ final class LiveBrowser: ObservableObject {
         fit = size
         desktop = size == nil
         if let size {
-            send(["t": "viewport", "on": true, "w": Int(size.width.rounded()), "h": Int(size.height.rounded()), "dpr": Double(UIScreen.main.scale), "mobile": true, "reload": reload])
+            send(["t": "viewport", "on": true, "w": Int(size.width.rounded()), "h": Int(size.height.rounded()), "dpr": Double(Self.screen?.scale ?? 2), "mobile": true, "reload": reload])
         } else {
             send(["t": "viewport", "on": false, "reload": reload])
         }
@@ -608,8 +632,9 @@ struct LiveBrowserView: View {
                         .position(x: rect.midX, y: rect.midY)
                 } else {
                     VStack(spacing: 10) {
-                        ProgressView()
+                        if browser.error == nil { Skeleton(width: 160, height: 100, radius: 10) }
                         Text(browser.error ?? tr(browser.status)).font(.footnote).foregroundStyle(browser.error == nil ? Palette.inkMuted : Palette.danger)
+                            .shimmer(browser.error == nil)
                             .multilineTextAlignment(.center)
                     }
                     .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -765,7 +790,7 @@ struct LiveBrowserView: View {
         Task {
             try? await Task.sleep(for: .milliseconds(550))
             guard drag.longPress(id, rect: rect, browser: browser) else { return }
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            Haptics.medium()
         }
     }
 
@@ -831,8 +856,7 @@ struct LiveBrowserView: View {
             if let e = browser.error {
                 Text(e).foregroundStyle(Palette.danger).lineLimit(2)
             } else if uploading {
-                ProgressView().controlSize(.mini)
-                Text(tr("Sending the file to the page…")).foregroundStyle(Palette.inkMuted)
+                Text(tr("Sending the file to the page…")).foregroundStyle(Palette.inkMuted).shimmer()
             } else if let s = browser.state, !s.running {
                 Text(tr("The server browser is not running.")).foregroundStyle(Palette.inkMuted)
             } else {
@@ -1093,7 +1117,7 @@ struct LiveBrowserButton: View {
             .background(Palette.ink, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressableStyle())
         .fullScreenCover(isPresented: $open) { if let api = store.api { LiveBrowserView(api: api, url: url) } }
     }
 }

@@ -37,8 +37,8 @@
 @media (prefers-reduced-motion: reduce) { .msub, .msub.lifted, .pcards-chev { transition: none; } }
 
 /* Every vendor in one list: a big title, then one box around its accounts and providers, flat low rows with a
-   divider line between them (no border per account). Each row has one usage bar (the window that limits now) with
-   one label line; every window and its reset time are the bar's tooltip. A long label ends in …. */
+   divider line between them (no border per account). Each row has two usage bars side by side (5 h and week, LimitBars)
+   with one label line and one reset line each; every window and its reset time are the bars' tooltip. A long label ends in …. */
 .mlist { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 .mlist .pcards-vendor { display: flex; align-items: center; justify-content: flex-start; gap: 8px; text-transform: none; width: 100%; margin: 0; padding: 2px 2px 4px; border: 0; background: none; font: inherit; font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; color: var(--ink); text-align: left; cursor: pointer; }
 .mlist .pcards-vendor:focus-visible { outline: none; border-radius: var(--radius-sm); box-shadow: var(--focus-ring); }
@@ -59,8 +59,28 @@
 .mcards .ubar { gap: 2px; }
 .mcards .ubar-top { flex-wrap: nowrap; }
 .mcards .ubar-top > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mcards .ubar-top > span + span { display: none; }
+.mcards .ubar-top > span:not(:first-child) { display: none; }
 .mlist .pcard-more { padding-left: 14px; }
+
+/* Shimmer skeletons for progressive per-subsection loading (ModelsPage.tsx). Heights match the real controls and
+   provider cards so subsections fill in without shifting the page. */
+.mtop-skel-ctl { width: 124px; height: var(--control-h-sm); border-radius: var(--radius-sm); }
+.mtop-skel-seg { width: 228px; height: var(--control-h-sm); border-radius: var(--radius-sm); }
+.mtop-skel-order { width: 214px; height: var(--control-h-sm); border-radius: var(--radius-sm); }
+.msubs-skel { display: grid; grid-template-columns: minmax(0, max-content); gap: 6px; max-width: 100%; }
+.mtop-skel-chip { width: 192px; max-width: 100%; height: var(--control-h-sm); border-radius: var(--radius-sm); }
+.pcards-skel .pcards-vendor { cursor: default; }
+.pcards-skel-logo { width: 18px; height: 18px; flex: none; }
+.pcards-skel-title { width: 112px; height: 16px; border-radius: var(--radius-xs); }
+.pcard-skel .pcard-pick { display: flex; flex-direction: column; gap: 6px; padding: 11px 14px; }
+.pcard-skel .acct-head { display: flex; align-items: center; gap: 8px; }
+.pcard-skel-logo { width: 16px; height: 16px; flex: none; }
+.pcard-skel-name { width: 168px; max-width: 48%; height: 13px; }
+.pcard-skel-name.short { width: 136px; }
+.pcard-skel-badge { width: 72px; height: 18px; border-radius: 999px; }
+.pcard-skel-sub { width: 120px; height: 10px; }
+.pcard-skel-sub.wide { width: 156px; }
+.pcard-skel-bar { width: 100%; height: 5px; border-radius: 999px; margin-top: 2px; }
 
 /* A phone or a narrow pane: each label above its control. */
 @container mpage (max-width: 480px) {
@@ -73,3 +93,16 @@
 .add-claude { width: min(520px, calc(100vw - 32px)); }
 .team-add.in-dialog { padding: 0; box-shadow: none; background: none; gap: 14px; }
 .team-add.in-dialog .team-add-head { font-size: var(--fs-lg); }
+
+/* Account sharing panel and per-grant header (Team.tsx Sharing, ModelsPage.tsx). */
+.team-grant { grid-column: 2; display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.team-grant-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--fs-xs); color: var(--ink-muted); }
+.team-grant-label { min-width: 0; overflow-wrap: anywhere; }
+.team-sharing { grid-column: 2; display: flex; flex-direction: column; gap: 10px; margin-top: 4px; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--surface-hover); }
+.team-sharing-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.team-sharing-title { font-size: var(--fs-xs); font-weight: 600; color: var(--ink); }
+.team-sharing-title .muted { font-weight: 400; }
+.team-sharing-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: var(--fs-xs); }
+.team-sharing-row > .muted { width: 76px; flex: none; }
+.team-sharing-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 180px; }
+.team-sharing .chip-btn:has(.avatar) { padding-left: 5px; }

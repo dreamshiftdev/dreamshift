@@ -7,19 +7,53 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # A quick local run: SHOTS_IP="$(tailscale ip -4)" SHOTS_PORT=5282 (the address is already there, no alias), and
 # SHOTS_ONLY=remind for only the Remind me shots.
 # SHOTS_ONLY=dark for only the dark mode shots.
-# SHOTS_ONLY=approval for only the approval popup shots.
-# SHOTS_ONLY=bots for the Bots section and a Bot's tiles.
+# SHOTS_ONLY=bugreport for the bug report sheet, light and dark.
+# SHOTS_ONLY=approval or approval-de for only the approval popup shots.
+# SHOTS_ONLY=relink for a computer that needs linking again while Settings is already open (no push).
+# SHOTS_ONLY=bots for the Chats tab's Later · Scheduled · Archived tiles and a tile's page, the Bots tab (its folder tree,
+# also on the in-app demo's projects and teams) and a Bot's tiles, then (on the in-app demo's shared server, -demoTeam)
+# Bot settings with company, team, people and owner, and a Bot takeover card offered to the person.
 # SHOTS_ONLY=addbutton for New task / New to-do in the bars.
 # SHOTS_ONLY=workingchip for the list with Working as its own chip (the person's setting `workingChip`).
-# SHOTS_ONLY=issues for the Issues tab (on the in-app demo: the Agents and You lanes, the list, and one issue's page).
+# SHOTS_ONLY=issues for the To-dos tab's advanced list (on the in-app demo: by who does it, alone and with a team, by
+# status, and one to-do's page).
 # SHOTS_ONLY=steps for the agent's step list above the reply box (one line, then open).
+# SHOTS_ONLY=stream for the agent's text while it writes (the push stream's delta, AgentText.swift).
 # SHOTS_ONLY=imagerefs for a sent message whose "[image #n]" labels show as chips with thumbnails.
 # SHOTS_ONLY=preview for the pages an agent opened in the preview, and elements picked in it (Previews.swift).
 # SHOTS_ONLY=quote for a reply that quotes an earlier message, and a quote above the reply box.
+# SHOTS_ONLY=store for the raw App Store screenshots: the in-app demo (Demo.swift, DemoLive.swift), the same story as
+# Android's. Named store-*; store/compose.py frames them.
 # SHOTS_ONLY=german for the app in German (the person's setting `language`), shots named de-*.
+# SHOTS_ONLY=projects for the list in projects and a project's page (on the in-app demo).
+# SHOTS_ONLY=environments for Settings › Environments as a map.
+# SHOTS_ONLY=settings for the Settings tab, its Sessions and Profile pages, and Settings in dark mode.
 mkdir -p "$OUT" "$DATA/events"
-[ "${SHOTS_ONLY:-}" = workingchip ] && echo '{"workingChip":true}' > "$DATA/settings.json"
-[ "${SHOTS_ONLY:-}" = german ] && echo '{"language":"de"}' > "$DATA/settings.json"
+# SHOTS_DEVICE=<udid>: another simulator (e.g. the iPhone Duo, which needs the iOS 27.1 runtime).
+DEV="${SHOTS_DEVICE:-}"
+[ -n "$DEV" ] || DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
+xcrun simctl boot "$DEV" || true
+xcrun simctl bootstatus "$DEV" -b
+xcrun simctl ui "$DEV" appearance light || true
+# SHOTS_ONLY=chat-hold runs the chat scroll tests against the in-app demo and saves each pair of screenshots.
+if [ "${SHOTS_ONLY:-}" = chat-hold ]; then
+  cd "$ROOT/ios"
+  result="$DATA/chat.xcresult"
+  code=0
+  xcodebuild test-without-building -project Taskdesk.xcodeproj -scheme Taskdesk -destination "id=$DEV" \
+    -derivedDataPath build -only-testing:TaskdeskUITests/ChatHoldTests -testLanguage en -testRegion US \
+    -resultBundlePath "$result" || code=$?
+  xcrun xcresulttool export attachments --path "$result" --output-path "$OUT/chat-hold"
+  exit "$code"
+fi
+# The person's settings. Always a finished welcome tour (onboardedAt) and a name: without them the app puts the
+# tour ("What should Taskdesk call you?", OnboardingGate in OnboardingView.swift) over every shot.
+EXTRA='{}'
+[ "${SHOTS_ONLY:-}" = workingchip ] && EXTRA='{"workingChip":true}'
+[[ "${SHOTS_ONLY:-}" = german || "${SHOTS_ONLY:-}" = approval-de ]] && EXTRA='{"language":"de"}'
+# SHOTS_ONLY=models: the model picker (ModelPicker.swift) on ♥ with a favourite, and on the Claude tab; New task's Model row.
+[ "${SHOTS_ONLY:-}" = models ] && EXTRA='{"favorites":[{"provider":"claude","model":"haiku"}]}'
+node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ name: "Sam", onboardedAt: Date.now(), ...JSON.parse(process.argv[2]) }))' "$DATA/settings.json" "$EXTRA"
 # The phone listener binds to a Tailscale address only: give the loopback one.
 ifconfig | grep -q "inet $IP " || sudo ifconfig lo0 alias "$IP" up
 NOW=$(($(date +%s) * 1000))
@@ -28,6 +62,7 @@ cat > "$DATA/tasks.json" <<JSON
  {"id":"demo-multi","title":"Pick the launch channels","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"ask","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 1000)),"queue":[],"lastMode":"wait"},
  {"id":"demo-text","title":"Name the new workspace","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"ask","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 500)),"queue":[],"lastMode":"wait"},
  {"id":"demo-remind-done","title":"Telnyx number port","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"done","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 3000)),"queue":[],"lastMode":"wait"},
+ {"id":"demo-remind-only","title":"Programm fürs Sommerfest ablegen","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"done","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 3500)),"queue":[],"lastMode":"wait"},
  {"id":"demo-remind-ask","title":"Stripe payout question","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"ask","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 4000)),"queue":[],"lastMode":"wait"},
  {"id":"demo-done-behind","title":"Ship the release notes","pins":{"":$((NOW - 50000))},"cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"done","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 5000)),"queue":[],"lastMode":"wait"},
  {"id":"demo-done-todo","title":"Renew the TLS certificate","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"done","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 6000)),"queue":[],"lastMode":"wait"},
@@ -104,6 +139,13 @@ JSON
 cat > "$DATA/events/demo-remind-done.jsonl" <<JSON
 {"id":"r1","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Telnyx answered the ticket. Check what they need."}
 {"id":"r2","at":$NOW,"kind":"done","summary":"Re-sent the signed LOA to Telnyx support. Their review window ends **Monday**.","links":[],"nextSteps":[{"label":"Check Telnyx again Monday","kind":"remind","at":"mon 9:00","reply":"Check the Telnyx ticket again.","description":"When their review ends, I look at the ticket and go on."},{"label":"Write to their sales contact","kind":"here","reply":"Write to the Telnyx sales contact."}]}
+JSON
+# A done card with only a remind step, a long label and a time in words ("tomorrow 9:00", the time the server read in
+# atMs): the main button says "Remind me tomorrow 9:00" and lets Archive wrap below it on a narrow card.
+TOMORROW9=$(python3 -c 'import datetime as d; t=d.datetime.now()+d.timedelta(days=1); print(int(t.replace(hour=9,minute=0,second=0,microsecond=0).timestamp()*1000))')
+cat > "$DATA/events/demo-remind-only.jsonl" <<JSON
+{"id":"ro1","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Leg das Programm im Projektordner ab."}
+{"id":"ro2","at":$NOW,"kind":"done","summary":"Das Programm liegt unter **Sommerfest/Entwürfe**, zusammen mit dem Lageplan. Die beiden Bühnenzeiten warten noch auf die Bestätigung.","links":[{"label":"Programm (PDF in Drive)","url":"https://example.com/report"},{"label":"Lageplan für das Sommerfest im Park","url":"https://example.com/map"}],"todos":[{"text":"Programm mit der Veranstaltungsleitung abstimmen","done":false}],"nextSteps":[{"label":"Bühnenzeiten morgen prüfen und aktualisieren","kind":"remind","at":"tomorrow 9:00","atMs":$TOMORROW9,"reply":"Prüf die Bühnenzeiten."}]}
 JSON
 cat > "$DATA/events/demo-remind-ask.jsonl" <<JSON
 {"id":"s1","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Why is the payout on hold?"}
@@ -262,28 +304,60 @@ cat > "$DATA/events/demo-quote.jsonl" <<JSON
 {"id":"q3","at":$((NOW - 120000)),"kind":"user","by":"person","text":"[Replying to the agent's message]\n> Staging is renewed. Production uses a different chain: the old intermediate is still on 3 hosts.\n> Shall I swap the chain on those hosts first, or renew production as it is?\n\nSwap the chain first, then renew."}
 {"id":"q4","at":$((NOW - 60000)),"kind":"assistant","text":"Done: the 3 hosts have the new chain and production is renewed. The monitoring shows the new fingerprint."}
 JSON
+# The welcome tour is done: a fresh data folder would open the app on its first step, over every page the shots go to.
+echo "{\"marks\":{},\"finishedAt\":$NOW,\"finishedBy\":\"person\"}" > "$DATA/onboarding.json"
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-TASKDESK_MODE=server TASKDESK_BOTS=on TASKDESK_DATA="$DATA" TASKDESK_PORT=5290 TASKDESK_MOBILE_PORT=$PORT TASKDESK_MOBILE_HOST=$IP \
-  TASKDESK_ACCOUNT_USAGE=off TASKDESK_BROWSER_BIN="$CHROME" node "$ROOT/server/index.ts" > "$OUT/server.log" 2>&1 &
+# Only in the simulator's temporary server. Trigger a pending relink between shots, in the same process
+# that serves the cached vault. The phone and computer keys are disposable and there are no vaults.
+server_args=()
+if [ "${SHOTS_ONLY:-}" = relink ]; then
+  cat > "$DATA/relink.mjs" <<'JS'
+import { createECDH } from 'node:crypto';
+import { dirname, join } from 'node:path';
+process.once('SIGUSR2', async () => {
+  const { setPhoneKey, registerComputerKey } = await import(join(dirname(process.argv[1]), 'sitelogins.ts'));
+  const key = () => createECDH('prime256v1').generateKeys('base64');
+  setPhoneKey('', key());
+  registerComputerKey('', { publicKey: key(), host: 'Sam’s laptop', bound: true });
+});
+JS
+  server_args=(--import "$DATA/relink.mjs")
+fi
+env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_MODE=server TASKDESK_BOTS=on TASKDESK_DATA="$DATA" TASKDESK_PORT=5290 TASKDESK_MOBILE_PORT=$PORT TASKDESK_MOBILE_HOST=$IP \
+  TASKDESK_ACCOUNT_USAGE=off TASKDESK_BROWSER_BIN="$CHROME" node ${server_args[@]+"${server_args[@]}"} "$ROOT/server/index.ts" > "$OUT/server.log" 2>&1 &
+server_pid=$!
 for _ in $(seq 1 60); do grep -q "Chrome .* up\|did not start" "$OUT/server.log" 2>/dev/null && break; sleep 1; done
 cat "$OUT/server.log"
 TOKEN="$(cat "$DATA/mobile-token")"
-# SHOTS_DEVICE=<udid>: another simulator (e.g. the iPhone Duo, which needs the iOS 27.1 runtime).
-DEV="${SHOTS_DEVICE:-}"
-[ -n "$DEV" ] || DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
-xcrun simctl boot "$DEV" || true
-xcrun simctl bootstatus "$DEV" -b
-xcrun simctl ui "$DEV" appearance light || true
 APP="$ROOT/ios/build/Build/Products/Debug-iphonesimulator/Taskdesk.app"
 xcrun simctl install "$DEV" "$APP"
 PAIR="taskdesk://pair?host=$IP&port=$PORT&token=$TOKEN"
+LANG_ARGS=()
+[[ "${SHOTS_ONLY:-}" = german || "${SHOTS_ONLY:-}" = approval-de ]] || LANG_ARGS=(-AppleLanguages "(en)" -AppleLocale en_US)
 shot() { # name, wait seconds, launch args…
   local name="$1" wait="$2"; shift 2
   xcrun simctl terminate "$DEV" dev.taskdesk.mobile 2>/dev/null || true
-  xcrun simctl launch "$DEV" dev.taskdesk.mobile -demoPair "$PAIR" "$@"
+  xcrun simctl launch "$DEV" dev.taskdesk.mobile ${LANG_ARGS[@]+"${LANG_ARGS[@]}"} -demoPair "$PAIR" "$@"
+  [ -z "${BAR:-}" ] || xcrun simctl status_bar "$DEV" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode notSupported --batteryState discharging --batteryLevel 100 || true
   sleep "$wait"
   xcrun simctl io "$DEV" screenshot ${SHOTS_DISPLAY:+--display="$SHOTS_DISPLAY" --mask=black} "$OUT/$name.png"
 }
+# One launch before the first shot: the first launches on a fresh server and simulator come up without the person
+# (Settings' profile card says "Add your name") or with an empty screen.
+shot _warmup 15; rm -f "$OUT/_warmup.png"
+if [ "${SHOTS_ONLY:-}" = relink ]; then
+  trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+  shot relink-before 8 -demoSettings 1
+  kill -USR2 "$server_pid"
+  sleep 12
+  xcrun simctl io "$DEV" screenshot "$OUT/relink-after.png"
+  grep -q "Sam’s laptop" "$DATA/site-logins.json" || { echo "No pending link on the test server" >&2; exit 1; }
+  if grep -q 'the phone sent pairing step' "$OUT/server.log"; then
+    echo "Linking started without a tap" >&2
+    exit 1
+  fi
+  exit 0
+fi
 # SHOTS_ONLY=serve: set up the demo server and the app, write $OUT/shot.sh (shot <name> <wait> <args…>) and keep the
 # server running, so shots can be taken by hand between pose changes (the Duo's Closed/Open in the simulator's
 # Device Hub). SHOTS_DISPLAY picks the screen (the Duo: primary = outer, primary-1 = inner).
@@ -326,7 +400,7 @@ if [ "${SHOTS_ONLY:-}" = gestures ]; then
   REC=$!
   sleep 1
   (cd "$ROOT/ios" && TEST_RUNNER_PAIR="$PAIR" TEST_RUNNER_TASK="${TASK:-demo-long}" xcodebuild test -project Taskdesk.xcodeproj \
-    -scheme Taskdesk -destination "id=$DEV" -only-testing:TaskdeskUITests 2>&1 | grep -E "Test Case|error:|TEST (SUCCEEDED|FAILED)") || true
+    -scheme Taskdesk -destination "id=$DEV" -only-testing:TaskdeskUITests/CardGestureTests 2>&1 | grep -E "Test Case|error:|TEST (SUCCEEDED|FAILED)") || true
   kill -INT "$REC"; wait "$REC" 2>/dev/null || true
   kill %1 2>/dev/null || true
   exit 0
@@ -336,6 +410,10 @@ steps_shots() { # the agent's step list above the reply box: one line, then open
   shot 50-steps-open 8 -demoOpen demo-now2 -stepsOpen 1
 }
 if [ "${SHOTS_ONLY:-}" = steps ]; then steps_shots; kill %1 2>/dev/null || true; exit 0; fi
+stream_shots() { # the agent's text while it writes (AgentText.swift): finished paragraphs as Markdown, the last one plain
+  shot 51-streaming-text 8 -demoOpen demo-now2 -demoStreaming $'The redirect loses the **return path** when the session cookie expires: the login page reads it from the cookie, not from the query.\n\nI am changing the login route so it keeps `next` in the query and checks that it stays on this'
+}
+if [ "${SHOTS_ONLY:-}" = stream ]; then stream_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = voice ]; then voice_shots; voice_shots2; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = side ]; then
   shot 26-side-chat 8 -demoOpen demo-side
@@ -353,7 +431,9 @@ cards_shots() { # the cards (docs/cards.md): dock, Up next, the list's chips and
   shot 38-up-next 8 -demoOpen demo-dock -demoUpNext 1
   shot 39-list-needs-you 8
   shot 40-list-working-now 8 -demoSection working
+  shot 40b-list-tiles 8 -demoScrollTiles 1  # Later · Scheduled · Archived at the end of Chats
   steps_shots
+  stream_shots
   shot 41-list-todos 8 -demoSection todos
   shot 48-list-workflows 8 -demoSection workflows  # a workflow whose agent works shows under Working (40), not here
   shot 42-card-in-chat 10 -demoOpen demo-tls
@@ -366,8 +446,10 @@ approval_shots() { # the approval popup (ApprovalPrompt.swift), one per kind, de
   shot 72-approval-mac 8 -demoApproval mac
   shot 73-approval-sms 8 -demoApproval sms
   shot 74-approval-connector 8 -demoApproval connector
+  shot 74-approval-used 8 -demoApproval login-used
+  shot 74-approval-error 8 -demoApproval login-error
 }
-if [ "${SHOTS_ONLY:-}" = approval ]; then
+if [[ "${SHOTS_ONLY:-}" = approval || "${SHOTS_ONLY:-}" = approval-de ]]; then
   approval_shots
   xcrun simctl ui "$DEV" appearance dark
   shot 75-dark-approval-card 8 -demoApproval card
@@ -398,17 +480,66 @@ share_shots() {
 }
 if [ "${SHOTS_ONLY:-}" = share ]; then share_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = dark ]; then dark_shots; kill %1 2>/dev/null || true; exit 0; fi
-# SHOTS_ONLY=bots: the Bots section of the list and a Bot's stat tiles.
+# SHOTS_ONLY=bugreport: the bug report sheet in light and dark mode (its primary button: dark text on the light ink fill in dark mode).
+if [ "${SHOTS_ONLY:-}" = bugreport ]; then
+  xcrun simctl ui "$DEV" appearance light
+  shot 80-bug-report 12 -demoOpen demo-done -demoBugReport 1
+  xcrun simctl ui "$DEV" appearance dark
+  shot 81-dark-bug-report 12 -demoOpen demo-done -demoBugReport 1
+  kill %1 2>/dev/null || true; exit 0
+fi
+# SHOTS_ONLY=bots: the Chats tab's tiles and the Scheduled page, the Bots tab's tree and a Bot's stat tiles.
 bot_shots() {
-  shot 80-bots-list 10 -demoScrollBots 1
+  shot 78-chats-tiles 10 -demoScrollTiles 1
+  shot 79-chats-scheduled-page 8 -demoSection workflows
+  shot 80-bots-tab 10 -demoTab bots
+  shot 80b-bots-tab-tree 12 -demoInApp 1 -demoTeam 1 -demoTab bots
   shot 81-bot-tiles 10 -demoOpen demo-bot
   shot 82-bot-sheet 12 -demoOpen demo-bot -demoBotSheet 1
 }
-if [ "${SHOTS_ONLY:-}" = bots ]; then bot_shots; kill %1 2>/dev/null || true; exit 0; fi
-# SHOTS_ONLY=addbutton: New task / New to-do, top right in the Tasks and To-dos bars.
+# On the in-app demo as a shared server (Demo.swift `-demoTeam`): Bot settings of the person's own Bot (company, team in
+# the org, people, who it asks, owner), a teammate's Bot offered to the person (the takeover card in its chat) and that
+# Bot's settings with Take it over / No.
+bot_team_shots() {
+  shot 83-bot-settings-team 12 -demoInApp 1 -demoTeam 1 -demoOpen b1 -demoBotSheet 1
+  shot 84-bot-takeover-card 10 -demoInApp 1 -demoTeam 1 -demoOpen b2
+  shot 85-bot-takeover-settings 12 -demoInApp 1 -demoTeam 1 -demoOpen b2 -demoBotSheet 1
+}
+if [ "${SHOTS_ONLY:-}" = bots ]; then bot_shots; bot_team_shots; kill %1 2>/dev/null || true; exit 0; fi
+# SHOTS_ONLY=addbutton: New task / New to-do, top right in the Chats and To-dos bars.
 if [ "${SHOTS_ONLY:-}" = addbutton ]; then
   shot 90-add-bar-tasks 8
   shot 91-add-bar-todos 8 -demoSection todos
+  kill %1 2>/dev/null || true; exit 0
+fi
+# SHOTS_ONLY=projects: the list in the person's projects (Projects.swift) and a project's page (ProjectView.swift), on the
+# in-app demo with its projects (-demoProjects).
+projects_shots() {
+  shot 90-projects-list 10 -demoInApp 1 -demoProjects 1
+  shot 91-project-page 12 -demoInApp 1 -demoProjects 1 -demoProject p1
+}
+if [ "${SHOTS_ONLY:-}" = projects ]; then projects_shots; kill %1 2>/dev/null || true; exit 0; fi
+if [ "${SHOTS_ONLY:-}" = store ]; then
+  # Apple's 9:41 and a full status bar; set again before every shot (a relaunch can drop it), the time as plain text
+  # (an ISO date was ignored: the shots showed the runner's clock).
+  BAR=1
+  shot store-00-warmup 20 -demoInApp 1  # the first start after the install is slow; this one is not used
+  shot store-03-list 8 -demoInApp 1  # before the demo's two working tasks finish (Demo.swift workUntil, 20 s)
+  shot store-01-ask 12 -demoInApp 1 -demoOpen t1
+  shot store-02-pay 10 -demoInApp 1 -demoApproval store-card
+  shot store-04-done 10 -demoInApp 1 -demoOpen t2
+  shot store-05-multi 10 -demoInApp 1 -demoOpen t3
+  shot store-06-working 10 -demoInApp 1 -demoOpen t4
+  shot store-07-live 12 -demoInApp 1 -demoBrowser "https://stats.example.com"
+  shot store-08-bots 12 -demoInApp 1 -demoTeam 1 -demoTab bots
+  shot store-09-bot 12 -demoInApp 1 -demoTeam 1 -demoOpen b1
+  shot store-10-todos 10 -demoInApp 1 -demoSection todos
+  shot store-11-login 10 -demoInApp 1 -demoApproval login
+  xcrun simctl ui "$DEV" appearance dark
+  shot store-21-dark-ask 10 -demoInApp 1 -demoOpen t1
+  shot store-22-dark-list 10 -demoInApp 1
+  shot store-23-dark-pay 10 -demoInApp 1 -demoApproval store-card
+  xcrun simctl ui "$DEV" appearance light
   kill %1 2>/dev/null || true; exit 0
 fi
 if [ "${SHOTS_ONLY:-}" = german ]; then
@@ -420,6 +551,21 @@ if [ "${SHOTS_ONLY:-}" = german ]; then
   shot de-6-behavior 8 -demoSettings 1 -demoBehavior 1
   shot de-7-bot-tiles 10 -demoOpen demo-bot
   shot de-8-preview-new 10 -demoOpen demo-preview -previewSeenSince 0
+  kill %1 2>/dev/null || true; exit 0
+fi
+# SHOTS_ONLY=settings: the Settings tab, Sessions, Profile, and the Settings tab in dark mode.
+if [ "${SHOTS_ONLY:-}" = settings ]; then
+  shot 4b-settings 8 -demoSettings 1
+  shot 4c-settings-behavior 8 -demoSettings 1 -demoBehavior 1 -linksInApp 1
+  shot 4e-settings-notifications 8 -demoSettings 1 -demoNotifications 1
+  xcrun simctl ui "$DEV" appearance dark
+  shot 65-dark-settings 8 -demoSettings 1
+  xcrun simctl ui "$DEV" appearance light
+  kill %1 2>/dev/null || true; exit 0
+fi
+# SHOTS_ONLY=environments: Settings › Environments as a map (the demo places: this server, a linked computer, an SSH machine, an offline one).
+if [ "${SHOTS_ONLY:-}" = environments ]; then
+  shot 93-environments-map 10 -demoSettings 1 -demoEnvironments 1
   kill %1 2>/dev/null || true; exit 0
 fi
 if [ "${SHOTS_ONLY:-}" = workingchip ]; then
@@ -438,19 +584,71 @@ if [ "${SHOTS_ONLY:-}" = preview ]; then
 fi
 if [ "${SHOTS_ONLY:-}" = imagerefs ]; then shot 40-image-refs 10 -demoOpen demo-imgref; kill %1 2>/dev/null || true; exit 0; fi
 issue_shots() { # the Issues tab (Issues.swift), on the in-app demo (Demo.swift)
-  shot 80-issues-lanes 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane agents -issueMine 0 -issueGroupFilter all
-  shot 81-issues-you 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane people -issueMine 0 -issueGroupFilter all
-  shot 82-issues-list 10 -demoInApp 1 -demoTab issues -issueView list -issueMine 0 -issueGroupFilter all
-  shot 83-issue-page 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane people -demoIssue CO-3
+  shot 80-issues-who 10 -demoInApp 1 -demoTab issues -todoStyle advanced -issueGrouping who -issueGroupFilter all
+  shot 81-issues-team 10 -demoInApp 1 -demoTeam 1 -demoTab issues -todoStyle advanced -issueGrouping who -issueWho all -issueGroupFilter all
+  shot 82-issues-status 10 -demoInApp 1 -demoTab issues -todoStyle advanced -issueGrouping status -issueGroupFilter all
+  shot 83-issue-page 10 -demoInApp 1 -demoTab issues -todoStyle advanced -issueGrouping who -demoIssue CO-11
 }
 if [ "${SHOTS_ONLY:-}" = issues ]; then issue_shots; kill %1 2>/dev/null || true; exit 0; fi
 # SHOTS_ONLY=quote: a sent reply with its quote, and a quote above the reply box.
 quote_shots() { shot 41-reply-quote 10 -demoOpen demo-quote -demoQuote q4; }
 if [ "${SHOTS_ONLY:-}" = quote ]; then quote_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = cards ]; then cards_shots; kill %1 2>/dev/null || true; exit 0; fi
+model_shots() { # the model picker (ModelPicker.swift): ♥, then the Claude tab
+  for kind in codex antigravity acp; do
+    shot "84-accounts-$kind" 10 -demoSettings 1 -demoAccounts "$kind"
+  done
+  shot 85-model-picker 16 -demoOpen demo-ask -demoModels 1 -demoModelTab fav
+  shot 86-model-picker-claude 16 -demoOpen demo-ask -demoModels 1 -demoModelTab claude
+  # New task (NewTaskView.swift): the Model row with a model and its options, then its picker.
+  shot 87-new-task-model 8 -demoNew 1 -demoNewModel claude/opus
+  shot 88-new-task-model-picker 12 -demoNew 1 -demoNewModel claude/opus -demoNewModels 1 -demoModelTab claude
+}
+if [ "${SHOTS_ONLY:-}" = models ]; then model_shots; kill %1 2>/dev/null || true; exit 0; fi
+# SHOTS_ONLY=connect: Settings › Connectors with Connect a service (the in-app demo's catalog).
+if [ "${SHOTS_ONLY:-}" = connect ]; then
+  shot 91-connect-service 12 -demoApp 1 -demoLogins 1
+  kill %1 2>/dev/null || true
+  exit 0
+fi
 if [ "${SHOTS_ONLY:-}" = remind ]; then
-  shot 13-remind-done 10 -demoOpen demo-remind-done
-  shot 14-remind-ask 10 -demoOpen demo-remind-ask
+  # A busy simulator sometimes shows only the status bar at capture time. Check for ink
+  # below it and retry the capture without restarting the app.
+  rendered() {
+    (cd "$ROOT" && node --input-type=module - "$1" <<'JS'
+import { readFileSync } from 'node:fs';
+import { decodePng } from './scripts/pngdiff.mjs';
+const { width, height, data } = decodePng(readFileSync(process.argv[2]));
+let ink = 0;
+for (let i = width * Math.floor(height * 0.15); i < width * Math.floor(height * 0.9); i++) {
+  if (data[i * 4] < 128) ink++;
+}
+process.exitCode = ink < width * height * 0.001 ? 1 : 0;
+JS
+    )
+  }
+  reminder_shot() {
+    local file="$OUT/$1.png"
+    shot "$@"
+    for _ in 1 2 3 4; do
+      rendered "$file" && return 0
+      sleep 5
+      xcrun simctl io "$DEV" screenshot "$file"
+    done
+    rendered "$file" || { echo "Blank reminder screenshot: $file" >&2; return 1; }
+  }
+  reminder_shot 13-remind-done 10 -demoOpen demo-remind-done
+  reminder_shot 14-remind-ask 10 -demoOpen demo-remind-ask
+  reminder_shot 15-remind-only 10 -demoOpen demo-remind-only
+  # The iPad's split view can give a card less space than a phone. Check both using the same server.
+  if [ -z "${SHOTS_DEVICE:-}" ]; then
+    DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(x["udid"] for k,v in json.load(sys.stdin)["devices"].items() if "iOS" in k for x in v if x["name"].startswith("iPad")))')"
+    xcrun simctl bootstatus "$DEV" -b
+    xcrun simctl install "$DEV" "$APP"
+    shot _ipad_warmup 15; rm -f "$OUT/_ipad_warmup.png"
+    reminder_shot 16-remind-ipad 15 -demoOpen demo-remind-only
+    xcrun simctl shutdown "$DEV"
+  fi
   kill %1 2>/dev/null || true
   exit 0
 fi
@@ -459,6 +657,8 @@ fi
 # full set (master, the label, a run by hand).
 full() { [ "${SHOTS_SET:-all}" != checked ]; }
 shot 1-ask-card 10 -demoOpen demo-ask
+# Settings › Connectors with Connect a service (the built-in demo's catalog).
+shot 91-connect-service 12 -demoApp 1 -demoLogins 1
 if full; then shot 70-approval-card 10 -demoOpen demo-approval; fi
 if full; then shot 48-answered-cards 10 -demoOpen demo-answered; fi
 if full; then shot 49-reply-archive 10 -demoOpen demo-reply; fi
@@ -466,6 +666,8 @@ if full; then shot 2-live-view 16 -demoBrowser https://example.com/; fi
 if full; then shot 4-task-list 8; fi
 # A page the agent opened that was not opened here yet: the Preview button with its dot and the "Open preview" row (#1413).
 if full; then shot 84-preview-new 10 -demoOpen demo-preview -previewSeenSince 0; fi
+# Settings › Environments as a map (the server, this app and the other machines, lines for in use, standby and offline).
+shot 93-environments-map 10 -demoSettings 1 -demoEnvironments 1
 # The list while the app cannot reach Taskdesk yet: the note says from when the list on screen is.
 shot 4f-task-list-stale 8 -demoStaleList 1
 # Opening on an old list: shadow rows in its place until the new list is in.
@@ -505,6 +707,7 @@ if full; then shot 16-done-behind 10 -demoOpen demo-done-behind; fi
 if full; then shot 18-done-behind-todo 10 -demoOpen demo-done-todo; fi
 if full; then shot 26-side-chat 8 -demoOpen demo-side; fi
 if full; then cards_shots; fi
+if full; then model_shots; fi
 if full; then approval_shots; fi
 if full; then dark_shots; fi
 if full; then bot_shots; fi
@@ -517,6 +720,7 @@ if (!ev.find((e) => e.id === "t3")?.answered) { console.error("text ask: card no
 console.log("text ask: reply sent, card answered");'
 # Last: these switch the app to its in-app demo.
 if full; then issue_shots; fi
+if full; then bot_team_shots; fi
 # End the server, so a second run (SHOTS_ONLY=german in the iOS workflow) gets its port.
 kill %1 2>/dev/null || true; wait %1 2>/dev/null || true
 cat "$OUT/server.log"

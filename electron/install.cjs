@@ -110,8 +110,8 @@ function installPage(state) {
   const h = (key) => esc(L(key));
   const json = JSON.stringify(state).replace(/</g, '\\u003c');
   const html = `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8"><title>${h('Install Taskdesk')}</title><style>
-  :root { --bg:#fafaf8; --ink:#2b2724; --muted:#857d76; --line:#e7e3de; --accent:#d97757; --btn:#2b2724; --btnink:#fafaf8; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#1d1b1a; --ink:#ece8e3; --muted:#9a928b; --line:#36322f; --btn:#ece8e3; --btnink:#1d1b1a; } }
+  :root { --bg:#ffffff; --ink:#09090b; --muted:#52525b; --line:#e4e4e7; --accent:var(--ink); --ok:#16a34a; --bad:#b42318; --btn:#18181b; --btnink:#fafafa; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#09090b; --ink:#fafafa; --muted:#a1a1aa; --line:#27272a; --ok:#4ade80; --bad:#f07a6e; --btn:#fafafa; --btnink:#18181b; } }
   * { box-sizing:border-box }
   [hidden] { display:none !important }
   html,body { height:100%; margin:0 }
@@ -137,17 +137,18 @@ function installPage(state) {
   .later { -webkit-app-region:no-drag; margin-top:18px; font-size:12px; color:var(--muted); background:none; border:0; padding:2px 6px; font-weight:400 }
   .later:hover { color:var(--ink); opacity:1 }
   .later kbd { font-size:10.5px }
-  .spin { display:inline-block; width:10px; height:10px; margin-right:6px; vertical-align:-1px; border:1.5px solid currentColor; border-right-color:transparent; border-radius:50%; animation:spin .8s linear infinite }
-  @keyframes spin { to { transform:rotate(360deg) } }
+  /* Waiting text shimmers, as everywhere in Taskdesk (docs/ui.md, "Loading and motion"): no spinner. */
+  .shim { -webkit-text-fill-color:transparent; background:linear-gradient(90deg, currentColor 0%, currentColor 35%, color-mix(in srgb, currentColor 35%, transparent) 50%, currentColor 65%, currentColor 100%); background-size:250% 100%; -webkit-background-clip:text; background-clip:text; animation:shim 1.6s linear infinite }
+  @keyframes shim { from { background-position:100% 0 } to { background-position:-100% 0 } }
   .busy { margin-top:20px; font-size:12.5px; color:var(--muted) }
-  @media (prefers-reduced-motion: reduce) { .ring, .spin { animation:none !important } }
+  @media (prefers-reduced-motion: reduce) { .ring, .shim { animation:none !important } .shim { -webkit-text-fill-color:currentColor; background:none } }
 </style></head><body>
 <div class="card" role="dialog" aria-labelledby="t" aria-describedby="b">
   <div class="orb" aria-hidden="true"><div class="ring"></div><div class="ring"></div><div class="ring"></div><div class="dot"></div></div>
   <h1 id="t"></h1><p id="b"></p>
   <button id="go" type="button"><span id="gl"></span><kbd>↵</kbd></button>
   <p class="note" id="n">${h('Your Mac may ask for your password.')}</p>
-  <div class="busy" id="w" hidden><span class="spin"></span>${h('Moving to Applications…')}</div>
+  <div class="busy" id="w" hidden><span class="shim">${h('Moving to Applications…')}</span></div>
   <div><button id="l" class="later" type="button" title="${h('Open Taskdesk from here this time')}">${h('Not now')}<kbd>esc</kbd></button></div>
 </div>
 <script>

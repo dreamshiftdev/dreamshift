@@ -1,4 +1,4 @@
-// Care (care.ts, docs/care.md): the one status and settings API of Settings › Care, and the calls the repair turns and
+// Care (care.ts, docs/care.md): the one status and settings API of Settings › Maintenance, and the calls the repair turns and
 // the nightly care run make. Each person's own (their failure log, their settings).
 //   GET  /api/care[?days=7]                the status: settings, nightly care, updates, the failure log
 //   POST /api/care/settings                {repair?, reports?, nightly?}: the person or their own agents
@@ -18,7 +18,7 @@ import { githubLogin } from '../github.ts';
 import { computerChannel, serverUpdate } from '../serverupdate.ts';
 import { versionInfo } from '../serverversion.ts';
 import { nightlyStatus, setNightly } from '../retro.ts';
-import { CARE_REPORTS, loadCare, patchFailure, summary, withCare, type CareReports, type Failure } from '../care.ts';
+import { CARE_REPORTS, careReportsOf, loadCare, patchFailure, summary, withCare, type CareReports, type Failure } from '../care.ts';
 import { buildReport, overLimit, previewOf, reportRepo, reportUrl, sendReport, type Report } from '../bugreport.ts';
 
 /** The masked report of a failure: the task's state, steps and error, as a bug report would hold them. */
@@ -66,12 +66,12 @@ export function register(router: Router) {
       // The person's own Care settings; their own sessions/agents may change them too (same as /api/settings and /api/memory).
       if (isMultiplayer() && !actingPerson(ctx)) return json(res, 403, { error: 'Only the person (or their own agents) changes this.' });
       const body = await readBody(req);
-      if (body.reports !== undefined && !CARE_REPORTS.includes(body.reports as CareReports)) return json(res, 400, { error: 'reports must be issue, issue+pr or off' });
+      if (body.reports !== undefined && !CARE_REPORTS.includes(body.reports as typeof CARE_REPORTS[number])) return json(res, 400, { error: 'reports must be issue, issue+pr or off' });
       if (body.repair !== undefined && typeof body.repair !== 'boolean') return json(res, 400, { error: 'repair must be true or false' });
       if (body.nightly !== undefined && typeof body.nightly !== 'boolean') return json(res, 400, { error: 'nightly must be true or false' });
       const patch: { careRepair?: boolean; careReports?: CareReports } = {};
       if (typeof body.repair === 'boolean') patch.careRepair = body.repair;
-      if (body.reports !== undefined) patch.careReports = body.reports as CareReports;
+      if (body.reports !== undefined) patch.careReports = careReportsOf(body.reports);
       if (Object.keys(patch).length) saveSettings(patch, person);
       if (typeof body.nightly === 'boolean') setNightly(person, body.nightly);
       return json(res, 200, careStatus(person));
@@ -99,7 +99,7 @@ export function register(router: Router) {
       if (parts.length === 5 && parts[4] === 'send' && method === 'POST') {
         // The private way for the nightly care run without a GitHub login (docs/care.md): allowed by the person's own
         // setting, so no click; never while they turned upstream reports off.
-        if (getSettings(person).careReports === 'off') return json(res, 403, { error: 'Upstream reports are off (Settings › Care).' });
+        if (getSettings(person).careReports === 'off') return json(res, 403, { error: 'Upstream reports are off (Settings › Maintenance).' });
         if (!reportUrl()) return json(res, 409, { error: 'Private reports are off on this install (TASKDESK_REPORT_URL=off).' });
         if (overLimit(person)) return json(res, 429, { error: 'Too many reports this hour. Try again later.' });
         const r = reportOf(person, f);

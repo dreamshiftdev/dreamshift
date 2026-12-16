@@ -8,14 +8,13 @@ import { isAdmin } from '../authz.ts';
 import { isMultiplayer } from '../people.ts';
 import { caps } from '../mode.ts';
 import { getSettings } from '../settings.ts';
-import { setLocalKey } from '../providers.ts';
-import { deleteProviderKey, writeProviderKey } from '../tokenstore.ts';
+import { setLocalKey, storeKeyFor } from '../providers.ts';
 import { cleanup, dictationStatus, speechRoute, transcribe } from '../dictate.ts';
 import { SPEECH_MODELS, fitsMachine, recommend, speechModel } from '../speech/catalog.ts';
 import { CLOUD_LABELS, DEFAULT_MODELS, KEY_NAMES, checkCloudKey, cloudKey, openRouterSpeechModels } from '../speech/cloud.ts';
 import { engineLoaded, engineSupported, machineConfig, setMachineConfig, speechDevices, speechTier } from '../speech/engine.ts';
 import { cleanupChoices, mainCleanupModel } from '../speech/llm.ts';
-import { CLOUD_PROVIDERS, DEFAULT_CLEANUP_PROMPT, languagesOf, prefsOf, setSpeechPrefs, speechPrefs, type CloudProvider } from '../speech/prefs.ts';
+import { CLOUD_PROVIDERS, DEFAULT_CLEANUP_PROMPT, languagesOf, learnSpeechWords, prefsOf, setSpeechPrefs, speechPrefs, type CloudProvider } from '../speech/prefs.ts';
 import { MODELS_DIR, cancel, download, ensureSilero, remove, stateOf, usedBytes } from '../speech/store.ts';
 
 async function appleInfo(): Promise<{ available: boolean; locales: string[] }> {
@@ -61,12 +60,14 @@ export function register(router: Router) {
         apple: caps.keychain ? await appleInfo() : { available: false, locales: [] },
         cloud: CLOUD_PROVIDERS.map((p) => ({ id: p, label: CLOUD_LABELS[p], key: KEY_NAMES[p], hasKey: !!cloudKey(p, person), defaultModel: DEFAULT_MODELS[p] })),
         keysHere: caps.keychain || isMultiplayer(),
-        cleanupChoices: cleanupChoices(),
+        cleanupChoices: await cleanupChoices(person),
         // The model the clean-up takes while the person picked none (shown as Recommended, preselected).
-        cleanupDefault: mainCleanupModel(person),
+        cleanupDefault: await mainCleanupModel(person),
         defaultPrompt: DEFAULT_CLEANUP_PROMPT,
       });
     }
+    // The person's dictation choices alone (languages, dictionary, snippets), for the phone apps' Settings › Voice.
+    if (parts[2] === 'prefs' && parts.length === 3 && method === 'GET') return json(res, 200, { prefs: speechPrefs(person), appLanguage: getSettings(person).language });
     if (parts[2] === 'prefs' && method === 'POST') {
       const body = await readBody(req);
       if (body.model !== undefined && body.model !== null && !speechModel(String(body.model))) return json(res, 400, { error: 'Unknown model' });
@@ -78,6 +79,11 @@ export function register(router: Router) {
         if (urlOf(next) !== null && urlOf(next) !== urlOf(cur)) return json(res, 403, { error: 'Only the person can set a custom speech address.' });
       }
       return json(res, 200, { prefs: setSpeechPrefs(person, body) });
+    }
+    if (parts[2] === 'learn' && method === 'POST') {
+      const body = await readBody(req);
+      const list = Array.isArray(body.words) ? body.words.map(String) : [];
+      return json(res, 200, learnSpeechWords(person, list));
     }
     if (parts[2] === 'machine' && method === 'POST') {
       if (!machineOwner) return json(res, 403, { error: isMultiplayer() ? 'Only an admin changes this server’s speech hardware.' : 'Only the person can do this.' });
@@ -139,8 +145,7 @@ export function register(router: Router) {
       try {
         if (isMultiplayer()) {
           if (!person) return json(res, 403, { error: 'Sign in first.' });
-          if (value) writeProviderKey(person, KEY_NAMES[provider], value);
-          else deleteProviderKey(person, KEY_NAMES[provider]);
+          storeKeyFor(person, KEY_NAMES[provider], value);
         } else setLocalKey(KEY_NAMES[provider], value);
       } catch (e) {
         return json(res, 400, { error: (e as Error).message });

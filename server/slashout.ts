@@ -93,13 +93,13 @@ function contextText(d: SlashData, now: number): string {
   ]));
   const last = d.compactions?.at(-1);
   if (last) out.push('', `Compacted ${d.compactions!.length}× · last ${ago(last.at, now)} ago (${tok(last.before)}${last.after ? ` → ${tok(last.after)}` : ''})`);
-  if (!d.reportedWindow) out.push('', 'Compact now: /compact · Compact at: Settings › Behavior · ⇧K changes this task');
+  if (!d.reportedWindow) out.push('', 'Compact now: /compact · Compact at: Settings › AI providers › Advanced · ⇧K changes this chat');
   return out.join('\n');
 }
 
 function statusText(d: SlashData): string {
   const pairs: [string, string][] = [
-    ['Task', d.title],
+    ['Chat', d.title],
     ['Model', d.model],
     ['Provider', d.provider],
   ];
@@ -127,10 +127,10 @@ function usageText(d: SlashData, now: number): string {
     line('Current week', l.sevenDay);
     if (!l.fiveHour && !l.sevenDay) out.push('No usage known yet for this account.');
   } else {
-    out.push('No Claude account limits for this task (another provider, or not checked yet).');
+    out.push('No plan limits reported for this provider yet.');
   }
   const s = d.spend;
-  out.push('', 'This task');
+  out.push('', 'This chat');
   if (s && s.calls) {
     out.push(...rows([
       ['Cost', `${money(s.cost)} at list price`],
@@ -139,19 +139,19 @@ function usageText(d: SlashData, now: number): string {
       ['Output', tok(s.output)],
     ]));
   } else out.push('No model calls yet.');
-  out.push('', 'All of it: Settings › Usage (⇧Y)');
+  out.push('', 'All of it: Settings › AI cost (⇧Y)');
   return out.join('\n');
 }
 
 function todosText(d: SlashData): string {
-  if (!d.steps?.length) return 'No step list in this task.';
+  if (!d.steps?.length) return 'No step list in this chat.';
   const mark = (s: string) => (s === 'completed' ? '☒' : s === 'in_progress' ? '▶' : '☐');
   return [...d.steps.map((s) => `${mark(s.status)} ${s.content}`)].join('\n');
 }
 
 function agentsText(d: SlashData, now: number): string {
   const list = d.subagents ?? [];
-  if (!list.length) return 'No subagents in this task.';
+  if (!list.length) return 'No subagents in this chat.';
   const out: string[] = [];
   for (const a of list) {
     const how = a.status === 'running' ? `running ${ago(a.startedAt, now)}` : `${a.status}${a.endedAt ? ` · took ${ago(a.startedAt, a.endedAt)}` : ''}`;

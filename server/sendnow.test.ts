@@ -3,6 +3,7 @@
 // Runs against a fake sudo, a fake run-as wrapper and a fake Claude Code that speaks the SDK's stream-json.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -37,7 +38,8 @@ const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
 const sid = 's-' + unit;
 const msg = (role, content) => ({ type: role, message: { id: 'm-' + Math.random(), type: 'message', role, model: 'x', content, stop_reason: null, usage: {} }, parent_tool_use_id: null, session_id: sid, uuid: 'u-' + Math.random() });
 const result = (subtype) => out({ type: 'result', subtype, is_error: subtype !== 'success', duration_ms: 1, duration_api_ms: 1, num_turns: 1, result: '', session_id: sid, total_cost_usd: 0, usage: {}, uuid: 'r-' + Math.random() });
-const read = (m) => { out({ type: 'user', message: m.message, session_id: sid, parent_tool_use_id: null, uuid: m.uuid, isReplay: true }); ev('read:' + m.message.content); };
+// Record the read before acknowledging it. The parent can inspect the log as soon as it sees the replay.
+const read = (m) => { ev('read:' + m.message.content); out({ type: 'user', message: m.message, session_id: sid, parent_tool_use_id: null, uuid: m.uuid, isReplay: true }); };
 let busy = false, inited = false, timer = null, stepping = false;
 const pending = [];
 const startTurn = (m) => {
@@ -103,6 +105,8 @@ L='${log}'
 cmd=$1; shift
 if [ "$cmd" = stop ]; then exit 0; fi
 user=$1 mode=$2 unit=$3; shift 3
+# The orchestrator's judge starts as a turn ends, also right before the folder goes away: it must write nothing there.
+case "$unit" in td-judge-*) exit 0 ;; esac
 n=0
 while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && n=$2; shift; done
 for ((i = 0; i < n; i++)); do IFS= read -r line; done
@@ -126,10 +130,6 @@ const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async (what: string, ok: () => boolean, ms = 10_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await wait(50)) if (ok()) return;
-  assert.fail(`timed out: ${what}`);
-};
 const events0 = (unit: string) => (fs.existsSync(path.join(log, `${unit}.events`)) ? fs.readFileSync(path.join(log, `${unit}.events`), 'utf8').trim().split('\n') : []);
 const events = (unit: string, k: number) => events0(`${unit}.${k}`);
 const newTask = () => store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
@@ -276,6 +276,20 @@ test("a teammate's message queued in the owner's running turn names the teammate
     fs.writeFileSync(path.join(log, `${unit}.0.release`), '');
     await until('read', () => userEv(t.id, 'from tess').queued === false);
     assert.equal((userEv(t.id, 'from tess') as { person?: string }).person, 'tess', 'still the writer once read');
+  } finally {
+    stop(t.id);
+  }
+});
+
+test("a teammate's slash command in the owner's idle task goes in as their text, never as the owner's command", async () => {
+  const t = newTask();
+  const unit = unitForTask(t.id);
+  try {
+    fs.writeFileSync(path.join(log, `${unit}.0.release`), '');
+    await send(t.id, '/compact', 'continue', 'person', undefined, { person: 'tess' });
+    await until('the session reads it', () => reads(unit, 0).length > 0);
+    // Claude Code runs a message as a command only when it is the command alone: the note in front keeps it text.
+    assert.match(reads(unit, 0)[0], /^read:\[Tess wrote this, not Sam[^\]]*\] \/compact$/);
   } finally {
     stop(t.id);
   }

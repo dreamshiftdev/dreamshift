@@ -9,7 +9,8 @@
 // Optional: the Mac's Taskdesk Chrome profile, when the person shares it over an SSH reverse tunnel to a Unix socket
 // (macbrowser.ts starts it on the Mac). Agents reach it as `browser_mac` through the same loopback endpoint.
 // Nothing here logs typed text, pasted keys, cookie values or storage values.
-import { macFocusFilter } from './macfocus.ts';
+import { hide, suggestFor } from './browserhistory.ts';
+import { MacTunnelGuard, macAgentFilter } from './macrules.ts';
 import { attachBridgeClient, bridgeFill, bridgeTaskSig, bridgeTaskTab, chromeBridgeOnline, onChromeBridgeChange, verifyBridgeTaskSig } from './chromebridge.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -20,8 +21,8 @@ import path from 'node:path';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
-import { CdpMux, PipeTransport, SocketTransport, type CdpCaller, type MuxClient } from './cdpmux.ts';
-import { blockedSite, cookiesForSite, normSite, storageForSite, type Cookie, type StorageEntry } from './sitefilter.ts';
+import { CdpCaller, CdpMux, PipeTransport, SocketTransport, webUrl, type MuxClient } from './cdpmux.ts';
+import { blockedSite, cookiesForSite, normSite, siteOf, storageForSite, type Cookie, type StorageEntry } from './sitefilter.ts';
 import { isMultiplayer, listPeople, type Person, type PersonId } from './people.ts';
 import type { Ctx } from './ctx.ts';
 import { LiveVideo, NotCapturable, liveVideoArgs } from './livevideo.ts';
@@ -33,9 +34,12 @@ import { openApprovalTaskIds } from './taskapprovals.ts';
 import { startDisplay, xvfbBin } from './xdisplay.ts';
 import { hostSocket } from './browserhost.ts';
 import { RealInput } from './realinput.ts';
-import { applyWebRtcPolicy, browserExits, browserNetworkArgs, browserTimeZone, carefulSites, loadSiteRoutes, proxyConfig, saveSiteRoute, setLocalProxyPort, siteOfUrl } from './browsernet.ts';
+import { applyWebRtcPolicy, browserExits, browserNetworkArgs, browserTimeZone, carefulSites, loadSiteRoutes, localProxyPort, proxyConfig, saveSiteRoute, setLocalProxyPort, siteOfUrl } from './browsernet.ts';
 import { SiteProxy } from './browserproxy.ts';
 import { Pacer, pacedMethod } from './careful.ts';
+import { noteRouteChoice, seedHomeIp } from './homeip.ts';
+import { hardSiteHint } from './hardsites.ts';
+import { blockOfTitle, endTrials, siteBlocked } from './siteblock.ts';
 import { type Download, SEND_MAX, watchDownloads } from './browserdownloads.ts';
 import { freezeIdleMs, TabFreezer } from './tabfreeze.ts';
 import { PasskeyRelay } from './passkeyrelay.ts';
@@ -216,6 +220,7 @@ export class ServerBrowser {
     });
     const transport = new PipeTransport(proc.stdio[3] as NodeJS.WritableStream, proc.stdio[4] as NodeJS.ReadableStream);
     const mux = new CdpMux(transport);
+    mux.stageDir = uploadRoot;
     this.mux = mux;
     mux.on('agentTouch', (targetId: string) => touchedBy(this.opts.name, targetId));
     const settle = (m: CdpMux | null) => {
@@ -352,6 +357,7 @@ export class ServerBrowser {
       const stale = r.adopted && Array.isArray(r.proxyArgs) && JSON.stringify(r.proxyArgs) !== JSON.stringify(want);
       const transport = new SocketTransport(sock, head.subarray(nl + 1));
       const m = new CdpMux(transport);
+      m.stageDir = uploadRoot;
       mux = m;
       this.mux = m;
       m.on('agentTouch', (targetId: string) => touchedBy(o.name, targetId));
@@ -513,13 +519,40 @@ async function attachMac(ws: WebSocket, sock: string, person: PersonId | null = 
   // Listen before the first await: a client sends right after connecting, and a message without a listener is lost.
   let up: WebSocket | null = null;
   const early: string[] = [];
-  // The person works on that Mac: never bring its Chrome window to the front (macfocus.ts).
+  // The agents' rules on the person's Chrome (macrules.ts): no file:, chrome: or extension pages, no local files, no
+  // download folder, never its window to the front, and never a session on an extension's worker or page (a password
+  // manager's, Taskdesk's own: MacTunnelGuard). A second connection of the tunnel's own (`watch`, target discovery)
+  // knows every target's url; an attach waits for its answer, so the messages go in order, each after the one before.
+  const guard = new MacTunnelGuard();
+  let watch: CdpCaller | null = null;
+  let order: Promise<void> = Promise.resolve();
+  const toAgent = (t: string) => ws.readyState === WebSocket.OPEN && ws.send(t);
+  const send = (t: string) => {
+    if (up?.readyState === WebSocket.OPEN) up.send(t);
+    else early.push(t);
+  };
+  let readyOk: () => void = () => {};
+  let readyFail: (e: Error) => void = () => {};
+  const ready = new Promise<void>((r, j) => ((readyOk = r), (readyFail = j)));
+  ready.catch(() => {});
   ws.on('message', (d) => {
-    const f = macFocusFilter(d.toString());
-    if (f.reply) return ws.readyState === WebSocket.OPEN && ws.send(f.reply);
-    if (f.forward === undefined) return;
-    if (up?.readyState === WebSocket.OPEN) up.send(f.forward);
-    else early.push(f.forward);
+    const raw = d.toString();
+    order = order
+      .then(async () => {
+        const f = macAgentFilter(raw);
+        if (f.reply) return void toAgent(f.reply);
+        if (f.forward === undefined) return;
+        const g = guard.fromAgent(f.forward);
+        if (g.reply) return void toAgent(g.reply);
+        if (g.check === undefined) return send(g.forward!);
+        await ready;
+        const info = await watch!.call<{ targetInfo: { url: string } }>('Target.getTargetInfo', { targetId: g.check }).catch(() => null);
+        if (info) guard.urls.set(g.check, info.targetInfo.url);
+        const c = guard.checked(g.forward!, info ? info.targetInfo.url : null);
+        if (c.reply) toAgent(c.reply);
+        else send(c.forward!);
+      })
+      .catch(() => ws.close(1011, 'Mac browser check failed'));
   });
   ws.on('error', () => {
     ws.terminate();
@@ -529,35 +562,61 @@ async function attachMac(ws: WebSocket, sock: string, person: PersonId | null = 
     const info = await macVersion(sock);
     if (ws.readyState !== WebSocket.OPEN) return;
     const u = new URL(info.webSocketDebuggerUrl);
-    up = new WebSocket(`ws+unix://${sock}:${u.pathname}`, { headers: { host: '127.0.0.1' }, maxPayload: 256 * 1024 * 1024 });
+    const open = () => new WebSocket(`ws+unix://${sock}:${u.pathname}`, { headers: { host: '127.0.0.1' }, maxPayload: 256 * 1024 * 1024 });
+    // The watcher first: no agent message reaches Chrome before the tunnel knows the targets.
+    const w = open();
+    const caller = new CdpCaller((t) => w.send(t));
+    w.on('message', (d) => {
+      const t = d.toString();
+      caller.receive(t);
+      for (const detach of guard.fromWatch(t)) send(detach);
+    });
+    await new Promise<void>((r, j) => (w.once('open', r), w.once('error', j)));
+    await caller.call('Target.setDiscoverTargets', { discover: true });
+    watch = caller;
+    readyOk();
+    up = open();
     up.on('open', () => {
       for (const d of early.splice(0)) up!.send(d);
     });
-    up.on('message', (d) => ws.readyState === WebSocket.OPEN && ws.send(d.toString()));
+    up.on('message', (d) => {
+      const t = d.toString();
+      const r = guard.fromChrome(t);
+      if (r.detach) up!.send(r.detach);
+      if (r.pass) toAgent(t);
+    });
     const end = () => {
       if (ws.readyState === WebSocket.OPEN) ws.close(1001, 'Mac browser gone');
-      if (up && (up.readyState === WebSocket.OPEN || up.readyState === WebSocket.CONNECTING)) up.terminate();
+      for (const s of [up, w]) if (s && (s.readyState === WebSocket.OPEN || s.readyState === WebSocket.CONNECTING)) s.terminate();
     };
     up.on('close', end);
     up.on('error', end);
+    w.on('close', end);
+    w.on('error', end);
     ws.on('close', end);
-  } catch {
+  } catch (e) {
+    readyFail(e as Error);
     ws.close(1013, 'Mac browser offline');
   }
 }
 
 /** /json/version of the Mac's Chrome over the tunnel socket. */
-export function macVersion(sock: string, timeoutMs = 3_000): Promise<{ Browser: string; webSocketDebuggerUrl: string }> {
+export async function macVersion(sock: string, timeoutMs = 3_000): Promise<{ Browser: string; webSocketDebuggerUrl: string }> {
+  const j = await macJson<{ Browser: string; webSocketDebuggerUrl: string }>(sock, '/json/version', timeoutMs);
+  if (typeof j?.webSocketDebuggerUrl !== 'string') throw new Error('no endpoint');
+  return j;
+}
+
+/** One of Chrome's /json pages of the Mac's Chrome over the tunnel socket. */
+function macJson<T>(sock: string, page: string, timeoutMs = 3_000): Promise<T> {
   return new Promise((resolve, reject) => {
     if (!fs.existsSync(sock)) return reject(new Error('no tunnel'));
-    const req = http.get({ socketPath: sock, path: '/json/version', headers: { host: '127.0.0.1' }, timeout: timeoutMs }, (res) => {
+    const req = http.get({ socketPath: sock, path: page, headers: { host: '127.0.0.1' }, timeout: timeoutMs }, (res) => {
       let s = '';
       res.on('data', (d) => (s += d));
       res.on('end', () => {
         try {
-          const j = JSON.parse(s);
-          if (typeof j.webSocketDebuggerUrl !== 'string') throw new Error('no endpoint');
-          resolve(j);
+          resolve(JSON.parse(s) as T);
         } catch (e) {
           reject(e as Error);
         }
@@ -748,8 +807,8 @@ export const PICK_JS = `(() => {
   if (window.__tdPick) return;
   const box = document.createElement('div');
   const tag = document.createElement('div');
-  Object.assign(box.style, { position: 'fixed', pointerEvents: 'none', zIndex: '2147483647', border: '2px solid #e5484d', background: 'rgba(229,72,77,0.10)', borderRadius: '2px', display: 'none', boxSizing: 'border-box' });
-  Object.assign(tag.style, { position: 'absolute', left: '-2px', top: '-22px', font: '11px/18px -apple-system, system-ui, sans-serif', background: '#e5484d', color: '#fff', padding: '0 6px', borderRadius: '3px', whiteSpace: 'nowrap' });
+  Object.assign(box.style, { position: 'fixed', pointerEvents: 'none', zIndex: '2147483647', border: '2px solid #2f6feb', background: 'rgba(47,111,235,0.10)', borderRadius: '3px', display: 'none', boxSizing: 'border-box' });
+  Object.assign(tag.style, { position: 'absolute', left: '-2px', top: '-26px', font: '600 11px/18px -apple-system, system-ui, sans-serif', background: '#2f6feb', color: '#fff', padding: '2px 7px', borderRadius: '6px', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(0,0,0,.25)' });
   box.appendChild(tag);
   const at = (x, y) => { box.style.display = 'none'; const e = document.elementFromPoint(x, y); return e && e !== document.documentElement ? e : null; };
   const name = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + [...e.classList].slice(0, 2).map((c) => '.' + c).join('');
@@ -775,7 +834,7 @@ export const PICK_JS = `(() => {
       const r = e.getBoundingClientRect();
       Object.assign(box.style, { display: 'block', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
       tag.textContent = name(e) + '  ' + Math.round(r.width) + '×' + Math.round(r.height);
-      tag.style.top = r.top < 24 ? '100%' : '-22px';
+      tag.style.top = r.top < 28 ? 'calc(100% + 4px)' : '-26px';
     },
     hide() { box.style.display = 'none'; },
     info(x, y) {
@@ -901,22 +960,15 @@ export function uaOverride(major: number, mobile: boolean, os: 'mac' | 'linux' =
       : { userAgent: desktopUA(major, 'linux'), platform: 'Linux x86_64', userAgentMetadata: { brands, fullVersion: `${major}.0.0.0`, platform: 'Linux', platformVersion: '', architecture: 'x86', model: '', mobile: false } };
 }
 
-/** What the address bar may open: http(s) only (no javascript:, file:, chrome:). "stripe.com" → https://stripe.com. */
+/** What the address bar may open: http(s) only (no javascript:, file:, chrome:; webUrl in cdpmux.ts, the rule agents' CDP calls get too). "stripe.com" → https://stripe.com. */
 export function navUrl(input: string): string | null {
   const s = input.trim();
   if (!s) return null;
-  if (s === 'about:blank') return s;
-  if (/^https?:\/\//i.test(s)) {
-    try {
-      return new URL(s).href;
-    } catch {
-      return null;
-    }
-  }
+  if (s === 'about:blank' || /^https?:\/\//i.test(s)) return webUrl(s);
   if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[a-z0-9.-]+:\d+/i.test(s)) return null;
-  if (/\s/.test(s) || !/^[^/]+\.[^/]+|^localhost(:\d+)?(\/|$)/i.test(s)) return null;
+  if (/\s/.test(s) || !/^[^/]+\.[^/]+|^(localhost|\[::1\])(:\d+)?(\/|$)/i.test(s)) return null;
   try {
-    return new URL(`${/^localhost|^127\./i.test(s) ? 'http' : 'https'}://${s}`).href;
+    return new URL(`${/^localhost|^127\.|^\[::1\]/i.test(s) ? 'http' : 'https'}://${s}`).href;
   } catch {
     return null;
   }
@@ -1193,6 +1245,8 @@ export class LiveView {
     this.uaMobile = null;
     this.metricsKey = '';
     this.inputK = null;
+    this.touchActive = false;
+    this.touchK = null;
     // A tab opened by a link can wait for a debugger (an agent's auto-attach) and then answers nothing: let it run.
     await this.cdp.call('Runtime.runIfWaitingForDebugger', {}, sessionId, 2_000).catch(() => {});
     await this.cdp.call('Page.enable', {}, sessionId, 5_000).catch(() => {});
@@ -1216,8 +1270,8 @@ export class LiveView {
     const f = this.fitOf();
     let w = 0, h = 0;
     if (f) {
-      w = f.w * f.dpr;
-      h = f.h * f.dpr;
+      w = f.w;
+      h = f.h;
     } else {
       const r = await this.cdp.call<{ result?: { value?: [number, number] } }>('Runtime.evaluate', { expression: '[innerWidth * devicePixelRatio, innerHeight * devicePixelRatio]', returnByValue: true }, s, INPUT_MS).catch(() => null);
       [w, h] = r?.result?.value ?? [1280, 800];
@@ -1272,8 +1326,11 @@ export class LiveView {
     // A phone's layout is a touch screen too: pages offer their touch controls (swipe, drag) to its touches.
     await this.cdp.call('Emulation.setTouchEmulationEnabled', { enabled: !!f?.mobile, maxTouchPoints: 5 }, s).catch(() => {});
     if (this.video.active) setTimeout(() => void this.updateVideo(), 300);
-    const metrics = f ? `${f.w}x${f.h}@${f.dpr}${f.mobile ? 'm' : ''}` : '';
-    if (f) await this.cdp.call('Emulation.setDeviceMetricsOverride', { width: f.w, height: f.h, deviceScaleFactor: f.dpr, mobile: f.mobile }, s).catch(() => {});
+    const metrics = f ? `${f.w}x${f.h}${f.mobile ? 'm' : ''}` : '';
+    // Keep Chrome's deviceScaleFactor at 1: overriding DPR > 1 on a DPR-1 display causes Chromium to clip
+    // cross-origin OOPIFs (e.g. reCAPTCHA, Stripe Elements) to 1/dpr width & height in screencasts and screenshots.
+    // Sharp Retina stills are still captured via Page.captureScreenshot's clip.scale in sendStill().
+    if (f) await this.cdp.call('Emulation.setDeviceMetricsOverride', { width: f.w, height: f.h, deviceScaleFactor: 1, mobile: f.mobile }, s).catch(() => {});
     else await this.cdp.call('Emulation.clearDeviceMetricsOverride', {}, s).catch(() => {});
     // A new pixel ratio stops Chrome's screencast frames: start it again at the new size.
     if (metrics !== this.metricsKey) {
@@ -1450,10 +1507,10 @@ export class LiveView {
     if (!this.cdp || !s || !base || !this.viewers.size || gen !== this.stillGen || this.stillBusy) return;
     // Everyone watches the video (already sharp): no capture, its repaint would show as a jolt in the video.
     if ([...this.viewers].every((v) => v.videoOn)) return;
-    // Someone is tapping or typing: a screenshot now can leave Chrome's input scaled (see inputK); wait until calm.
+    // Someone is tapping, dragging or typing: a screenshot now can leave Chrome's input scaled (see inputK); wait until calm.
     const calm = Date.now() - this.lastInputAt;
-    if (calm < STILL_AFTER_MS) {
-      setTimeout(() => void this.sendStill(gen).catch(() => {}), STILL_AFTER_MS - calm + 50).unref();
+    if (this.touchActive || calm < STILL_AFTER_MS) {
+      setTimeout(() => void this.sendStill(gen).catch(() => {}), this.touchActive ? STILL_AFTER_MS : STILL_AFTER_MS - calm + 50).unref();
       return;
     }
     const want = this.stillMax();
@@ -1466,9 +1523,8 @@ export class LiveView {
     try {
       const m = await this.cdp.call<{ cssVisualViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number } }>('Page.getLayoutMetrics', {}, s, INPUT_MS);
       const vv = m.cssVisualViewport;
-      const dpr = this.fitOf()?.dpr ?? 1;
-      // The capture renders css × scale × device pixel ratio pixels.
-      const scale = Math.min(4, want / (Math.max(vv.clientWidth, vv.clientHeight) * dpr));
+      // Emulation.setDeviceMetricsOverride keeps DPR at 1 (see applyFit), so clip.scale renders directly at want pixels.
+      const scale = Math.min(4, want / Math.max(vv.clientWidth, vv.clientHeight));
       if (!(scale > 0) || gen !== this.stillGen || this.session !== s) return;
       const shot = await this.cdp.call<{ data: string }>('Page.captureScreenshot', { format: 'jpeg', quality: STILL_QUALITY, clip: { x: vv.pageX, y: vv.pageY, width: vv.clientWidth, height: vv.clientHeight, scale } }, s, 6_000);
       // Something moved meanwhile (a frame that is not the capture's own repaint): this picture is already old.
@@ -1541,6 +1597,10 @@ export class LiveView {
    * divides input by the pixel ratio (taps landed at a third of the spot); measured once per layout, then undone.
    */
   private inputK: number | null = null;
+  /** True while a touch gesture is active (between touchStart and touchEnd/touchCancel). */
+  private touchActive = false;
+  /** The input factor measured at touchStart, reused by every touchMove of that gesture so moves never probe mid-drag. */
+  private touchK: number | null = null;
   /** When the last tap, key or scroll came in (no sharp screenshot right then). */
   private lastInputAt = 0;
   /** The sharp capture in flight (sendStill); pointer input waits for it. */
@@ -1721,6 +1781,20 @@ export class LiveView {
         }
         return;
       }
+      // The address bar: suggestions from the profile's history (answered at once, never behind clicks), and a page
+      // removed from them (Shift+Delete).
+      if (m?.t === 'suggest') {
+        const id = m.id;
+        void suggestFor(DATA_DIR, this.profile, path.join(BROWSER_DIR, 'profiles', this.profile), String(m.q ?? '')).then(
+          (list) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ t: 'suggest', id, list })),
+          () => {},
+        );
+        return;
+      }
+      if (m?.t === 'forget') {
+        hide(DATA_DIR, this.profile, m.url);
+        return;
+      }
       if (m?.t === 'size' && m.ack === true) v.acks = true;
       // Pointer moves come many per second (a phone reports up to 120): while one is handled, only the newest waits
       // and goes next, so no backlog builds up behind a slow page and the finger's last position is never lost (it
@@ -1823,6 +1897,8 @@ export class LiveView {
       }
       this.casting = false;
       this.lastFrame = null;
+      this.touchActive = false;
+      this.touchK = null;
     } else if (hadFit) {
       await this.applyFit();
     }
@@ -1959,8 +2035,24 @@ export class LiveView {
     if ((m?.t === 'touch' && m.type === 'touchStart') || (m?.t === 'mouse' && m.type === 'mousePressed') || m?.t === 'contextmenu') this.inputK = null;
     const css = (x: unknown) => num(x) * k0;
     // Positions also undo Chrome's input factor (see inputK); measured at the message's point.
+    // Never probe during touchMove: touchFactor dispatches touchStart+touchCancel, which would abort an active drag
+    // if a concurrent screenshot cleared inputK between touchStart and touchMove.
     const firstPoint = m?.t === 'touch' && Array.isArray(m.points) && m.points[0] ? m.points[0] : m;
-    const k = s && ['mouse', 'touch', 'wheel', 'contextmenu'].includes(m?.t) && (m.t !== 'touch' || m.type === 'touchStart' || m.type === 'touchMove') ? await this.inputFactor(s, css(firstPoint?.x), css(firstPoint?.y), m.t === 'touch') : 1;
+    const k =
+      m?.t === 'touch' && m.type === 'touchMove'
+        ? (this.touchK ?? this.inputK ?? 1)
+        : s && ['mouse', 'touch', 'wheel', 'contextmenu'].includes(m?.t) && (m.t !== 'touch' || m.type === 'touchStart')
+          ? await this.inputFactor(s, css(firstPoint?.x), css(firstPoint?.y), m.t === 'touch')
+          : 1;
+    if (m?.t === 'touch') {
+      if (m.type === 'touchStart' && Array.isArray(m.points) && m.points.length > 0) {
+        this.touchActive = true;
+        this.touchK = k;
+      } else if (m.type === 'touchEnd' || m.type === 'touchCancel') {
+        this.touchActive = false;
+        this.touchK = null;
+      }
+    }
     const pos = (x: unknown) => css(x) / k;
     switch (m?.t) {
       case 'pin': {
@@ -2066,6 +2158,19 @@ export class LiveView {
       case 'reload':
         if (!s) return;
         return this.cdp.call('Page.reload', {}, s);
+      case 'shot': {
+        // The screenshot button: the area the person marked (page coordinates of the view, like a click's), else
+        // what is in view, as a PNG (the stream's frames are JPEGs, smaller and blurred).
+        if (!s) return v.ws.send(JSON.stringify({ t: 'shot', data: null }));
+        let clip: { x: number; y: number; width: number; height: number; scale: number } | undefined;
+        if ([m.x, m.y, m.w, m.h].every((n) => Number.isFinite(Number(n))) && num(m.w) > 0 && num(m.h) > 0) {
+          const lm = await this.cdp.call<{ cssVisualViewport: { pageX: number; pageY: number } }>('Page.getLayoutMetrics', {}, s, INPUT_MS).catch(() => null);
+          const vv = lm?.cssVisualViewport ?? { pageX: 0, pageY: 0 };
+          clip = { x: vv.pageX + css(m.x), y: vv.pageY + css(m.y), width: Math.min(4000, Math.max(1, css(m.w))), height: Math.min(4000, Math.max(1, css(m.h))), scale: 2 };
+        }
+        const shot = await this.cdp.call<{ data: string }>('Page.captureScreenshot', { format: 'png', ...(clip ? { clip } : {}) }, s, 8_000).catch(() => null);
+        return v.ws.send(JSON.stringify({ t: 'shot', data: shot?.data ?? null }));
+      }
       case 'pick': {
         // The element picker: an outline at the point (hover), off, or the element's facts and picture (click).
         if (!s) return;
@@ -2416,6 +2521,54 @@ function tabTask(profile: string, targetId: string): { task?: string; at?: numbe
   return t ? { task: t.task, at: t.at } : {};
 }
 
+/** The hint card of hardsites.ts for the task of the tab an agent navigates (no home IP yet, a site on the list). */
+function hardSiteSeen(profile: string, target: string, url: string) {
+  try {
+    const task = tabTask(profile, target).task;
+    if (!task || !/^https?:/i.test(url)) return;
+    const host = new URL(url).hostname.toLowerCase();
+    hardSiteHint(task, siteOf(host), host);
+  } catch {
+    /* a hint is never worth a failed navigation */
+  }
+}
+
+/** How long a block page must stay before its card goes up: Cloudflare's check often passes by itself or by cfsolve. */
+const BLOCK_SETTLE_MS = 20_000;
+
+/**
+ * Block pages in a task's tab (siteblock.ts): a page whose title is a bot check's or an access-denied page, still there
+ * after BLOCK_SETTLE_MS, puts the blocked-site card up in the tab's task. Only titles (Target events): nothing runs in
+ * the page, so bot checks see nothing of it.
+ */
+async function watchBlocks(profile: string, mux: CdpMux) {
+  const { client, cdp } = await mux.caller('internal');
+  const waiting = new Set<string>();
+  const titleOf = async (id: string) => {
+    const { targetInfos } = await cdp.call<{ targetInfos: { targetId: string; title: string; url: string }[] }>('Target.getTargets');
+    return targetInfos.find((x) => x.targetId === id);
+  };
+  cdp.on('event', (method: string, params: any) => {
+    if (method !== 'Target.targetCreated' && method !== 'Target.targetInfoChanged') return;
+    const t = params?.targetInfo;
+    if (t?.type !== 'page' || !/^https?:\/\//.test(t.url ?? '') || waiting.has(t.targetId) || !blockOfTitle(t.title ?? '')) return;
+    if (!tabTask(profile, t.targetId).task) return;
+    waiting.add(t.targetId);
+    setTimeout(() => {
+      void titleOf(t.targetId)
+        .then((now) => {
+          const how = now && blockOfTitle(now.title);
+          const task = tabTask(profile, t.targetId).task;
+          if (how && task) siteBlocked(task, now.url, how);
+        })
+        .catch(() => {})
+        .finally(() => waiting.delete(t.targetId));
+    }, BLOCK_SETTLE_MS).unref();
+  });
+  mux.once('dead', () => client.close());
+  await cdp.call('Target.setDiscoverTargets', { discover: true });
+}
+
 /** A tab opened again after a restart (browsertabs.ts) gets the task and time it had before. */
 function restoreTabTask(profile: string, targetId: string, task: string | undefined, at: number | undefined) {
   if (!task) return;
@@ -2578,6 +2731,12 @@ export async function startBrowsers() {
   // The local proxy (browserproxy.ts) before the first Chrome: its flags point at it.
   localProxyHost = host;
   await applyProxyConfig().catch((e) => console.error(`[browser] local proxy: ${(e as Error).message}; the routes go into a PAC script (a route change then needs a browser restart)`));
+  // A home IP (homeip.ts) gets the recommended sites of hardsites.ts once per list version.
+  try {
+    if (seedHomeIp().length) await applyBrowserNetwork();
+  } catch (e) {
+    console.error(`[browser] home IP list: ${(e as Error).message}`);
+  }
   for (const name of names) {
     if (profiles.has(name)) continue;
     // A real window on a virtual screen when Xvfb is there: the panel's video then follows its size (xdisplay.ts).
@@ -2606,7 +2765,9 @@ export async function startBrowsers() {
     const persona = passkeys ? null : new UaPersona(personaOf);
     const checks = new ChallengeWatcher({ profile: name, bin, userAgent: browser.version ? desktopUA(browser.version) : null, sandbox, env: browserEnv(), extraArgs: () => browserNetworkArgs(),
       persona: personaOf,
-      toCareful: async (site) => {
+      toCareful: async (site, target) => {
+        // A task's tab gets the blocked-site card instead (siteblock.ts): the person tries the home IP or keeps it.
+        if (target && tabTask(name, target).task) return false;
         if (!browserExits().careful || careful.sites().includes(site)) return false;
         saveSiteRoute(site, 'careful');
         // The check itself runs on challenges.cloudflare.com: it must use the same IP as the site.
@@ -2626,6 +2787,8 @@ export async function startBrowsers() {
       if (realInput) m.realInput = realInput.handle;
       // Careful mode (careful.ts): agents act like a person on the careful sites (the "careful" exit, browsernet.ts).
       m.pace = (target, method, params) => {
+        // An agent opens a site that bans or blocks servers while there is no home IP: one hint card per task.
+        if (method === 'Page.navigate' && typeof params.url === 'string') hardSiteSeen(name, target, params.url);
         if (!pacedMethod(method)) return 0;
         const url = method === 'Page.navigate' && typeof params.url === 'string' ? params.url : p.view.urlOf(target);
         const site = siteOfUrl(url, careful.sites());
@@ -2694,8 +2857,8 @@ export async function startBrowsers() {
             cdp,
             dir: path.join(BROWSER_DIR, 'downloads', name),
             taskOf: (id) => tabTask(name, id).task ?? callingTask.get(name) ?? undefined,
-            onChange: (list) => {
-              downloading.set(name, list.filter((d) => d.state === 'progress' && d.tab).map((d) => d.tab!));
+            onChange: (list, busyFrames) => {
+              downloading.set(name, busyFrames);
               p.view.setDownloads(list);
             },
           }),
@@ -2715,6 +2878,7 @@ export async function startBrowsers() {
         if (browser.mux === m) void wipeSensitive(name, 'start');
       }, START_WIPE_DELAY_MS).unref();
       void checks.watch(m).catch((e) => console.error(`[browser ${name}] Cloudflare watch: ${(e as Error).message}`));
+      void watchBlocks(name, m).catch((e) => console.error(`[browser ${name}] block watch: ${(e as Error).message}`));
       if (persona) void persona.watch(m).catch((e) => console.error(`[browser ${name}] persona: ${(e as Error).message}`));
       if (passkeys) void passkeys.watch(m).catch((e) => console.error(`[browser ${name}] passkeys: ${(e as Error).message}`));
     });
@@ -2732,6 +2896,14 @@ export async function startBrowsers() {
   setInterval(() => {
     for (const name of profiles.keys()) void wipeSensitive(name, 'timer');
   }, SENSITIVE_TICK_MS).unref();
+  // "Try it through the home IP" (siteblock.ts) ends after 2 hours: the site goes back to its old exit.
+  setInterval(() => {
+    try {
+      if (endTrials().length) void applyBrowserNetwork();
+    } catch (e) {
+      console.error(`[browser] home IP trials: ${(e as Error).message}`);
+    }
+  }, 60_000).unref();
 }
 
 /** Where uploads wait for Chrome: in the browser directory (a Chrome in the browser host has its own /tmp). */
@@ -2938,6 +3110,8 @@ export function browserRoutes(_ctx?: Ctx) {
  */
 export async function setBrowserRoute(ctx: Ctx | undefined, site: string, exit: string | null) {
   const routes = saveSiteRoute(site, exit);
+  // A recommended site taken off the home IP stays off when the list is put on again (homeip.ts).
+  noteRouteChoice(site, exit);
   careful.cache = null;
   let closed = 0;
   let live = false;
@@ -2960,6 +3134,22 @@ export async function setBrowserRoute(ctx: Ctx | undefined, site: string, exit: 
 
 let localProxyHost: string | null = null;
 let ownProxy: SiteProxy | null = null;
+
+/** After the home IP changed (homeip.ts): the careful sites again and the local proxy's new settings. */
+export async function applyBrowserNetwork(): Promise<boolean> {
+  careful.cache = null;
+  const before = localProxyPort();
+  try {
+    const r = await applyProxyConfig();
+    // The first exit of this server (a home IP set up on a server without any): the running Chromes started without
+    // the local proxy, so they start again once with it (their tabs come back, browsertabs.ts).
+    if (r && before === null) for (const p of profiles.values()) void p.browser.restartChrome();
+    return r !== null;
+  } catch (e) {
+    console.error(`[browser] local proxy: ${(e as Error).message}`);
+    return false;
+  }
+}
 
 /** Sends the current settings to the local proxy (starts it the first time). Null: no exits configured, no proxy. */
 async function applyProxyConfig(): Promise<{ port: number; closed: number } | null> {
@@ -3294,7 +3484,7 @@ export async function fillCardIn(profile: string, targetId: string, req: CardReq
 /** Why Taskdesk does not fill into the Taskdesk Chrome profile shared over the SSH tunnel (macbrowser.ts): an agent's
  *  browser_mac there is a plain DevTools connection to that Chrome, with no scrub and no tabs per task. */
 export const TUNNEL_NO_FILL =
-  "Taskdesk fills logins on the computer only in Chrome connected with the Taskdesk extension (Settings › Your computer). The Chrome profile shared over the tunnel cannot keep the password from agents, so nothing is filled there. Connect Chrome with the extension, or sign in in the server browser.";
+  "Taskdesk fills logins on the computer only in Chrome connected with the Taskdesk extension (Settings › Agent browser › Your Chrome). The Chrome profile shared over the tunnel cannot keep the password from agents, so nothing is filled there. Connect Chrome with the extension, or sign in in the server browser.";
 
 /**
  * The task's tab for login_fill / login_otp / card_fill: `where` "server" (the server browser), "computer" (the
@@ -3312,7 +3502,7 @@ export async function loginTab(person: PersonId | null, taskId: string, hint?: s
   } else if (where === 'computer' || !server) {
     // The shared Taskdesk profile: refused (TUNNEL_NO_FILL). Asked for the computer with nothing connected: say so.
     if ((await macOnline(key)).online) throw new Error(TUNNEL_NO_FILL);
-    if (where === 'computer') throw new Error('Chrome on the computer is not connected (Settings › Your computer).');
+    if (where === 'computer') throw new Error('Chrome on the computer is not connected (Settings › Agent browser › Your Chrome).');
   }
   return pickTab(server, computer, where);
 }
@@ -3320,7 +3510,7 @@ export async function loginTab(person: PersonId | null, taskId: string, hint?: s
 /** Fills a login into the tab `loginTab` gave: the server browser's, or the person's own Chrome (chromebridge.ts). */
 export async function loginFillIn(profile: string, targetId: string, req: FillRequest, tab?: TaskTab): Promise<FillResult> {
   if (tab?.where !== 'computer') return fillIn(profile, targetId, req);
-  if (!tab.taskId) throw new Error('No task for this tab.');
+  if (!tab.taskId) throw new Error('No chat for this tab.');
   return bridgeFill(isMultiplayer() ? profile || null : null, tab.taskId, targetId, req);
 }
 

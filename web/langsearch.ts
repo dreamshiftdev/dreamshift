@@ -33,6 +33,14 @@ export function langList(rows: readonly LangRow[], query: string, suggested: rea
   return { suggested: [], rest: hits.map((x) => x.r) };
 }
 
+/** Added languages stay visible in a search, but the highlight and Enter only visit choices you can add. */
+export function langCursor(rows: readonly LangRow[], added: readonly string[], code?: string) {
+  const choices = rows.filter((r) => !added.includes(r.code));
+  const i = Math.max(0, choices.findIndex((r) => r.code === code));
+  const current = choices.at(i);
+  return { current, previous: choices.at(Math.max(0, i - 1)), next: choices.at(i + 1) ?? current };
+}
+
 /** The languages to suggest: the browser's own languages, then the most spoken ones; only offered ones, at most 6. */
 export function suggestLangs(offered: readonly string[], browser: readonly string[]): string[] {
   const out: string[] = [];

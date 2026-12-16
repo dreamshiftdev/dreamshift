@@ -1,10 +1,14 @@
 package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.ChatEvent
+import dev.taskdesk.mobile.api.IssueList
 import dev.taskdesk.mobile.api.TaskItem
 import dev.taskdesk.mobile.api.TodosPage
 import dev.taskdesk.mobile.api.json
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,9 +21,18 @@ class DemoTest {
 
     @Before fun reset() = Demo.reset()
 
+    @Test fun projectsGroupTheList() {
+        val info = json.decodeFromString(ProjectsInfo.serializer(), Demo.handle("/api/projects", "GET", null))
+        org.junit.Assert.assertTrue(Projects.showsProjects(info))
+        val launch = json.decodeFromString(ListSerializer(TaskItem.serializer()), Demo.handle("/api/tasks?project=p-launch", "GET", null))
+        org.junit.Assert.assertTrue(launch.isNotEmpty() && launch.all { info.taskProjects[it.id] == "p-launch" })
+        val sections = Projects.projectSections(tasks(), info, emptyList(), true)
+        org.junit.Assert.assertEquals(listOf("p-launch", "p-company", null), sections.map { it.projectId })
+    }
+
     @Test fun samplesDecodeLikeTheServersJson() {
         val list = tasks()
-        assertEquals(14, list.size)
+        assertEquals(15, list.size)
         // A task that waits for room (Start now) and a reply with a quote (web/quote.ts).
         assertEquals("the server is busy and your computer is offline", list.first { it.id == "t10" }.placeWait?.reason)
         assertEquals("No, admin keys stay unlimited.", Quotes.split(events("t5").last().text.orEmpty()).second)
@@ -55,6 +68,28 @@ class DemoTest {
         assertEquals(listOf(0, 1), tasks().first { it.id == "t2" }.openTodos!!.map { it.i })
     }
 
+    @Test fun takeoverOfferForTheDemoPerson() {
+        // Bob's Bot is offered to the demo person: the card is theirs, the sheet has its team and company.
+        val t = tasks().first { it.id == "b2" }
+        assertEquals("demo", t.ownerOffer?.to)
+        val card = events("b2").first { it.kind == "ask" }
+        assertTrue(Cards.proposalShown(card.proposal, "demo"))
+        assertEquals("demo", Cards.dockOf(events("b2"), true, "demo").proposal?.proposal?.to)
+        val bots = json.decodeFromString(ListSerializer(dev.taskdesk.mobile.api.BotStats.serializer()), Demo.handle("/api/bots", "GET", null))
+        assertEquals("Acme", bots.single { it.id == "b1" }.bot.company)
+        assertEquals(listOf("td-bob"), bots.single { it.id == "b1" }.bot.team)
+        // Take it over: the owner changes, the offer and the card end.
+        Demo.handle("/api/tasks/b2/reply", "POST", "{\"text\":\"takeover-yes\",\"askId\":\"${card.id}\"}")
+        assertEquals("demo", tasks().first { it.id == "b2" }.owner)
+        assertEquals(null, tasks().first { it.id == "b2" }.ownerOffer)
+        assertEquals(null, Cards.dockOf(events("b2"), true, "demo").card)
+        // The owner offers Scout to Bob, then takes it back.
+        Demo.handle("/api/tasks/b1/bot", "POST", "{\"owner\":\"td-bob\",\"company\":\"Beta\"}")
+        assertEquals("td-bob", tasks().first { it.id == "b1" }.ownerOffer?.to)
+        Demo.handle("/api/tasks/b1/bot", "POST", "{\"owner\":\"demo\"}")
+        assertEquals(null, tasks().first { it.id == "b1" }.ownerOffer)
+    }
+
     @Test fun cardPaymentAsksOnceItsChatOpens() {
         fun page() = json.decodeFromString(dev.taskdesk.mobile.vault.VaultPage.serializer(), Demo.handle("/api/vault?platform=android", "GET", null))
         assertTrue(page().logins!!.grants.isEmpty())
@@ -80,6 +115,19 @@ class DemoTest {
         assertTrue(t.busy)
     }
 
+    @Test fun aQuestionOnACardIsAnsweredInTheCard() {
+        Demo.answerMs = 0
+        try {
+            Demo.handle("/api/tasks/t1/explain", "POST", """{"cardId":"a3","index":0}""")
+            val q = events("t1").first { it.id == "a3" }.qa.orEmpty().single()
+            assertEquals("Explain \"US · Virginia (Recommended)\" before I decide.", q.q)
+            assertEquals(0, q.option)
+            assertTrue(q.a.orEmpty().startsWith("Option 1, in more detail"))
+            assertTrue("no chat message", events("t1").none { it.kind == "assistant" && it.text.orEmpty().startsWith("In the demo nothing runs") })
+            assertEquals(null, events("t1").first { it.id == "a3" }.answered)
+        } finally { Demo.answerMs = 2_500L }
+    }
+
     @Test fun aReplySetsTheTaskToWork() {
         Demo.handle("/api/tasks/t1/reply", "POST", """{"text":"EU","mode":"continue","askId":"a3"}""")
         val t = tasks().first { it.id == "t1" }
@@ -94,5 +142,34 @@ class DemoTest {
         assertEquals("Write the release notes", tasks().first().title)
         assertFalse(Pairing.demo.baseUrl.isEmpty())
         assertTrue(Pairing.demo.isDemo)
+    }
+
+    /** web/demo.json, the samples every app shares. */
+    private fun shared() = json.parseToJsonElement(javaClass.classLoader!!.getResourceAsStream("demo.json")!!.use { it.bufferedReader().readText() }).jsonObject
+    private fun ids(k: String) = shared()[k]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content to (it.jsonObject["title"] ?: it.jsonObject["text"])!!.jsonPrimitive.content }
+
+    @Test fun theSharedSamplesComeFromWebDemoJson() {
+        val list = tasks()
+        for ((id, title) in ids("tasks")) assertEquals(title, list.firstOrNull { it.id == id }?.title)
+        val todos = json.decodeFromString(TodosPage.serializer(), Demo.handle("/api/todos", "GET", null))
+        assertEquals(ids("todos"), todos.todos.map { it.id to it.text })
+        assertEquals(shared()["todoGroups"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content }, todos.groups.map { it.id })
+        val issues = json.decodeFromString(IssueList.serializer(), Demo.handle("/api/issues", "GET", null))
+        assertEquals(ids("issues"), issues.issues.map { it.id to it.text })
+        // The person: "mine" are the issues assigned to them.
+        assertEquals("demo", issues.me)
+        assertTrue(IssueRules.filter(issues.issues, IssueRules.Who.MINE, null, "", issues.me).isNotEmpty())
+        // The shared events, e.g. t2's assistant message, and the working timers.
+        assertTrue(events("t2").any { it.id == "c2" && it.kind == "assistant" })
+        assertTrue(list.first { it.id == "t4" }.busy)
+        // Relative times became real ones: none of the file's keys reach the app.
+        for (path in listOf("/api/tasks", "/api/todos", "/api/issues")) {
+            val text = Demo.handle(path, "GET", null)
+            for (k in listOf("ago", "remindInDays", "pinnedAgo", "dueInDays", "dueTime", "doneAgo", "folder")) assertFalse("$k in $path", text.contains("\"$k\""))
+        }
+        val t7 = list.first { it.id == "t7" }
+        assertTrue((t7.remindAt ?: 0.0) > System.currentTimeMillis())
+        assertEquals(java.time.LocalDate.now().toString() + "T17:00", todos.todos.first { it.id == "o1" }.due)
+        assertEquals("/home/alice/Source/api", list.first { it.id == "t1" }.cwd)
     }
 }

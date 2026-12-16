@@ -13,14 +13,18 @@
 //   3. The page polls …/status and goes on like oauthCallback: back into the iPhone app (APP_RETURN) or to
 //      /?connectorLogin=<name>&ok=1 (or &error=).
 // When Google asks for a password or passkey (the browser's Google session is gone), it stops, leaves the tab open
-// and says so: the person signs in once in Taskdesk › Browser and tries again. The kit puts the old token back.
+// and says so: the person signs in once in Taskdesk › Browser and tries again. The kit puts the old token back. A
+// connector at "Asks you" whose sign-in is sealed works the same way (no token file here, the new one is in the clear
+// until connseal.ts seals it); its row would still say signed in after a failure, so the failure is kept for the row
+// (logins.ts noteSignin) until a sign-in succeeds.
 // Never Runtime.enable on the page (bot checks see it): Runtime.evaluate works without it.
 import { randomBytes } from 'node:crypto';
 import type http from 'node:http';
 import type { CdpCaller } from './cdpmux.ts';
 import type { KitPerson } from './kit.ts';
 import { googleLogin } from './kit.ts';
-import { APP_RETURN, refreshLogins, takeAppLogin } from './logins.ts';
+import { APP_RETURN, noteSignin, refreshLogins, takeAppLogin } from './logins.ts';
+import { takeWebReturn } from './signinreturn.ts';
 
 // ---- What to do on Google's page (pure, tested) ----
 
@@ -160,7 +164,20 @@ export function driveError(r: DriveResult, email: string): string {
 // ---- Tickets and jobs ----
 
 const TICKET_MS = 15 * 60_000;
-type Job = { person: string; connector: string; email: string; until: number; state: 'new' | 'running' | 'ok' | 'error'; error?: string; to?: string };
+type Job = {
+  person: string;
+  connector: string;
+  email: string;
+  until: number;
+  state: 'new' | 'running' | 'ok' | 'error';
+  error?: string;
+  /** Where the page goes at the end on the main server: the phone app (APP_RETURN) or the web app (/?connectorLogin=…). */
+  to?: string;
+  /** Started in the phone app; the query for the way back; the web app's public name it was started on (signinreturn.ts). */
+  app?: boolean;
+  back?: string;
+  web?: string | null;
+};
 const jobs = new Map<string, Job>();
 
 /** A ticket for this person's sign-in of this connector (POST /api/logins/login), good for 15 min. */
@@ -173,6 +190,11 @@ export function googleTicket(person: string, connector: string, email: string, n
 export function ticketJob(t: string, person: string, connector: string, now = Date.now()): Job | null {
   const j = jobs.get(t);
   return j && j.person === person && j.connector === connector && (j.until > now || j.state === 'running') ? j : null;
+}
+/** Whose sign-in a ticket is (the server's own sign-in address has no identity: the ticket is its proof). */
+export function ticketOwner(t: string, now = Date.now()): { person: string; connector: string } | null {
+  const j = t ? jobs.get(t) : undefined;
+  return j && (j.until > now || j.state === 'running') ? { person: j.person, connector: j.connector } : null;
 }
 export const resetGoogleSignin = () => jobs.clear();
 
@@ -215,27 +237,40 @@ export async function runJob(p: KitPerson, j: Job): Promise<void> {
         if (!url || run.driving) return;
         console.log(`${tag} Google's page opens in the server browser`);
         run.driving = io.browser(j.person).then((conn) => io.drive(conn, url, j.email, stopDrive.signal, (s) => console.log(`${tag} ${s}`)));
-        void run.driving.then((d) => {
-          if (d === 'done' || d === 'stopped') return;
-          driveFailed = driveError(d, j.email);
-          stopKit.abort();
-        });
+        void run.driving.then(
+          (d) => {
+            if (d === 'done' || d === 'stopped') return;
+            driveFailed = driveError(d, j.email);
+            stopKit.abort();
+          },
+          (err: unknown) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            driveFailed = msg || 'The server browser stopped.';
+            stopKit.abort();
+          },
+        );
       },
       stopKit.signal,
     );
     stopDrive.abort();
-    if (run.driving) await run.driving;
+    if (run.driving) await run.driving.catch(() => {});
     j.state = r.ok ? 'ok' : 'error';
     if (!r.ok) j.error = driveFailed ?? r.error ?? 'The sign-in did not finish.';
   } catch (e) {
     stopDrive.abort();
+    if (run.driving) await run.driving.catch(() => {});
     j.state = 'error';
     j.error = driveFailed ?? (e as Error).message;
   }
   console.log(`${tag} ${j.state === 'ok' ? 'signed in' : `failed: ${j.error}`}`);
+  // A sealed connector still reports signed in (its old seal): its row shows this failure until a sign-in succeeds.
+  noteSignin(j.person, j.connector, j.state === 'ok' ? null : (j.error ?? 'The sign-in did not finish.'));
   io.done(p);
   const back = new URLSearchParams({ connectorLogin: j.connector, ...(j.state === 'ok' ? { ok: '1' } : { error: (j.error ?? '').slice(0, 200) }) });
-  j.to = takeAppLogin(j.person, j.connector) ? `${APP_RETURN}?${back}` : `/?${back}`;
+  j.app = takeAppLogin(j.person, j.connector);
+  j.web = takeWebReturn(j.person, j.connector);
+  j.back = back.toString();
+  j.to = j.app ? `${APP_RETURN}?${back}` : `/?${back}`;
   j.until = Math.max(j.until, Date.now() + 5 * 60_000);
 }
 
@@ -244,17 +279,18 @@ export async function runJob(p: KitPerson, j: Job): Promise<void> {
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** The page the browser (or the iPhone's in-app sign-in) shows while the server signs in; it goes on by itself. */
-export function waitPage(email: string, statusUrl: string): string {
+export function waitPage(email: string, statusUrl: string, nonce?: string): string {
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Signing in…</title></head>
 <body style="font:16px -apple-system,system-ui,sans-serif;background:#fafaf8;color:#3d3833;display:grid;place-items:center;min-height:100vh;margin:0;text-align:center;padding:0 24px">
 <div><p style="font-weight:600">Signing in ${esc(email)}…</p><p id="s" style="color:#857d75">The server signs in to Google in its own browser. This takes up to a minute.</p></div>
-<script>
+<script${nonce ? ` nonce="${esc(nonce)}"` : ''}>
 const u = ${JSON.stringify(statusUrl)};
 async function poll() {
   try {
     const r = await fetch(u, { cache: 'no-store', credentials: 'same-origin' });
     const j = await r.json();
     if (j.to) return location.replace(j.to);
+    if (j.message) { document.getElementById('s').textContent = j.message; return; }
     if (!r.ok) { document.getElementById('s').textContent = j.error || 'This sign-in has expired. Start it again in Taskdesk.'; return; }
   } catch {}
   setTimeout(poll, 1500);
@@ -263,17 +299,35 @@ poll();
 </script></body></html>`;
 }
 
+/** The end of a finished job on the server's own sign-in address, where no web app runs: the phone app, the web app's
+ *  public name it was started on, else a line for the page. */
+export function ownAddressEnd(j: Pick<Job, 'state' | 'error' | 'to' | 'app' | 'back' | 'web'>): { to?: string; message?: string } {
+  if (j.state !== 'ok' && j.state !== 'error') return {};
+  if (j.app && j.to) return { to: j.to };
+  if (j.web && j.back) return { to: `https://${j.web}/?${j.back}` };
+  return { message: j.state === 'ok' ? 'Signed in. You can close this page and go back to Taskdesk.' : `${(j.error ?? 'The sign-in did not finish.').slice(0, 200)} Start it again in Taskdesk.` };
+}
+
 /**
- * GET /oauth/google/<connector>?t=<ticket>: the page (and the start); GET …/status?t=: { state, to? }. Only the person
- * the ticket was made for (caller checks the identity and the public host).
+ * GET /oauth/google/<connector>?t=<ticket>: the page (and the start); GET …/status?t=: { state, to?, message? }. Only
+ * the person the ticket was made for (the caller checks the identity and the public host, or on the server's own
+ * sign-in address, signinreturn.ts, takes the ticket's owner). `own`: served there (no web app to go back to; the
+ * page's script runs only with the CSP nonce given in `head`).
  */
-export function googleRoute(p: KitPerson, res: http.ServerResponse, url: URL): void {
-  const [, , , connector, sub] = url.pathname.split('/'); // '', oauth, google, connector, status?
-  const j = ticketJob(url.searchParams.get('t') ?? '', p.id, decodeURIComponent(connector ?? ''));
-  const head = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' };
+export function googleRoute(p: KitPerson, res: http.ServerResponse, url: URL, own?: { nonce: string; head: Record<string, string> }): void {
+  const [, , , rawConnector, sub] = url.pathname.split('/'); // '', oauth, google, connector, status?
+  let connector = '';
+  try {
+    connector = decodeURIComponent(rawConnector ?? '');
+  } catch {
+    connector = '';
+  }
+  const j = connector ? ticketJob(url.searchParams.get('t') ?? '', p.id, connector) : null;
+  const head = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', ...own?.head };
   if (sub === 'status') {
     res.writeHead(j ? 200 : 403, { 'content-type': 'application/json', ...head });
-    res.end(JSON.stringify(j ? { state: j.state, ...(j.to ? { to: j.to } : {}) } : { error: 'This sign-in is not yours or has expired. Start it again in Taskdesk.' }));
+    const end = j && (own ? ownAddressEnd(j) : j.to ? { to: j.to } : {});
+    res.end(JSON.stringify(j ? { state: j.state, ...end } : { error: 'This sign-in is not yours or has expired. Start it again in Taskdesk.' }));
     return;
   }
   if (!j || sub) {
@@ -283,5 +337,5 @@ export function googleRoute(p: KitPerson, res: http.ServerResponse, url: URL): v
   }
   void runJob(p, j);
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...head });
-  res.end(waitPage(j.email, `${url.pathname.replace(/\/$/, '')}/status?t=${encodeURIComponent(url.searchParams.get('t') ?? '')}`));
+  res.end(waitPage(j.email, `${url.pathname.replace(/\/$/, '')}/status?t=${encodeURIComponent(url.searchParams.get('t') ?? '')}`, own?.nonce));
 }

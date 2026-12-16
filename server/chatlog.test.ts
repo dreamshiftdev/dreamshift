@@ -59,8 +59,13 @@ test('dates for the tools: a day, a time, the end of a day, junk refused', () =>
   assert.equal(parseWhen('2026-12-03'), at('2026-12-03T00:00'));
   assert.equal(parseWhen('2026-12-03 18:30'), at('2026-12-03T18:30'));
   assert.equal(parseWhen('2026-12-03', true), at('2026-12-04T00:00') - 1);
+  assert.equal(parseWhen('2026-12-03T18:30'), at('2026-12-03T18:30'));
   assert.equal(parseWhen(undefined), undefined);
   assert.throws(() => parseWhen('yesterday'), /Not a date/);
+  // Out-of-range fields roll over inside new Date instead of failing; they are refused too.
+  for (const s of ['2026-02-31', '2026-13-01', '2026-12-03 25:10', '2026-12-03 18:60', '0026-12-03']) {
+    assert.throws(() => parseWhen(s), /Not a date/, s);
+  }
 });
 
 test('new session: only on a new chat day (from 04:00) after 4 h quiet', () => {
@@ -72,6 +77,17 @@ test('new session: only on a new chat day (from 04:00) after 4 h quiet', () => {
   assert.equal(log.newDaySession(at('2026-12-03T03:30'), at('2026-12-03T05:00')), false);
   // the same day, long quiet: no reset
   assert.equal(log.newDaySession(at('2026-12-03T06:00'), at('2026-12-03T20:00')), false);
+});
+
+test('the person\'s zone: times, the chat day and the tools\' dates are on their clock, not the server\'s', () => {
+  const IN = 'Asia/Kolkata';
+  const ist = (s: string) => Date.parse(`${s}+05:30`);
+  assert.equal(log.stamp(ist('2026-12-13T19:00'), IN), '2026-12-13 19:00');
+  assert.equal(log.chatDay(ist('2026-12-14T03:59'), IN), '2026-12-13');
+  assert.equal(log.newDaySession(ist('2026-12-13T23:00'), ist('2026-12-14T08:00'), IN), true);
+  assert.equal(parseWhen('2026-12-13 18:30', false, IN), ist('2026-12-13T18:30'));
+  assert.equal(parseWhen('2026-12-13', true, IN), ist('2026-12-14T00:00') - 1);
+  assert.equal(parseWhen('2026-12-13', false, 'America/Los_Angeles'), Date.parse('2026-12-13T00:00-08:00'));
 });
 
 test('context of a new session: threads (cut), last two days, hint to the tools', () => {
@@ -87,6 +103,20 @@ test('context of a new session: threads (cut), last two days, hint to the tools'
   assert.match(c, /just compacted/);
   assert.match(c, /hotel for Müller/);
   assert.match(c, /keep threads.md under 3000/);
+});
+
+test('threads.md is read only from inside the home on a shared server', () => {
+  const home = path.join(dir, 'home-dan');
+  const wa = path.join(home, '.claude', 'wa');
+  fs.mkdirSync(wa, { recursive: true });
+  const other = path.join(dir, 'someone-else.md');
+  fs.writeFileSync(other, 'private of someone else');
+  fs.symlinkSync(other, path.join(wa, 'threads.md'));
+  assert.equal(log.readThreads(wa, home), '');
+  assert.equal(log.readThreads(wa), 'private of someone else', 'single-user (no home given): as before');
+  fs.rmSync(path.join(wa, 'threads.md'));
+  fs.writeFileSync(path.join(wa, 'threads.md'), '- own thread');
+  assert.equal(log.readThreads(wa, home), '- own thread');
 });
 
 test('backfill: the chat tasks\' events once, before what the live log has', () => {

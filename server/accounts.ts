@@ -6,19 +6,22 @@
 // /etc/taskdesk/env; each new Claude session gets the active one (serveraccounts.ts picks it and switches at a limit).
 // Multiplayer (server mode with people.json): the accounts are in a registry with owners (serveraccounts.ts), their
 // tokens in the token store (tokenstore.ts); loginFor(person, task) picks one per turn. See the end of this file.
-import { actingPerson } from './authz.ts';
+import { actingPerson, can } from './authz.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { cleanEnv } from './env.ts';
-import { caps, hubName, isServer } from './mode.ts';
+import { caps, isServer } from './mode.ts';
+import { serverLabel } from './servername.ts';
 import { type Person, getPerson, isMultiplayer, listPeople } from './people.ts';
 import type { Ctx } from './ctx.ts';
 import { listTasks } from './store.ts';
 import { claudeInstalled } from './claudebin.ts';
-import { type SetupView, cancelSetupFlow, claudeForSetup, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
+import { cancelFullFlow, freshToken, getFullFlow, isFullFlow, scopesOf, startFullLogin, submitFullCode } from './claudelogin.ts';
+import { type SetupView, cancelSetupFlow, deleteFullLogin, writeFullLogin, claudeForSetup, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
 import { keychainDelete, keychainRead, keychainWrite } from '../kit/lib/secrets.mjs';
+import { renewSaved } from '../kit/lib/accounts.mjs';
 import {
   activeOf,
   autoSwitchOn,
@@ -122,18 +125,24 @@ function decodeG(stderr: string): string | null {
 /** Claude Code on Linux keeps its login (and MCP logins) in this file instead of the Keychain. */
 const CRED_FILE = path.join(os.homedir(), '.claude/.credentials.json');
 
-function readItem(service: string, account: string): Record<string, unknown> | null {
+/** A Keychain that asks for a password waits for the person: long enough to type it, then the read gives up. */
+const KEYCHAIN_TIMEOUT = 30_000;
+
+/** Never sync: the service has one event loop, and a connector request or a page load must not stop it (#3391). */
+async function readItem(service: string, account: string): Promise<Record<string, unknown> | null> {
   if (!caps.keychain) return service === LIVE ? readJson<Record<string, unknown> | null>(CRED_FILE, null) : null;
+  const out = await new Promise<string | null>((resolve) => {
+    execFile('security', ['find-generic-password', '-s', service, '-a', account, '-g'], { encoding: 'utf8', timeout: KEYCHAIN_TIMEOUT }, (e, _stdout, stderr) => resolve(e ? null : stderr));
+  });
   try {
-    const out = execFileSync('/bin/sh', ['-c', 'security find-generic-password -s "$1" -a "$2" -g 2>&1 >/dev/null', '_', service, account], { encoding: 'utf8' });
-    const raw = decodeG(out);
+    const raw = out && decodeG(out);
     return raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
   } catch {
     return null;
   }
 }
 
-function writeItem(service: string, account: string, value: Record<string, unknown>) {
+async function writeItem(service: string, account: string, value: Record<string, unknown>) {
   const text = JSON.stringify(value);
   if (!caps.keychain) {
     if (service !== LIVE) throw new Error('No Keychain in server mode.');
@@ -143,7 +152,7 @@ function writeItem(service: string, account: string, value: Record<string, unkno
     return;
   }
   execFileSync('security', ['add-generic-password', '-U', '-s', service, '-a', account, '-X', Buffer.from(text, 'utf8').toString('hex')], { stdio: 'ignore' });
-  const back = readItem(service, account);
+  const back = await readItem(service, account);
   if (JSON.stringify(back) !== text) throw new Error('Keychain write could not be verified.');
 }
 
@@ -179,33 +188,23 @@ async function fetchUsage(token: string): Promise<Usage | null> {
   }
 }
 
-/** A fresh access token for a saved (not active) login, written back to its slot. Null when it fails. */
+/** A fresh access token for a saved (not active) login, written back to its slot. Null when it fails. The kit renews
+ *  it (renewSaved in kit/lib/accounts.mjs): under the accounts lock, so a switch (`taskdesk use`, also the kit's own on
+ *  a limit) or the kit's 15-minute round never uses the same refresh token at the same time (a used one is gone, and
+ *  the slot or the live login would keep a dead one), and written only when nothing changed the slot meanwhile. While
+ *  the lock is taken this round shows the last usage numbers. */
 async function refreshSlot(email: string): Promise<string | null> {
-  const slot = readItem(SAVED, email);
-  const creds = slot?.claudeAiOauth as Creds | undefined;
-  if (!slot || !creds?.refreshToken) return null;
+  const creds = (await readItem(SAVED, email))?.claudeAiOauth as Creds | undefined;
+  if (!creds?.refreshToken) return null;
   if (creds.accessToken && (creds.expiresAt ?? 0) > Date.now() + 120_000) return creds.accessToken;
   try {
-    const r = await fetch(TOKEN_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: creds.refreshToken, client_id: CLIENT_ID }),
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!r.ok) return null;
-    const t = (await r.json()) as { access_token?: string; refresh_token?: string; expires_in?: number };
-    if (!t.access_token) return null;
-    const next: Creds = {
-      ...creds,
-      accessToken: t.access_token,
-      refreshToken: t.refresh_token ?? creds.refreshToken,
-      expiresAt: Date.now() + (t.expires_in ?? 3600) * 1000,
-    };
-    writeItem(SAVED, email, { ...slot, claudeAiOauth: next, savedAt: Date.now() });
-    return t.access_token;
+    const [r] = await renewSaved({ force: true, only: email });
+    if (!r?.ok) return null;
   } catch {
     return null;
   }
+  const c = (await readItem(SAVED, email))?.claudeAiOauth as Creds | undefined;
+  return c?.accessToken && (c.expiresAt ?? 0) > Date.now() + 60_000 ? c.accessToken : null;
 }
 
 const expiredLogin = (c: Creds | undefined) => {
@@ -332,7 +331,7 @@ async function listServerAccounts(refresh = false): Promise<Account[]> {
     return {
       n: i + 1,
       email: a.email,
-      org: a.org || (accounts.length > 1 ? a.label.toLowerCase() : hubName()),
+      org: a.org || (accounts.length > 1 ? a.label.toLowerCase() : serverLabel()),
       plan: a.plan,
       active: a.id === active?.id,
       expired: !!state.rejected[a.id],
@@ -353,7 +352,7 @@ function switchServerAccount(key: string): { ok: boolean; message: string } {
   state.active = a.id;
   srvSave();
   const note = isLimited(state, a.id) ? ` It is limited until ${fmtTime(state.limited[a.id])}.` : state.rejected[a.id] ? ' Claude rejected its token: run claude setup-token again.' : '';
-  return { ok: true, message: `New tasks use ${a.email}.${note}` };
+  return { ok: true, message: `New chats use ${a.email}.${note}` };
 }
 
 /** Claude reported usage numbers, all below 100 %. */
@@ -363,7 +362,7 @@ const hasRoom = (u: Usage) => !!(u.fiveHour || u.sevenDay) && [u.fiveHour, u.sev
  * minutes). One run at a time: two refreshes of one token would break the login. */
 export function listAccounts(refresh = false): Promise<Account[]> {
   if (isServer()) {
-    inflight ??= (srvAccounts().length ? listServerAccounts(refresh) : Promise.resolve([{ n: 1, email: 'server token', org: hubName(), plan: '', active: true, expired: true, usage: null, source: 'none' as const }])).finally(() => {
+    inflight ??= (srvAccounts().length ? listServerAccounts(refresh) : Promise.resolve([{ n: 1, email: 'server token', org: serverLabel(), plan: '', active: true, expired: true, usage: null, source: 'none' as const }])).finally(() => {
       inflight = null;
     });
     return inflight;
@@ -386,10 +385,10 @@ async function load(): Promise<Account[]> {
     let usage: Usage | null = null;
     let expired = false;
     if (active) {
-      const c = readItem(LIVE, user())?.claudeAiOauth as Creds | undefined;
+      const c = (await readItem(LIVE, user()))?.claudeAiOauth as Creds | undefined;
       if (c?.accessToken && (c.expiresAt ?? 0) > Date.now() + 60_000) usage = await fetchUsage(c.accessToken);
     } else {
-      const c = readItem(SAVED, a.email)?.claudeAiOauth as Creds | undefined;
+      const c = (await readItem(SAVED, a.email))?.claudeAiOauth as Creds | undefined;
       expired = expiredLogin(c);
       const old = cache[a.email];
       if (!expired && (!old || Date.now() - old.at > REFRESH_EVERY)) {
@@ -417,7 +416,7 @@ async function load(): Promise<Account[]> {
 async function loadLiveOnly(): Promise<Account[]> {
   const me = cliLogin();
   if (!me) return [];
-  const c = readItem(LIVE, user())?.claudeAiOauth as Creds | undefined;
+  const c = (await readItem(LIVE, user()))?.claudeAiOauth as Creds | undefined;
   const usage = c?.accessToken && (c.expiresAt ?? 0) > Date.now() + 60_000 ? await fetchUsage(c.accessToken) : null;
   if (usage) saveUsage(me.email, usage);
   const shown = usage ?? loadCache()[me.email] ?? null;
@@ -440,7 +439,7 @@ export function cliLogin(): { email: string; org: string; plan: string } | null 
   if (isServer()) {
     const { accounts, state } = srv();
     const a = activeOf(accounts, state);
-    return a ? { email: a.email, org: a.org || (accounts.length > 1 ? a.label.toLowerCase() : hubName()), plan: a.plan } : null;
+    return a ? { email: a.email, org: a.org || (accounts.length > 1 ? a.label.toLowerCase() : serverLabel()), plan: a.plan } : null;
   }
   const o = claudeJson().oauthAccount as { emailAddress?: string; organizationName?: string; planDisplayName?: string } | undefined;
   return o?.emailAddress ? { email: o.emailAddress, org: o.organizationName ?? '', plan: o.planDisplayName ?? '' } : null;
@@ -519,9 +518,17 @@ export async function chromeAccount(): Promise<{ email: string; profile: string;
  * do not: the account still works on its other models and within its 5-hour and weekly windows. */
 export const limitIsAccountWide = (type: string | undefined | null) => !type || type === 'five_hour' || type === 'seven_day' || type === 'seven_day_overage_included';
 
+type LimitInfo = { status?: string; resetsAt?: number; rateLimitType?: string; utilization?: number; overageStatus?: string; isUsingOverage?: boolean };
+/** A refused limit that really stops the turns: not when extra usage pays for them. Claude Code goes on by itself then
+ * (`isUsingOverage`: status rejected and overage allowed), e.g. a company account whose organization pays for usage
+ * past the included allowance; marking it limited stopped tasks on an account that works (weekly window at 1 %). */
+export const limitStops = (info: LimitInfo) =>
+  info.status === 'rejected' && info.isUsingOverage !== true && info.overageStatus !== 'allowed' && info.overageStatus !== 'allowed_warning';
+
 /** A rate_limit_event from a session: keep it as the account's last known usage (the session's account in server mode,
  * else the active one). In server mode an exhausted account is limited until its reset (and auto-switch moves on). */
-export function noteRateLimit(info: { status?: string; resetsAt?: number; rateLimitType?: string; utilization?: number }, account: string | null = null) {
+export function noteRateLimit(info: LimitInfo, account: string | null = null) {
+  if (info.status === 'rejected' && !limitStops(info)) return; // extra usage pays: the account goes on
   if (isServer() && info.status === 'rejected' && !limitIsAccountWide(info.rateLimitType)) console.warn(`taskdesk: ${account ?? 'active account'} was refused for a ${info.rateLimitType} limit only; the account stays usable`);
   if (isServer() && mp()) return mpRateLimit(info, account);
   if (isServer() && info.status === 'rejected' && limitIsAccountWide(info.rateLimitType)) serverLimitHit(account, toMs(info.resetsAt));
@@ -561,7 +568,7 @@ export function accountLoginCommand(email: string, method: unknown = 'subscripti
   const hint = e ? ` --email ${shellQuote(e)}` : '';
   // Every sign-in runs Claude Code: without it, it could only end in "Login did not finish" (a fresh computer).
   const cli = claudeForSetup();
-  if (!cli || !claudeInstalled()) throw new Error('Claude Code is not installed on this computer yet. Install it first (the welcome tour’s “Install what Taskdesk needs”), then sign in.');
+  if (!cli || !claudeInstalled()) throw new Error('Claude Code is not installed on this computer yet. Install it first (the welcome tour’s AI account step installs it when you pick Claude), then sign in.');
   // The kit's sign-in runs this same Claude Code (TASKDESK_CLAUDE, `claudeCli` in kit/lib/accounts.mjs): also one
   // from nvm, volta, bun or mise that only the PATH lookup found.
   if (method === 'subscription') return `TASKDESK_CLAUDE=${shellQuote(cli)} ${shellQuote(KIT)} account add${hint}`;
@@ -580,12 +587,12 @@ export async function switchAccount(email: string, chrome: boolean): Promise<{ o
   if (local.accounts.some((a) => a.email === e)) {
     if (!readLocalToken(e)) return { ok: false, message: `${e} has no token; add it again.` };
     saveLocalIndex({ ...local, active: e });
-    return { ok: true, message: `New tasks use ${e}. The terminal keeps its own login.` };
+    return { ok: true, message: `New chats use ${e}. The terminal keeps its own login.` };
   }
   // Without saved logins of the kit: back to the computer's own Claude login.
   if (local.active && !loadIndex().accounts.length && cliLogin()?.email.toLowerCase() === e) {
     saveLocalIndex({ ...local, active: null });
-    return { ok: true, message: `New tasks use ${email}.` };
+    return { ok: true, message: `New chats use ${email}.` };
   }
   if (!loadIndex().accounts.some((a) => a.email === email)) return { ok: false, message: 'Unknown account.' };
   const r = await kit(['use', email, '--terminal']);
@@ -607,11 +614,17 @@ let liveRefresh: Promise<string | null> | null = null;
 
 /** The Keychain item of the live login, read and written whole (Claude Code keeps MCP logins in it too). */
 export const readLive = () => readItem(LIVE, user());
-export function updateLive(change: (item: Record<string, unknown>) => void) {
-  const item = readLive();
-  if (!item) throw new Error('No Claude Code login on this computer.');
-  change(item);
-  writeItem(LIVE, user(), item);
+let liveWrites: Promise<unknown> = Promise.resolve();
+/** Read, change and write it, one update after the other: two at once would each write back the other's old copy. */
+export function updateLive(change: (item: Record<string, unknown>) => void): Promise<void> {
+  const run = liveWrites.then(async () => {
+    const item = await readLive();
+    if (!item) throw new Error('No Claude Code login on this computer.');
+    change(item);
+    await writeItem(LIVE, user(), item);
+  });
+  liveWrites = run.catch(() => {});
+  return run;
 }
 
 /** A refreshed login that could not be written to the Keychain: kept here, so the new token is not lost. */
@@ -619,20 +632,20 @@ let unsaved: Creds | null = null;
 let unsavedFrom: string | null = null;
 
 /** An access token of this Mac's active Claude login with at least PLACE_MIN_LEFT to go (null: no usable login). */
-export function placeClaudeToken(): Promise<string | null> {
-  if (isServer()) return Promise.resolve(serverToken());
+export async function placeClaudeToken(): Promise<string | null> {
+  if (isServer()) return serverToken();
   const t = localActive();
-  if (t) return Promise.resolve(t.token);
+  if (t) return t.token;
   const fresh = (x?: Creds | null) => !!x?.accessToken && (x.expiresAt ?? 0) - Date.now() > PLACE_MIN_LEFT;
   const valid = (x?: Creds | null) => (x?.accessToken && (x.expiresAt ?? Infinity) > Date.now() + 60_000 ? x.accessToken : null);
-  const c = readLive()?.claudeAiOauth as Creds | undefined;
-  if (unsaved && c?.refreshToken === unsavedFrom && fresh(unsaved)) return Promise.resolve(unsaved.accessToken!);
-  if (!c?.accessToken) return Promise.resolve(null);
-  if (fresh(c) || !c.refreshToken) return Promise.resolve(valid(c));
+  const c = (await readLive())?.claudeAiOauth as Creds | undefined;
+  if (unsaved && c?.refreshToken === unsavedFrom && fresh(unsaved)) return unsaved.accessToken!;
+  if (!c?.accessToken) return null;
+  if (fresh(c) || !c.refreshToken) return valid(c);
   liveRefresh ??= (async () => {
     try {
       // Claude Code here may have refreshed it a moment ago: then use that and do not refresh again.
-      const again = readLive()?.claudeAiOauth as Creds | undefined;
+      const again = (await readLive())?.claudeAiOauth as Creds | undefined;
       if (again?.refreshToken !== c.refreshToken) return fresh(again) ? again!.accessToken! : valid(again);
       const r = await fetch(TOKEN_URL, {
         method: 'POST',
@@ -647,7 +660,7 @@ export function placeClaudeToken(): Promise<string | null> {
       // The old refresh token is used up now: the new one must reach the Keychain, else Claude Code here signs out.
       for (let i = 0; i < 3; i++) {
         try {
-          updateLive((item) => {
+          await updateLive((item) => {
             const now = (item.claudeAiOauth ?? {}) as Creds;
             if (now.refreshToken !== c.refreshToken) return; // another account or another refresh: keep that one
             item.claudeAiOauth = { ...now, ...next };
@@ -675,6 +688,8 @@ export function placeClaudeToken(): Promise<string | null> {
 }
 
 let ghCache: { at: number; token: string | null } | null = null;
+/** After a GitHub sign-in or sign-out: new sessions read gh's token again instead of a copy from before. */
+export const forgetGhToken = () => void (ghCache = null);
 /** The GitHub CLI login of this Mac (null without one). */
 export function placeGhToken(): string | null {
   if (ghCache && Date.now() - ghCache.at < 10 * 60_000) return ghCache.token;
@@ -871,12 +886,12 @@ function tokenOf(a: RegAccount): string | null {
 
 /** A token that may read an account's plan (fees.ts `detectPlan`): on a shared server the registry account's own, else
  *  Claude Code's current login while it is valid. Stays in the service; never logged or returned. */
-export function planTokenOf(id: string): string | null {
+export async function planTokenOf(id: string): Promise<string | null> {
   if (isMultiplayer()) {
     const a = loadRegistry().accounts.find((x) => x.id === id);
     return a ? tokenOf(a) : null;
   }
-  const c = readItem(LIVE, user())?.claudeAiOauth as Creds | undefined;
+  const c = (await readItem(LIVE, user()))?.claudeAiOauth as Creds | undefined;
   return c?.accessToken && (c.expiresAt ?? 0) > Date.now() + 60_000 ? c.accessToken : null;
 }
 
@@ -888,7 +903,7 @@ export const accountOrderOf = (person: string): string[] => readPersonOrder(pers
  * usable account of the owner's order that the owner may use; null when there is none. Single-user (person null, or no
  * people.json): today's choice (the active account; on the Mac no env, accountId '').
  */
-export async function loginFor(person: string | null, task?: { accountPin?: string | null }): Promise<{ accountId: string; secrets: Record<string, string> } | null> {
+export async function loginFor(person: string | null, task?: { accountPin?: string | null }): Promise<{ accountId: string; secrets: Record<string, string>; env?: Record<string, string> } | null> {
   if (!mp()) {
     const l = claudeLogin();
     return { accountId: l.account ?? '', secrets: l.env };
@@ -899,8 +914,33 @@ export async function loginFor(person: string | null, task?: { accountPin?: stri
     const x = r.accounts.find((y) => y.id === id);
     return !!x && !!tokenOf(x);
   });
+  if (a?.full) return fullLoginFor(a, person);
   const token = a ? tokenOf(a) : null;
   return a && token ? { accountId: a.id, secrets: { CLAUDE_CODE_OAUTH_TOKEN: token } } : null;
+}
+
+/**
+ * A full login's turn (claudelogin.ts): its access token, renewed first when it ends soon, and for its owner's own
+ * tasks the scopes, so Claude Code loads their claude.ai connectors (CLAUDE_CODE_OAUTH_SCOPES is plain env, not a
+ * secret). A renewal Claude refuses for good marks the account rejected (the owner signs it in again); the turn then
+ * goes on with their next account.
+ */
+async function fullLoginFor(a: RegAccount, person: string): Promise<{ accountId: string; secrets: Record<string, string>; env?: Record<string, string> } | null> {
+  let token: string | null;
+  try {
+    token = await freshToken(a.id);
+  } catch (e) {
+    console.error(`taskdesk: could not renew the full login of account ${a.id} (${(e as Error).message})`);
+    if ((e as { grant?: boolean }).grant) {
+      mpTokenRejected(a.id, person, true);
+      const next = accountFor(person);
+      return next ? loginFor(person, { accountPin: next.id }) : null;
+    }
+    token = tokenOf(a);
+  }
+  if (!token) return null;
+  const scopes = a.owner === person ? scopesOf(a.id) : null;
+  return { accountId: a.id, secrets: { CLAUDE_CODE_OAUTH_TOKEN: token }, ...(scopes ? { env: { CLAUDE_CODE_OAUTH_SCOPES: scopes } } : {}) };
 }
 
 /**
@@ -965,6 +1005,20 @@ export function claudeConfigured(person: string | null): boolean {
 }
 
 /**
+ * Like claudeConfigured, for a card watch (cardwatch.ts): from the account list only, never a token read. A shared
+ * server: an account the person may use that Claude has not rejected; a single-user server: its env accounts or Claude
+ * Code's login file being there.
+ */
+export function claudeSignedInQuiet(person: string | null): boolean {
+  if (process.env.TASKDESK_DEMO === '1') return true;
+  // Names only: Claude Code's login entry in ~/.claude.json, or the active account of the account list; never the
+  // Keychain token (activeAccount would read it).
+  if (!isServer()) return !!cliLogin() || !!activeEmail();
+  if (!mp()) return srv().accounts.length > 0 || fs.existsSync(CRED_FILE);
+  return !!person && registry().accounts.some((a) => mayUse(a, person) && !a.rejected);
+}
+
+/**
  * Has this person any Claude account at all on a shared server (also one that is limited, broken or rejected)? False
  * on a fresh server before anyone added one: a task then says "no model connected", not "hit its usage limit" (#1336).
  */
@@ -999,10 +1053,11 @@ function rejected(a: { id: string; email: string; owner: string }, person: strin
   }
 }
 
-function mpTokenRejected(account: string, person: string | null): null {
+function mpTokenRejected(account: string, person: string | null, confirmed = false): null {
   const r = registry();
   const a = r.accounts.find((x) => x.id === account);
   if (!a || a.rejected) return null;
+  if (a.full && !confirmed && !renewInstead(a.id, person)) return null;
   regMarkRejected(r, account);
   regSave();
   rejected(a, person);
@@ -1018,7 +1073,13 @@ function mpTokenRejected(account: string, person: string | null): null {
 export function accountProblemHit(account: string, problem: { reason: string; auth: boolean }, person: string | null): { from: string; next: string | null } | null {
   if (!mp()) return null;
   const r = registry();
-  const wasRejected = !!r.accounts.find((x) => x.id === account)?.rejected;
+  const was = r.accounts.find((x) => x.id === account);
+  const wasRejected = !!was?.rejected;
+  // A full login's access token may only have run out (a long session): a renewal settles it without a re-login.
+  if (problem.auth && was?.full && !wasRejected && !renewInstead(account, person)) {
+    const next = accountFor(person);
+    return { from: accountName(was), next: next ? accountName(next) : null };
+  }
   const a = regMarkProblem(r, account, problem.reason);
   if (!a) return null;
   if (problem.auth) regMarkRejected(r, account);
@@ -1027,6 +1088,26 @@ export function accountProblemHit(account: string, problem: { reason: string; au
   const next = accountFor(person);
   console.warn(`taskdesk: account ${account} cannot be used (${problem.reason}); ${next ? `its people's next turns use their next account` : 'no other account'}`);
   return { from: accountName(a), next: next ? accountName(next) : null };
+}
+
+/**
+ * A full login (claudelogin.ts) that Claude refused: its access token may only have run out (a session longer than the
+ * token, or a renewal that failed for the network). Renews now in the background: it works, nothing is marked; Claude
+ * refuses the refresh token, the account is marked rejected then (with the re-login hook). Returns false when a renewal
+ * takes over (the caller marks nothing), true when the account is to be marked now (a renewal of it failed just now).
+ */
+const renewFailed = new Map<string, number>();
+function renewInstead(id: string, person: string | null): boolean {
+  if (Date.now() - (renewFailed.get(id) ?? 0) < 60_000) return true;
+  void freshToken(id, true).then(
+    () => accountWorked(id),
+    (e) => {
+      renewFailed.set(id, Date.now());
+      console.error(`taskdesk: could not renew the full login of account ${id} (${(e as Error).message})`);
+      if ((e as { grant?: boolean }).grant) mpTokenRejected(id, person, true);
+    },
+  );
+  return false;
 }
 
 /** Multiplayer: a turn on the account worked: a problem noted on it before is over. */
@@ -1047,7 +1128,7 @@ export function checkAccountAgain(ctx: Ctx, key: string) {
   regSave();
 }
 
-function mpRateLimit(info: { status?: string; resetsAt?: number; rateLimitType?: string; utilization?: number }, account: string | null) {
+function mpRateLimit(info: LimitInfo, account: string | null) {
   if (!account) return;
   if (info.status === 'rejected' && limitIsAccountWide(info.rateLimitType)) mpLimitHit(account, toMs(info.resetsAt), false);
   const a = registry().accounts.find((x) => x.id === account);
@@ -1093,6 +1174,8 @@ export type AccountView = Account & {
   rank: number | null;
   hasToken: boolean;
   importedFromEnv: boolean;
+  /** A full login of its owner: their tasks get their claude.ai connectors (claudelogin.ts). */
+  connectors: boolean;
   tasks: { id: string; title: string; owner: string | null }[];
 };
 
@@ -1132,6 +1215,10 @@ async function checkAccount(a: RegAccount): Promise<CheckResult> {
   const running = mpChecking.get(a.id);
   if (running) return running;
   const p = (async (): Promise<CheckResult> => {
+    if (a.full) {
+      const ended = await freshToken(a.id).then(() => null, (e: Error & { grant?: boolean }) => (e.grant ? e.message : null));
+      if (ended) return { kind: 'problem', auth: true, reason: `The claude.ai login has ended (${ended}). Sign it in again.` };
+    }
     const token = tokenOf(a);
     if (!token) return { kind: 'unknown' };
     if (!a.problem && !a.rejected && !((a.limited ?? 0) > Date.now())) {
@@ -1148,11 +1235,13 @@ async function checkAccount(a: RegAccount): Promise<CheckResult> {
 async function checkAccounts(r: Registry, force = false): Promise<Set<string>> {
   const now = Date.now();
   const checked = new Set<string>();
-  const results = await Promise.all(r.accounts.map((a) => (force ? !!tokenOf(a) : dueForCheck(a, now)) ? checkAccount(a) : null));
+  const snap = [...r.accounts];
+  const results = await Promise.all(snap.map((a) => (force ? !!tokenOf(a) : dueForCheck(a, now)) ? checkAccount(a) : null));
+  const live = new Set(registry().accounts);
   let changed = false;
-  r.accounts.forEach((a, i) => {
+  snap.forEach((a, i) => {
     const res = results[i];
-    if (!res) return;
+    if (!res || !live.has(a)) return;
     if (res.kind === 'unknown') return void mpUsageFailed.set(a.id, now);
     mpUsageFailed.delete(a.id);
     const had = !!a.problem;
@@ -1176,7 +1265,9 @@ export async function listAccountsFor(ctx: Ctx, opts: { refresh?: boolean } = {}
   const askUsage = !/^(0|off|false|no)$/i.test(process.env.TASKDESK_ACCOUNT_USAGE ?? '');
   const checked = askUsage ? await checkAccounts(r, opts.refresh) : new Set<string>();
   const active = accountFor(person);
-  const working = listTasks().filter((t) => t.status === 'working' && t.account);
+  // Only the tasks the asker may read: someone else's Inbox conversation or WhatsApp chat is its owner's alone, and its
+  // title (a mail's subject) must not show here either (`can` in authz.ts, as `tasksFor` does for the list).
+  const working = listTasks().filter((t) => t.status === 'working' && t.account && can(ctx, t, 'read'));
   const order = person ? orderFor(r, person, accountOrderOf(person)).map((a) => a.id) : [];
   const hasTok = r.accounts.map((a) => !!tokenOf(a));
   return r.accounts.map((a, i) => {
@@ -1210,6 +1301,7 @@ export async function listAccountsFor(ctx: Ctx, opts: { refresh?: boolean } = {}
       rank: order.includes(a.id) ? order.indexOf(a.id) : null,
       hasToken: hasTok[i],
       importedFromEnv: !!a.importedFromEnv,
+      connectors: !!a.full,
       tasks: working.filter((t) => t.account === a.id).map((t) => ({ id: t.id, title: t.title, owner: t.owner ?? null })),
     };
   });
@@ -1241,10 +1333,12 @@ export function setAccountSharing(ctx: Ctx, key: string, change: { owner?: unkno
   const p = me(ctx);
   const a = accountByKey(key);
   if (!mayManage(a, p, 'sharing')) throw new Forbidden('Only an admin can change who owns or shares an account.');
+  if (a.full) throw new Error('This account brings its owner\'s claude.ai connectors, so it stays theirs alone. Add the account without connectors to share it.');
   if (change.owner !== undefined) {
     const o = String(change.owner).toLowerCase();
     if (!validOwner(o)) throw new Error(`No person "${o}".`);
     a.owner = o;
+    if (o === COMPANY && change.sharedWith === undefined && a.sharedWith.length === 0) a.sharedWith = ['*'];
   }
   if (change.sharedWith !== undefined) {
     if (!Array.isArray(change.sharedWith)) throw new Error('sharedWith is a list of person ids (or "*").');
@@ -1303,7 +1397,7 @@ export function useAccountFirst(ctx: Ctx, key: string): { ok: boolean; message: 
   writePersonOrder(p.id, [a.id, ...rest]);
   const note =
     (a.limited ?? 0) > Date.now() ? ` It is limited until ${fmtTime(a.limited!)}.` : a.rejected ? ' Claude rejected its token: sign it in again.' : a.problem ? ` It is skipped: ${a.problem.reason}` : '';
-  return { ok: true, message: `Your new tasks use ${a.email}.${note}` };
+  return { ok: true, message: `Your new chats use ${a.email}.${note}` };
 }
 
 /** Admin: the env line of an imported token is removed; the store alone holds it from now on. */
@@ -1323,6 +1417,7 @@ export function removeAccountMp(ctx: Ctx, key: string) {
   const a = accountByKey(key);
   if (!mayManage(a, p, 'token')) throw new Forbidden('Only its owner or an admin can remove an account.');
   deleteToken(a.id);
+  deleteFullLogin(a.id);
   const r = registry();
   r.accounts = r.accounts.filter((x) => x.id !== a.id);
   // Its token line may still be in the service env: it is never imported again (adding the account again undoes this).
@@ -1340,10 +1435,11 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
  */
 /** `own` (Taskdesk's own callers only, never from a request body): the account becomes the person's own, shared with
  *  nobody (the sign-in after the move from their computer: their private subscription, movedsignin.ts). */
-export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email?: unknown; plan?: unknown; owner?: unknown; sharedWith?: unknown }, opts: { own?: boolean } = {}): Promise<SetupView> {
+export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email?: unknown; plan?: unknown; owner?: unknown; sharedWith?: unknown; connectors?: unknown }, opts: { own?: boolean } = {}): Promise<SetupView> {
   const p = me(ctx);
   if (!mp()) throw new Error('Adding accounts here works on a shared server only.');
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  if (body.connectors === true || (body.account !== undefined && accountByKey(String(body.account)).full)) return startConnectorsLogin(p, body);
   if (body.account !== undefined) {
     const a = accountByKey(String(body.account));
     if (!mayManage(a, p, 'token')) throw new Forbidden('Only its owner or an admin can sign this account in again.');
@@ -1399,6 +1495,67 @@ export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email
 }
 
 /**
+ * "Use my claude.ai connectors": a full Claude login (claudelogin.ts) of the person's own account, theirs alone. Their
+ * account that is here already as their own and shared with nobody becomes the full login; an account of the company
+ * or a shared one stays as it is and the full login is an account of its own next to it (`<id>-connectors`), so the
+ * others keep theirs. Either way it goes first in the person's order. Signing a full account in again runs it too.
+ */
+function startConnectorsLogin(p: Person, body: { account?: unknown; email?: unknown; plan?: unknown }): SetupView {
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  let id: string;
+  let email: string;
+  let make: RegAccount | null = null;
+  if (body.account !== undefined) {
+    const a = accountByKey(String(body.account));
+    if (a.owner !== p.id) throw new Forbidden('Only its owner can sign this account in: it brings their claude.ai connectors.');
+    if (!a.full && a.sharedWith.length) throw new Error('This account is shared, so it cannot bring your claude.ai connectors. Add it again with "Bring my claude.ai connectors" on: that makes an account for you alone next to it.');
+    id = a.id;
+    email = a.email.toLowerCase();
+    if (!EMAIL.test(email)) throw new Error('This account has no email address here. Add it again with its email.');
+  } else {
+    email = str(body.email).toLowerCase();
+    if (!EMAIL.test(email)) throw new Error('Enter the email address of your Claude account.');
+    const base = accountIdOf(email);
+    const r = registry();
+    const mine = r.accounts.find((a) => a.email.toLowerCase() === email && a.owner === p.id && (a.full || !a.sharedWith.length));
+    if (mine?.full) throw new Error(`${email} brings your connectors already. Sign it in again instead.`);
+    if (mine) id = mine.id;
+    else {
+      id = r.accounts.some((a) => a.id === base) ? `${base}-connectors`.slice(0, 63) : base;
+      if (r.accounts.some((a) => a.id === id)) throw new Error(`${email} is added already. Sign it in again instead.`);
+      make = { id, label: id.toUpperCase().replace(/-/g, '_'), email, plan: str(body.plan), org: '', owner: p.id, sharedWith: [], full: true };
+    }
+  }
+  return startFullLogin({
+    startedBy: p.id,
+    email,
+    onLogin: (access, login) => {
+      const r = registry();
+      let a = r.accounts.find((x) => x.id === id);
+      // Things may have changed during the sign-in: never take over an account that is no longer this person's own.
+      if (make && a) throw new Error(`${email} was added meanwhile. Start again.`);
+      if (a && !(a.owner === p.id && (a.full || !a.sharedWith.length))) throw new Error('This account is no longer yours alone. Start again.');
+      if (!a) {
+        if (!make) throw new Error('The account is gone. Start again.');
+        r.accounts.push(make);
+        a = make;
+      }
+      if (r.removed?.includes(id)) r.removed = r.removed.filter((x) => x !== id);
+      writeFullLogin(id, access, login);
+      a.full = true;
+      a.owner = p.id;
+      a.sharedWith = [];
+      a.rejected = null;
+      a.problem = null;
+      a.limited = null;
+      regSave();
+      writePersonOrder(p.id, [id, ...accountOrderOf(p.id).filter((x) => x !== id)]);
+      return id;
+    },
+  });
+}
+
+/**
  * The move from the person's computer (routes/joinhandover.ts): a setup-token account the computer had becomes the
  * person's own account here (owner the person, shared with nobody; they can share it in ⇧A). An account this server
  * has already stays as it is. Returns what happened; never the token.
@@ -1442,15 +1599,52 @@ export async function adoptMovedAccount(personId: string, a: { email: string; pl
   return 'added';
 }
 
+/**
+ * "Use Claude from <computer>" (claudefromcomputer.ts): the long-lived setup-token token the person's computer made for
+ * this server becomes their own account here, as a moved one does (`adoptMovedAccount`). Their own account that is here
+ * already gets the new token (signed in again). An account of someone else or of the company stays as it is: then
+ * this fails with why. Returns the account's email; never the token.
+ */
+export async function adoptComputerAccount(personId: string, a: { email: string | null; token: string }): Promise<string> {
+  if (!mp() || !getPerson(personId)) throw new Error('This works on a shared server only.');
+  const token = String(a.token ?? '').trim();
+  if (!isClaudeToken(token)) throw new Error('That is not a Claude key.');
+  const email = String(a.email ?? '').trim().toLowerCase() || (await tokenEmail(token)) || '';
+  if (!EMAIL.test(email)) throw new Error('Could not tell which Claude account this is. Sign in with Claude here instead.');
+  const id = accountIdOf(email);
+  const had = registry().accounts.find((x) => x.id === id || x.email.toLowerCase() === email);
+  if (had) {
+    if (had.owner !== personId) throw new Error(`${email} is on this server already as someone else's or the company's account. Ask an admin to share it with you.`);
+    // A setup-token replaces a full login (claudelogin.ts): the claude.ai connectors go with it.
+    if (had.full) {
+      deleteFullLogin(had.id);
+      had.full = false;
+    }
+    writeToken(had.id, token);
+    had.rejected = null;
+    had.problem = null;
+    had.limited = null;
+    regSave();
+    return email;
+  }
+  const r = await adoptMovedAccount(personId, { email, token });
+  if (r === 'mismatch') throw new Error(`The key is for another Claude account than ${email}. Authorize with ${email} in the browser on your computer.`);
+  if (r !== 'added' && r !== 'known') throw new Error('This server could not keep the key.');
+  return email;
+}
+
 function myFlow(ctx: Ctx, id: string): SetupView {
   const p = me(ctx);
-  const f = getSetupFlow(id);
-  if (!f || (f.startedBy !== p.id && !p.admin)) throw new Error('No such sign-in.');
+  const f = getSetupFlow(id) ?? getFullFlow(id);
+  // A full login's flow is its owner's alone (it ends in their connectors); an admin may follow setup-token flows.
+  if (!f || (f.startedBy !== p.id && (!p.admin || isFullFlow(id)))) throw new Error('No such sign-in.');
   return f;
 }
 export const addAccountStatus = (ctx: Ctx, id: string) => myFlow(ctx, id);
 export const addAccountCode = (ctx: Ctx, id: string, code: string) => (myFlow(ctx, id), submitSetupCode(id, code));
-export const addAccountCancel = (ctx: Ctx, id: string) => (myFlow(ctx, id), cancelSetupFlow(id));
+/** The code of either sign-in: setup-token's (answers at once) or a full login's (answers once the code is checked). */
+export const addAccountCodeAny = async (ctx: Ctx, id: string, code: string) => (myFlow(ctx, id), isFullFlow(id) ? await submitFullCode(id, code) : submitSetupCode(id, code));
+export const addAccountCancel = (ctx: Ctx, id: string) => (myFlow(ctx, id), isFullFlow(id) ? cancelFullFlow(id) : cancelSetupFlow(id));
 
 /** For tests: forget the registry read from disk. */
 export const _resetRegistry = () => void (reg = null);
@@ -1473,86 +1667,3 @@ let reloginStarter: ((a: { id: string; email: string; owner: string }, person: s
 /** index.ts: how to start a re-login run (relogin.ts), kept out of this module's imports. */
 export const setReloginStarter = (fn: typeof reloginStarter) => void (reloginStarter = fn);
 
-// ---- Private sessions on the Mac (privatelogin.ts): the person's Claude accounts of this server ----
-
-/** Accounts a person's private sessions skip until then (ms), from their Mac's reports. Only their own picks: a report from a Mac never marks an account for anyone else. */
-const macSkips = new Map<string, Map<string, number>>();
-/** The longest a report from the Mac keeps an account out (a reset time further away is cut to this). */
-const MAC_SKIP_MAX_MS = 7 * 24 * 3_600_000;
-/** An account problem the Mac saw (the server did not check it): skipped this long, then tried again. */
-const MAC_PROBLEM_MS = 30 * 60_000;
-const skipKey = (person: string | null) => person ?? '';
-function macSkipped(person: string | null, account: string, now = Date.now()): boolean {
-  const until = macSkips.get(skipKey(person))?.get(account) ?? 0;
-  return until > now;
-}
-
-/**
- * The login a private session on the person's paired Mac gets for one turn: picked like for their tasks here (only an
- * account they may use, not limited or rejected here), minus the accounts their Mac reported. The token goes only to
- * that Mac's channel (macchannel.ts), like the token of a server session that runs on the Mac.
- */
-export async function loginForMac(person: string | null, now = Date.now()): Promise<{ account: string; email: string; token: string } | null> {
-  if (!isServer()) return null;
-  if (mp()) {
-    if (!person || !getPerson(person)) return null;
-    const r = registry();
-    const a = pickForPerson(r, person, accountOrderOf(person), null, (id) => {
-      const x = r.accounts.find((y) => y.id === id);
-      return !!x && !!tokenOf(x) && !macSkipped(person, id, now);
-    });
-    const token = a ? tokenOf(a) : null;
-    return a && token ? { account: a.id, email: accountName(a), token } : null;
-  }
-  const { accounts, state } = srv();
-  const a = accounts.find((x) => x.token && !state.rejected[x.id] && !isLimited(state, x.id, now) && !macSkipped(person, x.id, now));
-  return a ? { account: a.id, email: accountName(a), token: a.token } : null;
-}
-
-/** What the private window on the Mac shows of the server's Claude accounts (no tokens). */
-export type MacAccountView = { id: string; name: string; plan: string; usage: Usage | null; state: 'ok' | 'limited' | 'problem'; until: number | null; problem: string | null };
-
-/**
- * The Claude accounts of this server a person's private sessions can use, in the order loginForMac picks them: their
- * usage as this server knows it, and whether the server or their Mac's reports keep one out for now. No tokens.
- */
-export function accountsForMac(person: string | null, now = Date.now()): MacAccountView[] {
-  if (!isServer()) return [];
-  const skip = (id: string) => macSkips.get(skipKey(person))?.get(id) ?? 0;
-  if (mp()) {
-    if (!person || !getPerson(person)) return [];
-    const r = registry();
-    return orderFor(r, person, accountOrderOf(person))
-      .filter((a) => mayUse(a, person) && !!tokenOf(a))
-      .map((a) => {
-        const limited = Math.max((a.limited ?? 0) > now ? a.limited! : 0, skip(a.id) > now ? skip(a.id) : 0);
-        const problem = a.rejected ? 'Claude rejected its token.' : (a.problem?.reason ?? null);
-        return { id: a.id, name: accountName(a), plan: a.plan, usage: a.usage ? shownUsage(resetPassed(a.usage), a.plan) : null, state: problem ? 'problem' : limited ? 'limited' : 'ok', until: limited || null, problem };
-      });
-  }
-  const { accounts, state } = srv();
-  return accounts
-    .filter((a) => a.token)
-    .map((a) => {
-      const limited = Math.max(isLimited(state, a.id, now) ? state.limited[a.id] : 0, skip(a.id) > now ? skip(a.id) : 0);
-      const problem = state.rejected[a.id] ? 'Claude rejected its token.' : null;
-      return { id: a.id, name: accountName(a), plan: a.plan, usage: null, state: problem ? 'problem' : limited ? 'limited' : 'ok', until: limited || null, problem };
-    });
-}
-
-/**
- * A private session on the Mac hit a usage limit or a problem with an account loginForMac gave to that Mac. It counts
- * only for this person's private sessions (macSkips): the Mac's word is not checked here, so it never marks the
- * account limited or rejected for anyone else. A limit keeps it out until its reset (at most MAC_SKIP_MAX_MS), a problem for MAC_PROBLEM_MS.
- */
-export function macAccountReport(person: string | null, account: string, what: { limit?: { resetsAt: number | null } } | { problem: true }, now = Date.now()): void {
-  if (!isServer() || !account) return;
-  const until =
-    'problem' in what
-      ? now + MAC_PROBLEM_MS
-      : Math.min(now + MAC_SKIP_MAX_MS, what.limit?.resetsAt && what.limit.resetsAt > now ? what.limit.resetsAt : now + UNKNOWN_RESET_MS);
-  const map = macSkips.get(skipKey(person)) ?? new Map<string, number>();
-  for (const [id, t] of map) if (t <= now) map.delete(id);
-  map.set(account, until);
-  macSkips.set(skipKey(person), map);
-}

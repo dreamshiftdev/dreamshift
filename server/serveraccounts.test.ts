@@ -126,8 +126,12 @@ test('AUTH_ERROR matches what Claude Code says for a bad token, not ordinary tex
   assert.match('OAuth token has expired. Please obtain a new token or refresh your existing token.', AUTH_ERROR);
   assert.match('Invalid API key · Please run /login', AUTH_ERROR);
   assert.match('Failed to authenticate: OAuth session expired and could not be refreshed', AUTH_ERROR);
+  assert.match('Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again, or use `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN for unattended jobs', AUTH_ERROR);
+  assert.match('Failed to authenticate: this login reached its time limit · Sign in again to continue', AUTH_ERROR);
+  assert.match('Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.', AUTH_ERROR);
   assert.match('API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}', AUTH_ERROR);
   assert.doesNotMatch('Fixed the 401 handling in the login page.', AUTH_ERROR);
+  assert.doesNotMatch('The job reached its time limit, so I split the login tests.', AUTH_ERROR);
 });
 
 // ---- Multiplayer registry ----
@@ -139,15 +143,15 @@ const PEOPLE = [
 ];
 const MAP_ENV = { TASKDESK_ACCOUNT_ACME_OWNER: 'company', TASKDESK_ACCOUNT_personal_OWNER: 'alice' };
 
-test('default owners: _OWNER from the env, else the person named like the label, else the first admin', () => {
+test('default owners: _OWNER from the env, else the person named like the label, else company (shared)', () => {
   assert.deepEqual(defaultOwnership('ACME', PEOPLE, MAP_ENV), { owner: 'company', sharedWith: ['*'] });
   assert.deepEqual(defaultOwnership('PERSONAL', PEOPLE, MAP_ENV), { owner: 'alice', sharedWith: [] });
   assert.deepEqual(defaultOwnership('BOB', PEOPLE, MAP_ENV), { owner: 'bob', sharedWith: [] });
-  assert.deepEqual(defaultOwnership('SIDE', PEOPLE, MAP_ENV), { owner: 'alice', sharedWith: [] });
+  assert.deepEqual(defaultOwnership('SIDE', PEOPLE, MAP_ENV), { owner: 'company', sharedWith: ['*'] });
   assert.deepEqual(defaultOwnership('X', PEOPLE, { TASKDESK_ACCOUNT_X_OWNER: 'bob', TASKDESK_ACCOUNT_X_SHARED: 'alice, nobody' }), { owner: 'bob', sharedWith: ['alice'] });
   assert.deepEqual(defaultOwnership('X', PEOPLE, { TASKDESK_ACCOUNT_X_OWNER: 'company', TASKDESK_ACCOUNT_X_SHARED: 'bob' }), { owner: 'company', sharedWith: ['bob'] });
-  // An owner that is not a person falls back to the first admin.
-  assert.deepEqual(defaultOwnership('X', PEOPLE, { TASKDESK_ACCOUNT_X_OWNER: 'ghost' }), { owner: 'alice', sharedWith: [] });
+  // An owner that is not a person falls back to company (shared with everyone).
+  assert.deepEqual(defaultOwnership('X', PEOPLE, { TASKDESK_ACCOUNT_X_OWNER: 'ghost' }), { owner: 'company', sharedWith: ['*'] });
 });
 
 const regOf = (): Registry =>
@@ -301,6 +305,10 @@ test('checks: the unified rate-limit headers and what a refusal means for the ac
   assert.equal((checkResult(401, hdr({}), '{"error":{"message":"OAuth token has been revoked"}}', NOW) as { auth: boolean }).auth, true);
   assert.equal(checkResult(400, hdr({}), '{"error":{"message":"Your credit balance is too low"}}', NOW).kind, 'problem');
   assert.equal(checkResult(500, hdr({}), 'oops', NOW).kind, 'unknown');
+  // A refused weekly claim that extra usage pays for (company accounts): the account works.
+  const paid = { 'anthropic-ratelimit-unified-status': 'rejected', 'anthropic-ratelimit-unified-7d-utilization': '0.01', 'anthropic-ratelimit-unified-overage-status': 'allowed' };
+  assert.equal(checkResult(200, hdr(paid), '{}', NOW).kind, 'ok');
+  assert.equal(checkResult(200, hdr({ ...paid, 'anthropic-ratelimit-unified-overage-status': 'rejected' }), '{}', NOW).kind, 'limited');
   assert.equal(checkResult(529, hdr({}), '{"error":{"message":"Overloaded"}}', NOW).kind, 'unknown');
   assert.equal(checkResult(429, hdr({}), '', NOW).kind, 'unknown', 'a plain 429 (too many requests) says nothing about the account');
   const lim = checkResult(429, hdr({ 'anthropic-ratelimit-unified-status': 'rejected', 'anthropic-ratelimit-unified-reset': String(T) }), '', NOW);

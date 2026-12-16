@@ -6,8 +6,9 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const SCRIPTS = path.dirname(new URL(import.meta.url).pathname)
+const SCRIPTS = path.dirname(fileURLToPath(import.meta.url))
 const HELPER = path.join(SCRIPTS, 'update-channel.sh')
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'td-channel-'))
 const GIT_ENV = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
@@ -15,7 +16,7 @@ const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { env: {
 
 /** Runs a bash snippet with the helper sourced. */
 function sh(script, env = {}) {
-  const r = spawnSync('bash', ['-c', `set -euo pipefail; . "${HELPER}"; ${script}`], { env: { ...process.env, ...GIT_ENV, TASKDESK_UPDATE_CHANNEL: '', ...env }, encoding: 'utf8' })
+  const r = spawnSync('bash', ['--norc', '-c', `set -euo pipefail; . "${HELPER}"; ${script}`], { env: { ...process.env, ...GIT_ENV, TASKDESK_UPDATE_CHANNEL: '', ...env }, encoding: 'utf8' })
   return { code: r.status, out: r.stdout.trim(), err: r.stderr.trim() }
 }
 
@@ -127,6 +128,14 @@ test('target: edge (and trunk), the newest release, beta, never back, releases o
   const off = target('stable', ids.a)
   assert.equal(off.code, 5)
   assert.match(off.err, /v9\.0\.0 is not on the trunk/)
+
+  // An install (bootstrap.sh) takes the trunk only when there is no release at all; a refused release stops it (#2955).
+  const install = (ch, d = dir) => sh(`g() { git -C "${d}" "$@"; }; td_install_target g ${ch} "${ids.a}" ${ids.c}`)
+  const stuck = install('stable')
+  assert.equal(stuck.code, 5, 'a refused release stops the install')
+  assert.doesNotMatch(stuck.out, new RegExp(ids.c), 'never the trunk')
+  const fresh = repo()
+  assert.equal(sh(`g() { git -C "${fresh.dir}" "$@"; }; td_install_target g stable "" ${fresh.ids.c}`).out, `${fresh.ids.c} trunk (no release yet)`)
 })
 
 /** Runs update-mac.sh against an origin repository, with stubs for the Mac-only commands. */
@@ -253,4 +262,149 @@ test('update-mac.sh: one update at a time (a lock with the pid; a lock of a gone
   assert.equal(r.code, 0, r.out)
   assert.deepEqual(r.installed, ['installed c'])
   assert.equal(fs.existsSync(lock), false)
+})
+
+test('hotfix release/X.Y: stable takes vX.Y.Z from release/X.Y, moves forward to next minor, edge never goes back', () => {
+  const dir = tmp()
+  git(dir, 'init', '-q', '-b', 'master')
+  const commit = (name, version) => {
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'taskdesk', version }) + '\n')
+    fs.writeFileSync(path.join(dir, name), name)
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-q', '-m', name)
+    return git(dir, 'rev-parse', 'HEAD')
+  }
+  const v040 = commit('v040', '0.4.0')
+  git(dir, 'tag', 'v0.4.0', v040)
+  const master050 = commit('master050', '0.5.0')
+  git(dir, 'tag', 'v0.5.0-beta.1', master050)
+
+  // Branch release/0.4 off v0.4.0 and commit hotfix 0.4.1 (diverged from master).
+  git(dir, 'checkout', '-q', '-b', 'release/0.4', v040)
+  const hotfix041 = commit('hotfix041', '0.4.1')
+  git(dir, 'tag', 'v0.4.1-beta.1', hotfix041)
+  git(dir, 'tag', 'v0.4.1', hotfix041)
+
+  const target = (ch, cur, trunk = master050) => sh(`g() { git -C "${dir}" "$@"; }; td_update_target g ${ch} "${cur}" ${trunk}`)
+  const forward = (from, to) => sh(`g() { git -C "${dir}" "$@"; }; td_update_is_forward g "${from}" "${to}"`)
+
+  // Stable on v0.4.0 moves forward to hotfix v0.4.1 on release/0.4.
+  assert.equal(target('stable', v040).out, `${hotfix041} v0.4.1`)
+  assert.equal(target('stable', '').out, `${hotfix041} v0.4.1`)
+  // Beta already has v0.5.0-beta.1 on master (higher version than v0.4.1), so beta stays on master.
+  assert.equal(target('beta', master050).out, `${master050} v0.5.0-beta.1`)
+  // Edge (or master 0.5.0) switching to stable stays on master 0.5.0 instead of going back to 0.4.1.
+  assert.equal(target('stable', master050).out, `${master050} v0.4.1`)
+  assert.equal(forward(master050, hotfix041).code, 1)
+
+  // When v0.5.0 ships on master, a stable install on v0.4.1 (release/0.4) moves forward to v0.5.0 across branches.
+  git(dir, 'tag', 'v0.5.0', master050)
+  assert.equal(target('stable', hotfix041).out, `${master050} v0.5.0`)
+  assert.equal(forward(hotfix041, master050).code, 0)
+
+  // A tag whose X.Y does not match its release branch is still refused.
+  git(dir, 'tag', 'v0.6.0', hotfix041)
+  const wrong = target('stable', v040)
+  assert.equal(wrong.code, 5)
+  assert.match(wrong.err, /v0\.6\.0 is not on the trunk or release\/0\.6/)
+})
+
+test('target: the running commit is the newest tag but its release branch is gone: up to date, not refused (#1906)', () => {
+  const dir = tmp()
+  git(dir, 'init', '-q', '-b', 'master')
+  const commit = (name) => {
+    fs.writeFileSync(path.join(dir, name), name)
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-q', '-m', name)
+    return git(dir, 'rev-parse', 'HEAD')
+  }
+  const v040 = commit('v040')
+  git(dir, 'tag', 'v0.4.0', v040)
+  const trunk = commit('trunk')
+  git(dir, 'checkout', '-q', '-b', 'release/0.4', v040)
+  const hotfix = commit('hotfix')
+  git(dir, 'tag', 'v0.4.1', hotfix)
+  git(dir, 'checkout', '-q', 'master')
+  git(dir, 'branch', '-q', '-D', 'release/0.4')
+
+  const target = (cur) => sh(`g() { git -C "${dir}" "$@"; }; td_update_target g stable "${cur}" ${trunk}`)
+  assert.equal(target(hotfix).out, `${hotfix} v0.4.1`, 'already on v0.4.1: stays, exit 0')
+  const other = target(v040)
+  assert.equal(other.code, 5, 'an install on v0.4.0 still never takes a tag off the trunk and off release/0.4')
+  assert.match(other.err, /v0\.4\.1 is not on the trunk or release\/0\.4/)
+})
+
+test('update-mac.sh: a change to a module the service loads from web/ counts as a service change', () => {
+  const { dir: origin } = repo()
+  const write = (name, text) => {
+    fs.mkdirSync(path.dirname(path.join(origin, name)), { recursive: true })
+    fs.writeFileSync(path.join(origin, name), text)
+  }
+  const commit = () => {
+    git(origin, 'add', '-A')
+    git(origin, 'commit', '-q', '-m', 'x')
+  }
+  write('server/index.ts', "import {\n  parseWhen,\n} from '../web/when.ts';\n")
+  write('web/when.ts', 'export const parseWhen = 1;\n')
+  write('web/App.tsx', 'a\n')
+  write('scripts/service-files.mjs', fs.readFileSync(path.join(SCRIPTS, 'service-files.mjs'), 'utf8'))
+  commit()
+  const home = tmp()
+  const app = path.join(home, '.taskdesk/app')
+  const env = { TASKDESK_UPDATE_CHANNEL: 'edge' }
+  assert.equal(updateMac(origin, home, env).code, 0)
+  // This copy serves, and an agent session runs under the service: an update that restarts it waits.
+  const plist = path.join(home, 'Library/LaunchAgents/dev.taskdesk.service.plist')
+  fs.mkdirSync(path.dirname(plist), { recursive: true })
+  fs.writeFileSync(plist, `<string>${app}/server/index.ts</string>\n`)
+  // update-mac.sh puts ~/.local/bin first on the PATH.
+  const local = path.join(home, '.local/bin')
+  fs.mkdirSync(local, { recursive: true })
+  fs.writeFileSync(path.join(local, 'launchctl'), '#!/bin/sh\n[ "$1" = list ] && printf "42\\t0\\tdev.taskdesk.service\\n"\nexit 0\n', { mode: 0o755 })
+  fs.writeFileSync(path.join(local, 'pgrep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+
+  write('web/when.ts', 'export const parseWhen = 2;\n')
+  commit()
+  const r = updateMac(origin, home, { ...env, ARGS: '--auto' })
+  assert.equal(r.code, 0, r.out)
+  assert.match(r.out, /waits: it restarts the service/)
+})
+
+test('td_service_same: a web/ file the service imports counts as server code, a UI-only file does not, a failing list restarts', () => {
+  const dir = tmp()
+  git(dir, 'init', '-q', '-b', 'master')
+  const write = (name, text) => {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true })
+    fs.writeFileSync(path.join(dir, name), text)
+  }
+  const commit = () => {
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-q', '-m', 'x')
+    return git(dir, 'rev-parse', 'HEAD')
+  }
+  write('server/index.ts', "import type { T } from '../web/types.ts';\nimport { parseWhen } from '../web/when.ts';\n")
+  write('web/when.ts', "import { x } from './util.ts';\nexport const parseWhen = 1;\n")
+  write('web/util.ts', 'export const x = 1;\n')
+  write('web/types.ts', 'export type T = 1;\n')
+  write('web/App.tsx', 'a\n')
+  const old = commit() // a checkout from before service-files.mjs
+  fs.mkdirSync(path.join(dir, 'scripts'))
+  fs.copyFileSync(path.join(SCRIPTS, 'service-files.mjs'), path.join(dir, 'scripts/service-files.mjs'))
+  const base = commit()
+  write('web/when.ts', "import { x } from './util.ts';\nexport const parseWhen = 2;\n")
+  const when = commit()
+  write('web/util.ts', 'export const x = 2;\n')
+  const deep = commit()
+  write('web/App.tsx', 'b\n')
+  write('web/types.ts', 'export type T = 2;\n')
+  const ui = commit()
+
+  const same = (from, to, env) => sh(`g() { git -C "${dir}" "$@"; }; td_service_same g "${dir}" ${from} ${to} server package.json`, env).code
+  assert.equal(sh(`td_service_files "${dir}"; printf '%s\\n' "\${TD_SERVICE_FILES[@]}"`).out, 'web/util.ts\nweb/when.ts', 'no web/App.tsx, no type-only import')
+  assert.notEqual(same(base, when), 0, 'web/when.ts changed: restart')
+  assert.notEqual(same(when, deep), 0, 'a file web/when.ts imports changed: restart')
+  assert.equal(same(deep, ui), 0, 'a UI-only change (and a type-only import): no restart')
+  assert.notEqual(same(deep, ui, { NODE: '/bin/false' }), 0, 'node fails: restart')
+  git(dir, 'checkout', '-q', old)
+  assert.notEqual(same(old, old), 0, 'a checkout without service-files.mjs (the first update to it): restart')
 })
