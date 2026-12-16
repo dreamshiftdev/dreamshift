@@ -155,12 +155,12 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .msg-user.voice.empty .voice-head, .msg-user.voice.failed .voice-head { margin-bottom: 1px; }
 .msg-agent.streaming > :last-child::after { content: ""; display: inline-block; width: 7px; height: 14px; margin-left: 2px; vertical-align: -2px; background: var(--ink-muted); animation: pulse 1s ease-in-out infinite; }
 /* Activity rows (Chat.tsx ActivityRow): what changed the task without a message. Unified with .note-row (icon +
-   quiet body-sized line, left-aligned, no pill); only its time is small. */
-.act-row { display: flex; align-items: flex-start; gap: 8px; max-width: 100%; padding: 2px 0; font-size: var(--fs-md); line-height: 22px; color: var(--ink-faint); overflow-wrap: anywhere; min-width: 0; }
+   quiet body-sized single line, left-aligned, no pill; expands via chevron in note-row.css if clipped); only its time is small. */
+.act-row { display: flex; align-items: flex-start; gap: 8px; max-width: 100%; padding: 2px 0; font-size: var(--fs-md); line-height: 22px; color: var(--ink-faint); min-width: 0; }
 .act-time::before { content: " · "; }
 .act-ico { display: inline-flex; flex: none; align-items: center; height: 22px; }
 .act-ico svg { width: 14px; height: 14px; }
-.act-text { min-width: 0; }
+.act-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .act-link { border: 0; background: none; padding: 0; font: inherit; color: var(--ink-muted); text-decoration: underline; text-decoration-color: var(--line-soft); text-underline-offset: 2px; cursor: pointer; }
 .act-link:hover { color: var(--ink); text-decoration-color: currentColor; }
 .act-who { color: var(--ink-faint); }

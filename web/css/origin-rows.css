@@ -80,6 +80,17 @@
   text-align: left;
   cursor: pointer;
 }
+.origin-agent-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.origin-agent.open .origin-agent-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .origin-agent-trigger .chev {
   display: inline-flex;
   align-items: center;

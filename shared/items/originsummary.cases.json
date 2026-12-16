@@ -12,5 +12,16 @@
     { "text": "[Taskdesk Inbox: ]", "summary": "[Taskdesk Inbox: ]" },
     { "text": "[Note] Something else", "summary": "[Note] Something else" },
     { "text": "", "summary": "" }
+  ],
+  "errorCases": [
+    { "text": "Request failed for https://staging-eu-central-1.example.com/organizations/demo/deployments/dep_123?tab=logs — upstream returned HTTP 504 Gateway Timeout after 30000ms (SUPERLONGTOKEN)", "summary": "Request failed" },
+    { "text": "Failed to fetch https://api.example.com/v1/items: 503 Service Unavailable", "summary": "Failed to fetch" },
+    { "text": "Request failed: upstream returned HTTP 504 Gateway Timeout after 30000ms", "summary": "Request failed" },
+    { "text": "API Error: 529 Overloaded {\"type\":\"error\",\"message\":\"Overloaded right now\"}", "summary": "API Error: 529 Overloaded" },
+    { "text": "Connection lost — upstream closed the socket unexpectedly after 30000ms", "summary": "Connection lost" },
+    { "text": "Could not reach staging webhook endpoint (502 Bad Gateway).", "summary": "Could not reach staging webhook endpoint (502 Bad Gateway)." },
+    { "text": "TypeError: Cannot read properties of undefined\n    at foo (bar.ts:12)", "summary": "TypeError: Cannot read properties of undefined" },
+    { "text": "https://example.com/foo failed", "summary": "https://example.com/foo failed" },
+    { "text": "", "summary": "" }
   ]
 }

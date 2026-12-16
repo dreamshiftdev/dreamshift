@@ -13,7 +13,7 @@ import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { newMarkIndex, readSeen, saveSeen, seenNow } from "./newmark.ts";
 import { workingText } from "./working.ts";
-import { automationSummary } from "../shared/items/originsummary.ts";
+import { automationSummary, errorSummary } from "../shared/items/originsummary.ts";
 import { canResume, TaskActions } from "./optimistic.ts";
 import {
   api,
@@ -1041,20 +1041,46 @@ function PageCard({ ev }: { ev: Ev<"activity"> }) {
   );
 }
 
+/** True when the measured element overflows its single-line box horizontally; re-checks on resize while folded (`enabled`). */
+function useLineOverflow(dep: string, enabled: boolean): [(el: HTMLElement | null) => void, boolean] {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    if (!enabled || !el) return;
+    const check = () => {
+      if (!el.isConnected || el.clientWidth === 0) return;
+      setOver(el.scrollWidth > el.clientWidth + 1);
+    };
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el, dep, enabled]);
+  return [setEl, over];
+}
+
 function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void; taskId: string; events?: ChatEvent[] }) {
   const tr = useT();
   if (ev.act === "page" && ev.url) return <PageCard ev={ev} />;
   if (ev.act === "widget" && ev.html) return <WidgetCard id={ev.id} taskId={taskId} title={ev.title ?? tr("Visual")} html={ev.html} folded={ev.folded} aspect={ev.aspect} at={ev.at} versions={widgetVersions(events ?? [], ev.title ?? "Visual")} url={ev.url} />;
+  return <ActivityLine ev={ev} onOpenTask={onOpenTask} />;
+}
+
+function ActivityLine({ ev, onOpenTask }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void }) {
+  const tr = useT();
+  const [open, setOpen] = useState(false);
   // The server's item (web/activityitem.ts); an event it sent before it had one gets it here.
   const it = ev.icon ? ev : { ...ev, ...activityItem(ev) };
   const Icon = it.icon && Object.hasOwn(ACT_ICON, it.icon) ? ACT_ICON[it.icon] : I.clock;
   const t = (k: string, v?: Record<string, string>) => tr(k, v);
   const text = it.labelKey ? partText({ key: it.labelKey, vars: it.labelVars, subs: it.labelSubs }, t) : serverText(ev.text);
   const who = it.whoKey ? tr(it.whoKey, it.whoVars) : ev.who && serverText(ev.who);
-  return (
-    <div className="act-row" data-act={ev.act}>
+  const [textRef, over] = useLineOverflow(`${text}|${who ?? ""}|${ev.ref?.title ?? ""}`, !open);
+  const expandable = over || open;
+  const content = (
+    <>
       <span className="act-ico" aria-hidden><Icon /></span>
-      <span className="act-text">
+      <span className="act-text" ref={textRef}>
         {text}
         {ev.ref && (
           <>
@@ -1069,7 +1095,32 @@ function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; o
           {actTime(ev.at)}
         </time>
       </span>
-    </div>
+    </>
+  );
+  if (!expandable) {
+    return (
+      <div className="act-row" data-act={ev.act}>
+        {content}
+      </div>
+    );
+  }
+  if (ev.ref) {
+    return (
+      <Collapsible open={open} onOpenChange={setOpen} className={`act-row expandable${open ? " open" : ""}`} data-act={ev.act}>
+        {content}
+        <CollapsibleTrigger className="act-more" aria-label={tr(open ? "Hide details" : "Show details")}>
+          <span className="chev" aria-hidden><I.chevron /></span>
+        </CollapsibleTrigger>
+      </Collapsible>
+    );
+  }
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className={`act-row expandable${open ? " open" : ""}`} data-act={ev.act}>
+      <CollapsibleTrigger className="act-trigger">
+        {content}
+        <span className="chev" aria-hidden><I.chevron /></span>
+      </CollapsibleTrigger>
+    </Collapsible>
   );
 }
 
@@ -1151,7 +1202,7 @@ function AgentSentRow({ ev, taskTitle }: { ev: Ev<"user">; taskTitle: string }) 
     <Collapsible open={open} onOpenChange={setOpen} className={`origin-agent${open ? " open" : ""}`} data-ev={ev.id}>
       <CollapsibleTrigger className="origin-agent-trigger">
         <span className="note-ico" aria-hidden><I.bot /></span>
-        <span>{tr("Received a message from {title}", { title: taskTitle })}</span>
+        <span className="origin-agent-label">{tr("Received a message from {title}", { title: taskTitle })}</span>
         <span className="chev"><I.chevron /></span>
       </CollapsibleTrigger>
       <CollapsibleContent className="origin-agent-body">
@@ -1172,27 +1223,44 @@ function noticeActionLabel(key: NoticeAction["key"], tr: ReturnType<typeof useT>
 }
 
 /** Taskdesk's own line in the chat (web/noteitem.ts): a status line, an error, or the message Taskdesk sent the agent
- *  in the person's place (only its first line). One line at body size with its icon; a warning and an error in their
- *  color. Its text from the server's key in the person's language; a text without a key as it came. */
+ *  in the person's place. Always strictly one line when folded; if shortened (e.g. a verbose error) or clipped by the
+ *  viewport, a chevron lets the person expand the full text. */
 function NoteRow({ ev, canAct = false, onAction }: { ev: Ev<"status"> | Ev<"error"> | Ev<"user">; canAct?: boolean; onAction?: (a: NoticeAction) => void }) {
   const tr = useT();
   const [acted, setActed] = useState(false);
+  const [open, setOpen] = useState(false);
   const fallback = ev.kind === "user" ? { icon: "retry" as const, tone: "info" as const } : ev.kind === "error" ? { icon: "danger" as const, tone: "danger" as const } : { icon: "info" as const, tone: "info" as const };
   const tone = ev.tone ?? fallback.tone;
   const Icon = NOTE_ICON[ev.icon ?? fallback.icon] ?? I.info;
-  const text = ev.labelKey ? noteText(ev, (k, v) => tr(k, v)) : serverText(ev.text);
+  const raw = ev.labelKey ? noteText(ev, (k, v) => tr(k, v)) : serverText(ev.text);
+  const fullText = ev.kind === "user" ? raw.split("\n")[0] : raw;
+  const foldedText = ev.kind === "error" && !ev.labelKey ? errorSummary(fullText) || fullText : fullText.split("\n")[0];
+  const hasDetail = foldedText !== fullText;
+  const [textRef, over] = useLineOverflow(foldedText, !open);
+  const expandable = hasDetail || over || open;
   const action = ev.item?.type === "notice" ? ev.item.action : undefined;
   const showAction = !!(action && canAct && !acted && onAction);
+  const lineText = open && !hasDetail ? fullText : foldedText;
   return (
-    <div className={`note-row ${tone}${showAction ? " has-action" : ""}`} role={tone === "danger" ? "alert" : undefined} data-ev={ev.id}>
-      {showAction && action && onAction ? (
-        <>
+    <Collapsible open={open} onOpenChange={setOpen} disabled={!expandable} className={`note-row ${tone}${showAction ? " has-action" : ""}${expandable ? " expandable" : ""}${open ? " open" : ""}`} role={tone === "danger" ? "alert" : undefined} data-ev={ev.id}>
+      <div className="note-head">
+        {expandable ? (
+          <CollapsibleTrigger className="note-trigger">
+            <span className="note-ico" aria-hidden>
+              <Icon />
+            </span>
+            <span className="note-text" ref={textRef}>{lineText}</span>
+            <span className="chev" aria-hidden><I.chevron /></span>
+          </CollapsibleTrigger>
+        ) : (
           <span className="note-main">
             <span className="note-ico" aria-hidden>
               <Icon />
             </span>
-            <span className="note-text">{ev.kind === "user" ? text.split("\n")[0] : text}</span>
+            <span className="note-text" ref={textRef}>{lineText}</span>
           </span>
+        )}
+        {showAction && action && onAction && (
           <Button
             variant="outline"
             size="sm"
@@ -1204,16 +1272,14 @@ function NoteRow({ ev, canAct = false, onAction }: { ev: Ev<"status"> | Ev<"erro
           >
             {noticeActionLabel(action.key, tr)}
           </Button>
-        </>
-      ) : (
-        <>
-          <span className="note-ico" aria-hidden>
-            <Icon />
-          </span>
-          <span className="note-text">{ev.kind === "user" ? text.split("\n")[0] : text}</span>
-        </>
+        )}
+      </div>
+      {hasDetail && (
+        <CollapsibleContent className="note-detail">
+          {fullText}
+        </CollapsibleContent>
       )}
-    </div>
+    </Collapsible>
   );
 }
 
