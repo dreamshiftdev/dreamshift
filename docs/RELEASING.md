@@ -117,6 +117,19 @@ Keep requests and responses compatible, and check for server capabilities before
 existing routes in the mobile listener's allowlist and test them. Remove an old route only after the replacement
 phone app has reached every supported store track and one full stable cycle has passed.
 
+### Coupled server and app changes
+
+Servers on `edge` auto-update from `master` every 5 minutes, and `stable` servers update right after a release tag, while phone store reviews take a day or more. Therefore `master` must stay safe to deploy at all times:
+
+- **Default (Expand → Switch → Contract):** keep the server compatible with both the old and the new protocol, gated per device capability (such as computer-channel `hello.caps` or `EXT_NEEDS` for Chrome), until the new apps are live on every active store track and one full stable cycle has passed; then remove the old path in a cleanup PR.
+- **Hard security cutovers (no lasting fallback, e.g. device-minted connector tokens):**
+  1. **On `master`:** new apps remain compatible with the previous server; the new server refuses outdated apps with a clear "Update the Taskdesk app on this device" message while keeping the request open, and migrates stored data lazily on first access by a capable device.
+  2. **Before promoting the stable server tag:**
+     - **iPhone TestFlight:** the build with the client side must be live on TestFlight **at least 24 hours before** the stable server tag.
+     - **iPhone App Store:** submit, get approved, and release the App Store version **before** publishing the stable server tag, so no stable iPhone user is locked out waiting for Apple's review.
+     - **Android Google Play:** once a public Play Store production version is live, apply the same rule (Play production live before the stable server tag). While no public Play Store production version exists yet, Play does not block the stable server tag.
+     - **Desktop app:** ships on the same release (`promote.yml` requires the commit's desktop build).
+
 The release notes list the included platforms and keep the last build of each unselected phone on that channel.
 The server uses these build numbers to report the phone's channel.
 
@@ -318,9 +331,9 @@ tests to stable (roles, phases, lessons): [release-round.md](release-round.md). 
 Releases are verified in five layers so promoting a beta does not depend on one long manual pass:
 
 1. **Fast (every PR):** `pnpm test` and `pnpm typecheck` (`ci.yml`). Flaky tests are fixed or quarantined within a day; a red `master` blocks the merge queue.
-2. **Server smoke on every beta (automated):** fresh install of the service on a clean Ubuntu environment (install script, setup session, first start, API health, version name matches across platforms), and an upgrade from the last stable release keeping tasks, cards, to-dos, bots, and passwords.
+2. **Server smoke on every beta (automated):** fresh install of the service on a clean Ubuntu environment (install script, setup chat, first start, API health, version name matches across platforms), and an upgrade from the last stable release keeping chats, cards, to-dos, Bots, and passwords.
 3. **Desktop smoke on three OS (automated, `.github/workflows/desktop-smoke.yml`, `scripts/desktop-smoke.mjs`):** runs on macOS, Windows, and Linux runners after a promotion (`Promote` / `Desktop channel`) or by hand. Starts a real local Taskdesk server, launches the packaged app against it (`TASKDESK_SMOKE=1 TASKDESK_SMOKE_SERVICE=1`), checks that it reaches the server (service page, not the start page) and reports the expected version, and tests auto-update from the previous published build on all three platforms.
-4. **Phone connection tests (automated where possible):** iOS UI tests (`ios/TaskdeskUITests`) and Android instrumented tests covering pairing, new task, reopen while a request runs, network switch, and notification tap.
+4. **Phone connection tests (automated where possible):** iOS UI tests (`ios/TaskdeskUITests`) and Android instrumented tests covering pairing, new chat, reopen while a request runs, network switch, and notification tap.
 5. **Manual release checklist (short, below):** only what cannot be automated — fresh Mac first start with macOS permissions, TestFlight and Google Play installs, store review notes, and screen recording.
 
 **Rules:**
@@ -347,7 +360,7 @@ Releases are verified in five layers so promoting a beta does not depend on one 
 
 **Manual — daily use (existing installs updating to X.Y.Z)**
 - [ ] Phone apps on an updated server: Settings › Maintenance › Versions shows the same version X.Y.Z
-- [ ] Task with a card, reply, done report, archive; to-dos; inbox; dictation
+- [ ] Chat with a card, reply, done report, archive; to-dos; inbox; dictation
 
 **Store readiness**
 - [ ] App Store: version X.Y.Z with the X.Y.Z build, review notes, screen recording on a physical iPhone in demo mode, reply in Resolution Center if needed
@@ -372,7 +385,7 @@ candidate_ref=origin/master # Or use a specific candidate tag or commit.
 sudo node scripts/smoke-server-upgrade.mjs --disposable-vm v0.3.2 "$candidate_ref"
 ```
 
-The test seeds a task and done card, a to-do, a Bot, and a free vault with a synthetic password. It checks the records over the running service's API before updating. After `update-server.sh` deploys the candidate, it checks the version and reads the same records again, including decrypting the synthetic password. The command exits nonzero if the update or a verification fails. The records stay on the VM for diagnosis.
+The test seeds a chat and done card, a to-do, a Bot, and a free vault with a synthetic password. It checks the records over the running service's API before updating. After `update-server.sh` deploys the candidate, it checks the version and reads the same records again, including decrypting the synthetic password. The command exits nonzero if the update or a verification fails. The records stay on the VM for diagnosis.
 ## The desktop app (Mac, Windows, Linux)
 
 The desktop app for macOS, Windows and Linux is built by CI without a person and moves through the same channels as
