@@ -452,9 +452,9 @@ if [ "${SHOTS_ONLY:-}" = dark ]; then dark_shots; kill %1 2>/dev/null || true; e
 # SHOTS_ONLY=bugreport: the bug report sheet in light and dark mode (its primary button: dark text on the light ink fill in dark mode).
 if [ "${SHOTS_ONLY:-}" = bugreport ]; then
   xcrun simctl ui "$DEV" appearance light
-  shot 80-bug-report 10 -demoOpen demo-done -demoBugReport 1
+  shot 80-bug-report 12 -demoOpen demo-done -demoBugReport 1
   xcrun simctl ui "$DEV" appearance dark
-  shot 81-dark-bug-report 10 -demoOpen demo-done -demoBugReport 1
+  shot 81-dark-bug-report 12 -demoOpen demo-done -demoBugReport 1
   kill %1 2>/dev/null || true; exit 0
 fi
 # SHOTS_ONLY=bots: the Chats tab's tiles and the Scheduled page, the Bots tab's tree and a Bot's stat tiles.
