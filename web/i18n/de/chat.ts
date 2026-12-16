@@ -230,7 +230,6 @@ export const DE_CHAT: Record<string, string> = {
   '{n} subagent': '{n} Subagent',
   '{n} subagents': '{n} Subagenten',
   'Preview': 'Vorschau',
-  'Next chat · {n} more need you': 'Nächster Chat · {n} weitere brauchen dich',
   'Remind me later… · H': 'Später erinnern… · H',
   'Unarchive · E': 'Wiederherstellen · E',
   'Server browser · ⇧B': 'Server-Browser · ⇧B',
