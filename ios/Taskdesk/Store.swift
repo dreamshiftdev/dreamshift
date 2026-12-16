@@ -484,6 +484,13 @@ final class Store: ObservableObject {
         return me?.admin == true
     }
 
+    /// May I archive / send back to Bots (and undo that)? Owner, or on a shared server a Bot's manager or team.
+    func canArchive(_ t: TaskItem?) -> Bool {
+        if canOwn(t) { return true }
+        guard let t, let p = me?.person, let b = t.bot, t.channel == nil else { return false }
+        return b.manager == p || (b.team?.contains(p) ?? false)
+    }
+
     /// The app came to the front (TaskdeskApp: only after the background, never after a mere `.inactive` such as
     /// Control Center or Face ID). `quick`: it was in the background only a few seconds (`quickReturn`): the
     /// connections and who the phone is are still good, so only the list poll starts again.

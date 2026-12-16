@@ -36,6 +36,22 @@ test('multiplayer: owner-only actions on a teammate’s task are refused with wh
   assert.equal(isMine(task('old')), true);
 });
 
+test('multiplayer: a Bot’s manager and team can archive/unarchive (Back to Bots), not other owner-only actions', () => {
+  asBen();
+  const teamBot = { ...task('b1', 'ana'), bot: { team: ['ben'] } };
+  const managedBot = { ...task('b2', 'ana'), bot: { manager: 'ben' } };
+  const otherBot = { ...task('b3', 'ana'), bot: { team: [] } };
+  const channelBot = { ...task('b4', 'ana'), channel: 'whatsapp' as const, bot: { team: ['ben'], manager: 'ben' } };
+  assert.equal(canDo(teamBot, 'archive'), true);
+  assert.equal(canDo(teamBot, 'unarchive'), true);
+  assert.equal(canDo(teamBot, 'schedule'), false);
+  assert.equal(canDo(teamBot, 'delete'), false);
+  assert.equal(canDo(managedBot, 'archive'), true);
+  assert.equal(canDo(managedBot, 'unarchive'), true);
+  assert.equal(canDo(otherBot, 'archive'), false);
+  assert.equal(canDo(channelBot, 'archive'), false);
+});
+
 test('the Mine filter keeps my tasks; Everyone keeps all', () => {
   asBen();
   const list = [task('a', 'ana'), task('b', 'ben'), task('c', 'ben')];

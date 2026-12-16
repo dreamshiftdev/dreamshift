@@ -4012,7 +4012,7 @@ export function App() {
         archiveRow(t);
         return;
       }
-      if (denied(t, "archive")) return;
+      if (denied(t, "schedule")) return;
       const jobs = t.workflow?.jobs ?? [];
       if (jobs.length) {
         setTasks((live) => live.map((x) => (x.id === t.id ? { ...x, workflow: null } : x)));
@@ -8540,7 +8540,7 @@ export function App() {
               unread={isUnread(t, pinWho())}
               pinned={isPinned(t, pinWho())}
               archived={t.bot ? isEndedBot(t) : t.status === "archived"}
-              can={{ rename: canDo(t, "rename"), archive: canDo(t, (t.bot ? isEndedBot(t) : t.status === "archived") ? "unarchive" : "archive"), delete: canDo(t, "delete") }}
+              can={{ rename: canDo(t, "rename"), archive: t.bot && botsMode && !isEndedBot(t) ? canDo(t, "schedule") : canDo(t, (t.bot ? isEndedBot(t) : t.status === "archived") ? "unarchive" : "archive"), delete: canDo(t, "delete") }}
               onUnread={() => {
                 const un = !isUnread(t, pinWho());
                 keepUnreadRef.current = un ? t.id : null;

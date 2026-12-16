@@ -65,6 +65,21 @@ describe('authz rules', () => {
     assert.equal(can(ann, {}, 'archive'), true);
   });
 
+  test('a Bot’s manager and team can send it back to Bots (archive/unarchive), not other owner-only actions', () => {
+    const teamBot = { owner: 'ann', bot: { team: ['bob'] } };
+    const managedBot = { owner: 'ann', bot: { manager: 'bob' } };
+    const otherBot = { owner: 'ann', bot: { team: [] } };
+    const channelBot = { owner: 'ann', channel: 'whatsapp', bot: { team: ['bob'], manager: 'bob' } };
+    assert.equal(can(bob, teamBot, 'archive'), true);
+    assert.equal(can(bob, teamBot, 'unarchive'), true);
+    assert.equal(can(bob, teamBot, 'delete'), false);
+    assert.equal(can(bob, teamBot, 'schedule'), false);
+    assert.equal(can(bob, managedBot, 'archive'), true);
+    assert.equal(can(bob, managedBot, 'unarchive'), true);
+    assert.equal(can(bob, otherBot, 'archive'), false);
+    assert.equal(can(bob, channelBot, 'archive'), false);
+  });
+
   test('actor and messages', () => {
     assert.equal(actorPerson(ann), 'ann');
     assert.equal(actorPerson(bobsAgent), undefined);

@@ -1400,8 +1400,9 @@ struct TaskListView: View {
     #endif
 
     private func row(_ t: TaskItem) -> some View {
-        // Archive and remind are the owner's: a teammate's task has no swipe actions.
+        // Remind is the owner's; archive / Back to Bots is also allowed for a Bot's manager and team.
         let own = store.canOwn(t)
+        let canArch = store.canArchive(t)
         // The list's selection opens it: in the detail column, or pushed over the list on one page.
         return Group {
             // A link with the task's id as its value: the split view's list selection (a chevron only on one page).
@@ -1414,7 +1415,7 @@ struct TaskListView: View {
             .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 14))
             .listRowSeparator(.hidden)
             .swipeActions(edge: .trailing) {
-                if !own {
+                if !canArch {
                     EmptyView()
                 } else if t.status == "archived" {
                     Button(tr("Unarchive")) { Haptics.selection(); Task { await store.run(t.id, "unarchive") } }.tint(Palette.swipeQuiet)
@@ -1424,7 +1425,7 @@ struct TaskListView: View {
             }
             // iPad: a right click (or a long press) on a row offers what the swipes do; a pointer cannot swipe.
             // A long press (a right click on an iPad) offers Pin for everyone and, on my own tasks, what the swipes do.
-            .contextMenu { rowMenu(t, own: own) }
+            .contextMenu { rowMenu(t, own: own, canArch: canArch) }
             .swipeActions(edge: .leading) {
                 if !own {
                     EmptyView()
@@ -1442,7 +1443,7 @@ struct TaskListView: View {
     }
 
     /// The row's menu (long press; right click on an iPad): Pin, and on my own tasks the swipe actions as buttons.
-    @ViewBuilder private func rowMenu(_ t: TaskItem, own: Bool) -> some View {
+    @ViewBuilder private func rowMenu(_ t: TaskItem, own: Bool, canArch: Bool) -> some View {
         if t.status != "archived" {
             if store.isPinned(t) {
                 Button(tr("Unpin"), systemImage: "pin.slash") { Haptics.selection(); Task { await store.setPin(t, false) } }
@@ -1458,25 +1459,25 @@ struct TaskListView: View {
             }
         }
         if own {
-            ownMenu(t)
-            Button(tr("Delete"), systemImage: "trash", role: .destructive) { deleting = t }.disabled(store.offline)
-        }
-    }
-
-    @ViewBuilder private func ownMenu(_ t: TaskItem) -> some View {
-        if t.isReminded {
-            Button(tr("Unremind"), systemImage: "bell.slash") { Task { await store.run(t.id, "unremind") } }
-        } else if t.status != "archived" {
-            Button(tr("Remind in 1 hour"), systemImage: "clock") {
-                let until = remindIn(hours: 1)
-                Task { await store.run(t.id, "remind", body: ["until": until]) }
-                store.show(tr("Reminder set · back {when}", ["when": RemindTime.text(until)]), undoTask: t.id)
+            if t.isReminded {
+                Button(tr("Unremind"), systemImage: "bell.slash") { Task { await store.run(t.id, "unremind") } }
+            } else if t.status != "archived" {
+                Button(tr("Remind in 1 hour"), systemImage: "clock") {
+                    let until = remindIn(hours: 1)
+                    Task { await store.run(t.id, "remind", body: ["until": until]) }
+                    store.show(tr("Reminder set · back {when}", ["when": RemindTime.text(until)]), undoTask: t.id)
+                }
             }
         }
-        if t.status == "archived" {
-            Button(tr("Unarchive"), systemImage: "tray.and.arrow.up") { Task { await store.run(t.id, "unarchive") } }
-        } else {
-            Button(t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb"), systemImage: "archivebox") { Task { await store.run(t.id, "archive") } }
+        if canArch {
+            if t.status == "archived" {
+                Button(tr("Unarchive"), systemImage: "tray.and.arrow.up") { Task { await store.run(t.id, "unarchive") } }
+            } else {
+                Button(t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb"), systemImage: "archivebox") { Task { await store.run(t.id, "archive") } }
+            }
+        }
+        if own {
+            Button(tr("Delete"), systemImage: "trash", role: .destructive) { deleting = t }.disabled(store.offline)
         }
     }
 

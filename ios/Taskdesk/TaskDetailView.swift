@@ -192,7 +192,7 @@ struct TaskChat: View {
     /// reply, also one that asks something, a stop, an error, a card not on the screen), so the person can always end
     /// the task in one click; an open question card keeps the place to itself (web/dock.ts `replyArchiveOf`).
     private var replyArchive: Bool {
-        guard own, !isWorking, task?.status == "input", d.noOpenAsks, dockIds.isEmpty, outbox.isEmpty, myVoice.isEmpty else { return false }
+        guard canArchive, !isWorking, task?.status == "input", d.noOpenAsks, dockIds.isEmpty, outbox.isEmpty, myVoice.isEmpty else { return false }
         return d.lastIsAssistant
     }
 
@@ -264,6 +264,7 @@ struct TaskChat: View {
     }
 
     private var own: Bool { store.canOwn(task) }
+    private var canArchive: Bool { store.canArchive(task) }
 
     /// Multiplayer: who answered each question card, when it was someone else ("Answered by Alice").
     private var answeredBy: [String: String] { d.answeredBy }
@@ -551,6 +552,8 @@ struct TaskChat: View {
             // Later and Archive: small buttons in the top bar (the bottom holds only the reply box and the mic).
             if own, let t = task {
                 ToolbarItem(placement: .topBarTrailing) { laterButton(t) }
+            }
+            if canArchive, let t = task {
                 ToolbarItem(placement: .topBarTrailing) {
                     // ⌃⌘A on a keyboard, as Archive in Mail.
                     if t.status == "archived" {
@@ -1002,7 +1005,7 @@ struct TaskChat: View {
         } else if let p = dockProposal {
             SuggestBar(event: p, pick: { i in pickProposal(p, i) }, setTick: { on in setCardTick(p, on) })
         } else if let d = dockDone {
-            DockDoneCard(event: d, canArchive: own && task?.status != "archived", archiveLabel: task?.archiveLabel ?? "Archive", note: hasNote, // i18n-ignore: the English key; DockDoneCard shows it through ArchiveWord.shown
+            DockDoneCard(event: d, canArchive: canArchive && task?.status != "archived", archiveLabel: task?.archiveLabel ?? "Archive", note: hasNote, // i18n-ignore: the English key; DockDoneCard shows it through ArchiveWord.shown
                          archive: { HardwareKeyboard.shared.tapped("archive"); archive() }, next: { i in pickNext(i, d) }, nextMany: { idx in pickNextMany(idx, d) },
                          tick: { i, done in tickTodo(i, done) }, explain: { i, text in explain(d.id, i, text) },
                          remind: own ? { i in let s = d.nextSteps?[safe: i]; remindFrom(["step": i], at: s?.at, atMs: s?.atMs) } : nil)
@@ -1712,7 +1715,7 @@ struct TaskChat: View {
                 if steps.indices.contains(i) { pickNext(steps[i], d) }
             }
         case "task.archive":
-            guard own, let t = task else { return }
+            guard canArchive, let t = task else { return }
             if t.status == "archived" { Task { await store.run(taskId, "unarchive") } } else { archive() }
         case "task.remind":
             guard own, let t = task, t.status != "archived" else { return }
