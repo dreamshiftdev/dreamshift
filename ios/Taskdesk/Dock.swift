@@ -128,7 +128,14 @@ struct DockAskCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            CardHead(icon: event.approval != nil ? "lock.fill" : "questionmark", title: event.approval != nil ? (owner.map { tr("Needs {name}'s passkey", ["name": $0]) } ?? tr("Needs your passkey")) : (owner.map { tr("Needs {what}", ["what": $0]) } ?? tr("Needs you")), strong: true)
+            HStack {
+                CardHead(icon: event.approval != nil ? "lock.fill" : "questionmark", title: event.approval != nil ? (owner.map { tr("Needs {name}'s passkey", ["name": $0]) } ?? tr("Needs your passkey")) : (owner.map { tr("Needs {what}", ["what": $0]) } ?? tr("Needs you")), strong: true)
+                if event.canDismissOffer {
+                    Button { pick(1) } label: {
+                        Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.accessibilityLabel(tr("Not now"))
+                }
+            }
             if !paged {
                 Text(Markdown.inline(event.question ?? "")).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
@@ -220,6 +227,9 @@ struct DockAskCard: View {
                 if let r = ran[i] { Text(r).font(.caption).foregroundStyle(Palette.inkFaint) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            Button { UIPasteboard.general.string = c.command } label: {
+                Image(systemName: "doc.on.doc").frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel(tr("Copy the command"))
             if c.secret == true {
                 Text(tr("Run it on the web")).font(.caption).foregroundStyle(Palette.inkFaint).multilineTextAlignment(.trailing).frame(width: 70)
             } else if let run {
@@ -448,6 +458,18 @@ struct SuggestBar: View {
                 }
                 Spacer(minLength: 4)
                 DockFoldButton()
+            }
+            if let brief = event.proposal?.splitText {
+                DisclosureGroup(tr("Show the whole brief and why")) {
+                    ScrollView {
+                        Markdown(text: brief).font(.callout)
+                        if let context = event.context {
+                            let why = context.components(separatedBy: "\n\nThe new chat's brief:").first ?? ""
+                            Text(why.components(separatedBy: "\n\nThe new task's brief:").first ?? "").font(.caption)
+                        }
+                    }.frame(maxHeight: 160)
+                    Button(tr("Copy the brief")) { UIPasteboard.general.string = brief }
+                }.font(.callout)
             }
             // A Bot takeover changes whose Bot it is: what that means stays on the card.
             if event.proposal?.kind == "takeover" || warns, let c = event.context, !c.isEmpty {

@@ -101,7 +101,7 @@ import { getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLo
 import { ProviderWizard } from "./ProviderWizard.tsx";
 import { LOAD_MACHINE, LoadPage } from "./Load.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
-import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, ComputerPlacement, YourChrome, PendingComputerNotice, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, MAC_TASKS, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
+import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, ComputerPlacement, YourChrome, PendingComputerNotice, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, useApprovalPrompts, MAC_TASKS, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
 import { PeoplePage } from "./People.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
@@ -4689,6 +4689,7 @@ export function App() {
 
   // Live accesses (approved, still running): one ⌘K "End now" each (LiveAccess.tsx).
   const liveNow = useLiveAccesses();
+  const prompts = useApprovalPrompts(server);
   const commands = useMemo(() => {
     // The open task's window: its own (⇧K), else the person's Compact at.
     const taskFull = task?.contextWindow ? task.contextWindow >= 1_000_000 : fullContext;
@@ -6169,6 +6170,14 @@ export function App() {
           ? []
           : [{ id: "try-demo", label: tr("Try the demo"), group: "Taskdesk", hint: undefined, run: () => void window.open("/demo.html", "_blank", "noopener") }]),
       // End now for each live access (protected accounts, website logins, the computer): ending only takes rights away.
+      ...prompts.visible.map((r, i) => ({
+        id: `approval-later-${r.id}`,
+        label: tr("Review approval later") + " · " + r.taskTitle,
+        group: "Taskdesk",
+        hint: r.reason,
+        keys: i === 0 ? "⌥L" : undefined,
+        run: () => prompts.putOff(r.id),
+      })),
       ...liveNow.map((a) => ({
         id: `live-end-${a.id}`,
         label: tr("End now: {what}", { what: liveName(a, tr) }),
@@ -6192,6 +6201,7 @@ export function App() {
     switchNote?.computer.host,
     openSwitch,
     liveNow,
+    prompts,
     sidebarSort.projects,
     sidebarSort.sort,
     route,
@@ -9031,7 +9041,7 @@ export function App() {
             }}
           />
         )}
-        {server && <SiteLoginRequests />}
+        {server && <SiteLoginRequests prompts={prompts} />}
         {server && <PendingComputerNotice onOpen={() => setMacOpen(true)} />}
         {(() => {
           // The one count of Passwords, Secrets and Connectors (each thing once); connectors first, they stop agents.

@@ -870,7 +870,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun cardActions(id: String, openBrowser: (String?) -> Unit) = CardActions(
-        pick = store::pick,
+        pick = { card, indices ->
+            store.pick(card, indices) {
+                store.open(null)
+                store.setTab(Store.Tab.SETTINGS)
+                dev.taskdesk.mobile.ui.SettingsNav.page = "home-ip"
+            }
+        },
         openApproval = { card -> openApproval(id, card) },
         explain = { cardId, i, text -> store.explain(cardId, i, text) },
         remindOption = { card, i -> store.remindFrom(id, mapOf("askId" to card.id, "option" to i)) },

@@ -406,6 +406,8 @@ export const DE_LOGINS: Record<string, string> = {
   'Send your phone a notification that opens this approval (fingerprint or face)': 'Deinem Handy eine Benachrichtigung schicken, die diese Freigabe öffnet (Fingerabdruck oder Gesicht)',
   'Sent to your phone: tap the notification, then Approve (fingerprint or face).': 'An dein Handy gesendet: tippe auf die Benachrichtigung, dann auf Freigeben (Fingerabdruck oder Gesicht).',
   'Your phone did not get it: open Taskdesk on the phone (Settings › Passwords and keys).': 'Dein Handy hat es nicht bekommen: Öffne Taskdesk auf dem Handy (Einstellungen › Passwörter und Schlüssel).',
+  'Review approval later': 'Freigabe später prüfen',
+  'Hide here and keep the request in its chat': 'Hier ausblenden und die Anfrage im Chat behalten',
   'Open on phone': 'Am Handy öffnen',
   'Show details': 'Details anzeigen',
   'Remove this request: the agent is told no': 'Diese Anfrage entfernen: der Agent bekommt ein Nein',

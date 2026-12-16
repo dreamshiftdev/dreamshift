@@ -1142,14 +1142,18 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     /** One option (or several of a `multi` card): their replies as one answer to the card. */
-    fun pick(card: ChatEvent, indices: List<Int>) {
+    fun pick(card: ChatEvent, indices: List<Int>, onHomeIp: (() -> Unit)? = null) {
         val id = openTask.value ?: return
         val opts = card.options.orEmpty()
         val replies = indices.filter { it in opts.indices && !opts[it].isRemind }.map { opts[it].replyText }
         if (replies.isEmpty()) return
         if (card.proposal?.kind == "bug") { pickBug(id, card, replies.first()); return }
+        val openHomeIp = replies.firstOrNull() in setOf("risky-setup", "hard-setup", "block-setup")
         viewModelScope.launch {
-            if (call { it.reply(id, Cards.combine(replies), askId = card.id) }) decided(id, Cards.proposalResult(card.proposal, replies.first()))
+            if (call { it.reply(id, Cards.combine(replies), askId = card.id) }) {
+                decided(id, Cards.proposalResult(card.proposal, replies.first()))
+                if (openHomeIp) onHomeIp?.invoke()
+            }
         }
     }
 

@@ -514,6 +514,8 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var options: [Option]?
     var links: [LinkItem]?
     var commands: [CommandItem]?
+    var offer: Bool?
+    var canDismissOffer: Bool { offer == true && (options?.count ?? 0) >= 2 && (commands ?? []).isEmpty }
     /// A small form in the card (ask_user `fields`): values only the person has.
     var fields: [CardFieldItem]?
     /// Server mode: the sign-in page the agent wants signed in to, in the server browser (ask_user `browser`).
@@ -647,13 +649,21 @@ struct ChatEvent: Codable, Identifiable, Equatable {
         var report: String?
         var to: String?
         var from: String?
-        enum CodingKeys: String, CodingKey { case kind, report, to, from }
+        var title: String?
+        var brief: String?
+        var splitText: String? {
+            guard kind == "split", let title, let brief else { return nil }
+            return title + "\n\n" + brief
+        }
+        enum CodingKeys: String, CodingKey { case kind, report, to, from, title, brief }
         init(kind: String, report: String? = nil, to: String? = nil, from: String? = nil) {
             self.kind = kind; self.report = report; self.to = to; self.from = from
         }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             kind = try c.decode(String.self, forKey: .kind)
+            title = try? c.decodeIfPresent(String.self, forKey: .title)
+            brief = try? c.decodeIfPresent(String.self, forKey: .brief)
             report = try? c.decodeIfPresent(String.self, forKey: .report)
             to = try? c.decodeIfPresent(String.self, forKey: .to)
             from = try? c.decodeIfPresent(String.self, forKey: .from)

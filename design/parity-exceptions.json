@@ -12,7 +12,8 @@
       "new WebSocket(",
       "refreshTasks("
     ],
-    "decision": "Main interface review 2026-12-16, exc-touch / list.refresh"
+    "decision": "Main interface review 2026-12-16, exc-touch / list.refresh",
+    "review": "Home IP settings on iOS uses pull-to-refresh. The web task list still updates over its live connection without a manual pull gesture."
   },
   "interface.row.swipe": {
     "on": [
@@ -76,7 +77,7 @@
       "Use {sites}?"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.connector",
-    "review": "Chat dismissal and retry change how requests are handled. Unlinked grants still use the phone vault. Sealed credentials still offer computer approval."
+    "review": "Web now supports local Later dismissal for approval prompts. Unlinked phone grants still require the phone vault key; sealed credentials still offer shared approval."
   },
   "interface.approval.sms": {
     "on": [
@@ -119,7 +120,8 @@
       "approvalWays",
       "site-logins/ask-phone"
     ],
-    "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.ask-phone"
+    "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.ask-phone",
+    "review": "Web now supports local Later dismissal for approval prompts. Pushing a request to the phone still applies only from a computer where the phone is a separate device."
   },
   "interface.browser.long-press": {
     "on": [

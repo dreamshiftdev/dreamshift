@@ -23,6 +23,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -47,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import dev.taskdesk.mobile.RemindTimes
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.Cards
+import dev.taskdesk.mobile.api.canDismissOffer
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.OutlinedTextField
@@ -131,15 +137,29 @@ fun RaisedCard(title: String, strong: Boolean, modifier: Modifier = Modifier, ic
 @Composable
 fun OpenAskCard(card: ChatEvent, a: CardActions) {
     val p = LocalPalette.current
+    val clipboard = LocalClipboardManager.current
     val proposal = card.proposal != null
     val multi = card.multi == true && !proposal
     var ticked by rememberSaveable(card.id) { mutableStateOf(listOf<Int>()) }
     var asking by rememberSaveable(card.id) { mutableStateOf<Int?>(null) }
     val opts = card.options.orEmpty()
     val paged = MultiAsk.paged(card)
-    RaisedCard(if (card.proposal?.kind == "risky-login" || card.proposal?.kind == "hard-site" || card.proposal?.kind == "site-blocked") tr("Taskdesk warns") else if (proposal) tr("Taskdesk suggests") else tr("Needs you"), strong = true, icon = proposalIcon(card.proposal?.kind)) {
+    RaisedCard(if (card.proposal?.kind == "risky-login" || card.proposal?.kind == "hard-site" || card.proposal?.kind == "site-blocked") tr("Taskdesk warns") else if (proposal) tr("Taskdesk suggests") else tr("Needs you"), strong = true, icon = proposalIcon(card.proposal?.kind),
+        trailing = if (card.canDismissOffer) {
+            { IconButton(onClick = { a.pick(card, listOf(1)) }) { Icon(Icons.Filled.Close, tr("Not now")) } }
+        } else null,
+    ) {
         if (!paged) Markdown(card.question.orEmpty(), card = true)
-        card.context?.takeIf { it.isNotBlank() }?.let { Markdown(if (card.proposal?.kind == "site-blocked") it.substringBefore("\n\n") else it, muted = true, card = true) }
+        card.proposal?.splitText?.let { brief ->
+            var whole by rememberSaveable(card.id) { mutableStateOf(false) }
+            TextButton(onClick = { whole = !whole }) { Text(if (whole) tr("Show less") else tr("Show the whole brief and why")) }
+            if (whole) {
+                Markdown(brief, card = true)
+                card.context?.substringBefore("\n\nThe new chat's brief:")?.substringBefore("\n\nThe new task's brief:")?.let { Markdown(it, muted = true, card = true) }
+                TextButton(onClick = { clipboard.setText(AnnotatedString(brief)) }) { Text(tr("Copy the brief")) }
+            }
+        }
+        if (card.proposal?.splitText == null) card.context?.takeIf { it.isNotBlank() }?.let { Markdown(if (card.proposal?.kind == "site-blocked") it.substringBefore("\n\n") else it, muted = true, card = true) }
         if (paged) PagedQuestions(card) { a.answer(card, it) }
         card.fields?.takeIf { it.isNotEmpty() }?.let { CardForm(card.id, it) { text -> a.answer(card, text) } }
         if (!paged && Cards.wantsText(card) && card.fields.isNullOrEmpty()) Text(card.input?.placeholder?.let { tr("Answer below: {hint}", "hint" to it) } ?: tr("Answer in the reply box below."), color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
@@ -191,6 +211,7 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
             }
         }
         card.commands.orEmpty().forEachIndexed { i, c ->
+            var copied by remember(card.id, i) { mutableStateOf(false) }
             Row(
                 Modifier.fillMaxWidth().background(p.bg, RoundedCornerShape(10.dp)).border(1.dp, p.line, RoundedCornerShape(10.dp))
                     .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
@@ -200,6 +221,12 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
                     Text(c.label, fontWeight = FontWeight.Medium, color = p.ink, style = MaterialTheme.typography.bodyMedium)
                     if (c.secret != true) Text(c.command, fontFamily = GeistMono, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     else Text(tr("Asks for a secret: run it from the web."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                }
+                TextButton(
+                    onClick = { clipboard.setText(AnnotatedString(c.command)); copied = true },
+                    modifier = Modifier.semantics { contentDescription = tr("Copy the command") },
+                ) {
+                    Text(if (copied) tr("Copied") else tr("Copy"))
                 }
                 if (c.secret != true) TextButton(onClick = { a.run(card, i) }) { Text(if (c.where == "mac") tr("Run on computer") else tr("Run"), fontWeight = FontWeight.SemiBold) }
             }
