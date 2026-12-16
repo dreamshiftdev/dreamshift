@@ -506,15 +506,6 @@ struct IssuesView: View {
         let all = shown
         List {
             Section {
-                if team {
-                    Picker(tr("Whose to-dos"), selection: Haptics.ticking($whoRaw)) {
-                        ForEach(IssueRules.Who.allCases) { Text($0.name).tag($0.rawValue) }
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                }
                 if !chipGroups.isEmpty {
                     groupChips.listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
@@ -535,6 +526,21 @@ struct IssuesView: View {
             if store.issueList != nil && groupFilter != "all" && !ids.contains(groupFilter) { groupFilter = "all" }
         }
         .toolbar {
+            if team {
+                // Whose to-dos: the Chats list's filter menu (TaskListView ListFilterMenu, web/SideSort.tsx ShowWho),
+                // filled while it shows Everyone.
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker(selection: Haptics.ticking($whoRaw)) {
+                            Label(tr("Only mine"), systemImage: "person").tag(IssueRules.Who.mine.rawValue)
+                            Label(tr("Everyone"), systemImage: "person.2").tag(IssueRules.Who.all.rawValue)
+                        } label: { Text(tr("Show")) }
+                        .pickerStyle(.inline)
+                    } label: {
+                        Label(tr("Whose to-dos"), systemImage: who == .all ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 if simple {
                     // The simple list has no Display options: only the way to the advanced page (web: More ›).
@@ -567,7 +573,8 @@ struct IssuesView: View {
                         Divider()
                         Button { Task { await setStyle("simple") } } label: { Label(tr("Simple checklist"), systemImage: "checklist") }
                     } label: {
-                        Label(tr("Display"), systemImage: !isDefault ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                        // Sliders, as on the computer (web/Issues.tsx): the funnel lines are the filter's.
+                        Label(tr("Display"), systemImage: "slider.horizontal.3")
                     }
                 }
             }

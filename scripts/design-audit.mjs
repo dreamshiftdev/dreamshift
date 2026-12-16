@@ -10,6 +10,7 @@
 //   off-token-size    a font size outside the --fs-* scale
 //   off-token-radius  a corner radius outside the --radius-* scale (0, circles and pills are fine)
 //   overflow-x        the page scrolls sideways, or an element sticks out of the window
+//   mixed-height      controls with a box (button, field, search, segmented, chip) side by side differ in height
 //   js-error          an uncaught error on the page
 //   state-missing     a state's click found nothing (the state no longer opens: fix STATES)
 //   axe:<rule>        an accessibility rule of axe-core (WCAG 2.2 AA: contrast, names, target size, ARIA, …)
@@ -142,6 +143,51 @@ function pageChecks(tokens) {
     }
   }
   if (document.documentElement.scrollWidth > W + 1) out.push({ rule: 'overflow-x', el: 'html', detail: `scrollWidth ${document.documentElement.scrollWidth} > ${W}` })
+  // mixed-height (docs/ui.md rule 1a): controls with a visible box (a border or a fill: buttons, fields, a search
+  // box, segmented controls, chips) that stand side by side on one line of a row share one height. Ghost icon
+  // buttons have no box and may sit next to any of them; switches, checks and radios are not counted.
+  const opaque = c => { const m = parse(c); return !!m && (m[4] === undefined || +m[4] > 0) }
+  const boxed = el => {
+    const cs = getComputedStyle(el)
+    return (parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none' && opaque(cs.borderTopColor)) || opaque(cs.backgroundColor)
+  }
+  const CONTROL = 'button, a.btn, select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), [role="button"], [role="tablist"], [role="radiogroup"], [role="combobox"]'
+  const SKIP = '[role="switch"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="option"], .smark'
+  // The control a row's child stands for: the child itself, or the one control it wraps (a trigger's wrapper, a
+  // search box around its input).
+  const controlOf = el => {
+    if (el.matches(SKIP)) return null
+    if (el.matches(CONTROL)) return boxed(el) ? el : null
+    const inner = el.querySelectorAll(CONTROL)
+    if (inner.length !== 1 || inner[0].matches(SKIP)) return null
+    if (inner[0].matches('input, textarea, select')) return boxed(el) ? el : boxed(inner[0]) ? inner[0] : null
+    return boxed(inner[0]) ? inner[0] : null
+  }
+  for (const row of all.slice(0, 4000)) {
+    // The gallery's .dg-line rows show a part's sizes next to each other on purpose.
+    if (row.closest('[data-design-audit="skip"], .dg-chip, .dg-box, .dg-bar, .dg-line, .xterm, iframe, webview, .md')) continue
+    const cs = getComputedStyle(row)
+    if (!/flex/.test(cs.display) || cs.flexDirection.startsWith('column') || row.children.length < 2) continue
+    const items = []
+    for (const kid of row.children) {
+      const c = controlOf(kid)
+      if (!c) continue
+      const r = c.getBoundingClientRect()
+      if (r.width === 0 || r.height < 18 || r.height > 56 || getComputedStyle(c).visibility === 'hidden') continue
+      items.push({ c, r })
+    }
+    // One line at a time (a wrapped row has several): the same vertical middle.
+    const lines = []
+    for (const it of items) {
+      const mid = it.r.top + it.r.height / 2
+      const line = lines.find(l => Math.abs(l.mid - mid) < 6)
+      line ? line.items.push(it) : lines.push({ mid, items: [it] })
+    }
+    for (const l of lines) {
+      const hs = l.items.map(it => Math.round(it.r.height))
+      if (l.items.length > 1 && Math.max(...hs) - Math.min(...hs) > 1) add('mixed-height', row, l.items.map((it, i) => `${name(it.c)} ${hs[i]}`).join(' | ').slice(0, 300))
+    }
+  }
   return out
 }
 

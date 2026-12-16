@@ -173,6 +173,8 @@ fun IssuesScreen(
                 title = { Text(tr("To-dos"), fontWeight = FontWeight.SemiBold) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
                 actions = {
+                    // Whose to-dos: the Chats list's filter menu (ShowWhoMenu), only with several people.
+                    if (team) ShowWhoMenu(tr("Whose to-dos"), view.who == IssueRules.Who.ALL, { actions.view(view.copy(who = IssueRules.Who.MINE)) }, { actions.view(view.copy(who = IssueRules.Who.ALL)) })
                     IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
                         Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, if (searching) tr("Close the search") else tr("Search to-dos"))
                     }
@@ -210,18 +212,14 @@ fun IssuesScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
-            // Mine · Everyone (several people only), then the groups (once there are any).
-            if (team || chipGroups.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (team) IssueRules.Who.entries.forEach { w -> FilterChip(selected = view.who == w, onClick = { actions.view(view.copy(who = w)) }, label = { Text(w.label) }) }
-                if (chipGroups.isNotEmpty()) {
-                    if (team) Box(Modifier.padding(horizontal = 4.dp).size(width = 1.dp, height = 20.dp).background(p.line))
-                    chipGroups.forEach { g ->
-                        FilterChip(
-                            selected = group == g.id, onClick = { group = if (group == g.id) null else g.id },
-                            label = { Text(g.name) },
-                            leadingIcon = { Box(Modifier.size(8.dp).background(groupColor(g.color, p.inkFaint), CircleShape)) },
-                        )
-                    }
+            // The groups (once there are any); whose to-dos is the filter menu in the top bar.
+            if (chipGroups.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                chipGroups.forEach { g ->
+                    FilterChip(
+                        selected = group == g.id, onClick = { group = if (group == g.id) null else g.id },
+                        label = { Text(g.name) },
+                        leadingIcon = { Box(Modifier.size(8.dp).background(groupColor(g.color, p.inkFaint), CircleShape)) },
+                    )
                 }
             }
             if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))

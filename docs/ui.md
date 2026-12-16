@@ -11,6 +11,13 @@ Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Wher
 1. **Buttons.** `<Button>` / `<IconButton>` (web/ui.tsx), never a raw `<button>` with its own look. One primary
    (dark) button per area. Row actions are outline buttons, minor ones ghost, destructive ones `danger`. No action is
    plain text. Heights: 36 px (default) or 32 px (`sm`); icon buttons 30 px.
+1a. **One height per row.** Controls with a visible box (buttons, fields, a search box, a segmented control, a
+   filter or Display button) that stand next to each other share one height: a page header or toolbar uses `sm`
+   (32 px) for all of them, the primary button included; a form row or dialog footer uses the default (36 px) for
+   all. Ghost icon buttons (no box) may sit next to either. A field next to a button takes the button's height
+   (`--control-h` / `--control-h-sm`), never a height of its own. The phone apps use the platform's toolbar items,
+   which the system sizes alike; no hand-sized capsule between them. Checked by the design audit (`mixed-height`,
+   scripts/design-audit.mjs) on every page and window size.
 2. **Every control is a shadcn part.** Fields `Input`/`Textarea`, dropdowns `Select`, checkboxes `Checkbox`, one pick
    of a list `RadioGroup` or `Segmented`, on/off `Switch`, toggles `Chip`, action menus `DropdownMenu`, right-click
    menus `ContextMenu`, small floating panels `Popover`, modals `Dialog`, folding parts `Collapsible`. Radix gives

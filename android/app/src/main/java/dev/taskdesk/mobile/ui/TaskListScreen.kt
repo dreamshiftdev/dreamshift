@@ -811,6 +811,22 @@ private fun ListFilterMenu(who: Who, onWho: (Who) -> Unit, whoShown: Boolean, pr
     }
 }
 
+/** The same filter button with only its Show part (Only mine or Everyone), for the To-dos page (ui/IssuesScreen.kt):
+ *  one menu for chats and to-dos, as on the computer (web/SideSort.tsx ShowWho). Tinted while it shows Everyone. */
+@Composable
+internal fun ShowWhoMenu(label: String, everyone: Boolean, onMine: () -> Unit, onEveryone: () -> Unit) {
+    val p = LocalPalette.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Glyphs.Filter, label, tint = if (everyone) p.info else p.inkMuted) }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            FilterHead(tr("Show"))
+            FilterItem(tr("Only mine"), !everyone) { open = false; onMine() }
+            FilterItem(tr("Everyone"), everyone) { open = false; onEveryone() }
+        }
+    }
+}
+
 @Composable
 private fun FilterHead(text: String) {
     Text(text, color = LocalPalette.current.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))

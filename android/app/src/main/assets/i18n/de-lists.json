@@ -518,11 +518,12 @@
   "shared": "geteilt",
   "only you": "nur du",
   "private": "privat",
- "Show in the sidebar": "In der Seitenleiste zeigen",
+  "Show in the sidebar": "In der Seitenleiste zeigen",
   "Sort and filter chats": "Chats sortieren und filtern",
   "Sort into": "Sortieren nach",
   "One list": "Eine Liste",
   "Projects": "Projekte",
   "Only mine": "Nur meine",
-  "Could not change how the list sorts.": "Die Sortierung der Liste ließ sich nicht ändern."
+  "Could not change how the list sorts.": "Die Sortierung der Liste ließ sich nicht ändern.",
+  "Whose to-dos": "Wessen To-dos"
 }

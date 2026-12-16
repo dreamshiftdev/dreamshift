@@ -1400,6 +1400,8 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .dock-opt-wrap.picked > .dock-opt { box-shadow: 0 0 0 1.5px var(--action); }
 /* Explain: a "?" that shows on hover at the option's right end (⌥1–9 works without it). */
 .dock-reminds { display: flex; flex-wrap: wrap; gap: 6px; }
+/* In the foot row the reminder chips stand next to Archive: the same height (docs/ui.md rule 1a). */
+.dock-foot .dock-remind { height: var(--control-h-sm); padding: 0 12px; }
 .dock-remind { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border: 0; border-radius: 12px; background: var(--surface-hover); box-shadow: 0 0 0 1px var(--line); color: var(--ink-muted); font-size: var(--fs-xs); }
 .dock-remind:hover:not(:disabled) { background: var(--surface-strong); color: var(--ink); }
 .dock-remind svg { width: 12px; height: 12px; }
@@ -1412,7 +1414,7 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .dock-cmd.ok { box-shadow: 0 0 0 1px color-mix(in srgb, var(--add) 40%, transparent); }
 .dock-cmd.failed { box-shadow: 0 0 0 1px color-mix(in srgb, var(--danger) 40%, transparent); }
 .dock-cmd .btn { flex: none; }
-.dock-archive { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 0 14px; border: 0; border-radius: var(--radius-sm); background: var(--surface-hover); box-shadow: 0 0 0 1px var(--line); color: var(--ink); font: inherit; font-weight: 500; }
+.dock-archive { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: var(--control-h-sm); padding: 0 14px; border: 0; border-radius: var(--radius-sm); background: var(--surface-hover); box-shadow: 0 0 0 1px var(--line); color: var(--ink); font: inherit; font-weight: 500; }
 .dock-archive:hover:not(:disabled) { background: var(--surface-strong); }
 .dock-archive svg { width: 14px; height: 14px; }
 .dock-archive.primary { background: var(--action); color: var(--on-action); box-shadow: none; }
@@ -2400,8 +2402,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-top h1 { margin: 0; font-size: var(--fs-xl); font-weight: 600; letter-spacing: -0.01em; }
 .is-top .sp, .is-card-top .sp, .is-d-top .sp, .is-lane-head .sp { flex: 1; min-width: 0; }
 .is-count { color: var(--ink-faint); font-size: var(--fs-sm); }
-.is-seg { margin: 0 0 0 6px; background: var(--surface-hover); }
-.is-seg button { padding: 0 12px; }
 .is-select .select-btn { height: 28px; font-size: var(--fs-xs); }
 .is-search:focus-within { border-color: var(--line-soft); box-shadow: 0 0 0 3px rgb(var(--ink-rgb) / 0.06); }
 .is-search svg { width: 14px; height: 14px; flex: none; }
@@ -2908,7 +2908,7 @@ a.ib-at:hover { text-decoration: underline; }
 
 @container todos (max-width: 1080px) {
   .is-lane-head .hint { display: none; }
-  /* Room for Mine · All · Agents: "Beside the task" keeps only its icon, the open count goes. */
+  /* Room for the filter and Display: "Beside the chat" keeps only its icon, the open count goes. */
   .is-beside-lbl, .is-top .is-count { display: none; }
 }
 @container todos (max-width: 900px) {
@@ -2927,9 +2927,10 @@ a.ib-at:hover { text-decoration: underline; }
 @container todos (max-width: 620px) {
   .is-top { padding: 10px 12px 6px; gap: 6px; row-gap: 8px; }
   .is-top h1 { font-size: var(--fs-lg); }
-  .is-seg { margin-left: 2px; }
-  .is-seg button { padding: 0 9px; }
   .is-new { padding: 0 10px; gap: 4px; }
+  /* Search and ⋯ share the second row, so ⋯ never wraps onto a line of its own. */
+  .is-top > .is-search { order: 10; flex: 1 1 calc(100% - 36px); width: auto; }
+  .is-top > .is-more { order: 11; }
   .is-filters { padding: 4px 12px 8px; }
   .is-add { margin: 0 12px 6px; height: auto; min-height: 40px; padding: 5px 8px 5px 10px; flex-wrap: wrap; row-gap: 6px; }
   .is-add input { flex: 1 1 160px; min-height: 28px; }

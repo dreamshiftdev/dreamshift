@@ -664,4 +664,6 @@ export const DE_TODOS: Record<string, string> = {
   "Jira, Asana, Trello, ClickUp, Notion": "Jira, Asana, Trello, ClickUp, Notion",
   "Show in the sidebar": "In der Seitenleiste zeigen",
   "The To-dos row in the sidebar, on this device. Hidden, G T still opens the page": "Die To-dos-Zeile in der Seitenleiste, auf diesem Gerät. Ausgeblendet öffnet G T die Seite trotzdem",
+  "Filter: only mine or everyone · F": "Filter: nur meine oder alle · F",
+  "Whose to-dos": "Wessen To-dos",
 };
