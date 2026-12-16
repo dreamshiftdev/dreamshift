@@ -186,6 +186,15 @@ export function openMedia(f: string, ctx: Ctx, maxBytes?: number): Opened | null
   return null;
 }
 
+/** Whether a media file can be read for `person` (within `maxBytes`, in a media folder, of a media type, and
+ *  permitted by `mayView`), without holding its file descriptor open. */
+export function mediaReadableFor(person: string | null, f: string, maxBytes?: number): boolean {
+  const o = openMedia(f, person === null ? LOCAL_CTX : { person, actor: { kind: 'person', person } }, maxBytes);
+  if (!o) return false;
+  fs.closeSync(o.fd);
+  return true;
+}
+
 /** The bytes of a media file a messenger sends to `person` (their chat's card media), read once (`openMedia`): only
  *  their own files or what a task they may read shows. Null when it may not go out. */
 export function readMediaFor(person: string | null, f: string, maxBytes?: number): Buffer<ArrayBuffer> | null {

@@ -571,6 +571,8 @@ async function onMail(person: string | null, mail: ParsedMail) {
 
 // ---------- the adapter ----------
 
+const EMAIL_MEDIA_MAX = 20_000_000;
+
 export const emailChannel: Channel = {
   id: 'email',
   label: 'Email',
@@ -579,6 +581,7 @@ export const emailChannel: Channel = {
   linked: isLinked,
   format: toEmail,
   maxLen: 60_000,
+  mediaMax: EMAIL_MEDIA_MAX,
   commands: '"new" (as the whole mail) starts a fresh chat, "stop" stops what I am doing, "help" shows this',
   async send(person, msg) {
     const sec = files.secret(person);
@@ -613,7 +616,7 @@ registerChannel(emailChannel);
 /** An outgoing attachment of `person`'s chat, read once and checked on what was opened (`readMediaFor`), so a file
  *  swapped for a link after the check cannot go out instead (nodemailer would open the path again later). */
 function readAttachment(person: string | null, f: string): { filename: string; content: Buffer } | null {
-  const content = readMediaFor(person, f, 20_000_000);
+  const content = readMediaFor(person, f, EMAIL_MEDIA_MAX);
   return content ? { filename: path.basename(f), content } : null;
 }
 

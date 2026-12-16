@@ -28,7 +28,7 @@ import { isMultiplayer, getPerson } from './people.ts';
 import { DATA_DIR, getEvents, getTask, listTasks, onChange, type ChatEvent, type Task } from './store.ts';
 import { joinVoice, saveVoice, voiceResult } from './voice.ts';
 import { agentEntry, appendChat } from './chatlog.ts';
-import { uploadsDir, writeUnique } from './routes/media.ts';
+import { MEDIA_MAX, mediaProblem, mediaReadableFor, uploadsDir, writeUnique } from './routes/media.ts';
 import { safeFileName } from './filenames.ts';
 import { DEFAULT_SERVICE, findSecret, oldStoresRead, pw, putSecret, removeSecret, serverSecret } from './secrets.ts';
 import { archivedSecretOf } from './pwstore.ts';
@@ -65,6 +65,10 @@ export interface Channel {
   format(md: string): string;
   /** The longest text of one message; longer text is cut at paragraphs. */
   maxLen: number;
+  /** Largest media file this messenger accepts in bytes (defaults to MEDIA_MAX). */
+  mediaMax?: number;
+  /** Allowed media file extensions for this messenger (defaults to all media extensions). */
+  mediaTypes?: readonly string[];
   /** Whether choices show as buttons. */
   buttons?: boolean;
   send(person: string | null, msg: OutMsg): Promise<void>;
@@ -706,6 +710,20 @@ export async function deliver(person: string | null, text: string, voice?: strin
 
 const queues = new Map<string, Promise<void>>();
 
+const DEFAULT_MEDIA_TYPES = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.mp4', '.webm', '.mov'] as const;
+
+/** Fails when `c` would leave one of these files out. */
+function checkMedia(person: string | null, c: Channel, media: string[]): void {
+  const max = c.mediaMax ?? MEDIA_MAX;
+  const types = c.mediaTypes ?? DEFAULT_MEDIA_TYPES;
+  const bad = media.filter((f) => !types.includes(path.extname(f).toLowerCase()) || !mediaReadableFor(person, f, max));
+  if (!bad.length) return;
+  const locked = bad.filter((f) => mediaProblem(f) === 'unreadable');
+  throw new Error(
+    `Nothing was sent: ${c.label} cannot send ${bad.map((f) => `"${f}"`).join(', ')}. media takes absolute paths of existing ${types.join('/')} files of at most ${max / 1_000_000} MB under ~/ui-walkthroughs or ~/.taskdesk/uploads.${locked.length ? ` Taskdesk may not read ${locked.map((f) => `"${f}"`).join(', ')}: run chmod g+r on it.` : ''} Copy the file there, or send the text without it.`,
+  );
+}
+
 /** Sends markdown (and media, and a card's choices) to the person's chat, in order, on the messenger they use. */
 /** `strict`: the returned promise fails when this message did not go out (the queue goes on either way). */
 export function say(person: string | null, md: string, media: string[] = [], o: { log?: boolean; choices?: { label: string }[]; card?: string; via?: Channel; strict?: boolean } = {}): Promise<void> {
@@ -716,6 +734,7 @@ export function say(person: string | null, md: string, media: string[] = [], o: 
       if (o.strict) throw new Error('No messenger is connected');
       return;
     }
+    if (o.strict && media.length) checkMedia(person, c, media);
     if (o.log !== false) appendChat(person, { ...agentEntry(Date.now(), md), ...(media.length ? { text: [md, ...media.map((f) => `[sent ${path.basename(f)}]`)].join('\n') } : {}) });
     const re = replyRef(md);
     const q = re.ref ? refMsg(person, re.ref) : undefined;
@@ -749,7 +768,10 @@ export async function react(person: string | null, emoji: unknown, to?: unknown)
 /** A message to the person's chat on purpose (a scheduled run's alert or summary). "[re #12]" quotes. */
 export async function sendText(person: string | null, text: unknown, media?: unknown): Promise<{ ok: true }> {
   if (typeof text !== 'string' || !text.trim() || text.length > 20_000) throw new Error('text: the message (1 to 20000 characters)');
-  const files = Array.isArray(media) ? media.filter((f): f is string => typeof f === 'string') : [];
+  if (media !== undefined && (!Array.isArray(media) || media.some((f) => typeof f !== 'string'))) {
+    throw new Error('media: must be a list of file paths (strings)');
+  }
+  const files = media ?? [];
   if (!chatLive(person)) throw new Error('No messenger is connected');
   // A message the messenger refused is an error for the caller (a scheduled run's alert), never "sent".
   await say(person, text, files, { strict: true });
