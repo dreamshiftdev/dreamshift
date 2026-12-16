@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { readHidden, setHidden, SIDE_ROWS, SIDEBAR_GROUP_ROWS } from "./sidehide.ts";
+
+test("sidebar action items span full width with right-aligned counts (styles.css)", () => {
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  const app = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+  assert.match(css, /\.side-item\s*\{[^}]*\bwidth:\s*100%;[^}]*\bdisplay:\s*flex;/);
+  assert.match(css, /\.side-item\s*>\s*span\s*\{\s*flex:\s*1;\s*\}/);
+  assert.match(css, /\.side-item\s*>\s*span\.count\s*\{\s*flex:\s*none;\s*\}/);
+  assert.doesNotMatch(app, /className="side-row"/);
+});
 
 test("readHidden: nothing, broken or unknown input hides nothing", () => {
   assert.deepEqual(readHidden(null), []);

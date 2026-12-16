@@ -8401,8 +8401,8 @@ export function App() {
             if (!phone && !sideShown(row)) return null;
             const Icon = I[t.icon];
             return (
-              <div className="side-row" key={t.id}>
               <button
+                key={t.id}
                 type="button"
                 className={`side-item ${(phone ? tab === t.id : route.page === VIEW_PAGE[t.id]) && !creating ? "sel" : ""}`}
                 onClick={() => {
@@ -8422,15 +8422,13 @@ export function App() {
                   </span>
                 )}
               </button>
-              </div>
             );
           })}
-          {inboxOn && <div className="side-row"><button type="button" className={`side-item${inboxPage && !creating ? " sel" : ""}`} onClick={showInbox} data-tip={tr("Inbox: mail and chats · G M")}>
+          {inboxOn && <button type="button" className={`side-item${inboxPage && !creating ? " sel" : ""}`} onClick={showInbox} data-tip={tr("Inbox: mail and chats · G M")}>
             <I.tray />
             <span>{tr("Inbox")}</span>
             {!!inbox && inboxNeeds(inbox.threads, now) > 0 && <span className="count strong">{inboxNeeds(inbox.threads, now)}</span>}
-          </button>
-          </div>}
+          </button>}
           {(phone || sideShown("todos")) && <YourTodos
             {...todoProps}
             mode={phone && phoneTab === "todos" ? "list" : "side"}

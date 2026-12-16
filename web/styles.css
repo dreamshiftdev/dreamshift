@@ -52,7 +52,7 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 /* Sidebar */
 .side { background: var(--sidebar); display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
 .side-actions { padding: 0 8px 6px; display: flex; flex-direction: column; gap: 1px; }
-.side-item { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); text-align: left; }
+.side-item { width: 100%; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); text-align: left; }
 .side-item > span { flex: 1; }
 .side-item:hover { background: var(--sidebar-hover); }
 .side-item svg { color: var(--ink-muted); flex: none; }
@@ -1824,7 +1824,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .phone .phone-head h1 { margin: 0; font-size: var(--fs-4xl); line-height: 41px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
   .phone .side-top { display: none; }
   .phone .side-actions { padding: 8px 16px 0; }
-  .phone .side-actions > .side-item:not(.search), .phone .side-actions > .side-row { display: none; }
+  .phone .side-actions > .side-item:not(.search) { display: none; }
   .phone .side-actions .side-item.search { height: 40px; border-radius: 10px; background: var(--surface-strong); padding: 0 12px; font-size: var(--fs-lg); }
   .phone .side-actions .side-item.search input { font-size: var(--fs-lg); }
   .phone .side-actions .side-item.search kbd { display: none; }
@@ -1832,7 +1832,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .phone-bots .side-actions, .phone-bots .todos-side, .phone-bots .list-head { display: none; }
   .phone-bots .side-bots-bar { padding: 10px 16px 4px; gap: 8px; }
   .phone-bots .side-bots-btn { height: 32px; font-size: var(--fs-md); }
-  .phone-todos .side-actions > .side-item, .phone-todos .side-actions > .side-row, .phone-todos .side-list, .phone-todos .list-head { display: none; }
+  .phone-todos .side-actions > .side-item, .phone-todos .side-list, .phone-todos .list-head { display: none; }
   .phone-todos .side-actions { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 16px; }
   .phone-todos .todo-row { min-height: 52px; font-size: var(--fs-lg); background: var(--surface); border-radius: 12px; margin-bottom: 6px; padding: 6px 8px; box-shadow: 0 0 0 0.5px var(--line); }
   .phone-todos .todo-box-btn { width: 44px; height: 44px; }
@@ -2121,7 +2121,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .side-actions.compact > .side-item:first-child:hover { opacity: 0.88; background: var(--action); }
 .side-actions.compact > .side-item:first-child.sel { box-shadow: 0 0 0 2px var(--sidebar), 0 0 0 4px var(--ring); }
 .side-actions.compact > .side-item:first-child > span, .side-actions.compact > .side-item:first-child > kbd { display: none; }
-.side-actions.compact > .side-item:not(.search):not(:first-child), .side-actions.compact > .side-row > .side-item { height: 30px; font-size: var(--fs-sm); }
+.side-actions.compact > .side-item:not(.search):not(:first-child) { height: 30px; font-size: var(--fs-sm); }
 
 /* Bots: one folded group line; the hire button only on hover */
 .bots-head { padding: 0; gap: 0; height: 30px; }
