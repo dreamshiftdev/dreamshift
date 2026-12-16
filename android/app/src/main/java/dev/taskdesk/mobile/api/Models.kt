@@ -234,6 +234,7 @@ data class ChatEvent(
     val links: List<Link>? = null,
     val commands: List<Command>? = null,
     val offer: Boolean? = null,
+    val shellBlocks: List<String>? = null,
     val browser: String? = null,
     val approval: Approval? = null,
     val proposal: Proposal? = null,

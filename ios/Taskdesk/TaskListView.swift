@@ -55,6 +55,9 @@ struct TaskListView: View {
     @State private var backToTiles = false
     @State private var deleting: TaskItem?
     @State private var showNew = false
+    @State private var newScheduled = false
+    @State private var editSchedule: ScheduledEditTarget?
+    @State private var deleteSchedule: ScheduledDeleteTarget?
     /// New task in a project (a project's header menu or its page): New task opens preset to it.
     @State private var newProject: ProjectsInfo.Project?
     /// The project page open as a sheet (ProjectView.swift).
@@ -328,7 +331,12 @@ struct TaskListView: View {
         .onChange(of: selected) { old, new in
             if new == nil || old == nil { columns = restingColumns }
         }
-        .sheet(isPresented: $showNew, onDismiss: { newProject = nil }) { NewTaskView(project: newProject) { id in open(id) } }
+        .sheet(isPresented: $showNew, onDismiss: { newProject = nil; newScheduled = false }) { NewTaskView(project: newProject, startRepeat: newScheduled) { id in open(id) } }
+        .modifier(ScheduledSheets(store: store, editSchedule: $editSchedule, deleteSchedule: $deleteSchedule))
+    }
+
+    private var withShareSheets: some View {
+        withSelectionSheets
         .sheet(item: $openProject) { p in
             ProjectView(project: p, open: { t in
                 openProject = nil
@@ -373,7 +381,7 @@ struct TaskListView: View {
     }
 
     private var withSheets: some View {
-        withSelectionSheets
+        withShareSheets
         .modifier(ChatDelete(task: $deleting, store: store) { id in
             if selected == id { selected = nil }
         })
@@ -780,7 +788,9 @@ struct TaskListView: View {
             }
         }
         if !pins.isEmpty { Section { ForEach(pins) { t in row(t) } } header: { listHead(tr("Pinned"), pins.count) } }
-        if Projects.shows(store.projects) {
+        if section == .workflows {
+            scheduledRows
+        } else if Projects.shows(store.projects) {
             // Sorted by projects (the person's choice on the computer): one section per project, then the chats in none.
             projectRows(section == .input ? unpinned(store.needsInput) + unpinned(store.working) : unpinned(store.list(section)))
             if section == .archived {
@@ -1419,6 +1429,99 @@ struct TaskListView: View {
         }
         if own {
             Button(tr("Delete"), systemImage: "trash", role: .destructive) { deleting = t }.disabled(store.offline)
+        }
+    }
+
+    private func scheduledRunNow(_ taskId: String, jobId: String) {
+        Haptics.selection()
+        Task { await store.run(taskId, "run-job", body: ["jobId": jobId]) }
+    }
+
+    private func scheduledPause(_ taskId: String, job: TaskItem.Workflow.Job) {
+        guard let jobId = job.id else { return }
+        Haptics.selection()
+        Task { await store.run(taskId, job.paused == nil ? "pause-job" : "resume-job", body: ["jobId": jobId]) }
+    }
+
+    @ViewBuilder private var scheduledRows: some View {
+        Section {
+            Button {
+                newProject = nil
+                newScheduled = true
+                showNew = true
+            } label: {
+                Label(tr("New scheduled chat"), systemImage: "plus")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .disabled(store.offline)
+            .listRowBackground(Palette.surface)
+        }
+        let rest = unpinned(store.list(.workflows))
+        if !rest.isEmpty {
+            Section {
+                ForEach(rest) { t in
+                    let own = store.canOwn(t)
+                    let jobs = t.workflow?.jobs ?? []
+                    if jobs.isEmpty {
+                        row(t)
+                    } else {
+                        ForEach(jobs.indices, id: \.self) { i in
+                            let job = jobs[i]
+                            scheduledJobRow(t, job: job, own: own)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func scheduledJobRow(_ t: TaskItem, job: TaskItem.Workflow.Job, own: Bool) -> some View {
+        let name = job.title ?? job.about ?? job.prompt ?? t.rowTitle
+        let isRunning = t.busy || (t.status == "working" && !t.needsYou)
+        return VStack(alignment: .leading, spacing: 8) {
+            NavigationLink(value: t.id) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(name).font(.body.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(2)
+                    HStack(spacing: 6) {
+                        if isRunning {
+                            Text(tr("Running")).font(.caption.weight(.medium)).foregroundStyle(Palette.live)
+                        } else if t.needsYou {
+                            Text(tr("Needs you")).font(.caption.weight(.medium)).foregroundStyle(Palette.ink)
+                        } else if job.paused != nil {
+                            Text(tr("Paused")).font(.caption.weight(.medium)).foregroundStyle(Palette.danger)
+                        }
+                        Text(RepeatSchedule.cronWords(job.cron)).font(.caption).foregroundStyle(Palette.inkMuted).lineLimit(1)
+                    }
+                    if t.rowTitle != name {
+                        Text(t.rowTitle).font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
+                    }
+                }
+            }
+            if own, let jobId = job.id, !store.offline {
+                HStack(spacing: 14) {
+                    Button(tr("Run now")) { scheduledRunNow(t.id, jobId: jobId) }
+                        .disabled(isRunning)
+                    Button(job.paused == nil ? tr("Pause") : tr("Resume")) { scheduledPause(t.id, job: job) }
+                    Button(tr("Edit schedule")) { editSchedule = .init(taskId: t.id, jobId: jobId, cron: job.cron) }
+                    Spacer(minLength: 0)
+                    Button(tr("Delete"), role: .destructive) { deleteSchedule = .init(taskId: t.id, jobId: jobId) }
+                }
+                .buttonStyle(.borderless)
+                .font(.caption.weight(.medium))
+            }
+        }
+        .listRowBackground(rowCard(t.id))
+        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 14))
+        .contextMenu {
+            if own, let jobId = job.id, !store.offline {
+                Button(tr("Run now"), systemImage: "play") { scheduledRunNow(t.id, jobId: jobId) }.disabled(isRunning)
+                Button(job.paused == nil ? tr("Pause") : tr("Resume"), systemImage: job.paused == nil ? "pause" : "arrow.clockwise") { scheduledPause(t.id, job: job) }
+                Button(tr("Edit schedule"), systemImage: "pencil") { editSchedule = .init(taskId: t.id, jobId: jobId, cron: job.cron) }
+                Button(tr("Delete"), systemImage: "trash", role: .destructive) { deleteSchedule = .init(taskId: t.id, jobId: jobId) }
+            }
+            rowMenu(t, own: own, canArch: store.canArchive(t))
         }
     }
 

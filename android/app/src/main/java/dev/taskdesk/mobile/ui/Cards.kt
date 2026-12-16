@@ -135,7 +135,7 @@ fun RaisedCard(title: String, strong: Boolean, modifier: Modifier = Modifier, ic
  *  (CardQA.kt); reminders are bell chips. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun OpenAskCard(card: ChatEvent, a: CardActions) {
+fun OpenAskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)? = null) {
     val p = LocalPalette.current
     val clipboard = LocalClipboardManager.current
     val proposal = card.proposal != null
@@ -219,8 +219,8 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(c.label, fontWeight = FontWeight.Medium, color = p.ink, style = MaterialTheme.typography.bodyMedium)
-                    if (c.secret != true) Text(c.command, fontFamily = GeistMono, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                    else Text(tr("Asks for a secret: run it from the web."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                    Text(c.command, fontFamily = GeistMono, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    if (c.secret == true && (runSecret == null || c.where == "mac")) Text(tr("Asks for a secret: run it from the web."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 }
                 TextButton(
                     onClick = { clipboard.setText(AnnotatedString(c.command)); copied = true },
@@ -228,6 +228,7 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
                 ) {
                     Text(if (copied) tr("Copied") else tr("Copy"))
                 }
+                if (c.secret == true && c.where != "mac" && runSecret != null) TextButton(onClick = { runSecret(i) }) { Text(tr("Run")) }
                 if (c.secret != true) TextButton(onClick = { a.run(card, i) }) { Text(if (c.where == "mac") tr("Run on computer") else tr("Run"), fontWeight = FontWeight.SemiBold) }
             }
         }

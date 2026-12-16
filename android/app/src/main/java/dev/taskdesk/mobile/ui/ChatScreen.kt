@@ -1,6 +1,7 @@
 package dev.taskdesk.mobile.ui
 
 import dev.taskdesk.mobile.tr
+import dev.taskdesk.mobile.Attachments
 import dev.taskdesk.mobile.PreviewSeen
 import dev.taskdesk.mobile.PreviewTap
 import dev.taskdesk.mobile.LinkCard
@@ -293,6 +294,12 @@ fun ChatScreen(
     var draft by remember(taskId) { mutableStateOf(if (taskId != null) Drafts.get(ctx, taskId) else "") }
     LaunchedEffect(taskId, draft) { if (taskId != null) Drafts.set(ctx, taskId, draft) }
     var menu by remember { mutableStateOf(false) }
+    var details by remember(boxId) { mutableStateOf(false) }
+    var terminal by remember(boxId) { mutableStateOf<Map<String, Any?>?>(null) }
+    var folderRef by remember(boxId) { mutableStateOf(false) }
+    var folderRefFromAt by remember(boxId) { mutableStateOf(false) }
+    val own = task != null && (task.owner == null || task.owner == me)
+    val canRun = own && previewApi != null && !offline && !archived && task?.incognito != true && (task?.place == null || task.place == "mac")
     var renaming by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
@@ -587,6 +594,8 @@ fun ChatScreen(
                 actions.act("cancel-queued", mapOf("eventId" to evId)) { ok -> if (!ok) cancelled = cancelled - evId }
             },
             onEditQueued = ::editQueuedMessage, onArchive = actions.archive,
+            canRun = canRun,
+            onRunShellBlock = { evId, block -> terminal = mapOf("kind" to "block", "eventId" to evId, "block" to block) },
         )
     }
 
@@ -639,6 +648,8 @@ fun ChatScreen(
                     onChooseRewind = { choosing = true },
                     onClear = { clear = true },
                     onRename = { renaming = true },
+                    onShowDetails = if (previewApi != null) ({ details = true }) else null,
+                    onOpenTerminal = if (previewApi != null && developer && canRun) ({ terminal = mapOf("kind" to "shell") }) else null,
                     onPickModel = { actions.loadModels(); picking = true },
                     onShowLinks = { showLinks = true },
                     onDelete = { deleting = true },
@@ -669,9 +680,29 @@ fun ChatScreen(
                     onPickCommand = ::pick,
                     dock = dock,
                     draft = draft,
-                    onDraft = { draft = it },
+                    onDraft = { next ->
+                        val grew = next.length == draft.length + 1
+                        draft = next
+                        if (grew && dev.taskdesk.mobile.FolderRefs.atTrigger(next) && previewApi != null && !offline && task?.incognito != true) {
+                            folderRefFromAt = true
+                            folderRef = true
+                        }
+                    },
                     files = files,
-                    onFiles = { files = it },
+                    onFiles = { next ->
+                        val added = if (next.size > files.size) next.drop(files.size) else emptyList()
+                        var n = files.count { isImageUri(ctx, it) }
+                        var updated = draft
+                        added.forEach { u -> if (isImageUri(ctx, u)) updated = Attachments.insertRef(updated, ++n) }
+                        draft = updated
+                        files = next
+                    },
+                    onFolderRef = if (previewApi != null && !offline && task?.incognito != true) ({ folderRefFromAt = false; folderRef = true }) else null,
+                    onInsertRef = { n -> draft = Attachments.insertRef(draft, n) },
+                    onRemoveImage = { n -> draft = Attachments.dropRef(draft, n) },
+                    modelTrigger = if (task != null && !archived && task.incognito != true && developer) ({
+                        ModelTrigger(task, models, providers) { actions.loadModels(); picking = true }
+                    }) else null,
                     boxFocus = boxFocus,
                     boxId = boxId,
                     onSend = send@{
@@ -825,7 +856,10 @@ fun ChatScreen(
                                 when (c.kind) {
                                     "done" -> OpenDoneCard(c, openCards)
                                     "stack" -> StackDockCard(c, StackActions(openCards.stackPick, openCards.stackUndo, openCards.openUrl, openCards.stackAsk, openCards.stackClose))
-                                    else -> OpenAskCard(c, openCards)
+                                    else -> OpenAskCard(c, openCards, if (canRun) { index ->
+                                        val cmd = c.commands.orEmpty()[index]
+                                        terminal = mapOf("kind" to "secret", "askId" to c.id, "index" to index, "command" to cmd.command)
+                                    } else null)
                                 }
                             }
                         }
@@ -892,6 +926,14 @@ fun ChatScreen(
         renaming = renaming,
         onDismissRename = { renaming = false },
     )
+    if (previewApi != null && task != null) {
+        if (details) ChatDetails(previewApi, task, own, developer, places.find { it.id == ChatMenu.current(task) }?.name ?: task.place ?: tr("Default")) { details = false }
+        terminal?.let { request -> PhoneTerminal(previewApi, task.id, request) { terminal = null } }
+        if (folderRef) FolderRefPicker(previewApi, task.cwd, onPick = { label ->
+            draft = dev.taskdesk.mobile.FolderRefs.insertFolder(draft, label, folderRefFromAt)
+            folderRefFromAt = false
+        }, onDismiss = { folderRef = false; folderRefFromAt = false })
+    }
 }
 
 private fun activeNoticeIdsOf(events: List<ChatEvent>, live: Boolean, waitingRoom: Boolean, showLimitCard: Boolean): Set<String> {
@@ -975,6 +1017,8 @@ private fun ChatTopBar(
     onChooseRewind: () -> Unit,
     onClear: () -> Unit,
     onRename: () -> Unit,
+    onShowDetails: (() -> Unit)?,
+    onOpenTerminal: (() -> Unit)?,
     onPickModel: () -> Unit,
     onShowLinks: () -> Unit,
     onDelete: () -> Unit,
@@ -1046,6 +1090,8 @@ private fun ChatTopBar(
                             onChooseRewind = onChooseRewind,
                             onClear = onClear,
                             onRename = onRename,
+                            onShowDetails = onShowDetails,
+                            onOpenTerminal = onOpenTerminal,
                             onPickModel = onPickModel,
                             onShowLinks = onShowLinks,
                             onDelete = onDelete,
@@ -1086,6 +1132,8 @@ private fun ChatOverflowMenu(
     onChooseRewind: () -> Unit,
     onClear: () -> Unit,
     onRename: () -> Unit,
+    onShowDetails: (() -> Unit)?,
+    onOpenTerminal: (() -> Unit)?,
     onPickModel: () -> Unit,
     onShowLinks: () -> Unit,
     onDelete: () -> Unit,
@@ -1145,6 +1193,10 @@ private fun ChatOverflowMenu(
             if (task.incognito != true) DropdownMenuItem(text = { Text(tr("Clear conversation")) }, onClick = { onDismiss(); onClear() })
         }
         DropdownMenuItem(text = { Text(tr("Rename")) }, onClick = { onDismiss(); onRename() })
+        if (onShowDetails != null) {
+            DropdownMenuItem(text = { Text(tr("Chat details")) }, enabled = !offline, onClick = { onDismiss(); onShowDetails() })
+            if (onOpenTerminal != null) DropdownMenuItem(text = { Text(tr("Terminal in the chat folder")) }, onClick = { onDismiss(); onOpenTerminal() })
+        }
         if (developer && ChatMenu.compacts(task)) DropdownMenuItem(
             text = { Text(tr("Compact chat")) },
             enabled = !offline,
@@ -1197,6 +1249,10 @@ private fun ChatBottomBar(
     onDraft: (String) -> Unit,
     files: List<android.net.Uri>,
     onFiles: (List<android.net.Uri>) -> Unit,
+    onFolderRef: (() -> Unit)?,
+    onInsertRef: (Int) -> Unit,
+    onRemoveImage: (Int) -> Unit,
+    modelTrigger: (@Composable () -> Unit)?,
     boxFocus: FocusRequester,
     boxId: String,
     onSend: () -> Unit,
@@ -1232,6 +1288,10 @@ private fun ChatBottomBar(
             focus = boxFocus,
             box = boxId,
             onDictate = onDictate,
+            onFolderRef = onFolderRef,
+            onInsertRef = onInsertRef,
+            onRemoveImage = onRemoveImage,
+            modelTrigger = modelTrigger,
         )
     }
 }
@@ -1280,6 +1340,8 @@ private fun ChatEventItem(
     onCancelQueued: (String) -> Unit,
     onEditQueued: (ChatEvent) -> Unit,
     onArchive: () -> Unit,
+    canRun: Boolean,
+    onRunShellBlock: (String, String) -> Unit,
 ) {
     when (e.kind) {
         "ask" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastAskCard(e, answers[e.id]); MediaList(Media.of(e)) }
@@ -1323,6 +1385,13 @@ private fun ChatEventItem(
                 speaking = speakingId == e.id,
                 onSpeak = if (e.kind == "assistant") ({ onSpeak(e.id, cite?.body ?: e.text.orEmpty()) }) else null,
             )
+        }
+    }
+    if (canRun && e.kind == "assistant") {
+        e.shellBlocks.orEmpty().forEachIndexed { index, block ->
+            OutlinedButton(onClick = { onRunShellBlock(e.id, block) }) {
+                Text(tr("Run") + " " + (index + 1) + " · " + block.lineSequence().first().take(44), maxLines = 1)
+            }
         }
     }
     val voiceAction = e.voice?.let { VoiceRules.look(it).action }
