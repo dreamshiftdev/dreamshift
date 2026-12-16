@@ -262,7 +262,7 @@ struct BugReportSheet: View {
                     }
                     Toggle(tr("Versions and system"), isOn: $withSystem).tint(Palette.live)
                     Toggle(tr("Errors and logs"), isOn: $withErrors).tint(Palette.live)
-                    if request.task != nil { Toggle(tr("This task's steps"), isOn: $withSteps).tint(Palette.live) }
+                    if request.task != nil { Toggle(tr("This chat's steps"), isOn: $withSteps).tint(Palette.live) }
                     Button { Task { await loadPreview() } } label: {
                         HStack {
                             Text(tr("See what is sent"))
@@ -272,7 +272,7 @@ struct BugReportSheet: View {
                     .busy(busy)
                 } header: { Text(tr("Sent along")) } footer: {
                     Text(error ?? (sending
-                        ? tr("Keys, emails, names, addresses and hosts are masked before it leaves. The task's steps are tool names and errors, never what you or the agent wrote.")
+                        ? tr("Keys, emails, names, addresses and hosts are masked before it leaves. The chat's steps are tool names and errors, never what you or the agent wrote.")
                         : Host.isServer ? tr("Sending is off on the server: the report is kept there.") : tr("Sending is off in Taskdesk: the report is kept there.")))
                         .foregroundStyle(error == nil ? Color.secondary : Palette.danger)
                 }
@@ -391,7 +391,7 @@ struct BugReportSheet: View {
             let data = try await api.send("/api/bug-reports/github", method: "POST", body: body, timeout: 40)
             let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
             guard let task = obj["task"] as? String else {
-                error = (obj["error"] as? String) ?? tr("The task that takes it to GitHub did not start.")
+                error = (obj["error"] as? String) ?? tr("The chat that takes it to GitHub did not start.")
                 return
             }
             store.show(BugReport.githubText, undo: nil, reopen: nil, icon: "checkmark")
@@ -563,7 +563,7 @@ struct BugReportRowView: View {
                 .contentShape(Rectangle())
             }
             .foregroundStyle(Palette.ink)
-            .accessibilityHint(tr("Opens the task that takes it to GitHub"))
+            .accessibilityHint(tr("Opens the chat that takes it to GitHub"))
         } else {
             content
         }

@@ -346,7 +346,7 @@ function switchServerAccount(key: string): { ok: boolean; message: string } {
   state.active = a.id;
   srvSave();
   const note = isLimited(state, a.id) ? ` It is limited until ${fmtTime(state.limited[a.id])}.` : state.rejected[a.id] ? ' Claude rejected its token: run claude setup-token again.' : '';
-  return { ok: true, message: `New tasks use ${a.email}.${note}` };
+  return { ok: true, message: `New chats use ${a.email}.${note}` };
 }
 
 /** Claude reported usage numbers, all below 100 %. */
@@ -581,12 +581,12 @@ export async function switchAccount(email: string, chrome: boolean): Promise<{ o
   if (local.accounts.some((a) => a.email === e)) {
     if (!readLocalToken(e)) return { ok: false, message: `${e} has no token; add it again.` };
     saveLocalIndex({ ...local, active: e });
-    return { ok: true, message: `New tasks use ${e}. The terminal keeps its own login.` };
+    return { ok: true, message: `New chats use ${e}. The terminal keeps its own login.` };
   }
   // Without saved logins of the kit: back to the computer's own Claude login.
   if (local.active && !loadIndex().accounts.length && cliLogin()?.email.toLowerCase() === e) {
     saveLocalIndex({ ...local, active: null });
-    return { ok: true, message: `New tasks use ${email}.` };
+    return { ok: true, message: `New chats use ${email}.` };
   }
   if (!loadIndex().accounts.some((a) => a.email === email)) return { ok: false, message: 'Unknown account.' };
   const r = await kit(['use', email, '--terminal']);
@@ -1385,7 +1385,7 @@ export function useAccountFirst(ctx: Ctx, key: string): { ok: boolean; message: 
   writePersonOrder(p.id, [a.id, ...rest]);
   const note =
     (a.limited ?? 0) > Date.now() ? ` It is limited until ${fmtTime(a.limited!)}.` : a.rejected ? ' Claude rejected its token: sign it in again.' : a.problem ? ` It is skipped: ${a.problem.reason}` : '';
-  return { ok: true, message: `Your new tasks use ${a.email}.${note}` };
+  return { ok: true, message: `Your new chats use ${a.email}.${note}` };
 }
 
 /** Admin: the env line of an imported token is removed; the store alone holds it from now on. */

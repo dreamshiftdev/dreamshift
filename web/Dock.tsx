@@ -625,13 +625,13 @@ function DockOffer({ p, ask }: { p: DockProps; ask: AskEv }) {
   );
 }
 
-/** A suggested task (propose_split), like Claude's: "Suggested task", the title and the start of the brief; Start
+/** A suggested task (propose_split), like Claude's: "Suggested chat", the title and the start of the brief; Start
  *  task (1) splits it off, Do it here (2) keeps it in this task; Options shows the whole brief and why, or copies it. */
 function DockSplit({ p, ask }: { p: DockProps; ask: AskEv }) {
   const tr = useT();
   const [whole, setWhole] = useState(false);
   const { title = "", brief = "" } = ask.proposal ?? {};
-  const why = (ask.context ?? "").split("\n\nThe new task's brief:")[0].trim();
+  const why = (ask.context ?? "").split(/\n\nThe new (?:chat|task)'s brief:/)[0].trim();
   const start = ask.options.find((o) => o.reply === "split") ?? ask.options[0];
   const here = ask.options.find((o) => o.reply === "together") ?? ask.options[1];
   const { sending, run } = useSending();
@@ -639,7 +639,7 @@ function DockSplit({ p, ask }: { p: DockProps; ask: AskEv }) {
   useDockKey(true, (n) => (n === 1 ? send(start) : n === 2 ? send(here) : undefined));
   return (
     <div className="dock-card split-card">
-      <div className="split-head">{tr("Suggested task")}</div>
+      <div className="split-head">{tr("Suggested chat")}</div>
       <div className="split-body">
         <div className="split-title">{title}</div>
         <div className={`split-brief${whole ? " whole" : ""}`}>
@@ -658,11 +658,11 @@ function DockSplit({ p, ask }: { p: DockProps; ask: AskEv }) {
           </DropdownMenuContent>
         </DropdownMenu>
         <span className="split-btns">
-          <Button onClick={() => send(here)} busy={!!here && sending === (here.reply || here.label)} disabled={!!sending} tip={tr("Keep it in this task: the agent does it here · 2")} kbd="2">
+          <Button onClick={() => send(here)} busy={!!here && sending === (here.reply || here.label)} disabled={!!sending} tip={tr("Keep it in this chat: the agent does it here · 2")} kbd="2">
             {tr("Do it here")}
           </Button>
-          <Button variant="primary" onClick={() => send(start)} busy={!!start && sending === (start.reply || start.label)} disabled={!!sending} tip={tr("Start it as a task of its own, in the same folder · 1")} kbd="1">
-            {tr("Start task")}
+          <Button variant="primary" onClick={() => send(start)} busy={!!start && sending === (start.reply || start.label)} disabled={!!sending} tip={tr("Start it as a chat of its own, in the same folder · 1")} kbd="1">
+            {tr("Start chat")}
           </Button>
         </span>
       </div>
@@ -829,7 +829,7 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
   const kindTag = (kind: string) =>
     kind === "new" ? (
       <span className="step-kind kind-new">
-        <I.plus /> {tr("New task")}
+        <I.plus /> {tr("New chat")}
       </span>
     ) : null;
   const canArchive = canDo(task, "archive");
@@ -859,7 +859,7 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
                   type="button"
                   className={`dock-opt${k === 0 ? " first" : ""}`}
                   onClick={() => p.onNext(i, note)}
-                  data-tip={steps[i].kind === "new" ? `${tr("Starts a new task in the same folder; this one stays open")} · ${k + 1}` : `${tr("The agent goes on with this here")} · ${k + 1}`}
+                  data-tip={steps[i].kind === "new" ? `${tr("Starts a new chat in the same folder; this one stays open")} · ${k + 1}` : `${tr("The agent goes on with this here")} · ${k + 1}`}
                   aria-keyshortcuts={[ariaKeys(k < 9 && k + 1), k === 0 ? ariaKeys("⌘↵") : undefined].filter(Boolean).join(" ") || undefined}
                 >
                   {k < 9 && <Kbd hint>{k + 1}</Kbd>}

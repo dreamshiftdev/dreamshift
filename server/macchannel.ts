@@ -651,7 +651,7 @@ export const setOwnJoinForTest = (fn: typeof ownJoin | null) => void (ownJoin = 
 const pushPairing = (person: string | null, node: MacNode) => {
   const name = computerLabel(node);
   void import('./push.ts')
-    .then((p) => p.notifyVault(person, `${name} wants to connect`, 'Allow it to run your tasks, or refuse it.', `pair-${node.id}`, 'mac'))
+    .then((p) => p.notifyVault(person, `${name} wants to connect`, 'Allow it to run your chats, or refuse it.', `pair-${node.id}`, 'mac'))
     .catch(() => {});
 };
 let pairingAsked = pushPairing;
@@ -836,7 +836,7 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
       const channelMcp = mcpDispatch();
       // Only while the task runs on this computer with this turn's token: an old token found there later is no key.
       if (!task || (task.owner ?? null) !== conn.person || task.place !== 'my-mac' || !task.busy || !channelMcp || !turnMcpTokenOk(task.id, r.token)) {
-        send({ t: 'answer', id: r.id, error: 'Forbidden: not a running task of this person on this computer, or a wrong token.', forbidden: true });
+        send({ t: 'answer', id: r.id, error: 'Forbidden: not a running chat of this person on this computer, or a wrong token.', forbidden: true });
         return;
       }
       const id = r.body && typeof r.body === 'object' && !Array.isArray(r.body) ? (r.body as { id?: unknown }).id : undefined;
@@ -1991,7 +1991,7 @@ export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
   // A Windows PC starts only Cua Driver's MCP server (cap `cua`); a Mac or a Linux desktop anything (`spawn`).
   if (!conn || !conn.ready || !spawnAllowed(conn.info.caps, o)) {
     const p = new MacProc(id, null);
-    const why = conn?.ready ? 'This computer runs commands only (run_on_mac), not task sessions or tools.' : 'The computer is not connected.';
+    const why = conn?.ready ? 'This computer runs commands only (run_on_mac), not chat sessions or tools.' : 'The computer is not connected.';
     // After the caller's listeners are on (like a child process that fails to start).
     setImmediate(() => p.finish(null, null, why));
     return p;

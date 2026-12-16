@@ -321,7 +321,7 @@ struct TaskListView: View {
         } message: { Text(store.notice ?? "") }
         // A new task that did not start (NewTaskView starts it in the background): its text waits in New task.
         .alert(tr("Not started"), isPresented: Binding(get: { store.failure != nil }, set: { if !$0 { store.failure = nil } })) {
-            Button(tr("Open New task")) { showNew = true }
+            Button(tr("Open New chat")) { showNew = true }
             Button(tr("Later"), role: .cancel) {}
         } message: { Text(store.failure ?? "") }
         // Where the person was (LastOpen): saved on every change, opened again on a cold start.
@@ -406,7 +406,7 @@ struct TaskListView: View {
 
     /// The RecordingPill's line: the task's title, or New task.
     private func recordingTitle(_ box: String) -> String {
-        if box == DictationJobs.newTask { return tr("New task") }
+        if box == DictationJobs.newTask { return tr("New chat") }
         return store.task(box).map { IssueKey.split($0.title).title } ?? tr("Reply")
     }
 
@@ -567,7 +567,7 @@ struct TaskListView: View {
                             }
                         }
                 } else {
-                    ContentUnavailableView(tr("No task open"), systemImage: "rectangle.stack", description: Text(tr("Pick a task on the left.")))
+                    ContentUnavailableView(tr("No chat open"), systemImage: "rectangle.stack", description: Text(tr("Pick a chat on the left.")))
                         .background(Palette.bg)
                 }
             }
@@ -731,7 +731,7 @@ struct TaskListView: View {
 
     /// New Bot: New task with a first line that makes the task a Bot (the phone has no Hire a Bot of its own).
     private func newBot() {
-        store.newTaskDraft = tr("Make this task a Bot. Its job: ")
+        store.newTaskDraft = tr("Make this chat a Bot. Its job: ")
         showNew = true
     }
 
@@ -858,7 +858,7 @@ struct TaskListView: View {
             let rest = unpinned(store.list(section))
             if !rest.isEmpty {
                 // One section, with a head only under Pinned: it is never made anew when the pins come or go.
-                Section { ForEach(rest) { t in row(t) }; ArchiveMore(section: section) } header: { if !pins.isEmpty || !offers.isEmpty { listHead(tr("Tasks"), rest.count) } }
+                Section { ForEach(rest) { t in row(t) }; ArchiveMore(section: section) } header: { if !pins.isEmpty || !offers.isEmpty { listHead(tr("Chats"), rest.count) } }
             }
             if section == .archived {
                 // The archive comes in pages (Store.loadArchive): the first when it opens, the next at its end.
@@ -914,7 +914,7 @@ struct TaskListView: View {
             .accessibilityHint(folded ? tr("Shows the group") : tr("Folds the group"))
             Menu {
                 Button(tr("Open project"), systemImage: "folder") { openProject = p }
-                Button(tr("New task in {project}", ["project": p.name]), systemImage: "square.and.pencil") { newProject = p; showNew = true }
+                Button(tr("New chat in {project}", ["project": p.name]), systemImage: "square.and.pencil") { newProject = p; showNew = true }
             } label: {
                 Image(systemName: "ellipsis.circle").font(.body).foregroundStyle(Palette.inkMuted)
                     .frame(width: 32, height: 28).contentShape(Rectangle())
@@ -1200,7 +1200,7 @@ struct TaskListView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { HardwareKeyboard.shared.tapped("new"); showNew = true } label: { Label(tr("New task"), systemImage: "square.and.pencil") }
+                    Button { HardwareKeyboard.shared.tapped("new"); showNew = true } label: { Label(tr("New chat"), systemImage: "square.and.pencil") }
                         .keyboardShortcut("n")
                 }
             }
@@ -1370,7 +1370,7 @@ struct TaskListView: View {
                 } else if t.status == "archived" {
                     Button(tr("Unarchive")) { Haptics.selection(); Task { await store.run(t.id, "unarchive") } }.tint(Palette.swipeQuiet)
                 } else {
-                    Button(t.isWorkflow ? tr("To Workflows") : tr("Archive##verb")) { Haptics.selection(); Task { await store.run(t.id, "archive") } }.tint(Palette.swipe)
+                    Button(t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb")) { Haptics.selection(); Task { await store.run(t.id, "archive") } }.tint(Palette.swipe)
                 }
             }
             // iPad: a right click (or a long press) on a row offers what the swipes do; a pointer cannot swipe.
@@ -1424,7 +1424,7 @@ struct TaskListView: View {
         if t.status == "archived" {
             Button(tr("Unarchive"), systemImage: "tray.and.arrow.up") { Task { await store.run(t.id, "unarchive") } }
         } else {
-            Button(t.isWorkflow ? tr("To Workflows") : tr("Archive##verb"), systemImage: "archivebox") { Task { await store.run(t.id, "archive") } }
+            Button(t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb"), systemImage: "archivebox") { Task { await store.run(t.id, "archive") } }
         }
     }
 
@@ -1436,11 +1436,11 @@ struct TaskListView: View {
         switch section {
         case .todos: return tr("No open to-dos. Add one with New to-do; the open ones of your done cards land here too.")
         case .input where workingChip: return store.multiplayer && !store.onlyMine ? tr("Nothing waits for anyone.") : tr("Nothing needs you.")
-        case .input: return store.multiplayer && !store.onlyMine ? tr("Nothing waits for anyone, and nothing is working.") : tr("Nothing needs you, and no task is working.")
-        case .working: return tr("No task is working.")
-        case .workflows: return tr("No workflows. They wait here between runs.")
+        case .input: return store.multiplayer && !store.onlyMine ? tr("Nothing waits for anyone, and nothing is working.") : tr("Nothing needs you, and no chat is working.")
+        case .working: return tr("No chat is working.")
+        case .workflows: return tr("No scheduled chats. They wait here between runs.")
         case .reminders: return tr("No reminders.")
-        case .archived: return tr("No archived tasks.")
+        case .archived: return tr("No archived chats.")
         }
     }
 }
@@ -1751,7 +1751,7 @@ struct TaskRowSkeleton: View {
         .padding(.vertical, 3)
         .shimmer()
         .accessibilityElement()
-        .accessibilityLabel(Text(tr("Loading tasks")))
+        .accessibilityLabel(Text(tr("Loading chats")))
     }
 
     private func bar(width: CGFloat, height: CGFloat, radius: CGFloat = 5) -> some View {
@@ -1838,7 +1838,7 @@ struct FlashBar: View {
                         .font((compact ? Font.footnote : .subheadline).weight(.semibold)).foregroundStyle(Color(red: 0.11, green: 0.1, blue: 0.09))
                         .padding(.horizontal, compact ? 9 : 12).padding(.vertical, compact ? 3 : 5).background(Capsule().fill(.white))
                 }
-                .buttonStyle(.plain).accessibilityLabel(tr("Next task that needs you"))
+                .buttonStyle(.plain).accessibilityLabel(tr("Next chat that needs you"))
             }
         }
         .foregroundStyle(.white)
@@ -1968,7 +1968,7 @@ struct ViewChips: View {
         }
     }
 
-    /// The chip names (docs/cards.md: Active · To-dos · Later · Archive · Workflows). Active counts what needs me.
+    /// The chip names (docs/cards.md: Active · To-dos · Later · Archived · Scheduled). Active counts what needs me.
     private func label(_ s: Section4) -> String {
         let n: Int
         switch s {
@@ -1976,12 +1976,12 @@ struct ViewChips: View {
         case .working: n = store.working.count
         case .todos: n = store.todoEntries.count
         case .reminders: n = store.reminders.count
-        case .archived: return tr("Archive")
+        case .archived: return tr("Archived")
         case .workflows:
             n = store.workflows.count
         }
-        let name = s == .input ? (workingChip ? tr("Needs you") : tr("Active")) : s == .reminders ? tr("Later") : s == .workflows ? tr("Flows") : tr(s.rawValue)
-        // A segment has no room for a dot: a workflow that needs the person shows as "Flows ●".
+        let name = s == .input ? (workingChip ? tr("Needs you") : tr("Active")) : s == .reminders ? tr("Later") : s == .workflows ? tr("Scheduled") : tr(s.rawValue)
+        // A segment has no room for a dot: a scheduled chat that needs the person shows as "Scheduled ●".
         if attention(s) { return "\(name) ●" }
         return n > 0 ? "\(name) \(n)" : name
     }

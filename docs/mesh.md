@@ -38,7 +38,7 @@ A connector's OAuth sign-in (and a Google account's Sign in again, and OpenRoute
 
 ## Connecting a device
 
-Settings › Environments › Taskdesk network (server only, `caps.mesh`) makes invite links: **C** a computer, **P** a phone (`POST /api/mesh/join`, the person's own click only, never an agent). The devices themselves are listed on Settings › Environments, under **My devices**, below the **Server** (one per Taskdesk network): each machine once, a computer that is both a device of the network and a place for tasks as one row (`GET /api/mesh` gives such a device its `place`; `web/devicegroups.cases.json` is the rule all apps run). The phone apps have the same page (list, Add a computer as text to copy or send, Add a phone as a QR code, Remove from the network; the phone listener allows `GET /api/mesh`, `POST /api/mesh/join` and `DELETE /api/mesh/devices/:id`, the phone being the person's own; for places also adding an SSH place, removing one and the default, which `routes/places.ts` lets only an admin do). A code is good for one device for 30 minutes:
+Settings › Environments › Taskdesk network (server only, `caps.mesh`) makes invite links: **C** a computer, **P** a phone (`POST /api/mesh/join`, the person's own click only, never an agent). The devices themselves are listed on Settings › Environments, under **My devices**, below the **Server** (one per Taskdesk network): each machine once, a computer that is both a device of the network and a place for chats as one row (`GET /api/mesh` gives such a device its `place`; `web/devicegroups.cases.json` is the rule all apps run). The phone apps have the same page (list, Add a computer as text to copy or send, Add a phone as a QR code, Remove from the network; the phone listener allows `GET /api/mesh`, `POST /api/mesh/join` and `DELETE /api/mesh/devices/:id`, the phone being the person's own; for places also adding an SSH place, removing one and the default, which `routes/places.ts` lets only an admin do). A code is good for one device for 30 minutes:
 
 ```
 taskdesk://join?control=https%3A%2F%2Fmesh.example.com&target=taskdesk.mesh.internal%3A80&key=hskey-auth-…
@@ -82,7 +82,7 @@ Not yet over the Taskdesk network: the server browser's live video (WebRTC needs
 
 One model for every request of the iPhone and Android apps, on the Taskdesk network and on Tailscale. Before it, the
 apps failed fast and differently in each place: a send while the node started again after a return to the app or a
-network change showed "Cannot reach the server over the Taskdesk network", a new task whose answer was lost showed
+network change showed "Cannot reach the server over the Taskdesk network", a new chat whose answer was lost showed
 "Not started" and, sent again with a new id, started twice (#984), one failed list load made the app view only, and
 each waiting request ran a failed node start again, each up to a minute.
 
@@ -100,7 +100,7 @@ each waiting request ran a failed node start again, each up to a minute.
    (`now` after `refused`, `ifDue` after no answer: at most every 15 s and not while the network settles, unless the
    node is stuck for 20 s). Only `noAnswer` can mean the server already has the request: a read goes out again, a
    send only with an Idempotency-Key the server honours. Everything else never left the phone and goes out again.
-3. **Idempotent sends.** Every send carries `Idempotency-Key`. A new task's key is `new-task:<id>` (the app picks the
+3. **Idempotent sends.** Every send carries `Idempotency-Key`. A new chat's key is `new-task:<id>` (the app picks the
    id), a voice recording's `voice:<recording id>`, a reply keeps its key while it has no answer (10 min, so the
    person's "send again" of the same text is the same request), every other send gets a new key. The phone listener
    (`server/idempotency.ts`, in `server/mobile.ts`) keeps the answer of each keyed send per person, method, path and
@@ -108,15 +108,15 @@ each waiting request ran a failed node start again, each up to a minute.
    answer came; a repeat that comes while the first still runs waits for it, and of several waiting repeats of a first
    that kept nothing only one runs. Only answers that would be the same again are kept (2xx, and 4xx but 408, 409 and
    429; never 5xx or a send whose handler threw), at most 2000 of them and 32 MB. The body's hash is kept too: the
-   same key with another body gets 422. After the 15 minutes a repeat runs again: a new task is still the same task
+   same key with another body gets 422. After the 15 minutes a repeat runs again: a new chat is still the same chat
    (its id), a voice recording from the outbox is saved a second time (an unused copy). Its answers say `X-Taskdesk-Idempotent: 1`, so an
    app knows it may send a lost send again (an older server: only sends with the app's own key, whose route dedups by
-   id anyway: `POST /api/tasks` with the same id and prompt answers the same task).
+   id anyway: `POST /api/tasks` with the same id and prompt answers the same chat).
 4. **Calm errors, only after the budget.** "Taskdesk is not reachable right now. Check your phone's connection." (or
    "Is Tailscale on?"), with the detail in the error log. A list load that waited its whole budget makes the app view
    only; coming back to the app clears that (sends wait for the connection instead of being refused on old state). A
-   new task whose send failed asks the server whether its id exists (`GET /api/tasks/<id>`) before it says "Not
-   started"; the text keeps its id, so Open New task sends the same task again, never a second one.
+   new chat whose send failed asks the server whether its id exists (`GET /api/tasks/<id>`) before it says "Not
+   started"; the text keeps its id, so Open New chat sends the same chat again, never a second one.
 5. **Coming back and network changes, one path.** Back in front: a node that kept running is told to look at the
    phone's network again (as after a network change), else the shared start begins; the first request joins it. A
    network change is told to the running node (below), which keeps its port and secret. The background stop waits
@@ -137,7 +137,7 @@ each waiting request ran a failed node start again, each up to a minute.
    writes to its own node on 127.0.0.1, so the heartbeats succeed until that node gives up the connection. At most 6
    streams per person bound these, and a phone's new stream ends its oldest one (`event: replaced`).
 
-What only a real phone shows: Wi-Fi to mobile data and back while a task starts, a return after minutes in the
+What only a real phone shows: Wi-Fi to mobile data and back while a chat starts, a return after minutes in the
 background, a send right before leaving the app, airplane mode for 10 s then a send.
 
 ## Pages and links
@@ -151,7 +151,7 @@ it names, behind the same login as Taskdesk itself, never public.
   extension's `taskdesk://share?id=…` has no id in its path, so the two never meet). Agents give it on cards and open
   it with `ui` open_local_browser; every app opens it in its local browser.
 - **Dev servers** (`server/devservers.ts`): on a server with the Taskdesk network the start call shares the server's
-  port by itself and answers with the share link (the same link across restarts; it ends when the task is archived).
+  port by itself and answers with the share link (the same link across restarts; it ends when the chat is archived).
   With Tailscale on the server too, the share keeps the page's tailnet address (`https://<host>.ts.net:<port>`, set up
   as before), and `/s/<id>/` on a `*.ts.net` host sends a Tailscale device there; without it a Tailscale device gets
   the page in a sandbox on Taskdesk's origin (pages that load files from `/` then miss them).
@@ -162,13 +162,13 @@ it names, behind the same login as Taskdesk itself, never public.
   Tailscale opens `/s/<id>/` on its own origin (`web/netlinks.ts` `shareUrlHere`).
   A share link's own window (`openShareWindow` in `electron/main.cjs`) stays on the share (`staysInShare` in
   `electron/mesh.cjs`): a new window or a link to another site opens in the default browser.
-- **The phone apps** load it through their API like a task's files, on an origin of the app's own per share (iOS
+- **The phone apps** load it through their API like a chat's files, on an origin of the app's own per share (iOS
   `taskdesk-share://<id>/…`, Android `https://<id>.share.taskdesk.invalid/…`): the phone listener serves
   `/s/<id>/<page>` to requests with the phone's bearer token (`servePhoneShare`), at the page's root and never on
   Taskdesk's origin. Their WebSockets (a dev server's live reload) do not go through that loader.
 - **Links in cards and chat** follow one rule (`web/netlinks.ts` `routeLink`, cases `web/netlinks.cases.json`, run by
   the web, iOS and Android): a share link opens in the local browser; on a phone paired over the Taskdesk network every
-  `*.ts.net` address counts as the server's: a task's files (`/local-browser/…`) open in the local browser, another port is shared
+  `*.ts.net` address counts as the server's: a chat's files (`/local-browser/…`) open in the local browser, another port is shared
   first (`POST /api/mesh/shares`, then the share), and any other page of the server says it opens in the desktop app.
   Open in browser and Share are gone for such pages there.
 - **Messengers** (WhatsApp, Telegram, Slack, Discord, email; `messengerLink` in `server/channels.ts`): a share link goes
@@ -191,7 +191,7 @@ It also writes `TASKDESK_MESH_CONTROL`, `TASKDESK_MESH_NAME`, the mesh name in `
 ## Security
 
 - The server is no longer tailnet-only: Headscale listens publicly. It serves only the control protocol (Noise, inside TLS), the relay (WireGuard packets it cannot read) and STUN; its admin API is only on its unix socket. The web UI and the API stay behind the mesh node (`serve`), never public.
-- A join key is one device, 30 minutes, made only by the person's own click or by root. The key is never logged or put into a task event.
+- A join key is one device, 30 minutes, made only by the person's own click or by root. The key is never logged or put into a chat event.
 - Devices see only the server. Another person's device cannot reach yours.
 - On the device, the proxy listens on loopback only and requires the per-start secret on every request.
 - What changes against Tailscale: you trust this server's Headscale instead of Tailscale's coordination server. Whoever is root on the server can add nodes; they can already read everything Taskdesk has.

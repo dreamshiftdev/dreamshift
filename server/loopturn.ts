@@ -96,12 +96,12 @@ export async function loopWindow(p: Provider, model: string, key: string | null,
  *  date where the person is (`tz`, their Settings `timeZone`), else this computer's own date, never the UTC date. */
 export function loopIntro(cwd: string, person: string, tz?: string | null, now = Date.now()): string {
   const today = dayOf(now, tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
-  return `You are an autonomous agent that works for ${person} in Taskdesk, on this computer, in the folder ${cwd}. Work with the tools until the task is done: read before you change, change only what the task needs, check your work (run the tests or the command), then say in a few sentences what you did. Today is ${today}.\n`;
+  return `You are an autonomous agent that works for ${person} in Taskdesk, on this computer, in the folder ${cwd}. Work with the tools until the work is done: read before you change, change only what the work needs, check your work (run the tests or the command), then say in a few sentences what you did. Today is ${today}.\n`;
 }
 
 export const LOOP_NOTE = `
 ## In this session (Taskdesk agent loop)
-Your own tools: Bash (a shell command in the task folder; each call is a new shell), Read, Write, Edit (exact text replacement; Read first), Glob, Grep, and TodoWrite (update the live step list next to the chat). The Taskdesk tools above are functions named mcp__taskdesk__<tool> (mcp__taskdesk__ask_user, mcp__taskdesk__report_done, …). The task's connectors are functions named mcp__<connector>__<tool>; when a connector's tools are not in your list, mcp__connectors__call_tool reaches them (\`server\`, \`tool\`, \`arguments\`; without \`tool\` it lists them). Skills, subagents and web search do not exist here: skip what you do not have and say so in your summary.
+Your own tools: Bash (a shell command in the chat's folder; each call is a new shell), Read, Write, Edit (exact text replacement; Read first), Glob, Grep, and TodoWrite (update the live step list next to the chat). The Taskdesk tools above are functions named mcp__taskdesk__<tool> (mcp__taskdesk__ask_user, mcp__taskdesk__report_done, …). The task's connectors are functions named mcp__<connector>__<tool>; when a connector's tools are not in your list, mcp__connectors__call_tool reaches them (\`server\`, \`tool\`, \`arguments\`; without \`tool\` it lists them). Skills, subagents and web search do not exist here: skip what you do not have and say so in your summary.
 `;
 
 /** At most this many characters of instructions files in the loop's system prompt (about 18k tokens): the person's

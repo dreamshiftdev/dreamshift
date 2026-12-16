@@ -430,7 +430,7 @@ struct AIModelsView: View {
                                         HStack(spacing: 10) {
                                             VStack(alignment: .leading, spacing: 2) {
                                                 Text(tr("Switch account")).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                                                Text(tr("Put another account first for new tasks; tasks that wait on a usage limit go on with it"))
+                                                Text(tr("Put another account first for new chats; chats that wait on a usage limit go on with it"))
                                                     .font(.caption).foregroundStyle(Palette.inkFaint).fixedSize(horizontal: false, vertical: true)
                                             }
                                             Spacer(minLength: 4)
@@ -440,7 +440,7 @@ struct AIModelsView: View {
                                     }
                                     .buttonStyle(PressableStyle())
                                 }
-                                Text(tr("Your tasks use the first account in your order that has room. Pull down to check every account now."))
+                                Text(tr("Your chats use the first account in your order that has room. Pull down to check every account now."))
                                     .font(.caption).foregroundStyle(Palette.inkFaint)
                                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).padding(.top, 4)
                             }
@@ -559,7 +559,7 @@ struct AIModelsView: View {
             }
             .buttonStyle(.plain)
             .disabled(store.api == nil)
-            Text(tr("The model new tasks start on. Automatic picks one for each task by how hard it looks. A model you pick in a task wins there."))
+            Text(tr("The model new chats start on. Automatic picks one for each chat by how hard it looks. A model you pick in a chat wins there."))
                 .font(.caption).foregroundStyle(Palette.inkFaint).fixedSize(horizontal: false, vertical: true)
             if isAuto {
                 Divider().overlay(Palette.line)
@@ -569,7 +569,7 @@ struct AIModelsView: View {
                         ForEach(Self.routeModes, id: \.id) { m in Text(tr(m.label)).tag(m.id) }
                     }
                     .pickerStyle(.segmented)
-                    Text(tr("How often Automatic takes the strong model. Economy saves usage, Quality runs every task on the strong model."))
+                    Text(tr("How often Automatic takes the strong model. Economy saves usage, Quality runs every chat on the strong model."))
                         .font(.caption).foregroundStyle(Palette.inkFaint).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -767,7 +767,7 @@ struct AIModelsView: View {
             do {
                 let cap = try await api.providerCap(p.id, fiveHour: five, sevenDay: week)
                 let text = AccountMenu.capText(cap)
-                note = text.isEmpty ? tr("{name}: no usage cap", ["name": name]) : tr("{name}: tasks stop using it at {cap}", ["name": name, "cap": text])
+                note = text.isEmpty ? tr("{name}: no usage cap", ["name": name]) : tr("{name}: chats stop using it at {cap}", ["name": name, "cap": text])
                 error = nil
             } catch {
                 self.error = error.localizedDescription
@@ -924,7 +924,7 @@ struct AIModelsView: View {
         case .bringConnectors:
             let alone = a.owner != nil && a.owner == store.me?.person && (a.sharedWith ?? []).isEmpty
             signIn = SignInSheet(id: "upgrade:\(a.id)", mode: .upgrade(id: a.id, email: a.email, name: a.displayName, alone: alone)) { done in // i18n-ignore: an id
-                tr("{email} added. Your tasks now get your claude.ai connectors.", ["email": done.email])
+                tr("{email} added. Your chats now get your claude.ai connectors.", ["email": done.email])
             }
         case .cap: withAnimation(.snappy) { capFor = capFor == a.id ? nil : a.id; sharingFor = nil }
         case .sharing: withAnimation(.snappy) { sharingFor = sharingFor == a.id ? nil : a.id; capFor = nil }
@@ -959,7 +959,7 @@ struct AIModelsView: View {
             do {
                 let cap = try await api.accountCap(a.id, fiveHour: five, sevenDay: week)
                 let text = AccountMenu.capText(cap)
-                note = text.isEmpty ? tr("{name}: no usage cap", ["name": a.displayName]) : tr("{name}: tasks stop using it at {cap}", ["name": a.displayName, "cap": text])
+                note = text.isEmpty ? tr("{name}: no usage cap", ["name": a.displayName]) : tr("{name}: chats stop using it at {cap}", ["name": a.displayName, "cap": text])
                 error = nil
             } catch {
                 self.error = error.localizedDescription
@@ -1844,7 +1844,7 @@ struct AccountSwitchView: View {
                 LazyVStack(spacing: 12) {
                     Text(login
                          ? tr("The Claude login expired. Sign it in again or use another account, then reply to go on.")
-                         : tr("The Claude account hit its usage limit. Use another account and the task goes on."))
+                         : tr("The Claude account hit its usage limit. Use another account and the chat goes on."))
                         .font(.footnote).foregroundStyle(Palette.inkMuted)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
                     if let note {
@@ -1945,7 +1945,7 @@ struct AccountSwitchView: View {
         Task {
             do {
                 try await api.reloginAccount(id)
-                withAnimation(.snappy) { note = tr("Taskdesk signs {name} in again by itself; its own task shows how it goes.", ["name": a.title]); error = nil }
+                withAnimation(.snappy) { note = tr("Taskdesk signs {name} in again by itself; its own chat shows how it goes.", ["name": a.title]); error = nil }
             } catch {
                 self.error = error.localizedDescription
             }
@@ -1983,9 +1983,9 @@ private struct AccountFooter: View {
                 if let n = tasks {
                     if n > 0 {
                         Dot(tone: .ok, size: .sm)
-                        Text(n == 1 ? tr("{n} task running", ["n": n]) : tr("{n} tasks running", ["n": n])).foregroundStyle(Palette.inkMuted)
+                        Text(n == 1 ? tr("{n} chat running", ["n": n]) : tr("{n} chats running", ["n": n])).foregroundStyle(Palette.inkMuted)
                     } else {
-                        Text(tr("No task running")).foregroundStyle(Palette.inkFaint)
+                        Text(tr("No chat running")).foregroundStyle(Palette.inkFaint)
                     }
                 }
                 if let until = usableAgain {

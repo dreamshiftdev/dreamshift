@@ -23,7 +23,7 @@ struct DockOption: View {
     let label: String
     var description: String? = nil
     let primary: Bool
-    /// A small tag on the right ("Recommended", "New task").
+    /// A small tag on the right ("Recommended", "New chat").
     var tag: String? = nil
     var tagIcon: String? = nil
     /// The reply box has text: the option sends it along.
@@ -309,7 +309,7 @@ struct DockDoneCard: View {
                             }
                             HStack(spacing: 4) {
                                 DockOption(label: s.label, description: s.description, primary: first,
-                                           tag: s.kind == "new" ? tr("New task") : nil, tagIcon: s.kind == "new" ? "plus" : nil, note: note) { next(i) }
+                                           tag: s.kind == "new" ? tr("New chat") : nil, tagIcon: s.kind == "new" ? "plus" : nil, note: note) { next(i) }
                                     .contextMenu { if let explain { Button(tr("Explain"), systemImage: "questionmark.bubble") { explain(i, nil) } } }
                                 if steps.count > 1 {
                                     Button { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } label: {
@@ -498,7 +498,7 @@ struct SuggestBar: View {
         }
         guard i == 0 else { return tr("Sent: {label}", ["label": event.options?[safe: i]?.label ?? ""]) }
         switch event.proposal?.kind {
-        case "split": return tr("Split into its own task")
+        case "split": return tr("Split into its own chat")
         case "merge": return tr("Merged")
         case "move": return tr("Moved")
         default: return tr("Sent")
@@ -507,12 +507,13 @@ struct SuggestBar: View {
 }
 
 /// The Archive button's word in the app's language: `TaskItem.archiveLabel` and the cards keep the English
-/// ("Archive", "Back to Workflows"); only the button shows it translated.
+/// ("Archive", "Back to Scheduled"); only the button shows it translated.
 enum ArchiveWord {
     static func shown(_ label: String) -> String {
         switch label {
         case "Archive": return tr("Archive##verb")
-        case "Back to Workflows": return tr("Back to Workflows")
+        // "Back to Workflows": the label before the page was named Scheduled (older servers' cards).
+        case "Back to Scheduled", "Back to Workflows": return tr("Back to Scheduled")
         default: return label
         }
     }
@@ -566,7 +567,7 @@ struct FoldedCard: View {
         } else {
             let steps = (event.chosenMany ?? event.chosen.map { [$0] } ?? []).compactMap { i -> String? in
                 guard let s = event.nextSteps?[safe: i] else { return nil }
-                return s.kind == "new" ? tr("{label} (new task)", ["label": s.label]) : s.label
+                return s.kind == "new" ? tr("{label} (new chat)", ["label": s.label]) : s.label
             }
             let note = answer?.note ?? ""
             Button(action: { withAnimation(.snappy) { toggle() } }) {

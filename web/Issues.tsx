@@ -812,7 +812,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
             ))}
             {shows("due") && <Due due={i.due} done={i.status === "done"} />}
             {shows("task") && i.card && taskOf(i.taskId) && (
-              <span className="is-from" title={tr("From this task's done card")}>
+              <span className="is-from" title={tr("From this chat's done card")}>
                 {taskOf(i.taskId)!.title}
               </span>
             )}
@@ -1041,7 +1041,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           )}
           {shows("due") && <Due due={i.due} done={i.status === "done"} />}
           {shows("task") && i.card && taskOf(i.taskId) && (
-            <span className="is-from" title={tr("From this task's done card")}>
+            <span className="is-from" title={tr("From this chat's done card")}>
               {taskOf(i.taskId)!.title}
             </span>
           )}
@@ -1168,7 +1168,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
                 size="sm"
                 disabled={handing === i.id}
                 label={tr("Let an agent do it")}
-                tip={tr("Let an agent do it: a new task does this to-do and ticks it · A")}
+                tip={tr("Let an agent do it: a new chat does this to-do and ticks it · A")}
                 onClick={(e) => {
                   e.stopPropagation();
                   handOff(i);
@@ -1257,8 +1257,8 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         </div>}
         <span className="sp" />
         {onBeside && (
-          <Button size="sm" className="is-beside" onClick={onBeside} aria-label={tr("Beside the task")} tip={tr("Show the to-dos beside the task instead · ⇧J")}>
-            <I.panel /> <span className="is-beside-lbl">{tr("Beside the task")}</span>
+          <Button size="sm" className="is-beside" onClick={onBeside} aria-label={tr("Beside the chat")} tip={tr("Show the to-dos beside the chat instead · ⇧J")}>
+            <I.panel /> <span className="is-beside-lbl">{tr("Beside the chat")}</span>
           </Button>
         )}
         <Button variant="primary" className="is-new" icon={<I.plus />} onClick={openQuick} tip={tr("New to-do · C")}>
@@ -1841,7 +1841,7 @@ function Detail({
               </Button>
             </>
           ) : i.status !== "done" && i.status !== "canceled" ? (
-            <Button size="sm" icon={<I.play />} disabled={handing} onClick={onHandOff} tip={tr("A new task does this to-do and ticks it · A")}>
+            <Button size="sm" icon={<I.play />} disabled={handing} onClick={onHandOff} tip={tr("A new chat does this to-do and ticks it · A")}>
               {tr("Let an agent do it")}
             </Button>
           ) : i.status === "done" || i.status === "canceled" ? (

@@ -21,18 +21,18 @@ The kernel tells which process holds the other end of the TCP connection (Linux:
 | Found | Counts as |
 | --- | --- |
 | a terminal the person opened in the app (their click: the terminal button, a card's Run, a sign-in terminal) | the person |
-| this service's own process (the caller was started by Taskdesk: an agent session, a tool, a connector, a scheduled job's gate, a terminal an agent opened) | an agent (of the nearest task in `TASKDESK_TASK`, else of no known task) |
-| `TASKDESK_TASK=<a task of this service>` in the environment (every session has it, children inherit it, also across `setsid` and daemons; on a Mac only readable for programs that are not Apple's own, see Limits) | that task's agent |
+| this service's own process (the caller was started by Taskdesk: an agent session, a tool, a connector, a scheduled job's gate, a terminal an agent opened) | an agent (of the nearest chat in `TASKDESK_TASK`, else of no known chat) |
+| `TASKDESK_TASK=<a task of this service>` in the environment (every session has it, children inherit it, also across `setsid` and daemons; on a Mac only readable for programs that are not Apple's own, see Limits) | that chat's agent |
 | a Chrome whose `--user-data-dir` is one Taskdesk runs for agents (the server browser, the Mac's Taskdesk Chrome, the re-login Chrome) | an agent, also when the page is Taskdesk's own |
 | Linux, the service started by systemd: the caller runs in the service's own cgroup or the browser host's (a double fork leaves the process tree, not the cgroup) | an agent |
 | none of these: the desktop app, a browser, the person's own terminal, a launchd job of theirs | the person |
 | no process found (another Unix user, it went away), the lookup failed or took longer than 4 s | an agent for this request only (fails closed, see below) |
 
-An agent's request gets the same `Ctx` as the `api` tool in single-user mode: `via` = its task, or `local-agent` when
-the task is not known. Every route that refuses agents (`byAgent` in `server/ctx.ts`) refuses it. An agent may not
+An agent's request gets the same `Ctx` as the `api` tool in single-user mode: `via` = its chat, or `local-agent` when
+the chat is not known. Every route that refuses agents (`byAgent` in `server/ctx.ts`) refuses it. An agent may not
 attach to (type into) a terminal the person opened (`/pty/` in `server/index.ts`).
 
-A `TASKDESK_TASK` of a task this service does not know does not count: that is an agent of the real service trying a
+A `TASKDESK_TASK` of a chat this service does not know does not count: that is an agent of the real service trying a
 second (test) instance, which it started itself. To that instance it is not an agent (it did not start it).
 
 ## Why the process, not a secret
@@ -46,7 +46,7 @@ second (test) instance, which it started itself. To that instance it is not an a
   readable by every process of the user.
 - **The peer process** is the one fact an agent cannot fake by reading files: the kernel says which process holds the
   socket, and the tree and environment of that process say who started it. A plain browser on this computer needs
-  nothing extra either: its network process is not below the service and carries no task.
+  nothing extra either: its network process is not below the service and carries no chat.
 
 ## When the lookup fails: the person is not locked out
 
@@ -57,7 +57,7 @@ A lookup can fail (`lsof` missing or busy, a process that went away) or be slow 
   person's next request looks again;
 - logs `[callers] … acts as an agent: the lookup failed (…)` in the service log.
 
-So the app always answers, and everything an agent may do (nearly everything: tasks, cards, settings that are not
+So the app always answers, and everything an agent may do (nearly everything: chats, cards, settings that are not
 "only the person") works as before. What waits for a lookup that works is only the person-only actions (pairing a
 computer, "without asking", allowlists, vault levels, join codes, bug reports, …); they answer with their usual 403
 and work again on the next try.

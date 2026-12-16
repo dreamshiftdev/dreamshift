@@ -296,7 +296,7 @@ struct OwnerBadge: View {
             if showName { Text(person.name).font(.caption.weight(.medium)).foregroundStyle(Palette.inkMuted).lineLimit(1) }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tr("{name}'s task", ["name": person.name]))
+        .accessibilityLabel(tr("{name}'s chat", ["name": person.name]))
     }
 }
 

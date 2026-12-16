@@ -699,18 +699,18 @@ private fun IssueEditor(
 
                 if (issue != null && agent != null) {
                     HorizontalDivider(color = p.line)
-                    TextButton(onClick = { onOpenTask(agent.id) }) { Text(tr("Open the agent's task")) }
+                    TextButton(onClick = { onOpenTask(agent.id) }) { Text(tr("Open the agent's chat")) }
                 } else if (issue != null && !IssueRules.closed(issue)) {
                     HorizontalDivider(color = p.line)
                     TextButton(enabled = onHandOff != null && !offline, onClick = { onHandOff?.invoke(notes.takeIf { it.trim() != issue.notes.orEmpty().trim() && it.isNotBlank() }) }) {
                         Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp).padding(end = 4.dp))
                         Text(tr("Let an agent do it"))
                     }
-                    Text(tr("A new task does this to-do and ticks it when done."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                    Text(tr("A new chat does this to-do and ticks it when done."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 }
                 if (issue != null && from != null && from.id != agent?.id) {
                     HorizontalDivider(color = p.line)
-                    TextButton(onClick = { onOpenTask(from.id) }) { Text(tr("Open the task it came from")) }
+                    TextButton(onClick = { onOpenTask(from.id) }) { Text(tr("Open the chat it came from")) }
                 }
                 Spacer(Modifier.height(24.dp))
             }

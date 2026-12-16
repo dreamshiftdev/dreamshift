@@ -1,10 +1,10 @@
 # The iPhone and iPad app: build it with your own Apple team
 
 Get the app from the [App Store](https://apps.apple.com/app/id6838464799) (Taskdesk: AI Agents), or try the newest builds in the [beta on TestFlight](https://testflight.apple.com/join/5MjGPRa6). Its first
-screen has Try the demo (the same sample tasks as the other apps, from `web/demo.json`; nothing leaves the phone; Leave the demo
+screen has Try the demo (the same sample chats as the other apps, from `web/demo.json`; nothing leaves the phone; Leave the demo
 in Settings) next to the pairing. Paired with your own Taskdesk, it
 gets push notifications through the Taskdesk push relay. They are end-to-end encrypted: the relay and Apple only see
-"A task needs you", and the app decrypts the real text on the phone ([push-relay/README.md](../push-relay/README.md);
+"A chat needs you", and the app decrypts the real text on the phone ([push-relay/README.md](../push-relay/README.md);
 `TASKDESK_PUSH_RELAY=off` turns it off). The app itself reaches only the Taskdesk you pair it with, over Tailscale or the Taskdesk network ([mesh.md](mesh.md)).
 The rest of this page is for building the app yourself on a Mac with Xcode and your own Apple ID. A build of your own
 uses your own push key and never the relay.
@@ -12,7 +12,7 @@ uses your own push key and never the relay.
 Maintainers: how the TestFlight and App Store builds are made and released, and the app's security review, are in
 [maintainers/iphone.md](maintainers/iphone.md).
 
-What you get: the task lists, the chat with question and done cards, replies (typed or dictated), new tasks, and the
+What you get: the chat lists, each chat with its question and done cards, replies (typed or dictated), new chats, and the
 approvals (website logins, payments, jobs on your computer) with Face ID. With a paid Apple developer team, push notifications too.
 
 ## What you need
@@ -95,17 +95,17 @@ The web UI and the Mac app can notify you too (⌘K → "Browser notifications: 
 
 ## Optional parts
 
-- **Connectors that ask you** (Settings › Connectors › Connectors that ask you): approve each task's use of a connector
+- **Connectors that ask you** (Settings › Connectors › Connectors that ask you): approve each chat's use of a connector
   at the level "Asks you" with Face ID. They are added in Taskdesk › Connectors; every sign-in stays on the server. A
   Google or Microsoft account added on the iPhone earlier keeps working until 2027-06-30 and asks to be signed in
   again on the server.
 - **Website logins from 1Password** with Face ID approvals: docs/logins.md.
 - **SMS codes** an agent may fill: a Shortcuts automation on the iPhone, docs/logins.md "SMS codes".
 - **Share to Taskdesk:** the share sheet of any app (Safari, Photos, Files, Mail) has Taskdesk; it opens "Share to…",
-  like WhatsApp's chat picker: New task right on top, then the task list itself, so any session can take it: the same
-  views (Active with the Bots, Later, Archive, Flows), Mine or Everyone on a shared server, and a search. New task opens
-  with the shared text, links and files attached; a session opens its chat with the files attached and the text in the
-  reply box, so you write your message there (an archived or reminded task comes back when you send). The Android app's
+  like WhatsApp's chat picker: New chat right on top, then the chat list itself, so any chat can take it: the same
+  views (Chats with the Bots, Later, Archived, Scheduled), Mine or Everyone on a shared server, and a search. New chat opens
+  with the shared text, links and files attached; an existing chat opens with the files attached and the text in the
+  reply box, so you write your message there (an archived chat or one in Later comes back when you send). The Android app's
   share target does the same (the search rule is `web/sharetargets.ts`). The share extension
   (`ios/TaskdeskShare`) hands them to the app through an App Group (`group.<bundle id>`, `ios/Taskdesk/ShareInbox.swift`),
   which the signed builds (TestFlight, `pnpm mobile:install` with push) register by themselves; a build without

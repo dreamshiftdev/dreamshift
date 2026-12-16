@@ -139,7 +139,7 @@ export function requestSms(input: { person: string; taskId: string; taskTitle: s
     return { req: open, joined: true };
   }
   const recent = [...requests.values()].filter((r) => r.taskId === input.taskId && now - r.createdAt < 10 * 60_000).length;
-  if (recent >= MAX_REQUESTS_10MIN) throw new Error(`This task asked for SMS codes ${recent} times in 10 minutes. Wait for the answers on the phone.`);
+  if (recent >= MAX_REQUESTS_10MIN) throw new Error(`This chat asked for SMS codes ${recent} times in 10 minutes. Wait for the answers on the phone.`);
   const openOfTask = [...requests.values()].filter((r) => r.taskId === input.taskId && r.state === 'pending').sort((a, b) => a.createdAt - b.createdAt);
   for (const r of openOfTask.slice(0, Math.max(0, openOfTask.length - MAX_OPEN_PER_TASK + 1))) finish(r, 'expired', now, 'replaced');
   const reason = input.reason.trim().slice(0, 200);

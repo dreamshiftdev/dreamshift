@@ -275,8 +275,8 @@ export function doneAnswers(events: ChatEvent[]): Record<string, DoneAnswer> {
         if (t === r || t.startsWith(`${r}\n\n`)) note = t.slice(r.length);
       }
       if (note !== null) {
-        // "(Started as their own tasks: …)" is Taskdesk's, not the person's.
-        note = note.split('\n\n').filter((b) => !b.trim().startsWith('(Started as their own tasks')).join('\n\n').trim();
+        // "(Started as their own chats: …)" is Taskdesk's, not the person's (older events say "tasks").
+        note = note.split('\n\n').filter((b) => !/^\(Started as their own (chats|tasks)/.test(b.trim())).join('\n\n').trim();
         out[waiting.id] = { evId: e.id, note };
       }
       waiting = null;

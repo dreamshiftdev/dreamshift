@@ -102,7 +102,7 @@ struct AgentBrowserView: View {
                     }
                 }
             } footer: {
-                Text(tr("The Chrome on this server that agents use for websites. Sign-ins made there stay for later tasks."))
+                Text(tr("The Chrome on this server that agents use for websites. Sign-ins made there stay for later chats."))
             }
             if let error {
                 Section {
@@ -120,7 +120,7 @@ struct AgentBrowserView: View {
                     }
                 }
             } footer: {
-                Text(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in."))
+                Text(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a chat's turn ends, so no agent stays signed in."))
             }
             YourChromeSection()
     }
@@ -172,7 +172,7 @@ struct SignOutSitesView: View {
                     SkeletonRows(count: 2)
                 }
             } footer: {
-                Text(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in.") + (sensitive.map { $0.canEditSites ? "" : " " + tr("Only an admin changes this list.") } ?? ""))
+                Text(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a chat's turn ends, so no agent stays signed in.") + (sensitive.map { $0.canEditSites ? "" : " " + tr("Only an admin changes this list.") } ?? ""))
             }
         }
         .navigationTitle(tr(B.signOut))

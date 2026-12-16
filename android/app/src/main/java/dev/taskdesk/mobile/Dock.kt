@@ -195,7 +195,8 @@ object Cards {
                     if (t == r || t.startsWith("$r\n\n")) note = t.substring(r.length)
                 }
                 if (note != null) {
-                    note = note.split("\n\n").filter { !it.trim().startsWith("(Started as their own tasks") }.joinToString("\n\n").trim()
+                    // Taskdesk's own line (server routes/tasks.ts), in its older wording ("tasks") too.
+                    note = note.split("\n\n").filter { b -> b.trim().let { !it.startsWith("(Started as their own chats") && !it.startsWith("(Started as their own tasks") } }.joinToString("\n\n").trim()
                     out[w.id] = DoneAnswer(e.id, note)
                 }
                 waiting = null

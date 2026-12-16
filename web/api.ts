@@ -609,7 +609,7 @@ async function speechTest(wav: Blob): Promise<SpeechTestResult> {
   return data as SpeechTestResult;
 }
 
-/** A sound everyone on this Taskdesk can pick for "Sound when a task needs you" (server/sounds.ts). */
+/** A sound everyone on this Taskdesk can pick for "Sound when a chat needs you" (server/sounds.ts). */
 export type SharedSound = { id: string; name: string; by?: string; at: number; mine: boolean; /** the one who added it, or an admin */ removable?: boolean };
 
 async function addSound(file: File): Promise<SharedSound> {
@@ -687,7 +687,7 @@ const rawApi = {
    *  clean-up is already there, and a slow model or a dropped connection must not hold the send (2026-12-14: a network
    *  outage held a voice message for 2 minutes here). */
   cleanupDictated: async (text: string, draft: { before: string; after: string }) => (await call<{ text: string }>('POST', '/api/dictate/cleanup', { text, finish: true, ...draft }, CLEANUP_TIMEOUT_MS)).text || text,
-  /** Shared sounds for "Sound when a task needs you": list, add, the audio, remove. */
+  /** Shared sounds for "Sound when a chat needs you": list, add, the audio, remove. */
   sounds: () => call<SharedSound[]>('GET', '/api/sounds'),
   addSound,
   soundBytes,
