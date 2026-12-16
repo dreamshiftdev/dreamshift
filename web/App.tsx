@@ -8475,9 +8475,9 @@ export function App() {
           {modHold && jumpN !== undefined && (() => {
             const label = jumpLabel(jumpN - 1);
             return (
-              <kbd className="srow-kbd" data-wide={label.length > 3 ? "" : undefined} aria-hidden="true">
+              <Kbd className={`srow-kbd${label.length > 3 ? " wide" : ""}`} hint>
                 {label}
-              </kbd>
+              </Kbd>
             );
           })()}
         </button>
