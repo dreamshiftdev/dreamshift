@@ -350,7 +350,7 @@ if [ "${SHOTS_ONLY:-}" = relink ]; then
   kill -USR2 "$server_pid"
   sleep 12
   xcrun simctl io "$DEV" screenshot "$OUT/relink-after.png"
-  grep -q 'Sam’s laptop' "$DATA/site-logins.json" || { echo "No pending link on the test server" >&2; exit 1; }
+  grep -q "Sam’s laptop" "$DATA/site-logins.json" || { echo "No pending link on the test server" >&2; exit 1; }
   if grep -q 'the phone sent pairing step' "$OUT/server.log"; then
     echo "Linking started without a tap" >&2
     exit 1
