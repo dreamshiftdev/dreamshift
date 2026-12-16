@@ -64,13 +64,13 @@ export const blockers = c => c.protected ? [] : viaGateway(c) ? (hasSecret(GATEW
 const shq = s => `'${String(s).replace(/'/g, `'\\''`)}'`
 /** A connector's name: what the gateway's path and Claude Code's server list take (`notion`, `notion-work`). */
 export const NAME_RULE = /^[a-z0-9][a-z0-9-]{0,79}$/
-const helper = name => `${process.env.TASKDESK_KIT_HOME ? `TASKDESK_KIT_HOME=${shq(CONFIG_DIR)} ` : ''}${shq(NODE)} ${shq(BIN)} headers ${NAME_RULE.test(name) ? name : shq(name)}`
-function claudeConfig(name, c) {
+const helper = (name, node, bin) => `${process.env.TASKDESK_KIT_HOME ? `TASKDESK_KIT_HOME=${shq(CONFIG_DIR)} ` : ''}${shq(node)} ${shq(bin)} headers ${NAME_RULE.test(name) ? name : shq(name)}`
+function claudeConfig(name, c, { node = NODE, bin = BIN } = {}) {
   const gw = viaGateway(c) && serverMode()
-  if (gw) return { type: 'http', url: `${gw.replace(/\/$/, '')}/mcp/${name}`, headersHelper: helper(name) }
-  if (c.type === 'stdio') return { type: 'stdio', command: NODE, args: [BIN, 'run', name], ...(process.env.TASKDESK_KIT_HOME ? { env: { TASKDESK_KIT_HOME: CONFIG_DIR } } : {}) }
+  if (gw) return { type: 'http', url: `${gw.replace(/\/$/, '')}/mcp/${name}`, headersHelper: helper(name, node, bin) }
+  if (c.type === 'stdio') return { type: 'stdio', command: node, args: [bin, 'run', name], ...(process.env.TASKDESK_KIT_HOME ? { env: { TASKDESK_KIT_HOME: CONFIG_DIR } } : {}) }
   const out = { type: c.type, url: c.url }
-  if (Object.keys(c.headers ?? {}).length) out.headersHelper = helper(name)
+  if (Object.keys(c.headers ?? {}).length) out.headersHelper = helper(name, node, bin)
   return out
 }
 
@@ -81,6 +81,43 @@ function claudeConfig(name, c) {
 // are canonicalized by sorting keys recursively instead.
 const canonical = v => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x))
 export const same = (a, b) => canonical(a) === canonical(b)
+
+// Linux AppImages mount at a different path on every launch. The desktop strips APPIMAGE
+// before starting the service, so recognize the two bundled paths, not the environment.
+const appImageMount = /\/\.mount_[^/]+(?=\/taskdesk\/resources\/service\/runtime\/bin\/node(?:'|$))/
+
+/** Rebase only registrations the kit itself would have generated at the old mount.
+ * Re-registering through the CLI can drop logins and would also apply unrelated connectors. */
+export function refreshAppImageConnectors({ node = NODE, bin = BIN } = {}) {
+  const mount = node.match(appImageMount)?.[0]
+  if (!mount || bin !== path.resolve(node, '../../../kit/bin/taskdesk') || !fs.existsSync(node) || !fs.existsSync(bin)) return 0
+  const file = path.join(HOME, '.claude.json')
+  const before = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (!before?.isFile() || fs.existsSync(file + '.lock')) return 0
+  const config = readJson(file, null)
+  if (!config?.mcpServers || typeof config.mcpServers !== 'object' || Array.isArray(config.mcpServers)) return 0
+  let count = 0
+  for (const [name, c] of Object.entries(loadConnectors() ?? {})) {
+    if (!c || !NAME_RULE.test(name) || c.protected || offForAgents(c) || asksFirst(c)) continue
+    const have = config.mcpServers[name]
+    if (!have) continue
+    const want = claudeConfig(name, c, { node, bin })
+    // Match the old mount in the launcher only. Never substitute inside user settings or URLs.
+    const launcher = want.type === 'stdio' ? have.command : have.headersHelper
+    const old = typeof launcher === 'string' && launcher.match(appImageMount)?.[0]
+    if (!old || old === mount) continue
+    const previous = { node: node.replace(mount, () => old), bin: bin.replace(mount, () => old) }
+    if (!same({ ...have, type: have.type ?? 'stdio' }, claudeConfig(name, c, previous))) continue
+    config.mcpServers[name] = want
+    count++
+  }
+  if (!count) return 0
+  // Claude can save its own settings during startup. Don't overwrite a concurrent edit.
+  const now = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (!now || now.ino !== before.ino || now.ctimeMs !== before.ctimeMs || fs.existsSync(file + '.lock')) return 0
+  writeJson(file, config)
+  return count
+}
 
 /** keepLogins: keep the OAuth login in Claude Code's credentials even though the URL changes (switching to or from a gateway). */
 export function register(name, c, { keepLogins = false } = {}) {

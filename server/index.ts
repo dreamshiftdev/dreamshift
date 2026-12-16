@@ -739,6 +739,17 @@ try {
   console.error(`migrate: ${(e as Error).message}`);
 }
 
+// Repair AppImage paths before recover() starts sessions that read Claude's user config.
+if (!DEMO && !isServer() && process.platform === 'linux' && process.env.TASKDESK_DESKTOP) {
+  try {
+    const file = '../kit/lib/connectors.mjs';
+    const kit = (await import(file)) as { refreshAppImageConnectors: () => number };
+    kit.refreshAppImageConnectors();
+  } catch {
+    console.warn('Could not refresh AppImage connector paths. Run taskdesk apply to retry.');
+  }
+}
+
 // Mac mode: what tasks left behind ends; sessions left from the last run end before recover() resumes them (cleanup.ts).
 if (!isServer() && !DEMO) await startCleanup();
 
