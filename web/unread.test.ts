@@ -9,12 +9,12 @@ test('seen after the news is read', () => assert.equal(isUnread({ viewAt: later,
 test('news after seen is unread again', () => assert.equal(isUnread({ viewAt: later + 5, seen: { '': later } }, ''), true));
 test('marked unread stays unread', () => assert.equal(isUnread({ viewAt: 1, seen: { '': -1 } }, ''), true));
 test('each person has their own', () => assert.equal(isUnread({ viewAt: later, seen: { a: later + 1 } }, 'b'), true));
-test('a working task is bold too', () => assert.equal(isUnread({ viewAt: later, busy: true }, ''), true));
-test('archived and chat tasks are never bold', () => {
+test('a working task is unread too', () => assert.equal(isUnread({ viewAt: later, busy: true }, ''), true));
+test('archived and chat tasks are never unread', () => {
   assert.equal(isUnread({ viewAt: later, status: 'archived' }, ''), false);
   assert.equal(isUnread({ viewAt: later, channel: 'whatsapp' }, ''), false);
 });
 test('the open row stays plain while its news shows', () => assert.equal(boldRow({ viewAt: later }, '', true), false));
-test('the open row turns bold when the person marks it unread', () => assert.equal(boldRow({ viewAt: 1, seen: { '': -1 } }, '', true), true));
+test('the open row shows unread when the person marks it unread', () => assert.equal(boldRow({ viewAt: 1, seen: { '': -1 } }, '', true), true));
 test('other unread rows are bold', () => assert.equal(boldRow({ viewAt: later }, '', false), true));
 test('read rows are never bold', () => assert.equal(boldRow({ viewAt: later, seen: { '': later + 1 } }, '', false), false));

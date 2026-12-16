@@ -194,6 +194,8 @@ export function Dividers({ onSideClick }: { onSideClick?: () => void } = {}) {
     if (e.key === "Enter" && edge.id === "side" && onSideClick) {
       e.preventDefault();
       onSideClick();
+      // The edge goes with the sidebar: focus moves to the sidebar button top left, which brings it back.
+      document.querySelector<HTMLElement>(".frame-nav button")?.focus();
       return;
     }
     const w = keyWidth(edge.id, edge.width, e.key, e.shiftKey, chatWidth(), giveFor(edge.id));
