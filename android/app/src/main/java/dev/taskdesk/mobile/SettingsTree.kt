@@ -79,7 +79,7 @@ object SettingsTree {
     /** Settings › Chats (BehaviorPage): the task list, what needs you, and how new tasks start. */
     object Behavior {
         const val TASK_LIST = "Chat list"
-        const val WORKING_SEPARATELY = "Working chats in their own tab"
+        const val WORKING_SEPARATELY = "Show working chats separately"
         const val SHOW_BOTS = "Show Bots"
         const val ONLY_MINE = "Only my chats"
         const val NEEDS_YOU = "Needs you"

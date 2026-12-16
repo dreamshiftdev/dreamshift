@@ -623,7 +623,7 @@ struct SettingsView: View {
     private var behaviorSummary: String {
         var on: [String] = []
         if autoNext { on.append(tr("Next chat")) }
-        if store.me?.workingChip == true { on.append(tr("Working chip")) }
+        if store.me?.workingChip == true { on.append(tr("Working separately")) }
         return on.isEmpty ? tr("Default") : on.joined(separator: " · ")
     }
 }
@@ -913,7 +913,7 @@ struct BehaviorView: View {
                     }
                 }
             } header: { Text(tr(B.taskList)) } footer: {
-                Text(chipError ?? tr("Working: its own chip next to Needs you. Bots: off hides them for you, your Bots keep waking up. Only my chats: no Mine / Everyone switch. On all your devices."))
+                Text(chipError ?? tr("Working separately: a list of their own next to Needs you. Bots: off hides them for you, your Bots keep waking up. Only my chats: no Mine / Everyone switch. On all your devices."))
             }
             Section {
                 if personal != nil {
