@@ -564,8 +564,26 @@ export function macFailover(taskId: string) {
   const left = macFailoverIn(macAwayFor(person));
   if (left > 0) return armFailover(taskId, left); // after a service restart the Mac gets the full grace too
   moveToServer(taskId);
+  goOnAt(taskId, serverLabel());
+}
+
+/** The turn after a move away from a computer that went offline. */
+function goOnAt(taskId: string, place: string) {
   macResuming.add(taskId);
-  void send(taskId, `Your computer went offline, so this chat moved to ${serverLabel()}. Files that were not committed and pushed there are not here. Check where you stopped and continue.`, 'continue', 'system').finally(() => macResuming.delete(taskId));
+  void send(taskId, `Your computer went offline, so this chat moved to ${place}. Files that were not committed and pushed there are not here. Check where you stopped and continue.`, 'continue', 'system').finally(() => macResuming.delete(taskId));
+}
+
+/** The person moved a task that waits for their computer (routes/tasks.ts, action "place"): the wait ends and it goes on there. */
+export function goOnAfterMove(taskId: string, place: string) {
+  const t = getTask(taskId);
+  if (!t?.macWait) return;
+  macTries.delete(taskId);
+  const timer = failoverTimers.get(taskId);
+  if (timer) clearTimeout(timer);
+  failoverTimers.delete(taskId);
+  updateTask(taskId, { macWait: null });
+  if (running.has(taskId) || macResuming.has(taskId) || !(t.status === 'working' || (t.status === 'input' && t.pending === 'error'))) return;
+  goOnAt(taskId, place);
 }
 
 function armFailover(taskId: string, ms: number) {
