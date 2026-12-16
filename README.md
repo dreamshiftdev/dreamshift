@@ -33,7 +33,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/story-dark.gif">
-  <img src="assets/readme/story.gif" alt="Taskdesk in action: you hand over a task and close your laptop, it keeps running on your server, signs in with your password manager after you approve on your phone, asks one question as a card, and reports when it is done.">
+  <img src="assets/readme/story.gif" alt="Taskdesk in action: you start a chat and close your laptop, it keeps running on your server, signs in with your password manager after you approve on your phone, asks one question as a card, and reports when it is done.">
 </picture>
 
 Agents in a terminal stop all the time ("should I continue?"), need you to watch them and end when you close the
