@@ -1236,23 +1236,23 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
     <section ref={rootRef} className={`page issues-pg ${current ? "with-detail" : ""} ${side ? "beside" : ""} ${simple || view !== "board" ? "centered" : ""}`} aria-label={tr("To-dos")}>
       <header className="is-top">
         {!side && <h1>{tr("To-dos")}</h1>}
+        <span className="sp" />
+        <Button variant="primary" size="sm" className="is-new" icon={<I.plus />} onClick={openQuick} tip={tr("New to-do · C")}>
+          {tr("New to-do")}
+        </Button>
         {/* Whose to-dos: the chat list's own filter menu (web/SideSort.tsx ShowWho), only with several people. */}
         {team && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button size="sm" className={`is-filter ${who === "all" ? "on" : ""}`} aria-label={tr("Whose to-dos")} tip={tr("Filter: only mine or everyone · F")}>
-                <I.filter /> <span className="is-filter-lbl">{who === "all" ? tr("Everyone") : tr("Only mine")}</span>
+                <I.filter />{who === "all" && <span className="is-filter-lbl"> {tr("Everyone")}</span>}
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="side-sort-menu" aria-label={tr("Whose to-dos")}>
+            <DropdownMenuContent align="end" className="side-sort-menu" aria-label={tr("Whose to-dos")}>
               <ShowWho who={who} onWho={setWho} />
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        <span className="sp" />
-        <Button variant="primary" size="sm" className="is-new" icon={<I.plus />} onClick={openQuick} tip={tr("New to-do · C")}>
-          {tr("New to-do")}
-        </Button>
         {/* Display and Beside the chat stay icon-only, in one group with ⋯, so none of them wraps onto its own row. */}
         <div className="is-tools">
           {!simple && (
