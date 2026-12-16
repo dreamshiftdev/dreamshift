@@ -2360,8 +2360,8 @@ function createSteerController(
   };
 
   const ackEntry = (entry: { uuid: string; p: Pushed }) => {
-    run.inbox.unread.delete(entry.uuid);
-    markTaken(taskId, entry.p);
+    // Not one a Stop or Send now took back meanwhile: that one still waits, "Queued".
+    if (run.inbox.unread.delete(entry.uuid)) markTaken(taskId, entry.p);
   };
 
   const ackAll = () => {
@@ -2405,7 +2405,7 @@ function createSteerController(
             const { uuid, p } = batch[i];
             if (stopped || !turnReady || run.abort.signal.aborted || run.sendNow || run.parked || run.detaching) {
               for (const rest of batch.slice(i)) {
-                run.inbox.unread.delete(rest.uuid);
+                if (!run.inbox.unread.delete(rest.uuid)) continue; // a Stop or Send now took it back
                 for (const id of rest.p.evIds) patchEvent(taskId, id, { queued: true, sendingNow: false });
                 run.inbox.late.push(rest.p);
               }
@@ -2422,7 +2422,7 @@ function createSteerController(
             }
             // Declined (turn ended race) or unsupported (permanent for this turn): restore queued mark and move to `late`.
             for (const rest of batch.slice(i)) {
-              run.inbox.unread.delete(rest.uuid);
+              if (!run.inbox.unread.delete(rest.uuid)) continue; // a Stop or Send now took it back
               for (const id of rest.p.evIds) patchEvent(taskId, id, { queued: true, sendingNow: false });
               run.inbox.late.push(rest.p);
             }
@@ -3459,6 +3459,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   // (appServerDown), for a while: those run `codex exec` through the SDK with next-turn queueing.
   const where = `${launch.bin ?? 'sdk'}|${placeOf(task).id}|${task.owner ?? ''}|${selected.account ?? ''}`;
   let viaAppServer = codexTransport() === 'appserver' && !metered && !incog && !launch.env.OPENAI_API_KEY && !!launch.bin && !appServerDown(where);
+  if (run.abort.signal.aborted) throw new Error('stopped');
   openForTurn(viaAppServer);
   if (shared && !task.sessionId && !incog) message = `<developer_instructions>\n${instructions}\n</developer_instructions>\n\n${message}`;
   const toolEvents = new Map<string, string>();
