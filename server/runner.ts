@@ -103,7 +103,7 @@ import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoning
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, accountOf, baseIdOf, orderedAccountsOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
 import { blocksReloginProvider, codexReloginTargets, reloginRunner, requestCodexRelogin } from './relogin.ts';
-import { LimitBook, byRoom, cappedUntil, exhaustedUntil, limitMarkOf, limitNote, moveUpTarget, walkOrder, quotaText, resetsIn, roomOf, sameKindFirst, signedOutError } from './fallback.ts';
+import { LimitBook, byRoom, cappedUntil, exhaustedUntil, limitMarkOf, limitNote, moveUpTarget, walkOrder, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
 import { autoSwitchOf, looksReady, providersInOrder, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
   type ChatEvent,
@@ -326,8 +326,6 @@ async function pickSubscription(task: Task, except: string | null, retrySignedOu
     const order = byRoom(subs.map((p) => p.id), (id) => rooms.get(id) ?? null);
     subs = order.map((id) => subs.find((p) => p.id === id)!);
   }
-  // Another account of the same agent first (Codex, Antigravity), as Claude moves to its next account.
-  if (except) subs = sameKindFirst(subs, getProvider(except).kind);
   if (subs[0]?.kind === 'claude') return subs[0];
   // Probe all non-Claude candidates in parallel so exhausted accounts ahead in the order do not delay a ready fallback.
   for (const p of subs) if (p.kind !== 'claude') void statusOf(p);
@@ -6687,18 +6685,19 @@ export function returnFromLimit(): number {
     // first provider, or one between). The provider it started on wins only when it stands higher; one below the
     // current provider is dropped as the way back.
     const order = providersInOrder(owner);
-    const ids = order.map((p) => p.id);
+    const byId = new Map(order.map((p) => [p.id, p]));
+    const ids = [...byId.keys()];
     const cur = t.provider || 'claude';
     if (ids.includes(cur) && ids.includes(back.id) && ids.indexOf(back.id) > ids.indexOf(cur)) {
       updateTask(t.id, { limitFrom: null });
       continue;
     }
     const fits = (id: string) => {
-      const p = order.find((x) => x.id === id);
-      return !!p && (p.id === back.id || (autoSwitchOf(p, owner) && fitsPlace(p, t) && !skips(t, p.id) && !blocksReloginProvider(t, p))) && roomOn(p);
+      const p = byId.get(id)!;
+      return (p.id === back.id || (fitsPlace(p, t) && !skips(t, p.id) && !blocksReloginProvider(t, p))) && roomOn(p);
     };
-    const toId = moveUpTarget(ids, cur, fits);
-    const to = toId ? order.find((p) => p.id === toId)! : null;
+    const toId = moveUpTarget(ids, cur, fits, (id) => autoSwitchOf(byId.get(id)!, owner));
+    const to = toId ? byId.get(toId) : null;
     if (!to) continue;
     // updateTask can change `t` in place: read the model before limitFrom is cleared.
     const model = to.id === back.id ? fitModel(back, t.limitFrom.model) : fitModel(to, '');

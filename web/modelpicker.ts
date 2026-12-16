@@ -36,8 +36,8 @@ export function kindTags(ps: { id: string; kind: string; agent?: string }[]): Ma
   return out;
 }
 
-/** Kinds whose providers are accounts of one service (several ChatGPT, Google or Grok sign-ins): the server already
- *  moves a task to the next account of the same kind (fallback.ts sameKindFirst), so the picker shows them as one
+/** Kinds whose providers are accounts of one service (several ChatGPT, Google or Grok sign-ins): the server expands
+ *  them in the saved provider and account order (providersInOrder), so the picker shows them as one
  *  provider, like Claude's accounts. OpenRouter keys and custom endpoints stay apart (different keys, bills or services). */
 const ACCOUNT_KINDS = new Set(['codex', 'antigravity', 'acp']);
 const accountKey = (p: { id: string; kind: string; agent?: string }) => (ACCOUNT_KINDS.has(p.kind) ? `${p.kind}:${p.agent ?? ''}` : `id:${p.id}`);

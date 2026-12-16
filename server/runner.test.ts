@@ -653,6 +653,20 @@ const codexWorks = (id: string) =>
     { type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } },
   ].map((e) => JSON.stringify(e)).join('\n') + '\n');
 
+test('a limited Codex account yields to a higher provider before another Codex account', async (t) => {
+  const { resumeOnFallback } = await import('./runner.ts');
+  codexFallback(t);
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+    { id: 'codex', kind: 'codex', name: 'Codex', models: [''] },
+    { id: 'codex-2', kind: 'codex', name: 'Second account', models: [''] },
+  ]));
+  const task = ownTask('sam');
+  store.updateTask(task.id, { provider: 'codex', model: '', status: 'input', pending: 'limit', brief: 'Resume', providerRetryAt: { codex: Date.now() + 60_000 } });
+  assert.equal(await resumeOnFallback(), 1);
+  assert.equal(task.provider, undefined, 'Claude is first and has room');
+  await until('the resumed turn settles', () => !task.busy);
+});
+
 test('a waiting Codex re-login skips the target login and can resume on a different Codex account', async (t) => {
   const { resumeLimited, resumeOnFallback, returnFromLimit } = await import('./runner.ts');
   codexFallback(t); // This provider uses the default Codex login folder, even with its own id.
