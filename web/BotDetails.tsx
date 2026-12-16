@@ -30,6 +30,7 @@ import {
   stopBotPointer,
 } from "./BotFace.tsx";
 import { expression } from "./botface.ts";
+import { budgetCap, budgetMax } from "./botbudget.ts";
 import { useChatGraph, type AskGoal } from "./BotGoal.tsx";
 import { LEVEL_DESCRIPTIONS, LEVELS, money } from "./Bots.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -1032,10 +1033,10 @@ function BudgetView({ task, stats, onBack }: { task: Task; stats?: BotStats; onB
   const bot = task.bot!;
   const mine = isMine(task);
   const spent = stats?.spent ?? 0;
-  const [cap, setCap] = useState(bot.budget || 50);
+  const [cap, setCap] = useState(budgetCap(bot.budget));
   const [busy, setBusy] = useState(false);
   const dirty = cap !== bot.budget;
-  const maxSlider = Math.max(200, Math.ceil((bot.budget || 50) / 50) * 50 * 2);
+  const maxSlider = budgetMax(bot.budget);
   const pct = cap > 0 ? Math.round((spent / cap) * 100) : 0;
 
   const now = new Date();
