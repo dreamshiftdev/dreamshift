@@ -43,7 +43,10 @@
 :root { --side-open-w: min(var(--side-w, 304px), 40vw); }
 @media (max-width: 980px) { :root { --side-open-w: min(var(--side-w, 260px), 34vw); } }
 .app:not(.phone) > .side { overflow: clip; }
-body.side-anim .app:not(.phone) > .side > * { min-width: var(--side-open-w); }
+/* The open content width: the column less the sidebar's 1px right border; the views row less its 10px margins too
+   (styles.css .seg-row), or it would push the filter button out of view until the glide ends. */
+body.side-anim .app:not(.phone) > .side > * { min-width: calc(var(--side-open-w) - 1px); }
+body.side-anim .app:not(.phone) > .side > .seg-row { min-width: calc(var(--side-open-w) - 21px); }
 @media (prefers-reduced-motion: no-preference) {
   .app:not(.phone) > .side { transition: visibility 0s; }
   .app.side-off:not(.phone) > .side { transition: visibility 0s linear 280ms; }
