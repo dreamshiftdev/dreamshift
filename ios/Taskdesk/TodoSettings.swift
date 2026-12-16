@@ -140,6 +140,8 @@ struct TodoSettingsView: View {
     @State private var error: String?
     @State private var adding = ""
     @State private var openGroup: IssueGroup?
+    /// `-demoTodoImport 1` (simulator shots): opens Import to-dos at once.
+    @State private var showImport = UserDefaults.standard.bool(forKey: "demoTodoImport")
     private typealias T = SettingsTree.Todos
 
     private var isDemo: Bool { store.pairing?.isDemo == true }
@@ -180,6 +182,7 @@ struct TodoSettingsView: View {
             } header: { Text(tr(T.bringIn)) }
         }
         .navigationTitle(tr(SettingsTree.entry("todos").key))
+        .navigationDestination(isPresented: $showImport) { TodoImportView() }
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $openGroup) { g in TodoGroupView(group: g) }
         .task {
