@@ -173,13 +173,12 @@ import { doneInInbox, stepFromLeft, upNext } from "./inbox.ts";
  * ('restarting', 'downloading', 'latest', 'error', 'off'; electron/updater.cjs); a Linux .deb/.rpm opens the new
  * version's download ('notice').
  */
-// The Mac app's "come to the front" (electron/main.cjs 'window:front'): the main window's taskdeskApp, the private
-// window's taskdeskFront (activate-preload.cjs); a plain browser has neither.
+// The Mac app's "come to the front" (electron/main.cjs 'window:front'): the window's taskdeskApp; a plain browser has none.
 // It answers true when it brought the window forward (false while Taskdesk was already the active app); an app
 // build from before that answer gives undefined.
 const desktopFront = () => {
-  const w = window as Window & { taskdeskApp?: { bringToFront?: () => Promise<boolean> | void }; taskdeskFront?: () => Promise<boolean> | void };
-  return w.taskdeskApp?.bringToFront ?? w.taskdeskFront;
+  const w = window as Window & { taskdeskApp?: { bringToFront?: () => Promise<boolean> | void } };
+  return w.taskdeskApp?.bringToFront;
 };
 type DesktopUpdater = {
   updateNow?: () => Promise<boolean | string>;
@@ -250,17 +249,11 @@ const ME_EVENT = "taskdesk:me";
 
 // A view is where a task shows. Status is the service's; a reminder or a workflow waiting for its next run hides a task from Needs you.
 const inElectron = navigator.userAgent.includes("Electron");
-// The desktop app on a Mac: only there is there a local service for private chats (Windows and Linux show a server).
-const inMacApp = inElectron && navigator.userAgent.includes("Macintosh");
 // Add a server (File › Server › Add Server…, every computer): the desktop app's start page with the address field.
 // The saved servers and switching between them: useServers (ServerSwitch.tsx).
 type ServerApp = { addServer?: () => Promise<boolean>; openCreateServer?: (preset: { provider?: string; size?: string }) => Promise<boolean> };
 const addServerApp = () => (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp?.addServer;
 const addServer = () => void addServerApp()?.();
-// Private chats (⌥⌘P): the Mac app opens the Mac's own Taskdesk in a window of its own (electron/main.cjs).
-const openPrivate = () => {
-  window.open("taskdesk://private");
-};
 
 // The first three are the tabs at the top; the ones with an icon are entries in the sidebar.
 /** Draft: how long until a time, in one short unit (45m, 5h, 4d, 3w). */
@@ -450,7 +443,7 @@ export function App() {
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);
   }, []);
-  // ?task=<id>: open on that task (the Mac app's private window after New task › Private).
+  // ?task=<id>: open on that task.
   const openedTaskUrl = useRef(false);
   const [selected, setSelected] = useState<string | null>(() => {
     const q = new URLSearchParams(location.search).get("task");
@@ -849,11 +842,9 @@ export function App() {
   const servers = useServers(hubName);
   // G S: the quick server picker (the palette with only the saved servers).
   const [serverPick, setServerPick] = useState(false);
-  // Private chats (the Mac's own Taskdesk while a server is set up): nothing here goes to the server.
-  const [privateSide, setPrivateSide] = useState(false);
   // What is set up here (caps.ts): keys, commands and Settings rows show only with their prerequisite.
   const [srvCaps, setSrvCaps] = useState<ServerCaps>(getCaps());
-  // The WhatsApp chat (⇧H, WhatsApp.tsx): only when the server runs it (/api/setup `whatsapp`), never on the private side.
+  // The WhatsApp chat (⇧H, WhatsApp.tsx): only when the server runs it (/api/setup `whatsapp`).
   const [waOn, setWaOn] = useState(false);
   const [wa, setWa] = useState<WhatsAppSummary | null>(null);
   const loadWa = useCallback(() => {
@@ -871,10 +862,9 @@ export function App() {
         setMode(s.mode, s.hub);
         setServer(s.mode === "server");
         setHubName(s.mode === "server" ? s.hub ?? "" : "");
-        setPrivateSide(!!s.private);
         setCaps({ incognito: s.mode === "server", ...(s.incognito !== undefined ? { incognito: s.incognito } : {}), ...s.caps });
         setSrvCaps(getCaps());
-        setWaOn(!!s.whatsapp && !s.private);
+        setWaOn(!!s.whatsapp);
       })
       .catch(() => {});
     void load();
@@ -896,11 +886,10 @@ export function App() {
       .catch(() => {});
   }, []);
   useEffect(() => {
-    if (privateSide) return;
     loadChat();
     const t = setInterval(loadChat, 60_000);
     return () => clearInterval(t);
-  }, [privateSide, loadChat]);
+  }, [loadChat]);
   const tg = chat?.channels.find((c) => c.id === "telegram");
   const sl = chat?.channels.find((c) => c.id === "slack");
   const dc = chat?.channels.find((c) => c.id === "discord");
@@ -919,9 +908,9 @@ export function App() {
   const [gitSeen, setGitSeen] = useState(false);
   const [pwCount, setPwCount] = useState(0);
   useEffect(() => {
-    if (!server || privateSide) return;
+    if (!server) return;
     api.passwords().then((p) => setPwCount(p.available ? p.vaults.length + p.connected.length : 0), () => {});
-  }, [server, privateSide]);
+  }, [server]);
   const featureUse = {
     developer: gitSeen,
     inbox: !!inbox && (inbox.threads.length > 0 || inbox.sources.length > 0),
@@ -3564,9 +3553,8 @@ export function App() {
     [byTab],
   );
   useEffect(() => {
-    const name = privateSide ? "Taskdesk · Private" : "Taskdesk";
-    document.title = needing.length ? `(${needing.length}) ${name}` : name;
-  }, [needing.length, privateSide]);
+    document.title = needing.length ? `(${needing.length}) Taskdesk` : "Taskdesk";
+  }, [needing.length]);
 
   // In a browser (server mode, or the web UI on the Mac): a system notification when a task newly needs the person
   // and the tab is in the background. The Mac app does not use it.
@@ -5210,18 +5198,6 @@ export function App() {
         when: !!task,
         run: () => task && void exportMarkdown(task),
       },
-      // The Mac app showing a server: private chats run only on this Mac, never on or through the server.
-      ...(inMacApp && server
-        ? [
-            {
-              id: "private",
-              label: tr("Private chats"),
-              group: "View",
-              keys: "⌥ ⌘ P",
-              run: openPrivate,
-            },
-          ]
-        : []),
       {
         id: "browser",
         label: server ? tr("Server browser") : tr("Taskdesk Chrome…"),
@@ -6836,7 +6812,6 @@ export function App() {
   const accountSwitch = (
         <AccountSwitch
           server={server}
-          privateSide={privateSide}
           waiting={limited.length}
           loginExpired={limited.filter((t) => t.limitLogin).length}
           noModel={limited.filter((t) => t.limitNoModel).length}
@@ -7063,10 +7038,10 @@ export function App() {
             )}
             </SetAdvanced>
   );
-  // Your computer › This computer: its power, and the private side of the desktop app.
-  const thisComputer = (!server || (inElectron && server)) && (
+  // Your computer › This computer: its power.
+  const thisComputer = !server && (
             <SetGroup title={tr("This computer")}>
-              {!server && <SetSwitch label={tr("Keep the computer awake while tasks work")} keys="⇧W" tip={tr("No sleep, lid closed too, while a task works")} status={caps.awakeReady ? undefined : tr("This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step")} on={keepAwake} onChange={toggleAwake} />}
+              {<SetSwitch label={tr("Keep the computer awake while tasks work")} keys="⇧W" tip={tr("No sleep, lid closed too, while a task works")} status={caps.awakeReady ? undefined : tr("This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step")} on={keepAwake} onChange={toggleAwake} />}
               {!server && keepAwake && (
                 <>
                   <SetSwitch
@@ -7089,15 +7064,6 @@ export function App() {
                   />
                 </>
               )}
-              {inElectron && server && (
-              // The Mac's own service next to the server: sessions that stay on this computer (private-sessions).
-              <>
-                <SetRow label={tr("Private chats, only on this computer")}>
-                  <Button size="sm" onClick={openPrivate} tip={tr("Open · ⌥⌘P")} kbd="⌥⌘P">
-                    {tr("Open")}</Button>
-                </SetRow>
-              </>
-            )}
             </SetGroup>
   );
   const settingsPane = (() => {
@@ -8343,15 +8309,6 @@ export function App() {
               <svg className="side-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" /><circle cx="11.1" cy="18.5" r="4.5" fill="var(--live)" /></svg>
               <span>Taskdesk</span>
             </Button>
-          )}
-          {privateSide && (
-            <span
-              className="private-badge"
-              data-tip={tr("Private chats: they run only on this computer. Their chats, files, memory and connectors never reach the server.")}
-            >
-              <I.lock />
-              {tr("Private · this computer only")}
-            </span>
           )}
         </div>
         {phone && phoneTab === "tasks" && (tab === "reminders" || tab === "workflows" || tab === "archived") && (
