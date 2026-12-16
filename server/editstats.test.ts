@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LINE_DIFF_CELLS, codexChangeStats, diffStats, editStats, lineDiff } from './editstats.ts';
+import { LINE_DIFF_CELLS, codexChangeStats, diffStats, editStats, lineDiff, toolStats } from './editstats.ts';
+
+test('editStats matches unchanged lines through the first line too (prepend/delete keeps the rest, identical single line)', () => {
+  assert.deepEqual(editStats('a\nb', 'b'), { added: 0, removed: 1 }, 'delete the first line');
+  assert.deepEqual(editStats('a\nb', 'x\na\nb'), { added: 1, removed: 0 }, 'prepend a line, both old lines stay');
+  assert.deepEqual(editStats('return x', 'log()\nreturn x'), { added: 1, removed: 0 }, 'prepend before a single unchanged line');
+  assert.deepEqual(editStats('x', 'x'), { added: 0, removed: 0 }, 'identical single line without newline');
+  assert.deepEqual(editStats('x', 'x\n'), { added: 1, removed: 1 }, 'a changed final newline is a changed line');
+  assert.deepEqual(editStats('a', 'a\nb'), { added: 2, removed: 1 }, 'a line without newline is not whole inside a longer line');
+  assert.deepEqual(toolStats('Edit', { old_string: 'return x', new_string: 'log()\nreturn x' }), { file: undefined, added: 1, removed: 0 });
+});
 
 test('lineDiff counts whole texts as git does, also with changes in several places', () => {
   assert.deepEqual(lineDiff('a\nb\nc\nd\ne\n', 'a\nB\nc\nd\nE\n'), { added: 2, removed: 2 }, 'two places, the lines between stay');

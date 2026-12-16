@@ -14,7 +14,7 @@ export function editStats(before: unknown, after: unknown): { added: number; rem
   let head = 0;
   while (head < a.length && head < b.length && a[head] === b[head] && a[head].endsWith('\n')) head++;
   let tail = 0;
-  while (tail < a.length - head && tail < b.length - head && a.length - 1 - tail > 0 && b.length - 1 - tail > 0 && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
   return { added: b.length - head - tail, removed: a.length - head - tail };
 }
 
