@@ -17,7 +17,7 @@ import { api, nowText, type Issue, type IssueFields, type IssueGroup, type Issue
 import { fold, hasFolded } from "./find.ts";
 import { I } from "./icons.tsx";
 import { ShowWho } from "./SideSort.tsx";
-import { Badge, Button, Chip, Dot, Empty, IconButton, Segmented, Select, Kbd, Skeleton } from "./ui.tsx";
+import { Badge, Button, Chip, Dot, Empty, IconButton, Segmented, Select, Kbd } from "./ui.tsx";
 import { IssuesSkeleton } from "./skeletons.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -655,6 +655,13 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
             setQuickOpen(false);
             return;
           }
+          if (document.activeElement?.closest(".is-search")) {
+            take();
+            // Same as Settings and the chat list: Esc clears the text first, and leaves the field once it is empty.
+            if (searchRef.current?.value) setQ("");
+            else (document.activeElement as HTMLElement).blur();
+            return;
+          }
           if (document.activeElement?.closest(".issues-pg")) {
             take();
             (document.activeElement as HTMLElement).blur();
@@ -748,7 +755,6 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   };
 
   const groupOf = (id?: string) => (id ? groups.find((g) => g.id === id) : undefined);
-  const counts = useMemo(() => ({ open: shown.filter((i) => i.status !== "done" && i.status !== "canceled").length }), [shown]);
 
   const card = (i: Issue) => {
     const g = groupOf(i.group);
@@ -1233,7 +1239,6 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     <section ref={rootRef} className={`page issues-pg ${current ? "with-detail" : ""} ${side ? "beside" : ""} ${simple || view !== "board" ? "centered" : ""}`} aria-label={tr("To-dos")}>
       <header className="is-top">
         {!side && <h1>{tr("To-dos")}</h1>}
-        <span className="is-count">{data ? tr("{n} open", { n: counts.open }) : <Skeleton className="is-count-skel" />}</span>
         {/* Whose to-dos: the chat list's own filter menu (web/SideSort.tsx ShowWho), only with several people. */}
         {team && (
           <DropdownMenu>
@@ -1247,60 +1252,69 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        {!simple && <div className="is-order-wrap">
-          <Popover open={orderOpen} onOpenChange={setOrderOpen}>
-            <PopoverTrigger asChild>
-              <Button size="sm" className={`is-order ${displayChanged({ order: orderBy, dir: orderDir, listBy, boardBy, hidden }) ? "on" : ""}`} aria-label={tr("Display options")} tip={tr("Display options: layout, grouping, ordering · D")}>
-                <I.sliders /> <span className="is-order-lbl">{tr("Display")}</span>
-              </Button>
-            </PopoverTrigger>
-            <DisplayPop
-              view={view}
-              side={side}
-              setView={setView}
-              by={groupBy}
-              setBy={setGroupBy}
-              order={orderBy}
-              setOrder={setOrderBy}
-              dir={orderDir}
-              setDir={setOrderDir}
-              hidden={hidden}
-              setHidden={setHidden}
-              doneWindow={doneWindow}
-              setDoneWindow={setDoneWindow}
-              changed={displayChanged({ order: orderBy, dir: orderDir, listBy, boardBy, hidden })}
-              onReset={resetDisplay}
-            />
-          </Popover>
-        </div>}
         <span className="sp" />
-        {onBeside && (
-          <Button size="sm" className="is-beside" onClick={onBeside} aria-label={tr("Beside the chat")} tip={tr("Show the to-dos beside the chat instead · ⇧J")}>
-            <I.panel /> <span className="is-beside-lbl">{tr("Beside the chat")}</span>
-          </Button>
-        )}
         <Button variant="primary" size="sm" className="is-new" icon={<I.plus />} onClick={openQuick} tip={tr("New to-do · C")}>
           {tr("New to-do")}
         </Button>
         {/* A click anywhere on the box puts the focus into its field. */}
-        <div className="is-search" onMouseDown={(e) => e.target !== searchRef.current && (e.preventDefault(), searchRef.current?.focus())}>
+        <div className={`is-search${q ? " on" : ""}`} onMouseDown={(e) => e.target !== searchRef.current && !(e.target as Element).closest("button") && (e.preventDefault(), searchRef.current?.focus())}>
           <I.search />
           <Input bare ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Search")} aria-label={tr("Search to-dos")} aria-keyshortcuts={ariaKeys("/")} />
-          {!q && <Kbd hint>/</Kbd>}
-        </div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <IconButton className="is-more" label={tr("More")} tip={tr("More")}>
-              <I.more />
+          {q ? (
+            <IconButton size="sm" className="close-x search-clear" label={tr("Clear search")} tip={tr("Clear · esc")} onClick={() => { setQ(""); searchRef.current?.focus(); }}>
+              <I.close />
             </IconButton>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent>
+          ) : (
+            <Kbd hint>/</Kbd>
+          )}
+        </div>
+        {/* Display and Beside the chat stay icon-only, in one group with ⋯, so none of them wraps onto its own row. */}
+        <div className="is-tools">
+          {!simple && (
+            <Popover open={orderOpen} onOpenChange={setOrderOpen}>
+              <PopoverTrigger asChild>
+                <IconButton className="is-order" label={tr("Display options")} tip={tr("Display options: layout, grouping, ordering · D")} on={displayChanged({ order: orderBy, dir: orderDir, listBy, boardBy, hidden })}>
+                  <I.sliders />
+                </IconButton>
+              </PopoverTrigger>
+              <DisplayPop
+                view={view}
+                side={side}
+                setView={setView}
+                by={groupBy}
+                setBy={setGroupBy}
+                order={orderBy}
+                setOrder={setOrderBy}
+                dir={orderDir}
+                setDir={setOrderDir}
+                hidden={hidden}
+                setHidden={setHidden}
+                doneWindow={doneWindow}
+                setDoneWindow={setDoneWindow}
+                changed={displayChanged({ order: orderBy, dir: orderDir, listBy, boardBy, hidden })}
+                onReset={resetDisplay}
+              />
+            </Popover>
+          )}
+          {onBeside && (
+            <IconButton className="is-beside" label={tr("Beside the chat")} tip={tr("Show the to-dos beside the chat instead · ⇧J")} onClick={onBeside}>
+              <I.panel />
+            </IconButton>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton className="is-more" label={tr("More")} tip={tr("More")}>
+                <I.more />
+              </IconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
             <DropdownMenuItem onSelect={() => setStyle(simple ? "advanced" : "simple")}>{simple ? tr("Advanced to-dos: board, status, priority") : tr("Simple checklist")}</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setGroupsOpen(true)}>{tr("Groups…")}</DropdownMenuItem>
             {/* Import to-dos lives in Settings › To-dos (web/TodoSettings.tsx); the menu opens it there. */}
             <DropdownMenuItem onSelect={() => void (location.hash = "#/settings/todo-import")}>{tr("Import to-dos…")}</DropdownMenuItem>
           </DropdownMenuContent>
-        </DropdownMenu>
+          </DropdownMenu>
+        </div>
       </header>
       {(!simple || groups.length > 0) && <div className="is-filters">
         <div className="is-tabs" role="tablist" aria-label={tr("Groups")}>

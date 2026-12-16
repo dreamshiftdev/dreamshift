@@ -2401,9 +2401,9 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 /* Issues (web/Issues.tsx): board (default) and list, the quick add, the details pane on the right. */
 .is-top h1 { margin: 0; font-size: var(--fs-xl); font-weight: 600; letter-spacing: -0.01em; }
 .is-top .sp, .is-card-top .sp, .is-d-top .sp, .is-lane-head .sp { flex: 1; min-width: 0; }
-.is-count { color: var(--ink-faint); font-size: var(--fs-sm); }
+
 .is-select .select-btn { height: 28px; font-size: var(--fs-xs); }
-.is-search:focus-within { border-color: var(--line-soft); box-shadow: 0 0 0 3px rgb(var(--ink-rgb) / 0.06); }
+.is-search:focus-within { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 25%, transparent); }
 .is-search svg { width: 14px; height: 14px; flex: none; }
 .is-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink); }
 .is-toggle { height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink-muted); font: inherit; font-size: var(--fs-sm); }
@@ -2896,13 +2896,13 @@ a.ib-at:hover { text-decoration: underline; }
    phone, the rules below adapt to the page's own inline size via container queries. */
 .issues-pg { position: relative; min-width: 0; width: 100%; overflow: hidden; container: todos / inline-size; }
 .is-top { display: flex; align-items: center; gap: 10px; padding: 12px 18px 6px; min-width: 0; flex-wrap: wrap; row-gap: 8px; }
-.is-count, .is-new { white-space: nowrap; flex: none; }
+.is-new { white-space: nowrap; flex: none; }
 .is-add input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; color: var(--ink); font-size: var(--fs-sm); }
 .is-row-title { min-width: 0; font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 120px; }
 .is-search { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink-faint); width: 220px; height: var(--control-h-sm); }
 .is-top > * { flex-shrink: 0; }
-/* A small base that grows to 220px: with wrapping on, a fixed 220px base wrapped the More button to its own row
-   before the search could shrink (a wide page with Mine · Everyone and Display). */
+/* A small base that grows to 220px: with wrapping on, a fixed 220px base wrapped the last control onto its own row
+   before the search could shrink. */
 .is-top > .is-search { flex: 1 1 96px; max-width: 220px; min-width: 96px; }
 .is-row-meta { display: flex; align-items: center; gap: 6px; max-width: 45%; overflow: hidden; flex: 0 1 auto; min-width: 0; }
 .phone .issues-pg .is-top { padding-top: calc(env(safe-area-inset-top) + 10px); }
@@ -2910,8 +2910,6 @@ a.ib-at:hover { text-decoration: underline; }
 
 @container todos (max-width: 1080px) {
   .is-lane-head .hint { display: none; }
-  /* Room for the filter and Display: "Beside the chat" keeps only its icon, the open count goes. */
-  .is-beside-lbl, .is-top .is-count { display: none; }
 }
 @container todos (max-width: 900px) {
   .is-main { scroll-snap-type: x proximity; scroll-padding-inline: 18px; }
@@ -2931,9 +2929,9 @@ a.ib-at:hover { text-decoration: underline; }
   .is-top { padding: 10px 12px 6px; gap: 6px; row-gap: 8px; }
   .is-top h1 { font-size: var(--fs-lg); }
   .is-new { padding: 0 10px; gap: 4px; }
-  /* Search and ⋯ share the second row, so ⋯ never wraps onto a line of its own. */
-  .is-top > .is-search { order: 10; flex: 1 1 calc(100% - 36px); width: auto; }
-  .is-top > .is-more { order: 11; }
+  /* Search and the icon group (Display, Beside the chat, ⋯) share the second row. */
+  .is-top > .is-search { order: 10; flex: 1 1 0; width: auto; }
+  .is-top > .is-tools { order: 11; }
   .is-filters { padding: 4px 12px 8px; }
   .is-add { margin: 0 12px 6px; height: auto; min-height: 40px; padding: 5px 8px 5px 10px; flex-wrap: wrap; row-gap: 6px; }
   .is-add input { flex: 1 1 160px; min-height: 28px; }
@@ -2946,9 +2944,7 @@ a.ib-at:hover { text-decoration: underline; }
   .is-prop { grid-template-columns: 64px minmax(0, 1fr); gap: 8px; }
 }
 @container todos (max-width: 420px) {
-  .is-count { display: none; }
   .is-add-key { display: none; }
-  .is-top .is-beside { display: none; }
 }
 
 /* Inline quick-add composer opened from a board column or list section's top-right + button. */
