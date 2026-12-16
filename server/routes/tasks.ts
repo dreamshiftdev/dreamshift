@@ -798,7 +798,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     }
     updateTask(task.id, { place: mac.id });
     activity(task.id, 'place', `Moved to ${mac.name}`);
-    if (!isRunning(task.id)) void send(task.id, `You are now on ${mac.name}. Continue the task where you stopped.`, 'continue', 'system');
+    if (!isRunning(task.id)) void send(task.id, `You are now on ${mac.name}. Continue the task where you stopped.`, 'continue', 'system', undefined, { resume: true });
     return { status: 200, body: { ok: true, place: mac.id } };
   }
   if (p.kind === 'merge') {
@@ -1816,7 +1816,7 @@ export function register(router: Router) {
           else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
           else if (was.remindAt && !remindAt) activity(task.id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, task.id) });
           if (body.resume === true && !isRunning(task.id)) {
-            void send(task.id, `${userName()} archived this chat by mistake and took it back; that stopped you. Check where you stopped and continue.`, 'continue', 'system');
+            void send(task.id, `${userName()} archived this chat by mistake and took it back; that stopped you. Check where you stopped and continue.`, 'continue', 'system', undefined, { resume: true });
           }
           return json(res, 200, { ok: true });
         }

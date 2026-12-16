@@ -1499,7 +1499,8 @@ test('the Mac went offline during a turn: the task waits the grace, then moves t
     const evs = store.getEvents(task.id);
     assert.ok(evs.some((e) => e.kind === 'activity' && /Moved to .*computer went offline/.test(e.text)));
     assert.ok(evs.some((e) => e.kind === 'status' && /moved to .* and goes on there/.test(e.text)));
-    assert.ok(evs.some((e) => e.kind === 'user' && e.by === 'system' && /Your computer went offline/.test(e.text)));
+    const offline = evs.find((e) => e.kind === 'user' && e.by === 'system' && /Your computer went offline/.test(e.text));
+    assert.ok(offline && offline.kind === 'user' && offline.resume === true, 'the failover continuation is marked as a resume');
   } finally {
     delete process.env.TASKDESK_MAC_GRACE_MS;
   }
@@ -1723,6 +1724,8 @@ test('an answer and a message sent while no Claude account is usable reach the a
   assert.ok(keep >= 0, 'the agent gets the answer');
   assert.ok(told.indexOf('and also check the logs') > keep, 'and the message after it');
   assert.ok(told.indexOf('Continue where you stopped') > keep, 'before the note that it goes on');
+  const resumeNote = store.getEvents(task.id).find((e) => e.kind === 'user' && e.by === 'system' && /Claude account again/.test(e.text));
+  assert.ok(resumeNote && resumeNote.kind === 'user' && resumeNote.resume === true, 'the server-account resume note is marked as a resume');
   // The fake session exits without acknowledging them (it never read them): they wait again, once each (#3033).
   const again = store.getTask(task.id)!.unread ?? [];
   const ids = again.flatMap((u) => u.evIds);
