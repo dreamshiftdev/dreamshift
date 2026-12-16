@@ -693,7 +693,12 @@ struct AIModelsView: View {
             // Edit is the agent's (`editFor` holds its id): under its card, or under its first account row.
             let edited = agent ?? p
             if editFor == edited.id && (agent == nil || pos == 0) {
-                return AnyView(ProviderEditFormView(provider: edited, onCancel: { editFor = nil }) { body in
+                return AnyView(ProviderEditFormView(
+                    provider: edited,
+                    catalog: models.filter { $0.provider == edited.id },
+                    modelsLoading: loadingProviders,
+                    onCancel: { editFor = nil }
+                ) { body in
                     saveProviderEdit(edited, body: body)
                 })
             }
@@ -1546,15 +1551,20 @@ private struct ProviderKeyFormView: View {
 
 private struct ProviderEditFormView: View {
     let provider: ProviderUsage
+    let catalog: [ModelItem]
+    let modelsLoading: Bool
     let onCancel: () -> Void
     let onSave: ([String: Any]) -> Void
     @State private var baseUrl = ""
     @State private var key = ""
     @State private var keyless = false
-    @State private var models = ""
+    @State private var selectedModels: [String] = []
+    @State private var query = ""
     @State private var started = false
 
     var body: some View {
+        let filtered = ProviderModels.filter(catalog: catalog, selected: selectedModels, query: query)
+        let customId = ProviderModels.customCandidate(query, catalog: catalog, selected: selectedModels)
         VStack(alignment: .leading, spacing: 10) {
             Divider().overlay(Palette.line)
             if provider.editableUrl == true {
@@ -1576,18 +1586,158 @@ private struct ProviderEditFormView: View {
                     }
                 }
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(tr("Models shown first in the model picker (space-separated)")).font(.caption).foregroundStyle(Palette.inkMuted)
-                TextField("model-id", text: $models, axis: .vertical) // i18n-ignore: model placeholder
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .lineLimit(2...4)
-                    .padding(10).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+            VStack(alignment: .leading, spacing: 8) {
+                Text(tr("Models shown first in the model picker")).font(.caption).foregroundStyle(Palette.inkMuted)
+
+                if selectedModels.isEmpty {
+                    Text(tr("No pinned models yet. Pick models below to show them first."))
+                        .font(.caption).foregroundStyle(Palette.inkMuted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(selectedModels.enumerated()), id: \.element) { idx, modelId in
+                            let label = ProviderModels.label(for: modelId, in: catalog)
+                            let showId = label != modelId
+                            HStack(spacing: 8) {
+                                Text("\(idx + 1)")
+                                    .font(.caption2.monospacedDigit()).foregroundStyle(Palette.inkMuted)
+                                    .frame(width: 18, alignment: .trailing)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(label).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
+                                    if showId {
+                                        Text(modelId).font(.caption2.monospaced()).foregroundStyle(Palette.inkMuted).lineLimit(1)
+                                    }
+                                }
+                                Spacer(minLength: 4)
+                                Button {
+                                    selectedModels = ProviderModels.move(selectedModels, index: idx, delta: -1)
+                                } label: {
+                                    Image(systemName: "arrow.up").font(.caption)
+                                        .frame(width: 26, height: 26)
+                                }
+                                .disabled(idx == 0)
+                                .foregroundStyle(idx == 0 ? Palette.inkFaint : Palette.inkMuted)
+                                .accessibilityLabel(tr("Move up"))
+
+                                Button {
+                                    selectedModels = ProviderModels.move(selectedModels, index: idx, delta: 1)
+                                } label: {
+                                    Image(systemName: "arrow.down").font(.caption)
+                                        .frame(width: 26, height: 26)
+                                }
+                                .disabled(idx == selectedModels.count - 1)
+                                .foregroundStyle(idx == selectedModels.count - 1 ? Palette.inkFaint : Palette.inkMuted)
+                                .accessibilityLabel(tr("Move down"))
+
+                                Button {
+                                    selectedModels = ProviderModels.toggle(selectedModels, id: modelId)
+                                } label: {
+                                    Image(systemName: "xmark").font(.caption)
+                                        .frame(width: 26, height: 26)
+                                }
+                                .foregroundStyle(Palette.inkMuted)
+                                .accessibilityLabel(tr("Remove"))
+                            }
+                            .padding(.horizontal, 8).padding(.vertical, 6)
+                            if idx < selectedModels.count - 1 {
+                                Divider().overlay(Palette.line)
+                            }
+                        }
+                    }
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+                }
+
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").font(.caption).foregroundStyle(Palette.inkMuted)
+                    TextField(tr("Search models or type an ID…"), text: $query)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .font(.subheadline)
+                        .onSubmit {
+                            if let cid = customId {
+                                selectedModels = ProviderModels.addCustom(selectedModels, raw: cid)
+                                query = ""
+                            }
+                        }
+                    if !query.isEmpty {
+                        Button { query = "" } label: {
+                            Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(Palette.inkMuted)
+                        }
+                        .accessibilityLabel(tr("Clear"))
+                    }
+                }
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+
+                if modelsLoading && catalog.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SkeletonRows(count: 4)
+                    }
+                    .padding(10)
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(filtered) { opt in
+                                let showId = opt.label != opt.id
+                                Button {
+                                    selectedModels = ProviderModels.toggle(selectedModels, id: opt.id)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "checkmark")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(Palette.ink)
+                                            .opacity(opt.selected ? 1 : 0)
+                                            .frame(width: 16)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(opt.label).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
+                                            if showId {
+                                                Text(opt.id).font(.caption2.monospaced()).foregroundStyle(Palette.inkMuted).lineLimit(1)
+                                            }
+                                        }
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(.horizontal, 10).padding(.vertical, 7)
+                                    .background(opt.selected ? Palette.surfaceHover : Color.clear)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            if let cid = customId {
+                                Button {
+                                    selectedModels = ProviderModels.addCustom(selectedModels, raw: cid)
+                                    query = ""
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "plus").font(.caption.weight(.semibold)).foregroundStyle(Palette.ink).frame(width: 16)
+                                        Text(tr("Add “{id}”", ["id": cid])).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(.horizontal, 10).padding(.vertical, 8)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            if filtered.isEmpty && customId == nil {
+                                Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                     ? tr("Type a model ID above to add one.")
+                                     : tr("No matching models."))
+                                    .font(.caption).foregroundStyle(Palette.inkMuted)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(10)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 200)
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+                }
             }
             HStack(spacing: 10) {
                 Spacer(minLength: 0)
                 Button(action: onCancel) { CardButtonLabel(text: tr("Cancel"), primary: false) }.buttonStyle(PressableStyle())
                 Button {
-                    onSave(ProviderMenu.editBody(baseUrl: baseUrl, key: key, keyless: keyless, models: models, provider: provider))
+                    onSave(ProviderMenu.editBody(baseUrl: baseUrl, key: key, keyless: keyless, models: selectedModels, provider: provider))
                 } label: { CardButtonLabel(text: tr("Save"), primary: true) }
                     .buttonStyle(PressableStyle())
             }
@@ -1598,7 +1748,7 @@ private struct ProviderEditFormView: View {
             baseUrl = provider.baseUrl ?? ""
             key = provider.key ?? ""
             keyless = provider.keyless == true
-            models = (provider.models ?? []).joined(separator: " ")
+            selectedModels = provider.models ?? []
         }
     }
 }

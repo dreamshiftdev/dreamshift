@@ -315,8 +315,11 @@ object ProviderMenu {
         is Item.Cap -> if (item.cap.isEmpty()) tr("Usage cap") else tr("Usage cap ({cap})", "cap" to item.cap)
     }
 
-    fun editBody(baseUrl: String, key: String, keyless: Boolean, models: String, provider: ProviderUsage): Map<String, Any?> {
-        val out = mutableMapOf<String, Any?>("models" to ProviderWizard.parseModels(models))
+    fun editBody(baseUrl: String, key: String, keyless: Boolean, models: String, provider: ProviderUsage): Map<String, Any?> =
+        editBody(baseUrl, key, keyless, ProviderWizard.parseModels(models), provider)
+
+    fun editBody(baseUrl: String, key: String, keyless: Boolean, models: List<String>, provider: ProviderUsage): Map<String, Any?> {
+        val out = mutableMapOf<String, Any?>("models" to models)
         if (provider.editableUrl == true) out["baseUrl"] = baseUrl.trim()
         if (provider.kind == "anthropic") {
             out["keyless"] = keyless
@@ -324,5 +327,79 @@ object ProviderMenu {
             if (!keyless && trimmedKey != (provider.key ?: "")) out["key"] = trimmedKey
         }
         return out
+    }
+}
+
+/** Pure rules for editing a provider's pinned models (mirrors web/providermodels.ts). */
+object ProviderModels {
+    data class Option(val id: String, val label: String, val selected: Boolean)
+
+    private val CUSTOM_ID = Regex("^[A-Za-z0-9_.:/@-]+$")
+
+    fun isValidId(raw: String): Boolean {
+        val s = raw.trim()
+        return s.isNotEmpty() && CUSTOM_ID.matches(s)
+    }
+
+    fun label(id: String, catalog: List<dev.taskdesk.mobile.api.Model>): String {
+        val m = catalog.firstOrNull { it.id == id }
+        val l = m?.label?.trim()
+        return if (!l.isNullOrEmpty()) l else id
+    }
+
+    fun toggle(selected: List<String>, id: String): List<String> {
+        val trimmed = id.trim()
+        if (trimmed.isEmpty()) return selected
+        return if (trimmed in selected) selected.filter { it != trimmed } else selected + trimmed
+    }
+
+    fun move(selected: List<String>, index: Int, delta: Int): List<String> {
+        val to = index + delta
+        if (index !in selected.indices || to !in selected.indices) return selected
+        val next = selected.toMutableList()
+        val tmp = next[index]
+        next[index] = next[to]
+        next[to] = tmp
+        return next
+    }
+
+    fun addCustom(selected: List<String>, raw: String): List<String> {
+        val id = raw.trim()
+        if (!isValidId(id) || id in selected) return selected
+        return selected + id
+    }
+
+    fun customCandidate(query: String, catalog: List<dev.taskdesk.mobile.api.Model>, selected: List<String>): String? {
+        val raw = query.trim()
+        if (!isValidId(raw) || raw in selected || catalog.any { it.id == raw }) return null
+        return raw
+    }
+
+    fun filter(
+        catalog: List<dev.taskdesk.mobile.api.Model>,
+        selected: List<String>,
+        query: String,
+        limit: Int = 60,
+    ): List<Option> {
+        val picked = selected.toSet()
+        val items = catalog.filter { it.id.trim().isNotEmpty() }
+        val needle = query.trim().lowercase()
+        if (needle.isEmpty()) {
+            val unselected = items.filter { it.id !in picked }
+            val already = items.filter { it.id in picked }
+            return (unselected + already).take(limit).map { m ->
+                val l = m.label?.trim().takeUnless { it.isNullOrEmpty() } ?: m.id
+                Option(m.id, l, m.id in picked)
+            }
+        }
+        val words = needle.split(Regex("\\s+"))
+        return items.mapIndexedNotNull { i, m ->
+            val l = m.label?.trim().takeUnless { it.isNullOrEmpty() } ?: m.id
+            val s = ModelRows.score(words, listOf(l, m.id), m.id in picked) ?: return@mapIndexedNotNull null
+            Triple(Option(m.id, l, m.id in picked), s, i)
+        }
+            .sortedWith(compareBy<Triple<Option, Int, Int>> { it.second }.thenBy { it.third })
+            .take(limit)
+            .map { it.first }
     }
 }

@@ -37,10 +37,10 @@ import { NO_PROVIDER, VENDORS, byVendor, providerGroups, providerLimit, provider
 import { Badge, Button, Chip, Dot, Notice, Segmented, Shimmer, Kbd } from "./ui.tsx";
 import { SetTitle } from './Settings.tsx';
 import { Input } from './components/ui/input.tsx';
-import { Textarea } from './components/ui/textarea.tsx';
 import { Checkbox } from './components/ui/checkbox.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Popover, PopoverContent, PopoverTrigger } from './components/ui/popover.tsx';
+import { ProviderModelsEditor } from './ProviderModelsEditor.tsx';
 
 
 /** claude.ai's usage page: extra usage and, when the plan has them, free limit resets (no API has either). */
@@ -175,7 +175,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const [emailFor, setEmailFor] = useState<string | null>(null);
   const [keyFor, setKeyFor] = useState<string | null>(null);
   const [keyValue, setKeyValue] = useState('');
-  const [edit, setEdit] = useState<{ id: string; baseUrl: string; key: string; keyless: boolean; models: string } | null>(null);
+  const [edit, setEdit] = useState<{ id: string; baseUrl: string; key: string; keyless: boolean; models: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<RouteMode>('balanced');
   // The vendor sections folded on this device (their title toggles them).
@@ -422,7 +422,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         ...(p && urlEditable(p) ? { baseUrl: edit.baseUrl.trim() } : {}),
         // The key name only when it changed: the default one comes from the address and is not saved.
         ...(p?.kind === 'anthropic' ? { keyless: edit.keyless, ...(edit.keyless || edit.key.trim() === (p.key ?? '') ? {} : { key: edit.key.trim() }) } : {}),
-        models: edit.models.split(/[\s,]+/).filter(Boolean),
+        models: edit.models,
       })
       .then(() => (setEdit(null), providersChanged()))
       .catch(fail)
@@ -594,7 +594,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       ...(p.key && p.kind !== 'claude' ? [{ label: tr('Key {name}', { name: p.key }), run: () => openSecret(`taskdesk/${p.key}`) }] : []),
       // A provider with a sign-in of its own (Codex, Antigravity): sign in with the person's own subscription, no key.
       ...(canSignIn ? [{ label: p.ready ? tr('Sign in again') : p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), run: () => signIn(p) }] : []),
-      ...(admin ? [{ label: tr('Edit'), run: () => setEdit({ id: p.id, baseUrl: p.baseUrl ?? '', key: p.key ?? '', keyless: !!p.keyless, models: p.models.join(' ') }) }] : []),
+      ...(admin ? [{ label: tr('Edit'), run: () => setEdit({ id: p.id, baseUrl: p.baseUrl ?? '', key: p.key ?? '', keyless: !!p.keyless, models: [...p.models] }) }] : []),
       ...(p.key ? [{ label: p.ready ? tr('Replace key') : tr('Enter key'), run: () => (setKeyFor(p.id), setKeyValue('')) }] : []),
       ...(admin && !folded ? [{ label: tr('Remove'), danger: true, confirm: true, run: () => removeProvider(p) }] : []),
     ];
@@ -646,10 +646,13 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
                 <Label htmlFor={`${uid}-keyless`}>{tr('No key (keyless server)')}</Label>
               </span>
             )}
-            <Label htmlFor={`${uid}-models`}>
-              {tr('Models shown first in the model picker (space-separated)')}
-              <Textarea id={`${uid}-models`} rows={3} value={edit.models} onChange={(e) => setEdit({ ...edit, models: e.target.value })} spellCheck={false} />
-            </Label>
+            <ProviderModelsEditor
+              id={`${uid}-models`}
+              selected={edit.models}
+              catalog={models.filter((m) => m.provider === p.id)}
+              loading={providersLoading}
+              onChange={(next) => setEdit({ ...edit, models: next })}
+            />
             <div className="mrow-actions">
               <Button variant="ghost" size="sm" onClick={() => setEdit(null)}>
                 {tr('Cancel')}
@@ -695,7 +698,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     const agentItems: Item[] = [
       ...addAccountItem(p),
       ...(p.key && p.kind !== 'claude' ? [{ label: tr('Key {name}', { name: p.key }), run: () => openSecret(`taskdesk/${p.key}`) }] : []),
-      ...(admin ? [{ label: tr('Edit'), run: () => setEdit({ id: p.id, baseUrl: p.baseUrl ?? '', key: p.key ?? '', keyless: !!p.keyless, models: p.models.join(' ') }) }] : []),
+      ...(admin ? [{ label: tr('Edit'), run: () => setEdit({ id: p.id, baseUrl: p.baseUrl ?? '', key: p.key ?? '', keyless: !!p.keyless, models: [...p.models] }) }] : []),
       ...(p.key ? [{ label: p.ready ? tr('Replace key') : tr('Enter key'), run: () => (setKeyFor(p.id), setKeyValue('')) }] : []),
     ];
     return (

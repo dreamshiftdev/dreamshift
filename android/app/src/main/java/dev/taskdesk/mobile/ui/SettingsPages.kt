@@ -3,8 +3,19 @@ package dev.taskdesk.mobile.ui
 import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.AccountMenu
 import dev.taskdesk.mobile.ProviderMenu
+import dev.taskdesk.mobile.ProviderModels
 import dev.taskdesk.mobile.ModelRows
 import dev.taskdesk.mobile.api.PersonRef
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedButton
@@ -326,6 +337,15 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
     val clip = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { actions.loadUsage() }
+    var catalogModels by remember { mutableStateOf<List<dev.taskdesk.mobile.api.Model>>(emptyList()) }
+    var modelsLoading by remember { mutableStateOf(actions.models != null) }
+    LaunchedEffect(Unit) {
+        val fetch = actions.models
+        if (fetch != null) {
+            runCatching { fetch() }.onSuccess { catalogModels = it }
+            modelsLoading = false
+        }
+    }
     val viewer = AccountMenu.Viewer(me?.multiplayer == true, me?.person, me?.admin == true)
     // Remove is instant: the card goes at once; a failure brings it back with the error.
     var removed by remember { mutableStateOf(setOf<String>()) }
@@ -516,7 +536,12 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
         val edited = agent ?: pr
         if (open == edited.id to "edit" && (agent == null || pos == 0)) {
             api?.let { client ->
-                ProviderEditForm(edited, onCancel = { open = null }) { body ->
+                ProviderEditForm(
+                    pr = edited,
+                    catalog = catalogModels.filter { it.provider == edited.id },
+                    modelsLoading = modelsLoading,
+                    onCancel = { open = null },
+                ) { body ->
                     open = null
                     scope.launch {
                         runCatching { client.updateProvider(edited.id, body) }.onSuccess { error = null }.onFailure { error = it.message ?: tr("Failed.") }
@@ -710,12 +735,22 @@ private fun ProviderKeyForm(name: String, onCancel: () -> Unit, onSave: (String)
 }
 
 @Composable
-private fun ProviderEditForm(pr: ProviderUsage, onCancel: () -> Unit, onSave: (Map<String, Any?>) -> Unit) {
+private fun ProviderEditForm(
+    pr: ProviderUsage,
+    catalog: List<dev.taskdesk.mobile.api.Model>,
+    modelsLoading: Boolean,
+    onCancel: () -> Unit,
+    onSave: (Map<String, Any?>) -> Unit,
+) {
     val p = LocalPalette.current
     var baseUrl by remember(pr.id) { mutableStateOf(pr.baseUrl.orEmpty()) }
     var key by remember(pr.id) { mutableStateOf(pr.key.orEmpty()) }
     var keyless by remember(pr.id) { mutableStateOf(pr.keyless == true) }
-    var models by remember(pr.id) { mutableStateOf(pr.models.joinToString(" ")) }
+    var selectedModels by remember(pr.id) { mutableStateOf(pr.models) }
+    var query by remember(pr.id) { mutableStateOf("") }
+    val filtered = remember(catalog, selectedModels, query) { ProviderModels.filter(catalog, selectedModels, query) }
+    val customId = remember(catalog, selectedModels, query) { ProviderModels.customCandidate(query, catalog, selectedModels) }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (pr.editableUrl == true) {
             OutlinedTextField(
@@ -738,12 +773,154 @@ private fun ProviderEditForm(pr: ProviderUsage, onCancel: () -> Unit, onSave: (M
                 )
             }
         }
+        Text(tr("Models shown first in the model picker"), color = p.inkMuted, style = MaterialTheme.typography.labelMedium)
+
+        if (selectedModels.isEmpty()) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .border(1.dp, p.line, RoundedCornerShape(8.dp))
+                    .padding(10.dp),
+            ) {
+                Text(
+                    tr("No pinned models yet. Pick models below to show them first."),
+                    color = p.inkMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth()
+                    .border(1.dp, p.line, RoundedCornerShape(8.dp)),
+            ) {
+                selectedModels.forEachIndexed { idx, modelId ->
+                    val label = ProviderModels.label(modelId, catalog)
+                    val showId = label != modelId
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            "${idx + 1}",
+                            color = p.inkMuted,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.width(18.dp),
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(label, color = p.ink, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (showId) {
+                                Text(modelId, color = p.inkMuted, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        IconButton(
+                            onClick = { selectedModels = ProviderModels.move(selectedModels, idx, -1) },
+                            enabled = idx > 0,
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(Icons.Filled.KeyboardArrowUp, tr("Move up"), tint = if (idx > 0) p.inkMuted else p.inkFaint, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(
+                            onClick = { selectedModels = ProviderModels.move(selectedModels, idx, 1) },
+                            enabled = idx < selectedModels.lastIndex,
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(Icons.Filled.KeyboardArrowDown, tr("Move down"), tint = if (idx < selectedModels.lastIndex) p.inkMuted else p.inkFaint, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(
+                            onClick = { selectedModels = ProviderModels.toggle(selectedModels, modelId) },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(Icons.Filled.Close, tr("Remove"), tint = p.inkMuted, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    if (idx < selectedModels.lastIndex) HorizontalDivider(color = p.line)
+                }
+            }
+        }
+
         OutlinedTextField(
-            models, { models = it }, Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
-            label = { Text(tr("Models shown first in the model picker (space-separated)")) },
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text(tr("Search models or type an ID…")) },
+            leadingIcon = { Icon(Icons.Filled.Search, null, tint = p.inkMuted, modifier = Modifier.size(18.dp)) },
+            trailingIcon = if (query.isNotEmpty()) {
+                {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Filled.Close, tr("Clear"), tint = p.inkMuted, modifier = Modifier.size(18.dp))
+                    }
+                }
+            } else null,
         )
+
+        if (modelsLoading && catalog.isEmpty()) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .border(1.dp, p.line, RoundedCornerShape(8.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SkeletonRows(4)
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth()
+                    .heightIn(max = 200.dp)
+                    .border(1.dp, p.line, RoundedCornerShape(8.dp))
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                filtered.forEach { opt ->
+                    val showId = opt.label != opt.id
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .background(if (opt.selected) p.bubble else androidx.compose.ui.graphics.Color.Transparent)
+                            .clickable { selectedModels = ProviderModels.toggle(selectedModels, opt.id) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                            if (opt.selected) {
+                                Icon(Icons.Filled.Check, null, tint = p.ink, modifier = Modifier.size(15.dp))
+                            }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(opt.label, color = p.ink, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (showId) {
+                                Text(opt.id, color = p.inkMuted, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+                if (customId != null) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable {
+                                selectedModels = ProviderModels.addCustom(selectedModels, customId)
+                                query = ""
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Filled.Add, null, tint = p.ink, modifier = Modifier.size(16.dp))
+                        Text(tr("Add “{id}”", "id" to customId), color = p.ink, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (filtered.isEmpty() && customId == null) {
+                    Text(
+                        if (query.trim().isEmpty()) tr("Type a model ID above to add one.") else tr("No matching models."),
+                        color = p.inkMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+            }
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onSave(ProviderMenu.editBody(baseUrl, key, keyless, models, pr)) }) { Text(tr("Save")) }
+            Button(onClick = { onSave(ProviderMenu.editBody(baseUrl, key, keyless, selectedModels, pr)) }) { Text(tr("Save")) }
             OutlinedButton(onClick = onCancel) { Text(tr("Cancel")) }
         }
     }
