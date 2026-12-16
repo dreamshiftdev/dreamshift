@@ -172,7 +172,7 @@ struct TaskListView: View {
     /// `store.issueList` never tears down and recreates the tab's NavigationStack inside UITabBarController.
     private var todosTab: MainTab { .todos }
 
-    var body: some View {
+    private var tabs: some View {
         // The tab bar's own taps go through this binding (a tab switched in code does not): only they tick.
         // Tab icons stay outlined, also the picked one (iOS fills SF Symbols in a tab bar by itself; the Bots icon is drawn
         // and never filled, so the bar looked mixed): `.symbolVariants(.none)` on each tab's label.
@@ -288,6 +288,10 @@ struct TaskListView: View {
         .onChange(of: selected) { old, new in
             if new == nil || old == nil { columns = restingColumns }
         }
+    }
+
+    private var tabsWithSheets: some View {
+        tabs
         .sheet(isPresented: $showNew, onDismiss: { newProject = nil }) { NewTaskView(project: newProject) { id in open(id) } }
         .sheet(item: $openProject) { p in
             ProjectView(project: p, open: { t in
@@ -317,27 +321,7 @@ struct TaskListView: View {
             tab = .tasks
             showShare = true
         }
-        .sheet(isPresented: $showShare, onDismiss: {
-            let then = afterShare
-            afterShare = nil
-            if let then { then() } else if store.shared != nil { store.dropShared() }
-        }) {
-            if let s = store.shared {
-                SharePicker(share: s, newTask: {
-                    afterShare = { showNew = true }
-                    showShare = false
-                }, into: { id in
-                    store.sharedInto = Store.SharedInto(task: id, draft: s)
-                    store.shared = nil
-                    afterShare = {
-                        section = chipOf(store.task(id)?.view ?? .input)
-                        open(id)
-                    }
-                    showShare = false
-                }, cancel: { showShare = false })
-                .environmentObject(store)
-            }
-        }
+        .sheet(isPresented: $showShare, onDismiss: dismissShare) { sharePicker }
         .modifier(ChatDelete(task: $deleting, store: store) { id in
             if selected == id { selected = nil }
         })
@@ -358,6 +342,10 @@ struct TaskListView: View {
         .sheet(isPresented: $showMac) { NavigationStack { MacView().toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { showMac = false } } } } }
         .sheet(item: $editingTodo) { e in TodoEditor(entry: e, openTask: { id in openFromTodo(id) }).environmentObject(store) }
         .sheet(isPresented: $newTodo) { TodoEditor(entry: nil, defaultGroup: todoFilter == "all" ? nil : todoFilter).environmentObject(store) }
+    }
+
+    var body: some View {
+        tabsWithSheets
         // A tapped to-do reminder: the To-dos list.
         .onChange(of: push.openTodos, initial: true) { _, on in
             guard on else { return }
@@ -408,6 +396,30 @@ struct TaskListView: View {
         #if DEBUG
         .onAppear(perform: demo)
         #endif
+    }
+
+    private func dismissShare() {
+        let action = afterShare
+        afterShare = nil
+        if let action { action() } else if store.shared != nil { store.dropShared() }
+    }
+
+    @ViewBuilder private var sharePicker: some View {
+        if let s = store.shared {
+            SharePicker(share: s, newTask: {
+                afterShare = { showNew = true }
+                showShare = false
+            }, into: { id in
+                store.sharedInto = Store.SharedInto(task: id, draft: s)
+                store.shared = nil
+                afterShare = {
+                    section = chipOf(store.task(id)?.view ?? .input)
+                    open(id)
+                }
+                showShare = false
+            }, cancel: { showShare = false })
+            .environmentObject(store)
+        }
     }
 
     private func saveLast() {
