@@ -13,7 +13,8 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # Bot settings with company, team, people and owner, and a Bot takeover card offered to the person.
 # SHOTS_ONLY=addbutton for New task / New to-do in the bars.
 # SHOTS_ONLY=workingchip for the list with Working as its own chip (the person's setting `workingChip`).
-# SHOTS_ONLY=issues for the Issues tab (on the in-app demo: the Agents and You lanes, the list, and one issue's page).
+# SHOTS_ONLY=issues for the To-dos tab's advanced list (on the in-app demo: by who does it, alone and with a team, by
+# status, and one to-do's page).
 # SHOTS_ONLY=steps for the agent's step list above the reply box (one line, then open).
 # SHOTS_ONLY=stream for the agent's text while it writes (the push stream's delta, AgentText.swift).
 # SHOTS_ONLY=imagerefs for a sent message whose "[image #n]" labels show as chips with thumbnails.
@@ -543,10 +544,10 @@ if [ "${SHOTS_ONLY:-}" = preview ]; then
 fi
 if [ "${SHOTS_ONLY:-}" = imagerefs ]; then shot 40-image-refs 10 -demoOpen demo-imgref; kill %1 2>/dev/null || true; exit 0; fi
 issue_shots() { # the Issues tab (Issues.swift), on the in-app demo (Demo.swift)
-  shot 80-issues-lanes 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane agents -issueMine 0 -issueGroupFilter all
-  shot 81-issues-you 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane people -issueMine 0 -issueGroupFilter all
-  shot 82-issues-list 10 -demoInApp 1 -demoTab issues -issueView list -issueMine 0 -issueGroupFilter all
-  shot 83-issue-page 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane people -demoIssue CO-11
+  shot 80-issues-who 10 -demoInApp 1 -demoTab issues -todoStyle advanced -issueGrouping who -issueGroupFilter all
+  shot 81-issues-team 10 -demoInApp 1 -demoTeam 1 -demoTab issues -todoStyle advanced -issueGrouping who -issueWho all -issueGroupFilter all
+  shot 82-issues-status 10 -demoInApp 1 -demoTab issues -todoStyle advanced -issueGrouping status -issueGroupFilter all
+  shot 83-issue-page 10 -demoInApp 1 -demoTab issues -todoStyle advanced -issueGrouping who -demoIssue CO-11
 }
 if [ "${SHOTS_ONLY:-}" = issues ]; then issue_shots; kill %1 2>/dev/null || true; exit 0; fi
 # SHOTS_ONLY=quote: a sent reply with its quote, and a quote above the reply box.

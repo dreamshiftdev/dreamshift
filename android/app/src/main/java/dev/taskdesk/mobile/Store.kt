@@ -90,16 +90,13 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** The issue tracker (GET /api/issues); null: this Taskdesk has none for the phone (404/403), so no Issues tab. */
     val issues = MutableStateFlow<IssueList?>(null)
     private var issuesChecked = false
-    /** The To-dos tab's choices, kept on this phone: Board or List, the board's lane, Mine · Everyone (an old saved
-     *  Agents reads as Mine). */
+    /** The To-dos tab's choices, kept on this phone: Mine · Everyone (an old saved Agents reads as Mine), Ordering and
+     *  Grouping (the list's sections, "Who does it" by default; no board on a phone, like Linear's app). */
     val issueView = MutableStateFlow(IssueView(
-        list = prefs.getBoolean("issueList", false),
-        lane = runCatching { IssueRules.Lane.valueOf(prefs.getString("issueLane", null) ?: "") }.getOrDefault(IssueRules.Lane.PEOPLE),
         who = IssueRules.Who.of(prefs.getString("issueWho", null)),
         order = runCatching { IssueRules.OrderBy.valueOf(prefs.getString("issueOrder", null) ?: "") }.getOrDefault(IssueRules.OrderBy.PRIORITY),
         desc = prefs.getBoolean("issueDesc", false),
-        listGroup = runCatching { IssueRules.GroupBy.valueOf(prefs.getString("issueListGroup", null) ?: "") }.getOrDefault(IssueRules.GroupBy.default(false)),
-        boardGroup = runCatching { IssueRules.GroupBy.valueOf(prefs.getString("issueBoardGroup", null) ?: "") }.getOrNull()?.takeIf { it != IssueRules.GroupBy.NONE } ?: IssueRules.GroupBy.default(true),
+        groupBy = runCatching { IssueRules.GroupBy.valueOf(prefs.getString("issueGrouping", null) ?: "") }.getOrDefault(IssueRules.GroupBy.WHO),
     ))
     val bots = MutableStateFlow<List<BotStats>>(emptyList())
     val accounts = MutableStateFlow<List<AccountUsage>>(emptyList())
@@ -191,18 +188,12 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     enum class Tab { TASKS, BOTS, TODOS, ISSUES, SETTINGS }
     data class LoginReturn(val name: String, val ok: Boolean, val error: String?, val at: Long = System.currentTimeMillis())
-    /** Display (web/issues.ts): layout, the board's lane, Mine · Everyone, Ordering with its direction and the
-     *  Grouping of each layout. */
+    /** Display (web/issues.ts): Mine · Everyone, Ordering with its direction and the Grouping of the list's sections. */
     data class IssueView(
-        val list: Boolean, val lane: IssueRules.Lane, val who: IssueRules.Who, val order: IssueRules.OrderBy = IssueRules.OrderBy.PRIORITY,
+        val who: IssueRules.Who, val order: IssueRules.OrderBy = IssueRules.OrderBy.PRIORITY,
         val desc: Boolean = false,
-        val listGroup: IssueRules.GroupBy = IssueRules.GroupBy.default(false),
-        val boardGroup: IssueRules.GroupBy = IssueRules.GroupBy.default(true),
-    ) {
-        /** The grouping of the layout shown. */
-        val groupBy: IssueRules.GroupBy get() = if (list) listGroup else boardGroup
-        fun withGroup(g: IssueRules.GroupBy) = if (list) copy(listGroup = g) else copy(boardGroup = g)
-    }
+        val groupBy: IssueRules.GroupBy = IssueRules.GroupBy.WHO,
+    )
     /** `why` and `projectId`: a new task that did not start (`waitingDrafts`), with its error and project. */
     data class Shared(val text: String, val uris: List<Uri>, val why: String? = null, val projectId: String? = null)
     /** `task`: the report is about it; `offer`: an offered report (an offer card's "See it first"). */
@@ -900,8 +891,8 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun setIssueView(v: IssueView) {
         issueView.value = v
-        prefs.edit().putBoolean("issueList", v.list).putString("issueLane", v.lane.name).putString("issueWho", v.who.name).putString("issueOrder", v.order.name)
-            .putBoolean("issueDesc", v.desc).putString("issueListGroup", v.listGroup.name).putString("issueBoardGroup", v.boardGroup.name).apply()
+        prefs.edit().putString("issueWho", v.who.name).putString("issueOrder", v.order.name)
+            .putBoolean("issueDesc", v.desc).putString("issueGrouping", v.groupBy.name).apply()
     }
 
     fun loadIssues() {
