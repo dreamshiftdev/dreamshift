@@ -24,6 +24,11 @@ what checks them.
 1. Look at the gallery (`#/design`) first. Use a shared part when there is one: `<Button variant="ghost" kbd="esc">`,
    not a `<button className="btn ghost">` with its own styles. An icon-only button is `<IconButton label="…">`, so it
    always has a name for screen readers.
+   Use small icon-only buttons for recurring actions in rows, cards and toolbars, including run now, pause,
+   resume, stop and settings. Give each control a localized accessible name and a tooltip describing what it
+   does in its current state. Distinguish the scope of similar actions, such as pausing checks and pausing
+   optimization. Keep keyboard focus visible and the touch target easy to hit. Spell out commitments and
+   destructive consequences in the confirmation step. Keep command names searchable in the command palette.
 2. Style with tokens only: `var(--ink-muted)`, `var(--fs-sm)`, `var(--radius-sm)`, `var(--space-3)`,
    `var(--z-popover)`. No hex or rgb colors, no pixel font sizes or radii, no z-index of 10 or more as a number.
 3. New CSS goes into a file of its own in `web/css/` (loaded by itself, `web/featurestyles.ts`), not at the end of
