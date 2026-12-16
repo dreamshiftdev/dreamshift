@@ -1014,7 +1014,7 @@ function BotSettingsForm({ task, onClose, flash }: { task: Task; onClose: () => 
       </div>
       <Collapsible className="bot-settings-section">
         <CollapsibleTrigger asChild>
-          <Button variant="ghost" className="bot-section-toggle"><I.chevronDown /> <BotFace face={face} size={22} /> {tr("Avatar")}</Button>
+          <Button type="button" variant="ghost" className="bot-section-toggle"><I.chevronDown /> <BotFace face={face} size={22} /> {tr("Avatar")}</Button>
         </CollapsibleTrigger>
         <CollapsibleContent className="bot-settings-fields"><FacePicker face={face} onPick={setFace} /></CollapsibleContent>
       </Collapsible>
@@ -1032,7 +1032,7 @@ function BotSettingsForm({ task, onClose, flash }: { task: Task; onClose: () => 
       {isMultiplayer() && task.owner && task.owner === myId() && (team.length > 0 || task.ownerOffer) && (
         <Collapsible className="bot-settings-section" defaultOpen={!!task.ownerOffer}>
           <CollapsibleTrigger asChild>
-            <Button variant="ghost" className="bot-section-toggle"><I.chevronDown /> {tr("Ownership")}</Button>
+            <Button type="button" variant="ghost" className="bot-section-toggle"><I.chevronDown /> {tr("Ownership")}</Button>
           </CollapsibleTrigger>
           <CollapsibleContent className="bot-settings-fields">
             <Owner was={task.owner} owner={owner} setOwner={setOwner} team={team} />

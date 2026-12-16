@@ -512,7 +512,7 @@ function MetricCard({ task, goal, ask, onClose }: { task: Task; goal: Goal; ask:
               </div>
               <Collapsible className="bot-settings-section">
                 <CollapsibleTrigger asChild>
-                  <Button variant="ghost" className="bot-section-toggle"><I.chevronDown /> {tr("Chart")}</Button>
+                  <Button type="button" variant="ghost" className="bot-section-toggle"><I.chevronDown /> {tr("Chart")}</Button>
                 </CollapsibleTrigger>
                 <CollapsibleContent className="bot-settings-fields">
                   <div className="bot-field">
