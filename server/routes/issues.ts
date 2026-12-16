@@ -7,7 +7,11 @@
 //   DELETE /api/issues/groups/:id             its issues stay, without a group
 //   POST   /api/issues/labels                 { name, color?, was? } adds, recolours or renames (was) a label, only on the issues the caller sees
 //   DELETE /api/issues/labels/:name
-//   POST   /api/issues/import/linear          { teams?: ["LIN"] } the open Linear issues, once (again: only new ones)
+//   GET    /api/issues/import/linear          { teams, own } the Linear teams the person's key (or the server's) sees
+//   POST   /api/issues/import/linear          { teams?: ["LIN"] } the open Linear issues (again: new ones + status changes)
+//   GET    /api/issues/import/github          { repos } the repositories the person's GitHub login reads
+//   POST   /api/issues/import/github          { repos: ["owner/name"] } their open issues (again: new ones + status changes)
+//   POST   /api/issues/import/csv             { csv, name, preview? } a CSV export (Jira, Asana, Trello, …); preview: what it brings
 //   GET    /api/issues/:idOrKey
 //   POST   /api/issues/:idOrKey               the fields to change
 //   DELETE /api/issues/:idOrKey
@@ -15,7 +19,8 @@ import type { Router } from './router.ts';
 import { isAdmin } from '../authz.ts';
 import { json, jsonCached, readBody, route } from './router.ts';
 import { addGroup, addIssue, findIssue, listIssues, removeGroup, removeIssue, removeLabel, restoreIssue, setLabel, updateGroup, updateIssue, type Issue } from '../issues.ts';
-import { importLinear } from '../issueimport.ts';
+import { NO_LINEAR_KEY, githubRepos, importCsv, importGithub, importLinear, linearKeyFor, linearTeams, previewCsv } from '../issueimport.ts';
+import { getPerson, isMultiplayer } from '../people.ts';
 import { tidyLater } from '../issuetidy.ts';
 
 export function register(router: Router) {
@@ -66,12 +71,37 @@ export function register(router: Router) {
         }
         return json(res, 404, { error: 'Not found' });
       }
-      if (parts[2] === 'import' && parts[3] === 'linear' && method === 'POST') {
-        if (agent) return json(res, 403, { error: 'The person starts the Linear import (Issues › ⋯ › Import from Linear).' });
-        // The server's Linear key reads the whole workspace: on a shared server only an admin imports it.
-        if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin of this server imports from Linear.' });
-        const body = await readBody(req);
-        return json(res, 200, await importLinear(person, Array.isArray(body.teams) ? body.teams.map(String) : undefined));
+      if (parts[2] === 'import' && parts.length === 4) {
+        // Only the person imports (their keys and logins read it), never an agent.
+        if (agent) return json(res, 403, { error: 'The person starts an import (To-dos › ⋯ › Import…).' });
+        if (parts[3] === 'linear') {
+          const k = linearKeyFor(person);
+          if (!k) return json(res, 400, { error: NO_LINEAR_KEY, needsKey: true });
+          // The server's key reads the whole workspace: on a shared server only an admin imports with it.
+          if (!k.own && isMultiplayer() && !isAdmin(ctx)) return json(res, 400, { error: NO_LINEAR_KEY, needsKey: true });
+          if (method === 'GET') return json(res, 200, { teams: await linearTeams(k.key), own: k.own });
+          if (method === 'POST') {
+            const body = await readBody(req);
+            return json(res, 200, await importLinear(person, k.key, Array.isArray(body.teams) ? body.teams.map(String) : undefined));
+          }
+        }
+        if (parts[3] === 'github') {
+          const p = person && isMultiplayer() ? getPerson(person) : undefined;
+          if (method === 'GET') return json(res, 200, { repos: await githubRepos(p) });
+          if (method === 'POST') {
+            const body = await readBody(req);
+            return json(res, 200, await importGithub(person, Array.isArray(body.repos) ? body.repos.map(String) : []));
+          }
+        }
+        if (parts[3] === 'csv' && method === 'POST') {
+          // An export of a few thousand rows: up to 8 MB.
+          const body = await readBody(req, 8 * 1024 * 1024);
+          const csv = typeof body.csv === 'string' ? body.csv : '';
+          const name = typeof body.name === 'string' ? body.name.slice(0, 120) : 'Imported';
+          if (!csv.trim()) return json(res, 400, { error: 'The file is empty.' });
+          return json(res, 200, body.preview ? previewCsv(csv, name) : importCsv(person, csv, name));
+        }
+        return json(res, 404, { error: 'Not found' });
       }
       if (parts.length === 3) {
         if (method === 'GET') {

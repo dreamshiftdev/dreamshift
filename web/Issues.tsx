@@ -33,6 +33,7 @@ import { record, undoable } from "./undo.ts";
 import { serverText, t, useT } from "./i18n.ts";
 import { isTyping, inField, inOverlay } from "./typing.ts";
 import "./css/todos-simple.css";
+import { ImportPanel } from "./IssueImport.tsx";
 
 /** After an undo: every list of to-dos loads again (this page, the sidebar). */
 const reloadTodos = () => void window.dispatchEvent(new Event(TODOS_EVENT));
@@ -321,7 +322,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   const openQuickRef = useRef(() => {});
   const openQuick = useCallback(() => openQuickRef.current(), []);
   // Undo (Z): every change here goes on the app's one history (undo.ts); App.tsx's Z takes them back, newest first.
-  const [importing, setImporting] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const addRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -660,7 +661,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           }
           return;
         }
-        if (orderOpen || groupsOpen || addingAt) return take(), setOrderOpen(false), setGroupsOpen(false), setAddingAt(null);
+        if (orderOpen || groupsOpen || importOpen || addingAt) return take(), setOrderOpen(false), setGroupsOpen(false), setImportOpen(false), setAddingAt(null);
         if (s.open) return take(), setOpen(null);
         return;
       }
@@ -700,7 +701,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [edit, check, remove, me, side, orderOpen, groupsOpen, addingAt]);
+  }, [edit, check, remove, me, side, orderOpen, groupsOpen, importOpen, addingAt]);
 
   // Drag and drop on the board.
   const [drag, setDrag] = useState<string | null>(null);
@@ -1279,29 +1280,8 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           <DropdownMenuContent>
             <DropdownMenuItem onSelect={() => setStyle(simple ? "advanced" : "simple")}>{simple ? tr("Advanced to-dos: board, status, priority") : tr("Simple checklist")}</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setGroupsOpen(true)}>{tr("Groups…")}</DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={importing}
-              onSelect={() => {
-                setImporting(true);
-                // The menu closes on the click: the toast says it runs (Linear can take a few seconds).
-                flash(tr("Importing from Linear…"));
-                api.importLinear().then(
-                  (r) => {
-                    setImporting(false);
-                    const into = r.groups.length ? tr(" into {groups}", { groups: r.groups.join(", ") }) : "";
-                    const skipped = r.skipped ? tr(" ({n} were here already)", { n: r.skipped }) : "";
-                    flash(r.added ? tr(r.added === 1 ? "Imported {n} open to-do from Linear{into}{skipped}." : "Imported {n} open to-dos from Linear{into}{skipped}.", { n: r.added, into, skipped }) : r.skipped ? tr("Every open Linear item is here already.") : tr("Linear has nothing open."));
-                    load();
-                  },
-                  (e: Error) => {
-                    setImporting(false);
-                    flash(e.message);
-                  },
-                );
-              }}
-            >
-              {importing ? <span className="td-shimmer-text">{tr("Importing from Linear…")}</span> : tr("Import from Linear")}
-            </DropdownMenuItem>
+            {/* Imports belong to the advanced page (a checklist needs none): Linear, GitHub, a CSV file. */}
+            {!simple && <DropdownMenuItem onSelect={() => setImportOpen(true)}>{tr("Import…")}</DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>
       </header>
@@ -1338,6 +1318,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           />
         )}
       </div>
+      {importOpen && !simple && <ImportPanel onClose={() => setImportOpen(false)} onDone={load} flash={flash} />}
       {groupsOpen && data && <GroupsPanel data={data} multi={multi} onClose={() => setGroupsOpen(false)} onReload={load} flash={flash} />}
     </section>
   );
@@ -1688,7 +1669,7 @@ function Detail({
         <span className="sp" />
         {i.ext?.url && (
           <UiButton asChild variant="ghost" size="icon">
-            <a href={i.ext.url} target="_blank" rel="noreferrer" data-tip={tr("Open in Linear")} aria-label={tr("Open in Linear")}>
+            <a href={i.ext.url} target="_blank" rel="noreferrer" data-tip={i.ext.github ? tr("Open on GitHub") : i.ext.linear ? tr("Open in Linear") : tr("Open where it came from")} aria-label={i.ext.github ? tr("Open on GitHub") : i.ext.linear ? tr("Open in Linear") : tr("Open where it came from")}>
               <I.external />
             </a>
           </UiButton>
