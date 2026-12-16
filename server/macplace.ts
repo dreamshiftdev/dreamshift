@@ -45,13 +45,16 @@ export function macAgentProblem(p: Provider, person: string | null): string | nu
 }
 
 /** The place a device of the Taskdesk network is, when it is the person's own computer that runs tasks (the same machine
- *  under its network name), else null. Clients show such a computer once, as that place (docs/mesh.md "Devices"). */
-export function placeOfDevice(person: string | null, deviceName: string): string | null {
+ *  under its network name), else null. Clients show such a computer once, as that place (docs/mesh.md "Devices").
+ *  The same node first: a computer that pairs over the Taskdesk network is paired under its node id, the id the
+ *  network lists it by; its paired name (the computer's own host name) and its network name may differ. */
+export function placeOfDevice(person: string | null, deviceName: string, deviceId?: string): string | null {
   const place = macPlace(person);
   if (!place) return null;
   const st = macStatus(person);
   const primary = st.macs.find((m) => m.primary) ?? st.macs[0];
   if (!primary) return null;
+  if (deviceId && primary.id === deviceId) return MAC_PLACE;
   return sameComputer({ name: primary.name, hostName: primary.hostName ?? st.host ?? undefined }, { name: deviceName }) ? MAC_PLACE : null;
 }
 
