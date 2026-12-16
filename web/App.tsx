@@ -3781,25 +3781,6 @@ export function App() {
     },
     [visibleRows, rowSel, tab, workingTab, now, chatOf, leftId],
   );
-  // The next task that needs the person, for the "Next" button: below the open one first, then above it.
-  const nextInput = useMemo(() => {
-    const others = byTab.input.filter((t) => t.id !== selected);
-    if (!others.length) return null;
-    if (tab !== "input")
-      return { task: others[0], keys: "⌘1", left: others.length };
-    const i = visibleRows.findIndex((t) => t.id === selected);
-    const isInput = (t: Task) =>
-      t.id !== selected && viewFor(t, isMultiplayer() ? myId() : null, now) === "input";
-    const after = visibleRows.slice(i + 1).find(isInput);
-    const before = visibleRows.slice(0, Math.max(i, 0)).reverse().find(isInput);
-    const t = after ?? before;
-    return t ? { task: t, keys: after ? "J" : "K", left: others.length } : null;
-  }, [byTab, visibleRows, selected, tab, now]);
-  const goNextInput = useCallback(() => {
-    if (!nextInput) return;
-    if (tab !== "input") setTab("input");
-    setSelected(nextInput.task.id);
-  }, [nextInput, tab]);
   const switchTab = useCallback(
     (to: View) => {
       // Without a Working tab, G W and ⌘2 go to Active (Working is its lower part).
@@ -7744,15 +7725,6 @@ export function App() {
       onToggleSidePanel={toggleSidePanel}
       onOpenDiff={devOn && !task.incognito && canDo(task, "terminal") ? (filePath) => { focusChangeFile(task.id, filePath); openTool(instanceOf(task.id, "changes")); } : undefined}
       onServerBrowser={server ? () => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }) : undefined}
-      next={
-        nextInput
-          ? {
-              keys: nextInput.keys,
-              left: nextInput.left,
-              run: goNextInput,
-            }
-          : undefined
-      }
       onSwitchAccount={() => setAccounts(true)}
       onMoveTask={placesShown && !task.incognito && canDo(task, "place") ? () => setPlacesOpen(true) : undefined}
       top={() => {

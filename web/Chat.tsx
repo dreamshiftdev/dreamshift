@@ -1684,7 +1684,6 @@ export function Chat(props: {
   onToggleSidePanel?: () => void;
   /** Server mode: a button for the server browser's live view (⇧B), like on the iPhone; the globe (Chrome next to Taskdesk) stays. */
   onServerBrowser?: () => void;
-  next?: { keys: string; left: number; run: () => void };
   onSwitchAccount: () => void;
   /** Multiplayer: the task whose agent (or workflow) started this one. */
   parent?: { id: string; title: string };
@@ -3090,11 +3089,6 @@ export function Chat(props: {
           {laterArchive("head-compact")}
           {/* Quick actions as buttons while the header has room (CSS container query); the menu has them too. */}
           <div className="head-quick">
-            {props.next && (
-              <Button variant="ghost" size="sm" className="next-btn" onClick={props.next.run} tip={`${tr("Next chat · {n} more need you", { n: props.next.left })} · ${props.next.keys}`} kbd={props.next.keys}>
-                {tr("Next##step")}
-              </Button>
-            )}
             {laterArchive("")}
           </div>
           {/* Details and the side panel take turns in the right column: both buttons always show (also in a narrow header). */}
@@ -3125,7 +3119,6 @@ export function Chat(props: {
                 label: graph.hidden ? tr("Show graph") : tr("Hide graph"),
                 run: graph.toggle,
               }] : []),
-              ...(props.next ? [{ icon: I.forward, label: tr("Next chat · {n} more need you", { n: props.next.left }), keys: props.next.keys, run: props.next.run }] : []),
               ...(task.status !== "archived" ? [{ icon: I.clock, label: tr("Remind me later…"), keys: "H", run: props.onRemindCustom, off: !canDo(task, "remind") }] : []),
               {
                 icon: task.status === "archived" ? I.unarchive : I.archive,
