@@ -284,7 +284,7 @@ export const AT_CLICK = [
   // "Use for new chats" (ModelsPage.tsx, dialogs.tsx useForNew): its undo puts back the default, the order and the account.
   "useForNew",
   "setModel", "use", "switchAccount", "defaultPlace", "openSideChat", "setSeen", "create", "todoTask", "reply", "setBugOffers", "setClipboard",
-  "remind", "fork", "setBot", "nameJob", "cronJob", "setWork", "rename", "saveSettings", "accountOrder", "providerEmail",
+  "remind", "fork", "setBot", "archiveBot", "nameJob", "cronJob", "setWork", "rename", "saveSettings", "accountOrder", "providerEmail",
   "addTodo", "editTodo", "deleteTodo", "addTodoGroup", "editTodoGroup", "deleteTodoGroup",
   "addIssue", "editIssue", "deleteIssue", "restoreIssue", "addIssueGroup", "editIssueGroup", "deleteIssueGroup", "setIssueLabel", "deleteIssueLabel",
   "speechPrefs", "speechMachine",

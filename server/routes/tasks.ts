@@ -301,6 +301,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'place':
     case 'brief':
     case 'archive':
+      return body.endJobs === true ? 'schedule' : 'archive';
     case 'unarchive':
     case 'remind':
     case 'stop':
@@ -329,8 +330,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'compact': // compacting the session: a message into it
     case 'clear': // a new conversation (/clear): like a model change
       return 'model';
-    case 'restore': // undo: puts back status and reminder, like unarchive
-      return 'unarchive';
+    case 'restore': // undo: puts back status and reminder, like unarchive; restoring ended jobs needs schedule
+      return body.jobs === true ? 'schedule' : 'unarchive';
     case 'unremind':
       return 'remind';
     case 'rewind':
@@ -1739,7 +1740,7 @@ export function register(router: Router) {
         }
         if (action === 'archive') {
           stop(task.id);
-          updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
+          updateTask(task.id, { status: 'archived', pending: null, remindAt: null, ...(body.endJobs === true ? { workflow: null, endedJobs: task.workflow?.jobs ?? null } : {}) });
           archiveSideChats(task);
           activity(task.id, 'archive', 'Archived', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
@@ -1773,7 +1774,13 @@ export function register(router: Router) {
           const remindAt = Number.isFinite(Number(body.remindAt)) && Number(body.remindAt) > Date.now() ? Number(body.remindAt) : null;
           // The state before the undo, read before updateTask changes the task.
           const was = { status: task.status, remindAt: task.remindAt };
-          updateTask(task.id, { status, pending, remindAt });
+          const now = Date.now();
+          const set = task.workflow?.jobs ?? [];
+          const goalIds = new Set(metrics(task.bot).map((g) => g.id));
+          const back = (body.jobs === true ? (task.endedJobs ?? []) : [])
+            .filter((j) => !set.some((x) => (goalIds.has(j.id) ? x.id === j.id : !goalIds.has(x.id) && normalizeCron(x.cron) === normalizeCron(j.cron))))
+            .map((j) => (j.nextRunAt > now ? j : { ...j, nextRunAt: nextCron(j.cron, now, jobZone(task, j)) ?? j.nextRunAt }));
+          updateTask(task.id, { status, pending, remindAt, ...(back.length ? { workflow: { jobs: [...set, ...back] } } : {}), ...(body.jobs === true ? { endedJobs: null } : {}) });
           if (body.status === 'archived' && was.status !== 'archived') archiveSideChats(task);
           if (was.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
           else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });

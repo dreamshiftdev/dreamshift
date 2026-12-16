@@ -208,6 +208,8 @@ export type Task = {
   remindThen?: { reply: string; askId?: string; by?: string } | null;
   /** Recurring runs Taskdesk starts itself (a Workflow). */
   workflow?: Workflow | null;
+  /** Routines ended by End Bot: filled by `archive` (`endJobs: true`) and emptied by Undo (`restore`, `jobs: true`). */
+  endedJobs?: WorkflowJob[] | null;
   /** A Bot (bots.ts, docs/bots.md): this task has a job instead of an end; its workflow's runs are its wake-ups. */
   bot?: Bot | null;
   /** A Bot's work list (worklist.ts): its one-off items with Backlog / In progress / Done. */

@@ -3925,7 +3925,7 @@ export function App() {
   // Undo (Z): one history for the whole app (undo.ts). An archive / reminder change keeps the task's state from before
   // it; Z puts that back and opens the task where it then is.
   // `what` is one key with {title} (the task's quoted title goes in), e.g. "Archived {title}".
-  const remember = useCallback((t: Task, what: string, vars: Record<string, string> = {}, reminder = false) => {
+  const remember = useCallback((t: Task, what: string, vars: Record<string, string> = {}, reminder = false, jobs = false) => {
     const before = { id: t.id, title: t.title, status: t.status, pending: t.pending, remindAt: t.remindAt ?? null, busy: !!t.busy };
     // Working between turns (no turn running): the archive's stop ends that, so Undo brings it back stopped, with
     // Resume, as the service does (routes/tasks.ts restore, #2616).
@@ -3934,7 +3934,7 @@ export function App() {
     record(tr(what, { ...vars, title: quote(t.title) }), async () => {
       if (!tasksRef.current.some((x) => x.id === before.id)) throw new Error(tr("The chat is gone."));
       const p = mutateRef.current(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt }, () =>
-        api.restore(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, resume: before.busy }),
+        api.restore(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, resume: before.busy, ...(jobs ? { jobs } : {}) }),
       );
       const now = tasksRef.current.find((x) => x.id === before.id);
       if (reminder && now && now.title !== before.title) void api.rename(before.id, before.title).catch(() => {});
@@ -4095,14 +4095,12 @@ export function App() {
         return;
       }
       if (denied(t, "schedule")) return;
-      const jobs = t.workflow?.jobs ?? [];
-      if (jobs.length) {
-        setTasks((live) => live.map((x) => (x.id === t.id ? { ...x, workflow: null } : x)));
-        void Promise.all(jobs.map((j) => api.unscheduleJob(t.id, j.id).catch(() => {})));
-      }
-      archiveRow(t);
+      const name = t.bot?.name ?? t.title;
+      remember(t, "Ended the Bot {name}", { name }, false, true);
+      flash(tr("Ended the Bot {name}", { name }), { undo: true });
+      void mutate(t.id, { ...patches.archive(), ...patches.unschedule() }, () => api.archiveBot(t.id)).catch((e) => flash((e as Error).message));
     },
-    [archiveRow, denied],
+    [archiveRow, denied, remember, flash, mutate],
   );
   // A Bot's folder is its own project and team (bot.company, bot.unit): the sidebar and the Bots page read the same.
   const botProjectOf = (t: Task) => t.bot?.company?.trim() || NO_FOLDER;
