@@ -129,3 +129,9 @@
 @keyframes df-up { from { top: calc(100% - 6px); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { top: 0; opacity: 0; } }
 .tour-card > * { min-width: 0; max-width: 100%; }
 .tour-card pre { max-width: 100%; overflow-x: auto; }
+.wz-paste-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.wz-wait-banner { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+.wz-wait-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.wz-wait-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: var(--fs-sm); line-height: 19px; }
+.wz-wait-text b { font-weight: 600; color: var(--ink); }
+.wz-wait-text span { color: var(--ink-muted); font-size: var(--fs-xs); line-height: 17px; }

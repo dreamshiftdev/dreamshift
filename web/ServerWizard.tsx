@@ -5,7 +5,7 @@
 // and web/where.tsx (the desktop app's own page while it has no server) own the flow and the shell; this part draws
 // the server screens, does their desktop calls and handles their keys. Every desktop call is feature-detected.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Dialog, Select, Shimmer, Skeleton, StatusMark, Switch } from './ui.tsx';
+import { Button, Dialog, InfoTip, Select, Shimmer, Skeleton, StatusMark, Switch } from './ui.tsx';
 import { I } from './icons.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
@@ -794,7 +794,12 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
           {line ? (
             <div className="tw-paste">
               <div className="tw-paste-head">
-                <b>{tr('The command')}</b>
+                <span className="wz-paste-title">
+                  <b>{tr('The command')}</b>
+                  <InfoTip label={tr('Server requirements')}>
+                    {tr('Your server needs Ubuntu 24.04, 4 CPUs and 8 GB memory, and should be used only for Taskdesk. The command works once, for this setup.')}
+                  </InfoTip>
+                </span>
                 <Button size="sm" onClick={copyLine} tip={tr('Copy the command (C)')}>
                   {copied === 'line' ? tr('Copied') : tr('Copy command')}
                 </Button>
@@ -806,8 +811,6 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
           ) : (
             <Skeleton shape="block" />
           )}
-          <p className="tour-note">{tr('Your server needs Ubuntu 24.04, 4 CPUs and 8 GB memory, and should be used only for Taskdesk. The command works once, for this setup.')}</p>
-          <p className="tour-note">{tr('This screen moves on by itself once your server starts the install.')}</p>
         </>
       ),
       keys: (e) => (plain(e) && !isTyping(e) && e.key.toLowerCase() === 'c' ? (e.preventDefault(), copyLine(), true) : false),
@@ -841,13 +844,14 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     const made = model?.made;
     const failed = v?.phase === 'failed' || createFailed;
     const canConnect = !!v?.join && !model?.joining;
+    const waitingSignal = (!v || v.phase === 'waiting') && !rented && !createFailed && !ended;
     const title = createFailed ? tr('Something stopped the setup') : v?.phase === 'failed' ? tr('Something stopped the setup') : v?.phase === 'ready' || canConnect ? tr('Your server is ready') : ended && v ? serverText(v.title) : tr('Setting up your server');
     const steps = v?.steps ?? [];
     const copyAgain = prov && !made && !rented;
     screen = {
-      mascot: failed ? tr('Hmm, something got stuck. Let’s look.') : canConnect ? tr('Your server is ready!') : tr('Grab a coffee, I’ll keep an eye on it.'),
+      mascot: failed ? tr('Hmm, something got stuck. Let’s look.') : canConnect ? tr('Your server is ready!') : waitingSignal ? tr('Listening for your server…') : tr('Grab a coffee, I’ll keep an eye on it.'),
       title,
-      lede: createFailed ? undefined : ended && v ? serverText(v.body) : failed ? tr('Below is where it stopped and what helps.') : canConnect ? tr('Connect to it: the desktop app asks once, then opens your server.') : tr('This takes a few minutes. You can leave this window open and do something else.'),
+      lede: createFailed ? undefined : ended && v ? serverText(v.body) : failed ? tr('Below is where it stopped and what helps.') : canConnect ? tr('Connect to it: the desktop app asks once, then opens your server.') : waitingSignal ? tr('This screen updates automatically once your server starts the install.') : tr('This takes a few minutes. You can leave this window open and do something else.'),
       foot: {
         back: flow.history.length ? goBack : leave,
         skip: failed || ended ? { label: tr('Start over'), onClick: startOver, tip: tr('Forget this setup on this computer. A server you rented keeps running at the hosting company.') } : undefined,
@@ -855,6 +859,17 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
       },
       body: (
         <>
+          {waitingSignal && (
+            <div className="wz-wait-banner" role="status" aria-live="polite">
+              <span className="wz-wait-mark">
+                <StatusMark state="working" size={20} />
+              </span>
+              <span className="wz-wait-text">
+                <b>{tr('Waiting for the first signal from your server…')}</b>
+                <span>{tr('The install has not started yet. Once your server checks in, progress appears below.')}</span>
+              </span>
+            </div>
+          )}
           <ul className="tour-checks tw-watch">
             {(rented || made || createFailed) && (
               <li className={`tour-check tw-${createFailed ? 'failed' : made || create?.step === 'done' ? 'done' : 'running'}`}>
