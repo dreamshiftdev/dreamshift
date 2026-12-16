@@ -47,6 +47,15 @@ enum IssueRules {
         return .people
     }
 
+    /// The lanes the board shows (web/issues.ts boardLaneIds, web/issues.cases.json "lanes"): with several people Mine
+    /// has no Todo lane, since what nobody does yet is never mine; alone, every lane.
+    static func boardLanes(who: Who, team: Bool) -> [Lane] { team && who == .mine ? [.people, .done] : Lane.allCases }
+    /// The people's lane's name (web/issues.ts peopleLaneName): "We do it" with several people under Everyone (it holds
+    /// the whole team's), else "I do it". English; translated where shown.
+    static func peopleLaneName(who: Who, team: Bool) -> String { team && who != .mine ? "We do it" : "I do it" } // i18n-ignore
+    /// A lane's name as shown under the filter.
+    static func laneName(_ l: Lane, who: Who, team: Bool) -> String { l == .people ? tr(peopleLaneName(who: who, team: team)) : l.name }
+
     /// Whether a to-do shows on the To-dos tab at all: never the issues agents do, each task's own (web/issues.ts forPeople).
     static func forPeople(_ i: Issue) -> Bool { i.assignee != "agent" }
 
@@ -425,7 +434,14 @@ struct IssuesView: View {
     /// Several people on this server: Mine · Everyone shows (web/issues.ts whoShown).
     private var team: Bool { IssueRules.whoShown(people: store.issueList?.people.count ?? 0) }
     private var who: IssueRules.Who { IssueRules.cleanWho(whoRaw) }
-    private var currentLane: IssueRules.Lane { IssueRules.Lane(rawValue: lane) ?? .people }
+    /// The board's lanes under the filter (Mine has no Todo lane with several people).
+    private var shownLanes: [IssueRules.Lane] { IssueRules.boardLanes(who: who, team: team) }
+    /// The open lane; a saved lane the filter does not show (Todo under Mine) opens I do it.
+    private var currentLane: IssueRules.Lane {
+        let l = IssueRules.Lane(rawValue: lane) ?? .people
+        return shownLanes.contains(l) ? l : .people
+    }
+    private var laneBinding: Binding<String> { Binding(get: { currentLane.rawValue }, set: { lane = $0 }) }
     private var orderBy: IssueRules.OrderBy { IssueRules.OrderBy(rawValue: orderRaw) ?? .priority }
     private var isBoard: Bool { view != "list" }
     private var groupBy: IssueRules.GroupBy {
@@ -474,8 +490,8 @@ struct IssuesView: View {
                     .listRowSeparator(.hidden)
                 }
                 if lanes && !simple {
-                    Picker(tr("Lane"), selection: Haptics.ticking($lane)) {
-                        ForEach(IssueRules.Lane.allCases) { Text($0.name).tag($0.rawValue) }
+                    Picker(tr("Lane"), selection: Haptics.ticking(laneBinding)) {
+                        ForEach(shownLanes) { Text(IssueRules.laneName($0, who: who, team: team)).tag($0.rawValue) }
                     }
                     .pickerStyle(.segmented)
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
