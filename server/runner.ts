@@ -3699,15 +3699,17 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
         ...codexStatus(item.status, done, item.exit_code),
       });
       return;
-    case 'file_change':
+    case 'file_change': {
+      const failed = done && item.status === 'failed';
       upsert({
         kind: 'tool',
         name: 'Edit',
         summary: item.changes.map((c) => `${c.kind} ${c.path}`).join(', ').slice(0, 160),
         input: JSON.stringify(item.changes, null, 2).slice(0, 4000),
         file: item.changes[0]?.path,
-        isError: item.status === 'failed',
-        ...codexStatus(item.status, done),
+        isError: failed,
+        // The SDK's file_change status has no "running": the event stage says whether the patch is still applying.
+        status: !done ? 'running' : failed ? 'failed' : 'completed',
       });
       // A change that went in: its lines added and removed, counted by git once the files are written.
       if (done && item.status !== 'failed' && counts) {
@@ -3715,6 +3717,7 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
         if (evId) counts(evId, item.changes.map((c) => c.path));
       }
       return;
+    }
     case 'mcp_tool_call': {
       if (item.server === 'taskdesk') return;
       const input = (item.arguments && typeof item.arguments === 'object' ? item.arguments : {}) as Record<string, unknown>;
