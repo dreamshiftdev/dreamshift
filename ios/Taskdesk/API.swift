@@ -599,10 +599,8 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     /// A compaction's sizes (web/stepnote.ts): "{before} → {after} tokens" with its vars, set by the server.
     var sizeKey: String?
     var sizeVars: [String: String]?
-    /// A command the person ran from a card: its output, and `where` "mac" when it ran on the computer (with who
-    /// approved it).
+    /// A command the person ran from a card: its output and who approved it (`where` is declared above).
     var output: String?
-    var `where`: String?
     var approvedBy: String?
     var kv: [ArgRow]?
     var cmd: String?
