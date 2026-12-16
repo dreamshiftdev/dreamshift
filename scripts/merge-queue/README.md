@@ -20,7 +20,7 @@ core checks are green, no conflict, and (fork) its review is done. Only then the
 runs the core checks on it (`merge_group` runs of `ci.yml` and `private-scan.yml`) and merges. So there is no branch
 update, no overlap rule and no unchecked-commit limit: a PR on the waiting list starts no build, and what lands was
 tested as it lands. A PR GitHub takes out of its queue (the combined state failed or conflicts) is taken out here too
-(`queue:blocked` with the reason). `MERGE_QUEUE_NATIVE=on|off` forces the mode. The rest below describes the bot's own
+(`queue:blocked` with the reason). A PR that changes `.github/workflows/` cannot be handed over by a login without the `workflow` scope (GitHub refuses it); the bot says so once on the PR and waits, and a person or agent whose login has the scope runs `node scripts/merge-queue/merge-queue.mjs enqueue <pr>`. `MERGE_QUEUE_NATIVE=on|off` forces the mode. The rest below describes the bot's own
 merging (rules without the queue rule).
 
 ## What the bot does (every 30 s)
