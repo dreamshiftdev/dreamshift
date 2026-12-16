@@ -291,9 +291,7 @@ struct BugReportSheet: View {
                             .font(.body.weight(.semibold))
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Palette.ink)
-                    .controlSize(.large)
+                    .buttonStyle(InkButtonStyle(large: true))
                     .disabled(!canSend)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))

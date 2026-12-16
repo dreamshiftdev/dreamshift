@@ -73,7 +73,8 @@ font sizes, radii, z-index values, fixed inline styles, inline `<svg>` outside `
 `var(--…)` names that no file defines, and one-off parts: a `<button>` with a class of its own (`button-raw`), a
 hand-written class of a part that has a component (`part-class`, `badge` → `<Badge>`, `notice` and `field-error` → `<Notice>`, `dot` → `<Dot>`, `progress` → `<Progress>`, `empty` → `<Empty>`, `seg` → `<Segmented>`, `chip-btn` → `<Chip>`, `menu` → `<Menu>`), a hand-made `role="menu"` popover (`menu-raw`), a native field, dropdown, `<details>` or hand-made scrim outside the
 parts (`control-raw`), a `Select` inside a `<label>` (`select-in-label`), a toggle hover that makes an off toggle look
-on (`toggle-hover`), `all: unset`
+on (`toggle-hover`), SwiftUI's `.borderedProminent` on the iPhone (`prominent-raw`: its label is always white, white on
+the near-white ink in dark mode; use `InkButtonStyle`), `all: unset`
 (`css-unset`), a selector given a rule a second time outside `@media` (`selector-dup`; `.a, .b { … }` lists are fine),
 and every rule in `web/styles.css` (`styles-rule`: that file only shrinks, new CSS goes into `web/css/`). Today's findings are in `design/lint-baseline.json`; the counts may only go
 down: after a fix run `node scripts/design-lint.mjs --update`. `--list` prints every finding. A value that must

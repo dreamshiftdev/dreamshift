@@ -1540,7 +1540,7 @@ private struct ProviderEditFormView: View {
                 }
             }
             if provider.kind == "anthropic" {
-                Toggle(tr("No key (keyless server)"), isOn: $keyless).font(.subheadline).tint(Palette.ink)
+                Toggle(tr("No key (keyless server)"), isOn: $keyless).font(.subheadline)
                 if !keyless {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(tr("Key name")).font(.caption).foregroundStyle(Palette.inkMuted)
