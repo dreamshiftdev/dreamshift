@@ -39,6 +39,9 @@ test('normSite: what the person types', () => {
   assert.equal(normSite(''), null);
   assert.equal(normSite('no spaces.com x'), null);
   assert.equal(normSite('localhost'), null);
+  for (const suffix of ['github.io', 'github.io..', 'https://github.io/alice', 'a.run.app', 'co.uk']) assert.equal(normSite(suffix), null, suffix);
+  assert.equal(normSite('alice.github.io'), 'alice.github.io');
+  assert.equal(normSite('127.0.0.1'), '127.0.0.1');
 });
 
 test('onSite: the site and its subdomains, nothing that only ends the same', () => {
