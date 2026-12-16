@@ -413,9 +413,14 @@ export function dayFirstDates(cells: string[]): boolean {
 }
 
 /** A date in the exports' forms as YYYY-MM-DD: ISO, Jira's 16/Dec/26, US 12/16/2026 (16/12/2026 with `dayFirst`, see
- *  dayFirstDates), German 16.12.2026, "Dec 16, 2026". */
+ *  dayFirstDates), German 16.12.2026, "Dec 16, 2026",
+ *  and Unix time in milliseconds or seconds (ClickUp's Due Date and Date Created; the text is in its "… Text" columns). */
 export function csvDate(s: string, dayFirst = false): string | null {
   const v = s.trim();
+  if (/^\d{10}(?:\d{3})?$/.test(v)) {
+    const d = new Date(v.length === 10 ? +v * 1000 : +v);
+    return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  }
   let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
   if (m) return ymd(+m[1], +m[2], +m[3]);
   m = /^(\d{1,2})\/([A-Za-z]{3})[a-z]*\/(\d{2,4})/.exec(v);
