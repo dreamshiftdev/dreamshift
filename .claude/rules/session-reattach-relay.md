@@ -16,6 +16,8 @@ The relay also exists in Go (`native/go/cmd/taskdesk-relay`): the same frames an
 
 Messages the SDK had not taken at the detach wait in `Task.queue` with their chat events (`evIds`), so the rows lose "Queued" when the agent reads them after the restart (test `server/acpreattach.test.ts`).
 
+A Stop while the service shuts down, or just before it, is written at once (`stopInDrain`): the unit ends, `busy`, `Task.relay` and the queue are cleared, and the messages no agent read wait in `Task.unread`. So `recover()` neither attaches to the task nor starts a new turn. The turn's own end would be skipped (`run.parked`) or come after the exit (test `server/acpreattach.test.ts`).
+
 For a scheduled run, `snapshotRun` saves the job id in `Task.relay.run.jobId`. `reattach` restores it in `runJobs` so the original job gets the last result, quiet count and failure streak when the run ends, also when the relay is gone and the task resumes with a new turn. Older snapshots and Care repair turns can have `scheduled: true` without a job id. Never guess one from the task's schedule. Tests in `server/acpreattach.test.ts`.
 
 The Go relay sends the exit code only after the rest of stderr (at most 1 s, a process left behind may keep it open).

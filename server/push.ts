@@ -13,7 +13,7 @@
 // The same for the public Android app (Google Play) without the Firebase key of its project (fcm.ts).
 // Browsers get the same notifications through Web Push (webpush.ts), for people who use only the web UI.
 import { openCards, stackWaits } from './stack.ts';
-import { viewOf, type View, needsPerson, quietAway, type PeopleTask } from '../web/view.ts';
+import { viewOf, type View, needsPerson, offeredTo, quietAway, type PeopleTask } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
 import { getSettings } from './settings.ts';
@@ -28,6 +28,7 @@ import { chatLive } from './channels.ts';
 import { FCM_TOKEN_RE, fcmConfig, fcmData, fcmSend, type FcmConfig } from './fcm.ts';
 import { notifyBrowsers, type WebSub } from './webpush.ts';
 import { keyOf, relayBody, relayBundle, relayFcmProject, relayRegister, relaySend, relayUnregister, relayUrl, tokenHash } from './pushrelay.ts';
+import { onMintEvent } from './sitelogins.ts';
 
 export type ApnsEnv = 'development' | 'production';
 /** What a notification is about. Each phone can turn single kinds off (Settings › Notifications on the iPhone, `off`):
@@ -520,7 +521,8 @@ async function sendViaRelay(d: Device, relay: NonNullable<Device['relay']>, payl
 /** The badge: the tasks in Needs input of this person (single-user: all). */
 function badgeFor(person: string | null): number {
   const now = Date.now();
-  return listTasks().filter((t) => viewOf(t, now) === 'input' && !quietAway(t, 'input') && (person === null || needsPerson(t, person))).length;
+  // A teammate's task offered to the person counts too (web/view.ts viewFor): it waits for their Take it over.
+  return listTasks().filter((t) => (person !== null && t.owner !== person && offeredTo(t, person)) || (viewOf(t, now) === 'input' && !quietAway(t, 'input') && (person === null || needsPerson(t, person)))).length;
 }
 
 /** The browsers (Web Push, webpush.ts) of the person a task belongs to: the same rule as the phones. */
@@ -670,6 +672,19 @@ export async function notifyClipboard(person: string | null, title: string, body
   return sent;
 }
 
+/** A silent background push for a sealed connector's approval on a phone (docs/security-model.md "Connector sign-ins:
+ *  the device mints the access token"): `remint` wakes the phone to refresh an expiring access token without asking
+ *  again; `forget` lets it drop the opened sign-in from memory when the approval ends. */
+export async function notifyMint(person: string | null, change: 'remint' | 'forget', grantId: string): Promise<number> {
+  if (!pushConfigured()) return 0;
+  const field = change === 'remint' ? 'mintRemint' : 'mintForget';
+  let sent = 0;
+  for (const d of liveDevices().filter((x) => person === null || x.person === null || x.person === person)) {
+    if (await sendTo(d, { aps: { 'content-available': 1 }, [field]: grantId }, `mint-${change}-${grantId}`, 'background')) sent++;
+  }
+  return sent;
+}
+
 /** A test notification to the phones of one person (the "Send a test" button in the app). */
 export async function notifyTest(person: string | null): Promise<{ sent: number; devices: number; configured: boolean }> {
   const devices = liveDevices().filter((d) => person === null || d.person === null || d.person === person);
@@ -696,6 +711,10 @@ export function startPush() {
   for (const t of listTasks()) views.set(t.id, viewOf(t));
   const due = new Map<string, NodeJS.Timeout>();
   const gone = new Map<string, NodeJS.Timeout>();
+  onMintEvent((g, change) => {
+    if (g.claimedBy !== 'phone' || (change !== 'remint' && change !== 'forget')) return;
+    void notifyMint(g.person || null, change, g.id).catch((e) => console.error(`[push] ${(e as Error).message}`));
+  });
   onChange((msg) => {
     const m = msg as { type?: string; task?: Task; id?: string };
     if (m.type === 'task-deleted' && m.id) {

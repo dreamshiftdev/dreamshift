@@ -101,7 +101,7 @@ export function macGrantsOf(person: string | null): MacGrant[] {
 }
 export const getMacGrant = (id: string) => load().find((g) => g.id === id);
 
-const SCOPE_TEXT: Record<GuardScope, string> = { shell: 'commands and files', session: 'a whole task session', tools: 'tools like Cua Driver' };
+const SCOPE_TEXT: Record<GuardScope, string> = { shell: 'commands and files', session: 'a whole chat session', tools: 'tools like Cua Driver' };
 
 const revOf = (g: MacGrant) => g.rev ?? 1;
 /** What the Mac's dialog shows for a request (its revision: a newer one replaces the dialog there). */

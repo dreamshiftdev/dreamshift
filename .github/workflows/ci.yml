@@ -4,6 +4,8 @@ on:
   push:
     branches: [master, 'release/*']
   pull_request:
+  # GitHub's merge queue runs the core checks on the combined state (trunk + the PRs ahead + this PR) before it merges.
+  merge_group:
 
 permissions:
   contents: read
@@ -36,8 +38,8 @@ jobs:
       - id: files
         env:
           GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-          AFTER: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.before }}
+          AFTER: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event_name == 'merge_group' && github.event.merge_group.head_sha || github.sha }}
           # The Mac Cua Driver check and what its tests read.
           MAC_CUA: '^(electron/(cuadriver|localservice)|scripts/mac-cua-check\.mjs$|package\.json$|\.nvmrc$|\.github/workflows/ci\.yml$)'
           # The Mac's Swift helpers and what their self tests read.
@@ -110,8 +112,11 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm test
+      # The "Typecheck, test, build" job above runs everything once in the default mode (types and the web build do not
+      # read the mode). This job runs only the tests that can differ in server mode: those whose imports reach
+      # server/mode.ts, that name the mode, or that start another process (scripts/mode-tests.mjs follows the imports).
+      - run: pnpm test:server-mode
+      # The start test below serves the built web UI.
       - run: pnpm build
       - name: Shell scripts
         # Every tracked *.sh, plus the shell scripts without the extension (a sh/bash shebang: deploy/taskdesk-as,

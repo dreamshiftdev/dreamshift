@@ -90,16 +90,13 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** The issue tracker (GET /api/issues); null: this Taskdesk has none for the phone (404/403), so no Issues tab. */
     val issues = MutableStateFlow<IssueList?>(null)
     private var issuesChecked = false
-    /** The To-dos tab's choices, kept on this phone: Board or List, the board's lane, Mine · Everyone (an old saved
-     *  Agents reads as Mine). */
+    /** The To-dos tab's choices, kept on this phone: Mine · Everyone (an old saved Agents reads as Mine), Ordering and
+     *  Grouping (the list's sections, "Who does it" by default; no board on a phone, like Linear's app). */
     val issueView = MutableStateFlow(IssueView(
-        list = prefs.getBoolean("issueList", false),
-        lane = runCatching { IssueRules.Lane.valueOf(prefs.getString("issueLane", null) ?: "") }.getOrDefault(IssueRules.Lane.PEOPLE),
         who = IssueRules.Who.of(prefs.getString("issueWho", null)),
         order = runCatching { IssueRules.OrderBy.valueOf(prefs.getString("issueOrder", null) ?: "") }.getOrDefault(IssueRules.OrderBy.PRIORITY),
         desc = prefs.getBoolean("issueDesc", false),
-        listGroup = runCatching { IssueRules.GroupBy.valueOf(prefs.getString("issueListGroup", null) ?: "") }.getOrDefault(IssueRules.GroupBy.default(false)),
-        boardGroup = runCatching { IssueRules.GroupBy.valueOf(prefs.getString("issueBoardGroup", null) ?: "") }.getOrNull()?.takeIf { it != IssueRules.GroupBy.NONE } ?: IssueRules.GroupBy.default(true),
+        groupBy = runCatching { IssueRules.GroupBy.valueOf(prefs.getString("issueGrouping", null) ?: "") }.getOrDefault(IssueRules.GroupBy.WHO),
     ))
     val bots = MutableStateFlow<List<BotStats>>(emptyList())
     val accounts = MutableStateFlow<List<AccountUsage>>(emptyList())
@@ -191,18 +188,12 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     enum class Tab { TASKS, BOTS, TODOS, ISSUES, SETTINGS }
     data class LoginReturn(val name: String, val ok: Boolean, val error: String?, val at: Long = System.currentTimeMillis())
-    /** Display (web/issues.ts): layout, the board's lane, Mine · Everyone, Ordering with its direction and the
-     *  Grouping of each layout. */
+    /** Display (web/issues.ts): Mine · Everyone, Ordering with its direction and the Grouping of the list's sections. */
     data class IssueView(
-        val list: Boolean, val lane: IssueRules.Lane, val who: IssueRules.Who, val order: IssueRules.OrderBy = IssueRules.OrderBy.PRIORITY,
+        val who: IssueRules.Who, val order: IssueRules.OrderBy = IssueRules.OrderBy.PRIORITY,
         val desc: Boolean = false,
-        val listGroup: IssueRules.GroupBy = IssueRules.GroupBy.default(false),
-        val boardGroup: IssueRules.GroupBy = IssueRules.GroupBy.default(true),
-    ) {
-        /** The grouping of the layout shown. */
-        val groupBy: IssueRules.GroupBy get() = if (list) listGroup else boardGroup
-        fun withGroup(g: IssueRules.GroupBy) = if (list) copy(listGroup = g) else copy(boardGroup = g)
-    }
+        val groupBy: IssueRules.GroupBy = IssueRules.GroupBy.WHO,
+    )
     /** `why` and `projectId`: a new task that did not start (`waitingDrafts`), with its error and project. */
     data class Shared(val text: String, val uris: List<Uri>, val why: String? = null, val projectId: String? = null)
     /** `task`: the report is about it; `offer`: an offered report (an offer card's "See it first"). */
@@ -222,6 +213,39 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     private fun resetHeadsUp() { headsUp.value = null; headsUpKeys = null; headsUpLater.clear() }
+
+    // Keep an unhandled tap across a turn, including while the person decides whether to leave an editor.
+    class NotificationTap(
+        val sid: String?, val task: String?, val page: String? = null, val grant: String? = null,
+        val action: String? = null, val ask: String? = null, val answer: String? = null, val reply: String? = null,
+    )
+    val notificationTap = MutableStateFlow<NotificationTap?>(null)
+
+    /** A tap can wait for confirmation. Recheck the server before leaving the editor or sending a reply. */
+    fun openNotification(tap: NotificationTap): Boolean {
+        if (!notificationTap.compareAndSet(tap, null)) return false
+        val sid = tap.sid
+        if (sid != null && (servers.value.none { it.id == sid } || !switchServer(sid))) return false
+        if (pairing.value == null) return false
+        when (tap.page) {
+            "vault", "mac" -> {
+                vault.refresh()
+                tap.grant?.let { vault.showGrant(it) }
+            }
+            "todos" -> openTodos()
+            else -> {
+                val id = tap.task ?: return false
+                tap.action?.let { notificationAction(it, id, tap.ask, tap.answer, tap.reply, sid) }
+                setTab(Tab.TASKS)
+                if (openTask.value == id) reloadChat() else open(id)
+            }
+        }
+        shared.value = null
+        sharePick.value = null
+        if (bugSheet.value != null) closeBugReport()
+        addingServer.value = false
+        return true
+    }
 
     /** A to-do reminder's notification: the to-do list (the Issues tab when the server has issues). */
     fun openTodos() {
@@ -408,6 +432,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         val oldId = currentServer.value
         val old = pairing.value
         if (oldId != id) {
+            notificationTap.value = null
             // Every saved server keeps pushing to this phone (docs/multi-server-push.md): nothing to stop here.
             Passwords.reset()
             if (keepOld && oldId != null && oldId != SavedServers.DEMO) ServerFiles.stash(ctx, oldId) else ServerFiles.clearLive(ctx)
@@ -436,11 +461,14 @@ class Store(app: Application) : AndroidViewModel(app) {
         } else addingServer.value = false
     }
 
-    /** Opens a chat a project page loaded (archived chats are not in the list): it joins the list first, and an
-     *  archived one stays across list loads like a page of the archive. */
-    fun openLoaded(t: TaskItem) {
+    /** A project page or notification loaded this task separately. Keep it across list loads like an archive page. */
+    private fun includeTask(t: TaskItem) {
         tasks.value = TaskListMerge.some(tasks.value, listOf(t))
         if (t.status == "archived") archiveStarted = true
+    }
+
+    fun openLoaded(t: TaskItem) {
+        includeTask(t)
         open(t.id)
     }
 
@@ -555,11 +583,26 @@ class Store(app: Application) : AndroidViewModel(app) {
             // The open chat's news is seen: mark it read with every load, not only when it opened (#1106).
             openTask.value?.let { id -> list.firstOrNull { it.id == id }?.takeIf { Unread.seeOpen(it, viewer.person ?: "", id in starting) }?.let { markSeen(it, false) } }
             openTask.value?.takeIf { it !in starting || list.any { t -> t.id == it } }?.let { id ->
+                // A notification can outlive the task's place on the active list. Ask for that one task
+                // before loading its chat, so an archived task still has a title and working controls.
+                if (list.none { it.id == id }) {
+                    if (gen != chatLoadGen) return
+                    val task = try { api.task(id) } catch (e: ApiException) {
+                        if (pairing.value != p || gen != chatLoadGen) return
+                        if (e.code != 404) throw e
+                        if (NewTaskRules.notYet(e.code, id, startedAt, System.currentTimeMillis())) return
+                        open(null)
+                        toast.value = Toast(tr("This chat is no longer available."))
+                        return
+                    }
+                    if (pairing.value != p || gen != chatLoadGen || task.id != id) return
+                    includeTask(task)
+                }
                 // A task this phone just started may not be on the server yet: its 404 waits for the next poll (#1106).
                 val ev = try { api.events(id) } catch (e: ApiException) { if (NewTaskRules.notYet(e.code, id, startedAt, System.currentTimeMillis())) null else throw e }
                 if (ev != null && pairing.value == p) {
                     VoiceOutbox.settle(id, ev)
-                    if (openTask.value == id) {
+                    if (gen == chatLoadGen && openTask.value == id) {
                         events.value = Stacks.applyingClosed(ev, closedFor(id))
                         chatLoaded.value = true
                         chatLoadError.value = null
@@ -601,7 +644,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             if (pairing.value != p) return
-            ErrorLog.add("Reading tasks failed", e)
+            ErrorLog.add("Reading chats failed", e)
             // Out of reach (no tailnet, the Taskdesk is down): view only with what the cache has.
             offline.value = true
             loaded.value = true
@@ -809,10 +852,47 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
     fun deleteTodoGroup(id: String) = todoCall { it.deleteTodoGroup(id) }
 
+    /** The to-do being handed to an agent right now (its row's key or its issue's id; one at a time). */
+    val handingTodo = MutableStateFlow<String?>(null)
+
+    /** "Let an agent do it" (web/Todos.tsx) for an own or a done card's to-do: a new task does it and ticks it when
+     *  done; its chat opens at once. */
+    fun todoToAgent(e: TodoRules.Entry, note: String? = null) {
+        val todo: Map<String, Any?> = when {
+            e.ownId != null -> mapOf("id" to e.ownId)
+            e.taskId != null && e.index != null -> mapOf("task" to e.taskId, "index" to e.index)
+            else -> return
+        }
+        handTodo(e.key, todo, note)
+    }
+
+    /** "Let an agent do it" for a to-do of the To-dos tab (an issue): the to-do stays the person's, a new task does it. */
+    fun issueToAgent(i: Issue, note: String? = null) = handTodo(i.id, mapOf("id" to i.id), note)
+
+    private fun handTodo(key: String, todo: Map<String, Any?>, note: String?) {
+        val p = pairing.value ?: return
+        if (offline.value || handingTodo.value != null) return
+        handingTodo.value = key
+        viewModelScope.launch {
+            val api = Api(p)
+            try {
+                val t = api.todoTask(todo, note)
+                runCatching { todos.value = api.todos() }
+                if (issues.value != null) readIssues(api)
+                setTab(Tab.TASKS)
+                open(t.id)
+            } catch (ex: Exception) {
+                toast.value = Toast(ex.message ?: tr("The agent did not start"))
+            } finally {
+                handingTodo.value = null
+            }
+        }
+    }
+
     fun setIssueView(v: IssueView) {
         issueView.value = v
-        prefs.edit().putBoolean("issueList", v.list).putString("issueLane", v.lane.name).putString("issueWho", v.who.name).putString("issueOrder", v.order.name)
-            .putBoolean("issueDesc", v.desc).putString("issueListGroup", v.listGroup.name).putString("issueBoardGroup", v.boardGroup.name).apply()
+        prefs.edit().putString("issueWho", v.who.name).putString("issueOrder", v.order.name)
+            .putBoolean("issueDesc", v.desc).putString("issueGrouping", v.groupBy.name).apply()
     }
 
     fun loadIssues() {
@@ -833,7 +913,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             }
             // Else offline or slow: keep what was there, and ask again at the next poll.
         } catch (e: Exception) {
-            ErrorLog.add("Reading issues failed", e)
+            ErrorLog.add("Reading to-dos failed", e)
         }
     }
 
@@ -1228,7 +1308,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (picks.isEmpty()) return
         val allNew = picks.all { steps[it].kind == "new" }
         val body: Map<String, Any?> = if (picks.size == 1) mapOf("index" to picks[0]) else mapOf("indices" to picks)
-        action(id, "next", body) { decided(id, if (allNew) tr("Started as a new task") else tr("Sent")) }
+        action(id, "next", body) { decided(id, if (allNew) tr("Started as a new chat") else tr("Sent")) }
     }
 
     fun todo(index: Int, done: Boolean) {
@@ -1244,7 +1324,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun archive(id: String) {
         val wf = tasks.value.firstOrNull { it.id == id }?.hasWorkflow == true
-        action(id, "archive") { decided(id, if (wf) tr("Back in Workflows") else tr("Archived"), undo = { action(id, "unarchive") }, leave = true) }
+        action(id, "archive") { decided(id, if (wf) tr("Back in Scheduled") else tr("Archived"), undo = { action(id, "unarchive") }, leave = true) }
     }
 
     fun unarchive(id: String) = action(id, "unarchive") { toast.value = Toast(tr("Back in Active")) }
@@ -1412,7 +1492,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 tasks.value = tasks.value.filter { it.id != id }
                 if (openTask.value == id) open(null)
                 if (files.isEmpty()) keptIds[text] = id
-                val why = tr("The task did not start: {error}", "error" to (e.message ?: tr("no answer.")))
+                val why = tr("The chat did not start: {error}", "error" to (e.message ?: tr("no answer.")))
                 waitingDrafts.value = waitingDrafts.value + Shared(prompt, files, why, project)
                 notStarted.value = NotStarted(why)
             }
@@ -1452,7 +1532,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             hidden.value = hidden.value - id
             if (!ok) return@launch
             when (name) {
-                "archive" -> toast.value = Toast(if (t.hasWorkflow) tr("Back in Workflows") else tr("Archived"), undo = { action(id, "unarchive") })
+                "archive" -> toast.value = Toast(if (t.hasWorkflow) tr("Back in Scheduled") else tr("Archived"), undo = { action(id, "unarchive") })
                 "remind" -> toast.value = Toast(tr("Reminder set · back {when}", "when" to RemindTimes.text(until)), undo = { action(id, "unremind") })
             }
         }
@@ -1470,6 +1550,11 @@ class Store(app: Application) : AndroidViewModel(app) {
     private val seenSent = java.util.concurrent.ConcurrentHashMap<String, Double>()
 
     /** Mark a task read (looked at) or unread for me (POST /api/tasks/<id>/seen {unread}); the title turns bold or plain at once. */
+    /** A card's tickbox (Report to Taskdesk on a blocked-site card): the person's own tap, sent at once. */
+    fun cardTick(taskId: String, card: ChatEvent, on: Boolean) {
+        act(taskId, "card-tick", mapOf("askId" to card.id, "on" to on)) { ok -> if (!ok) refresh() }
+    }
+
     fun markSeen(t: TaskItem, unread: Boolean) {
         val who = viewer.person ?: ""
         if (Unread.isUnread(t, who) == unread) return
@@ -1518,7 +1603,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             VoiceOutbox.send(ctx, id, voice, Attachments.compose(prompt, paths), null, VoiceOutbox.NewTask(cwd, place, provider, model, projectId)) { err ->
                 sending.value = false
                 if (err == null) { inProject(id, projectId); shared.value = null; done(); openNew(id) }
-                else error.value = tr("The task did not start: {error} Your recording is kept in New task.", "error" to err)
+                else error.value = tr("The chat did not start: {error} Your recording is kept in New chat.", "error" to err)
             }
         }
     }

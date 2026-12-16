@@ -73,7 +73,7 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var bot: BotRef? // a Bot task: its team and who it asks (web/view.ts PeopleTask)
     /// Shared server: the Bot is offered to someone on its team (server handover.ts); it is theirs once they take it over.
     var ownerOffer: OwnerOffer?
-    struct OwnerOffer: Codable, Equatable { var to: String; var from: String?; var at: Double? }
+    struct OwnerOffer: Codable, Equatable { var to: String; var from: String?; var at: Double?; var taken: Bool? }
     var followers: [String]? // a task a Bot started: the Bot's manager and team follow it (web/view.ts follows)
     var asking: Bool? // a card waits for the person, also while the agent still works
     var approval: String? // the label of the open approval card (a passkey OK): the list shows "Passkey"
@@ -105,6 +105,8 @@ struct TaskItem: Codable, Identifiable, Equatable {
         return p.until.map { $0 > now } ?? true
     }
     var isPriority: Bool { isPriority(now: Date().timeIntervalSince1970 * 1000) }
+    /// A handover offered to `me` that they have not answered yet (web/takeover.ts offeredToMe; takeover.cases.json).
+    func offered(to me: String?) -> Bool { Takeover.offered(ownerOffer, status: status, me: me) }
     /// Time left of a priority with an end, for the list: "42 min", "2 h", "2 h 15 min"; nil without an end.
     func priorityLeft(now: Double) -> String? {
         guard isPriority(now: now), let until = priority?.until else { return nil }
@@ -171,7 +173,7 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var isReminded: Bool { (remindAt ?? 0) > Date().timeIntervalSince1970 * 1000 }
     var isWorkflow: Bool { !(workflow?.jobs.isEmpty ?? true) }
     /// Archive on a task with a schedule sends it back to Workflows (its runs go on): the buttons say so (web/view.ts archiveLabel).
-    var archiveLabel: String { isWorkflow ? "Back to Workflows" : "Archive" }
+    var archiveLabel: String { isWorkflow ? "Back to Scheduled" : "Archive" }
 
     /// The list the task belongs in: the rule of web/view.ts (web, Mac app and the server's push), written again here.
     /// The cases both must pass: web/view.cases.json (web/view.test.ts, ios/TaskdeskTests/ViewTests.swift).
@@ -180,6 +182,9 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var view: Section4 { view(now: Date().timeIntervalSince1970 * 1000) }
 
     func view(now: Double) -> Section4 {
+        // A teammate's task offered to me waits for my Take it over or No: in my Needs you, wherever it is for its owner
+        // (web/view.ts viewFor).
+        if let p = Host.person, owner != p, let o = ownerOffer, o.to == p, o.taken != true { return .input }
         if status == "archived" && !isWorkflow { return .archived }
         if asking != true && (busy || status == "working") { return .working }
         if let remindAt, remindAt > now { return .reminders }
@@ -216,7 +221,7 @@ struct TaskItem: Codable, Identifiable, Equatable {
 
 /// `kind == "remind"`: a reminder the agent suggests (`at`: when, see remindAtOf in web/when.ts), not an answer.
 struct Option: Codable, Hashable {
-    var label: String; var reply: String?; var description: String?; var kind: String? = nil; var at: String? = nil
+    var label: String; var reply: String?; var description: String?; var kind: String? = nil; var at: String? = nil; var atMs: Double? = nil
     var isRemind: Bool { kind == "remind" }
 }
 /// A button on the done card: "here" goes on in this task, "new" starts a new task and leaves this one open.
@@ -254,7 +259,7 @@ struct IssueLabel: Codable, Hashable { var name: String; var color: String }
 struct IssuePerson: Codable, Hashable { var id: String; var name: String }
 struct IssueList: Codable, Equatable { var issues: [Issue]; var groups: [IssueGroup]; var labels: [IssueLabel]; var people: [IssuePerson]; var me: String }
 /// kind "remind": hides the task until `at`, then it comes back (or the agent goes on with `reply`).
-struct NextStep: Codable, Hashable { var label: String; var description: String?; var kind: String; var reply: String?; var prompt: String?; var at: String? = nil }
+struct NextStep: Codable, Hashable { var label: String; var description: String?; var kind: String; var reply: String?; var prompt: String?; var at: String? = nil; var atMs: Double? = nil }
 struct LinkItem: Codable, Hashable { var label: String; var url: String }
 /// What "I'm closing my computer" started: tasks moving to the server, and how many of them were working.
 struct MacClosing: Decodable { var moving: Int; var working: Int }
@@ -398,15 +403,22 @@ struct SpeechSnippet: Decodable, Equatable, Identifiable {
 struct ProfilePictureState: Decodable, Equatable { var mode: String; var sso: Bool }
 /// The person's Mac as the server sees it (only what the app shows).
 struct MacPage: Decodable {
-    struct Node: Decodable { var name: String }
+    struct Node: Decodable { var name: String; var label: String? }
     var side: String
     var paired: Node?
     var online: Bool?
     var host: String?
+    /// The connected computer's display name (the only name shown; ComputerName.swift).
+    var label: String?
+    /// The computer's name as shown: its display name, else its hostname made readable.
+    var shownName: String { ComputerName.label(label ?? paired?.label, host, paired?.name) }
     var auto: MacAuto?
     /// A computer that asks to be paired (waits for the person's OK) or one the person refused.
     struct Asking: Decodable, Identifiable { var id: String; var name: String?; var hostName: String?; var platform: String?
-        var label: String { hostName ?? name ?? tr("A computer") } }
+        /// Its display name as the computer sent it (`label` on the wire).
+        var displayName: String?
+        enum CodingKeys: String, CodingKey { case id, name, hostName, platform, displayName = "label" }
+        var label: String { ComputerName.label(displayName, hostName, name) } }
     var pendingList: [Asking]?
     var refused: [Asking]?
     /// Every paired computer with its `platform` (mac, windows, linux; missing: a Mac): the Computer guard is a Mac's alone.
@@ -424,7 +436,10 @@ struct MacPage: Decodable {
         var online: Bool?
         var primary: Bool?
         var info: Info?
-        var label: String { host ?? hostName ?? name ?? tr("A computer") }
+        /// Its display name (`label` on the wire): the only name shown.
+        var displayName: String?
+        enum CodingKeys: String, CodingKey { case id, platform, name, hostName, host, online, primary, info, displayName = "label" }
+        var label: String { ComputerName.label(displayName, host, hostName, name) }
         var canSwitchChannel: Bool { online == true && info?.caps?.contains("update-channel") == true }
         var canUpdate: Bool { online == true && info?.caps?.contains("update-now") == true }
     }
@@ -506,6 +521,10 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var handover: Bool?
     /// A merge or split card ("merge" / "split"): only its buttons answer it.
     var proposal: Proposal?
+    /// A tickbox under a card's buttons (a blocked-site card's Report to Taskdesk, server/siteblock.ts): the person's
+    /// own tap sets it (`card-tick`), the pick sends the report only when it is on.
+    var tick: Tick?
+    struct Tick: Codable, Equatable { var label: String; var on: Bool; var hint: String? }
     /// An activity row (kind "activity"): what happened (its icon), the other task it names, who did it.
     var act: String?
     var ref: TaskRef?
@@ -684,7 +703,7 @@ struct PlaceItem: Codable, Hashable, Identifiable {
 
     var isAuto: Bool { id == "auto" }
     var subtitle: String {
-        if isAuto { return "Taskdesk picks per task" }
+        if isAuto { return "Taskdesk picks per chat" }
         guard let s = status else { return "" }
         if !s.ok { return s.error ?? tr("Not reachable") }
         if let a = s.memAvailableMb, let t = s.memTotalMb { return String(format: "%.1f of %.0f GB free", a / 1024, t / 1024) }
@@ -922,6 +941,12 @@ struct PersonItem: Codable, Hashable, Identifiable {
 /// Saved, so an error right after the app opens already uses the right words.
 enum Host {
     private static let key = "hostIsServer"
+    /// Who I am on a shared server (GET /api/me), nil on a single-user Taskdesk: the lists put a task offered to me in
+    /// my Needs you (TaskItem.view).
+    static var person: String? {
+        get { UserDefaults.standard.string(forKey: "hostPerson") }
+        set { UserDefaults.standard.set(newValue, forKey: "hostPerson") }
+    }
     static var isServer: Bool {
         get { UserDefaults.standard.bool(forKey: key) }
         set { UserDefaults.standard.set(newValue, forKey: key) }
@@ -1368,6 +1393,13 @@ struct API {
     func addTodo(_ body: [String: Any]) async throws { _ = try await send("/api/todos", method: "POST", body: body) }
     func editTodo(_ id: String, _ body: [String: Any]) async throws { _ = try await send("/api/todos/\(id)", method: "POST", body: body) }
     func deleteTodo(_ id: String) async throws { _ = try await send("/api/todos/\(id)", method: "DELETE") }
+    /// "Let an agent do it": a new task does the to-do and ticks it (`todo`: `["id": …]` for an own to-do or an issue,
+    /// `["task": …, "index": …]` for one of a done card). `note`: the person's own text along with it.
+    func todoTask(_ todo: [String: Any], note: String? = nil) async throws -> TaskItem {
+        var body: [String: Any] = ["todo": todo]
+        if let note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["prompt"] = note.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return try JSONDecoder().decode(TaskItem.self, from: await send("/api/tasks", method: "POST", body: body))
+    }
     // Issues (routes/issues.ts): the list with groups, labels and people; a new issue; changes by id (or key).
     func issues() async throws -> IssueList { try JSONDecoder().decode(IssueList.self, from: await send("/api/issues", timeout: 6)) }
     func issues(etag: String?) async throws -> (value: IssueList?, etag: String?) { try await polled("/api/issues", IssueList.self, etag: etag) }

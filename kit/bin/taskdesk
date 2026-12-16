@@ -67,7 +67,7 @@ Connectors
   rename <old> <new>         rename it (e.g. notion → notion-work), keeping its login
   list [--json]              your connectors and whether their keys are set
   level <name> [free|approval|never]
-                             its level: free (Fills at once, the default), approval (Asks you: a task gets it
+                             its level: free (Fills at once, the default), approval (Asks you: a chat gets it
                              only after you approve on your phone, through Taskdesk) or never (Never for agents:
                              the gateway refuses it); without a level: prints it
   login <name> [--fresh]     log a connector in now and check it works (e.g. a Google account); --fresh:
@@ -109,7 +109,7 @@ store, the macOS Keychain (service "taskdesk") or ~/.config/taskdesk/secrets.jso
   secret link [--stdin|--hash]  the link to Taskdesk's vaults (Taskdesk sets it; --hash prints the key's hash and address)
   secret migrate [--json]    move this computer's own keys into the vaults (Taskdesk runs it; again changes nothing)
   secret tidy                delete old copies the vaults replaced, raised or deleted (Taskdesk runs it)
-  A read of a key that asks you waits for your approval in that task; exit 3 when it is not given (yet) or never is.
+  A read of a key that asks you waits for your approval in that chat; exit 3 when it is not given (yet) or never is.
 
 GitHub (Taskdesk's GitHub App: only the repositories you pick, lib/github.mjs)
   github login [--wait]      sign in with a one-time code (enough for bug reports), hand the token to gh and git;
@@ -293,13 +293,16 @@ async function main() {
       const all = loadConnectors()
       const c = all[name]
       if (!c) throw new Error(`taskdesk: no connector ${name}`)
-      const { exportCred, dropCred, importCred, credHash, defOf } = await import('../lib/credseal.mjs')
+      const { exportCred, dropCred, importCred, credHash, defOf, withMint } = await import('../lib/credseal.mjs')
       if (sub === 'export') {
         const b = exportCred(name, c)
+        // With what the approving device needs to refresh it itself (the hash stays the one of what is here).
+        const { getSecret } = await import('../lib/secrets.mjs')
+        const sealedB = withMint(c, b, { secret: getSecret })
         // Its keys, and those another connector that does not ask uses too (they stay where they are).
         const keys = secretsOf(c)
         const shared = keys.filter(k => Object.entries(all).some(([n, o]) => n !== name && o.level !== 'approval' && secretsOf(o).includes(k)))
-        return console.log(JSON.stringify({ ...(b ? { bundle: b, hash: credHash(b) } : { bundle: null }), keys, shared, def: defOf(c) }))
+        return console.log(JSON.stringify({ ...(b ? { bundle: sealedB, hash: credHash(b) } : { bundle: null }), keys, shared, def: defOf(c) }))
       }
       if (sub === 'drop') {
         const dropped = dropCred(name, c, { hash: opt('--hash') })

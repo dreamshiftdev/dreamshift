@@ -8,7 +8,7 @@ import { watchDictationEdits } from "./dictlearn.ts";
 import { I } from "./icons.tsx";
 import { Button, IconButton } from "./ui/parts.tsx";
 import { askSpeechAgain, clock, micErrorHere, Recorder, voiceBubble, type Recording } from "./voice.ts";
-import { clearError, dictate, dropWorking, errorOf, insertAt, previewOf, showBox, watch as watchDictation, working } from "./voicetext.ts";
+import { clearError, dictate, dropWorking, errorOf, insertAt, previewOf, retryFailed, showBox, watch as watchDictation, working } from "./voicetext.ts";
 import * as recorder from "./recorder.ts";
 import { getLang, translate, useT } from "./i18n.ts";
 import { installLive, liveLocale, liveStatus, loadLiveLanguage, localRecognition, LivePreview } from "./livetext.ts";
@@ -443,7 +443,7 @@ export function VoiceHead({ voice, onRetry, onCancel, dictated = false }: { voic
           icon={<I.close />}
           disabled={cancelling}
           onClick={cancel}
-          tip={cancelError ?? tr("Stop transcribing; the agent gets the audio and the task goes on · ⌃⌥X")}
+          tip={cancelError ?? tr("Stop transcribing; the agent gets the audio and the chat goes on · ⌃⌥X")}
         >
           {tr("Cancel")}
         </Button>
@@ -588,6 +588,9 @@ export function DictationState({ box }: { box: string }) {
           <I.close />
         </IconButton>
         <span className="voice-pill-text">{tr("Not transcribed: {error}", { error: d.error ?? "" })}</span>
+        <Button size="sm" variant="ghost" icon={<I.refresh />} onMouseDown={(e) => e.preventDefault()} onClick={() => retryFailed(box)} tip={tr("Try again")}>
+          {tr("Try again")}
+        </Button>
       </div>
     );
   return (
