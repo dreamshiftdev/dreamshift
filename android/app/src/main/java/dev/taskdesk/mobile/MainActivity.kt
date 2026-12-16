@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -802,8 +803,52 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // A passkey belongs to the site's origin. The browser handles the Custom Tab, and only the
+    // activity launched for this request can be dismissed. No permission to control other tabs.
+    private val approvalRequest = 7134
+    private var approvalWatch: kotlinx.coroutines.Job? = null
+
+    @Suppress("DEPRECATION")
+    private fun openApproval(taskId: String, card: dev.taskdesk.mobile.api.ChatEvent) {
+        val approval = card.approval ?: return
+        if (approval.gone() || Uri.parse(approval.url).scheme != "https") return
+        val paired = store.pairing.value ?: return
+        val page = Intent(Intent.ACTION_VIEW, Uri.parse(approval.url))
+            .putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
+        try {
+            startActivityForResult(page, approvalRequest)
+        } catch (_: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, tr("Could not open the link."), Toast.LENGTH_LONG).show()
+            return
+        }
+        approvalWatch?.cancel()
+        approvalWatch = lifecycleScope.launch {
+            val api = Api(paired)
+            // MainActivity stops its list poll under the tab. Read only this chat until the card
+            // closes or the person leaves the page. A lost connection never counts as approval.
+            while (store.pairing.value == paired) {
+                delay(3000)
+                val updated = runCatching { api.events(taskId) }.getOrNull()
+                    ?.firstOrNull { it.id == card.id && it.approval?.url == approval.url }
+                if (approval.gone() || updated?.answered == true || updated?.closed != null ||
+                    updated?.approval?.done != null || updated?.approval?.gone() == true) {
+                    finishActivity(approvalRequest)
+                    break
+                }
+            }
+        }
+    }
+
+    @Deprecated("Only the Custom Tab uses the legacy request id to call finishActivity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == approvalRequest) approvalWatch?.cancel()
+    }
+
     private fun cardActions(id: String, openBrowser: (String?) -> Unit) = CardActions(
         pick = store::pick,
+        openApproval = { card -> openApproval(id, card) },
         explain = { cardId, i, text -> store.explain(cardId, i, text) },
         remindOption = { card, i -> store.remindFrom(id, mapOf("askId" to card.id, "option" to i)) },
         remindStep = { i -> store.remindFrom(id, mapOf("step" to i)) },

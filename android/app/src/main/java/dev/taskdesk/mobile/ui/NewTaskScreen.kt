@@ -120,6 +120,7 @@ fun NewTaskScreen(
     val sorted = folders.sortedWith(compareBy<Folder> { if (it.recent) 0 else 1 }.thenBy { it.name.lowercase() })
     LaunchedEffect(places) { if (place == null) place = (places.firstOrNull { it.default } ?: places.firstOrNull())?.id }
     Scaffold(
+        modifier = Modifier.fileDrop(true) { dropped -> files = files + dropped.filterNot { it in files } },
         containerColor = p.bg,
         topBar = {
             TopAppBar(
