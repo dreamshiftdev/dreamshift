@@ -237,6 +237,7 @@ object Cards {
         fun first(t: String?) = t.orEmpty().replace(Regex("[*`_#>]"), "").lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
         return when {
             card.kind == "done" -> "Done · " + first(card.summary)
+            card.proposal?.kind == "risky-login" || card.proposal?.kind == "hard-site" -> "Taskdesk warns · " + first(card.question)
             card.proposal != null -> "Taskdesk suggests · " + first(card.question)
             else -> first(card.question)
         }

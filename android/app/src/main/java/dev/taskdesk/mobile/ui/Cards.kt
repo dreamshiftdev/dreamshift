@@ -130,7 +130,7 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
     var asking by rememberSaveable(card.id) { mutableStateOf<Int?>(null) }
     val opts = card.options.orEmpty()
     val paged = MultiAsk.paged(card)
-    RaisedCard(if (proposal) tr("Taskdesk suggests") else tr("Needs you"), strong = true, icon = proposalIcon(card.proposal?.kind)) {
+    RaisedCard(if (card.proposal?.kind == "risky-login" || card.proposal?.kind == "hard-site") tr("Taskdesk warns") else if (proposal) tr("Taskdesk suggests") else tr("Needs you"), strong = true, icon = proposalIcon(card.proposal?.kind)) {
         if (!paged) Markdown(card.question.orEmpty(), card = true)
         card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
         if (paged) PagedQuestions(card) { a.answer(card, it) }
@@ -291,6 +291,7 @@ private fun PagedQuestions(card: ChatEvent, send: (String) -> Unit) {
 /** The icon in a "Taskdesk suggests" card's head: a Bot takeover shows the Bot; the other kinds none yet. */
 private fun proposalIcon(kind: String?): androidx.compose.ui.graphics.vector.ImageVector? = when (kind) {
     "takeover" -> Glyphs.SmartToy
+    "risky-login", "hard-site" -> Glyphs.ErrorCircle
     else -> null
 }
 
