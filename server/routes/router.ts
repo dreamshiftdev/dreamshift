@@ -134,9 +134,9 @@ const cachedText = (text: string): CachedBody => ({ text, etag: `W/"${crypto.cre
  *  work (the list changes every few seconds then); level 3 takes ~10 ms for a body ~15% bigger. */
 const LIST_GZIP_LEVEL = 3;
 
-async function sendCached(req: http.IncomingMessage, res: http.ServerResponse, body: CachedBody, make?: () => string): Promise<true> {
+async function sendCached(req: http.IncomingMessage, res: http.ServerResponse, body: CachedBody, make?: () => string, cache = 'private, no-cache'): Promise<true> {
   const { etag } = body;
-  const head = { 'content-type': 'application/json', etag, 'cache-control': 'private, no-cache', vary: 'accept-encoding' };
+  const head = { 'content-type': 'application/json', etag, 'cache-control': cache, vary: 'accept-encoding' };
   const seen = String(req.headers['if-none-match'] ?? '');
   if (seen && seen.split(/\s*,\s*/).some((t) => t === etag || t === etag.slice(2))) {
     res.writeHead(304, head);
@@ -183,6 +183,64 @@ export function jsonCachedBy(req: http.IncomingMessage, res: http.ServerResponse
     bodies.set(key, body);
   }
   return sendCached(req, res, body);
+}
+
+/** A list's recent versions for `jsonListBy` deltas: per key, per ETag (oldest first), each item's id and hash. */
+const snapshots = new Map<string, Map<string, Map<string, string>>>();
+/** How many versions of one list a client can be behind and still get only the changes (every agent step is one). */
+export const DELTA_VERSIONS = 64;
+/** The current text of each item of a `jsonListBy` list, by key (to send the changed ones). */
+const items = new Map<string, { etag: string; ids: string[]; parts: string[]; hashes: string[] }>();
+const itemHash = (text: string) => crypto.createHash('sha1').update(text).digest('base64url').slice(0, 16);
+const bareTag = (t: string) => (t.startsWith('W/') ? t.slice(2) : t);
+
+/**
+ * jsonCachedBy for a list of items with an `id` (the task lists the phones poll), which also answers with only what
+ * changed: a client that sends the ETag of the list it has (If-None-Match) and `delta` gets
+ * `{"changed": [items], "gone": [ids]}` with the ETag of the whole list now, when this list's version of that ETag is
+ * one of the last DELTA_VERSIONS; otherwise (and without `delta`) the whole list, as before. `changed` holds the items
+ * that are new or differ in any way from that version (each item's JSON text is compared), in the list's order; the
+ * client puts them in place of its copies, adds the new ones and takes out `gone`. An unchanged list is a 304 either
+ * way. Each agent step changed one task and the phones loaded all of them again (~300 KB for 240 open chats, up to
+ * every 3 s while agents work); now about one task.
+ */
+export function jsonListBy(req: http.IncomingMessage, res: http.ServerResponse, key: string, version: unknown, make: () => { id: string }[], delta: boolean, now = Date.now()): Promise<true> {
+  let body = bodies.get(key);
+  if (!body || body.version !== version || now - body.at > CACHED_BODY_MS) {
+    if (bodies.size >= 500) bodies.clear();
+    const list = make();
+    const parts = list.map((t) => toWire(t));
+    const ids = list.map((t) => t.id);
+    const hashes = parts.map(itemHash);
+    body = { ...cachedText(`[${parts.join(',')}]`), version, at: now };
+    bodies.set(key, body);
+    if (items.size >= 500) (items.clear(), snapshots.clear());
+    items.set(key, { etag: body.etag, ids, parts, hashes });
+    let seen = snapshots.get(key);
+    if (!seen) snapshots.set(key, (seen = new Map()));
+    const tag = bareTag(body.etag);
+    seen.delete(tag); // a list that came back to an earlier text is the newest again
+    seen.set(tag, new Map(ids.map((id, i) => [id, hashes[i]])));
+    for (const old of seen.keys()) {
+      if (seen.size <= DELTA_VERSIONS) break;
+      seen.delete(old);
+    }
+  }
+  const asked = String(req.headers['if-none-match'] ?? '').trim();
+  const had = delta && asked && !asked.includes(',') && bareTag(asked) !== bareTag(body.etag) ? snapshots.get(key)?.get(bareTag(asked)) : undefined;
+  const cur = items.get(key);
+  if (!had || !cur || cur.etag !== body.etag) return sendCached(req, res, body);
+  const changed: string[] = [];
+  const here = new Set<string>();
+  cur.ids.forEach((id, i) => {
+    here.add(id);
+    if (had.get(id) !== cur.hashes[i]) changed.push(cur.parts[i]);
+  });
+  const gone = [...had.keys()].filter((id) => !here.has(id));
+  // A delta bigger than half the list saves little: the whole list (the client handles both).
+  if (changed.length * 2 > cur.ids.length + 1) return sendCached(req, res, body);
+  // no-store: a cache keeps it under the whole list's ETag, and would answer a later 304 with these few items.
+  return sendCached(req, res, { text: `{"changed":[${changed.join(',')}],"gone":${JSON.stringify(gone)}}`, etag: body.etag }, undefined, 'private, no-store');
 }
 
 const BODY_LIMIT = 1024 * 1024;

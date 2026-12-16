@@ -29,7 +29,7 @@ import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
 import { SHARE_PREFIX, servePhoneShare } from './meshshare.ts';
-import { failed, jsonCached, jsonCachedBy, jsonVersioned, requestUrl } from './routes/router.ts';
+import { failed, jsonCached, jsonListBy, jsonVersioned, requestUrl } from './routes/router.ts';
 import { toWire } from './publictask.ts';
 import { closeStreamsFor, openStream, recheckStreams } from './mobilestream.ts';
 import { idempotent, IDEMPOTENT_SERVER_HEADER, tapBody } from './idempotency.ts';
@@ -906,7 +906,8 @@ export function mobileHandler(api: ApiHandler, media: Handler, localCtx = mobile
           return void serveAvatar(res, url.pathname);
         }
         // The list (tasklist.ts): slim, gzipped, with an ETag (an unchanged list is a 304 without a body);
-        // `?archived=none` without the archive, which comes in pages from /api/tasks/archive.
+        // `?archived=none` without the archive, which comes in pages from /api/tasks/archive. `?delta=1` with the
+        // ETag of the list the phone has: only the tasks that changed and the ids that left (router.ts jsonListBy).
         const compact = url.pathname === '/api/tasks' && forPhone(url);
         const now = Date.now();
         const listed = (t: Task) => {
@@ -922,7 +923,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, localCtx = mobile
         // An Inbox conversation the person wrote into is shown, but only to its owner (ownerOnlyTask): hence one list per person.
         // A fixed Bot (the assistant, the Inbox manager) joins while it works or needs the person (fixedbots.ts), its owner's only.
         const phoneTasks = () => [...shownTasks(), ...listTasks().filter((t) => isHiddenTask(t) && fixedBotShown(t))].filter((t) => !ownerOnlyTask(t) || ctx.person === null || t.owner === ctx.person);
-        if (url.pathname === '/api/tasks' && method === 'GET' && !url.searchParams.has('project')) return void jsonCachedBy(req, res, `mobile|${compact}|${ctx.person ?? ''}|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => listOf(phoneTasks().filter((t) => !quietAway(t, viewOf(t))), url).map(listed));
+        if (url.pathname === '/api/tasks' && method === 'GET' && !url.searchParams.has('project')) return void jsonListBy(req, res, `mobile|${compact}|${ctx.person ?? ''}|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => listOf(phoneTasks().filter((t) => !quietAway(t, viewOf(t))), url).map(listed), url.searchParams.get('delta') === '1');
         if (url.pathname === '/api/tasks/archive' && method === 'GET') {
           const list = phoneTasks();
           if (url.searchParams.get('counts') === '1') return void jsonCached(req, res, archiveCounts(list, ctx.person, isAdmin(ctx)));

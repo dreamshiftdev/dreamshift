@@ -6,7 +6,7 @@ import zlib from 'node:zlib';
 import { parseBriefTitle } from './firsttitle.ts';
 import { nowOf } from './now.ts';
 import { ARCHIVED_TEXT, PHONE_FULL_PROMPT, archiveCounts, archivePage, matches, parseCursor, phoneTask, slimTask } from './tasklist.ts';
-import { CACHED_BODY_MS, jsonCached, jsonCachedBy } from './routes/router.ts';
+import { CACHED_BODY_MS, DELTA_VERSIONS, jsonCached, jsonCachedBy, jsonListBy } from './routes/router.ts';
 
 const task = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: `Task ${id}`, prompt: 'p', cwd: '/w', status: 'input' as const, updatedAt: 1, createdAt: 1, ...extra });
 
@@ -199,6 +199,62 @@ test('jsonCachedBy: builds the body once per version (all phones share it), agai
     now += CACHED_BODY_MS + 1;
     await get();
     assert.equal(builds, 3, 'built again after the safety time, also without a new version');
+  } finally {
+    srv.close();
+  }
+});
+
+test('jsonListBy: with `delta` and the ETag of a recent version, only the changed and new items and the ids that left', async () => {
+  let version = 1;
+  let list = Array.from({ length: 50 }, (_, i) => task(`t${i}`));
+  let builds = 0;
+  const make = () => (builds++, list);
+  const srv = http.createServer((req, res) => void jsonListBy(req, res, 'k-delta', version, make, new URL(req.url ?? '/', 'http://x').searchParams.get('delta') === '1', 1_000_000));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const port = (srv.address() as { port: number }).port;
+  const get = (path: string, headers: Record<string, string> = {}) =>
+    new Promise<{ status: number; headers: http.IncomingHttpHeaders; json: unknown }>((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port, path, headers: { 'accept-encoding': 'gzip', ...headers } }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => {
+          const raw = Buffer.concat(chunks);
+          const text = res.headers['content-encoding'] === 'gzip' ? zlib.gunzipSync(raw).toString() : raw.toString();
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, json: text ? JSON.parse(text) : null });
+        });
+      }).on('error', reject);
+    });
+  try {
+    const first = await get('/?delta=1');
+    assert.equal((first.json as unknown[]).length, 50, 'no ETag yet: the whole list');
+    const tag1 = String(first.headers.etag);
+    assert.equal((await get('/?delta=1', { 'if-none-match': tag1 })).status, 304);
+
+    version = 2;
+    list = [task('new'), ...list.slice(1, 49).map((t) => (t.id === 't7' ? { ...t, title: 'renamed' } : t))];
+    const d = await get('/?delta=1', { 'if-none-match': tag1 });
+    assert.equal(d.status, 200);
+    assert.equal(d.headers['cache-control'], 'private, no-store');
+    assert.deepEqual(d.json, { changed: [task('new'), { ...task('t7'), title: 'renamed' }], gone: ['t0', 't49'] });
+    const whole = await get('/');
+    assert.equal(d.headers.etag, whole.headers.etag, 'the delta carries the ETag of the whole list now');
+    assert.equal((whole.json as unknown[]).length, 49, 'without `delta`: the whole list, as before');
+    assert.equal((await get('/?delta=1', { 'if-none-match': String(whole.headers.etag) })).status, 304);
+    assert.equal((await get('/?delta=1', { 'if-none-match': 'W/"unknown"' })).json instanceof Array, true, 'an ETag it does not know: the whole list');
+
+    // Most of the list changed: the whole list is smaller to apply.
+    version = 3;
+    list = list.map((t) => ({ ...t, title: 'all new' }));
+    assert.equal((await get('/?delta=1', { 'if-none-match': String(whole.headers.etag) })).json instanceof Array, true);
+
+    // Too many versions behind: the whole list.
+    for (let v = 4; v < 4 + DELTA_VERSIONS + 1; v++) {
+      version = v;
+      list = [{ ...list[0], title: `v${v}` }, ...list.slice(1)];
+      await get('/');
+    }
+    assert.equal((await get('/?delta=1', { 'if-none-match': tag1 })).json instanceof Array, true);
+    assert.ok(builds >= DELTA_VERSIONS);
   } finally {
     srv.close();
   }
