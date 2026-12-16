@@ -1003,7 +1003,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'share_port',
-      `Publish a local TCP port running on this server (e.g. a dev server on 5173 or a dashboard) as a network-only share link (taskdesk://netshare/<id>; open it with \`ui\` open_local_browser and put it on cards: the desktop app, the browser and the phone app open it) that only devices on this server's network can open. Scoped to ${n} by default, or also to named people on this server (\`people\`). Use \`action: "stop"\` with \`id\` when done.`,
+      `Publish the port of an already running service on this server as a network-only share link (taskdesk://netshare/<id>). The share routes traffic only. For a chat preview, use .taskdesk/launch.json and the dev server start API, which keeps the process alive across agent handoffs and returns its own share link. Dangling shares can result when a process started in the agent shell is stopped during a handoff. Scoped to ${n} by default, or also to named people on this server (\`people\`). Open the link with \`ui\` open_local_browser or put it on a card. Use \`action: "stop"\` with \`id\` when done.`,
       {
         action: z.enum(['share', 'stop']).optional().describe('"share" (default) publishes a port; "stop" ends an existing share link by id'),
         port: z.number().int().min(1024).max(65535).optional().describe('Local port on 127.0.0.1 to publish (required for action "share")'),
@@ -1026,7 +1026,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         try {
           const blocked = [Number(process.env.TASKDESK_PORT || 5270), Number(process.env.TASKDESK_MOBILE_PORT || 5272)].filter((p) => Number.isInteger(p) && p > 0);
           const share = createShare({ port: args.port, label: args.label, owner, people: args.people, task: taskId, blockedPorts: blocked, multi });
-          return text(`Shared port ${share.port} (${share.label}) on the network: ${shareDeepLink(share.id)} (on this server also ${sharePath(share.id)}). Scope: ${share.people.length ? `${owner || 'owner'} + ${share.people.join(', ')}` : 'owner only'}. Stop with share_port action "stop" id "${share.id}".`);
+          return text(`Shared port ${share.port} (${share.label}) on the network: ${shareDeepLink(share.id)} (on this server also ${sharePath(share.id)}). This link depends on the existing process. For a preview started in the agent shell, move it to the dev server launcher before handing it off. Scope: ${share.people.length ? `${owner || 'owner'} + ${share.people.join(', ')}` : 'owner only'}. Stop with share_port action "stop" id "${share.id}".`);
         } catch (e) {
           return text((e as Error).message, true);
         }

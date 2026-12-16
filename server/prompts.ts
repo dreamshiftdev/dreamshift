@@ -54,9 +54,10 @@ export function pagesByUrl(n: string, env: NodeJS.ProcessEnv = process.env): str
 
 /** How a page the agent runs on the server reaches the preview: a share link on the Taskdesk network, else the tailnet. */
 export function serverPagesNote(env: NodeJS.ProcessEnv = process.env): string {
+  const lifecycle = 'Start chat previews with the dev server API, which owns the process across model switches and quota handoffs. A process started in the agent shell can be killed at a handoff even if it was backgrounded or detached.';
   if (meshNet(env))
-    return `The dev server start call above shares its port on this server's network by itself and returns its share link (taskdesk://netshare/<id>). A page you run here by hand: share its port with \`share_port\` (only devices on this server's network open it, never public) and open the link it gives in the local browser. Give those share links on cards too, never a .ts.net or localhost address: the devices here may have no Tailscale.`;
-  return `The dev server start call above puts its port on the tailnet by itself. A page you run here by hand: put its port on the tailnet: \`${previewCommand(env)}\` (tailnet only, never public; the page is then https://<this server's .ts.net name>:<port>), and open that in the local browser.`;
+    return `${lifecycle} The dev server start call returns its network-only link (taskdesk://netshare/<id>). Use \`share_port\` for a service that already runs independently of the agent, or for a manual fallback when the dev server API returns unsupported. Open the share link in the local browser and use it on cards so devices without Tailscale can open it too.`;
+  return `${lifecycle} The dev server start call puts its port on the tailnet. For an independently running service or a manual fallback when the dev server API returns unsupported, publish it with \`${previewCommand(env)}\` and open its tailnet link in the local browser.`;
 }
 
 /** What the task owner has paired: `computer` = the platform of their paired computer (macchannel.ts `computerPlatform`),
