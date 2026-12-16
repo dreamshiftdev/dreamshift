@@ -223,6 +223,8 @@ struct TaskListView: View {
         // (`tabBarMinimizeBehavior`): on the closed iPhone Duo the bar lives in the side strip, and the shrunk bar left
         // two empty glass capsules under the reply box.
         .onChange(of: split) { _, on in
+            // Folded or unfolded: the open Duo turns with the phone, the closed one stays upright (Orientation).
+            Orientation.refresh()
             if !on { beside = nil }
             // Unfolded again: the columns as the system shows them in this pose, not what folding left behind (it left
             // the list hidden, and the open Duo then showed the chat alone across the screen).
