@@ -166,3 +166,18 @@ test('userIds: mentions in attachment pretexts and titles count too', () => {
   const m = { user: 'U111', attachments: [{ pretext: 'cc <@U999>', title: 'see <@U888>', text: 'body <@U777>' }] }
   assert.deepEqual([...v.userIds(m)].sort(), ['U111', 'U777', 'U888', 'U999'])
 })
+
+test('Slack attachment fallback resolves only the mentions and custom emoji people can see', () => {
+  const fallback = '<@U777> :shipit:'
+  const message = { ts: '1700000000.000100', attachments: [{ fallback }] }
+  assert.deepEqual([...v.userIds(message)], ['U777'])
+  assert.deepEqual([...v.emojiNames(message)], ['shipit'])
+  assert.equal(v.viewMessage(message, 'ME').attachments[0].text, fallback)
+
+  // A real attachment text takes precedence; its hidden fallback must not trigger lookups.
+  const withText = { ts: '1700000000.000200', attachments: [{ text: '<@U888> :party:', fallback }] }
+  assert.deepEqual([...v.userIds(withText)], ['U888'])
+  assert.deepEqual([...v.emojiNames(withText)], ['party'])
+  assert.equal(v.viewMessage(withText, 'ME').attachments[0].text, '<@U888> :party:')
+})
+
