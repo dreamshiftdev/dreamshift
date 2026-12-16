@@ -2484,7 +2484,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .work-facts .badge { margin-left: 6px; }
 /* Issues (web/Issues.tsx): board (default) and list, the quick add, the details pane on the right. */
 .is-top h1 { margin: 0; font-size: var(--fs-xl); font-weight: 600; letter-spacing: -0.01em; }
-.is-top .sp, .is-card-top .sp, .is-d-top .sp, .is-groups header .sp, .is-lane-head .sp { flex: 1; min-width: 0; }
+.is-top .sp, .is-card-top .sp, .is-d-top .sp, .is-lane-head .sp { flex: 1; min-width: 0; }
 .is-count { color: var(--ink-faint); font-size: var(--fs-sm); }
 .is-seg { margin: 0 0 0 6px; background: var(--surface-hover); }
 .is-seg button { padding: 0 12px; }
@@ -2598,10 +2598,15 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-link:hover { text-decoration: underline; }
 .is-activity b { color: var(--ink); font-weight: 500; }
 .is-activity span { color: var(--ink-faint); margin-left: 4px; }
-.is-groups { position: absolute; right: 18px; top: 52px; z-index: 40; width: min(620px, calc(100% - 36px)); max-height: 70vh; overflow: auto; padding: 8px 12px 12px; background: var(--surface); border-radius: var(--radius-md); box-shadow: var(--shadow-dialog); }
-.is-groups header { display: flex; align-items: center; gap: 10px; padding: 4px 0 8px; }
-.is-groups header .hint { max-width: 380px; }
-.is-grow { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.is-groups { position: absolute; right: 18px; top: 52px; z-index: 40; width: min(620px, calc(100% - 36px)); max-height: 70vh; overflow: auto; padding: 12px 14px 10px; background: var(--surface); border-radius: var(--radius-md); box-shadow: var(--shadow-dialog); }
+/* Title and its explanation stacked on the left, close on the right; the rows start below with no line of their own on top. */
+.is-groups header { display: flex; align-items: flex-start; gap: 10px; padding: 0 0 10px; }
+.is-groups-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.is-groups-title b { font-size: var(--fs-md); line-height: 28px; }
+.is-groups-title .hint { margin: 0; max-width: 460px; }
+.is-groups header > button { margin: -2px -6px 0 0; }
+.is-grow { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.is-grow + .is-grow { border-top: 1px solid var(--line); }
 .is-grow .is-inline-input:not(.key) { flex: 1; min-width: 0; }
 /* Room for a 4-digit count, right-aligned, so "open" lines up in every row. */
 .is-grow .n { font-size: var(--fs-2xs); color: var(--ink-faint); white-space: nowrap; min-width: 9ch; text-align: right; font-variant-numeric: tabular-nums; flex: none; }

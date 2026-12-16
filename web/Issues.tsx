@@ -1907,9 +1907,10 @@ function GroupsPanel({ data, multi, onClose, onReload, flash }: { data: IssueLis
   return (
     <div className="is-groups" role="region" aria-label={tr("Groups")}>
       <header>
-        <b>{tr("Groups")}</b>
-        <span className="hint">{multi ? tr("The projects of the team (Bots' companies too). A shared group shows to everyone of this server.") : tr("Your projects (Bots' companies too).")}</span>
-        <span className="sp" />
+        <div className="is-groups-title">
+          <b>{tr("Groups")}</b>
+          <p className="hint">{multi ? tr("The projects of the team (Bots' companies too). A shared group shows to everyone of this server.") : tr("Your projects (Bots' companies too).")}</p>
+        </div>
         <IconButton onClick={onClose} label={tr("Close")} tip={tr("Close · esc")}>
           <I.close />
         </IconButton>
