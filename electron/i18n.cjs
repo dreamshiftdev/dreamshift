@@ -61,7 +61,6 @@ const DE = {
   'Download Taskdesk {version}… ({key})': 'Taskdesk {version} laden … ({key})',
   'Download Taskdesk… ({key})': 'Taskdesk laden … ({key})',
   'Keyboard Shortcuts': 'Tastenkürzel',
-  'New Private Task (Only This Computer)…': 'Neue private Aufgabe (nur dieser Computer) …',
   'Write a Reply': 'Antwort schreiben',
   'Ask a Question': 'Frage stellen',
   'Remind Me…': 'Erinnern …',
@@ -86,9 +85,7 @@ const DE = {
   'To-dos': 'To-dos',
   'Details Panel': 'Detailbereich',
   'Local Browser': 'Lokaler Browser',
-  'Private Chats (Only This Computer)': 'Private Chats (nur dieser Computer)',
   'Report a Bug…': 'Fehler melden …',
-  'Taskdesk · Private': 'Taskdesk · Privat',
   // Electron's own items, named only outside English (role() in main.cjs)
   'About Taskdesk': 'Über Taskdesk',
   'Hide Taskdesk': 'Taskdesk ausblenden',
@@ -295,8 +292,6 @@ const DE = {
   'The Taskdesk service on this computer is starting. The first start can take up to a minute.': 'Der Taskdesk-Dienst auf diesem Computer startet. Der erste Start kann bis zu einer Minute dauern.',
   'Taskdesk connects again by itself. Your tasks keep running on the server.': 'Taskdesk verbindet sich von selbst wieder. Deine Aufgaben laufen auf dem Server weiter.',
   'Retry now': 'Jetzt erneut versuchen',
-  'Tasks on this Mac don’t need the server.': 'Aufgaben auf diesem Mac brauchen den Server nicht.',
-  'Use this Mac': 'Diesen Mac nutzen',
   'Invite link of your Taskdesk server': 'Einladungslink deines Taskdesk-Servers',
   'The invite link from your server’s setup.':
     'Der Einladungslink aus der Einrichtung deines Servers.',

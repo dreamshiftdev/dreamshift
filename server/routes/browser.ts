@@ -1,7 +1,7 @@
 // The server browser (server mode), the Chrome extension bridge, and the Taskdesk Chrome profile on the Mac.
 import type { Router } from './router.ts';
 import { json, meshName, readBody, requestHost, route } from './router.ts';
-import { linkedServer, meshHeaders } from '../private.ts';
+import { linkedServer, meshHeaders } from '../linkedserver.ts';
 import { caps, isServer, publicHosts } from '../mode.ts';
 import { applyBrowserNetwork, browserRoutes, browserStatus, hasProfile, importInto, issueTicket, ownedProfile, sensitiveStatus, setBrowserRoute, setSensitive } from '../browser.ts';
 import { getConf as macBrowserConf, listSites, macBrowserStatus, openChrome, preview as previewLogin, saveConf as saveMacBrowser, sendTarget, sendToServer, startShare, stopShare } from '../macbrowser.ts';

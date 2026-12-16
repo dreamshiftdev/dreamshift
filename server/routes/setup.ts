@@ -29,7 +29,7 @@ import { defaultProvider } from '../modelready.ts';
 import { parseServerAccounts } from '../serveraccounts.ts';
 import { listPlaces } from '../places.ts';
 import { securityDone, serverSecurity } from '../serversecurity.ts';
-import { linkedServer } from '../private.ts';
+import { linkedServer } from '../linkedserver.ts';
 import { macGuardShown, macStatus } from '../macchannel.ts';
 import { computerLabel } from '../../web/device.ts';
 import { phoneSeen, phonesOf } from '../push.ts';
@@ -108,8 +108,8 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
   const stored = loadStored(person);
   const out: Partial<Record<ItemId, Detected>> = {
     model,
-    // A local install: done once the desktop app has a server of its own (this computer then keeps private sessions), or an SSH place.
-    place: platform === 'server' ? { ok: true, detail: `Runs on ${os.hostname()}` } : linkedServer() ? { ok: true, detail: 'Server set up; this computer keeps private sessions' } : places.length ? { ok: true, detail: `This computer + ${plural(places.length, 'place')}` } : { ok: false },
+    // A local install: done once the desktop app has a server of its own, or an SSH place.
+    place: platform === 'server' ? { ok: true, detail: `Runs on ${os.hostname()}` } : linkedServer() ? { ok: true, detail: 'Server set up' } : places.length ? { ok: true, detail: `This computer + ${plural(places.length, 'place')}` } : { ok: false },
     folders: s.folders > 0 ? { ok: true, detail: plural(s.folders, 'folder') } : { ok: false },
     connectors: conns.length ? { ok: true, detail: plural(conns.length, 'connector') } : { ok: false },
     iphone: phoneState({ listener: ui.mobile, mesh: ui.mesh, phones: phones.map((d) => d.name ?? ''), seen: phoneSeen(person) }),

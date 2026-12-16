@@ -22,7 +22,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { privateMode } from './private.ts';
 import { projectFileList, projectFiles } from './projectfiles.ts';
 import { chatProject, fenced, projectChatList, projectChatText, projectSiblings } from './projectcontext.ts';
 import { type Ctx, LOCAL_CTX } from './ctx.ts';
@@ -316,7 +315,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
   };
   const siblings = () => {
     const source = getTask(taskId);
-    if (!source || privateMode()) return [];
+    if (!source) return [];
     return projectSiblings(getSettings(source.owner ?? null).sidebar, source, listTasks())
       .filter((chat) => can(ctx(), chat, 'read'));
   };
@@ -325,7 +324,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       fileId: z.string().max(64).optional().describe('File ID. Omit to list project files.'),
     }, async ({ fileId }) => {
       const source = getTask(taskId);
-      if (!source || privateMode()) return text('No project files are available.', true);
+      if (!source) return text('No project files are available.', true);
       const owner = source.owner ?? null;
       const project = chatProject(getSettings(owner).sidebar, source);
       if (!project) return text('No project files are available.', true);

@@ -67,7 +67,7 @@ It checks the tools above, builds the UI, starts the background service (launchd
 
 Check: `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/setup` returns JSON. `claude`, `chrome` and `walkthrough` are `true` and `login` is not `null`.
 
-**With a Taskdesk server** (recommended; set one up with File › Set Up a New Server… in the app, [docs/deploy.md](docs/deploy.md)): the Mac connects to it with the server's invite link (`taskdesk://join?…`, the end of its setup, Settings › Environments › Taskdesk network or `sudo taskdesk-join` on the server). For a person who only uses Taskdesk this whole section is not needed: the downloaded desktop app (README, the Mac's .dmg) carries Taskdesk, joins with the link on its first page or File › Server › Add Server…, and that join connects the Mac to the server as theirs (no OK on top). With this checkout: run the install with it, `TASKDESK_JOIN='taskdesk://join?…' ./scripts/install.sh` (the app opens the link and asks once, naming the server), or paste it later: the welcome tour's first screen ("I already have a server › Taskdesk is already on it", or paste the link anywhere in the tour) or File › Server › Add Server…. No SSH login, host name or Tailscale address is needed. The local service stays for private sessions.
+**With a Taskdesk server** (recommended; set one up with File › Set Up a New Server… in the app, [docs/deploy.md](docs/deploy.md)): the Mac connects to it with the server's invite link (`taskdesk://join?…`, the end of its setup, Settings › Environments › Taskdesk network or `sudo taskdesk-join` on the server). For a person who only uses Taskdesk this whole section is not needed: the downloaded desktop app (README, the Mac's .dmg) carries Taskdesk, joins with the link on its first page or File › Server › Add Server…, and that join connects the Mac to the server as theirs (no OK on top). With this checkout: run the install with it, `TASKDESK_JOIN='taskdesk://join?…' ./scripts/install.sh` (the app opens the link and asks once, naming the server), or paste it later: the welcome tour's first screen ("I already have a server › Taskdesk is already on it", or paste the link anywhere in the tour) or File › Server › Add Server…. No SSH login, host name or Tailscale address is needed. The local service stays as the Mac's link to the server.
 
 ## 3. taskdesk: accounts and connectors (recommended)
 
@@ -195,7 +195,7 @@ version in the background and starts it the next time the app starts (it starts 
 changes on master (`.github/workflows/desktop-release.yml`); the app takes the files of its channel's release: the
 rolling `desktop-edge`, or the beta or stable release `vX.Y.Z…` itself (`electron/updater.cjs`).
 
-The app starts at sign-in, links and sign-ins open in your default browser, and the menu keys use Ctrl instead of ⌘. Mac only: private sessions, the
+The app starts at sign-in, links and sign-ins open in your default browser, and the menu keys use Ctrl instead of ⌘. Mac only: the
 claude.ai sign-in copy for the local browser, and fn dictation (Ctrl+Alt+D works; for another app the text is left on the
 clipboard).
 
@@ -332,7 +332,7 @@ the GitHub CLI and Cua Driver (`server/installer.ts`, no admin rights or Homebre
 (whisper.cpp, llama.cpp and their models; the setup session sets it up, or a checkout's `install.sh`). It never touches
 a service `install.sh` set up: that one stays and the app shows it. With a server set (File › Server › Add Server…), the
 app still starts this service at every start, in the background and without a window: it is the Mac's link to the
-server ("Connect your computer", `server/macagent.ts`) and the private side (⌥⌘P only opens its window). The app also
+server ("Connect your computer", `server/macagent.ts`). The app also
 keeps Cua Driver on the Mac (`electron/cuadriver.cjs`, with or without a server). It installs a missing one only after
 the person's yes to computer use (the welcome tour, or Settings › Your computer › Computer use; the tour's install on this
 app goes through the app too, `~/.taskdesk/cua-install-request.json`, so two installers never run at once) and then
