@@ -207,6 +207,12 @@ test('traitCalls: only options the session has, only listed values, only changes
   ]);
   assert.deepEqual(traitCalls(KIRO, 's1', { effortLevel: 'ultra', web: 'yes', mode: 'kiro_default' }, kiro), []);
   assert.deepEqual(traitCalls(KIRO, 's1', undefined, kiro), []);
+  // Automatic's routed effort applies to the session's reasoning control when no explicit trait overrides it.
+  assert.deepEqual(traitCalls(KIRO, 's1', undefined, kiro, 'low').map((c) => c.params), [{ sessionId: 's1', configId: 'effortLevel', value: 'low' }]);
+  assert.deepEqual(traitCalls(KIRO, 's1', undefined, kiro, 'high').map((c) => c.params), [{ sessionId: 's1', configId: 'effortLevel', value: 'high' }]);
+  assert.deepEqual(traitCalls(KIRO, 's1', undefined, kiro, 'medium'), [], 'already at medium');
+  assert.deepEqual(traitCalls(KIRO, 's1', { effortLevel: 'low' }, kiro, 'high').map((c) => c.params), [{ sessionId: 's1', configId: 'effortLevel', value: 'low' }], 'explicit trait wins');
+  assert.deepEqual(traitCalls(KIRO, 's1', undefined, kiro, 'xhigh'), [], 'unsupported level falls back to recommended (medium)');
 });
 
 test('fullAccessCalls: the agent\'s own setting, else a full-access mode the session lists', () => {

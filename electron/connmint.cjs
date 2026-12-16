@@ -80,6 +80,61 @@ function mintPartOf(bundle) {
   return m;
 }
 
+const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+
+/**
+ * The mint part of a sign-in sealed before it carried one (sealed before the device minted, kit/lib/credseal.mjs
+ * `mintOf`, which this mirrors): from its OAuth entry, a Google token file or a Microsoft token cache. null when it has
+ * nothing a device could refresh with. A person's own OAuth app secret is not in the bundle (the kit fills it from a key
+ * at export); such a sign-in refreshes without it or fails at the provider, and needs a new sign-in either way.
+ */
+function mintOfBundle(bundle) {
+  const l = bundle?.logins;
+  if (l && typeof l === 'object') {
+    if (typeof l.refreshToken === 'string' && l.refreshToken && typeof l.clientId === 'string' && l.clientId && typeof l.tokenEndpoint === 'string') {
+      return { kind: 'oauth', tokenUrl: l.tokenEndpoint, clientId: l.clientId, ...(typeof l.clientSecret === 'string' && l.clientSecret ? { clientSecret: l.clientSecret } : {}), refreshToken: l.refreshToken, ...(typeof l.resource === 'string' && l.resource ? { resource: l.resource } : {}) };
+    }
+    if (typeof l.accessToken === 'string' && l.accessToken && !l.refreshToken) return { kind: 'static', accessToken: l.accessToken, ...(Number(l.expiresAt) > 0 ? { expiresAt: Number(l.expiresAt) } : {}) };
+    return null;
+  }
+  for (const f of Array.isArray(bundle?.files) ? bundle.files : []) {
+    let j;
+    try {
+      j = JSON.parse(f.content);
+    } catch {
+      continue;
+    }
+    if (f.env === 'WORKSPACE_MCP_CREDENTIALS_DIR' && typeof j?.refresh_token === 'string' && j.refresh_token && typeof j.client_id === 'string' && j.client_id) {
+      const scope = Array.isArray(j.scopes) ? j.scopes.join(' ') : typeof j.scopes === 'string' ? j.scopes : undefined;
+      return { kind: 'oauth', tokenUrl: typeof j.token_uri === 'string' && j.token_uri ? j.token_uri : GOOGLE_TOKEN_URL, clientId: j.client_id, ...(typeof j.client_secret === 'string' && j.client_secret ? { clientSecret: j.client_secret } : {}), refreshToken: j.refresh_token, ...(scope ? { scope } : {}), ...(typeof f.name === 'string' && f.name ? { account: f.name.replace(/\.json$/, '') } : {}) };
+    }
+    if (f.env === 'MS365_MCP_TOKEN_CACHE_PATH' && j?.RefreshToken && typeof j.RefreshToken === 'object') {
+      const rt = Object.values(j.RefreshToken).find((e) => typeof e?.secret === 'string' && e.secret && typeof e.client_id === 'string' && e.client_id);
+      if (!rt) continue;
+      // The tenant the cache's tokens were issued in (the kit takes the connector's MS365_MCP_TENANT_ID, not in the bundle).
+      const realm = Object.values(j.AccessToken ?? {}).find((e) => typeof e?.realm === 'string' && e.realm)?.realm;
+      const tenant = String(realm || 'common').replace(/[^A-Za-z0-9.-]/g, '') || 'common';
+      const targets = Object.values(j.AccessToken ?? {}).map((e) => e?.target).filter((t) => typeof t === 'string');
+      const scopes = [...new Set(targets.join(' ').split(/\s+/).filter(Boolean).filter((x) => !/^(openid|profile|offline_access|email)$/i.test(x)))];
+      const account = Object.values(j.Account ?? {}).find((a) => typeof a?.username === 'string')?.username;
+      return { kind: 'oauth', tokenUrl: `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`, clientId: rt.client_id, refreshToken: rt.secret, scope: [...scopes, 'offline_access'].join(' '), ...(account ? { account } : {}) };
+    }
+  }
+  return null;
+}
+
+/**
+ * A sign-in sealed before it carried its mint part gets one from what it holds, and is sealed again with it (`moved`:
+ * the next answer carries `resealed`), so the earlier seal migrates on its first approval instead of failing for good.
+ */
+function withMintPart(held) {
+  if (held.bundle?.mint && typeof held.bundle.mint === 'object') return;
+  const m = mintOfBundle(held.bundle);
+  if (!m) return;
+  held.bundle = { ...held.bundle, mint: m };
+  held.moved = true;
+}
+
 /**
  * Refreshes at the provider: { accessToken, expiresAt, scope?, refreshToken? } (refreshToken only when the provider
  * sent a new one). A static sign-in hands over its token as it is.
@@ -151,6 +206,7 @@ async function mintFromAsk({ person, mint, vaultToken, targetToken }, { open, se
 
 /** A refresh with what the device holds (the first one, and each later one in the same approval). */
 async function mintHeld(held, { seal, fetch: f = fetch, now = Date.now() }) {
+  withMintPart(held);
   const m = mintPartOf(held.bundle);
   const got = await refresh(m, { fetch: f, now });
   let resealed;
@@ -167,4 +223,83 @@ async function mintHeld(held, { seal, fetch: f = fetch, now = Date.now() }) {
   };
 }
 
-module.exports = { fieldAad, vaultKey, readMint, refresh, rotate, mintFromAsk, mintHeld, mintPartOf };
+/**
+ * A computer's mint requests over its channel to the server (the desktop app's devicekey.cjs and the Mac's
+ * server/loginsmac.ts share it): after the person's yes and the opened vault keys, it claims the request (only one
+ * device refreshes a sign-in: two refreshes of a rotating refresh token would end it), mints and answers; later in
+ * the approval it refreshes again when the server asks (`logins-remint`) and drops what it holds at the end
+ * (`logins-forget`, or the approval's own time). `send` sends one message at once, never into a log.
+ */
+function createMinter({ open, seal, fetch: f = fetch, now = () => Date.now(), log = () => {}, claimMs = 30_000 }) {
+  const held = new Map();
+  const claims = new Map();
+  let send = () => {};
+  const claim = (id, rev) =>
+    new Promise((resolve) => {
+      const t = setTimeout(() => {
+        claims.delete(id);
+        resolve({ ok: false, error: 'The server did not answer.' });
+      }, claimMs);
+      t.unref?.();
+      claims.set(id, (r) => {
+        clearTimeout(t);
+        claims.delete(id);
+        resolve(r);
+      });
+      send({ t: 'logins-claim', id, rev });
+    });
+  const hold = (id, h, minutes) => {
+    held.set(id, h);
+    // Never longer than the approval can last, also when the server's "forget" does not come (a restart there).
+    const t = setTimeout(() => held.get(id) === h && held.delete(id), (Math.min(1440, Math.max(1, Number(minutes) || 120)) + 5) * 60_000);
+    t.unref?.();
+  };
+  return {
+    /** The connection the answers go on (the latest one). */
+    use(fn) {
+      send = fn;
+    },
+    /** After the person's yes: `vaultToken`/`targetToken` from this device's keep boxes, `tokens` the opened key vaults
+     *  of the same request. true when the server got an answer with a token. */
+    async approve({ id, rev, person, mint, minutes, vaultToken, targetToken, tokens }) {
+      const c = await claim(id, rev);
+      if (!c.ok) {
+        log(`${id}: ${c.error || 'approved on another device'}`);
+        return false;
+      }
+      let r;
+      try {
+        r = await mintFromAsk({ person, mint, vaultToken, targetToken }, { open, seal, fetch: f, now: now() });
+      } catch (e) {
+        log(`${id}: ${e.message}`);
+        send({ t: 'logins-mint-failed', id, error: String(e.message).slice(0, 300) });
+        return false;
+      }
+      if (r.held) hold(id, r.held, minutes);
+      send({ t: 'logins-local', id, rev, ok: true, tokens: tokens ?? {}, mint: r.answer });
+      return true;
+    },
+    /** The server's mint messages; true when it was one. */
+    onMessage(m) {
+      if (!m || typeof m.id !== 'string') return false;
+      if (m.t === 'logins-claimed') return (claims.get(m.id)?.({ ok: m.ok === true, error: typeof m.error === 'string' ? m.error : undefined }), true);
+      if (m.t === 'logins-forget') return (held.delete(m.id), true);
+      if (m.t !== 'logins-remint') return false;
+      const h = held.get(m.id);
+      // Nothing held (this app restarted): an empty answer ends the approval at once instead of after the wait.
+      if (!h) return (send({ t: 'logins-minted', id: m.id }), true);
+      void mintHeld(h, { seal, fetch: f, now: now() }).then(
+        (a) => send({ t: 'logins-minted', id: m.id, ...a }),
+        (e) => {
+          log(`${m.id}: ${e.message}`);
+          held.delete(m.id);
+          send({ t: 'logins-minted', id: m.id });
+        },
+      );
+      return true;
+    },
+    _held: () => [...held.keys()],
+  };
+}
+
+module.exports = { fieldAad, vaultKey, readMint, refresh, rotate, mintFromAsk, mintHeld, mintPartOf, mintOfBundle, createMinter };
