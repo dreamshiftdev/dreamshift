@@ -144,7 +144,7 @@ manager who gets their questions, and a usage page that shows where the limits g
 
 **Is it safe?** Agents run with bypass permissions: they can change files and run commands as their user without
 asking. Run Taskdesk on a machine and with accounts you trust it with. On a server, the app is reachable only over its private
-network (the built-in Taskdesk network or your tailnet), every person's agents run as their own Linux user, secrets for logins, cards and protected mail need
+network (the built-in Taskdesk network), every person's agents run as their own Linux user, secrets for logins, cards and protected mail need
 your approval per use, and production dashboards are wiped from the browser after each turn. Details:
 [docs/security-model.md](docs/security-model.md).
 

@@ -5,7 +5,7 @@ screen has Try the demo (the same sample chats as the other apps, from `web/demo
 in Settings) next to the pairing. Paired with your own Taskdesk, it
 gets push notifications through the Taskdesk push relay. They are end-to-end encrypted: the relay and Apple only see
 "A chat needs you", and the app decrypts the real text on the phone ([push-relay/README.md](../push-relay/README.md);
-`TASKDESK_PUSH_RELAY=off` turns it off). The app itself reaches only the Taskdesk you pair it with, over Tailscale or the Taskdesk network ([mesh.md](mesh.md)).
+`TASKDESK_PUSH_RELAY=off` turns it off). The app itself reaches only the Taskdesk you pair it with, over the Taskdesk network ([mesh.md](mesh.md)).
 The rest of this page is for building the app yourself on a Mac with Xcode and your own Apple ID. A build of your own
 uses your own push key and never the relay.
 
@@ -27,8 +27,8 @@ approvals (website logins, payments, jobs on your computer) with Face ID. With a
 - Your Apple ID in Xcode › Settings › Accounts (a free one works).
 - On the iPhone: Developer Mode on (Settings › Privacy & Security › Developer Mode; it shows after the first cable
   connection with Xcode).
-- Tailscale on the iPhone and where Taskdesk runs, in the same tailnet, or the Taskdesk network ([mesh.md](mesh.md)) instead.
-  The app works only over one of these two; there is no other way in.
+- A Taskdesk server with the Taskdesk network ([mesh.md](mesh.md)); the app carries the network inside it, there is no
+  other way in. Only pairing with the Taskdesk on a Mac itself (no server) still needs Tailscale on the iPhone and the Mac.
 - This repository on the Mac (`~/Source/taskdesk`), with `pnpm install` done.
 
 ## Build and install
@@ -62,11 +62,8 @@ when the iPhone is unlocked and on the same Wi-Fi as the Mac.
 - **Taskdesk on this Mac:** the install pairs it (`TASKDESK_PAIR=local`, the default). Again later: `pnpm mobile:pair`
   shows a QR code; the app's first screen scans it with the camera (or the iPhone's Camera app opens the link).
 - **Taskdesk on a server:** install with `TASKDESK_PAIR=skip`, then open the web UI, press `⇧I` (or ⌘K → "Connect phone",
-  Settings › Environments › Taskdesk network › Add a phone) and scan the QR code on the app's first screen, or tap "Open in the app" in Safari on the iPhone. "Enter the
-  details instead" there takes address, port and token (or the pasted link) by hand.
-  On a server with the Taskdesk network, `⇧I` shows the phone invite link instead (the same as Settings › Environments ›
-  Taskdesk network › Add a phone): one scan joins the network and pairs, no Tailscale on the iPhone. When the server
-  runs Tailscale too, "Use Tailscale instead" there shows the Tailscale code.
+  Settings › Environments › Taskdesk network › Add a phone) and scan the phone invite link on the app's first screen:
+  one scan joins the network and pairs. When the camera cannot scan, "Paste the code instead" takes the copied link.
 
 The QR code holds your token: whoever has it controls your Taskdesk. Never share it or put it in a chat.
 
@@ -116,8 +113,7 @@ The web UI and the Mac app can notify you too (⌘K → "Browser notifications: 
 - **"No Apple Development certificate":** sign in with your Apple ID in Xcode › Settings › Accounts, then run again.
 - **"No paired iPhone or iPad found":** unlock it and connect the cable; the first time, trust the Mac on the iPhone and
   open Xcode › Window › Devices once.
-- **The app says "Offline":** on Tailscale, it is off on the iPhone or on the Taskdesk machine, or they are in
-  different tailnets. On the Taskdesk network: the server's relay (443/tcp) is not reachable from the phone's network,
+- **The app says "Offline":** the server's relay (443/tcp) is not reachable from the phone's network,
   or the phone was removed in Settings › Environments › Taskdesk network; connect again with a new phone code (⇧I on the server).
 - **The app stopped opening after a week:** a free Apple ID signs for 7 days. Run `pnpm mobile:install` again.
 - **Two Taskdesk apps on the iPhone:** you installed under two bundle ids. Keep one `TASKDESK_BUNDLE_ID` and delete

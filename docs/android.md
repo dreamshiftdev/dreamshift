@@ -7,7 +7,7 @@ Maintainers: the plan it was built by, the decisions, the security review and ho
 are in [maintainers/android.md](maintainers/android.md).
 
 A native Android app (Kotlin + Jetpack Compose) with the features and design of the iPhone app (`ios/`). It talks to
-the same phone listener (`server/mobile.ts`: Tailscale only, bearer token, the same allowlist) and gets push through
+the same phone listener (`server/mobile.ts`: over the Taskdesk network, bearer token, the same allowlist) and gets push through
 Firebase Cloud Messaging (FCM) next to APNs in `server/push.ts`. Nothing new on the server's API: whatever the iPhone
 may call, Android may call, and nothing more.
 
@@ -37,16 +37,15 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Or take the `taskdesk-android-debug` artifact of the "Android" workflow run of a pull request. On the computer press
-⇧I in Taskdesk and scan the QR code on the app's pairing screen (Tailscale on the phone; on a server with the
-Taskdesk network ⇧I shows the phone invite link instead, below). With
+⇧I in Taskdesk and scan the phone invite link on the app's pairing screen (below). With
 push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where) and the server's
 `TASKDESK_SECRET_FCM_KEY`.
 
-## The Taskdesk network (no Tailscale on the phone)
+## The Taskdesk network
 
-A server that runs its own network (docs/mesh.md) pairs the phone with the code of Settings › Environments › Taskdesk network › Add a
+The server's own network (docs/mesh.md) pairs the phone with the code of Settings › Environments › Taskdesk network › Add a
 phone: `taskdesk://join?control=…&target=<name>:5272&key=…&token=…`, scanned or pasted on the pairing screen (or opened
-as a link). The app then needs neither the Tailscale app nor a VPN. When the camera cannot scan, "Type the code
+as a link). The app needs no other app and no VPN. When the camera cannot scan, "Type the code
 instead" takes the server's address and the short code shown under the QR code (docs/phone-setup.md, "Type the code").
 
 - The node is the Go package `mesh/mobile`, built by `scripts/mesh-android.sh` with gomobile (pinned in
