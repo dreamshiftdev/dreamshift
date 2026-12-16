@@ -53,10 +53,6 @@ export const ITEMS_EVENTS = ['items-hello', 'items-sync', 'items-local', 'items-
 
 export const MAX_MS = 10 * 60_000;
 
-/** Error texts when the person's computer is offline; shared with runner.ts so macWentAway() stays in sync. */
-export const COMPUTER_NOT_CONNECTED = 'The computer is not connected.';
-export const COMPUTER_WENT_OFFLINE = 'The computer went offline while it ran.';
-
 /** The person's key in mac.json and the connection map: their id, or "" in single-user mode. */
 const keyOf = (person: string | null) => person ?? '';
 
@@ -934,7 +930,7 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
   ws.on('close', () => {
     clearInterval(ping);
     if (conn.ready) macAway(key, conn);
-    for (const p of conn.procs.values()) p.finish(null, null, COMPUTER_WENT_OFFLINE);
+    for (const p of conn.procs.values()) p.finish(null, null, 'The computer went offline while it ran.');
     conn.procs.clear();
     const map = conns.get(key);
     if (map?.get(node.id) === conn) {
@@ -2019,7 +2015,7 @@ export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
   // A Windows PC starts only Cua Driver's MCP server (cap `cua`); a Mac or a Linux desktop anything (`spawn`).
   if (!conn || !conn.ready || !spawnAllowed(conn.info.caps, o)) {
     const p = new MacProc(id, null);
-    const why = conn?.ready ? 'This computer runs commands only (run_on_mac), not chat sessions or tools.' : COMPUTER_NOT_CONNECTED;
+    const why = conn?.ready ? 'This computer runs commands only (run_on_mac), not chat sessions or tools.' : 'The computer is not connected.';
     // After the caller's listeners are on (like a child process that fails to start).
     setImmediate(() => p.finish(null, null, why));
     return p;

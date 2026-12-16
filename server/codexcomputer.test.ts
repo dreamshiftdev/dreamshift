@@ -211,36 +211,3 @@ test("Codex on the computer runs there, its token on stdin only, its Taskdesk to
   assert.equal(fs.realpathSync(exec.cwd), fs.realpathSync(path.join(dir, "repo")));
   assert.ok(calls.some((c) => c.task === t.id));
 });
-
-test('the computer drops during a Codex turn, or is away when one starts: the chat waits for it on Codex', async () => {
-  const bin = path.join(dir, '.local', 'bin', 'codex');
-  const answers = fs.readFileSync(bin, 'utf8');
-  const started = path.join(log, 'hangs');
-  // Works until it is ended.
-  fs.writeFileSync(bin, `#!/bin/sh\nif [ "$1" = exec ]; then echo x >> '${started}'; exec sleep 600; fi\nexit 0\n`, { mode: 0o755 });
-  const make = () => store.createTask({ prompt: 'fix it', cwd, model: '', provider: 'codex', place: 'my-mac', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as Parameters<typeof store.createTask>[0]);
-  const say = (id: string) => asPerson('ann', () => runner.send(id, 'hello', 'continue', 'person', undefined, { person: 'ann' }));
-  const waits = async (id: string) => {
-    await until('the turn ended', () => !store.getTask(id)?.busy, 20_000);
-    const t = store.getTask(id)!;
-    const texts = JSON.stringify(store.getEvents(id));
-    assert.ok(t.macWait, texts);
-    assert.deepEqual([t.status, t.provider, t.place], ['working', 'codex', 'my-mac'], texts);
-    store.updateTask(id, { status: 'archived', macWait: null });
-  };
-  const info = mc.macStatus('ann').info!;
-  info.agents = { ...info.agents, codex: { cli: true, signedIn: true } };
-  try {
-    const during = make();
-    void say(during.id);
-    await until('Codex works there', () => fs.existsSync(started), 20_000, { detail: () => JSON.stringify(store.getEvents(during.id)) });
-    agent.stopMacAgent();
-    await waits(during.id);
-    const away = make();
-    await say(away.id);
-    await waits(away.id);
-  } finally {
-    fs.writeFileSync(bin, answers, { mode: 0o755 });
-    for (const p of agent._procs.values()) p.kill('SIGKILL');
-  }
-});
