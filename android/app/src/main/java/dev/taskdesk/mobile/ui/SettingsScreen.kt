@@ -174,10 +174,13 @@ fun SettingsScreen(
     androidx.compose.runtime.LaunchedEffect(page) { if (page == "places") { SettingsNav.page = null; actions.devices?.invoke() } }
     if (page != null && page != "places") {
         val close = { SettingsNav.page = null }
-        BackHandler { close() }
+        BackHandler { if (page == "todo-import") SettingsNav.page = "todos" else close() }
         when (page) {
             "profile" -> ProfilePage(me, offline, actions, close)
             "behavior" -> BehaviorPage(me, autoNext, offline, actions, close)
+            "todos" -> actions.call?.let { TodosSettingsPage(it, me?.multiplayer == true, offline, actions, onImport = { SettingsNav.page = "todo-import" }, onBack = close) } ?: close()
+            // Import to-dos: a page inside To-dos (the spec's `parent`); back goes to To-dos.
+            "todo-import" -> actions.call?.let { TodoImportPage(it, offline) { SettingsNav.page = "todos" } } ?: close()
             "notifications" -> NotificationsPage(demo, close)
             "voice" -> VoicePage(me, serverState?.isServer ?: (me?.multiplayer == true), offline, actions, close)
             "app" -> AppPage(offline, demo, actions, close)
@@ -236,7 +239,7 @@ fun SettingsScreen(
         // Maintenance: the updates' short state first (the server's), then nothing.
         "care" -> serverState.let { st -> if (demo || st == null) null else if (st.track?.mismatch == true) tr("Not on the server's channel") else ServerInfo.summary(offline, st.update, st.behind) } to { SettingsNav.page = "care" }
         // The sections that read and save through the phone listener (SettingsSections.kt): not in the demo (no `call`).
-        "memory", "secrets", "webhooks", "connector-github" -> actions.call?.let { null to { SettingsNav.page = id } }
+        "memory", "secrets", "webhooks", "connector-github", "todos" -> actions.call?.let { null to { SettingsNav.page = id } }
         // Messenger apps: also while the personal assistant is off, its switch sits on top of the page (the web's `chatApps`).
         "chats" -> chatApps?.takeIf { actions.call != null }?.let { c ->
             (if (!c.assistant) tr("Off") else c.apps.count { it.state == tr("Linked") }.takeIf { it > 0 }?.let { tr("{n} linked", "n" to it) }) to { SettingsNav.page = "chats" }

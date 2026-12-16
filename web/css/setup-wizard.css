@@ -10,7 +10,7 @@
 .wz-phase-mark > span { display: block; line-height: 1; text-box: trim-both cap alphabetic; }
 .wz-phase-mark svg { width: 11px; height: 11px; }
 .wz-phase.is-done { color: var(--ink-muted); }
-.wz-phase.is-done .wz-phase-mark { background: color-mix(in srgb, var(--live) 16%, transparent); color: var(--live); }
+.wz-phase.is-done .wz-phase-mark { background: color-mix(in srgb, var(--live) 16%, transparent); color: var(--add); }
 .wz-phase.is-now { color: var(--ink); font-weight: 600; }
 .wz-phase.is-now .wz-phase-mark { background: var(--action); color: var(--on-action); }
 .wz-phase-short { display: none; font-size: var(--fs-xs); color: var(--ink-faint); }

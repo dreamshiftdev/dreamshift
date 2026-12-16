@@ -1,5 +1,5 @@
 // To-dos (docs/todos.md): the one list of things to do, an issue tracker like Linear shared with the team. One page
-// (#/todos, G T, the sidebar's To-dos row) in two styles (the person's `todoStyle`, Settings › Behavior › To-dos):
+// (#/todos, G T, the sidebar's To-dos row) in two styles (the person's `todoStyle`, Settings › To-dos):
 // Simple (the default) is a plain checklist by due date: a circle to tick (the to-do is struck through, then goes to
 // Done at the bottom), groups only once there are groups, Mine · Everyone (F) only with several people, who does it
 // only when a to-do on screen is someone else's. Advanced is the Linear-like page: List (default) or Board with the
@@ -321,7 +321,6 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   const openQuickRef = useRef(() => {});
   const openQuick = useCallback(() => openQuickRef.current(), []);
   // Undo (Z): every change here goes on the app's one history (undo.ts); App.tsx's Z takes them back, newest first.
-  const [importing, setImporting] = useState(false);
   const addRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -1279,29 +1278,8 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           <DropdownMenuContent>
             <DropdownMenuItem onSelect={() => setStyle(simple ? "advanced" : "simple")}>{simple ? tr("Advanced to-dos: board, status, priority") : tr("Simple checklist")}</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setGroupsOpen(true)}>{tr("Groups…")}</DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={importing}
-              onSelect={() => {
-                setImporting(true);
-                // The menu closes on the click: the toast says it runs (Linear can take a few seconds).
-                flash(tr("Importing from Linear…"));
-                api.importLinear().then(
-                  (r) => {
-                    setImporting(false);
-                    const into = r.groups.length ? tr(" into {groups}", { groups: r.groups.join(", ") }) : "";
-                    const skipped = r.skipped ? tr(" ({n} were here already)", { n: r.skipped }) : "";
-                    flash(r.added ? tr(r.added === 1 ? "Imported {n} open to-do from Linear{into}{skipped}." : "Imported {n} open to-dos from Linear{into}{skipped}.", { n: r.added, into, skipped }) : r.skipped ? tr("Every open Linear item is here already.") : tr("Linear has nothing open."));
-                    load();
-                  },
-                  (e: Error) => {
-                    setImporting(false);
-                    flash(e.message);
-                  },
-                );
-              }}
-            >
-              {importing ? <span className="td-shimmer-text">{tr("Importing from Linear…")}</span> : tr("Import from Linear")}
-            </DropdownMenuItem>
+            {/* Import to-dos lives in Settings › To-dos (web/TodoSettings.tsx); the menu opens it there. */}
+            <DropdownMenuItem onSelect={() => void (location.hash = "#/settings/todo-import")}>{tr("Import to-dos…")}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </header>
@@ -1688,7 +1666,7 @@ function Detail({
         <span className="sp" />
         {i.ext?.url && (
           <UiButton asChild variant="ghost" size="icon">
-            <a href={i.ext.url} target="_blank" rel="noreferrer" data-tip={tr("Open in Linear")} aria-label={tr("Open in Linear")}>
+            <a href={i.ext.url} target="_blank" rel="noreferrer" data-tip={i.ext.github ? tr("Open on GitHub") : i.ext.linear ? tr("Open in Linear") : tr("Open where it came from")} aria-label={i.ext.github ? tr("Open on GitHub") : i.ext.linear ? tr("Open in Linear") : tr("Open where it came from")}>
               <I.external />
             </a>
           </UiButton>

@@ -47,6 +47,8 @@ function savePlacement(body: Record<string, unknown>, ctx: Parameters<typeof ctx
   if (body.fallback && typeof body.fallback === 'object') {
     const by = (body.fallback as { by?: unknown }).by;
     if (by !== undefined && by !== 'order' && by !== 'room') return { status: 400, body: { error: 'fallback.by must be order or room' } };
+    const modes = (body.fallback as { modes?: unknown }).modes;
+    if (modes !== undefined && (typeof modes !== 'object' || modes === null || Object.values(modes).some((m) => m !== 'auto' && m !== 'ask'))) return { status: 400, body: { error: 'fallback.modes must map a provider to auto or ask' } };
     const next = fallbackOf({ ...getSettings().fallback, ...(body.fallback as object) });
     // One entry per agent: an account named by an older app counts for its agent (providers.ts baseIdOf).
     return { status: 200, body: saveSettings({ fallback: { ...next, order: [...new Set(next.order.map(baseIdOf))] } }) };
@@ -77,6 +79,8 @@ function personalView(person: string | null) {
   return { smartOrder: s.smartOrder, bots: s.bots, onlyMine: s.onlyMine, sameTask: s.sameTask, quietFyi: s.quietFyi, fullContext: s.fullContext, defaultFolder: s.defaultFolder,
     // Settings › Behavior › To-dos: simple checklist or advanced (web/issues.ts `todoStyle`).
     todoStyle: s.todoStyle,
+    // Settings › To-dos › Show done ones (web/issues.ts `doneWindow`).
+    doneWindow: s.doneWindow,
     // Settings › AI providers and Your computer on the phone (savePlacement).
     routeMode: s.routeMode, fallback: s.fallback, useMac: s.useMac, macTasks: s.macTasks, captchaOnComputer: s.captchaOnComputer,
     // Settings › Memory (how agents remember) and the feature switches on the phone: the person's own switches
@@ -254,6 +258,11 @@ export function register(router: Router) {
         if (key === 'todoStyle') {
           if (!TODO_STYLES.includes(body.todoStyle)) return json(res, 400, { error: 'todoStyle must be simple or advanced' });
           saveSettings({ todoStyle: todoStyleOf(body.todoStyle) });
+          return json(res, 200, personalView(ctx.person));
+        }
+        if (key === 'doneWindow') {
+          if (!DONE_WINDOWS.some((w) => w.id === body.doneWindow)) return json(res, 400, { error: 'doneWindow must be 1d, 7d, 14d or all' });
+          saveSettings({ doneWindow: doneWindowOf(body.doneWindow) });
           return json(res, 200, personalView(ctx.person));
         }
         if (!(PERSONAL_SWITCHES as readonly string[]).includes(key)) return json(res, 400, { error: `${key} is not a setting the phone changes.` });

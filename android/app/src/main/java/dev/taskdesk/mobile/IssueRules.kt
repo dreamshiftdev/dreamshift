@@ -197,11 +197,24 @@ object IssueRules {
         GroupBy.NONE -> tr("To-dos")
     }
 
-    /** Open ones always; done and won't do for 14 days (web/issues.ts recentEnough). */
-    fun recentEnough(i: Issue, now: Double = System.currentTimeMillis().toDouble()) = !closed(i) || now - (i.doneAt ?: i.updatedAt) < RECENT_MS
+    /** Open ones always; done and won't do for the person's window, 14 days by default (web/issues.ts recentEnough). */
+    fun recentEnough(i: Issue, now: Double = System.currentTimeMillis().toDouble(), windowMs: Double = RECENT_MS) = !closed(i) || now - (i.doneAt ?: i.updatedAt) < windowMs
 
-    /** Done in the last 14 days (the Done lane without "Show older"). */
-    fun recentDone(i: Issue, now: Double = System.currentTimeMillis().toDouble()) = now - (i.doneAt ?: i.updatedAt) < RECENT_MS
+    /** Done within the window (the Done lane without "Show older"). */
+    fun recentDone(i: Issue, now: Double = System.currentTimeMillis().toDouble(), windowMs: Double = RECENT_MS) = now - (i.doneAt ?: i.updatedAt) < windowMs
+
+    /** Settings › To-dos › Show done ones (web/issues.ts DONE_WINDOWS): how long done to-dos stay; `name` is the tr() key. */
+    data class DoneWindow(val id: String, val ms: Double, val name: String)
+    val DONE_WINDOWS = listOf(
+        DoneWindow("1d", 86_400_000.0, "Last day"), // i18n-ignore: translated where shown
+        DoneWindow("7d", 7 * 86_400_000.0, "Last 7 days"), // i18n-ignore: translated where shown
+        DoneWindow("14d", RECENT_MS, "Last 14 days"), // i18n-ignore: translated where shown
+        DoneWindow("all", Double.POSITIVE_INFINITY, "All"), // i18n-ignore: translated where shown
+    )
+    const val DEFAULT_DONE_WINDOW = "14d"
+    /** The saved window; anything unknown is the default (web doneWindowOf). */
+    fun doneWindowOf(v: String?): String = DONE_WINDOWS.firstOrNull { it.id == v }?.id ?: DEFAULT_DONE_WINDOW
+    fun doneWindowMs(v: String?): Double = DONE_WINDOWS.first { it.id == doneWindowOf(v) }.ms
 
     /** Search (web/issues.ts matches): every word must be in the key, the title, the notes or a label. */
     fun matches(i: Issue, q: String): Boolean {

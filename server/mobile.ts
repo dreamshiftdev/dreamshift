@@ -536,8 +536,11 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'tasks' && parts[3] === 'devservers') return (parts.length === 4 && method === 'GET') || (parts.length === 6 && method === 'POST' && ['start', 'restart', 'stop'].includes(parts[5]));
   // The to-do list: the person's own to-dos and groups (todos.ts), all of it, as on the web.
   if (parts[1] === 'todos') return parts.length <= 4 && (method === 'GET' ? parts.length === 2 : ['POST', 'DELETE'].includes(method));
-  // Issues (routes/issues.ts): the list, one issue, a new one and changes to one; groups, labels, delete and the
-  // Linear import stay on the web.
+  // Issues (routes/issues.ts): the list, one issue, a new one and changes to one. Settings › To-dos: the groups (a new
+  // one, a change, delete) and the import (the state of each source, Linear's teams and GitHub's repositories, a run,
+  // a CSV file's preview and run; the route refuses agents). Labels, delete and restore stay on the web.
+  if (parts[1] === 'issues' && parts[2] === 'groups') return (parts.length === 3 && method === 'POST') || (parts.length === 4 && (method === 'POST' || method === 'DELETE'));
+  if (parts[1] === 'issues' && parts[2] === 'import') return (parts.length === 3 && method === 'GET') || (parts.length === 4 && ['linear', 'github', 'csv'].includes(parts[3]) && (method === 'POST' || (method === 'GET' && parts[3] !== 'csv')));
   if (parts[1] === 'issues') return parts.length === 2 ? method === 'GET' || method === 'POST' : parts.length === 3 && !['groups', 'labels', 'restore', 'import'].includes(parts[2]) && (method === 'GET' || method === 'POST');
   // Settings › Maintenance on the phone: the version this server runs and how far it is behind (both modes), and on a
   // server its updates: the state, Update now (everyone of the server), channel and automatic updates (the route lets

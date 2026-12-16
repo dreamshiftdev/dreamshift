@@ -391,9 +391,13 @@ export type OwnTodo = { id: string; text: string; notes?: string; group?: string
 export type IssueCard = { task: string; event: string; i: number };
 /** Issues (server/issues.ts, docs/todos.md): the to-dos grown into an issue tracker, shared with the team. */
 export type IssueStatus = 'backlog' | 'todo' | 'progress' | 'review' | 'done' | 'canceled';
-export type Issue = { id: string; key: string; aliases?: string[]; text: string; notes?: string; status: IssueStatus; priority: number; labels: string[]; group?: string; assignee: string | null; creator: string; due?: string; remind?: number[]; done?: boolean; doneAt?: number; taskId?: string; agentTask?: string; auto?: boolean; card?: IssueCard; order: number; ext?: { linear?: string; url?: string }; activity?: { at: number; by: string; text: string }[]; at: number; updatedAt: number };
+export type Issue = { id: string; key: string; aliases?: string[]; text: string; notes?: string; status: IssueStatus; priority: number; labels: string[]; group?: string; assignee: string | null; creator: string; due?: string; remind?: number[]; done?: boolean; doneAt?: number; taskId?: string; agentTask?: string; auto?: boolean; card?: IssueCard; order: number; ext?: { linear?: string; github?: string; csv?: string; url?: string; state?: IssueStatus }; activity?: { at: number; by: string; text: string }[]; at: number; updatedAt: number };
 export type IssueGroup = { id: string; name: string; color: string; key: string; owner: string; shared: boolean };
 export type IssueLabel = { name: string; color: string };
+/** What an import did (server/issueimport.ts): new to-dos, ones that took the status they have there now, the rest. */
+export type IssueImportResult = { added: number; updated: number; skipped: number; groups: string[] };
+/** What a CSV file would bring (the import dialog shows it first). */
+export type CsvPreview = { columns: Record<string, string>; rows: number; open: number; groups: string[]; sample: { key: string; text: string; status: IssueStatus; priority: number; labels: string[]; due?: string; assigned: boolean }[] };
 export type IssueList = { issues: Issue[]; groups: IssueGroup[]; labels: IssueLabel[]; people: { id: string; name: string }[]; me: string };
 export type IssueFields = { title?: string; notes?: string; status?: IssueStatus; priority?: number; labels?: string[]; group?: string | null; assignee?: string | null; due?: string | null; remind?: number[]; order?: number; taskId?: string | null; tidy?: boolean };
 export type TodoFields = { text?: string; notes?: string; group?: string | null; due?: string | null; remind?: number[]; done?: boolean; taskId?: string | null };
@@ -837,8 +841,8 @@ const rawApi = {
   removePlace: (id: string) => call('POST', `/api/places/${id}/remove`, {}),
   defaultPlace: (place: string) => call('POST', '/api/places/default', { place }),
   setPlace: (taskId: string, place: string) => call('POST', `/api/tasks/${taskId}/place`, { place }),
-  providers: () => call<{ providers: ProviderStatus[]; use: Use; subscriptions?: string[]; fallback?: Fallback }>('GET', '/api/providers'),
-  providersFast: () => call<{ providers: ProviderStub[]; use: Use; routeMode?: RouteMode; subscriptions?: string[]; fallback?: Fallback }>('GET', '/api/providers?fast=1'),
+  providers: () => call<{ providers: ProviderStatus[]; use: Use; subscriptions?: string[]; fallback?: Fallback; switchModes?: Record<string, SwitchMode> }>('GET', '/api/providers'),
+  providersFast: () => call<{ providers: ProviderStub[]; use: Use; routeMode?: RouteMode; subscriptions?: string[]; fallback?: Fallback; switchModes?: Record<string, SwitchMode> }>('GET', '/api/providers?fast=1'),
   providerStatus: (id: string) => call<ProviderStatus>('GET', `/api/providers/${encodeURIComponent(id)}/status`),
   providerCatalog: () => call<ProviderCatalog>('GET', '/api/providers/catalog'),
   addProvider: (body: { kind: ProviderKind; email?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; agent?: string }) => call<ProviderStatus>('POST', '/api/providers', body),
@@ -1029,7 +1033,14 @@ const rawApi = {
   setIssueLabel: (fields: { name: string; color?: string; was?: string }) => call<IssueLabel>('POST', '/api/issues/labels', fields),
   deleteIssueLabel: (name: string) => call<{ ok: boolean }>('DELETE', `/api/issues/labels/${encodeURIComponent(name)}`),
   /** Every open Linear issue, once (again: only the new ones). The person only. */
-  importLinear: (teams?: string[]) => call<{ added: number; skipped: number; groups: string[] }>('POST', '/api/issues/import/linear', teams ? { teams } : {}),
+  /** Settings › To-dos › Import to-dos: per source the to-dos from it and its last runs. */
+  importStatus: () => call<import('./TodoSettings.tsx').ImportStatus>('GET', '/api/issues/import'),
+  importLinear: (teams?: string[]) => call<IssueImportResult>('POST', '/api/issues/import/linear', teams ? { teams } : {}),
+  linearTeams: () => call<{ teams: { key: string; name: string }[]; own: boolean }>('GET', '/api/issues/import/linear'),
+  githubRepos: () => call<{ repos: { name: string; private: boolean; open: number }[] }>('GET', '/api/issues/import/github'),
+  importGithub: (repos: string[]) => call<IssueImportResult>('POST', '/api/issues/import/github', { repos }),
+  previewCsv: (csv: string, name: string) => call<CsvPreview>('POST', '/api/issues/import/csv', { csv, name, preview: true }),
+  importCsv: (csv: string, name: string) => call<IssueImportResult>('POST', '/api/issues/import/csv', { csv, name }),
   /** The WhatsApp chat with the agent (server/whatsapp.ts): state, the link's QR code or pairing code, who may write. */
   /** The assistant chat on every messenger (server/channels.ts): which messengers this server offers, which are linked. */
   chat: () => call<ChatSummary>('GET', '/api/chat'),
@@ -1545,8 +1556,10 @@ export type MemoryHit = { name: string; description: string; type: string | null
 export type MemoryLint = { notes: number; bytes: number; indexBytes: number; indexOver: boolean; duplicates: { a: string; b: string; score: number }[]; noType: string[]; noDescription: string[]; tooLong: string[]; notInIndex: string[]; indexWithoutNote: string[]; gonePaths: { name: string; path: string }[]; secrets?: string[] };
 export type MemoryState = { mode: MemoryMode; setting: MemoryMode; dir: string; notes: MemoryNoteMeta[]; lint: MemoryLint; trash: { name: string; at: number }[] };
 export type Language = 'en' | 'de';
-/** The order of the person's subscriptions (Claude, ChatGPT, Google) for Automatic and when one runs out (server/fallback.ts). */
-export type Fallback = { by: 'order' | 'room'; order: string[] };
+/** The order of the person's providers (subscriptions and API keys alike) for Automatic and when one runs out (server/fallback.ts). */
+/** `modes`: the person's own switch per provider (missing = the default: subscriptions auto, everything paid per use or local ask first). */
+export type SwitchMode = 'auto' | 'ask';
+export type Fallback = { by: 'order' | 'room'; order: string[]; modes?: Record<string, SwitchMode> };
 export type KeybindingList = { keybindings: Record<string, string>; actions: { id: string; group: string; label: string; note?: string; default: string[]; keys: string[]; changed: boolean; fixed?: string; clashes: string[] }[] };
 /** A text an agent put into the person's clipboard (server/clipboard.ts). */
 export type Clip = { id: string; text: string; note: string; taskId: string; title?: string };

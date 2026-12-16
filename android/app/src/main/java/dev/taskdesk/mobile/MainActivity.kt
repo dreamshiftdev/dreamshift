@@ -676,6 +676,7 @@ class MainActivity : ComponentActivity() {
                                                 handOff = store::issueToAgent,
                                             ),
                                             handing = handingTodo,
+                                            doneMs = personal.doneWindowMs,
                                         )
                                     }
                                     Store.Tab.BOTS -> dev.taskdesk.mobile.ui.BotsScreen(

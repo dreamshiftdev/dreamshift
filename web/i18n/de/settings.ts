@@ -787,7 +787,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "AI cost": "KI-Kosten",
   "Maintenance": "Wartung",
   "Keys and tokens your agents, connectors and models use.": "Schlüssel und Tokens, die deine Agenten, Konnektoren und Modelle nutzen.",
-  "Working chats in their own tab": "Laufende Chats im eigenen Tab",
+  "Show working chats separately": "Laufende Chats getrennt anzeigen",
   "Compact long chats at": "Lange Chats kürzen bei",
   "Automatic repairs": "Automatische Reparaturen",
   "Last check-up": "Letzter Check",

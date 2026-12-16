@@ -25,3 +25,9 @@ export function readHidden(raw: string | null | undefined): SideRow[] {
 export function setHidden(list: readonly SideRow[], row: SideRow, hide: boolean): SideRow[] {
   return SIDE_ROWS.filter((r) => (r === row ? hide : list.includes(r)));
 }
+
+/** Rows whose switch lives on their own Settings page (Settings › To-dos › Show in the sidebar), not under
+ *  Settings › App › Sidebar: one switch per row. They keep the same device storage, ⌘K command and eye button. */
+export const OWN_PAGE_ROWS: readonly SideRow[] = ["todos"];
+/** The rows Settings › App › Sidebar lists. */
+export const SIDEBAR_GROUP_ROWS: readonly SideRow[] = SIDE_ROWS.filter((r) => !OWN_PAGE_ROWS.includes(r));

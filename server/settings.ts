@@ -44,7 +44,8 @@ export type McpSettings = { rules: McpRule[]; default: string[] | null };
  *  low impact (routine work, an FYI) that ends with a last line "Quiet: …" stays in the chat and the task goes back to
  *  Workflows instead of Needs you (schedgate.ts isQuietEnd, quietNote). Off: only a run with nothing to say (one "Quiet:"
  *  line) stays quiet. Each person's own, on by default. */
-/** workingChip: Working is its own tab (web, Mac app) and chip (phones), not below Needs you in Active. Each person's own, off by default. */
+/** workingChip ("Show working chats separately"): working chats get a list of their own (web: ⌘2 / G W; narrow web and Android: a
+ *  second segment), not below Needs you in Active. Each person's own, off by default. */
 /** fallback: the order of the person's subscriptions (Claude, ChatGPT, Google) for Automatic and when one runs out:
  *  their own order, or the one with the most room left (fallback.ts). Each person's own. */
 /** routeMode: how much Automatic leans to Opus: economy, balanced (default) or quality (modelroute.ts). Each person's own. */

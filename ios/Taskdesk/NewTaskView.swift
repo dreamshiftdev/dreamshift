@@ -417,6 +417,8 @@ struct SettingsView: View {
     @AppStorage(Store.autoNextKey) private var autoNext = false
     /// Settings › Chats. `-demoBehavior 1` opens it (screenshots).
     @State private var showBehavior = UserDefaults.standard.bool(forKey: "demoBehavior")
+    /// `-demoTodos 1` (simulator shots): opens Settings › To-dos at once.
+    @State private var showTodos = UserDefaults.standard.bool(forKey: "demoTodos")
     @State private var showDemoAccounts = UserDefaults.standard.string(forKey: "demoAccounts") != nil
     /// Settings › Environments (the map). `-demoEnvironments 1` opens it (screenshots).
     @State private var showEnvironments = UserDefaults.standard.bool(forKey: "demoEnvironments")
@@ -472,6 +474,7 @@ struct SettingsView: View {
         .task { if !isDemo, let api = store.api { facts = try? await FeatureFacts.load(api) } }
         .task { if !isDemo, let api = store.api { keysNeed = (try? await api.secretsNeeds()) ?? 0 } }
         .navigationDestination(isPresented: $showBehavior) { BehaviorView() }
+        .navigationDestination(isPresented: $showTodos) { TodoSettingsView() }
         .navigationDestination(isPresented: $showDemoAccounts) { AIModelsView() }
         .navigationDestination(isPresented: $showEnvironments) { DevicesView() }
         .navigationDestination(isPresented: $showNotifications) { NotificationsView() }
@@ -496,6 +499,8 @@ struct SettingsView: View {
         case "browser": return store.pairing != nil && !isDemo
         // Admins of a shared server only (GET/POST /api/people-admin refuse everyone else).
         case "people": return store.multiplayer && store.me?.admin == true && !isDemo
+        // To-dos: the person's style, groups and imports live on the server (the demo shows style and groups).
+        case "todos": return store.pairing != nil
         // Keys on a keyboard: only while one is connected (PhoneKeys.swift).
         case "keybindings": return keyboard.connected
         default: return true
@@ -506,6 +511,8 @@ struct SettingsView: View {
         switch e.id {
         case "behavior":
             NavigationLink { BehaviorView() } label: { rowLabel(e, value: behaviorSummary) }
+        case "todos":
+            NavigationLink { TodoSettingsView() } label: { rowLabel(e) }
         case "notifications":
             NavigationLink { NotificationsView() } label: { rowLabel(e, value: Push.shared.enabled ? nil : tr("Off")) }
         case "voice":
@@ -616,7 +623,7 @@ struct SettingsView: View {
     private var behaviorSummary: String {
         var on: [String] = []
         if autoNext { on.append(tr("Next chat")) }
-        if store.me?.workingChip == true { on.append(tr("Working chip")) }
+        if store.me?.workingChip == true { on.append(tr("Working separately")) }
         return on.isEmpty ? tr("Default") : on.joined(separator: " · ")
     }
 }
@@ -798,7 +805,7 @@ struct AppView: View {
                 Text(error ?? tr("Language: on all your devices."))
             }
             Section {
-                ForEach(SideRow.allCases) { row in
+                ForEach(SideRow.sidebarGroup) { row in
                     Toggle(tr(row.label), isOn: Binding(
                         get: { SideHide.isShown(SideHide.read(hiddenSectionsRaw), row) },
                         set: { on in
@@ -906,18 +913,7 @@ struct BehaviorView: View {
                     }
                 }
             } header: { Text(tr(B.taskList)) } footer: {
-                Text(chipError ?? tr("Working: its own chip next to Needs you. Bots: off hides them for you, your Bots keep waking up. Only my chats: no Mine / Everyone switch. On all your devices."))
-            }
-            // To-dos (web/issues.ts todoStyle): a plain checklist or the advanced page; an older server does not send it.
-            if let style = personal?.todoStyle {
-                Section {
-                    Picker(tr(B.todoStyle), selection: Binding(get: { IssueRules.simpleStyle(style) ? "simple" : "advanced" }, set: { v in Task { await setPersonal("todoStyle", v) } })) {
-                        Text(tr("Simple")).tag("simple")
-                        Text(tr("Advanced")).tag("advanced")
-                    }
-                } header: { Text(tr(B.todos)) } footer: {
-                    Text(tr("Simple: a plain checklist by due date. Advanced: like Linear, with a board, status, priority and tags. Your own setting, on all your devices"))
-                }
+                Text(chipError ?? tr("Working separately: a list of their own next to Needs you. Bots: off hides them for you, your Bots keep waking up. Only my chats: no Mine / Everyone switch. On all your devices."))
             }
             Section {
                 if personal != nil {

@@ -319,6 +319,8 @@ struct AIModelsView: View {
     @State private var use: ModelRows.Pick?
     @State private var subs: [String] = []
     @State private var fallback: PersonalSettings.Fallback?
+    /// Every provider's effective switch mode ("auto": Taskdesk moves a task there by itself, "ask": only after you approve it).
+    @State private var switchModes: [String: String] = [:]
     @State private var routeMode: String?
     /// Compact long chats at 1M (true) or 400k (false); nil: not read yet.
     @State private var fullContext: Bool?
@@ -542,7 +544,7 @@ struct AIModelsView: View {
         }
     }
 
-    // MARK: - The top block: Add provider, Preferred AI model, Automatic choice prefers, Priority of usage of subscriptions
+    // MARK: - The top block: Add provider, Preferred AI model, Automatic choice prefers, Priority of usage
 
     @ViewBuilder private var topBlock: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1055,7 +1057,7 @@ struct AIModelsView: View {
         let ready = readySubs
         VStack(alignment: .leading, spacing: 8) {
             Text(tr(A.subscriptionOrder)).font(.subheadline).foregroundStyle(Palette.ink)
-            Picker(tr("Which subscription goes next"), selection: Binding(get: { by }, set: { b in Task { await saveFallback(["by": b]) } })) {
+            Picker(tr("Which provider goes next"), selection: Binding(get: { by }, set: { b in Task { await saveFallback(["by": b]) } })) {
                 Text(tr("Your order")).tag("order")
                 Text(tr("Most room left")).tag("room")
             }
@@ -1065,6 +1067,10 @@ struct AIModelsView: View {
                     Text("\(i + 1)").font(.caption.monospacedDigit()).foregroundStyle(Palette.inkFaint) // i18n-ignore
                     Text(subName(id)).font(.subheadline).foregroundStyle(Palette.ink).lineLimit(1)
                     Spacer(minLength: 4)
+                    let ask = (switchModes[id] ?? "auto") == "ask"
+                    Button { Task { await setMode(id, ask ? "auto" : "ask") } } label: { Text(ask ? tr("Ask first") : tr("Auto")).font(.caption) }
+                        .buttonStyle(.bordered).controlSize(.mini)
+                        .accessibilityLabel(ask ? tr("Asks first before it is used. Click to let Taskdesk switch to it automatically.") : tr("Taskdesk switches to it automatically. Click to ask first instead."))
                     Button { Task { await move(id, -1) } } label: { Image(systemName: "arrow.up") }
                         .buttonStyle(.borderless).disabled(i == 0).accessibilityLabel(tr("Move up"))
                     Button { Task { await move(id, 1) } } label: { Image(systemName: "arrow.down") }
@@ -1072,10 +1078,20 @@ struct AIModelsView: View {
                 }
             }
             Text(by == "room"
-                 ? tr("Automatic picks among these, and when one runs out the next takes over: the one with the most usage left (your order breaks ties). Pay-per-use providers and local models only run when you pick them.")
-                 : tr("Automatic picks among these, and when one runs out the next takes over: the first one in this order with room. Pay-per-use providers and local models only run when you pick them."))
+                 ? tr("Subscriptions and API keys are equals. Automatic walks down this list, and when one runs out the next one that switches automatically takes over: the one with the most usage left (your order breaks ties). It stops at one that asks first; after you approve it, it goes on in this order.")
+                 : tr("Subscriptions and API keys are equals. Automatic walks down this list, and when one runs out the next one that switches automatically takes over. It stops at one that asks first; after you approve it, it goes on in this order. Subscriptions switch automatically by default, API keys ask first."))
                 .font(.caption).foregroundStyle(Palette.inkFaint).fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// One provider's switch mode (web/SubscriptionOrder.tsx `setMode`): only the person's own setting changes, the order stays.
+    private func setMode(_ id: String, _ mode: String) async {
+        let was = switchModes
+        switchModes[id] = mode
+        var modes = fallback?.modes ?? [:]
+        modes[id] = mode
+        let ok = await saveFallback(["modes": modes])
+        if !ok { switchModes = was }
     }
 
     private func subName(_ id: String) -> String {
@@ -1129,7 +1145,7 @@ struct AIModelsView: View {
     @discardableResult private func saveFallback(_ change: [String: Any]) async -> Bool {
         guard let api = store.api else { return false }
         let was = fallback
-        if let by = change["by"] as? String { fallback = .init(by: by, order: fallback?.order ?? []) }
+        if let by = change["by"] as? String { fallback = .init(by: by, order: fallback?.order ?? [], modes: fallback?.modes) }
         do {
             let r = try await api.setPersonal("fallback", change)
             if let f = r.fallback { fallback = f }
@@ -1183,6 +1199,7 @@ struct AIModelsView: View {
                             use = page.use
                             if let s = page.subscriptions { subs = s }
                             if let f = page.fallback { fallback = f }
+                            if let m = page.switchModes { switchModes = m }
                         }
                     }
                 } catch {
@@ -1217,6 +1234,7 @@ struct ProvidersPage: Decodable {
     var use: ModelRows.Pick?
     var subscriptions: [String]?
     var fallback: PersonalSettings.Fallback?
+    var switchModes: [String: String]?
 }
 
 extension API {

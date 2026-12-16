@@ -51,7 +51,7 @@ import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { dropModels, setLocalKey, storeKeyFor } from '../providers.ts';
 import { openTerminal, terminalOutput, writeTerminal } from '../terminal.ts';
 import { PASTE_CODE, providerSignInOf } from '../providersignin.ts';
-import { autoStart, defaultProvider, invalidateClaudeLogin, subscriptionsFor, subscriptionsShown } from '../modelready.ts';
+import { autoStart, defaultProvider, invalidateClaudeLogin, subscriptionsFor, subscriptionsShown, switchModes } from '../modelready.ts';
 import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
 import { MAC_PLACE, macAgentProblem } from '../macplace.ts';
@@ -371,12 +371,14 @@ export function register(router: Router) {
             routeMode: getSettings().routeMode ?? 'balanced',
             subscriptions: subscriptionsShown(ctx.person).map((p) => p.id),
             fallback: getSettings(ctx.person).fallback,
+            switchModes: switchModes(ctx.person),
           });
         return json(res, 200, {
           providers: foldAccounts(await Promise.all(listProviders().map((p) => providerStatus(p, ctx.person).then((st) => withLimit(st, ctx.person)))), ctx.person),
           use: shownUse(getSettings().use),
           subscriptions: subscriptionsShown(ctx.person).map((p) => p.id),
           fallback: getSettings(ctx.person).fallback,
+          switchModes: switchModes(ctx.person),
         });
       }
       if (method === 'POST') {

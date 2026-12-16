@@ -272,6 +272,8 @@ export const UNDO_TABLE: Record<string, Entry> = {
   revokeWebhook: { what: () => t("Revoked a webhook"), why: SECURITY },
   // To-do labels (the To-dos page)
   importLinear: { what: () => t("Imported from Linear"), why: () => t("Delete the to-dos you do not want.") },
+  importGithub: { what: () => t("Imported from GitHub"), why: () => t("Delete the to-dos you do not want.") },
+  importCsv: { what: () => t("Imported a CSV file"), why: () => t("Delete the to-dos you do not want.") },
   deleteIssueLabel: { what: () => t("Deleted a label"), why: () => t("Make it again; to-dos lost it.") },
 };
 
@@ -302,6 +304,8 @@ export const NO_STEP = [
   "onboardingStep",
   // The bug report preview (web/BugReport.tsx): it only builds the report to show; nothing is sent or saved.
   "bugPreview",
+  // A CSV file's preview in Settings › To-dos › Import to-dos (web/TodoSettings.tsx): it only reads the file; nothing is added.
+  "previewCsv",
   // A closed Add phone box drops its typed phone code (server/paircodes.ts): a code shown again is a new one.
   "meshJoinDrop",
   // A widget page's preview address: only adds the page to the task's page list in the local browser, like opening it.

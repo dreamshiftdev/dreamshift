@@ -17,6 +17,13 @@ enum class SideRow(val id: String, val label: String) {
     SCHEDULED("scheduled", SettingsTree.App.SCHEDULED),
     TODOS("todos", SettingsTree.App.TODOS),
     BOTS("bots", SettingsTree.App.BOTS),
+    ;
+
+    companion object {
+        /** The rows Settings › App › Sidebar lists: To-dos has its one switch on Settings › To-dos (web/sidehide.ts
+         *  SIDEBAR_GROUP_ROWS); its saved hide stays the same. */
+        val sidebarGroup: List<SideRow> get() = entries.filter { it != TODOS }
+    }
 }
 
 /**
