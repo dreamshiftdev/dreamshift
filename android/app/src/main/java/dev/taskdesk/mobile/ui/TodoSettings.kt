@@ -2,6 +2,9 @@ package dev.taskdesk.mobile.ui
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import dev.taskdesk.mobile.R
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -87,12 +90,12 @@ private val GROUP_COLORS = listOf("#2563eb", "#16a34a", "#d97706", "#9333ea", "#
 private fun colorOf(hex: String): Color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color.Gray)
 
 /** A source in the order the page lists it, with its one line when it has not run yet (web SOURCES). */
-private class Source(val id: String, val label: String, val about: String)
+private class Source(val id: String, val label: String, val about: String, val logo: Int, val tinted: Boolean)
 
 private val SOURCES = listOf(
-    Source("linear", SettingsTree.TodoImport.LINEAR, "With your own Linear API key"), // i18n-ignore: translated where shown
-    Source("github", SettingsTree.TodoImport.GITHUB, "With your GitHub login"), // i18n-ignore: translated where shown
-    Source("csv", SettingsTree.TodoImport.CSV, "Jira, Asana, Trello, ClickUp, Notion"), // i18n-ignore: translated where shown
+    Source("linear", SettingsTree.TodoImport.LINEAR, "With your own Linear API key", R.drawable.logo_src_linear, false), // i18n-ignore: translated where shown
+    Source("github", SettingsTree.TodoImport.GITHUB, "With your GitHub login", R.drawable.logo_src_github, true), // i18n-ignore: translated where shown
+    Source("csv", SettingsTree.TodoImport.CSV, "Jira, Asana, Trello, ClickUp, Notion", R.drawable.logo_src_csv, true), // i18n-ignore: translated where shown
 )
 
 private fun failed(e: Throwable) = Note(false, e.message ?: tr("Did not work"))
@@ -161,6 +164,13 @@ private fun TwoLineRow(title: String, sub: String? = null, enabled: Boolean = tr
 /** A short note that only says something (a hint under a block, a problem). */
 @Composable
 private fun Hint(text: String) = SetFoot(text)
+
+/** A source's logo: Linear's own colours, GitHub's mark and the paper clip in the ink colour (web: the logos in TodoSettings.tsx). */
+@Composable
+private fun SourceLogo(s: Source) {
+    val m = Modifier.size(22.dp)
+    if (s.tinted) Icon(painterResource(s.logo), null, tint = LocalPalette.current.ink, modifier = m) else Image(painterResource(s.logo), null, modifier = m)
+}
 
 // ---------- Settings › To-dos ----------
 
@@ -376,7 +386,7 @@ internal fun TodoImportPage(call: SettingsCall, offline: Boolean, onBack: () -> 
         NoteRow(note)
         Spacer8()
         SOURCES.forEach { s ->
-            TwoLineRow(tr(s.label), status?.let { stateLine(it.of(s.id), s.about) } ?: tr(s.about), onClick = { note = null; source = s.id })
+            TwoLineRow(tr(s.label), status?.let { stateLine(it.of(s.id), s.about) } ?: tr(s.about), onClick = { note = null; source = s.id }, lead = { SourceLogo(s) })
         }
     }
 }

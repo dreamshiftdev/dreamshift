@@ -84,10 +84,14 @@ extension API {
 enum TodoImportWords {
     /// The sources in the order the page lists them, with their one line.
     static let sources: [(id: String, label: String, about: String, icon: String)] = [
-        ("linear", SettingsTree.TodoImport.linear, "With your own Linear API key", "line.3.horizontal.decrease.circle"), // i18n-ignore: tr() where shown
-        ("github", SettingsTree.TodoImport.github, "With your GitHub login", "chevron.left.forwardslash.chevron.right"), // i18n-ignore: tr() where shown
+        ("linear", SettingsTree.TodoImport.linear, "With your own Linear API key", "logo-src-linear"), // i18n-ignore: tr() where shown
+        ("github", SettingsTree.TodoImport.github, "With your GitHub login", "logo-src-github"), // i18n-ignore: tr() where shown
         ("csv", SettingsTree.TodoImport.csv, "Jira, Asana, Trello, ClickUp, Notion", "tablecells"), // i18n-ignore: tr() where shown
     ]
+    /// A source's logo: Linear's and GitHub's own (Assets, from web/public/connectors), else an SF Symbol.
+    @ViewBuilder static func icon(_ name: String) -> some View {
+        if name.hasPrefix("logo-") { Image(name).resizable().scaledToFit().frame(width: 22, height: 22).foregroundStyle(Palette.ink) } else { Image(systemName: name) }
+    }
     /// The web's group colours (web/todos.ts GROUP_COLORS).
     static let colors = ["#2563eb", "#16a34a", "#d97706", "#9333ea", "#dc2626", "#0891b2", "#db2777", "#65a30d"] // i18n-ignore: colours
 
@@ -381,7 +385,7 @@ struct TodoImportView: View {
                         Label {
                             Text(tr(s.label))
                             Text(status.map { TodoImportWords.stateLine($0.of(s.id), about: s.about) } ?? tr(s.about))
-                        } icon: { Image(systemName: s.icon) }
+                        } icon: { TodoImportWords.icon(s.icon) }
                     }
                 }
             } footer: {
@@ -394,7 +398,8 @@ struct TodoImportView: View {
     }
 
     private func load() async {
-        guard let api = store.api else { return }
+        // The demo has no server to ask: the rows show what each source needs.
+        guard let api = store.api, store.pairing?.isDemo != true else { return }
         do { status = try await api.todoImportStatus(); error = nil } catch { self.error = error.localizedDescription }
     }
 }
