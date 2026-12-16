@@ -482,14 +482,14 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .attach-meta { font-size: var(--fs-xs); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .attach.bad .attach-meta { color: var(--danger, #dc2626); }
 /* Images in the composer: tiles like Conductor's (a click opens them full size; number, × on hover). */
-.attach-tile { position: relative; flex: none; width: 132px; height: 72px; border-radius: 10px; }
+.attach-tile { position: relative; isolation: isolate; flex: none; width: 132px; height: 72px; border-radius: 10px; }
 .attach-tile-open { display: block; width: 100%; height: 100%; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); cursor: zoom-in; transition: border-color .15s ease, box-shadow .15s ease; }
 .attach-tile-open img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
 .attach-tile:hover .attach-tile-open, .attach-tile-open:focus-visible { border-color: var(--ink-faint); box-shadow: 0 0 0 1px var(--ink-faint); outline: none; }
 .attach-tile.busy .attach-tile-open img { opacity: .55; }
 .attach-tile.bad .attach-tile-open { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
-.count.attach-tile-n { position: absolute; z-index: 81; left: 6px; bottom: 6px; color: var(--on-tile); background: rgb(20 18 16 / .7); pointer-events: none; }
-.attach-tile-x { position: absolute; z-index: 81; top: 5px; right: 5px; width: 22px; height: 22px; padding: 0; display: grid; place-items: center; border: 1px solid rgb(255 255 255 / .18); border-radius: 50%; background: #1c1917; color: #f4f2ee; cursor: pointer; opacity: 0; transform: scale(.85); transition: opacity .12s ease, transform .15s ease; }
+.count.attach-tile-n { position: absolute; z-index: 1; left: 6px; bottom: 6px; color: var(--on-tile); background: rgb(20 18 16 / .7); pointer-events: none; }
+.attach-tile-x { position: absolute; z-index: 1; top: 5px; right: 5px; width: 22px; height: 22px; padding: 0; display: grid; place-items: center; border: 1px solid rgb(255 255 255 / .18); border-radius: 50%; background: #1c1917; color: #f4f2ee; cursor: pointer; opacity: 0; transform: scale(.85); transition: opacity .12s ease, transform .15s ease; }
 .attach-tile-x svg { width: 12px; height: 12px; }
 .attach-tile:hover .attach-tile-x, .attach-tile-x:focus-visible { opacity: 1; transform: scale(1); }
 @media (hover: none) { .attach-tile-x { opacity: 1; transform: none; } }
@@ -592,7 +592,7 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .pick-note kbd { font: 600 10px/1 var(--font-mono); padding: 2px 4px; border-radius: var(--radius-2xs); box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
 .attach-tile.picked { box-shadow: 0 0 0 2px rgb(47 111 235 / .55); }
 .attach-tile.picked .attach-tile-open img { object-fit: contain; object-position: center; background: repeating-conic-gradient(var(--surface-hover) 0 25%, var(--surface) 0 50%) 0 0 / 12px 12px; }
-.attach-tile-pick { position: absolute; z-index: 81; right: 6px; bottom: 6px; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; color: #fff; background: #2f6feb; pointer-events: none; }
+.attach-tile-pick { position: absolute; z-index: 1; right: 6px; bottom: 6px; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; color: #fff; background: #2f6feb; pointer-events: none; }
 .attach-tile-pick svg { width: 12px; height: 12px; }
 .attach.picked .attach-icon { color: #2f6feb; }
 .attach.picked { border-color: rgb(47 111 235 / .45); }

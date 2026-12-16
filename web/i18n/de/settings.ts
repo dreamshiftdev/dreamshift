@@ -903,6 +903,9 @@ export const DE_SETTINGS: Record<string, string> = {
   "Zoom": "Zoom",
   "Show the map full size · F": "Karte groß anzeigen · F",
   "SSH to {name}": "SSH-Verbindung zu {name}",
+  "Rename {name}": "{name} umbenennen",
+  "Choose a new name for this device.": "Wähle einen neuen Namen für dieses Gerät.",
+  "Renamed to {name}.": "In {name} umbenannt.",
   // Settings › AI cost (web/Usage.tsx)
   "Subscription": "Abo",
   "Pay per use": "Nach Nutzung",
