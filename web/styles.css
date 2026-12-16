@@ -2602,7 +2602,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-groups header .hint { max-width: 380px; }
 .is-grow { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
 .is-grow .is-inline-input:not(.key) { flex: 1; min-width: 0; }
-.is-grow .n { font-size: var(--fs-2xs); color: var(--ink-faint); white-space: nowrap; }
+/* Room for a 4-digit count, right-aligned, so "open" lines up in every row. */
+.is-grow .n { font-size: var(--fs-2xs); color: var(--ink-faint); white-space: nowrap; min-width: 9ch; text-align: right; font-variant-numeric: tabular-nums; flex: none; }
 .is-colors { display: inline-flex; gap: 3px; }
 .is-colors button { width: 14px; height: 14px; border-radius: var(--radius-2xs); border: 0; padding: 0; opacity: 0.55; }
 .is-colors button[data-state="checked"] { opacity: 1; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--ink); }
