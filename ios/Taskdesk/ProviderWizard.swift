@@ -39,6 +39,7 @@ struct ProviderSignInState: Codable, Equatable {
     var url: String?
     var code: String?
     var pasteCode: Bool
+    var verify: Bool?
     var done: Bool
     var ok: Bool
     var error: String?
@@ -910,13 +911,19 @@ struct ProviderSignInCard: View {
             } else if busy || state == nil || (state?.url == nil && state?.done != true) {
                 ShimmerText(tr("Getting the sign-in link…"), font: .footnote)
             } else if let s = state {
-                if s.done {
-                    if s.ok {
-                        ShimmerText(tr("Checking…"), font: .footnote)
-                    } else {
-                        Text(s.error?.isEmpty == false ? s.error! : tr("The sign-in did not finish.")).font(.footnote).foregroundStyle(Palette.danger)
-                        Button(action: start) { signInPill(tr("Try again"), primary: false) }.buttonStyle(PressableStyle())
+                if s.done && s.ok {
+                    ShimmerText(tr("Checking…"), font: .footnote)
+                } else if s.verify == true {
+                    if let url = s.url, let u = URL(string: url) {
+                        Button { openURL(u) } label: { signInPill(tr("Open sign-in page"), primary: true) }
+                            .buttonStyle(PressableStyle())
                     }
+                    Text(tr("Verify your Google account in your browser (Google may ask you to scan a QR code with your phone), then check again."))
+                        .font(.caption).foregroundStyle(Palette.inkMuted)
+                    Button(action: start) { signInPill(tr("Check again"), primary: false) }.buttonStyle(PressableStyle())
+                } else if s.done {
+                    Text(s.error?.isEmpty == false ? s.error! : tr("The sign-in did not finish.")).font(.footnote).foregroundStyle(Palette.danger)
+                    Button(action: start) { signInPill(tr("Try again"), primary: false) }.buttonStyle(PressableStyle())
                 } else {
                     if let url = s.url, let u = URL(string: url) {
                         Button { openURL(u) } label: { signInPill(tr("Open sign-in page"), primary: true) }

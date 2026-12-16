@@ -603,6 +603,7 @@ data class ChatEvent(
     val url: String? = null,
     val code: String? = null,
     val pasteCode: Boolean = false,
+    val verify: Boolean = false,
     val done: Boolean = false,
     val ok: Boolean = false,
     val error: String? = null,

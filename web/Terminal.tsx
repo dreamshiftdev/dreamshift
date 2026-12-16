@@ -6,6 +6,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { wsUrl } from './api.ts';
 import { terminalLinks, signInFrom, type SignIn } from './termlinks.ts';
+import { tourSignIn } from './tourSignIn.ts';
 import { isPasteKey } from './termkeys.ts';
 import { useT } from './i18n.ts';
 import { Button, Shimmer } from './ui.tsx';
@@ -22,7 +23,7 @@ export function TerminalPane({ spec, onClose, docked = false, hidden = false }: 
   const ref = useRef<HTMLDivElement>(null);
   const [exit, setExit] = useState<number | null>(null);
   // A sign-in link (and a device code) in the output: shown above it as a button and a copy line (web/termlinks.ts).
-  const [signIn, setSignIn] = useState<SignIn | null>(null);
+  const [signIn, setSignIn] = useState<(SignIn & { verify?: boolean }) | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -82,7 +83,8 @@ export function TerminalPane({ spec, onClose, docked = false, hidden = false }: 
         term.write(msg.data);
         out = (out + msg.data).slice(-20_000);
         const found = signInFrom(out);
-        setSignIn((was) => (found && (found.url !== was?.url || found.code !== was?.code) ? found : was));
+        const verify = !!tourSignIn(out, 'antigravity')?.verify;
+        setSignIn((was) => (found && (found.url !== was?.url || found.code !== was?.code || verify !== !!was?.verify) ? { ...found, ...(verify ? { verify: true } : {}) } : was));
       }
       if (msg.type === 'exit') setExit(msg.code);
     };
@@ -121,7 +123,7 @@ export function TerminalPane({ spec, onClose, docked = false, hidden = false }: 
           {tr("Close")}
         </Button>
       </div>
-      {signIn && exit === null && (
+      {signIn && (exit === null || (exit !== 0 && signIn.verify)) && (
         <div className="term-signin">
           <Button variant="primary" size="sm" onClick={() => openUrl(signIn.url)} data-tip={signIn.url}>
             {tr("Open sign-in page")}
@@ -143,7 +145,11 @@ export function TerminalPane({ spec, onClose, docked = false, hidden = false }: 
               </Button>
             </>
           ) : (
-            <span className="term-signin-text">{tr("Sign in there, then come back here.")}</span>
+            <span className="term-signin-text">
+              {signIn.verify
+                ? tr("Verify your Google account in your browser (Google may ask you to scan a QR code with your phone), then check again.")
+                : tr("Sign in there, then come back here.")}
+            </span>
           )}
         </div>
       )}

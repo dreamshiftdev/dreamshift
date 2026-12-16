@@ -80,7 +80,7 @@ export const googleModels = <T extends { id: string }>(list: T[]): T[] => list.f
 export const googleUsage = (list: UsageWindow[]): UsageWindow[] => list.filter((u) => /gemini/i.test(u.group));
 
 /** agy says it has no sign-in. */
-export const GOOGLE_VERIFICATION = /\bVALIDATION_REQUIRED\b|verify your (?:google )?account|reauth required by Google Workspace/i;
+export { GOOGLE_VERIFICATION } from '../web/tourSignIn.ts';
 export const NOT_SIGNED_IN = /sign in|authentication required|not (logged|signed) in|log in to/i;
 
 /**

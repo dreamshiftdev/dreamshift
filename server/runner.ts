@@ -7313,6 +7313,15 @@ export function googleVerificationAt(p: Provider, person: string | null) {
   return latest;
 }
 
+/** A real prompt on this Antigravity account succeeded: clear older verification holds so status and resume pass. */
+export function confirmGoogleVerification(p: Provider, person: string | null, verifiedThrough: number) {
+  if (p.kind !== 'antigravity' || verifiedThrough <= 0) return;
+  for (const t of listTasks()) {
+    if (t.provider === p.id && (t.owner ?? null) === person && t.googleVerificationAt && t.googleVerificationAt <= verifiedThrough && fitsTask(p, t))
+      updateTask(t.id, { googleVerificationAt: null });
+  }
+}
+
 // Only an explicit Google verification challenge warrants a model check. Reuse the sign-in
 // prompt, never a task message or an API key. Back off while the challenge remains open.
 async function confirmGoogle(p: Provider, person: string | null) {

@@ -134,6 +134,7 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Use a sign-in code instead": "Stattdessen einen Anmeldecode nutzen",
   "Authorization code": "Autorisierungscode",
   "Sign in with Google, then paste the code here.": "Melde dich bei Google an und füge den Code hier ein.",
+  "Verify your Google account in your browser (Google may ask you to scan a QR code with your phone), then check again.": "Bestätige dein Google-Konto im Browser (Google bittet dich ggf., einen QR-Code mit dem Handy zu scannen) und prüfe dann erneut.",
   "Code from the sign-in page": "Code von der Anmeldeseite",
   "Send again": "Erneut senden",
   "Checking authorization code…": "Autorisierungscode wird geprüft…",
