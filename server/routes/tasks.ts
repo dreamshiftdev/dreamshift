@@ -1202,6 +1202,13 @@ export function register(router: Router) {
       // The whole task (the list leaves out its session details, tasklist.ts): the open task's chat and panel.
       if (method === 'GET' && action === undefined && parts.length === 3) return can(ctx, task, 'read') ? json(res, 200, task) : json(res, 404, { error: 'No such chat' });
       if (method === 'GET' && action === 'events') {
+        // One tool step's raw JSON input for "Copy the input as JSON" on the phones (mobile.ts slimEvents omits `input`).
+        if (parts.length === 6 && parts[5] === 'input') {
+          const ev = getEvents(task.id).find((e) => e.id === parts[4]);
+          if (!ev || ev.kind !== 'tool' || ev.hidden) return json(res, 404, { error: 'No such step' });
+          return json(res, 200, { input: ev.input });
+        }
+        if (parts.length !== 4) return json(res, 404, { error: 'Not found' });
         // `?since=<version>`: only what changed after that version (a reconnect, web/chatload.ts). `?limit=N`
         // (`tail` is its older name) with `before=<event id>`: a page, the chat's end without `before` (loading a chat
         // ahead, older pages as the person scrolls up). `?v=1`: the whole chat with its version. None: the whole chat
