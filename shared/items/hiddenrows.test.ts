@@ -22,6 +22,11 @@ test('usage-limit move: the agent note right after its activity row is hidden', 
   assert.ok(hiddenRow(signedOut, moved));
   // An old stored event: "task" instead of "chat", with its label already set.
   assert.ok(hiddenRow({ ...note, text: note.text.replace('chat', 'task'), labelKey: '{from} ran out of quota ({why}). Taskdesk moved this task to {to}. Continue where you stopped.', labelVars: { from: 'OpenAI Codex', why: 'x', to: 'Google Antigravity 2' } }, moved));
+  // The automatic fallback's move note ("{to} has room while {from} is at its usage limit…").
+  const fallback = { ...note, at: 1020, text: 'Google Antigravity 2 has room while OpenAI Codex is at its usage limit. Taskdesk moved this chat to Google Antigravity 2. Continue where you stopped.' };
+  assert.ok(hiddenRow(fallback, moved));
+  assert.ok(hiddenRow({ ...fallback, labelKey: '{to} has room while {from} is at its usage limit. Taskdesk moved this task to {to}. Continue where you stopped.', labelVars: { from: 'OpenAI Codex', to: 'Google Antigravity 2' } }, moved));
+  assert.ok(!hiddenRow({ ...fallback, text: fallback.text.replace('OpenAI Codex', 'Claude') }, moved), 'another move');
 });
 
 test('usage-limit move: the note stays when it is the only row of the move', () => {

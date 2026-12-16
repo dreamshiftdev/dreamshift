@@ -5,8 +5,9 @@
 // 1. Codex's warning about the hook-trust flag Taskdesk itself sets (server/codexhooks.ts): `codex exec` prints it
 //    twice at the start of every turn. It says nothing to the person.
 // 2. The message Taskdesk sends the agent after a usage-limit move ("{from} ran out of quota (…). Taskdesk moved this
-//    chat to {to}. Continue where you stopped."), when the activity row of that move ("Moved from {from} to {to}: …")
-//    comes right before it: both say the same, so the activity row alone shows.
+//    chat to {to}. Continue where you stopped.", or the automatic fallback's "{to} has room while {from} is at its
+//    usage limit. Taskdesk moved this chat to {to}…"), when the activity row of that move ("Moved from {from} to {to}:
+//    …") comes right before it: both say the same, so the activity row alone shows.
 import { noteItem } from './noteitem.ts';
 
 type Ev = { kind?: unknown; text?: unknown; by?: unknown; act?: unknown; at?: unknown; labelKey?: unknown; labelVars?: unknown } & Record<string, unknown>;
@@ -21,6 +22,7 @@ export const isOwnFlagNotice = (text: unknown): boolean => typeof text === 'stri
 const MOVE_KEYS = new Set([
   '{from} ran out of quota ({why}). Taskdesk moved this task to {to}. Continue where you stopped.',
   '{from} is signed out ({why}). Taskdesk moved this task to {to}. Continue where you stopped.',
+  '{to} has room while {from} is at its usage limit. Taskdesk moved this task to {to}. Continue where you stopped.',
 ]);
 /** How far apart the activity row and the message may be (runner.ts writes them one after the other). */
 const ECHO_MS = 60_000;
