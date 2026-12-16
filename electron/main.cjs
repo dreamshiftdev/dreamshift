@@ -178,7 +178,9 @@ function setPref(key, value) {
 // The menus, dialogs and start pages follow the language the page uses (web/i18n.ts tells it through preload's
 // setLanguage); kept in prefs.json so the start page before the server answers speaks it too.
 i18n.setLang(readPrefs().lang);
+const { installFrontGuard } = require('./frontguard.cjs');
 let win = null;
+let guardAutoRaise;
 let dict = null;
 
 function halves() {
@@ -300,10 +302,6 @@ ipcMain.on('window:clicked', (e) => {
   w.focus();
 });
 
-// A task newly needs the person (web/App.tsx, Settings › Chats › "Bring Taskdesk to the front", on by default):
-// the window that asked comes to the front. Only the main window's top frame may ask, and
-// nothing happens while Taskdesk is already the active app (no jumping while the person works in it). Answers true
-// when it brought the window forward: the page then opens the task that needs the person, and only then.
 // A picture of the window for a bug report (web/BugReport.tsx): JPEG, longest side at most 2000 px. Only the app's own
 // windows ask (the page itself, not a frame in it).
 ipcMain.handle('window:capture', async (e) => {
@@ -334,10 +332,12 @@ ipcMain.handle('clipboard:write', (e, text) => {
   return true;
 });
 
+// Only a new Needs you task with automatic raising enabled can arm the keyboard guard.
 ipcMain.handle('window:front', (e) => {
   const w = BrowserWindow.fromWebContents(e.sender);
   if (!w || w.isDestroyed() || w !== win || !e.senderFrame || e.senderFrame.parent) return false;
   if (appActive()) return false;
+  guardAutoRaise();
   if (w.isMinimized()) w.restore();
   // app.focus({ steal: true }) does nothing on current macOS (apps may no longer take the focus themselves), so the
   // app asks Launch Services, like a click on its Dock icon: `open -a` on its own bundle activates this running app.
@@ -876,7 +876,7 @@ app.on('web-contents-created', (_e, contents) => {
   if (contents.getType() !== 'webview') return;
   // Keys inside the preview's page never reach Taskdesk's page: ⌘[ / ⌘] go back and forward here, like Chrome.
   contents.on('before-input-event', (ev, input) => {
-    if (input.type !== 'keyDown' || !(input.meta || input.control) || input.alt || input.shift) return;
+    if (ev.defaultPrevented || input.type !== 'keyDown' || !(input.meta || input.control) || input.alt || input.shift) return;
     const h = contents.navigationHistory;
     if (input.key === '[' && h.canGoBack()) h.goBack();
     else if (input.key === ']' && h.canGoForward()) h.goForward();
@@ -1394,6 +1394,7 @@ let mainOpened = false; // the main window was opened in this run (lifecycle.aft
 function createWindow() {
   mainOpened = true;
   win = new BrowserWindow(mainWindowOptions(startBounds(), path.join(__dirname, 'preload.cjs'), undefined, undefined, nativeTheme.shouldUseDarkColors));
+  guardAutoRaise = installFrontGuard(win);
   taskbarDetails(win);
   win.once('ready-to-show', () => {
     showMainWindow(win, startBounds());
