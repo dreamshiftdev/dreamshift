@@ -6,6 +6,7 @@
 // (tested in demo.test.ts); web/demomode.ts puts them between the app and the network.
 import data from './demo.json' with { type: 'json' };
 import { t as tr } from './i18n.ts';
+import { matches } from './search.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Obj = Record<string, any>;
@@ -24,6 +25,8 @@ export type DemoState = {
   workUntil: Record<string, number>;
   settings: Obj;
   n: number;
+  /** The welcome tour's practice: work never ends, so no task comes back into Needs you while someone practises. */
+  still?: boolean;
 };
 
 /** The answer to one call: the status and the JSON the service would send. */
@@ -98,6 +101,7 @@ export function seed(now: number, d: DemoData = data): DemoState {
 /** The tasks whose demo work is over come back with the done card, as an agent would. Returns their ids. */
 export function finishWork(s: DemoState, now: number, d: DemoData = data): string[] {
   const done: string[] = [];
+  if (s.still) return done;
   for (const [id, until] of Object.entries(s.workUntil)) {
     if (until > now) continue;
     delete s.workUntil[id];
@@ -113,6 +117,7 @@ export function finishWork(s: DemoState, now: number, d: DemoData = data): strin
 
 /** When the next working task comes back, or null. */
 export const nextFinish = (s: DemoState): number | null => {
+  if (s.still) return null;
   const at = Object.values(s.workUntil);
   return at.length ? Math.min(...at) : null;
 };
@@ -123,7 +128,7 @@ const missing = (what = 'Not in the demo'): DemoAnswer => ({ status: 404, body: 
 function newTask(s: DemoState, now: number, prompt: string, cwd: unknown, d: DemoData): Obj {
   s.n += 1;
   const id = `t${s.n}`;
-  const title = (prompt.split('\n')[0] || 'New task').slice(0, 48);
+  const title = (prompt.split('\n')[0] || 'New chat').slice(0, 48);
   const t: Obj = { id, title, cwd: typeof cwd === 'string' && cwd ? cwd : `${d.dir}api`, status: 'working', busy: true, updatedAt: now, now: { text: d.newTaskNow } };
   s.tasks.unshift(t);
   s.events[id] = [{ id: `u${s.n}`, at: now, kind: 'user', text: prompt, by: 'person', mode: 'continue' }];
@@ -149,8 +154,8 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
       case '/api/tasks':
         return ok(q.get('archived') === 'none' ? activeList(s, now) : s.tasks);
       case '/api/tasks/archive': {
-        const words = (q.get('q') ?? '').toLowerCase();
-        return ok({ tasks: s.tasks.filter((t) => t.status === 'archived' && String(t.title).toLowerCase().includes(words)), next: null });
+        const query = q.get('q') ?? '';
+        return ok({ tasks: s.tasks.filter((t) => t.status === 'archived' && matches([t.title, t.prompt, t.brief, t.cwd, t.id], query)), next: null });
       }
       case '/api/me':
         return ok({ person: d.person.id, name: d.person.name, multiplayer: false, admin: true, demo: true });
@@ -227,7 +232,7 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
   if (url === '/api/tasks' && method === 'POST') {
     const todo = b.todo as Obj | undefined;
     const own = todo?.id ? s.todos.find((x) => x.id === todo.id) : undefined;
-    return ok(newTask(s, now, String(own?.text ?? (typeof b.prompt === 'string' && b.prompt.trim() ? b.prompt : 'New task')), b.cwd, d));
+    return ok(newTask(s, now, String(own?.text ?? (typeof b.prompt === 'string' && b.prompt.trim() ? b.prompt : 'New chat')), b.cwd, d));
   }
   if (p[1] === 'settings' && p.length === 3) {
     // Settings the person changes in the demo stay for the demo only.
@@ -366,18 +371,4 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
   }
   t.updatedAt = now;
   return ok();
-}
-
-/** The four tasks of the welcome tour's practice (web/practice.ts), each with the one key it teaches: what the
- *  person asked, the agent's last word (its question, its summary or its message) and a question's options. */
-export function practiceSamples(d: DemoData = data): { id: string; title: string; folder: string; need: string; ask: string; text: string; options?: string[] }[] {
-  const events = d.events as Record<string, Obj[]>;
-  return d.practice.map(({ task, need }) => {
-    const t = d.tasks.find((x) => x.id === task)!;
-    const list = events[task] ?? [];
-    const last = list.at(-1) ?? {};
-    const text = String(last.kind === 'ask' ? last.question : last.kind === 'done' ? last.summary : (last.text ?? '')).replace(/\*\*/g, '');
-    const options = need === 'option' && last.kind === 'ask' ? (last.options as Obj[]).filter((o) => o.kind !== 'remind').map((o) => String(o.label)) : undefined;
-    return { id: task, title: t.title, folder: t.folder, need, ask: String(list.find((e) => e.kind === 'user')?.text ?? ''), text, ...(options ? { options } : {}) };
-  });
 }
