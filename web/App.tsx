@@ -164,7 +164,7 @@ import { closePageForTerm, reopenPageForTerm } from "./termsettings.ts";
 import { appendStream, clearStream } from "./streamstore.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
-import { readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, type SideRow } from "./sidehide.ts";
+import { readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS, type SideRow } from "./sidehide.ts";
 import { canResume, KeptUnsent, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { doneInInbox, stepFromLeft, upNext } from "./inbox.ts";
 
@@ -7138,7 +7138,7 @@ export function App() {
               <SetSwitch label={tr("Agents may use the clipboard")} tip={tr("An agent puts text you will paste (a command, a draft, an address) into the clipboard of the device you use: at once in the desktop app and the phone app, with a Copy button (⌥⇧C) in a browser; never passwords or codes; all your devices")} on={clipboardOn} onChange={toggleClipboard} />
             </SetGroup>
             <SetGroup title={tr("Sidebar")} note={tr("These switches control which rows can appear in the sidebar on this device.")}>
-              {SIDE_ROWS.map((row) => (
+              {SIDEBAR_GROUP_ROWS.map((row) => (
                 <SetSwitch key={row} label={SIDE_ROW_NAME[row]} on={sideShown(row)} onChange={(on) => hideSideRow(row, !on)} />
               ))}
             </SetGroup>
@@ -7311,7 +7311,7 @@ export function App() {
         );
       }
       case "todos":
-        return <TodosSettingsPage flash={(t, o) => flash(t, o)} onImport={() => setSettings("todo-import")} />;
+        return <TodosSettingsPage flash={(t, o) => flash(t, o)} onImport={() => setSettings("todo-import")} inSidebar={sideShown("todos")} onSidebar={(on) => hideSideRow("todos", !on)} />;
       case "todo-import":
         return <TodoImportPage flash={(t, o) => flash(t, o)} />;
       case "memory":

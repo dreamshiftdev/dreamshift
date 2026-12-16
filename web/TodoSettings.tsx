@@ -18,7 +18,7 @@ import { TODOS_EVENT } from "./Todos.tsx";
 import { undoable } from "./undo.ts";
 import { agoText } from "./ago.ts";
 import { isMultiplayer } from "./team.ts";
-import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
+import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
 import { useT } from "./i18n.ts";
 import "./css/todo-settings.css";
 
@@ -67,7 +67,8 @@ function stateLine(tr: ReturnType<typeof useT>, s: SourceStatus | undefined, abo
 
 // ---------- Settings › To-dos ----------
 
-export function TodosSettingsPage({ flash, onImport }: { flash: Flash; onImport: () => void }) {
+/** `inSidebar`/`onSidebar`: the To-dos row of the sidebar on this device (web/sidehide.ts, the one switch for it). */
+export function TodosSettingsPage({ flash, onImport, inSidebar, onSidebar }: { flash: Flash; onImport: () => void; inSidebar: boolean; onSidebar: (on: boolean) => void }) {
   const tr = useT();
   const [style, setStyle] = useState<TodoStyle | null>(null);
   const [doneWindow, setDoneWindow] = useState<DoneWindow | null>(null);
@@ -96,6 +97,7 @@ export function TodosSettingsPage({ flash, onImport }: { flash: Flash; onImport:
     <>
       <SetTitle title="To-dos" />
       <SetGroup title={tr("View")}>
+        <SetSwitch label={tr("Show in the sidebar")} tip={tr("The To-dos row in the sidebar, on this device. Hidden, G T still opens the page")} on={inSidebar} onChange={onSidebar} />
         <SetRow label={tr("To-do style")} tip={tr("Simple: a plain checklist by due date. Advanced: like Linear, with a board, status, priority and tags. Your own setting, on all your devices")}>
           {style && <Segmented as="span" label={tr("To-do style")} value={style} options={[{ value: "simple", label: tr("Simple") }, { value: "advanced", label: tr("Advanced") }]} onChange={saveStyle} />}
         </SetRow>

@@ -6,7 +6,7 @@
 import { CATALOG } from "./connectorCatalog.ts";
 import type { SettingsId } from "./Settings.tsx";
 import { t } from "./i18n.ts";
-import { SIDE_ROW_NAME, SIDE_ROWS } from "./sidehide.ts";
+import { SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS } from "./sidehide.ts";
 
 /** Where a row shows: only on a server, only on a Mac's own service, only with several people, only alone, only in the desktop app. */
 export type Only = "server" | "mac" | "mp" | "single" | "electron";
@@ -98,7 +98,9 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "behavior", label: "Chat names in the app's language", group: "New chats", words: "task title name language english german deutsch rename" }, // i18n-ignore
   { section: "behavior", label: "Bring in chats", group: "Bring in chats", words: "import sessions claude code codex antigravity take over move history conversations migrate" }, // i18n-ignore
   // To-dos
+  { section: "todos", label: "To-dos", words: "todo to-do checklist list board kanban linear tasks issues" }, // i18n-ignore
   { section: "todos", label: "View", words: "todo to-do view style board list done" }, // i18n-ignore
+  { section: "todos", label: "Show in the sidebar", group: "View", words: "sidebar hide show todo to-do row tab navigation" }, // i18n-ignore
   { section: "todos", label: "To-do style", group: "View", words: "simple advanced checklist board kanban linear status priority tags labels todo to-do" }, // i18n-ignore
   { section: "todos", label: "Show done ones", group: "View", words: "done completed finished hide show todo to-do window days" }, // i18n-ignore
   { section: "todos", label: "Groups", words: "groups projects companies colour color shared team todo to-do" }, // i18n-ignore
@@ -141,7 +143,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "app", label: "Developer tools", words: "developer coding code git folders branches terminal changes places models compact programmer" }, // i18n-ignore
   { section: "app", label: "Agents may use the clipboard", words: "clipboard copy paste clipboard_set agent text copy button" }, // i18n-ignore
   { section: "app", label: "Sidebar", words: "hidden rows hide show unhide restore navigation" }, // i18n-ignore
-  ...SIDE_ROWS.map((row): SettingsEntry => ({ section: "app", label: SIDE_ROW_NAME[row], group: "Sidebar", words: "sidebar hide show unhide restore" })), // i18n-ignore
+  ...SIDEBAR_GROUP_ROWS.map((row): SettingsEntry => ({ section: "app", label: SIDE_ROW_NAME[row], group: "Sidebar", words: "sidebar hide show unhide restore" })), // i18n-ignore
   { section: "app", label: "Links", words: "open links browser" }, // i18n-ignore
   { section: "app", label: "Open links in", group: "Links", words: "links browser server browser this device ask in the app local browser integrated preview", only: ["server"] }, // i18n-ignore
   { section: "app", label: "Help" }, // i18n-ignore

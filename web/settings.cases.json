@@ -52,7 +52,7 @@
       { "title": "Bring in chats", "on": ["web"], "why": "sessions on the computer", "rows": [] }
     ],
     "todos": [
-      { "title": "View", "rows": [{ "label": "To-do style" }, { "label": "Show done ones" }] },
+      { "title": "View", "rows": [{ "label": "Show in the sidebar" }, { "label": "To-do style" }, { "label": "Show done ones" }] },
       { "title": "Groups", "rows": [] },
       { "title": "Bring in to-dos", "rows": [{ "label": "Import to-dos" }] }
     ],
@@ -97,7 +97,6 @@
       { "title": "Sidebar", "rows": [
         { "label": "Later" },
         { "label": "Scheduled" },
-        { "label": "To-dos" },
         { "label": "Bots" }
       ] },
       { "title": "Links", "rows": [
