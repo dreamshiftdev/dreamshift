@@ -198,7 +198,6 @@ export const KEYMAP: KeyAction[] = [
   { id: 'new.place', group: 'New task', label: 'Place', keys: ['⇧⌘P'], where: CREATING },
   { id: 'new.repeat', group: 'New task', label: 'Repeat: every day, weekday, week or month (the first run is now)', keys: ['⇧⌘E'], where: CREATING },
   { id: 'new.focus', group: 'New task', label: 'Back into the text field', keys: ['R', '↵'], note: 'focus outside the text', where: CREATING },
-  { id: 'new.private', group: 'New task', label: 'Private: only on this computer', keys: ['⇧⌘I'], where: CREATING, when: 'electron-server' },
   { id: 'new.incognito', group: 'New task', label: 'Incognito: the agent knows nothing of you', keys: ['⇧⌘U'], where: CREATING, feature: 'incognito' },
 
   // ---------- Reply ----------
@@ -324,7 +323,6 @@ export const KEYMAP: KeyAction[] = [
   { id: 'taskdesk.setup', group: 'Taskdesk', label: 'Setup chat', keys: ['⇧S'] },
   { id: 'taskdesk.update', group: 'Taskdesk', label: 'Update Taskdesk', keys: ['⇧U'], feature: 'update' },
   { id: 'taskdesk.awake', group: 'Taskdesk', label: 'Keep awake', keys: ['⇧W'], feature: 'awake' },
-  { id: 'taskdesk.private', group: 'Taskdesk', label: 'Private chats', keys: ['⌥⌘P'], feature: 'private' },
   { id: 'taskdesk.escape', group: 'Taskdesk', label: 'Leave a field, close dialogs', keys: ['esc'], inText: true },
 
   // ---------- Settings pages ----------

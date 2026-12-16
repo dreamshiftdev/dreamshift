@@ -75,7 +75,6 @@ export const DE_SERVER: Record<string, string> = {
   'New tasks run on {place}': 'Neue Aufgaben laufen auf {place}',
   'New tasks use {provider}': 'Neue Aufgaben nutzen {provider}',
   'New chat day: new session (the chat log and open threads carry over)': 'Neuer Chattag: neue Sitzung (Chatverlauf und offene Themen bleiben erhalten)',
-  'Claude account {email} from your Taskdesk server': 'Claude-Konto {email} von deinem Taskdesk-Server',
   'Claude account switched to {email}': 'Claude-Konto gewechselt zu {email}',
   'Account switched from {from} to {to}: {reason}': 'Konto gewechselt von {from} zu {to}: {reason}',
   "Account switched from {from} to this computer's Claude login: {reason}": 'Konto gewechselt von {from} zur Claude-Anmeldung dieses Computers: {reason}',
@@ -213,7 +212,6 @@ export const DE_SERVER: Record<string, string> = {
   'Taskdesk chose the folder {dir}: {reason}.': 'Taskdesk hat den Ordner {dir} gewählt: {reason}.',
   'Taskdesk chose {place}: {reason}.': 'Taskdesk hat {place} gewählt: {reason}.',
   'Forked from “{title}” before “{text}”.': 'Abgezweigt von „{title}“ vor „{text}“.',
-  "Private chat: without the server's connectors ({list})": 'Private Chat: ohne die Konnektoren des Servers ({list})',
   'Same work stream as “{title}”? {reason}. Taskdesk asks there whether to merge the two.': 'Derselbe Arbeitsstrang wie „{title}“? {reason}. Taskdesk fragt dort, ob die beiden zusammengeführt werden.',
 
   // Orchestrator reasons (server/runner.ts)

@@ -225,8 +225,7 @@
         { "label": "Closing your computer? Move its tasks here first", "on": ["web", "ios", "android"] }
       ] },
       { "title": "This computer", "on": ["web"], "why": "power and windows of the computer itself", "rows": [
-        { "label": "Keep the computer awake while tasks work" },
-        { "label": "Private chats, only on this computer" }
+        { "label": "Keep the computer awake while tasks work" }
       ] },
       { "title": "Security", "on": ["web", "ios", "android"], "rows": [
         { "label": "Run on my computer without asking", "on": ["web", "ios", "android"] },

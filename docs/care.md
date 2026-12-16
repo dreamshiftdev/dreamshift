@@ -43,7 +43,7 @@ money or messages to others; never a looser limit), run it again, resume a pause
 ## 3. Nightly care
 
 The nightly retro became the nightly care run: one "Nightly care" task per person with one job at 03:30
-(`server/retro.ts`; on servers and on computers alike, except a computer's private side while it is linked to a server).
+(`server/retro.ts`; on servers and on computers alike, except a computer linked to a server, whose server runs it).
 Its runs follow `kit/retro/NIGHTLY.md` as before, and Taskdesk adds the care steps to the prompt when the run starts
 (`careNightlyNote`):
 

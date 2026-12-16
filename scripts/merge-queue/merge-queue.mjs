@@ -24,10 +24,14 @@ const REPO = process.env.MERGE_QUEUE_REPO || 'taskdeskdev/taskdesk';
 const [OWNER, NAME] = REPO.split('/');
 const TRUNK = process.env.MERGE_QUEUE_TRUNK || 'master';
 export const L = { queue: 'queue', hotfix: 'queue:hotfix', blocked: 'queue:blocked' };
-// 30 s: about 2 REST calls per pass (the variable, the trunk's runs) and 1 GraphQL call, well under the hourly quota
-// that every session of the same gh login shares.
+// 30 s between passes. Use bulk queries for trunk jobs because the gh login's API quota is shared.
 const TICK_MS = Number(process.env.MERGE_QUEUE_TICK_MS || 30000);
 const MAX_MERGES_PER_PASS = 5; // PRs without shared files merged back to back before the trunk CI catches up
+const MAX_UNCHECKED_TRUNK_COMMITS = 12;
+const TRUNK_RUN_PAGE = 100;
+const TRUNK_RUN_PAGES = 10; // GitHub caps filtered workflow-run listings at 1,000 results
+const TRUNK_CHECK_BATCH = 25; // most passes only need the newest batch
+const TRUNK_LOOKBACK_HOURS = 2;
 const STATUS_TITLE = 'Merge queue';
 const STATE_DIR = process.env.MERGE_QUEUE_STATE_DIR || join(homedir(), '.local/state/taskdesk-merge-queue');
 const STATE_FILE = join(STATE_DIR, 'state.json');
@@ -69,7 +73,7 @@ export function checkState(contexts, names = CORE_CHECKS) {
   return { state: pending ? 'pending' : 'green', failed };
 }
 
-/** One push run of the trunk CI judged by its core jobs only (REST jobs of its latest attempt):
+/** One push run of the trunk CI judged by its core jobs only (jobs of its latest attempt):
  * 'green' | 'red' (failed names) | 'running' (a core job not done yet) | 'none' (cancelled or missing: says nothing). */
 export function runVerdict(jobs, names = TRUNK_JOBS) {
   const by = new Map();
@@ -92,31 +96,16 @@ export function runVerdict(jobs, names = TRUNK_JOBS) {
 /** Trunk health from the newest push runs (newest first) and a job reader: the newest run whose core jobs decided.
  * A run being re-run (attempt > 1) whose core jobs still run counts as 'rerunning'; none found: 'unknown'. */
 export function trunkHealthOf(runs, jobsOf) {
+  let checked = 0;
   for (const r of runs) {
+    const jobs = jobsOf(r);
+    checked++;
     const info = { id: r.id, sha: r.head_sha, url: r.html_url, attempt: r.run_attempt, done: r.status === 'completed' };
-    const v = runVerdict(jobsOf(r));
-    if (v.state === 'running') {
-      if (r.run_attempt > 1) return { ...info, state: 'rerunning' };
-      continue;
-    }
+    const v = runVerdict(jobs);
     if (v.state === 'green' || v.state === 'red') return { ...info, state: v.state, failed: v.failed };
+    if (r.run_attempt > 1 && (v.state === 'running' || !info.done)) return { ...info, state: 'rerunning' };
   }
-  return { state: 'unknown' };
-}
-
-/** A run's jobs through a cache: kept per run and attempt once its core jobs decided, read again (fetch) while a core
- * job still runs. */
-export function jobsReader(cache, fetch, max = 60) {
-  return (r) => {
-    const key = `${r.id}:${r.run_attempt}`;
-    if (cache.has(key)) return cache.get(key);
-    const jobs = fetch(r);
-    if (runVerdict(jobs).state !== 'running') {
-      cache.set(key, jobs);
-      while (cache.size > max) cache.delete(cache.keys().next().value);
-    }
-    return jobs;
-  };
+  return { state: 'unknown', checked };
 }
 
 /** A PR from a fork is handled like one from this repository, with two more rules: its newest code needs an approving
@@ -249,13 +238,77 @@ function shapePr(pr) {
   };
 }
 
-// REST budget: one runs list per pass; a run's jobs are kept once its core jobs decided (green, red or nothing to say)
-// and read again while they still run. Not keyed on the run's updated_at: a run whose macOS jobs wait for a runner
-// stays "queued" with an unchanged updated_at while its core jobs finish, so that key kept the jobs from before.
-const jobCache = new Map();
-function trunkHealth() {
-  const runs = api(`repos/${REPO}/actions/workflows/${TRUNK_CI}/runs?branch=${TRUNK}&event=push&per_page=15`).workflow_runs;
-  return trunkHealthOf(runs, jobsReader(jobCache, (r) => api(`repos/${REPO}/actions/runs/${r.id}/jobs?filter=latest&per_page=100`).jobs));
+const TRUNK_SUITES = `query($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    ... on CheckSuite {
+      id
+      workflowRun { databaseId runAttempt }
+      checkRuns(first: 100, filterBy: { checkType: LATEST }) {
+        pageInfo { hasNextPage }
+        nodes { name status conclusion }
+      }
+    }
+  }
+}`;
+
+function trunkJobs(runs, query) {
+  const ids = runs.map((r) => r.check_suite_node_id);
+  if (ids.some((id) => !id)) throw new Error('GitHub did not return the trunk CI check suites');
+  // Send the input as GraphQL JSON. The shared helper only handles scalar variables.
+  const { nodes } = query(TRUNK_SUITES, ids);
+  const suites = new Map(nodes.filter(Boolean).map((suite) => [suite.id, suite]));
+  return (r) => {
+    const suite = suites.get(r.check_suite_node_id);
+    if (suite?.workflowRun?.databaseId !== r.id || suite.workflowRun.runAttempt !== r.run_attempt ||
+        !Array.isArray(suite.checkRuns?.nodes) || suite.checkRuns.pageInfo?.hasNextPage !== false) {
+      throw new Error(`GitHub did not return all jobs for trunk CI run ${r.id}, attempt ${r.run_attempt}`);
+    }
+    return suite.checkRuns.nodes.map((job) => ({
+      name: job.name, status: job.status.toLowerCase(), conclusion: job.conclusion?.toLowerCase(),
+    }));
+  };
+}
+
+function queryTrunkSuites(query, ids) {
+  return JSON.parse(gh(['api', 'graphql', '--input', '-'],
+    { input: JSON.stringify({ query, variables: { ids } }) })).data;
+}
+
+export function trunkHealth(request = api, query = queryTrunkSuites, now = Date.now()) {
+  const cutoff = now - TRUNK_LOOKBACK_HOURS * 60 * 60 * 1000;
+  const through = new Date(now).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  let checked = 0;
+  for (let page = 1; page <= TRUNK_RUN_PAGES; page++) {
+    const params = new URLSearchParams({ branch: TRUNK, event: 'push', created: `<=${through}`, per_page: TRUNK_RUN_PAGE, page });
+    const { workflow_runs: runs } = request(`repos/${REPO}/actions/workflows/${TRUNK_CI}/runs?${params}`);
+    // On a quiet branch, an older check of the actual tip still applies. An older commit cannot clear newer pushes.
+    const oldTip = page === 1 && runs.length > 0 && Date.parse(runs[0].created_at) < cutoff;
+    const recent = oldTip ? runs.slice(0, 1) : runs.filter((r) => Date.parse(r.created_at) >= cutoff);
+    for (let i = 0; i < recent.length; i += TRUNK_CHECK_BATCH) {
+      const batch = recent.slice(i, i + TRUNK_CHECK_BATCH);
+      const health = trunkHealthOf(batch, trunkJobs(batch, query));
+      if (health.state !== 'unknown') {
+        if (oldTip && health.state === 'green' && request(`repos/${REPO}/commits/${TRUNK}`).sha !== health.sha) {
+          return { state: 'unknown', checked: 1 };
+        }
+        return health;
+      }
+      checked += health.checked;
+    }
+    if (oldTip || recent.length < TRUNK_RUN_PAGE) return { state: 'unknown', checked };
+  }
+  return { state: 'unknown', checked, lookupLimit: true };
+}
+
+// Count actual commits, including pushes outside the queue and commits whose CI GitHub hasn't listed yet.
+// The queue squash-merges, so each successful merge uses one slot.
+export function trunkCapacity(sha, request = api) {
+  const { ahead_by: ahead, behind_by: behind } =
+    request(`repos/${REPO}/compare/${sha}...${encodeURIComponent(TRUNK)}?per_page=1`);
+  if (behind !== 0 || !Number.isSafeInteger(ahead) || ahead < 0) {
+    throw new Error(`green CI commit ${sha.slice(0, 8)} is not verified as an ancestor of ${TRUNK}`);
+  }
+  return { ahead, available: Math.max(0, MAX_UNCHECKED_TRUNK_COMMITS - ahead) };
 }
 
 // Files the PR changes, and whether the trunk changed any of them since the PR branched off (then the PR gets
@@ -391,8 +444,20 @@ async function pass(state, { dryRun = false } = {}) {
   // Trunk health: the newest push run of CI on the trunk whose core jobs decided. Red holds normal merges (hotfixes
   // still go, so the fix can land). A red run is re-run once, when it has finished (a flaky runner should not stop
   // everyone; GitHub re-runs only finished runs).
-  const ci = trunkHealth();
-  if (ci.state === 'red' && ci.attempt === 1 && !state.reran.includes(ci.id) && !dryRun) {
+  let ci;
+  let capacity;
+  let healthUnavailable = false;
+  try {
+    ci = trunkHealth();
+    if (ci.state === 'green') {
+      capacity = trunkCapacity(ci.sha);
+      status.notes.push(`${capacity.ahead}/${MAX_UNCHECKED_TRUNK_COMMITS} commits after the last green core check: ${ci.url}`);
+    }
+  } catch (err) {
+    healthUnavailable = true;
+    status.hold = `could not verify ${TRUNK} CI: ${err.message.split('\n')[0].slice(0, 220)}`;
+  }
+  if (ci?.state === 'red' && ci.attempt === 1 && !state.reran.includes(ci.id) && !dryRun) {
     if (ci.done) {
       if (gh(['run', 'rerun', String(ci.id), '--failed', '-R', REPO], { allowFail: true }) !== null) {
         state.reran = [...state.reran.slice(-50), ci.id];
@@ -400,12 +465,15 @@ async function pass(state, { dryRun = false } = {}) {
       }
     } else status.notes.push(`${TRUNK} CI failed (${ci.failed.join(', ')}); re-run once when the run has finished: ${ci.url}`);
   }
-  if (ci.state === 'red') status.hold = `${TRUNK} CI is red (${ci.failed.join(', ')}): ${ci.url}`;
-  if (ci.state === 'rerunning') status.hold = `${TRUNK} CI is being re-run: ${ci.url}`;
-  if (ci.state === 'unknown') status.hold = `no finished ${TRUNK} CI run found`;
+  if (ci?.state === 'red') status.hold = `${TRUNK} CI is red (${ci.failed.join(', ')}): ${ci.url}`;
+  if (ci?.state === 'rerunning') status.hold = `${TRUNK} CI is being re-run: ${ci.url}`;
+  if (ci?.state === 'unknown') {
+    status.hold = `no current ${TRUNK} CI result in ${ci.checked} checked runs${ci.lookupLimit ? ' (lookup limit reached)' : ''}`;
+  }
+  if (capacity?.available === 0) status.hold = `waiting for ${TRUNK} core checks (unchecked commit limit reached)`;
   const paused = ctl.startsWith('pause');
   if (paused) status.hold = `paused by hand (repo variable MERGE_QUEUE: "${ctl}")`;
-  else if (ctl === 'force' && status.hold) {
+  else if (ctl === 'force' && status.hold && !healthUnavailable && !capacity) {
     status.notes.push(`ignoring: ${status.hold} (MERGE_QUEUE=force)`);
     status.hold = null;
   }
@@ -424,7 +492,7 @@ async function pass(state, { dryRun = false } = {}) {
       const entry = { pr: pr.number, title: pr.title, hotfix: pr.hotfix, step: '' };
       status.queue.push(entry);
       try {
-        step(pr, entry, { state, status, paused, dryRun, merged });
+        step(pr, entry, { state, status, paused, healthUnavailable, capacity, dryRun, merged });
         delete state.errors[pr.number];
       } catch (err) {
         const why = err.message.split('\n')[0].slice(0, 300);
@@ -447,13 +515,20 @@ async function pass(state, { dryRun = false } = {}) {
 
 const MAX_ERRORS = 3;
 
-function step(pr, entry, { state, status, paused, dryRun, merged }) {
+function step(pr, entry, { state, status, paused, healthUnavailable, capacity, dryRun, merged }) {
   if (pr.labels.includes(L.blocked)) return (entry.step = 'blocked');
   if (!pr.fork && PROTECTED.has(pr.head)) return (entry.step = 'not handled (protected branch): merge by hand');
   if (paused) return (entry.step = 'paused');
+  if (healthUnavailable) return (entry.step = 'waiting for trunk CI information');
   const waitFork = forkWait(pr, state.pushed[pr.number]);
   if (waitFork) return (entry.step = waitFork);
-  if (status.hold && !pr.hotfix) return (entry.step = 'held');
+  if (!pr.hotfix) {
+    if (capacity && merged.n >= capacity.available) {
+      status.hold = `waiting for ${TRUNK} core checks (unchecked commit limit reached)`;
+      return (entry.step = 'waiting for trunk CI capacity');
+    }
+    if (status.hold) return (entry.step = 'held');
+  }
   if (merged.n >= MAX_MERGES_PER_PASS) return (entry.step = 'next pass');
   if (pr.mergeable === 'CONFLICTING') {
     if (!canUpdate(pr)) {
@@ -494,9 +569,8 @@ function step(pr, entry, { state, status, paused, dryRun, merged }) {
   }
   entry.step = behind ? `merging (${behind} behind, no shared files)` : 'merging';
   if (dryRun) return;
-  let sha;
   try {
-    sha = mergePr(pr); // throws when GitHub refuses: counted as an error of this PR
+    mergePr(pr); // throws when GitHub refuses: counted as an error of this PR
   } catch (err) {
     // A long-behind branch can miss a check the trunk's rules require now ("the base branch policy prohibits the
     // merge"): the trunk merged in once runs every check fresh. Done once per head commit, then it counts as an error.
@@ -507,7 +581,10 @@ function step(pr, entry, { state, status, paused, dryRun, merged }) {
     return;
   }
   merged.n++;
-  entry.step = `merged as ${sha.slice(0, 8)}`;
+  entry.step = 'merged';
+  const sha = api(`repos/${REPO}/pulls/${pr.number}`, { allowFail: true })?.merge_commit_sha;
+  if (sha) entry.step = `merged as ${sha.slice(0, 8)}`;
+  log(`#${pr.number} ${entry.step}: ${pr.title}`);
   delete state.errors[pr.number];
   delete state.pushed[pr.number];
   delete state.runsLooked[pr.number];
@@ -537,9 +614,6 @@ function mergePr(pr) {
   } catch (err) {
     throw new Error(`merge refused: ${err.message.replace(/^gh pr merge \S+: /, '')}`);
   }
-  const sha = api(`repos/${REPO}/pulls/${pr.number}`).merge_commit_sha;
-  log(`#${pr.number} merged as ${sha}: ${pr.title}`);
-  return sha;
 }
 
 // Merges the trunk into the PR's branch in the bot's own clone and pushes it (a normal push, so CI runs on it).
