@@ -177,7 +177,7 @@ test('report from a raw folder: missing KEV list and a failed scan are named', (
 
 test('scan.sh: off while Server Security is off (timer), pinned Trivy with a checksum', () => {
   const sh = fs.readFileSync(new URL('./server/scan.sh', import.meta.url), 'utf8');
-  assert.match(sh, /MODE" = timer \] && \[ "\$\(mode_of\)" = off \]/);
+  assert.match(sh, /"\$MODE" = timer \] && \[ "\$SEC_MODE" = off \]/);
   assert.doesNotMatch(sh, /docker (pull|run|rm|stop)/, 'the scan changes nothing');
   const t = fs.readFileSync(new URL('./server/trivy.sh', import.meta.url), 'utf8');
   assert.match(t, /^VERSION=\d+\.\d+\.\d+$/m);

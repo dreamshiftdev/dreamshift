@@ -8,7 +8,7 @@ Server Security keeps a Taskdesk server up to date and watches what the internet
 
 Two layers, both on the server itself:
 
-1. **The base layer** (no AI, no tokens, works without a model account): the firewall and SSH rules of the hardening (`scripts/server/harden.sh`), security updates with a safety delay, reboots only in a quiet window, and an hourly scan.
+1. **The base layer** (no AI, no tokens, works without a model account): the firewall and SSH rules of the hardening (`scripts/server/harden.sh`), updates with a safety delay (below), reboots only in a quiet window, and an hourly scan.
 2. **The Server Security bot** (optional): woken only when the scan finds something new. It judges what really matters on this server and fixes it through a fixed list of allowed actions. It never gets root.
 
 The three choices in the setup:
@@ -43,6 +43,35 @@ One finding is one package at one version in one place (the host, one image, the
 `exposed` is a fact, not a guess: a host package owns a program that listens on a port the internet reaches, or a container publishes a port on a public address (Docker's published ports bypass ufw). Most findings on a typical server are `watch` or `info`: libraries in images whose containers only listen on 127.0.0.1, tools that never listen. That is the point of the levels: only `act` is worth anyone's time now.
 
 Ignore entries: `/etc/taskdesk/security-ignore` (one line `<target regex> <package regex>  # why`, for an admin) and the bot's own entries (30 days, with a reason). A KEV finding is never ignored.
+
+## Updates
+
+Who signs and curates an update decides how long it waits:
+
+| Source | Delay | Why |
+| --- | --- | --- |
+| Ubuntu's security pocket (`noble-security`) | none: unattended-upgrades installs it at once | Canonical builds and signs it; waiting is the bigger risk |
+| Everything else unattended-upgrades installs: Ubuntu's `-updates`, Docker, Tailscale, GitHub CLI, Node, Chrome | 3 days after the version first showed up (1 or 7 in Settings) | the window in which hijacked releases are usually found and pulled |
+| What Taskdesk itself installs from npm, PyPI or GitHub (Claude Code, connectors, Trivy) | pinned in this repository, at least 3 days old (CLAUDE.md, "Supply chain"; Trivy 7 days) | goes through review here |
+| Your own projects, containers and images | never touched | they are yours: the scan only reports them |
+
+How: each hourly run asks apt what a full upgrade would install without Taskdesk's pins, remembers when it first saw each new version (`/var/lib/taskdesk-security/first-seen.json`) and writes `/etc/apt/preferences.d/90-taskdesk-security-delay`: one pin per update that must still wait, holding the package at its installed version. unattended-upgrades respects the pins. Nothing new is ever added as a package source. What waits and what may go in: `/var/lib/taskdesk-security/updates.json`. With Server Security off, the pin file is removed and updates go in as before.
+
+**Reboots** happen only inside the reboot window (Settings, 04:00–06:00 by default), only when no chat works and nobody is logged in (`scripts/server/auto-reboot.sh`, set up by the first run). None while Server Security is paused.
+
+**Emergency:** a fix for a vulnerability in the CISA KEV list that the internet reaches does not wait (the broker, below).
+
+## Settings
+
+`<data>/security/settings.json`, written by the app (an admin); the root side checks and clamps every value (`scripts/server/securitysettings.mjs`) and reads anything odd as the safe default (off):
+
+| Key | Values | Default |
+| --- | --- | --- |
+| `mode` | `off`, `basic` (base layer only), `full` (with the bot) | `off` |
+| `delayDays` | 1, 3, 7 | 3 |
+| `rebootWindow` | `HH:MM-HH:MM`, server time, may wrap past midnight | `04:00-06:00` |
+| `emergency` | act at once on a known exploited vulnerability the internet reaches | `true` |
+| `pausedUntil` | ms; no reboots and no actions until then, at most 7 days | none |
 
 ## What leaves the server
 

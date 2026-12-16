@@ -10,7 +10,9 @@
 # first use to /usr/local/lib/taskdesk-security/trivy) on the host's packages and binaries and on the images of
 # every running container (system Docker and each person's rootless Docker); which program listens on a port the
 # internet reaches (with the package it belongs to); and the CISA list of known exploited vulnerabilities (KEV, once a
-# day). scripts/server/scan.mjs turns that into /var/lib/taskdesk-security/scan.json.
+# day). scripts/server/scan.mjs turns that into /var/lib/taskdesk-security/scan.json. Each run also keeps the safety
+# delay for updates (cooldown.mjs: an apt pin per update that must still wait) and the reboot window (auto-reboot.sh)
+# in step with the settings.
 #
 # Network: Trivy's vulnerability database (mirror.gcr.io, once a day), the KEV list (cisa.gov, once a day), apt's
 # mirrors. Nothing about this server is sent anywhere.
@@ -50,15 +52,41 @@ if [ "$MODE" = show ]; then
 fi
 
 need_root
+R=""
+err() { if [ -n "${R:-}" ]; then printf '%s\n' "$*" >>"$R/errors.txt"; else warn "$*"; fi; }
 
-# Off unless Server Security is on (settings.json in the service's data folder, written by the app). The timer runs
-# every hour either way; a person running it by hand gets a scan.
-mode_of() {
-  local f="$DATA/security/settings.json"
-  [ -n "$DATA" ] && [ -f "$f" ] && [ ! -L "$f" ] || { echo off; return; }
-  "$NODE" -e 'try { const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(["full", "basic"].includes(s.mode) ? s.mode : "off"); } catch { console.log("off"); }' "$f"
+# Off unless Server Security is on (settings.json in the service's data folder, written by the app; checked and
+# clamped by securitysettings.mjs, root never trusts it as is). The timer runs every hour either way; a person running
+# it by hand gets a scan.
+SEC_MODE=off SEC_DELAY_DAYS=3 SEC_REBOOT_WINDOW=04:00-06:00 SEC_PAUSED=0
+if [ -n "$DATA" ] && [ ! -L "$DATA/security" ]; then
+  eval "$("$NODE" "$HERE/securitysettings.mjs" shell "$DATA/security/settings.json")"
+fi
+PINS=/etc/apt/preferences.d/90-taskdesk-security-delay
+UPDATES="$STATE_DIR/updates.json"
+
+# The safety delay for updates and the reboot window (docs/server-security.md, "Updates"). Off: no pins, updates as
+# harden.sh set them up (at once), reboots as they were.
+apply_settings() {
+  if [ "$SEC_MODE" = off ]; then
+    [ -f "$PINS" ] && "$NODE" "$HERE/cooldown.mjs" off --pins "$PINS" --out "$UPDATES" >/dev/null
+    return 0
+  fi
+  "$NODE" "$HERE/cooldown.mjs" apply --days "$SEC_DELAY_DAYS" --state "$STATE_DIR/first-seen.json" --pins "$PINS" --out "$UPDATES" >/dev/null \
+    || err "the safety delay for updates could not be worked out: updates go in as before"
+  # Reboots for updates only in the window and only when no chat works (auto-reboot.sh); none while paused.
+  [ -x /usr/local/sbin/taskdesk-reboot-if-needed ] || "$HERE/auto-reboot.sh" >/dev/null 2>&1 || err "automatic reboots could not be set up (scripts/server/auto-reboot.sh)"
+  local conf=/etc/taskdesk/reboot.env auto=1
+  [ "$SEC_PAUSED" = 1 ] && auto=0
+  if [ -f "$conf" ]; then
+    sed -i -e "s/^REBOOT_WINDOW=.*/REBOOT_WINDOW=\"$SEC_REBOOT_WINDOW\"/" -e "s/^REBOOT_AUTO=.*/REBOOT_AUTO=$auto/" "$conf"
+  fi
 }
-if [ "$MODE" = timer ] && [ "$(mode_of)" = off ]; then exit 0; fi
+
+if [ "$MODE" = timer ] && [ "$SEC_MODE" = off ]; then
+  apply_settings
+  exit 0
+fi
 
 # The pinned Trivy, installed on first use (and again when the pin in trivy.sh changes).
 if [ -z "${TASKDESK_TRIVY:-}" ]; then "$HERE/trivy.sh" >/dev/null || die "Trivy could not be installed (sudo $HERE/trivy.sh)"; fi
@@ -72,11 +100,11 @@ RAW="$STATE_DIR/scan-raw"
 rm -rf "$RAW.new"
 install -d -m 0700 "$RAW.new"
 R="$RAW.new"
-err() { printf '%s\n' "$*" >>"$R/errors.txt"; }
 export TRIVY_CACHE_DIR="$CACHE" TRIVY_QUIET=true TRIVY_NO_PROGRESS=true TRIVY_DISABLE_TELEMETRY=true
 
 # --- Ubuntu: updates, kernel, reboot ----------------------------------------------------------------------------
 "$HERE/apt-update.sh" >/dev/null 2>&1 || err "apt-get update failed: pending updates may be out of date"
+apply_settings
 apt list --upgradable 2>/dev/null | tail -n +2 >"$R/apt-upgradable.txt"
 {
   echo "running=$(uname -r)"
