@@ -598,7 +598,8 @@ export type SpeechStatus = {
   apple: { available: boolean; locales: string[] };
   cloud: { id: SpeechCloudId; label: string; key: string; hasKey: boolean; defaultModel: string }[];
   keysHere: boolean;
-  cleanupChoices: { provider: string; name: string; kind: string; models: string[] }[];
+  /** Each model's display name in `labels` ("Haiku 5.5", "Kimi K3.1 Pro"); older servers send none. */
+  cleanupChoices: { provider: string; name: string; kind: string; models: string[]; labels?: Record<string, string> }[];
   cleanupDefault?: { provider: string; model: string } | null;
   defaultPrompt: string;
 };
@@ -841,8 +842,8 @@ const rawApi = {
   removePlace: (id: string) => call('POST', `/api/places/${id}/remove`, {}),
   defaultPlace: (place: string) => call('POST', '/api/places/default', { place }),
   setPlace: (taskId: string, place: string) => call('POST', `/api/tasks/${taskId}/place`, { place }),
-  providers: () => call<{ providers: ProviderStatus[]; use: Use; subscriptions?: string[]; fallback?: Fallback }>('GET', '/api/providers'),
-  providersFast: () => call<{ providers: ProviderStub[]; use: Use; routeMode?: RouteMode; subscriptions?: string[]; fallback?: Fallback }>('GET', '/api/providers?fast=1'),
+  providers: () => call<{ providers: ProviderStatus[]; use: Use; subscriptions?: string[]; fallback?: Fallback; switchModes?: Record<string, SwitchMode> }>('GET', '/api/providers'),
+  providersFast: () => call<{ providers: ProviderStub[]; use: Use; routeMode?: RouteMode; subscriptions?: string[]; fallback?: Fallback; switchModes?: Record<string, SwitchMode> }>('GET', '/api/providers?fast=1'),
   providerStatus: (id: string) => call<ProviderStatus>('GET', `/api/providers/${encodeURIComponent(id)}/status`),
   providerCatalog: () => call<ProviderCatalog>('GET', '/api/providers/catalog'),
   addProvider: (body: { kind: ProviderKind; email?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; agent?: string }) => call<ProviderStatus>('POST', '/api/providers', body),
@@ -1556,8 +1557,10 @@ export type MemoryHit = { name: string; description: string; type: string | null
 export type MemoryLint = { notes: number; bytes: number; indexBytes: number; indexOver: boolean; duplicates: { a: string; b: string; score: number }[]; noType: string[]; noDescription: string[]; tooLong: string[]; notInIndex: string[]; indexWithoutNote: string[]; gonePaths: { name: string; path: string }[]; secrets?: string[] };
 export type MemoryState = { mode: MemoryMode; setting: MemoryMode; dir: string; notes: MemoryNoteMeta[]; lint: MemoryLint; trash: { name: string; at: number }[] };
 export type Language = 'en' | 'de';
-/** The order of the person's subscriptions (Claude, ChatGPT, Google) for Automatic and when one runs out (server/fallback.ts). */
-export type Fallback = { by: 'order' | 'room'; order: string[] };
+/** The order of the person's providers (subscriptions and API keys alike) for Automatic and when one runs out (server/fallback.ts). */
+/** `modes`: the person's own switch per provider (missing = the default: subscriptions auto, everything paid per use or local ask first). */
+export type SwitchMode = 'auto' | 'ask';
+export type Fallback = { by: 'order' | 'room'; order: string[]; modes?: Record<string, SwitchMode> };
 export type KeybindingList = { keybindings: Record<string, string>; actions: { id: string; group: string; label: string; note?: string; default: string[]; keys: string[]; changed: boolean; fixed?: string; clashes: string[] }[] };
 /** A text an agent put into the person's clipboard (server/clipboard.ts). */
 export type Clip = { id: string; text: string; note: string; taskId: string; title?: string };

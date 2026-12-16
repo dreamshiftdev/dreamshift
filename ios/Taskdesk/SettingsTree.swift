@@ -81,7 +81,7 @@ enum SettingsTree {
     /// sessions is the computer's (web only). The Inbox switch is Settings › App › Advanced (web only).
     enum Behavior {
         static let taskList = "Chat list" // i18n-ignore
-        static let workingSeparately = "Working chats in their own tab" // i18n-ignore
+        static let workingSeparately = "Show working chats separately" // i18n-ignore
         static let showBots = "Show Bots" // i18n-ignore
         static let onlyMine = "Only my chats" // i18n-ignore
         static let needsYou = "Needs you" // i18n-ignore
@@ -228,7 +228,7 @@ enum SettingsTree {
         static let addProvider = "Add provider" // i18n-ignore
         static let preferredModel = "Preferred AI model" // i18n-ignore
         static let automaticPrefers = "Automatic choice prefers" // i18n-ignore
-        static let subscriptionOrder = "Priority of usage of subscriptions" // i18n-ignore
+        static let subscriptionOrder = "Priority of usage" // i18n-ignore
         static let claude = "Claude" // i18n-ignore
         static let advanced = "Advanced" // i18n-ignore
         static let compactAt = "Compact long chats at" // i18n-ignore

@@ -15,7 +15,7 @@ object SettingsRules {
         val on = buildList {
             if (autoNext) add(tr("Next chat"))
             if (chatFullWidth) add(tr("Chat full width"))
-            if (workingChip) add(tr("Working chip"))
+            if (workingChip) add(tr("Working separately"))
             if (voiceOff) add(tr("Voice off"))
             if (linksInApp) add(tr("Links in app"))
         }

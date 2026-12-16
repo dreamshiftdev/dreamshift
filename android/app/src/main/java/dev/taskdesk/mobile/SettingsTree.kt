@@ -79,7 +79,7 @@ object SettingsTree {
     /** Settings › Chats (BehaviorPage): the task list, what needs you, and how new tasks start. */
     object Behavior {
         const val TASK_LIST = "Chat list"
-        const val WORKING_SEPARATELY = "Working chats in their own tab"
+        const val WORKING_SEPARATELY = "Show working chats separately"
         const val SHOW_BOTS = "Show Bots"
         const val ONLY_MINE = "Only my chats"
         const val NEEDS_YOU = "Needs you"
@@ -217,7 +217,7 @@ object SettingsTree {
         const val ADD_PROVIDER = "Add provider"
         const val PREFERRED_MODEL = "Preferred AI model"
         const val AUTOMATIC_PREFERS = "Automatic choice prefers"
-        const val SUBSCRIPTION_ORDER = "Priority of usage of subscriptions"
+        const val SUBSCRIPTION_ORDER = "Priority of usage"
         const val CLAUDE = "Claude"
         const val ADVANCED = "Advanced"
         const val COMPACT = "Compact long chats at"

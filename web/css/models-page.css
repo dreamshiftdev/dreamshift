@@ -30,6 +30,8 @@
 .msub-grip { display: inline-flex; color: var(--ink-faint); }
 .msub:hover .msub-grip, .msub:focus-visible .msub-grip, .msub.lifted .msub-grip { color: var(--ink-muted); }
 .msub-name { font-weight: 500; }
+/* The switch mode of a chip (a small shared Button): pushed to the chip's end. */
+.msub-mode { margin-left: auto; }
 .msub.lifted { z-index: 2; cursor: grabbing; transition: box-shadow var(--dur-fast) var(--ease); box-shadow: 0 0 0 1px var(--ink-faint), var(--shadow-pop); }
 .msubs.dragging, .msubs.dragging .msub { cursor: grabbing; }
 .msubs.auto .msub { cursor: default; opacity: 0.7; }

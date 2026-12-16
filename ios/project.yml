@@ -64,7 +64,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Taskdesk
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"  # iPhone: portrait, landscape only in the media viewer (Orientation in MediaViewer.swift)
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"  # a narrow window: portrait, landscape only in the media viewer; the open Duo turns every way (Orientation in MediaViewer.swift)
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: The app connects to your Taskdesk server over the Taskdesk network.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID unlocks a protected account or a website login when you approve an agent's request.
@@ -282,6 +282,8 @@ targets:
       - path: ../server/passkey.cases.json  # a passkey and the WebAuthn vectors (server/webauthn.test.ts)
         buildPhase: resources
       - path: ../web/settings.cases.json  # one Settings tree for every app: SettingsTreeTests checks SettingsTree.swift against it
+        buildPhase: resources
+      - path: ../web/interface.actions.json  # one interface for every app: InterfaceActionsTests checks InterfaceActions.swift against it
         buildPhase: resources
       - path: ../web/phonekeys.cases.json  # the keys with a hardware keyboard: PhoneKeysTests checks PhoneKeys.swift against it
         buildPhase: resources

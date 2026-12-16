@@ -365,7 +365,9 @@ test('one provider per agent: further accounts fold under it in the lists and fo
   `.replace('[AGY_ORPHAN]', JSON.stringify([{ ...AGY, id: 'antigravity-2' }])));
   // The pickers and lists: one Codex; Antigravity and OpenRouter as before.
   assert.deepEqual(r.before.shown, ['claude', 'codex', 'antigravity', 'openrouter']);
-  assert.deepEqual(r.before.subs.filter((id: string) => id !== 'claude'), ['antigravity', 'codex']);
+  // Every provider is in the one order (Claude, OpenAI, Google, Grok, the rest); only the subscriptions switch automatically by default.
+  assert.deepEqual(r.before.subs.filter((id: string) => id !== 'claude'), ['codex', 'antigravity', 'openrouter']);
+  assert.deepEqual(r.before.all.filter((id: string) => id !== 'claude'), ['codex', 'codex-2', 'codex-3', 'antigravity']);
   assert.deepEqual(r.base, ['codex', 'codex', 'antigravity', 'antigravity', 'codex-x', 'openrouter']);
   assert.deepEqual(r.accounts, ['codex', 'codex-2', 'codex-3']);
   assert.deepEqual(r.ordered, ['codex-3', 'codex', 'codex-2']);

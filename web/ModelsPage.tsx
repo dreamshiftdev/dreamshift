@@ -356,22 +356,15 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const order = useSubscriptionOrder({ providers, claudeReady: usable.length > 0, rev: providers, claudeRoom, initialSubs: fastSubs, initialFallback: fastFallback, onSaved, onError: fail });
   const vendorOfSub = (id: string) => (id === 'claude' ? 'claude' : (() => { const p = (stubs ?? providers).find((x) => x.id === id); return p ? vendorOf(p.kind, p.agent) : null; })());
   const subsPending = !metaLoaded || claudeLoading || (fastSubs ?? []).some((id) => id !== 'claude' && !loadedIds.has(id));
-  const ordered = !subsPending && new Set(order.ready.map((id) => vendorOfSub(id) ?? id)).size > 1;
-  const showOrderSkeleton = subsPending && new Set((fastSubs ?? []).map((id) => vendorOfSub(id) ?? id)).size > 1;
+  const ordered = !subsPending && order.ready.length > 1;
+  const showOrderSkeleton = subsPending && (fastSubs ?? []).length > 1;
   const orderIds = subsPending ? (fastSubs ?? []) : order.shown;
   const ranked: string[] = ordered || showOrderSkeleton ? [...new Set(orderIds.map(vendorOfSub))].filter((v): v is NonNullable<typeof v> => !!v && unordered.some((x) => x.id === v)) : [];
   const sections: Shown[] = [...ranked.map((v) => unordered.find((x) => x.id === v)!), ...unordered.filter((x) => !ranked.includes(x.id))];
-  // The priority list on top: one chip per provider (vendor), like Claude with its accounts. A vendor's subscriptions
-  // stay together in the saved order; the cards below set their order inside the vendor (Move up / Move down).
-  const subVendor = (id: string) => vendorOfSub(id) ?? id;
-  const groupChips = (ids: string[]) => ids.filter((id, i) => ids.findIndex((x) => subVendor(x) === subVendor(id)) === i);
-  const expandChips = (chips: string[]) => chips.flatMap((c) => order.ready.filter((id) => subVendor(id) === subVendor(c)));
-  const chipIds = groupChips(subsPending ? (fastSubs ?? []) : order.shown);
-  const chipNames = Object.fromEntries(chipIds.map((id) => [id, id === 'claude' ? 'Claude' : (() => { const v = VENDORS.find((x) => x.id === subVendor(id)); return v ? tr(v.label) : id; })()]));
-  const chipRoom = (id: string) => {
-    const rooms = order.ready.filter((x) => subVendor(x) === subVendor(id)).map(order.roomFor).filter((r): r is number => r != null);
-    return rooms.length ? Math.max(...rooms) : null;
-  };
+  // The priority list on top: one chip per provider, subscriptions and API keys alike, in the person's one order.
+  const chipIds = subsPending ? (fastSubs ?? []) : order.shown;
+  const chipNames: Record<string, string> = {};
+  const chipRoom = (id: string) => order.roomFor(id);
   const reorderInVendor = (vendorIds: string[], id: string, delta: number) => {
     const moved = moveInOrder(vendorIds, id, delta);
     let k = 0;
@@ -790,7 +783,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         )}
         {(ordered || showOrderSkeleton) && (
           <div className="mtop-line">
-            <TopLabel label={tr('Priority of usage of subscriptions')} info={order.auto ? tr('Automatic picks among these, and when one runs out the next takes over: the one with the most usage left (your order breaks ties). Pay-per-use providers and local models only run when you pick them.') : tr('Automatic picks among these, and when one runs out the next takes over: the first one in this order with room. Pay-per-use providers and local models only run when you pick them.')} />
+            <TopLabel label={tr('Priority of usage')} info={order.auto ? tr('Subscriptions and API keys are equals. Automatic walks down this list, and when one runs out the next one that switches automatically takes over: the one with the most usage left (your order breaks ties). It stops at one that asks first; after you approve it, it goes on in this order.') : tr('Subscriptions and API keys are equals. Automatic walks down this list, and when one runs out the next one that switches automatically takes over. It stops at one that asks first; after you approve it, it goes on in this order. Subscriptions switch automatically by default, API keys ask first.')} />
             {showOrderSkeleton ? (
               <span className="mtop-ctl mtop-stack" role="status" aria-busy="true" aria-label={tr('Loading')}>
                 <Skeleton shape="block" className="mtop-skel-order" />
@@ -803,7 +796,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
             ) : (
               <span className="mtop-ctl mtop-stack td-enter">
                 <OrderChoice value={order.fb.by} onChange={order.pick} />
-                <SubChips ids={chipIds} names={chipNames} auto={order.auto} providers={providers} room={chipRoom} onOrder={(ids) => order.reorder(expandChips(ids))} />
+                <SubChips ids={chipIds} names={chipNames} auto={order.auto} providers={providers} room={chipRoom} modeOf={order.modeOf} onMode={order.setMode} onOrder={(ids) => order.reorder(ids)} />
               </span>
             )}
           </div>

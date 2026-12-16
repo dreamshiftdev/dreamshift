@@ -54,7 +54,9 @@ export const FACE_COLORS: { id: string; css: string }[] = [
 
 export function parseFace(face: string): { glyph: string; color: string } | null {
   const m = /^g:([a-z]+)(?::([a-z]*))?$/.exec(face);
-  return m && GLYPHS[m[1]] ? { glyph: m[1], color: m[2] ?? "" } : null;
+  if (!m) return null;
+  // A glyph this build does not know (a newer one, or a typo from an agent) still draws an icon, never the raw "g:…" text.
+  return { glyph: GLYPHS[m[1]] ? m[1] : "star", color: m[2] ?? "" };
 }
 
 export const makeFace = (glyph: string, color: string) => `g:${glyph}${color ? `:${color}` : ""}`;

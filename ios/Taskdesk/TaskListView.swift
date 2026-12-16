@@ -79,11 +79,12 @@ struct TaskListView: View {
     @State private var columns: NavigationSplitViewVisibility = .all
     /// Settings › App › This device: a task opens with the chat full width (the list hidden), e.g. for the Duo turned.
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
-    /// The columns when nothing asks otherwise: no open task shows the list; an open one leaves it to the system
-    /// (`.automatic`: held across the list sits beside the chat, held upright the chat is full screen and the list an
-    /// overlay), or the chat alone when that is the default (Settings › This device).
+    /// The columns when nothing asks otherwise: both, and the split view's style places them (held across the list sits
+    /// beside the chat, held upright the chat is full screen and the list an overlay behind the list button); or the chat
+    /// alone when that is the default (Settings › This device). Not `.automatic`: on the open Duo it hid the list held
+    /// across too.
     private var restingColumns: NavigationSplitViewVisibility {
-        selected == nil ? .all : (chatFullscreen ? .detailOnly : .automatic)
+        selected != nil && chatFullscreen ? .detailOnly : .all
     }
     /// Settings › App › Sidebar: sections hidden on this device (SideHide.swift).
     @AppStorage(SideHide.key) private var hiddenSectionsRaw = ""
@@ -223,6 +224,8 @@ struct TaskListView: View {
         // (`tabBarMinimizeBehavior`): on the closed iPhone Duo the bar lives in the side strip, and the shrunk bar left
         // two empty glass capsules under the reply box.
         .onChange(of: split) { _, on in
+            // Folded or unfolded: the open Duo turns with the phone, the closed one stays upright (Orientation).
+            Orientation.refresh()
             if !on { beside = nil }
             // Unfolded again: the columns as the system shows them in this pose, not what folding left behind (it left
             // the list hidden, and the open Duo then showed the chat alone across the screen).

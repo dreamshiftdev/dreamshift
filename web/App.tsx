@@ -2302,15 +2302,15 @@ export function App() {
       });
   }, [quietFyi, flash]);
 
-  // Working chats in their own tab (`workingChip`, each person's own, on every device): off by default, one Active tab.
+  // Show working chats separately (`workingChip`, each person's own, on every device): off by default, Working below Needs you.
   const toggleWorkingTab = useCallback(() => {
     const on = !workingTab;
-    record(tr(on ? "{name} on" : "{name} off", { name: tr("Working chats in their own tab") }), () => togglesRef.current.toggleWorkingTab());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Show working chats separately") }), () => togglesRef.current.toggleWorkingTab());
     const say: typeof flash = isMuted() ? () => {} : flash;
     setMeState((m) => (m ? { ...m, workingChip: on } : m));
     api
       .setWorkingChip(on)
-      .then(() => say(on ? tr("Needs you and Working are two tabs again.") : tr("One Active tab: Needs you on top, Working below.")))
+      .then(() => say(on ? tr("Working chats show separately again.") : tr("Working chats are back below Needs you.")))
       .catch((e) => {
         setMeState((m) => (m ? { ...m, workingChip: !on } : m));
         flash((e as Error).message);
@@ -5590,13 +5590,13 @@ export function App() {
       })),
       ...(["order", "room"] as const).map((by) => ({
         id: `fallback-${by}`,
-        label: by === "order" ? tr("Next subscription: your order") : tr("Next subscription: most room left"),
+        label: by === "order" ? tr("Next provider: your order") : tr("Next provider: most room left"),
         group: "Taskdesk",
         hint: by === "order" ? tr("Automatic and limits go to your subscriptions in your order (O in ⇧A)") : tr("Automatic and limits go to the subscription with the most usage left (O in ⇧A)"),
         run: () =>
           api
             .saveSettings({ fallback: { by } })
-            .then(() => flash(by === "order" ? tr("Next subscription: your order.") : tr("Next subscription: most room left.")))
+            .then(() => flash(by === "order" ? tr("Next provider: your order.") : tr("Next provider: most room left.")))
             .catch((e) => flash((e as Error).message)),
       })),
       {
@@ -5689,9 +5689,9 @@ export function App() {
       },
       {
         id: "working-tab",
-        label: workingTab ? tr("Working chats in their own tab: off") : tr("Working chats in their own tab: on"),
+        label: workingTab ? tr("Show working chats separately: off") : tr("Show working chats separately: on"),
         group: "View",
-        hint: tr("Off: one Active tab, Working below Needs you"),
+        hint: tr("Off: working chats below Needs you"),
         run: toggleWorkingTab,
       },
       {
@@ -7106,7 +7106,7 @@ export function App() {
           <>
             <SetTitle title={tr("Chats")} />
             <SetGroup title={tr("Chat list")}>
-              <SetSwitch label={tr("Working chats in their own tab")} tip={tr("On: the list has the tabs Needs you and Working. Off (default): one Active tab with Working below Needs you. Your own setting, on all your devices")} on={workingTab} onChange={toggleWorkingTab} />
+              <SetSwitch label={tr("Show working chats separately")} tip={tr("On: Chats lists only what needs you, working chats get a list of their own (⌘2; on a narrow screen a second segment). Off (default): working chats below Needs you. Your own setting, on all your devices")} on={workingTab} onChange={toggleWorkingTab} />
               <SetSwitch label={tr("Show Bots")} tip={tr("Bots: chats with a schedule that wake up on their own; off hides them for you, your Bots keep waking up")} on={showBots} onChange={toggleShowBots} />
               {mp && <SetSwitch label={tr("Only my chats")} keys="⇧O" tip={tr("Hides the Mine / Everyone switch; your own setting")} on={onlyMine} onChange={toggleOnlyMine} />}
             </SetGroup>

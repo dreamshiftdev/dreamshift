@@ -180,7 +180,7 @@ internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, actions:
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item { NoteRow(personal.note) }
             item { Head(tr(b.TASK_LIST)) }
-            if (me != null) item { SwitchRow(tr(b.WORKING_SEPARATELY), tr("On: the chips Needs you and Working. Off: one chip, Active. On all your devices."), me.workingChip, !offline, actions.workingChip) }
+            if (me != null) item { SwitchRow(tr(b.WORKING_SEPARATELY), tr("On: the segments Needs you and Working. Off: one list, Active, with Working below Needs you. On all your devices."), me.workingChip, !offline, actions.workingChip) }
             item { PersonalSwitch(personal, "bots", true, tr(b.SHOW_BOTS), tr("Bots: chats with a schedule that wake up on their own; off hides them for you, your Bots keep waking up"), offline) }
             // A shared server only (the web's): hides the Mine / Everyone switch.
             if (me?.multiplayer == true) item { PersonalSwitch(personal, "onlyMine", false, tr(b.ONLY_MINE), tr("Hides the Mine / Everyone switch; your own setting"), offline) }
@@ -867,7 +867,7 @@ private fun SharingEditor(owner: String, sharedWith: List<String>, people: List<
 }
 
 /** Settings › AI providers, the rest of the first block (the web's ModelsPage head): Preferred AI model, Automatic choice
- *  prefers (only with Automatic) and Priority of usage of subscriptions (with two or more ready). The same calls as the
+ *  prefers (only with Automatic) and Priority of usage (with two or more ready). The same calls as the
  *  web: POST /api/use, and routeMode and fallback through /api/settings/personal; the state from /api/providers?fast=1. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -880,6 +880,10 @@ private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, 
     var mode by remember { mutableStateOf("balanced") }
     var subs by remember { mutableStateOf<List<String>>(emptyList()) }
     var by by remember { mutableStateOf("order") }
+    // Every provider's effective switch mode ("auto": Taskdesk moves a task there by itself, "ask": only after you approve it)
+    // and the person's own saved ones (web/api.ts `Fallback.modes`).
+    var switchModes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var savedModes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var models by remember { mutableStateOf<List<dev.taskdesk.mobile.api.Model>>(emptyList()) }
     var picking by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -888,7 +892,11 @@ private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, 
             use = (o["use"] as? JsonObject)?.let { u -> (u["provider"]?.jsonPrimitive?.contentOrNull ?: "auto") to (u["model"]?.jsonPrimitive?.contentOrNull ?: "auto") } ?: ("auto" to "auto")
             o["routeMode"]?.jsonPrimitive?.contentOrNull?.let { mode = it }
             (o["subscriptions"] as? JsonArray)?.let { a -> subs = a.mapNotNull { it.jsonPrimitive.contentOrNull } }
-            (o["fallback"] as? JsonObject)?.let { f -> f["by"]?.jsonPrimitive?.contentOrNull?.let { by = it } }
+            (o["fallback"] as? JsonObject)?.let { f ->
+                f["by"]?.jsonPrimitive?.contentOrNull?.let { by = it }
+                savedModes = (f["modes"] as? JsonObject)?.mapNotNull { (k, v) -> v.jsonPrimitive.contentOrNull?.let { k to it } }?.toMap() ?: emptyMap()
+            }
+            (o["switchModes"] as? JsonObject)?.let { m -> switchModes = m.mapNotNull { (k, v) -> v.jsonPrimitive.contentOrNull?.let { k to it } }.toMap() }
         }.onFailure { error = it.message }
     }
     LaunchedEffect(Unit) {
@@ -957,6 +965,14 @@ private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${i + 1}. ${nameOf(id)}", color = p.ink, modifier = Modifier.weight(1f)) // i18n-ignore: a number and a name
                     run {
+                        val ask = (switchModes[id] ?: "auto") == "ask"
+                        TextButton(onClick = {
+                            val next = if (ask) "auto" else "ask"
+                            switchModes = switchModes + (id to next)
+                            val saved = savedModes + (id to next)
+                            savedModes = saved
+                            save { actions.savePersonal?.invoke("fallback", mapOf("modes" to saved)) }
+                        }, enabled = !offline) { Text(if (ask) tr("Ask first") else tr("Auto")) }
                         fun move(d: Int) {
                             val l = ready.toMutableList(); val j = i + d
                             if (j !in l.indices) return
@@ -970,7 +986,7 @@ private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, 
                     }
                 }
             }
-            Text(if (by == "room") tr("Automatic picks among these, and when one runs out the next takes over: the one with the most usage left (your order breaks ties). Pay-per-use providers and local models only run when you pick them.") else tr("Automatic picks among these, and when one runs out the next takes over: the first one in this order with room. Pay-per-use providers and local models only run when you pick them."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            Text(if (by == "room") tr("Subscriptions and API keys are equals. Automatic walks down this list, and when one runs out the next one that switches automatically takes over: the one with the most usage left (your order breaks ties). It stops at one that asks first; after you approve it, it goes on in this order.") else tr("Subscriptions and API keys are equals. Automatic walks down this list, and when one runs out the next one that switches automatically takes over. It stops at one that asks first; after you approve it, it goes on in this order. Subscriptions switch automatically by default, API keys ask first."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
         }
         error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
     }
