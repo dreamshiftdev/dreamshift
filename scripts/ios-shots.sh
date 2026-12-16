@@ -14,7 +14,7 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # also on the in-app demo's projects and teams) and a Bot's tiles, then (on the in-app demo's shared server, -demoTeam)
 # Bot settings with company, team, people and owner, and a Bot takeover card offered to the person.
 # SHOTS_ONLY=addbutton for New task / New to-do in the bars.
-# SHOTS_ONLY=workingchip for the list with Working as its own chip (the person's setting `workingChip`).
+# SHOTS_ONLY=workingchip for Chats with "Show working chats separately" (the person's setting `workingChip`) off, then on.
 # SHOTS_ONLY=issues for the To-dos tab's advanced list (on the in-app demo: by who does it, alone and with a team, by
 # status, and one to-do's page).
 # SHOTS_ONLY=steps for the agent's step list above the reply box (one line, then open).
@@ -570,8 +570,16 @@ if [ "${SHOTS_ONLY:-}" = environments ]; then
   kill %1 2>/dev/null || true; exit 0
 fi
 if [ "${SHOTS_ONLY:-}" = workingchip ]; then
-  shot 50-chips-needs-you 8
-  shot 51-chips-working 8 -demoSection working
+  # Off first (the default: Working below Needs you in one list), then on: Chats only Needs you, Working a 4th tile
+  # next to Later · Scheduled · Archived that opens its own page.
+  chip() { curl -sf -X POST -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d "{\"on\":$1}" "http://$IP:$PORT/api/settings/working-chip" >/dev/null; }
+  chip false
+  shot 49-chips-off 15
+  shot 49b-chips-off-tiles 10 -demoScrollTiles 1
+  chip true
+  shot 50-chips-needs-you 10
+  shot 50b-chips-on-tiles 10 -demoScrollTiles 1
+  shot 51-chips-working 10 -demoSection working
   shot 52-settings-working-chip 8 -demoSettings 1 -demoBehavior 1
   kill %1 2>/dev/null || true; exit 0
 fi
