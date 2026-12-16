@@ -1726,7 +1726,8 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
   const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.explain !== undefined ? { explain: true } : {}), ...(opts.cardQ ? { cardQ: opts.cardQ } : {}), ...(opts.handover ? { handover: true } : {}), ...(opts.resume ? { resume: true } : {}), ...(opts.origin ? { origin: opts.origin } : {}) });
   if (opts.handover) {
     updateTask(taskId, { autoTurns: 0 });
-    if (!running.has(taskId)) dropFreshRun(taskId); // for the chat's own session, not for a scheduled run that waits
+    // For the chat's own session, not for a scheduled run that waits. One that waits for room takes it along (holdStart).
+    if (!running.has(taskId) && !isPlacing(taskId)) dropFreshRun(taskId);
   }
   return deliver(task, ev, text, opts.context ? `${opts.context}\n${text}` : text, mode, by, askId, from, opts);
 }
@@ -2117,7 +2118,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // own session may be long and cold). Read before markAnswered closes the card. Several fresh runs can each have
   // left their own open card (#1812), so freshCards is a list: pick the one this answer's card belongs to.
   const cards = getTask(task.id)?.freshCards ?? null;
-  const target = cards?.length && (by === 'person' || askId) ? (askId ? openAsks(task.id).find((a) => a.id === askId) : openAsks(task.id).at(-1)) : undefined;
+  const target = cards?.length && ((by === 'person' && !redelivered) || askId) ? (askId ? openAsks(task.id).find((a) => a.id === askId) : openAsks(task.id).at(-1)) : undefined;
   const matchedCard = freshCardFor(cards, target?.freshSession);
   const resumeCard = !!matchedCard;
   // An answer: from the person, or the last command of a card (a system message with the card's id).
@@ -7844,6 +7845,8 @@ function settleCut(t: Task) {
   const last = getEvents(t.id).findLast((e) => e.kind === 'user' || e.kind === 'assistant' || e.kind === 'ask' || e.kind === 'done' || e.kind === 'tool');
   if (last?.kind === 'user' && last.by === 'person' && !last.explain) {
     if (t.judgingStop) updateTask(t.id, { judgingStop: null });
+    // Kept for the next turn already (keepUnread, the retry was due when the service stopped): that turn reads it, once.
+    if ([...(t.unread ?? []), ...(t.freshRun?.unread ?? [])].some((p) => p.evIds.includes(last.id))) return void sendNow(t.id, last.id);
     void deliver(t, last, last.text, last.text, last.mode ?? 'continue', 'person', undefined, last.person ?? null, {});
     return;
   }

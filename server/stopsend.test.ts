@@ -184,7 +184,8 @@ writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
 
 const store = await import('./store.ts');
 const accounts = await import('./accounts.ts');
-const { send, stop, cancelQueued, sendNow, isRunning, runJobNow, resumeOnServerAccount } = await import('./runner.ts');
+const { send, stop, cancelQueued, sendNow, isRunning, runJobNow, resumeOnServerAccount, recover, startHeld } = await import('./runner.ts');
+const { placementDeps } = await import('./placement.ts');
 const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -490,6 +491,12 @@ describe("a fresh run's message no session read", () => {
     store.updateTask(t.id, { status: 'input', pending: null, sessionId: 's-main', workflow: { jobs: [{ id: 'j1', cron: '30 3 * * *', prompt: JOB, nextRunAt: Date.now() + 3_600_000, fresh: true }, { id: 'j2', cron: '0 5 * * *', prompt: CHAT_JOB, nextRunAt: Date.now() + 3_600_000 }] } });
     return t.id;
   }
+  /** The open card of an earlier run of the job. */
+  function cardOf(id: string) {
+    const ask = store.addEvent(id, { kind: 'ask', question: 'Refund order 4711?', options: [{ label: 'Refund', reply: 'Refund it' }], links: [], commands: [], freshSession: 's-run' });
+    store.updateTask(id, { pending: 'ask', freshSince: Date.now() - 60_000, freshCards: [{ jobId: 'j1', sessionId: 's-run', sessionProvider: 'claude', lastUuid: null, startedAt: Date.now() - 60_000 }] });
+    return ask.id;
+  }
   const atLimit = (id: string) => until('the chat waits for an account', () => !isRunning(id) && store.getTask(id)?.pending === 'limit');
   /** The account works again and the chat goes on: the session its next turn resumes ('' = a new one), once it read something. */
   async function goesOn(id: string) {
@@ -586,10 +593,9 @@ describe("a fresh run's message no session read", () => {
     test(`an answer to the run's card with no account free is Queued, then ${c.when}`, async () => {
       // Given
       const id = scheduled();
-      const ask = store.addEvent(id, { kind: 'ask', question: 'Refund order 4711?', options: [{ label: 'Refund', reply: 'Refund it' }], links: [], commands: [], freshSession: 's-run' });
-      store.updateTask(id, { pending: 'ask', freshSince: Date.now() - 60_000, freshCards: [{ jobId: 'j1', sessionId: 's-run', sessionProvider: 'claude', lastUuid: null, startedAt: Date.now() - 60_000 }] });
+      const card = cardOf(id);
       accounts.serverTokenRejected('test');
-      await send(id, 'only 40 EUR', 'continue', 'person', ask.id, SAM);
+      await send(id, 'only 40 EUR', 'continue', 'person', card, SAM);
       const ev = userEv(id, 'only 40 EUR')!;
       assert.equal(ev.queued, true);
       await atLimit(id);
@@ -600,6 +606,49 @@ describe("a fresh run's message no session read", () => {
       assert.deepEqual({ session, answer: times(id, 'only 40 EUR') }, c.reads);
       await end(id);
     });
+
+  test("an answer to the run's card whose process ends before it read it, then a restart: read once", async () => {
+    // Given
+    const id = scheduled();
+    fs.writeFileSync(path.join(log, `${unitForTask(id)}.fail-start`), 'No conversation found with session ID: s-x');
+    await send(id, 'only 40 EUR', 'continue', 'person', cardOf(id), SAM);
+    assert.equal(store.getTask(id)!.status, 'working', 'the run waits for its retry');
+    fs.rmSync(path.join(log, `${unitForTask(id)}.fail-start`));
+    // When
+    recover();
+    await until('the next session read', () => allReads('claude', unitForTask(id)).length > 0);
+    // Then
+    assert.equal(times(id, 'only 40 EUR'), 1);
+    await end(id);
+  });
+
+  test("Send now on a message that waits for the chat's own session, with a run's card open: that session reads it", async () => {
+    // Given
+    const id = scheduled();
+    cardOf(id);
+    const ev = store.addEvent(id, { kind: 'user', text: 'FOR THE CHAT', by: 'person', mode: 'continue', queued: true });
+    store.updateTask(id, { unread: [{ text: 'FOR THE CHAT', evIds: [ev.id] }] });
+    // When
+    await sendNow(id, ev.id);
+    // Then
+    assert.deepEqual({ session: await goesOn(id), read: times(id, 'FOR THE CHAT') }, { session: 's-main', read: 1 });
+    await end(id);
+  });
+
+  test('a job that waits for server memory keeps its own session when another chat merges into this one', async () => {
+    // Given
+    const id = scheduled();
+    const load = placementDeps.load;
+    placementDeps.load = () => ({ ...load(), psiFull60: 100 });
+    assert.equal(runJobNow(id, 'j1'), null);
+    // When
+    await send(id, 'HELLO', 'continue', 'system', undefined, { handover: true });
+    placementDeps.load = load;
+    startHeld(id);
+    // Then
+    assert.deepEqual({ session: await goesOn(id), job: times(id, JOB) }, { session: '', job: 1 });
+    await end(id);
+  });
 });
 
 // Last: the account limit stays for the rest of the file.
