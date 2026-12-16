@@ -1666,8 +1666,18 @@ test('all Claude accounts already limited before a turn starts: falls back to a 
     assert.equal(store.getTask(stuck.id)!.provider, 'codex-fb');
     assert.deepEqual(store.getTask(stuck.id)!.limitFrom, { provider: 'claude', model: 'opus' });
 
-    // Every subscription goes back the same way: a task that left Codex at its limit returns once Codex has room.
+    // Strictly from the top: a task on Claude (first in the default order) does not go down to Codex, where it started;
+    // the way back is dropped.
     const { returnFromLimit } = await import('./runner.ts');
+    const settings = await import('./settings.ts');
+    const down = ownTask('sam');
+    store.updateTask(down.id, { provider: undefined, model: 'opus', limitFrom: { provider: 'codex-fb', model: 'gpt-test' } });
+    returnFromLimit();
+    assert.equal(store.getTask(down.id)!.provider, undefined, 'stays on Claude, higher in the order');
+    assert.equal(store.getTask(down.id)!.limitFrom, null);
+
+    // With Codex first in Sam's order, a task that left Codex at its limit returns once Codex has room.
+    settings.saveSettings({ fallback: { by: 'order', order: ['codex-fb', 'claude'], modes: {} } }, 'sam');
     const left = ownTask('sam');
     store.updateTask(left.id, { provider: undefined, model: 'opus', limitFrom: { provider: 'codex-fb', model: 'gpt-test' } });
     returnFromLimit();
@@ -1692,6 +1702,7 @@ test('all Claude accounts already limited before a turn starts: falls back to a 
     if (beforeSecrets === undefined) delete process.env.TASKDESK_SECRETS_DIR;
     else process.env.TASKDESK_SECRETS_DIR = beforeSecrets;
     accounts.accountWorked('test');
+    (await import('./settings.ts')).saveSettings({ fallback: { by: 'order', order: [], modes: {} } }, 'sam');
   }
 });
 
@@ -1721,7 +1732,9 @@ test('a task moved to the person\'s computer after a limit does not go back to a
     assert.equal(t.provider, undefined, 'still on Claude');
     assert.deepEqual(t.limitFrom, { provider: 'codex-fb', model: 'gpt-test' }, 'remembers Codex for later');
 
-    // Back on the server: it returns to Codex as before.
+    // Back on the server: it returns to Codex as before (Codex first in Sam's order: a way back only goes up).
+    const settings = await import('./settings.ts');
+    settings.saveSettings({ fallback: { by: 'order', order: ['codex-fb', 'claude'], modes: {} } }, 'sam');
     store.updateTask(task.id, { place: undefined });
     returnFromLimit();
     t = store.getTask(task.id)!;
@@ -1731,6 +1744,7 @@ test('a task moved to the person\'s computer after a limit does not go back to a
     fs.rmSync(path.join(data, 'providers.json'), { force: true });
     fs.rmSync(path.join(data, 'mac.json'), { force: true });
     delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+    (await import('./settings.ts')).saveSettings({ fallback: { by: 'order', order: [], modes: {} } }, 'sam');
   }
 });
 

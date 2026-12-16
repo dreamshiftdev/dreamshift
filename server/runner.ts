@@ -6681,16 +6681,22 @@ export function returnFromLimit(): number {
     // This computer goes back to Claude after the reset it was told (`until`, set by automatic and hand moves alike); an old move without it stays.
     const until = t.limitFrom.until;
     const roomOn = (p: Provider) => p.kind === 'claude' ? (isServer() ? claudeReadyFor(owner) : p.id === back.id && !!(until && Date.now() >= until)) : !providerLimits.limited(accountSource(p, owner), p.id) && !probeExhausted.limited(accountSource(p, owner), p.id) && looksReady(p, owner);
-    // Higher in the person's order comes first: the highest auto provider above the one the task is on now that has room
-    // again (its own first provider, or one between). Else the provider it started on, wherever it stands: the task goes
-    // back to where it came from once that has room (e.g. a chat the person put on Codex).
+    // Strictly from the top: the highest auto provider above the one the task is on now that has room again (its own
+    // first provider, or one between). The provider it started on wins only when it stands higher; one below the
+    // current provider is dropped as the way back.
     const order = providersInOrder(owner);
+    const ids = order.map((p) => p.id);
+    const cur = t.provider || 'claude';
+    if (ids.includes(cur) && ids.includes(back.id) && ids.indexOf(back.id) > ids.indexOf(cur)) {
+      updateTask(t.id, { limitFrom: null });
+      continue;
+    }
     const fits = (id: string) => {
-      const p = order.find((x) => x.id === id) ?? (id === back.id ? back : null);
+      const p = order.find((x) => x.id === id);
       return !!p && (p.id === back.id || (autoSwitchOf(p, owner) && fitsPlace(p, t) && !skips(t, p.id) && !blocksReloginProvider(t, p))) && roomOn(p);
     };
-    const toId = moveUpTarget(order.map((p) => p.id), t.provider || 'claude', back.id, fits);
-    const to = toId ? (order.find((p) => p.id === toId) ?? back) : null;
+    const toId = moveUpTarget(ids, cur, fits);
+    const to = toId ? order.find((p) => p.id === toId)! : null;
     if (!to) continue;
     // updateTask can change `t` in place: read the model before limitFrom is cleared.
     const model = to.id === back.id ? fitModel(back, t.limitFrom.model) : fitModel(to, '');

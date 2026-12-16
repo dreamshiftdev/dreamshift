@@ -50,15 +50,14 @@ export function walkOrder<T extends { id: string; mode: SwitchMode; usable: bool
 }
 
 /**
- * Where a task that moved because of a limit goes now (returnFromLimit): the highest provider above the one it is on
- * (`current`) that may take it (`fits`: auto, fits the task, has room; the provider it started on, `back`, counts like
- * an auto one), so a provider higher in the order always comes first again. Else `back` itself when it has room, wherever
- * it stands. Null: it stays.
+ * Where a task that moved because of a limit goes now (returnFromLimit), strictly from the top: the highest provider
+ * above the one it is on (`current`) that may take it (`fits`: auto, fits the task, has room; the provider it started
+ * on counts like an auto one). Never one further down, also not the provider it started on: a higher one wins.
+ * Null: it stays.
  */
-export function moveUpTarget(order: string[], current: string, back: string, fits: (id: string) => boolean): string | null {
+export function moveUpTarget(order: string[], current: string, fits: (id: string) => boolean): string | null {
   const here = order.indexOf(current);
-  const above = here < 0 ? order : order.slice(0, here);
-  return above.find(fits) ?? (fits(back) ? back : null);
+  return (here < 0 ? order : order.slice(0, here)).find(fits) ?? null;
 }
 
 /**

@@ -125,16 +125,16 @@ test('walkOrder: every switch starts at the top, so a higher provider with room 
   assert.deepEqual(walkOrder([c('a', 'auto', false), c('b', 'ask', false), c('c', 'auto')]).auto.map((x) => x.id), ['c']);
 });
 
-test('moveUpTarget: up to the highest provider with room above the current one, else back where it started', () => {
+test('moveUpTarget: strictly from the top, up to the highest provider with room above the current one', () => {
   const order = ['a', 'b', 'c', 'd'];
-  // On c after a ran out: b has room again, a not yet: up to b (a stays the way back for later).
-  assert.equal(moveUpTarget(order, 'c', 'a', (id) => id === 'b'), 'b');
+  // On c after a ran out: b has room again, a not yet: up to b.
+  assert.equal(moveUpTarget(order, 'c', (id) => id === 'b'), 'b');
   // a has room again: straight to a, the top.
-  assert.equal(moveUpTarget(order, 'c', 'a', (id) => id === 'a' || id === 'b'), 'a');
+  assert.equal(moveUpTarget(order, 'c', (id) => id === 'a' || id === 'b'), 'a');
   // Nothing above has room, d (below) does: it stays, never further down.
-  assert.equal(moveUpTarget(order, 'c', 'a', (id) => id === 'd'), null);
-  // The provider it started on below the current one (a chat the person put on d): back there once it has room.
-  assert.equal(moveUpTarget(order, 'a', 'd', (id) => id === 'd'), 'd');
+  assert.equal(moveUpTarget(order, 'c', (id) => id === 'd'), null);
+  // On the top one: nothing to move up to, also not to where it started below.
+  assert.equal(moveUpTarget(order, 'a', () => true), null);
 });
 
 test('roomOf and byRoom: most room left first, unknown last, passed windows ignored', () => {
