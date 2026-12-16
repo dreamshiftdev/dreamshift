@@ -104,7 +104,7 @@ data class TaskItem(
     override val botTeam: List<String>? get() = bot?.team
     override val botManager: String? get() = bot?.manager
     override val botNotify: String? get() = bot?.notify
-    override val offeredTo: String? get() = ownerOffer?.takeIf { it.taken != true && status != "archived" }?.to
+    override val offerTo: String? get() = ownerOffer?.takeIf { it.taken != true && it.to.isNotEmpty() }?.to
     /** The lists sort by it, newest on top: a task keeps its place while it stays in a list. */
     val listTime: Double get() = viewAt ?: updatedAt
     val archivedTime: Double get() = archivedAt ?: updatedAt

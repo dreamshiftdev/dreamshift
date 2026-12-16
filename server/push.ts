@@ -13,7 +13,7 @@
 // The same for the public Android app (Google Play) without the Firebase key of its project (fcm.ts).
 // Browsers get the same notifications through Web Push (webpush.ts), for people who use only the web UI.
 import { openCards, stackWaits } from './stack.ts';
-import { viewOf, type View, needsPerson, quietAway, type PeopleTask } from '../web/view.ts';
+import { viewOf, type View, needsPerson, offeredTo, quietAway, type PeopleTask } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
 import { getSettings } from './settings.ts';
@@ -521,7 +521,8 @@ async function sendViaRelay(d: Device, relay: NonNullable<Device['relay']>, payl
 /** The badge: the tasks in Needs input of this person (single-user: all). */
 function badgeFor(person: string | null): number {
   const now = Date.now();
-  return listTasks().filter((t) => viewOf(t, now) === 'input' && !quietAway(t, 'input') && (person === null || needsPerson(t, person))).length;
+  // A teammate's task offered to the person counts too (web/view.ts viewFor): it waits for their Take it over.
+  return listTasks().filter((t) => (person !== null && t.owner !== person && offeredTo(t, person)) || (viewOf(t, now) === 'input' && !quietAway(t, 'input') && (person === null || needsPerson(t, person)))).length;
 }
 
 /** The browsers (Web Push, webpush.ts) of the person a task belongs to: the same rule as the phones. */

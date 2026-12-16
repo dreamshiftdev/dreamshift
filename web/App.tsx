@@ -69,7 +69,7 @@ import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SecretsNeeds, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf, whenText } from "./when.ts";
-import { archiveKey, botAway, fixedBotListed, needsYou, needsYouShown, quietAway, viewOf, type View } from "./view.ts";
+import { archiveKey, botAway, fixedBotListed, needsYou, needsYouShown, quietAway, viewFor, viewOf, type View } from "./view.ts";
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane } from "./TerminalLazy.tsx";
 import type { TermSpec } from "./Terminal.tsx";
@@ -1606,7 +1606,7 @@ export function App() {
     setToast(null);
     const t = id ? tasksRef.current.find((x) => x.id === id) : undefined;
     if (!t) return;
-    setTab(viewOf(t, Date.now()));
+    setTab(viewFor(t, isMultiplayer() ? myId() : null, Date.now()));
     setSelected(t.id);
   }, []);
   // The toast's "Next task" (→): on to the session in Needs you that waits longest.
@@ -1951,7 +1951,7 @@ export function App() {
       .then((t) => {
         setCreating(false);
         setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));
-        setTab(viewOf(t, Date.now()));
+        setTab(viewFor(t, isMultiplayer() ? myId() : null, Date.now()));
         setSelected(t.id);
       })
       .catch((e) => flash((e as Error).message))
@@ -2262,7 +2262,7 @@ export function App() {
   const openCareTask = useCallback((id: string) => {
     leaveForTask();
     const t = tasksRef.current.find((x) => x.id === id);
-    if (t) setTab(viewOf(t));
+    if (t) setTab(viewFor(t, isMultiplayer() ? myId() : null));
     setSelected(id);
   }, [leaveForTask]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleNamesInAppLang = useCallback(() => {
@@ -2966,7 +2966,7 @@ export function App() {
     };
     for (const t of filterTasks(tasks, who)) {
       if (!match(t)) continue;
-      const v = viewOf(t, now);
+      const v = viewFor(t, mp ? myId() : null, now);
       // A Bot lives in the Bots section; between its wake-ups it leaves Workflows. Whenever it needs the person (a card,
       // a result, a problem) it shows in Needs you like every task (web/Bots.tsx).
       // A Bot handed over to me stays listed: it waits on top until I take it over (web/takeover.ts).
@@ -3258,7 +3258,7 @@ export function App() {
     setBotsBoard(false);
     leaveListPage();
     const t = tasks.find((x) => x.id === id) ?? made;
-    if (t) setTab(viewOf(t, Date.now()));
+    if (t) setTab(viewFor(t, isMultiplayer() ? myId() : null, Date.now()));
     setSelected(id);
     setPhoneChat(true);
   };
@@ -3270,7 +3270,7 @@ export function App() {
     if (!t) return;
     setCreating(false);
     leaveListPage();
-    setTab(viewOf(t, Date.now()));
+    setTab(viewFor(t, isMultiplayer() ? myId() : null, Date.now()));
     setSelected(t.id);
     setPhoneChat(true);
   };
@@ -3305,7 +3305,7 @@ export function App() {
       setBotsBoard(false);
       leaveListPage();
       const p = tasks.find((x) => x.id === id);
-      if (p) setTab(viewOf(p, Date.now()));
+      if (p) setTab(viewFor(p, isMultiplayer() ? myId() : null, Date.now()));
       else setTab("working");
       setSelected(id);
       setPhoneChat(true);
@@ -3331,7 +3331,7 @@ export function App() {
       .setupAgent(["desktop"])
       .then((t) => {
         window.dispatchEvent(new Event(SETUP_ITEMS_EVENT));
-        setTab(viewOf(t, Date.now()));
+        setTab(viewFor(t, isMultiplayer() ? myId() : null, Date.now()));
         setSelected(t.id);
         setPhoneChat(true);
       })
@@ -3628,7 +3628,7 @@ export function App() {
     if (task && task.id !== selected) want.unshift(task.id);
     // The side chat in the side panel's Side chat tab: in full, like the open task.
     if (sideChatId) want.unshift(sideChatId);
-    for (const t of filterTasks(tasks, who)) if (viewOf(t, now) === "input") want.push(t.id);
+    for (const t of filterTasks(tasks, who)) if (viewFor(t, mp ? myId() : null, now) === "input") want.push(t.id);
     const i = list.findIndex((t) => t.id === selected);
     if (i >= 0) for (const d of [1, -1, 2, -2]) if (list[i + d]) want.push(list[i + d].id);
     for (const t of list.slice(0, PREFETCH_TOP)) want.push(t.id);
@@ -3658,7 +3658,7 @@ export function App() {
       if (!visibleRows.length) return;
       // Just answered in Active: the task moved down into Working; J/K go on through Needs you from where it was.
       if (tab === "input" && !workingTab && rowSel && rowSel === leftId && leftAt.current >= 0) {
-        const t = stepFromLeft(visibleRows, rowSel, leftAt.current, delta, (x) => viewOf(x, now) === "input");
+        const t = stepFromLeft(visibleRows, rowSel, leftAt.current, delta, (x) => viewFor(x, isMultiplayer() ? myId() : null, now) === "input");
         if (t) setSelected(chatOf(t.id));
         return;
       }
@@ -3687,7 +3687,7 @@ export function App() {
       return { task: others[0], keys: "⌘1", left: others.length };
     const i = visibleRows.findIndex((t) => t.id === selected);
     const isInput = (t: Task) =>
-      t.id !== selected && viewOf(t, now) === "input";
+      t.id !== selected && viewFor(t, isMultiplayer() ? myId() : null, now) === "input";
     const after = visibleRows.slice(i + 1).find(isInput);
     const before = visibleRows.slice(0, Math.max(i, 0)).reverse().find(isInput);
     const t = after ?? before;
@@ -3921,7 +3921,7 @@ export function App() {
     const now = Date.now();
     // A conversation's session whose conversation is done in the Inbox is skipped unless a card of it waits (#1597).
     const done = doneInInbox(inboxRef.current?.threads, now);
-    const next = upNext(filterTasks(tasksRef.current, whoRef.current).filter((t) => viewOf(t, now) === "input" && (t.asking || !done.has(t.id))), from.id);
+    const next = upNext(filterTasks(tasksRef.current, whoRef.current).filter((t) => viewFor(t, isMultiplayer() ? myId() : null, now) === "input" && (t.asking || !done.has(t.id))), from.id);
     if (next && away && autoNextRef.current) {
       // Straight on to the next task; Undo (Z) brings the decided one back.
       setTab("input");
@@ -7345,7 +7345,7 @@ export function App() {
               const t = tasksRef.current.find((x) => x.id === id);
               if (!t) return;
               leaveForTask();
-              setTab(viewOf(t));
+              setTab(viewFor(t, isMultiplayer() ? myId() : null));
               setSelected(id);
             }}
           />
@@ -7535,7 +7535,7 @@ export function App() {
       if (!full) return flash(tr("That task is gone."));
       setCreating(false);
       leaveListPage();
-      setTab(viewOf(full, Date.now()));
+      setTab(viewFor(full, isMultiplayer() ? myId() : null, Date.now()));
       setSelected(full.id);
       setPhoneChat(true);
     },
@@ -7571,7 +7571,7 @@ export function App() {
       if (onlyMine) return false;
       setWho("all");
     }
-    setTab(viewOf(hit.row, Date.now()));
+    setTab(viewFor(hit.row, isMultiplayer() ? myId() : null, Date.now()));
     setSelected(hit.open.id);
     setPhoneChat(true);
     return true;
@@ -7787,7 +7787,7 @@ export function App() {
       onOpen={(t) => {
         setTasks((live) => mergeSome(live, [t]));
         leaveListPage();
-        setTab(viewOf(t, Date.now()));
+        setTab(viewFor(t, isMultiplayer() ? myId() : null, Date.now()));
         setSelected(t.id);
         setPhoneChat(true);
       }}
@@ -7916,7 +7916,7 @@ export function App() {
       const t = tasksRef.current.find((x) => x.id === id.slice("pr-task:".length));
       if (!t) return;
       setCreating(false);
-      setTab(viewOf(t, Date.now()));
+      setTab(viewFor(t, isMultiplayer() ? myId() : null, Date.now()));
       setSelected(t.id);
       return;
     }

@@ -6822,6 +6822,8 @@ export function tick() {
   returnFromLimit();
   void resumeOnFallback();
   fireReminders(now);
+  // A takeover that waited for a turn whose end never came (a placement that failed, a restart): it moves now.
+  for (const t of listTasks()) if (t.ownerOffer?.taken && !t.busy) afterTurnHandover(t.id);
   startRepairs(now);
   for (const t of listTasks()) {
     const jobs = t.workflow?.jobs;
