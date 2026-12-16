@@ -328,6 +328,32 @@ test('done-card to-dos are issues of the task\'s person: once each, ticked both 
   assert.equal(kept.card, undefined);
 });
 
+test("a teammate's tick, edit and delete of a done card's to-do stay, and the owner's card follows", () => {
+  // Given: Bob does one, nobody does one in a shared group, and Ann still has one there.
+  const task = store.createTask({ prompt: 'Trip', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const card = store.addEvent(task.id, { kind: 'done', summary: 'Trip booked', links: [], todos: [{ text: 'Pack' }, { text: 'Pay' }, { text: 'Print' }] });
+  issues.syncCardTodos(task.id);
+  const [pack, pay, print] = [0, 1, 2].map((i) => issues.issueOfCard(task.id, i)!);
+  const team = issues.addGroup('ann', { name: 'Trip team' });
+  issues.updateIssue(ann, pack.id, { assignee: 'bob' });
+  issues.updateIssue(ann, pay.id, { group: team.id, assignee: null });
+  issues.updateIssue(ann, print.id, { group: team.id });
+
+  // When: Bob changes all three, then the card syncs again (a restart, a change of the card).
+  issues.updateIssue(bob, pack.id, { text: 'Packed', due: '2099-05-01', status: 'done' });
+  issues.updateIssue(bob, pay.id, { status: 'done' });
+  issues.removeIssue('bob', print.id);
+  issues.syncCardTodos(task.id);
+
+  // Then
+  const packed = issues.findIssue('ann', pack.id)!;
+  assert.deepEqual([packed.text, packed.due, packed.status], ['Packed', '2099-05-01', 'done']);
+  assert.equal(issues.findIssue('ann', pay.id)!.status, 'done');
+  assert.equal(issues.issueOfCard(task.id, 2), undefined, 'a deleted one stays gone');
+  const { todos } = store.getEvents(task.id).find((e) => e.id === card.id) as { todos: { text: string; due?: string; done?: boolean }[] };
+  assert.deepEqual(todos.map((t) => [t.text, t.due, t.done]), [['Packed', '2099-05-01', true], ['Pay', undefined, true], ['Print', undefined, true]]);
+});
+
 test('an unreadable card history keeps the existing board items', () => {
   issues.watchTasks();
   const task = store.createTask({ prompt: 'Trip', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
