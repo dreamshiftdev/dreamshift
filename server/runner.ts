@@ -1336,7 +1336,7 @@ type Run = {
   onStep?: () => void;
   /** The turn runs in a fresh scheduled run's own session (Task.freshRun), not the task's. */
   fresh?: boolean;
-  /** The fresh run goes on later by itself (a retry, a limit): its session stays the task's fresh run. */
+  /** The fresh run goes on by itself (a retry, a limit, another account or provider): it stays the task's fresh run. */
   keepFresh?: boolean;
   /** The session compacted (Claude Code): the boundary it wrote. `manual`: the person asked for it (/compact, ⇧C), so
    *  the turn is only that command and the orchestrator stays out; `auto`: Claude Code compacted at the window.
@@ -1724,7 +1724,10 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
   }
   const from = by === 'person' && isMultiplayer() ? (opts.person ?? currentPerson()) : null;
   const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.explain !== undefined ? { explain: true } : {}), ...(opts.cardQ ? { cardQ: opts.cardQ } : {}), ...(opts.handover ? { handover: true } : {}), ...(opts.resume ? { resume: true } : {}), ...(opts.origin ? { origin: opts.origin } : {}) });
-  if (opts.handover) updateTask(taskId, { autoTurns: 0 });
+  if (opts.handover) {
+    updateTask(taskId, { autoTurns: 0 });
+    if (!running.has(taskId)) dropFreshRun(taskId); // for the chat's own session, not for a scheduled run that waits
+  }
   return deliver(task, ev, text, opts.context ? `${opts.context}\n${text}` : text, mode, by, askId, from, opts);
 }
 
@@ -5679,8 +5682,9 @@ async function settleTurn(taskId: string, run: Run) {
   runJobs.delete(taskId);
   // Dreamshift goes on with the run by itself below (a retry, another account or provider, the end of a limit): the turn
   // that goes on is still the job's run, also after a restart (Task.runOn, read in runTurn). A fresh run keeps its job
-  // in Task.freshRun (#2852).
+  // in Task.freshRun (#2852), which the turn that goes on ends, not this one (afterTurn).
   const goOn = () => {
+    run.keepFresh = true;
     if (scheduled && jobId && !run.fresh) updateTask(taskId, { runOn: { jobId, ...(run.prior ? { prior: run.prior } : {}) } });
   };
   updateTask(taskId, { busy: false, queue: [], liveMessages: can(engineOf(getProvider(task.provider)), 'liveMessages'), ...(task.questionTurn ? { questionTurn: null } : {}) });
@@ -5719,14 +5723,16 @@ async function settleTurn(taskId: string, run: Run) {
   // retry, the move to another provider, the person's reply or Resume) reads it first, once. The turn's first message
   // waits by its parts (Pushed.keep). Dreamshift's own note waits only when no session started (no usable account, e.g. a
   // scheduled run's prompt); else the next turn writes its own.
+  const first = !run.first || outcome.read ? [] : (run.first.keep ?? [run.first]);
+  // A fresh scheduled run's own message waits with the run, for its own next turn, never for the chat's session. Also
+  // after a limit: Codex can be out of credits before it opens a session.
+  if (run.fresh && (outcome.error || outcome.limit) && !outcome.aborted) keepUnread(taskId, first.filter((p) => !p.note), true);
   if (outcome.error && !outcome.aborted) {
-    // A fresh scheduled run's own message waits with the run, for its own next turn, never for the chat's session.
-    const started = run.fresh || !unreadTurn(outcome);
-    const first = !run.first || outcome.read ? [] : (run.first.keep ?? [run.first]).filter((p) => !started || !p.note);
+    const started = !unreadTurn(outcome);
+    const mine = run.fresh ? [] : first.filter((p) => !started || !p.note);
     // The own loop's session holds the message already: out of it, else the agent reads it twice, or after a Delete.
-    if (first.length && run.loopMessage) takeBackMessage(run.loopMessage.file, run.loopMessage.text);
-    if (run.fresh) keepUnread(taskId, first, true);
-    keepUnread(taskId, [...(run.fresh ? [] : first), ...run.inbox.left(run.firstUuid ?? undefined)]);
+    if ((run.fresh ? first.some((p) => !p.note) : mine.length) && run.loopMessage) takeBackMessage(run.loopMessage.file, run.loopMessage.text);
+    keepUnread(taskId, [...mine, ...run.inbox.left(run.firstUuid ?? undefined)]);
   }
   // A rewind point the CLI could not go on from (not in the session any more): the next turn goes on from the end.
   if (outcome.error && getTask(taskId)?.resumeAt) {
@@ -5840,7 +5846,6 @@ async function settleTurn(taskId: string, run: Run) {
       retryNote(taskId, tries, `${getProvider(task.provider).name}: ${outcome.limit.text} Trying again in ${secs} s (${tries}/${TRANSIENT_RETRIES}).`);
       // Waits like at a limit (also after a restart), but goes on by itself unless the person moved or answered it.
       updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: Date.now() + secs * 1000 });
-      run.keepFresh = true;
       goOn();
       setTimeout(() => {
         const t = getTask(taskId);
@@ -5930,7 +5935,6 @@ async function settleTurn(taskId: string, run: Run) {
       text: noModel ? outcome.limit.text : `${outcome.limit.text} Switch the account or provider (⇧A) to go on.`,
       ...(noModel ? {} : { action: outcome.limit.signedOut ? { key: 'signIn', arg: from.id } : { key: 'switchAccount' } }),
     });
-    run.keepFresh = true;
     goOn();
     // Capture a pending verification now, even if it finishes before the next timer tick.
     if (outcome.limit.signedOut && !task.incognito) void checkWaitingSignIns().catch(logSignInCheckError);
@@ -5985,7 +5989,6 @@ async function settleTurn(taskId: string, run: Run) {
   const provider = getProvider(task.provider);
   if (outcome.error && !run.compactOnly && outcome.codexBareExit && engineOf(provider) === 'codex' && inRestartWindow() && !retryingRestart.has(taskId)) {
     retryingRestart.add(taskId);
-    run.keepFresh = true;
     // The messages Codex did not read wait for the retry (above).
     const note = `${provider.name} stopped shortly after Dreamshift started. Check where you stopped and continue.`;
     addEvent(taskId, { kind: 'status', text: `${provider.name} stopped shortly after Dreamshift started. Trying again.` });
@@ -6063,7 +6066,6 @@ async function settleTurn(taskId: string, run: Run) {
     const most = images ? `at most ${images} images` : 'only a few images';
     if (secs !== null) {
       crashTries.set(taskId, tries);
-      run.keepFresh = true;
       goOn();
       const engine = capsOf(engineOf(getProvider(getTask(taskId)?.provider))).label;
       const why = images !== null ? `The model takes ${most} per request and the session held more; Dreamshift starts a new one with the conversation so far.` : lost ? `The ${engine} session of this chat is gone; Dreamshift starts a new one with the conversation so far.` : outcome.error.replace(/\.?$/, '.');
@@ -6100,7 +6102,6 @@ async function settleTurn(taskId: string, run: Run) {
       updateTask(taskId, { providerRetryAt: { ...task.providerRetryAt, [from.id]: null }, status: 'input', pending: 'limit', limitResetsAt: null, limitFailed: from.name });
       transientTries.delete(taskId);
       addEvent(taskId, { kind: 'status', text: `${from.name} could not finish the turn: ${reason} Dreamshift goes on when another subscription has room.` });
-      run.keepFresh = true;
       goOn();
       report(outcome.error);
       return;
@@ -7251,6 +7252,7 @@ async function sendNowOne(taskId: string, eventId: string) {
   const held = getTask(taskId)?.unread ?? [];
   const inRun = !run && !!getTask(taskId)?.freshRun?.unread?.some((p) => p.evIds.includes(eventId));
   if (inRun || held.some((p) => p.evIds.includes(eventId))) {
+    if (run?.fresh) throw new Error('A scheduled run is working and does not read this message. Try again when the run has ended.');
     if (run) {
       updateTask(taskId, { unread: [] });
       for (const p of held) run.inbox.push(p.text, p.evIds);
@@ -8665,6 +8667,7 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
   bumpTally(taskId, job.id, 'runs');
   scheduledRuns.add(taskId);
   runJobs.set(taskId, job.id);
+  dropFreshRun(taskId); // another run that still waited
   // A Bot's wake-ups are always fresh (bots.ts): its memory is its folder, not the chat.
   const fresh = (!!job.fresh || !!t.bot) && !t.incognito;
   let prompt = job.prompt + gateNote + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi);
@@ -8677,7 +8680,6 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
     // A Bot works like a normal session: every connector (browser, Mac, the person's own), whatever its job names.
     const connectors = t.bot ? null : jobConnectors(job.connectors);
     const input = [gateNote.trim(), t.bot ? budgetLine(t.bot, Date.now(), personZone(t.owner)) : ''].filter(Boolean).join('\n\n');
-    dropFreshRun(taskId);
     updateTask(taskId, { freshRun: { jobId: job.id, sessionId: null, lastUuid: null, ...(model ? { model } : {}), startedAt: Date.now(), ...(input ? { input } : {}), ...(connectors ? { connectors } : {}) }, freshSince: t.freshSince ?? Date.now() });
     const state = statePathOf(t, job.id, job.stateTaskId);
     const kept = t.bot && fs.existsSync(stateFileOf(t, job.id, job.stateTaskId)) ? `This routine also has its own state file from before it joined you: ${state}. Read it first and keep it current.\n\n` : '';
