@@ -1,33 +1,43 @@
 #!/usr/bin/env node
 // The tests a change can affect (CI runs these on a pull request; the merge queue and master run every test).
 // A test is affected when a changed file is one of its own imports (followed through every file it imports) or
-// is named in it or in a file it imports by its path (a cases file, a script it starts, a doc it reads). Files that
+// is named in it or in a file it imports by its path (a cases file, a script it starts, a doc it reads), or is a file
+// of an extension the test picks by scanning a folder or building its name. Files that
 // every test depends on (package.json, the lockfile, the test setup, this script, the CI file) select every test.
 // A new test or module needs no list: the graph is read from the code.
 //   affected-tests.mjs [--mode] <base>          print the affected test files, or ALL
 //   affected-tests.mjs [--mode] --run <base>    run them (--mode limits to server-mode-dependent tests)
 import { readFileSync, existsSync, statSync, globSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { dirname, resolve, join, relative } from 'node:path'
+import { basename, dirname, extname, resolve, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { importsOf, modeTests, runTestFiles, testGlobs } from './mode-tests.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const GLOBAL = /^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.nvmrc|tsconfig[^/]*\.json|server\/testenv\.ts|scripts\/(affected|mode)-tests\.mjs|\.github\/workflows\/ci\.yml)$/
-const TOKEN = /[\w@.\/-]+\.(?:ts|tsx|mjs|cjs|js|json|sh|md|ps1|swift|kt)\b/g
+const TOKEN = /[\w@.\/-]+\.(?:ts|tsx|mjs|cjs|js|json|jsonl|ndjson|css|sh|md|ps1|sql|swift|kt|wav)\b/g
+// Extensions tests read by scanning a folder or building the file name (`${name}.jsonl`): naming one refers to every
+// file of that kind (a few extra tests are safe; a skipped replay test is not).
+const SCANNED = /\.(?:jsonl|ndjson|css|wav|sql)\b/g
+const DATA = /\.(?:json|jsonl|ndjson|css|sh|ps1|sql|wav)$/
 
 /** Files a file refers to: its imports and the paths it writes out that exist. A test names any file (a script it
  * starts, a doc it reads); a source file only the data files it reads (a comment naming a doc must not link them). */
 export function refsOf(file, { read, exists, root }) {
   const out = new Set(importsOf(file, read, exists))
   const isTest = /\.test\.[a-z]+$/.test(file)
-  for (const t of read(file).match(TOKEN) || []) {
-    if (!isTest && !/\.(json|sh|ps1)$/.test(t)) continue
+  const text = read(file)
+  for (const t of text.match(TOKEN) || []) {
+    if (!isTest && !DATA.test(t)) continue
+    let found = false
     for (const base of [dirname(file), root]) {
       const f = resolve(base, t.replace(/^\.?\//, ''))
-      if (f !== file && f.startsWith(root + '/') && exists(f)) out.add(f)
+      if (f !== file && f.startsWith(root + '/') && exists(f)) { out.add(f); found = true }
     }
+    // A test builds the folder in code (path.join(FIX, 'name.jsonl')): its basename still finds the fixture.
+    if (isTest && !found && !t.includes('/')) out.add('#name:' + basename(t))
   }
+  if (isTest) for (const ext of new Set(text.match(SCANNED) || [])) out.add('#ext:' + ext.slice(1))
   return out
 }
 
@@ -45,7 +55,7 @@ export function affected(tests, changed, { read = (f) => readFileSync(f, 'utf8')
     for (const r of refs) {
       if (!back.has(r)) back.set(r, [])
       back.get(r).push(f)
-      if (!seen.has(r)) { seen.add(r); queue.push(r) }
+      if (!r.startsWith('#') && !seen.has(r)) { seen.add(r); queue.push(r) }
     }
   }
   const reached = new Set()
@@ -54,7 +64,9 @@ export function affected(tests, changed, { read = (f) => readFileSync(f, 'utf8')
     const f = walk.pop()
     if (reached.has(f)) continue
     reached.add(f)
-    walk.push(...(back.get(f) || []))
+    const ext = extname(f).slice(1)
+    const marks = ['#name:' + basename(f), ...(ext ? ['#ext:' + ext] : [])]
+    walk.push(...(back.get(f) || []), ...marks.flatMap((m) => back.get(m) || []))
   }
   return tests.filter((t) => reached.has(t))
 }

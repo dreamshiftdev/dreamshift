@@ -13,6 +13,13 @@ const files = {
   '/r/server/c.test.ts': "import './c.ts'",
   '/r/server/cases.test.ts': "readFileSync('web/cases.json')",
   '/r/server/spawn.test.ts': "import { spawn } from 'node:child_process'; spawn('node', ['server/c.ts'])",
+  '/r/server/fixtures/codex/plain.jsonl': '{}',
+  '/r/server/fixtures/codex/fake.mjs': '//',
+  '/r/server/engines/fixtures/claude/plain.ndjson': '{}',
+  '/r/web/skin.css': 'body {}',
+  '/r/server/codex.test.ts': "import fs from 'node:fs'; const FIX = path.join(DIR, 'fixtures', 'codex'); const FAKE = path.join(FIX, 'fake.mjs'); readFileSync(path.join(FIX, `${name}.jsonl`)); spawn(process.execPath, [FAKE])",
+  '/r/server/replay.test.ts': "import fs from 'node:fs'; for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.ndjson'))) {}",
+  '/r/web/theme.test.ts': "import fs from 'node:fs'; for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.css'))) {}",
 }
 const opts = { read: (f) => files[f], exists: (f) => f in files, root: '/r' }
 const tests = Object.keys(files).filter((f) => f.endsWith('.test.ts'))
@@ -26,6 +33,13 @@ test('a changed file selects the tests that import it, directly or through other
 test('a file named by path (a cases file, a script a test starts) selects that test', () => {
   assert.deepEqual(pick('web/cases.json'), ['/r/server/cases.test.ts'])
   assert.deepEqual(pick('server/c.ts').sort(), ['/r/server/c.test.ts', '/r/server/spawn.test.ts'])
+})
+
+test('fixtures a test builds the name of or scans by extension select that test', () => {
+  assert.deepEqual(pick('server/fixtures/codex/plain.jsonl'), ['/r/server/codex.test.ts'])
+  assert.deepEqual(pick('server/fixtures/codex/fake.mjs'), ['/r/server/codex.test.ts'])
+  assert.deepEqual(pick('server/engines/fixtures/claude/plain.ndjson'), ['/r/server/replay.test.ts'])
+  assert.deepEqual(pick('web/skin.css'), ['/r/web/theme.test.ts'])
 })
 
 test('a change nothing refers to selects nothing; a test file selects itself', () => {
