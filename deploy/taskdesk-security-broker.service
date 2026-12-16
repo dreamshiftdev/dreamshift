@@ -10,5 +10,6 @@ After=network-online.target
 [Service]
 Type=oneshot
 User=root
+Environment=TASKDESK_SECURITY_TRUST_PERSON=@TRUST_PERSON@
 ExecStart=/usr/bin/env node @CHECKOUT@/scripts/server/broker.mjs run --data @DATA@
 TimeoutStartSec=45min

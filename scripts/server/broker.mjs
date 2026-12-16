@@ -14,11 +14,10 @@
 //
 // Who asked (`by`): the service sets it from the caller, `person` for an admin's click, `bot` for an agent. On a server
 // with several people the agents run as their own Linux users and cannot write here; on a single-user server they share
-// the service's user (docs/security-model.md), so there the root checks below are what holds, not `by`.
+// the service's user (docs/security-model.md), so requests there always get the agent policy.
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readSettings } from './securitysettings.mjs';
@@ -29,6 +28,7 @@ export const ACTIONS = ['upgrade', 'rescan', 'restart-service', 'ignore', 'unign
 /** Ports Taskdesk itself needs from the internet, and SSH: never closed by the broker (closing them cuts people off). */
 export const KEEP_OPEN = new Set(['tcp/22', 'tcp/443', 'udp/3478', 'udp/41641', 'udp/41642', 'tcp/8444', 'tcp/8443']);
 const PKG = /^[a-z0-9][a-z0-9+.-]{0,100}$/;
+const VERSION = /^[0-9][a-zA-Z0-9.+:~_-]{0,199}$/;
 const UNIT = /^(taskdesk|taskdesk-browser|taskdesk-mesh|taskdesk-headscale|taskdesk-pages|taskdesk-gateway@(taskdesk|td-[a-z0-9-]{1,40}))\.service$/;
 const CONTAINER = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/;
 const OWNER = /^(root|taskdesk|td-[a-z0-9-]{1,40})$/;
@@ -61,7 +61,7 @@ export function parseRequest(text, file) {
 export function emergencyFor(ctx, match) {
   if (!ctx.settings.emergency) return null;
   const scan = ctx.scan;
-  if (!scan || !(ctx.now - scan.at < SCAN_FRESH)) return null;
+  if (!scan || !scan.ok || scan.at > ctx.now || !(ctx.now - scan.at < SCAN_FRESH)) return null;
   return (scan.findings ?? []).find((f) => f.kev?.length && f.exposed && match(f)) ?? null;
 }
 
@@ -75,9 +75,9 @@ const refuse = (message) => ({ ok: false, message });
 export function decide(req, ctx) {
   const s = ctx.settings;
   if (s.mode === 'off') return refuse('Server Security is off on this server');
-  const bot = req.by === 'bot';
-  if (bot && s.mode !== 'full') return refuse('the Server Security bot is off (base layer only)');
-  if (bot && s.pausedUntil > ctx.now && req.action !== 'rescan') return refuse('Server Security is paused');
+  const bot = req.by === 'bot' || !ctx.trustPerson;
+  if (bot && s.mode !== 'full' && req.action !== 'rescan') return refuse('the Server Security bot is off (base layer only)');
+  if (s.pausedUntil > ctx.now && req.action !== 'rescan') return refuse('Server Security is paused');
   const a = req.args;
   switch (req.action) {
     case 'rescan':
@@ -92,13 +92,15 @@ export function decide(req, ctx) {
       const ready = (u.now ?? []).find((x) => x.pkg === pkg);
       const waits = (u.waiting ?? []).find((x) => x.pkg === pkg);
       if (!ready && !waits) return refuse(`no update for ${pkg} from the server's own package sources`);
-      const apt = (prefs) => ['env', 'DEBIAN_FRONTEND=noninteractive', 'apt-get', 'install', '-y', '-q', '--only-upgrade', '-o', 'Dpkg::Options::=--force-confold', ...(prefs ? ['-o', `Dir::Etc::PreferencesParts=${prefs}`] : []), pkg];
+      if (!VERSION.test((ready ?? waits).to)) return refuse('the update list does not contain a valid package version');
+      // Select precisely the audited version. An emergency must not disable the holds for unrelated packages.
+      const apt = (version) => ['env', 'DEBIAN_FRONTEND=noninteractive', 'apt-get', 'install', '-y', '-q', '--only-upgrade', '--no-remove', '-o', 'Dpkg::Options::=--force-confold', `${pkg}=${version}`];
       const undo = { how: `sudo apt-get install --allow-downgrades ${pkg}=${ctx.installed[pkg]} (if that version is still offered)` };
-      if (ready) return { ok: true, message: `${pkg} ${ctx.installed[pkg]} → ${ready.to}`, run: [apt(null)], undo, after: 'delay' };
+      if (ready) return { ok: true, message: `${pkg} ${ctx.installed[pkg]} → ${ready.to}`, run: [apt(ready.to)], undo, after: 'delay' };
       // Still within the delay: only for an emergency root finds itself (KEV, reachable, this host package).
       const e = emergencyFor(ctx, (f) => (f.kind === 'host' || f.kind === 'kernel') && f.pkg === pkg);
       if (!e) return refuse(`${pkg} ${waits.to} waits until ${new Date(waits.until).toISOString().slice(0, 16)}Z (the safety delay); only a known exploited vulnerability the internet reaches skips it`);
-      return { ok: true, message: `${pkg} ${ctx.installed[pkg]} → ${waits.to} at once: ${e.kev.join(', ')} is known exploited and reachable (${e.why})`, run: [apt('EMPTY')], undo, emergency: { cves: e.kev, finding: e.id }, after: 'delay' };
+      return { ok: true, message: `${pkg} ${ctx.installed[pkg]} → ${waits.to} at once: ${e.kev.join(', ')} is known exploited and reachable (${e.why})`, run: [apt(waits.to)], undo, emergency: { cves: e.kev, finding: e.id }, after: 'delay' };
     }
 
     case 'restart-service': {
@@ -219,7 +221,7 @@ function uidsOf() {
 }
 
 /** Handles every request in <data>/security/requests, oldest first; one at a time (the unit runs one broker). */
-export function runAll({ data, state }) {
+export function runAll({ data, state, trustPerson = false }) {
   const dir = path.join(data, 'security', 'requests');
   for (const p of [data, path.join(data, 'security'), dir]) {
     if (fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${p} is a link: refused`);
@@ -230,14 +232,15 @@ export function runAll({ data, state }) {
     const file = path.join(dir, name);
     let text = '';
     try {
-      const st = fs.lstatSync(file);
-      if (st.isFile() && st.size <= MAX_REQUEST) {
-        const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-        try {
-          text = fs.readFileSync(fd, 'utf8');
-        } finally {
-          fs.closeSync(fd);
+      const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+      try {
+        if (fs.fstatSync(fd).isFile()) {
+          const bytes = Buffer.alloc(MAX_REQUEST + 1);
+          const size = fs.readSync(fd, bytes);
+          if (size <= MAX_REQUEST) text = bytes.subarray(0, size).toString('utf8');
         }
+      } finally {
+        fs.closeSync(fd);
       }
     } catch {}
     fs.rmSync(file, { force: true });
@@ -248,7 +251,7 @@ export function runAll({ data, state }) {
     if (typeof req === 'string') {
       result = { id, at: now, ok: false, message: `refused: ${req}` };
     } else {
-      result = handle(req, { data, state, now });
+      result = handle(req, { data, state, now, trustPerson });
     }
     writeAtomic(path.join(state, 'results', `${id}.json`), `${JSON.stringify(result)}\n`, 0o644);
     fs.appendFileSync(path.join(state, 'actions.jsonl'), `${JSON.stringify(result)}\n`, { mode: 0o644 });
@@ -265,11 +268,12 @@ export function runAll({ data, state }) {
   }
 }
 
-function handle(req, { data, state, now }) {
+function handle(req, { data, state, now, trustPerson }) {
   const ignoresFile = path.join(state, 'ignores.json');
   const ignores = readJson(ignoresFile) ?? [];
   const ctx = {
     now,
+    trustPerson,
     settings: readSettings(path.join(data, 'security', 'settings.json'), now),
     scan: readJson(path.join(state, 'scan.json')),
     updates: readJson(path.join(state, 'updates.json')),
@@ -282,23 +286,13 @@ function handle(req, { data, state, now }) {
   const d = decide(req, ctx);
   const base = { id: req.id, at: now, action: req.action, args: req.args, by: req.by, ...(req.person ? { person: req.person } : {}), reason: req.reason };
   if (!d.ok) return { ...base, ok: false, message: d.message };
-  const output = [];
-  let empty = null;
   try {
-    for (let cmd of d.run ?? []) {
-      if (cmd.includes(`Dir::Etc::PreferencesParts=EMPTY`)) {
-        empty = fs.mkdtempSync(path.join(os.tmpdir(), 'td-broker-'));
-        cmd = cmd.map((x) => (x === 'Dir::Etc::PreferencesParts=EMPTY' ? `Dir::Etc::PreferencesParts=${empty}` : x));
-      }
-      output.push(sh(cmd[0], cmd.slice(1), 30 * 60_000).slice(-2000));
-    }
+    for (const [command, ...args] of d.run ?? []) sh(command, args, 30 * 60_000);
     if (d.ignore) writeAtomic(ignoresFile, `${JSON.stringify([...ignores.filter((x) => x.id !== d.ignore.id && x.until > now), d.ignore])}\n`, 0o644);
     if (d.unignore) writeAtomic(ignoresFile, `${JSON.stringify(ignores.filter((x) => x.id !== d.unignore))}\n`, 0o644);
   } catch (e) {
     const err = String(e?.stderr || e?.message || e).slice(-1500);
     return { ...base, ok: false, message: `${d.message}: failed: ${err}`, ...(d.emergency ? { emergency: d.emergency } : {}) };
-  } finally {
-    if (empty) fs.rmSync(empty, { recursive: true, force: true });
   }
   // After an upgrade: the delay's pins again, then a new scan; and whether Taskdesk itself still runs.
   if (d.after === 'delay') {
@@ -335,7 +329,7 @@ function main() {
     console.error('run as root');
     process.exit(2);
   }
-  runAll({ data: args.data, state: args.state || process.env.TASKDESK_SECURITY_DIR || '/var/lib/taskdesk-security' });
+  runAll({ data: args.data, state: args.state || process.env.TASKDESK_SECURITY_DIR || '/var/lib/taskdesk-security', trustPerson: process.env.TASKDESK_SECURITY_TRUST_PERSON === '1' });
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) main();

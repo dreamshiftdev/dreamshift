@@ -14,9 +14,11 @@ const UNREACHABLE_KEV = { ...KEV_IMAGE, id: 'dddddddddddddddd', image: 'db:1', e
 function ctx(over = {}) {
   return {
     now: NOW,
+    trustPerson: true,
     settings: normalize({ mode: 'full' }, NOW),
     scan: {
       at: NOW - HOUR,
+      ok: true,
       findings: [KEV_HOST, KEV_IMAGE, PLAIN, UNREACHABLE_KEV],
       ports: [
         { proto: 'tcp', port: 2200, exposure: 'open' },
@@ -46,7 +48,7 @@ test('parseRequest: id from the file name, known actions only, a reason, by bot 
 
 test('off, basic and paused: what each allows', () => {
   assert.match(decide(req('rescan'), ctx({ settings: normalize({ mode: 'off' }, NOW) })).message, /off/);
-  assert.match(decide(req('rescan'), ctx({ settings: normalize({ mode: 'basic' }, NOW) })).message, /bot is off/);
+  assert.match(decide(req('restart-service'), ctx({ settings: normalize({ mode: 'basic' }, NOW) })).message, /bot is off/);
   assert.equal(decide(req('rescan', {}, 'person'), ctx({ settings: normalize({ mode: 'basic' }, NOW) })).ok, true);
   const paused = ctx({ settings: normalize({ mode: 'full', pausedUntil: NOW + HOUR }, NOW) });
   assert.equal(decide(req('rescan'), paused).ok, true);
@@ -56,7 +58,7 @@ test('off, basic and paused: what each allows', () => {
 test('upgrade: ready updates go; waiting ones only for a KEV finding root itself sees as reachable', () => {
   const ok = decide(req('upgrade', { pkg: 'vim' }), ctx());
   assert.equal(ok.ok, true);
-  assert.deepEqual(ok.run[0].slice(-1), ['vim']);
+  assert.deepEqual(ok.run[0].slice(-1), ['vim=2']);
   assert.ok(!ok.run[0].some((x) => /PreferencesParts/.test(x)), 'pins stay');
   const wait = decide(req('upgrade', { pkg: 'gh' }), ctx());
   assert.equal(wait.ok, false);
@@ -64,7 +66,8 @@ test('upgrade: ready updates go; waiting ones only for a KEV finding root itself
   const em = decide(req('upgrade', { pkg: 'openssh-server' }), ctx());
   assert.equal(em.ok, true);
   assert.deepEqual(em.emergency.cves, ['CVE-2026-1']);
-  assert.ok(em.run[0].includes('Dir::Etc::PreferencesParts=EMPTY'));
+  assert.deepEqual(em.run[0].slice(-1), ['openssh-server=2']);
+  assert.ok(!em.run[0].some((arg) => arg.includes('PreferencesParts')));
   // Emergency off, an old scan, or not installed / not offered / a bad name: refused.
   assert.equal(decide(req('upgrade', { pkg: 'openssh-server' }), ctx({ settings: normalize({ mode: 'full', emergency: false }, NOW) })).ok, false);
   assert.equal(decide(req('upgrade', { pkg: 'openssh-server' }), ctx({ scan: { ...ctx().scan, at: NOW - 5 * HOUR } })).ok, false);
@@ -128,4 +131,14 @@ test('emergencyFor needs KEV and reachable, a fresh scan and emergency on', () =
   assert.equal(emergencyFor(ctx(), (f) => f.id === UNREACHABLE_KEV.id), null);
   assert.equal(emergencyFor(ctx(), (f) => f.id === KEV_IMAGE.id)?.id, KEV_IMAGE.id);
   assert.equal(emergencyFor(ctx({ scan: null }), () => true), null);
+  assert.equal(emergencyFor(ctx({ scan: { ...ctx().scan, ok: false } }), () => true), null);
+  assert.equal(emergencyFor(ctx({ scan: { ...ctx().scan, at: NOW + 1 } }), () => true), null);
+});
+
+test('a shared service user cannot use the person policy', () => {
+  const shared = ctx({ trustPerson: false, rebootRequired: true });
+  assert.equal(decide(req('reboot', {}, 'person'), shared).ok, false);
+  assert.equal(decide(req('open-port', { proto: 'tcp', port: 2200 }, 'person'), shared).ok, false);
+  assert.equal(decide(req('stop-container', { name: 'db', owner: 'td-alice' }, 'person'), shared).ok, false);
+  assert.equal(decide(req('rescan', {}, 'person'), shared).ok, true);
 });

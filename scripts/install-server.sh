@@ -923,8 +923,10 @@ elif [ -n "${UPD_DIR:-}" ]; then
   # Server Security's hourly scan (docs/server-security.md): installed always, it does nothing while the feature is off.
   # Its broker: the only way the Server Security bot or the app changes something (requests checked as root).
   user_dir 0750 "$DATA/security/requests"
+  trust_person=0
+  [ -f "$DROPIN" ] && trust_person=1
   for u in taskdesk-security-scan.service taskdesk-security-scan.timer taskdesk-security-broker.service taskdesk-security-broker.path; do
-    sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/$u" >"/etc/systemd/system/$u"
+    sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" -e "s#@TRUST_PERSON@#$trust_person#g" "$APP/deploy/$u" >"/etc/systemd/system/$u"
     chmod 0644 "/etc/systemd/system/$u"
   done
   systemctl daemon-reload
