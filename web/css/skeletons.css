@@ -45,11 +45,11 @@
 .sk-w-6 { width: 82%; }
 .sk-w-full { width: 100%; }
 
-/* Sidebar task list & drawers (reuses .srow and .side-drawer-head) */
+/* Sidebar task list & drawers (reuses .srow and .side-row.sm) */
 .sk-side-list { display: flex; flex-direction: column; gap: 2px; padding: 2px 0; }
 .srow.td-skel { min-height: 36px; }
 .srow.td-skel .srow-text { gap: 5px; }
-.side-drawer-head.td-skel { cursor: default; }
+.side-row.td-skel { cursor: default; pointer-events: none; }
 .sk-drawer-n { width: 18px; height: 11px; flex: none; }
 
 /* Chat stream skeleton (reuses .chat-body, .msg-row.user, .msg-user) */
@@ -63,7 +63,6 @@
 .sk-chat-tool-bar { width: 180px; max-width: 55%; height: 12px; }
 
 /* To-dos / Issues skeleton (reuses .is-list, .is-simple, .is-sec, .is-row, .is-board, .is-lane, .is-card) */
-.is-count-skel { display: inline-block; width: 52px; height: 14px; vertical-align: middle; }
 .is-row.td-skel .is-row-title { display: flex; align-items: center; }
 .sk-is-group-wrap { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
 .sk-is-due-wrap { display: inline-flex; align-items: center; vertical-align: middle; }

@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -85,6 +86,7 @@ class TodoActions(
     /** A new group by name; `made` gets it (null when it failed). */
     val addGroup: (name: String, made: (TodoGroup?) -> Unit) -> Unit = { _, _ -> },
     /** Removes a group; its to-dos stay, without a group. */
+    val editGroup: (TodoGroup, String, String) -> Unit,
     val removeGroup: (String) -> Unit = {},
     /** "Let an agent do it": a new task does the to-do (`note`: the person's own text along with it) and opens. */
     val handOff: (TodoRules.Entry, String?) -> Unit = { _, _ -> },
@@ -205,13 +207,14 @@ fun TodosScreen(
     }
     if (newGroup) NewGroupDialog(tr("Name, e.g. Private"), onDismiss = { newGroup = false }) { n -> newGroup = false; actions.addGroup(n) { g -> if (g != null) filter = g.id } }
     removing?.let { g ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text(g.name) },
-            text = { Text(tr("Remove the group? Its to-dos stay, without a group.")) },
-            confirmButton = { TextButton(onClick = { removing = null; if (filter == g.id) filter = null; actions.removeGroup(g.id) }) { Text(tr("Remove group"), color = p.danger) } },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text(tr("Cancel")) } },
-        )
+        NameColorDialog(tr("Group"), g.name, g.color, { removing = null }, {
+            removing = null
+            if (filter == g.id) filter = null
+            actions.removeGroup(g.id)
+        }) { name, color ->
+            removing = null
+            actions.editGroup(g, name, color ?: g.color)
+        }
     }
     if (adding) TodoEditor(null, groups, addGroup = actions.addGroup, onDismiss = { adding = false }, onDelete = null) { t, n, g, d, r -> adding = false; actions.save(null, t, n, g, d, r) }
     editing?.let { e ->
@@ -251,7 +254,7 @@ private fun GroupChip(g: TodoGroup, on: Boolean, onClick: () -> Unit, onLongClic
 
 /** A name for a new group. */
 @Composable
-private fun NewGroupDialog(hint: String, onDismiss: () -> Unit, onAdd: (String) -> Unit) {
+internal fun NewGroupDialog(hint: String, onDismiss: () -> Unit, onAdd: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -267,7 +270,7 @@ private fun NewGroupDialog(hint: String, onDismiss: () -> Unit, onAdd: (String) 
 private fun DoneRow(d: TodoRules.Done, group: TodoGroup?, enabled: Boolean, onUntick: () -> Unit) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClickLabel = tr("Not done"), onClick = onUntick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
-        Box(Modifier.padding(top = 2.dp).size(22.dp).background(p.inkFaint.copy(alpha = 0.25f), CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Check, null, tint = p.inkMuted, modifier = Modifier.size(16.dp)) }
+        TickMark(true)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(d.text, color = p.inkFaint, textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -280,9 +283,7 @@ private fun DoneRow(d: TodoRules.Done, group: TodoGroup?, enabled: Boolean, onUn
 private fun TodoRow(e: TodoRules.Entry, group: TodoGroup?, enabled: Boolean, onTick: () -> Unit, onClick: () -> Unit) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
-        Box(
-            Modifier.padding(top = 2.dp).size(22.dp).border(1.5.dp, p.inkFaint, CircleShape).clickable(enabled = enabled, onClick = onTick),
-        )
+        TickMark(false, Modifier.clickable(enabled = enabled, onClickLabel = tr("Mark as done"), onClick = onTick))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(e.text, color = p.ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -393,7 +394,14 @@ internal fun DueAndReminders(due: String?, onDue: (String?) -> Unit, remind: Set
     var pickDay by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            val today = java.time.LocalDate.now()
+            val monday = today.with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY))
+            listOf(tr("Today") to today, tr("Tomorrow") to today.plusDays(1), tr("Next Monday") to monday).forEach { (text, date) ->
+                TextButton(onClick = { onDue(date.toString() + due.orEmpty().drop(10)) }) { Text(text) }
+            }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { pickDay = true }) { Text(due?.let { tr("Due: {when}", "when" to TodoRules.label(it).first) } ?: tr("Add a due day")) }
             if (due != null) {
                 TextButton(onClick = { pickTime = true }) { Text(if (TodoRules.hasTime(due)) tr("Change time") else tr("At a time")) }

@@ -62,6 +62,8 @@ class SettingsActions(
     val autoNext: (Boolean) -> Unit,
     val workingChip: (Boolean) -> Unit,
     val voice: (Boolean) -> Unit,
+    /** Settings › Chats › Steps in the chat: the person's choice (TurnFold.kt); the page reads the mode from Me.chatSteps. */
+    val setChatSteps: (String) -> Unit = {},
     val refreshUsage: () -> Unit,
     val unpair: () -> Unit,
     val reportBug: () -> Unit = {},
@@ -209,7 +211,8 @@ fun SettingsScreen(
             "secrets" -> actions.call?.let { SecretsPage(it, offline, close) } ?: close()
             "webhooks" -> actions.call?.let { WebhooksPage(it, offline, close) } ?: close()
             "connector-github" -> actions.call?.let { GithubPage(it, offline, actions.openUrl, close) } ?: close()
-            "browser" -> actions.call?.let { AgentBrowserPage(it, admin, offline, actions.openBrowser?.let { o -> { close(); o() } }, server = isServer, computer = actions.computer != null, onBack = close) } ?: close()
+            "browser" -> actions.call?.let { AgentBrowserPage(it, admin, offline, actions.openBrowser?.let { o -> { close(); o() } }, openUrl = actions.openUrl, server = isServer, computer = actions.computer != null, onBack = close) } ?: close()
+            "home-ip" -> actions.call?.let { HomeIpPage(it, admin, offline, actions.openUrl, onBack = close) } ?: close()
             "people" -> actions.call?.let { PeoplePage(it, offline, close) } ?: close()
             else -> close()
         }

@@ -5,9 +5,10 @@
 import { ariaKeys } from "./keys.ts";
 import { useEffect, useState } from "react";
 import { inOverlay } from "./typing.ts";
+import { filterBy } from "./search.ts";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, Card, CloseX, Chip, Count, Dialog, Dot, Empty, Icon, IconButton, IconRow, Kbd, Notice, Progress, Segmented, Select, SetRowsSkeleton, Shimmer, Skeleton, SkeletonRows, StatusMark, Switch, type IconName } from "./ui.tsx";
+import { Badge, Button, Card, CloseX, Chip, Count, Dialog, Dot, Empty, Highlight, Icon, IconButton, IconRow, Kbd, Notice, Progress, SearchEmpty, SearchField, Segmented, Select, SetRowsSkeleton, Shimmer, SidebarRow, Skeleton, SkeletonRows, StatusMark, Switch, type IconName } from "./ui.tsx";
 import { ChatSkeleton, IssuesSkeleton } from "./skeletons.tsx";
 import { Card as UiCard, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "./components/ui/card.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
@@ -61,6 +62,53 @@ function SegDemo() {
       <Segmented label={tr("Automatic choice prefers")} value={a} onChange={setA} options={[{ value: "economy", label: tr("Economy") }, { value: "balanced", label: tr("Balanced") }, { value: "quality", label: tr("Quality") }]} />
       <Segmented tabs label={tr("Bot work")} value={b} onChange={setB} options={[{ value: "backlog", label: tr("Backlog"), count: 4 }, { value: "doing", label: tr("Now"), count: 1 }, { value: "done", label: tr("Done"), count: 12 }]} />
     </>
+  );
+}
+
+function SidebarRowDemo() {
+  const tr = useT();
+  const [sel, setSel] = useState<"inbox" | "todos" | "bots">("todos");
+  const [open, setOpen] = useState(true);
+  return (
+    <div className="dg-side">
+      <SidebarRow icon={<I.tray />} selected={sel === "inbox"} onClick={() => setSel("inbox")} trailing={<Count tone="strong">7</Count>}>
+        {tr("Inbox")}
+      </SidebarRow>
+      <SidebarRow
+        icon={<I.check />}
+        selected={sel === "todos"}
+        onClick={() => setSel("todos")}
+        trailing={<Count>4</Count>}
+        actions={
+          <IconButton size="sm" label={tr("New to-do")}>
+            <I.plus />
+          </IconButton>
+        }
+      >
+        {tr("To-dos")}
+      </SidebarRow>
+      <SidebarRow
+        icon={<I.orchestrator />}
+        selected={sel === "bots"}
+        onClick={() => setSel("bots")}
+        trailing={<Count>3</Count>}
+        actions={
+          <>
+            <IconButton size="sm" label={tr("Fold Bots")}>
+              <I.chevron />
+            </IconButton>
+            <IconButton size="sm" label={tr("Hire a Bot")}>
+              <I.plus />
+            </IconButton>
+          </>
+        }
+      >
+        {tr("Bots")}
+      </SidebarRow>
+      <SidebarRow size="sm" open={open} onClick={() => setOpen((o) => !o)} trailing={<span className="side-drawer-n">2</span>}>
+        {tr("Later")}
+      </SidebarRow>
+    </div>
   );
 }
 
@@ -247,6 +295,29 @@ function FormDemo() {
   );
 }
 
+function SearchDemo() {
+  const tr = useT();
+  const [q, setQ] = useState("deploy");
+  const [big, setBig] = useState("");
+  const rows = ["Mac deploy flow", "Straße und Café", "Redeploy the docs"];
+  return (
+    <div className="dg-stack">
+      <div className="dg-line">
+        <SearchField size="sm" value={q} onChange={setQ} placeholder={tr("Search to-dos")} shortcut="/" />
+        <SearchField value={big} onChange={setBig} placeholder={tr("Search services")} />
+      </div>
+      <div className="dg-stack">
+        {rows.map((r) => (
+          <div key={r}>
+            <Highlight text={r} query={q} />
+          </div>
+        ))}
+      </div>
+      <SearchEmpty boxed query={q || "zzz"} things={tr("to-dos")} onClear={() => setQ("")} />
+    </div>
+  );
+}
+
 function Section({ id, title, note, children }: { id: string; title: string; note?: string; children: React.ReactNode }) {
   return (
     <section className="dg-sec" id={`dg-${id}`} data-design-section={id}>
@@ -283,7 +354,7 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [dialog, onBack]);
-  const icons = ICONS.filter((n) => n.toLowerCase().includes(q.toLowerCase()));
+  const icons = filterBy(ICONS, q, (n) => n);
   return (
     <Page title={tr("Design system")} lede={tr("The tokens and shared parts every screen uses. Source: design/tokens.json and web/ui.tsx.")} onBack={onBack} back={false} className="dg">
       <Section id="colors" title={tr("Colors")} note={tr("Shown in the theme this computer uses. A value pair reads light / dark.")}>
@@ -516,6 +587,9 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           <ChipDemo />
         </div>
       </Section>
+      <Section id="sidebar" title={tr("Sidebar rows")} note={tr("<SidebarRow>: full-width navigation and section-head rows with aligned 16 px icons, trailing counts and optional hover actions.")}>
+        <SidebarRowDemo />
+      </Section>
       <Section id="card" title={tr("Cards")} note={tr("<Card>: a surface for a block of content, or with onClick a whole card that is a choice (hover lift, focus ring). sm for tiles; selected for the picked one of a set.")}>
         <div className="dg-cards">
           <Card>
@@ -550,6 +624,9 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
       </Section>
       <Section id="collapsible" title={tr("Collapsible and separator")} note={tr("<Collapsible>: a part that opens and closes below its button (instead of <details>). <Separator>: a thin line across or down.")}>
         <CollapsibleDemo />
+      </Section>
+      <Section id="search" title={tr("Search")} note={tr("<SearchField>: the one search box (sm in headers and toolbars). <Highlight> marks the matched words in a row, <SearchEmpty> is what a list says when nothing matches. Matching: web/search.ts.")}>
+        <SearchDemo />
       </Section>
       <Section id="empty" title={tr("Empty states")} note={tr("<Empty>: what a list, panel or page says when it has nothing or is loading.")}>
         <div className="dg-stack">
@@ -620,12 +697,13 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
       </Section>
 
       <Section id="icons" title={tr("Icons ({n})", { n: ICONS.length })} note={tr("web/icons.tsx. Use them by name: <Icon name=… />.")}>
-        <Input type="search" className="dg-filter" placeholder={tr("Filter icons")} aria-label={tr("Filter icons")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <SearchField size="sm" className="dg-filter" placeholder={tr("Search icons")} value={q} onChange={setQ} />
+        {icons.length === 0 && <SearchEmpty query={q} things={tr("icons")} onClear={() => setQ("")} />}
         <div className="dg-icons">
           {icons.map((n) => (
             <div key={n} className="dg-icon" data-tip={n}>
               <Icon name={n} />
-              <span>{n}</span>
+              <span><Highlight text={n} query={q} /></span>
             </div>
           ))}
         </div>
