@@ -323,8 +323,10 @@ export function register(router: Router) {
       ]);
     }
     if (parts[1] === 'accounts' && parts.length === 2 && method === 'GET') return json(res, 200, await listAccounts(url.searchParams.get('refresh') === '1'));
-    // Single computer: add a Claude account with setup-token through the API (the phone, the app), as on a shared server.
+    // Single computer: adding, removing and signing in to Claude accounts are the person's own clicks, never an
+    // agent's (including a local single-user agent with `via`).
     if (parts[1] === 'accounts' && method === 'POST' && !isServer() && (parts[2] === 'add' || parts[3] === 'delete')) {
+      if (byAgent(ctx)) return json(res, 403, { error: 'Only the person can add or remove Claude accounts on this computer.' });
       if (DEMO) return json(res, 400, { error: 'Adding accounts is not available in demo mode.' });
       try {
         const body = await readBody(req);
@@ -344,10 +346,12 @@ export function register(router: Router) {
     // The welcome tour's "Install Claude Code" (computer, not a server): Anthropic's own installer in a terminal of the
     // app, into the person's ~/.local/bin, as scripts/install.sh tells; the desktop app's service has that on its PATH.
     if (parts[1] === 'accounts' && parts[2] === 'install-claude' && method === 'POST') {
+      if (byAgent(ctx)) return json(res, 403, { error: 'Only the person can install Claude Code and change Claude accounts on this computer.' });
       if (DEMO || isServer()) return json(res, 400, { error: 'Claude Code is installed on the server by its admin.' });
       return json(res, 200, { terminalId: openAccountTerminal(ctx, { cwd: os.homedir(), command: CLAUDE_INSTALL }) });
     }
     if (parts[1] === 'accounts' && parts[2] === 'login' && method === 'POST') {
+      if (byAgent(ctx)) return json(res, 403, { error: 'Only the person can sign in to a Claude account on this computer.' });
       if (DEMO) return json(res, 400, { error: 'Account sign-in is not available in demo mode.' });
       const body = await readBody(req);
       try {
