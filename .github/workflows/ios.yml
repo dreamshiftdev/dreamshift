@@ -53,11 +53,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          # The hourly run builds only when something the app is built from changed on master since the last run of
+          # The hourly run builds only when something the app is built from changed on master since the last successful run of
           # this workflow on master (scheduled or by hand). A run by hand always builds.
           paths=('ios/**' 'mesh/**' 'scripts/mesh-ios.sh' 'scripts/mesh-go.sh' 'web/view.cases.json' 'web/connection.cases.json' 'web/picker.cases.json' 'web/quote.cases.json' 'web/modelpicker.cases.json' 'web/Logo.tsx' 'web/multiask.cases.json' 'web/voicebubble.cases.json' 'web/serverinfo.cases.json' 'web/care.cases.json' 'web/plan.cases.json' 'web/toolgroup.cases.json' 'web/issues.cases.json' 'web/sharetargets.cases.json' 'web/takeover.cases.json' 'web/netlinks.cases.json' 'web/servers.cases.json' 'web/envmap.cases.json' 'web/settings.cases.json' 'web/setupflow.cases.json' 'server/pushsid.cases.json' 'server/shown.cases.json' 'server/mobile.ts' 'server/browser.ts' 'scripts/ios-shots.sh' 'scripts/ios-perf-summary.mjs' 'scripts/ios-test-failures.mjs' 'native/applespeech.swift' '.github/workflows/ios.yml')
           if [ "$EVENT" = schedule ]; then
-            last="$(gh run list -R "$REPO" -w ios.yml -b master -s completed -L 1 --json headSha --jq '.[0].headSha // empty' || true)"
+            # The comparison point is the last run that passed on master (a failed run says nothing about that code
+            # being fine, and it must not hide the next scheduled run). To not loop on the same red state, the run is
+            # skipped only when the two newest finished runs both failed and nothing changed since the newest of them.
+            runs="$(gh run list -R "$REPO" -w ios.yml -b master -s completed -L 2 --json headSha,conclusion || true)"
+            last="$(gh run list -R "$REPO" -w ios.yml -b master -s success -L 1 --json headSha --jq '.[0].headSha // empty' || true)"
+            newest="$(jq -r '.[0].headSha // empty' <<<"${runs:-[]}")"
+            failed_twice="$(jq -r 'length == 2 and all(.[]; .conclusion != "success")' <<<"${runs:-[]}")"
+            if [ "$failed_twice" = true ] && [ -n "$newest" ] && git cat-file -e "$newest^{commit}" 2>/dev/null && git diff --quiet "$newest" HEAD -- "${paths[@]/#/:(glob)}"; then
+              echo "::notice::The last two runs failed and nothing changed since ${newest:0:8}: not running it again."
+              echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
             if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null && git diff --quiet "$last" HEAD -- "${paths[@]/#/:(glob)}"; then
               echo "::notice::Nothing the app builds from changed since ${last:0:8}: no iOS run this time."
               echo "go=false" >> "$GITHUB_OUTPUT"; exit 0

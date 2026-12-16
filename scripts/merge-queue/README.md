@@ -10,6 +10,19 @@ Agents and people do not merge into `master` themselves. They label a ready PR `
 
 The team profile's `merge-needs-green` hook refuses a direct `gh pr merge` (and the GitHub MCP merge) of a same-repo PR into `master` in a repository that has the `queue` label (stacked PRs, and forks when the queue cannot take them, may still be merged by hand), and refuses `gh run cancel` and the REST cancel calls unless the command starts with `TASKDESK_EMERGENCY=1` (kit/docs/profiles.md).
 
+## Native mode (GitHub's merge queue)
+
+When the trunk's rules include GitHub's merge queue (a ruleset with the `merge_queue` rule; the bot reads
+`repos/<repo>/rules/branches/<trunk>` every pass, so switching the rule on or off switches the bot), the label `queue`
+keeps working the same for people and agents, but the bot no longer merges itself. A PR waits on the label until its own
+core checks are green, no conflict, and (fork) its review is done. Only then the bot hands it to GitHub's queue
+(`enqueuePullRequest`; `queue:hotfix` jumps ahead). GitHub builds the combined state (trunk + the PRs ahead + the PR),
+runs the core checks on it (`merge_group` runs of `ci.yml` and `private-scan.yml`) and merges. So there is no branch
+update, no overlap rule and no unchecked-commit limit: a PR on the waiting list starts no build, and what lands was
+tested as it lands. A PR GitHub takes out of its queue (the combined state failed or conflicts) is taken out here too
+(`queue:blocked` with the reason). `MERGE_QUEUE_NATIVE=on|off` forces the mode. The rest below describes the bot's own
+merging (rules without the queue rule).
+
 ## What the bot does (every 30 s)
 
 - **Order**: `queue:hotfix` first, then by the time the label was added.
