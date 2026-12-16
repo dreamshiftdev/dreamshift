@@ -784,6 +784,8 @@ async function sendWaiting(person: string | null): Promise<void> {
     if (!m) return;
     const late = Date.now() - m.at >= WAIT_MS;
     const c = replyChannel(person);
+    // No messenger is linked any more: an account linked later must not get them.
+    if (!c && !linkedLabels(person).length) return void writeChatState(person, { waiting: [] });
     if (!c && !late) return void waitingFor.add(person);
     // Off the list before it goes out: a service that stops in the middle never sends it twice.
     writeChatState(person, { waiting: rest });
@@ -803,11 +805,12 @@ async function sendOn(c: Channel, person: string | null, m: ChatMsg): Promise<vo
   await c.send(person, { parts, media, ...(choices?.length ? { choices, ...(card ? { card } : {}) } : {}), ...(q && q.channel === c.id ? { quote: q.native } : {}) });
 }
 
-/** What an event of the chat sends on this messenger (buttons or numbers); null for a question that is not open any more. */
+/** What an event of the chat sends on this messenger (buttons or numbers); null for a question that takes no answer any
+ *  more (answered, closed, or of an older chat). */
 function eventMd(person: string | null, task: string, id: string, c: Channel): Outgoing | null {
   const events = getEvents(task);
   const ev = events.find((e) => e.id === id);
-  if (!ev || (ev.kind === 'ask' && !openAsk([ev]))) return null;
+  if (!ev || (ev.kind === 'ask' && (!openAsk([ev]) || task !== chatTaskId(person)))) return null;
   // The card's question already went out as the agent's text just before: only the hint (and buttons) follow.
   return outgoingMd(ev, !!c.buttons, langOf(person), ev.kind === 'ask' ? textBefore(events, id) : null);
 }

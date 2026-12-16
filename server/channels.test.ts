@@ -234,16 +234,17 @@ test('toPlainText: code keeps its tags and its # lines', () => {
 });
 
 test('what the agent sends while the messenger reconnects goes out in order once it is back', async () => {
+  const waits = (n: number) => until(`${n} saved messages`, () => ch.chatState(null).waiting?.length === n);
   sent.length = 0;
   up = false;
   store.addEvent(task.id, { kind: 'assistant', text: 'The answer.' } as never);
   const answered = store.addEvent(task.id, { kind: 'ask', question: 'Answered in the app?', options: [{ label: 'Yes' }] } as never);
-  await settle();
+  await waits(2);
   store.patchEvent(task.id, answered.id, { answered: 'Yes' });
   const open = store.addEvent(task.id, { kind: 'ask', question: 'Which one?', options: [{ label: 'A' }, { label: 'B' }] } as never);
-  await settle();
+  await waits(3);
   up = true;
-  await until('the open question', () => sent.some((m) => m.card === open.id), 3000).catch(() => {});
+  await until('the open question', () => sent.some((m) => m.card === open.id));
   assert.deepEqual(
     sent.map((m) => [m.parts.join('').split('\n')[0], m.choices]),
     [
