@@ -13,8 +13,8 @@ const IS_MAC = isMacLike();
 export const modKey = (e: { metaKey: boolean; ctrlKey: boolean }, mac = IS_MAC) => (mac ? e.metaKey : e.ctrlKey);
 
 /** `modKey` without the other one: ⌘ but not ⌃ on the Mac, Ctrl but not ⊞ elsewhere. For a shortcut whose key the
- *  system also uses with both held: ⌃⌘F is the Mac's Enter Full Screen, which the desktop app's View menu only gets
- *  when the page leaves the key alone; Ctrl+F alone is forward one character in a Mac text field. */
+ *  system also uses with both held: ⌃⌘F is the Mac's Enter Full Screen (the item macOS adds to the desktop app's menu),
+ *  which only gets the key when the page leaves it alone; Ctrl+F alone is forward one character in a Mac text field. */
 export const onlyModKey = (e: { metaKey: boolean; ctrlKey: boolean }, mac = IS_MAC) => (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey);
 
 /**
