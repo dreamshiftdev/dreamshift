@@ -577,6 +577,19 @@ test('answered: a conversation the person wrote last leaves the Inbox, and comes
   assert.equal(get(mine).state, 'needs');
 });
 
+test('answered: a forward is no answer, a reply is', () => {
+  const src = inbox.readInbox(null).sources[0];
+  const put = (m: object) => inbox.upsertThread(null, { source: src.id, ext: 'fwd1', messages: [m] }).id;
+  const closes = () => inbox.answeredToDone(null).some((t) => t.id === id);
+  const id = put({ id: 'c1', from: 'Customer', at: 1000, text: 'Can you fix the invoice?' });
+  inbox.recordSent(null, id, { messageId: 'f1', text: 'Fwd → bob@example.com', to: 'bob@example.com' });
+  assert.equal(closes(), false, 'right after the forward');
+  put({ id: 'f1', from: 'Me', fromMe: true, forward: true, at: 2000, text: 'Bob, can you check this?' });
+  assert.equal(closes(), false, "with Gmail's own copy of it");
+  put({ id: 'r1', from: 'Me', fromMe: true, at: 3000, text: 'Fixed.' });
+  assert.equal(closes(), true, 'the reply answers');
+});
+
 test('an Inbox conversation\'s session shows in the lists only once the person wrote in it', async () => {
   const { isHiddenTask } = await import('./store.ts');
   assert.equal(isHiddenTask({ channel: 'inbox' }), true);

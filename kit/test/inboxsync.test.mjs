@@ -1073,6 +1073,16 @@ test('gmailThread: each message keeps its sender\'s address (New mail\'s recipie
   assert.deepEqual(t.messages.map((m) => m.addr ?? null), ['jane@example.com', null])
 })
 
+test('gmailThread: marks the person\'s own forward, not a reply in a forwarded thread', () => {
+  const mail = (id, from, subject, labelIds) => ({ id, labelIds, internalDate: '1', snippet: 'x', payload: { headers: [{ name: 'From', value: from }, { name: 'Subject', value: subject }] } })
+  const t = s.gmailThread({ id: 't1', messages: [
+    mail('m1', 'Customer <cust@example.com>', 'Fwd: Invoice', ['INBOX']),
+    mail('m2', 'Me <me@example.com>', 'Fwd: Invoice', ['SENT']),
+    mail('m3', 'Me <me@example.com>', 'Re: Fwd: Invoice', ['SENT']),
+  ] }, 'me@example.com')
+  assert.deepEqual(t.messages.map(m => !!m.forward), [false, true, false])
+})
+
 test('readAgenda: one day of the primary calendar, trimmed (no description, only its links), read only', async () => {
   fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: {
     'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } },

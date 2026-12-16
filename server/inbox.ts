@@ -306,6 +306,7 @@ function cleanMessage(m: Record<string, unknown>, i: number): InboxMessage | nul
     id: str(m.id, 200) ?? `m${at}-${i}`,
     from: line(m.from, 200) ?? 'Unknown',
     fromMe: m.fromMe === true,
+    forward: (m.fromMe === true && m.forward === true) || undefined,
     at,
     text,
     to: str(m.to, 400),
@@ -520,7 +521,7 @@ export function recordSent(person: string | null, id: string, body: { messageId?
   if (!t) throw new Error('No such thread');
   const at = Date.now();
   const mid = str(body.messageId, 200) ?? `sent-${at}`;
-  if (!t.messages.some((m) => m.id === mid)) t.messages = [...t.messages, { id: mid, from: 'Me', fromMe: true, at, text: body.text.slice(0, 20000), to: str(body.to, 400), url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
+  if (!t.messages.some((m) => m.id === mid)) t.messages = [...t.messages, { id: mid, from: 'Me', fromMe: true, forward: true, at, text: body.text.slice(0, 20000), to: str(body.to, 400), url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
   t.lastAt = at;
   t.updatedAt = at;
   save(person, data);
@@ -558,7 +559,7 @@ export function wakeSnoozed(person: string | null, now = Date.now()): InboxThrea
  */
 export function isAnswered(t: Pick<InboxThread, 'messages' | 'draft'>): boolean {
   const msgs = t.messages;
-  const mine = msgs.filter((m) => m.fromMe);
+  const mine = msgs.filter((m) => m.fromMe && !m.forward);
   if (!mine.length) return false;
   const ids = new Set(msgs.map((m) => m.id));
   const line = (m: InboxMessage) => (m.reply && m.reply !== m.id && ids.has(m.reply) ? m.reply : '');
