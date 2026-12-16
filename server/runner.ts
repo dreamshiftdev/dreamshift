@@ -7289,7 +7289,7 @@ export async function gated(t: Task, job: WorkflowJob, check = runGate, launch =
     current.model !== job.model || !isDeepStrictEqual(current.connectors, job.connectors)) return;
   const d = gateDecision(result);
   // Care (care.ts): a gate that errors or times out is a failure (the run still starts with a note).
-  const gf = gateFailure(result);
+  const gf = result.timedOut && d.run ? 'gate-timeout' : gateFailure(result);
   if (gf) careFailure(t, { kind: gf, job: job.id, cron: job.cron, text: `${gf === 'gate-timeout' ? 'The gate did not finish in time' : `The gate exited with ${result.code}`}: ${(result.err || result.out).trim().slice(-800) || '(no output)'}` });
   bumpTally(t.id, job.id, 'checks');
   const at = Date.now();
