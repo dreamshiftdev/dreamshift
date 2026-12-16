@@ -913,6 +913,15 @@ elif [ -n "${UPD_DIR:-}" ]; then
     || warn "could not start taskdesk-security.path: systemctl status taskdesk-security.path"
   # The app shows the state from the first look on.
   [ -f /var/lib/taskdesk-security/status.json ] || "$UPD_DIR/scripts/server/secure.sh" check >/dev/null 2>&1 || true
+  # Server Security's hourly scan (docs/server-security.md): installed always, it does nothing while the feature is off.
+  for u in taskdesk-security-scan.service taskdesk-security-scan.timer; do
+    sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/$u" >"/etc/systemd/system/$u"
+    chmod 0644 "/etc/systemd/system/$u"
+  done
+  systemctl daemon-reload
+  systemctl enable --now taskdesk-security-scan.timer >/dev/null 2>&1 \
+    && ok "Server Security scan every hour (only while it is on in the app)" \
+    || warn "could not start taskdesk-security-scan.timer: systemctl status taskdesk-security-scan.timer"
 else
   info "no root-owned deploy checkout: the app cannot start the hardening; run sudo $ROOT/scripts/server/secure.sh apply by hand"
 fi

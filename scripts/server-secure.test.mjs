@@ -70,6 +70,14 @@ test('audit: open, blocked and private, one row per port, open first', () => {
   assert.equal(audit(parseSs(SS), { active: false, allow: [] }).find((r) => r.port === 6379).exposure, 'open');
 });
 
+test('audit: the tailnet rule listed first does not hide a public rule (ufw lists it first on Tailscale servers)', () => {
+  const first = parseUfw(`Status: active\n\nAnywhere on tailscale0     ALLOW       Anywhere                   # tailnet\n443/tcp                    ALLOW       Anywhere\n`);
+  const rows = audit(parseSs(SS), first);
+  assert.equal(rows.find((r) => r.port === 443).exposure, 'open');
+  assert.equal(rows.find((r) => r.port === 6379).exposure, 'private');
+  assert.equal(audit([{ proto: 'tcp', addr: '::ffff:127.0.0.1', port: 9 }], first)[0].exposure, 'private');
+});
+
 test('status file: what secure.sh writes is what the service reads', () => {
   const read = { sockets: parseSs(SS), ufw: parseUfw(UFW), updates: updatesOn('APT::Periodic::Unattended-Upgrade "1";'), fail2ban: true };
   const st = statusOf({ state: 'done', action: 'apply', message: 'Firewall on', network: 'mesh', ssh: 'public', 'revert-at': '0', hardened: '1' }, read);

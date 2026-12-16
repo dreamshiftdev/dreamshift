@@ -141,6 +141,7 @@ Dreamshift itself sends **no telemetry** and no analytics. The desktop app does 
 | OpenRouter, OpenAI | voice messages: the audio goes to the transcription models with the person's own OpenRouter key (Voxtral) and an OpenAI key; turn voice input off in Settings › Voice |
 | Google, Microsoft | only for connectors that ask you: the token exchange at sign-in and approval |
 | WhatsApp | only when you link a WhatsApp number (the WhatsApp chat). It uses the unofficial Baileys library, which WhatsApp does not allow: a linked number can be banned. Use a number you can lose. |
+| mirror.gcr.io (Trivy's vulnerability database), cisa.gov (the KEV list), github.com (Trivy, once) | only on a server with Server Security on ([server-security.md](server-security.md)): downloads, once a day; nothing about the server is sent |
 | Hugging Face, npm, Homebrew, apt | at install time: the dictation models, packages |
 
 The agents themselves reach whatever their chat needs: the connectors you set up, websites, package registries, your servers. Claude Code and Codex may send their own usage and error reports to their vendors under their own settings; see their documentation (for Claude Code, `DISABLE_TELEMETRY=1` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` in your environment turns them off). Sessions on other providers already run with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`.
