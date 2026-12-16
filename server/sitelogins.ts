@@ -1978,8 +1978,10 @@ export function phoneView(person: string) {
       // itself with them), the text it shows and signs, and for a change the values it sets (a given password).
       ...(g.state === 'pending' ? { itemTokens: itemTokensOf(g), signText: signTextOf(g), ...(g.kind === 'change' && g.change ? { changeSecrets: changeSecretsOf(g.change) } : {}) } : {}),
       // A sealed connector's sign-in: the phone's own boxes (it refreshes the sign-in itself), and later in the
-      // approval whether its approving phone should refresh again (`remint`).
-      ...(g.state === 'pending' && g.mint ? { mint: mintAskOf(g, 'phone') } : {}),
+      // approval whether its approving phone should refresh again (`remint`). Never the stored `mint` itself (vault,
+      // id, title): the phone apps read `mint` as these boxes, and one entry they cannot read drops the whole list,
+      // so a single ended request hid every open one (Approve then did nothing).
+      mint: g.state === 'pending' && g.mint ? mintAskOf(g, 'phone') : undefined,
       ...(g.mint && g.claimedBy === 'phone' && remintWaiting(g.id) ? { remint: true } : {}),
       signed: undefined,
     })),

@@ -318,6 +318,15 @@ test('a denial on the device denies the task request; closing the task request c
   const g2 = v.request({ person: 'ann', taskId: t.id, taskTitle: 'x', account: v.kitAccountsOf('ann').find((a) => a.connector === 'gmail')!, mode: 'write', reason: 'send mail' });
   v.endTaskGrants(t.id);
   assert.equal(sl.getLoginGrant(g2.linked!)!.state, 'denied');
+  // The phone apps read every `mint` in their list as the device's boxes, and one they cannot read drops the whole
+  // list: a request that is over carries none, so an open one next to it still shows and approves.
+  const g3 = v.request({ person: 'ann', taskId: t.id, taskTitle: 'x', account: v.kitAccountsOf('ann').find((a) => a.connector === 'gmail')!, reason: 'read again' });
+  const view = sl.phoneView('ann').grants as unknown as { id: string; state: string; mint?: Record<string, unknown> | null }[];
+  for (const id of [g.linked!, g2.linked!]) assert.equal(view.find((x) => x.id === id)!.mint, undefined, 'a denied request: no mint');
+  const open = view.find((x) => x.id === g3.linked!)!;
+  assert.equal(open.state, 'pending');
+  assert.ok(cm.readMint(open.mint), 'the open one: the boxes the phone reads');
+  for (const x of view) if (x.mint) for (const k of ['vault', 'item', 'name', 'box', 'keep']) assert.ok(k in x.mint, `every mint the phone gets has ${k}`);
 });
 
 test('the computer approves the same way; a rotated refresh token is sealed again on the device, in place, without history', async () => {
