@@ -663,7 +663,7 @@
 }
 .bot-chat-graph, .chat-with-goal .chat-scroll { scrollbar-gutter: stable both-edges; }
 .bot-chat-graph-inner { max-width: var(--w-read); margin-inline: auto; padding: 10px var(--chat-gutter) 2px; }
-.bot-chat-graph-tile { position: relative; width: min(100%, 288px); margin-inline: auto; }
+.bot-chat-graph-tile { position: relative; width: 100%; }
 .bot-chat-graph-tile .bento-go { right: 38px; }
 .bot-chat-graph-tile [aria-expanded=true] .bento-go svg { rotate: 180deg; }
 .bot-chat-graph-tile .bento-g-name { padding-right: 52px; }
