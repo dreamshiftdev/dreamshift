@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { modeTests } from './mode-tests.mjs'
+import { modeTests, testGlobs } from './mode-tests.mjs'
 
 const files = {
   '/r/server/mode.ts': 'export const MODE = 1',
@@ -21,4 +21,10 @@ const opts = { read: (f) => files[f], exists: (f) => f in files, modeFile: '/r/s
 test('a test depends on the mode when its imports reach mode.ts, it names the mode, or it starts a process', () => {
   const tests = Object.keys(files).filter((f) => f.endsWith('.test.ts'))
   assert.deepEqual(modeTests(tests, opts).sort(), ['/r/server/deep.test.ts', '/r/server/direct.test.ts', '/r/server/env.test.ts', '/r/server/spawn.test.ts'])
+})
+
+test('the test globs are the ones of `pnpm test`', () => {
+  const globs = testGlobs({ scripts: { test: 'X=1 node --test --test-force-exit server/*.test.ts web/ui/*.test.ts site-reports/*.test.mjs' } })
+  assert.deepEqual(globs, ['server/*.test.ts', 'web/ui/*.test.ts', 'site-reports/*.test.mjs'])
+  assert.ok(testGlobs().length > 5)
 })

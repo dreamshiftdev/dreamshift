@@ -11,10 +11,9 @@ import { fileURLToPath } from 'node:url'
 import { globSync } from 'node:fs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-export const TEST_GLOBS = [
-  'server/*.test.ts', 'server/speech/*.test.ts', 'web/*.test.ts', 'web/ui/*.test.ts', 'electron/*.test.cjs',
-  'kit/test/*.test.mjs', 'scripts/*.test.mjs', 'push-relay/*.test.mjs', 'setup-relay/*.test.mjs', 'hosted/*.test.mjs',
-]
+// The same test files as `pnpm test`: its globs, read from package.json, so a new test folder needs no second edit.
+export const testGlobs = (pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))) =>
+  pkg.scripts.test.split(/\s+/).filter((t) => /\.test\.[a-z]+$/.test(t))
 const MODE_FILE = join(ROOT, 'server/mode.ts')
 const EXT = ['', '.ts', '.tsx', '.mjs', '.cjs', '.js']
 
@@ -44,7 +43,7 @@ export function modeTests(tests, { read = (f) => readFileSync(f, 'utf8'), exists
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const all = TEST_GLOBS.flatMap((g) => globSync(g, { cwd: ROOT })).map((f) => join(ROOT, f)).sort()
+  const all = testGlobs().flatMap((g) => globSync(g, { cwd: ROOT })).map((f) => join(ROOT, f)).sort()
   const files = modeTests(all).map((f) => f.slice(ROOT.length + 1))
   if (!process.argv.includes('--run')) {
     console.log(files.join('\n'))

@@ -164,11 +164,30 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---------------------------------------------------------------------------------------------------------------------
 // state (runs already re-run, blocked PRs, the status issue)
 
+/** Native mode: the trunk has GitHub's merge queue (classic branch protection "Require merge queue" or a ruleset's
+ * merge_queue rule; GraphQL `mergeQueue(branch)` is not null for both). The bot then only hands PRs over (enqueue, with
+ * the hotfix ahead): GitHub builds the combined state (trunk + the PRs ahead + the PR), runs the core checks on it and
+ * merges, so no branch updates, no overlap rule and no unchecked-commit limit are needed. Read every pass, so switching
+ * the setting on or off in the repository settings switches the bot too. */
+export function hasMergeQueue(data) {
+  return !!data?.repository?.mergeQueue?.id;
+}
+let lastNative = false; // a failed read keeps the last answer: a hiccup must not switch the mode
+function nativeMode() {
+  if (process.env.MERGE_QUEUE_NATIVE === 'off') return false;
+  if (process.env.MERGE_QUEUE_NATIVE === 'on') return true;
+  try {
+    const q = `query($owner:String!,$name:String!,$b:String!){ repository(owner:$owner,name:$name){ mergeQueue(branch:$b){ id } } }`;
+    lastNative = hasMergeQueue(graphql(q, { owner: OWNER, name: NAME, b: TRUNK }));
+  } catch {}
+  return lastNative;
+}
+
 function loadState() {
   try {
-    return { reran: [], blocked: {}, errors: {}, pushed: {}, runsLooked: {}, policyUpdated: {}, ...JSON.parse(readFileSync(STATE_FILE, 'utf8')) };
+    return { reran: [], blocked: {}, errors: {}, pushed: {}, runsLooked: {}, policyUpdated: {}, enqueued: {}, ...JSON.parse(readFileSync(STATE_FILE, 'utf8')) };
   } catch {
-    return { reran: [], blocked: {}, errors: {}, pushed: {}, runsLooked: {}, policyUpdated: {}, statusIssue: null, lastStatus: '' };
+    return { reran: [], blocked: {}, errors: {}, pushed: {}, runsLooked: {}, policyUpdated: {}, enqueued: {}, statusIssue: null, lastStatus: '' };
   }
 }
 function saveState(s) {
@@ -181,7 +200,7 @@ function saveState(s) {
 // reading GitHub
 
 const PR_FIELDS = `
-  number title url isDraft isCrossRepository baseRefName headRefName headRefOid mergeable author { login }
+  id number title url isDraft isInMergeQueue isCrossRepository baseRefName headRefName headRefOid mergeable author { login }
   maintainerCanModify reviewDecision headRepository { nameWithOwner }
   latestOpinionatedReviews(first: 30) { nodes { state commit { oid } } }
   labels(first: 30) { nodes { name } }
@@ -218,6 +237,8 @@ function shapePr(pr) {
   const commit = pr.commits.nodes[0]?.commit;
   const contexts = commit?.statusCheckRollup?.contexts.nodes || [];
   return {
+    id: pr.id,
+    inQueue: !!pr.isInMergeQueue, // in GitHub's merge queue (native mode)
     number: pr.number,
     title: pr.title,
     url: pr.url,
@@ -444,12 +465,14 @@ async function pass(state, { dryRun = false } = {}) {
   // Trunk health: the newest push run of CI on the trunk whose core jobs decided. Red holds normal merges (hotfixes
   // still go, so the fix can land). A red run is re-run once, when it has finished (a flaky runner should not stop
   // everyone; GitHub re-runs only finished runs).
+  const native = nativeMode();
+  if (native) status.notes.push("GitHub's merge queue builds and merges: the bot hands PRs over once their own checks are green");
   let ci;
   let capacity;
   let healthUnavailable = false;
   try {
     ci = trunkHealth();
-    if (ci.state === 'green') {
+    if (ci.state === 'green' && !native) {
       capacity = trunkCapacity(ci.sha);
       status.notes.push(`${capacity.ahead}/${MAX_UNCHECKED_TRUNK_COMMITS} commits after the last green core check: ${ci.url}`);
     }
@@ -487,12 +510,14 @@ async function pass(state, { dryRun = false } = {}) {
   // One PR's error (a fetch, a refused merge, a failed label call) never stops the PRs behind it: it is noted, and
   // after MAX_ERRORS passes in a row on the same head commit the PR is taken out with the error.
   const merged = { n: 0 };
+  const open = new Set(prs.map((p) => p.number));
+  for (const n of Object.keys(state.enqueued)) if (!open.has(Number(n))) delete state.enqueued[n];
   try {
     for (const pr of queued) {
       const entry = { pr: pr.number, title: pr.title, hotfix: pr.hotfix, step: '' };
       status.queue.push(entry);
       try {
-        step(pr, entry, { state, status, paused, healthUnavailable, capacity, dryRun, merged });
+        step(pr, entry, { state, status, paused, healthUnavailable, capacity, dryRun, merged, native });
         delete state.errors[pr.number];
       } catch (err) {
         const why = err.message.split('\n')[0].slice(0, 300);
@@ -514,10 +539,12 @@ async function pass(state, { dryRun = false } = {}) {
 }
 
 const MAX_ERRORS = 3;
+const GRACE_MS = 120e3; // GitHub shows a PR in its queue within seconds; a PR missing after this was taken out
 
-function step(pr, entry, { state, status, paused, healthUnavailable, capacity, dryRun, merged }) {
+function step(pr, entry, { state, status, paused, healthUnavailable, capacity, dryRun, merged, native }) {
   if (pr.labels.includes(L.blocked)) return (entry.step = 'blocked');
   if (!pr.fork && PROTECTED.has(pr.head)) return (entry.step = 'not handled (protected branch): merge by hand');
+  if (native && pr.inQueue) return (entry.step = "in GitHub's merge queue");
   if (paused) return (entry.step = 'paused');
   if (healthUnavailable) return (entry.step = 'waiting for trunk CI information');
   const waitFork = forkWait(pr, state.pushed[pr.number]);
@@ -556,6 +583,26 @@ function step(pr, entry, { state, status, paused, healthUnavailable, capacity, d
     return;
   }
 
+  if (native) {
+    // Handed over before on this commit and no longer in the queue: GitHub took it out (the combined state failed or
+    // conflicted). Taken out here too, so a PR does not loop through the queue.
+    const handed = state.enqueued[pr.number];
+    if (handed?.sha === pr.sha && Date.now() - handed.at < GRACE_MS) return (entry.step = "handed over to GitHub's merge queue");
+    if (handed?.sha === pr.sha) {
+      entry.step = "removed from GitHub's merge queue: taken out";
+      if (!dryRun) {
+        delete state.enqueued[pr.number];
+        block(pr, `GitHub's merge queue removed it: the checks on the combined state (${TRUNK} plus the PRs ahead plus this one) failed or it no longer merges cleanly. See the PR's checks and the queue entry, fix the branch, push, add \`queue\` again.`, state);
+      }
+      return;
+    }
+    entry.step = pr.hotfix ? "handing over to GitHub's merge queue (ahead)" : "handing over to GitHub's merge queue";
+    if (dryRun) return;
+    enqueue(pr);
+    state.enqueued[pr.number] = { sha: pr.sha, at: Date.now() };
+    log(`#${pr.number} handed over to GitHub's merge queue: ${pr.title}`);
+    return;
+  }
   const { behind, overlap } = overlapWithTrunk(pr);
   if (overlap.length && !canUpdate(pr)) {
     entry.step = `behind ${TRUNK} with shared files (fork, maintainers may not push): taken out`;
@@ -606,6 +653,16 @@ function approveForkRuns(pr, state) {
   }
   if (n) log(`#${pr.number}: approved ${n} waiting CI run(s) of the fork on ${pr.sha.slice(0, 8)}`);
   return n;
+}
+
+function enqueue(pr) {
+  const q = `mutation($id:ID!,$jump:Boolean!){ enqueuePullRequest(input:{pullRequestId:$id, jump:$jump}){ mergeQueueEntry { position } } }`;
+  const args = ['api', 'graphql', '-f', `query=${q}`, '-f', `id=${pr.id}`, '-F', `jump=${pr.hotfix ? 'true' : 'false'}`];
+  try {
+    gh(args);
+  } catch (err) {
+    throw new Error(`enqueue refused: ${err.message.split('\n')[0]}`);
+  }
 }
 
 function mergePr(pr) {

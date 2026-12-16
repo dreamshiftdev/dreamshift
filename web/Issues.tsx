@@ -26,7 +26,7 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group.tsx";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, menuItem } from "./components/ui/dropdown-menu.tsx";
 import { needsYou } from "./view.ts";
-import { LANES, STATUS_NAMES, whoShown, todoStyleOf, dueSections, othersShown, type TodoStyle, PRIORITY_NAMES, WHO, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addFieldsFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, visibleGroupIds, type AddTarget, type LaneId, type Who } from "./issues.ts";
+import { LANES, STATUS_NAMES, whoShown, todoStyleOf, dueSections, othersShown, type TodoStyle, PRIORITY_NAMES, WHO, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addFieldsFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, boardLaneIds, peopleLaneName, matches, nextWho, quickAddHow, shownFor, visibleGroupIds, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable } from "./undo.ts";
@@ -315,6 +315,11 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   const toggleFold = (id: string) => setShutLanes((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [addingAt, setAddingAt] = useState<string | null>(null);
+  // The one way to add a to-do from the top: New to-do (C, ⇧T). In the list a slim row above it (Esc or leaving it empty
+  // closes it); on the board by who does it, the lane's own input in the lane a new to-do lands in (set below).
+  const [quickOpen, setQuickOpen] = useState(false);
+  const openQuickRef = useRef(() => {});
+  const openQuick = useCallback(() => openQuickRef.current(), []);
   // Undo (Z): every change here goes on the app's one history (undo.ts); App.tsx's Z takes them back, newest first.
   const [importing, setImporting] = useState(false);
   const addRef = useRef<HTMLInputElement>(null);
@@ -333,11 +338,11 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     return () => window.removeEventListener(TODOS_EVENT, on);
   }, [load]);
   useEffect(() => {
-    const on = () => setTimeout(() => addRef.current?.focus(), 0);
+    const on = () => openQuick();
     // ⇧T (App.tsx) while this page shows: the quick add, not the sidebar's editor (YourTodos does not listen then).
     window.addEventListener(NEW_TODO, on);
     return () => window.removeEventListener(NEW_TODO, on);
-  }, []);
+  }, [openQuick]);
   useEffect(() => store.set("issues:view", savedView), [savedView]);
   useEffect(() => store.set("issues:group", group), [group]);
   useEffect(() => store.set("issues:who", who), [who]);
@@ -469,7 +474,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     if (data && group !== "all" && !(group === "none" ? noGroup : tabs.some((g) => g.id === group))) setGroup("all");
   }, [data, group, tabs, noGroup]);
   const shown = useMemo(() => group === "all" ? scoped : scoped.filter((i) => (i.group || "none") === group), [scoped, group]);
-  const shownLanes = useMemo(() => LANES.filter((l) => lanesFor(team ? who : "all").includes(l.id)), [who, team]);
+  const shownLanes = useMemo(() => LANES.filter((l) => boardLaneIds(who, team).includes(l.id)), [who, team]);
   // The board's lanes, in order.
   const lanes = useMemo(() => {
     const by: Record<LaneId, Issue[]> = { backlog: [], people: [], agents: [], done: [] };
@@ -590,6 +595,17 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     );
   };
 
+  openQuickRef.current = () => {
+    const lane: LaneId = quickAddHow(team ? who : "all", "backlog", simple) === "me" ? "people" : "backlog";
+    if (!simple && view === "board" && lanesBoard && shownLanes.some((l) => l.id === lane)) {
+      if (shutLanes.includes(lane)) toggleFold(lane);
+      setAddingAt(`lane:${lane}`);
+      return;
+    }
+    setQuickOpen(true);
+    setTimeout(() => addRef.current?.focus(), 0);
+  };
+
   const openInlineAdd = (key: string, unfoldSec?: string) => {
     if (unfoldSec) setFolded((f) => (f[unfoldSec] ? { ...f, [unfoldSec]: false } : f));
     setAddingAt((cur) => (cur === key ? null : key));
@@ -633,6 +649,11 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
             setAddingAt(null);
             return;
           }
+          if (document.activeElement?.closest(".is-add")) {
+            take();
+            setQuickOpen(false);
+            return;
+          }
           if (document.activeElement?.closest(".issues-pg")) {
             take();
             (document.activeElement as HTMLElement).blur();
@@ -658,7 +679,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
       };
       if (k === "j" || k === "ArrowDown") return move(1);
       if (k === "k" || k === "ArrowUp") return move(-1);
-      if (k === "c") return take(), addRef.current?.focus();
+      if (k === "c") return take(), openQuick();
       if (k === "/") return take(), searchRef.current?.focus();
       if (k === "f" && s.team) return take(), setWho(nextWho);
       if (k === "v" && !s.simple) return take(), setView((v) => (v === "board" ? "list" : "board"));
@@ -807,7 +828,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     return l[k + 1]?.id ?? null;
   };
   // Under Mine the people's lane is only mine: "I do it"; with several people and All or Agents, "We do it".
-  const we = multi && who !== "mine";
+  const we = peopleLaneName(who, multi) === "We do it";
   const laneTitle: Record<LaneId, ReactNode> = {
     backlog: (
       <>
@@ -1070,8 +1091,11 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
       </section>
     );
   };
+  // New to-do's row: the first row of the list, under the column names.
+  const quick = quickOpen && <QuickAdd inputRef={addRef} onAdd={add} onClose={() => setQuickOpen(false)} groupName={groupOf(group)?.name} simple={simple} />;
   const list = (
     <div className="is-list">
+      {quick}
       {sections.map(section)}
       {!shown.length && data && <Empty page boxed>{q ? tr("Nothing matches “{q}”.", { q }) : tr("Nothing here yet. Add a to-do above.")}</Empty>}
     </div>
@@ -1171,6 +1195,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           {others && <span className="is-av-gap" />}
         </div>
       )}
+      {quick}
       {simpleSecs.map((x) => (
         <section key={x.bucket} className="is-sec">
           <div className={`is-simple-head ${x.bucket === "Overdue" ? "late" : ""}`}>
@@ -1236,7 +1261,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
             <I.panel /> <span className="is-beside-lbl">{tr("Beside the task")}</span>
           </Button>
         )}
-        <Button variant="primary" className="is-new" icon={<I.plus />} onClick={() => addRef.current?.focus()} tip={tr("New to-do · C")}>
+        <Button variant="primary" className="is-new" icon={<I.plus />} onClick={openQuick} tip={tr("New to-do · C")}>
           {tr("New to-do")}
         </Button>
         {/* A click anywhere on the box puts the focus into its field. */}
@@ -1290,7 +1315,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         </div>
         <NewGroup groups={groups} onDone={(g) => g && setGroup(g.id)} onError={flash} multi={multi} />
       </div>}
-      <QuickAdd inputRef={addRef} onAdd={add} groupName={groupOf(group)?.name} simple={simple} />
+      {!simple && view === "board" && quick}
       <div className="is-body">
         <div className="is-main">{!data ? <SkeletonRows rows={6} className="is-loading" label={tr("Loading…")} /> : simple ? simpleList : view === "board" ? board : list}</div>
         {current && (
@@ -1474,7 +1499,7 @@ function NewGroup({ groups, onDone, onError, multi }: { groups: IssueGroup[]; on
   );
 }
 
-function QuickAdd({ inputRef, onAdd, groupName, simple }: { inputRef: React.RefObject<HTMLInputElement | null>; onAdd: (t: string, how: "backlog" | "me") => void; groupName?: string; simple: boolean }) {
+function QuickAdd({ inputRef, onAdd, onClose, groupName, simple }: { inputRef: React.RefObject<HTMLInputElement | null>; onAdd: (t: string, how: "backlog" | "me") => void; onClose: () => void; groupName?: string; simple: boolean }) {
   const tr = useT();
   const [v, setV] = useState("");
   const go = (how: "backlog" | "me") => {
@@ -1483,7 +1508,8 @@ function QuickAdd({ inputRef, onAdd, groupName, simple }: { inputRef: React.RefO
     setV("");
   };
   return (
-    <div className="is-add">
+    // Leaving the row empty closes it; with text it stays, so nothing typed is lost.
+    <div className="is-add" onBlur={(e) => !v.trim() && !e.currentTarget.contains(e.relatedTarget as Node | null) && onClose()}>
       <I.plus />
       <Input
         bare
@@ -1519,7 +1545,7 @@ function QuickAdd({ inputRef, onAdd, groupName, simple }: { inputRef: React.RefO
           </span>
         )
       ) : (
-        <Kbd hint className="is-add-key">C</Kbd>
+        <Kbd hint className="is-add-key">esc</Kbd>
       )}
     </div>
   );

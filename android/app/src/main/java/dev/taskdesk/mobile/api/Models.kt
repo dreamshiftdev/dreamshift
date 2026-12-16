@@ -137,6 +137,9 @@ data class TaskItem(
 }
 /** "Taskdesk suggests" (merge, split, move, mac, budget, bug, …): any kind parses; the rest of its fields are read only
  *  where the app needs them. `report`: a bug offer's report id (proposal kind "bug"). */
+/** A card's tickbox: its label and whether it is ticked (the person's own tap, `card-tick`). */
+@Serializable data class CardTick(val label: String = "", val on: Boolean = true, val hint: String? = null)
+
 @Serializable data class Proposal(
     val kind: String = "",
     val report: kotlinx.serialization.json.JsonElement? = null,
@@ -184,6 +187,8 @@ data class ChatEvent(
     val browser: String? = null,
     val approval: Approval? = null,
     val proposal: Proposal? = null,
+    /** A tickbox under a card's buttons (a blocked-site card's Report to Taskdesk, server/siteblock.ts). */
+    val tick: CardTick? = null,
     val nextSteps: List<NextStep>? = null,
     val todos: List<Todo>? = null,
     val chosen: Int? = null,
@@ -434,6 +439,11 @@ data class ChatEvent(
     /** An ACP provider's agent (its own logo in the model picker). */
     val agent: String? = null,
     val email: String? = null,
+    /** The subscription the sign-in reports, in words ("ChatGPT Plus"): an account row's subtitle, like a Claude
+     *  account's plan. Null: not known. */
+    val plan: String? = null,
+    val runningTasks: Int? = null,
+    val checkedAt: Double? = null,
     val emailReported: Boolean? = null,
     val baseUrl: String? = null,
     val keyless: Boolean? = null,
@@ -458,9 +468,23 @@ data class ChatEvent(
      *  status here, itself first, in my order, and their ids. A task's `provider` may name one of these ids. */
     val accounts: List<ProviderUsage>? = null,
     val accountIds: List<String>? = null,
+    /** A Codex, Antigravity or plan sign-in's usage cap (whole percents), like a Claude account's. */
+    val cap: AccountUsage.Cap? = null,
+    /** An ACP agent signed in with its plan (Grok Build on SuperGrok or X Premium), signed in or not; null with an API key. */
+    val subscription: Boolean? = null,
 ) {
     /** The accounts listed under the agent (two or more); empty: the agent is its one account. */
     val accountList: List<ProviderUsage> get() = accounts?.takeIf { it.size > 1 }.orEmpty()
+
+    /** Whether it shows as account rows, drawn like the Claude accounts (web ProviderAccounts.tsx `showsAccounts`):
+     *  Codex and Antigravity signed in with a subscription, one account or several, and an ACP agent on its plan (Grok
+     *  Build with SuperGrok or X Premium, [subscription]). An API key instead of a sign-in keeps its provider card. */
+    val showsAccounts: Boolean get() =
+        (takesAccounts(kind) && ((accounts?.size ?: 0) > 1 || !status.contains("API key", ignoreCase = true))) ||
+            (kind == "acp" && subscription == true)
+
+    /** The account rows in my order: its accounts, else the provider itself (one sign-in, one row). */
+    val accountRows: List<ProviderUsage> get() = accounts?.takeIf { it.isNotEmpty() } ?: listOf(this)
 
     companion object {
         /** Agents that take further accounts of their own (codex-2, antigravity-2, …): Add account on their card. */
@@ -555,7 +579,10 @@ data class ChatEvent(
     val org: String? = null,
     /** Whether a token is stored for it; null from an older server. */
     val hasToken: Boolean? = null,
+    /** Past its usage cap now (state "capped"): which window and until when (ms; null: not known). */
+    val capped: Capped? = null,
 ) {
+    @Serializable data class Capped(val window: String? = null, val until: Double? = null)
     @Serializable data class TaskRef(val id: String = "", val title: String = "")
     @Serializable data class Cap(val fiveHour: Int? = null, val sevenDay: Int? = null)
     /** Extra usage on claude.ai: on or off and, when known, what it used and its limit (in the currency's minor unit). */

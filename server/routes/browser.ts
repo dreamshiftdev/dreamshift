@@ -64,6 +64,12 @@ export function register(router: Router) {
             // Cards that waited for a home IP: their agents go on now.
             const { send } = await import('../runner.ts');
             for (const w of markHomeIpReady()) {
+              if (w.kind === 'site-blocked') {
+                // A site that is not on the list yet: the person chose Set up a home IP for it, so it goes on it now.
+                const { keepOnHomeIp, siteOfHost } = await import('../siteblock.ts');
+                keepOnHomeIp(siteOfHost(w.host));
+                await applyBrowserNetwork();
+              }
               void send(w.task, w.kind === 'risky-login'
                 ? `[Taskdesk: a home IP is set up now, so ${w.host} goes through a home internet address and agents act at a person's pace there. Call login_fill again now.]`
                 : `[Taskdesk: a home IP is set up now: ${w.host} and similar sites go through a home internet address. Reload the tab if a page there did not work.]`, 'continue', 'system');
