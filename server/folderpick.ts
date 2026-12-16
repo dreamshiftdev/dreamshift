@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spellLetters } from '../kit/lib/letters.mjs';
 import { readTextSafe } from './safefile.ts';
+import { firstJsonObject } from './modeljson.ts';
 import { execFile } from 'node:child_process';
 
 export const AUTO_FOLDER = 'auto';
@@ -165,13 +166,9 @@ export function facts(candidates: Candidate[], root: string, fallback: string = 
 
 /** Reads the model's answer. Unknown paths and empty answers give null (the caller falls back). */
 export function readChoice(out: string, candidates: Candidate[], root: string, exists: (p: string) => boolean = fs.existsSync, fallback: string = root): FolderChoice | null {
-  let j: { folder?: unknown; new?: unknown; reason?: unknown };
-  try {
-    j = JSON.parse(/\{[\s\S]*\}/.exec(out)?.[0] ?? '');
-  } catch {
-    return null;
-  }
-  const reason = String(j.reason ?? '').trim().replace(/\.$/, '').slice(0, 120) || 'best fit';
+  const j = firstJsonObject(out, (o) => 'folder' in o || 'new' in o) as { folder?: unknown; new?: unknown; reason?: unknown } | null;
+  if (!j) return null;
+  const reason = (typeof j.reason === 'string' ? j.reason : '').trim().replace(/\.$/, '').slice(0, 120) || 'best fit';
   if (typeof j.folder === 'string') {
     const want = j.folder.trim().replace(/\/+$/, '');
     if (want === root.replace(/\/+$/, '')) return { cwd: root, reason };

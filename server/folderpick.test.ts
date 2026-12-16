@@ -178,3 +178,11 @@ test('mergeFolderCandidates prioritizes explicit paths, deduplicates, and readCh
   const choice = readChoice('{"folder":"/home/p/open-source/td-test-zeta","reason":"named in prompt"}', merged, root, none);
   assert.deepEqual(choice, { cwd: '/home/p/open-source/td-test-zeta', reason: 'named in prompt' });
 });
+
+test('a brace in prose after the JSON still reads the choice', () => {
+  assert.equal(readChoice('{"folder": "/home/p/Source/taskdesk", "reason": "about Taskdesk"} It is not {app-private}.', cands, root, none)?.cwd, '/home/p/Source/taskdesk');
+});
+
+test('a reason that is not text falls back to "best fit"', () => {
+  assert.equal(readChoice('{"folder": "/home/p/Source/taskdesk", "reason": {"why": "x"}}', cands, root, none)?.reason, 'best fit');
+});

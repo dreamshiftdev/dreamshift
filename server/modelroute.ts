@@ -7,6 +7,7 @@
 //
 // Pure parts here (tested in modelroute.test.ts); the calls and the task updates are in runner.ts and tools.ts.
 import { clip } from '../web/imagerefs.ts';
+import { firstJsonObject } from './modeljson.ts';
 
 /** The provider and model id of "Automatic" on the wire (settings `use`, New task, POST /api/tasks). */
 export const AUTO_PROVIDER = 'auto';
@@ -101,9 +102,8 @@ export const failSafePick = (mode: RouteMode, reason: string): RoutePick => ({
 
 /** The small model's answer as a pick (Balanced bounds). Anything unclear is Opus + Medium (fail safe). */
 export function parsePick(text: string): RoutePick {
-  const m = text.match(/\{[\s\S]*\}/);
   try {
-    const o = JSON.parse(m ? m[0] : text) as { model?: unknown; effort?: unknown; reason?: unknown };
+    const o = (firstJsonObject(text, (j) => 'model' in j) ?? {}) as { model?: unknown; effort?: unknown; reason?: unknown };
     const reason = typeof o.reason === 'string' ? clip(o.reason.trim().replace(/\s+/g, ' '), 160) : '';
     const effort: RouteEffort = isRouteEffort(o.effort) ? o.effort : 'medium';
     if (o.model === 'fast' || o.model === 'sonnet') return { model: 'sonnet', effort, reason: reason || 'A simpler task.' };
@@ -135,9 +135,8 @@ export function combinePicks(
  *  - Balanced: low / medium / high, unclear model → Opus, unclear effort → medium. */
 export function parsePickIn(mode: RouteMode, text: string): RoutePick {
   if (mode === 'quality') {
-    const m = text.match(/\{[\s\S]*\}/);
     try {
-      const o = JSON.parse(m ? m[0] : text) as { effort?: unknown; reason?: unknown };
+      const o = (firstJsonObject(text, (j) => 'effort' in j) ?? {}) as { effort?: unknown; reason?: unknown };
       const reason = typeof o.reason === 'string' ? clip(o.reason.trim().replace(/\s+/g, ' '), 160) : '';
       if (isRouteEffort(o.effort)) {
         const effort = clampEffort('quality', o.effort);
@@ -184,9 +183,8 @@ export function earlyPrompt(t: { prompt: string; cwd: string }, transcript: stri
 
 /** The early check's answer: Opus only when it says so clearly; anything else keeps Sonnet. */
 export function parseEarly(text: string): { up: boolean; reason: string } {
-  const m = text.match(/\{[\s\S]*\}/);
   try {
-    const o = JSON.parse(m ? m[0] : text) as { model?: unknown; reason?: unknown };
+    const o = (firstJsonObject(text, (j) => 'model' in j) ?? {}) as { model?: unknown; reason?: unknown };
     const reason = typeof o.reason === 'string' ? clip(o.reason.trim().replace(/\s+/g, ' '), 160) : '';
     if (o.model === 'strong' || o.model === 'opus') return { up: true, reason: reason || 'the task is bigger than it looked' };
   } catch {

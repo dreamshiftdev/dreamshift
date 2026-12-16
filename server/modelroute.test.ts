@@ -217,3 +217,13 @@ test("taskRouteMode: a task's own mode wins over the person's setting", async ()
   assert.equal(taskRouteMode(null, undefined), 'balanced');
   assert.equal(taskRouteMode({ mode: 'bogus' }, 'economy'), 'economy');
 });
+
+test('parsePick and parseEarly: braces in prose around the JSON do not hide the answer', async () => {
+  const fast = '{"model":"fast","reason":"A small copy change."}';
+  assert.equal(parsePick(`The task only edits the {title} placeholder.\n${fast}`).model, 'sonnet', 'brace before the JSON');
+  assert.equal(parsePick(`${fast}\nNo change to {config} is needed.`).model, 'sonnet', 'brace after the JSON');
+  assert.equal(parsePick('{"model":"fast","reason":"Only renames {title}."}').reason, 'Only renames {title}.', 'brace inside a string');
+  assert.equal(parsePickIn('quality', 'Uses {env}. {"effort":"medium","reason":"Routine UI."}').effort, 'medium', 'quality reads past a brace too');
+  const m = await import('./modelroute.ts');
+  assert.equal(m.parseEarly('{"model":"strong","reason":"It touches auth."} (see {session})').up, true);
+});

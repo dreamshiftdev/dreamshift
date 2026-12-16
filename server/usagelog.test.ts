@@ -401,3 +401,7 @@ test('cold Bots usage yields between days and picks up changes during the read',
   await warming;
   assert.deepEqual(u.loadLedgerRows(day, next).map((r) => r.t), [day, day + 1, next]);
 });
+
+test('the classifier answer: a brace in prose around the JSON still reads it', () => {
+  assert.deepEqual(u.parseCategories('Grouped by {kind}:\n{"aaaaaaaa": "coding"}', ['aaaaaaaa']), { aaaaaaaa: 'coding' });
+});

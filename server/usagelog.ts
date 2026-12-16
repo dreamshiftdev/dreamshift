@@ -14,6 +14,7 @@ import path from 'node:path';
 import { DATA_DIR, getEvents, getTask, listTasks } from './store.ts';
 import { isClaude, priceFor, priceIn, priceList, type ModelPrice, type Price } from './prices.ts';
 import { wallOf } from '../web/wallclock.ts';
+import { firstJsonObject } from './modeljson.ts';
 
 export type UsageKind = 'task' | 'workflow' | 'subagent' | 'orchestrator' | 'taskdesk' | 'outside';
 export const KINDS: UsageKind[] = ['task', 'workflow', 'subagent', 'orchestrator', 'taskdesk', 'outside'];
@@ -396,14 +397,8 @@ ${items.map((x) => JSON.stringify(x)).join('\n')}`;
 
 /** Reads the model's JSON answer: only known ids and categories count. */
 export function parseCategories(text: string, ids: string[]): Record<string, Category> {
-  const m = text.match(/\{[\s\S]*\}/);
-  if (!m) return {};
-  let o: Record<string, unknown>;
-  try {
-    o = JSON.parse(m[0]) as Record<string, unknown>;
-  } catch {
-    return {};
-  }
+  const o = firstJsonObject(text, (j) => ids.some((id) => id in j));
+  if (!o) return {};
   const out: Record<string, Category> = {};
   for (const id of ids) {
     const c = String(o[id] ?? '').toLowerCase().trim() as Category;
