@@ -55,6 +55,8 @@ Who signs and curates an update decides how long it waits:
 | What Taskdesk itself installs from npm, PyPI or GitHub (Claude Code, connectors, Trivy) | pinned in this repository, at least 3 days old (CLAUDE.md, "Supply chain"; Trivy 7 days) | goes through review here |
 | Your own projects, containers and images | never touched | they are yours: the scan only reports them |
 
+The server installer applies npm's `--before` cutoff to the pinned pnpm bootstrap. The app, Codex and shared Claude Code use the pnpm lockfile and repository release-age policy.
+
 How: each hourly run asks apt what a full upgrade would install without Taskdesk's pins, remembers when it first saw each new version (`/var/lib/taskdesk-security/first-seen.json`) and writes `/etc/apt/preferences.d/90-taskdesk-security-delay`: one pin per update that must still wait, holding the package at its installed version. unattended-upgrades respects the pins. Nothing new is ever added as a package source. What waits and what may go in: `/var/lib/taskdesk-security/updates.json`. With Server Security off, the pin file is removed and updates go in as before.
 
 **Reboots** happen only inside the reboot window (Settings, 04:00–06:00 by default), only when no chat works and nobody is logged in (`scripts/server/auto-reboot.sh`, set up by the first run). None while Server Security is paused.
