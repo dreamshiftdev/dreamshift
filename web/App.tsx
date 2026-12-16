@@ -64,6 +64,7 @@ import { ROW_WORD_TEXT, rowKind, rowMark, rowMarkText, rowWord } from "./rowstat
 import { BotFace, followBotPointer, startBotRowHover, stopBotPointer, stopBotRowHover, type BotAlert } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
 import { agoText } from "./ago.ts";
+import { ServerSecurity } from "./ServerSecurity.tsx";
 import { splitIssueKey } from "./issuekey.ts";
 import { cronText, nextRunText, Panel, schedTitle } from "./Panel.tsx";
 import { Connectors } from "./Connectors.tsx";
@@ -7667,6 +7668,7 @@ export function App() {
           <>
             <SetTitle title={tr("Maintenance")} />
             {updateSettings}
+            {server && srvUpdate?.admin && <ServerSecurity openTask={openCareTask} />}
             {care === null && (
               <SetGroup title={tr("Automatic repairs")}>
                 <SetRowsSkeleton rows={3} label={tr("Loading…")} trailing="switch" />

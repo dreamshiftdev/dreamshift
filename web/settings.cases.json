@@ -272,6 +272,14 @@
         { "label": "Updates", "on": ["web", "ios", "android"] }
       ] },
       { "title": "Update settings", "rows": [] },
+      { "title": "Server security", "rows": [
+        { "label": "Who takes care of it", "on": ["web", "ios", "android"] },
+        { "label": "Last scan", "on": ["web", "ios", "android"] },
+        { "label": "Safety delay for updates", "on": ["web", "ios", "android"] },
+        { "label": "Act at once on known exploited vulnerabilities the internet reaches", "on": ["web", "ios", "android"] },
+        { "label": "Reboot window", "on": ["web", "ios", "android"] },
+        { "label": "Open the Server Security bot", "on": ["web", "ios", "android"] }
+      ] },
       { "title": "Automatic repairs", "rows": [
         { "label": "Nightly check-up", "on": ["web", "ios", "android"] },
         { "label": "Last check-up", "on": ["web", "ios", "android"] }

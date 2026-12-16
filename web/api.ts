@@ -800,7 +800,8 @@ const rawApi = {
   // over the private network where that works, the open ports. Admins (and their agents: the setup item `security`).
   /** Shared server, admins: rename another person (everyone renames themselves with saveSettings({name})). */
   renamePerson: (id: string, name: string) => call<{ id: string; name: string }>('POST', `/api/people/${encodeURIComponent(id)}`, { name }),
-  serverSecurity: () => call<{ installed: boolean; state?: string; message?: string; ssh?: string; hardened?: boolean; ports?: { proto: string; port: number; addr: string; exposure: string; what?: string }[] }>('GET', '/api/server-security'),
+  serverSecurity: () => call<ServerSecurityState>('GET', '/api/server-security'),
+  serverSecuritySettings: (patch: { mode?: GuardMode; delayDays?: 1 | 3 | 7; rebootWindow?: string; emergency?: boolean; pauseHours?: number }) => call<ServerSecurityState>('POST', '/api/server-security/settings', patch),
   serverSecurityRun: (action: 'check' | 'apply' | 'undo', closeSsh?: boolean) => call<{ installed: boolean; pending?: string }>('POST', '/api/server-security', { action, ...(closeSsh ? { closeSsh } : {}) }),
   // Local speech to text on a server (server/serverdictation.ts, scripts/server/dictation.sh): whether it works and the
   // last install. Install: an admin's own click (an agent gets a card up instead, 202).
@@ -1492,6 +1493,27 @@ export type UsageShare = { id: string; label: string; cost: number; share: numbe
 /** Update channels (server/serverupdate.ts `Channel`): releases, betas and releases, every merge. */
 export type UpdateChannel = 'stable' | 'beta' | 'edge';
 /** GET /api/server-update (server/serverupdate.ts). */
+/** Server Security (server/securityguard.ts guardOverview, docs/server-security.md). */
+export type GuardMode = "off" | "basic" | "full";
+export type GuardFinding = { id: string; kind: "host" | "image" | "kernel"; target: string; image?: string; pkg: string; installed: string; fixed: string[]; severity: string; cves: string[]; cveCount: number; kev: string[]; exposed: boolean; why: string; level: "act" | "watch" | "info"; ignored?: string };
+/** GET /api/server-security: the hardening (server/serversecurity.ts) and Server Security (`guard`). */
+export type ServerSecurityState = {
+  installed: boolean;
+  state?: string;
+  message?: string;
+  ssh?: string;
+  hardened?: boolean;
+  ports?: { proto: string; port: number; addr: string; exposure: string; what?: string }[];
+  guard?: {
+    installed: boolean;
+    settings: { mode: GuardMode; delayDays: 1 | 3 | 7; rebootWindow: string; emergency: boolean; pausedUntil: number; chosenAt?: number; chosenBy?: string };
+    scan: null | { at: number; ok: boolean; errors: string[]; counts: { act: number; watch: number; info: number; kev: number; exposed: number }; host: { kernel?: string; newestKernel?: string; rebootRequired?: boolean; aptSecurity?: number; aptOther?: number }; ports: { proto: string; port: number; exposure: string; what?: string }[]; stale: boolean; findings: GuardFinding[] };
+    updates: null | { at: number; on: boolean; days?: number; now: number; waiting: { pkg: string; from: string; to: string; until: number }[] };
+    actions: { id: string; at: number; ok: boolean; action?: string; by?: string; reason?: string; message: string }[];
+    bot: null | { taskId: string };
+  };
+};
+
 /** GET /api/server-dictation (server/serverdictation.ts). */
 export type ServerDictationState = { installed: boolean; local?: boolean; off?: boolean; state?: "running" | "done" | "failed"; message?: string; at?: number; pending?: boolean; admin?: boolean };
 export type ServerUpdate = {

@@ -998,6 +998,72 @@ data class ChatEvent(
     val version: VersionInfo? = null,
 )
 
+/** GET /api/server-security (server/routes/update.ts; admins only, 403 for anyone else): the hardening (`installed`) and
+ *  Server Security's `guard` (server/securityguard.ts `guardStatus`); POST /api/server-security/settings answers the
+ *  same. The web's and the iPhone's ServerSecurity. */
+@Serializable data class ServerSecurity(
+    val installed: Boolean = false,
+    val guard: Guard? = null,
+) {
+    /** `installed`: the root side is on the server (it comes with a server update). */
+    @Serializable data class Guard(
+        val installed: Boolean = false,
+        val settings: Settings = Settings(),
+        val scan: Scan? = null,
+        val updates: Updates? = null,
+        val actions: List<Action> = emptyList(),
+        val bot: Bot? = null,
+    )
+    /** `mode` off, basic (the base layer) or full (with the bot); `pausedUntil` ms, 0: not paused. */
+    @Serializable data class Settings(
+        val mode: String = "off",
+        val delayDays: Int = 3,
+        val rebootWindow: String = "04:00-06:00",
+        val emergency: Boolean = true,
+        val pausedUntil: Double = 0.0,
+        val chosenAt: Double? = null,
+        val chosenBy: String? = null,
+    )
+    /** The last scan in short: act and watch findings (at most 50), `stale` when older than 3 h. */
+    @Serializable data class Scan(
+        val at: Double = 0.0,
+        val ok: Boolean = true,
+        val errors: List<String> = emptyList(),
+        val counts: Counts = Counts(),
+        val host: Host? = null,
+        val ports: List<Port> = emptyList(),
+        val stale: Boolean = false,
+        val findings: List<Finding> = emptyList(),
+    )
+    @Serializable data class Counts(val act: Int = 0, val watch: Int = 0, val info: Int = 0, val kev: Int = 0, val exposed: Int = 0)
+    @Serializable data class Host(val kernel: String? = null, val newestKernel: String? = null, val rebootRequired: Boolean? = null, val aptSecurity: Int? = null, val aptOther: Int? = null)
+    @Serializable data class Port(val proto: String = "", val port: Int = 0, val exposure: String = "", val what: String? = null)
+    /** `level` act, watch or info; `kev` the CVEs on CISA's list of known exploited vulnerabilities. */
+    @Serializable data class Finding(
+        val id: String = "",
+        val kind: String = "host",
+        val target: String = "",
+        val image: String? = null,
+        val pkg: String = "",
+        val installed: String = "",
+        val fixed: List<String> = emptyList(),
+        val severity: String = "",
+        val cves: List<String> = emptyList(),
+        val cveCount: Int = 0,
+        val kev: List<String> = emptyList(),
+        val exposed: Boolean = false,
+        val why: String = "",
+        val level: String = "info",
+        val ignored: String? = null,
+    )
+    /** `now`: how many updates go in at once; `waiting` the ones held back by the safety delay until `until` (ms). */
+    @Serializable data class Updates(val at: Double? = null, val on: Boolean = false, val days: Int? = null, val now: Int = 0, val waiting: List<Waiting> = emptyList())
+    @Serializable data class Waiting(val pkg: String = "", val from: String? = null, val to: String? = null, val until: Double = 0.0)
+    /** One request to root's broker and its answer: done (`ok`) or refused, `message` why. */
+    @Serializable data class Action(val id: String = "", val at: Double = 0.0, val ok: Boolean = false, val action: String? = null, val by: String? = null, val reason: String? = null, val message: String = "")
+    @Serializable data class Bot(val taskId: String? = null)
+}
+
 /** GET /api/track (server/track.ts `TrackReport`): SERVER = DESKTOP = MOBILE. Whether this app's build can be on the
  *  server's channel and, when not, the warning and what to do about it; the iPhone's TrackReport. */
 @Serializable data class TrackReport(

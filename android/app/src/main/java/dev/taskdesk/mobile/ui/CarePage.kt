@@ -43,7 +43,7 @@ import java.util.Date
 /**
  * Settings › Maintenance (docs/care.md), the web's Care section on the phone and the iPhone's CareView, in the groups of
  * web/settings.cases.json (SettingsTree.Care): Updates (the state, Update now) and Update settings (ServerPage.kt's
- * blocks), Automatic repairs (the nightly care run), Bug reports, the failures of the last 7 days (on their own page
+ * blocks), Server security (an admin's, securityBlock), Automatic repairs (the nightly care run), Bug reports, the failures of the last 7 days (on their own page
  * behind Show all failures; a tap opens the task), and Advanced (repairs at once, reports of problems in Dreamshift itself,
  * the offer of a report on an error). Words from CareRules. `load` null: the demo, only Bug reports.
  */
@@ -79,6 +79,8 @@ fun CarePage(
         if (load != null) loadServer else null, askUpdate,
         call?.let { c -> { c.read<dev.taskdesk.mobile.api.ServerUpdate>("/api/server-update") } },
     )
+    // Server security (admins of a server; the block hides itself for anyone else).
+    val security = rememberServerSecurity(call, isServer)
     var devices by remember { mutableStateOf<List<SeenDevice>?>(null) }
     var computers by remember { mutableStateOf<List<MacPage.Paired>>(emptyList()) }
     var computerNote by remember { mutableStateOf<Note?>(null) }
@@ -163,6 +165,7 @@ fun CarePage(
             updatesBlock(updates, offline, c?.let { CareRules.updateLine(it.update).text })
             updateSettingsBlock(updates, offline)
         }
+        security?.let { securityBlock(it, offline, openTask) }
         computerNote?.let { n -> item { NoteRow(n) } }
         if (isServer && computers.isNotEmpty()) {
             item { Head(tr("Your computers")) }

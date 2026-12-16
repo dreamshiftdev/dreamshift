@@ -214,7 +214,7 @@ object SettingsTree {
         const val OFFER_REPORT = "Offer a report when Dreamshift hits an error"
         val groups = listOf(
             Group("", listOf(UPDATES)),
-            Group(UPDATE_SETTINGS, emptyList()),
+            Group(SecurityRules.TITLE, listOf("Who takes care of it", "Last scan", "Safety delay for updates", "Act at once on known exploited vulnerabilities the internet reaches", "Reboot window", "Open the Server Security bot")),
             Group(HEALTHY, listOf(NIGHTLY, LAST_NIGHTLY)),
             Group(BUG_REPORTS, listOf(REPORT, SHOW_REPORTS)),
             Group(FAILURES, listOf(SHOW_FAILURES)),

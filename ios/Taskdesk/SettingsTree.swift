@@ -226,6 +226,7 @@ enum SettingsTree {
         static let groups = [
             Group(title: "", rows: [updates]),
             Group(title: updateSettings, rows: []),
+            Group(title: "Server security", rows: ["Who takes care of it", "Last scan", "Safety delay for updates", "Act at once on known exploited vulnerabilities the internet reaches", "Reboot window", "Open the Server Security bot"]), // i18n-ignore
             Group(title: healthy, rows: [nightly, lastNightly]),
             Group(title: bugReports, rows: [report, showReports]),
             Group(title: failures, rows: [showFailures]),

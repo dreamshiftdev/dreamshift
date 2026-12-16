@@ -572,6 +572,8 @@ export function allowed(method: string, parts: string[]): boolean {
   // Update settings › Versions: each device's version and channel (routes/update.ts, devices.ts); read only.
   if (parts[1] === 'devices' && parts.length === 2) return method === 'GET';
   if (parts[1] === 'server-update' && parts.length === 2) return method === 'GET' || method === 'POST';
+  // Maintenance: the phone can read and configure Server Security. The route checks server mode and admin.
+  if (parts[1] === 'server-security') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'settings' && method === 'POST');
   // The setup from the phone, equal to the computer (TAS-291): the welcome tour (its steps, register the phone's
   // screens, finish), the setup checklist (read, an item's mark, start the setup session) and the GitHub sign-in by
   // device code (start it, read its code; the route refuses agents). What only a computer can do stays there: the

@@ -2026,6 +2026,14 @@ struct API {
     func askServerUpdate(_ body: [String: Any]) async throws -> ServerUpdate {
         try JSONDecoder().decode(ServerUpdate.self, from: await send("/api/server-update", method: "POST", body: body, timeout: 15))
     }
+    /// Settings › Maintenance › Server security (docs/server-security.md): the hardening and `guard`. Admins only (403).
+    func serverSecurity() async throws -> ServerSecurity {
+        try JSONDecoder().decode(ServerSecurity.self, from: await send("/api/server-security", timeout: 10))
+    }
+    /// The person's own choice: any of mode, delayDays, rebootWindow, emergency, pauseHours (0 = resume). Answers as GET.
+    func setServerSecurity(_ body: [String: Any]) async throws -> ServerSecurity {
+        try JSONDecoder().decode(ServerSecurity.self, from: await send("/api/server-security/settings", method: "POST", body: body, timeout: 15))
+    }
     /// Update settings › Versions: each device's Dreamshift version and channel (routes/update.ts, server/devices.ts).
     func devices() async throws -> [SeenDevice] {
         struct R: Decodable { var devices: [SeenDevice] }

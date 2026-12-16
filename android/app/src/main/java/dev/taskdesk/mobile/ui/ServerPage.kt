@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.AnnotatedString
@@ -50,6 +51,12 @@ import dev.taskdesk.mobile.vault.Note
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.Me
 import dev.taskdesk.mobile.api.ServerUpdate
+import dev.taskdesk.mobile.api.ServerSecurity
+import dev.taskdesk.mobile.api.ApiException
+import dev.taskdesk.mobile.SecurityRules
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.Role
 import dev.taskdesk.mobile.api.TrackReport
 import dev.taskdesk.mobile.api.VersionInfo
 import dev.taskdesk.mobile.tr
@@ -380,6 +387,175 @@ internal fun LazyListScope.updateSettingsBlock(up: ServerUpdates, offline: Boole
                 (ServerInfo.channels.firstOrNull { it.first == ServerInfo.channelId(u.channel) }?.third ?: "")
             else u.admins?.takeIf { it.isNotEmpty() }?.let { tr("{names} can change the channel and automatic updates.", "names" to it.joinToString(", ")) } ?: tr("An admin of the server can change the channel and automatic updates."),
         )
+    }
+}
+
+/**
+ * Server security in Settings › Maintenance, after Update settings (docs/server-security.md; the web's and the iPhone's
+ * block): GET /api/server-security, admins only: a 403 (not an admin) or a 404 (a server without it) leaves the block
+ * out. A change is the person's own click: POST /api/server-security/settings answers with the new state. Words from
+ * SecurityRules.
+ */
+class ServerSecurityBlock internal constructor(private val call: SettingsCall, private val scope: kotlinx.coroutines.CoroutineScope) {
+    var status by mutableStateOf<ServerSecurity?>(null)
+    var hidden by mutableStateOf(false)
+    var failed by mutableStateOf<String?>(null)
+    var busy by mutableStateOf(false)
+    var note by mutableStateOf<Note?>(null)
+
+    suspend fun reload() {
+        runCatching { call.read<ServerSecurity>("/api/server-security") }
+            .onSuccess { status = it; failed = null; hidden = false }
+            .onFailure { e -> if ((e as? ApiException)?.code in setOf(403, 404)) hidden = true else if (status == null) failed = e.message ?: tr("Could not load") }
+    }
+
+    fun set(body: Map<String, Any?>, done: String) = scope.launch {
+        busy = true
+        runCatching { call.send<ServerSecurity>("/api/server-security/settings", body) }
+            .onSuccess { status = it; note = Note(true, done) }
+            .onFailure { note = Note(false, it.message ?: tr("Did not work")) }
+        busy = false
+    }
+}
+
+/** Server security's state, loaded when the page opens and read again every minute while it is open. null `call`: the
+ *  demo or a single computer. */
+@Composable
+fun rememberServerSecurity(call: SettingsCall?, isServer: Boolean): ServerSecurityBlock? {
+    val scope = rememberCoroutineScope()
+    if (call == null || !isServer) return null
+    val b = remember { ServerSecurityBlock(call, scope) }
+    LaunchedEffect(b) { while (true) { b.reload(); delay(60_000) } }
+    return b
+}
+
+/** One choice of Server security's three: a radio row. */
+@Composable
+private fun ModeRow(label: String, on: Boolean, enabled: Boolean, onPick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().selectable(selected = on, enabled = enabled, role = Role.RadioButton, onClick = onPick).padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = on, onClick = null, enabled = enabled, modifier = Modifier.padding(8.dp))
+        Text(label, color = if (enabled) p.ink else p.inkFaint)
+    }
+}
+
+/** A line with a small second line under it (a finding, an action, a waiting update). */
+@Composable
+private fun TwoLines(title: String, sub: String?, titleColor: androidx.compose.ui.graphics.Color? = null) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(title, color = titleColor ?: p.ink)
+        if (!sub.isNullOrEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+    }
+}
+
+/** Server security: the status, the three choices, the no-guarantee line, and while it is on the last scan, the findings
+ *  that need action, the updates that wait, the last actions, its settings and the bot's chat. */
+internal fun LazyListScope.securityBlock(b: ServerSecurityBlock, offline: Boolean, openTask: (String) -> Unit) {
+    if (b.hidden) return
+    val st = b.status
+    item { Head(tr(SecurityRules.TITLE)) }
+    b.note?.let { n -> item { NoteRow(n) } }
+    if (st == null) {
+        item { b.failed?.let { Plain(it) } ?: SkeletonRows(2, trailing = SkeletonTrailing.VALUE) }
+        return
+    }
+    val g = st.guard
+    if (g == null || !g.installed) {
+        item { Plain(tr("Comes with the next server update")) }
+        return
+    }
+    val s = g.settings
+    val can = !b.busy && !offline
+    item { InfoRow(tr("Status"), SecurityRules.status(g)) }
+    item { Head(tr("Who takes care of it")) }
+    SecurityRules.modes.forEach { (mode, label) ->
+        item(key = "sec-mode-$mode") {
+            ModeRow(tr(label), s.mode == mode, can) {
+                if (s.mode != mode) b.set(mapOf("mode" to mode), tr("Server security: {choice}", "choice" to tr(label)))
+            }
+        }
+    }
+    item { SetFoot(tr(SecurityRules.NO_GUARANTEE)) }
+    if (s.mode == "off") return
+
+    // The last scan, its errors and the findings that need action.
+    item { Head(tr("Last scan")) }
+    item { Plain(SecurityRules.scanLine(g.scan)) }
+    g.scan?.errors.orEmpty().forEachIndexed { i, e -> item(key = "sec-err-$i") { TwoLines(e, null, LocalPalette.current.danger) } }
+    SecurityRules.actFindings(g.scan).forEach { f ->
+        item(key = "sec-f-" + f.id) {
+            TwoLines(SecurityRules.findingTitle(f), listOf(SecurityRules.findingWhere(f), f.why).filter { it.isNotEmpty() }.joinToString(" · "))
+        }
+    }
+    SecurityRules.waitingLine(g.updates)?.let { line ->
+        item { Plain(line) }
+        SecurityRules.waitingRows(g.updates).forEachIndexed { i, r -> item(key = "sec-w-$i") { TwoLines(r, null) } }
+    }
+
+    val actions = SecurityRules.lastActions(g)
+    if (actions.isNotEmpty()) {
+        item { Head(tr("Last actions")) }
+        actions.forEach { a ->
+            item(key = "sec-a-" + a.id) {
+                TwoLines(a.message, SecurityRules.actionState(a) + " · " + ago(a.at.toLong()))
+            }
+        }
+    }
+
+    // Its settings.
+    item { Head(tr("Server security settings")) }
+    item {
+        val p = LocalPalette.current
+        var open by remember { mutableStateOf(false) }
+        Box {
+            SettingsRow(tr("Safety delay for updates"), value = SecurityRules.delayLabel(s.delayDays), enabled = can) { open = true }
+            DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.align(Alignment.TopEnd)) {
+                SecurityRules.delays.forEach { d ->
+                    DropdownMenuItem(
+                        text = { Text(SecurityRules.delayLabel(d), fontWeight = if (d == s.delayDays) FontWeight.SemiBold else null, color = p.ink) },
+                        onClick = {
+                            open = false
+                            if (d != s.delayDays) b.set(mapOf("delayDays" to d), tr("Safety delay: {delay}", "delay" to SecurityRules.delayLabel(d)))
+                        },
+                    )
+                }
+            }
+        }
+    }
+    item {
+        SwitchRow(tr("Act at once on known exploited vulnerabilities the internet reaches"), null, s.emergency, can) { on ->
+            b.set(mapOf("emergency" to on), if (on) tr("Emergency actions on") else tr("Emergency actions off"))
+        }
+    }
+    item {
+        var edit by remember { mutableStateOf(false) }
+        var window by remember { mutableStateOf(s.rebootWindow) }
+        SettingsRow(tr("Reboot window"), value = s.rebootWindow, enabled = can) {
+            window = s.rebootWindow
+            edit = true
+        }
+        if (edit) AlertDialog(
+            onDismissRequest = { edit = false },
+            title = { Text(tr("Reboot window")) },
+            text = { OutlinedTextField(value = window, onValueChange = { window = it }, singleLine = true, label = { Text("HH:MM-HH:MM") }) }, // i18n-ignore
+            confirmButton = { TextButton(onClick = { edit = false; b.set(mapOf("rebootWindow" to window), tr("Reboot window")) }) { Text(tr("Save")) } },
+            dismissButton = { TextButton(onClick = { edit = false }) { Text(tr("Cancel")) } },
+        )
+    }
+    item {
+        if (SecurityRules.paused(s)) SettingsRow(tr("Resume"), value = SecurityRules.status(g), chevron = false, enabled = can) { b.set(mapOf("pauseHours" to 0), tr("Server security resumed")) }
+        else {
+            SettingsRow(tr("Pause for 24 hours"), chevron = false, enabled = can) { b.set(mapOf("pauseHours" to 24), tr("Pause for 24 hours")) }
+            SettingsRow(tr("Pause for 7 days"), chevron = false, enabled = can) { b.set(mapOf("pauseHours" to 168), tr("Pause for 7 days")) }
+        }
+    }
+    item { SetFoot(tr("Updates that are not Ubuntu security fixes wait the safety delay. Reboots happen only in the reboot window, server time. A pause stops reboots and actions.")) }
+    g.bot?.taskId?.let { id ->
+        item { SettingsRow(tr("Open the Server Security bot")) { openTask(id) } }
     }
 }
 

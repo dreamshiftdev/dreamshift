@@ -1,6 +1,6 @@
 # Server Security
 
-Server Security keeps a Taskdesk server up to date and watches what the internet can reach. It is optional and recommended. You turn it on in the server's setup ("Server security") or in Settings › Server › Security.
+Server Security keeps a Taskdesk server up to date and watches what the internet can reach. It is optional and recommended. You turn it on in the server's setup ("Server security": Taskdesk's card with the three choices) or in Settings › Maintenance › Server security, which shows the same on the phones' Server page.
 
 > **No guarantee.** Server Security lowers the risk; it does not make a server secure. You stay responsible for your server and should check that what it does fits you. It never looks at your own projects, your keys or your cloud accounts.
 
@@ -57,9 +57,9 @@ Who signs and curates an update decides how long it waits:
 
 The server installer applies npm's `--before` cutoff to the pinned pnpm bootstrap. The app, Codex and shared Claude Code use the pnpm lockfile and repository release-age policy.
 
-How: each hourly run asks apt what a full upgrade would install without Taskdesk's pins, remembers when it first saw each new version (`/var/lib/taskdesk-security/first-seen.json`) and writes `/etc/apt/preferences.d/90-taskdesk-security-delay`: one pin per update that must still wait, holding the package at its installed version. unattended-upgrades respects the pins. Nothing new is ever added as a package source. What waits and what may go in: `/var/lib/taskdesk-security/updates.json`. With Server Security off, the pin file is removed and updates go in as before.
+How: each hourly run asks apt what a full upgrade would install without Taskdesk's pins, remembers when it first saw each new version (`/var/lib/taskdesk-security/first-seen.json`) and writes `/etc/apt/preferences.d/90-taskdesk-security-delay`: one pin per update that must still wait, holding the package at its installed version. The `apt-daily-upgrade.service` hook recalculates the pins immediately before unattended-upgrades. If that calculation fails, systemd skips the install and retries at the next scheduled run. Nothing new is ever added as a package source. What waits and what may go in: `/var/lib/taskdesk-security/updates.json`. With Server Security off, the pin file is removed and updates go in as before.
 
-**Reboots** happen only inside the reboot window (Settings, 04:00–06:00 by default), only when no chat works and nobody is logged in (`scripts/server/auto-reboot.sh`, set up by the first run). None while Server Security is paused.
+**Reboots** happen only inside the reboot window (Settings, 03:00–05:00 by default), only when no chat works and nobody is logged in (`scripts/server/auto-reboot.sh`, set up by the first run). None while Server Security is paused.
 
 **Emergency:** a fix for a vulnerability in the CISA KEV list that the internet reaches does not wait ([the broker](#the-broker)).
 
@@ -71,7 +71,7 @@ How: each hourly run asks apt what a full upgrade would install without Taskdesk
 | --- | --- | --- |
 | `mode` | `off`, `basic` (base layer only), `full` (with the bot) | `off` |
 | `delayDays` | 1, 3, 7 | 3 |
-| `rebootWindow` | `HH:MM-HH:MM`, server time, may wrap past midnight | `04:00-06:00` |
+| `rebootWindow` | `HH:MM-HH:MM`, server time, may wrap past midnight | `03:00-05:00` |
 | `emergency` | act at once on a known exploited vulnerability the internet reaches | `true` |
 | `pausedUntil` | ms; no reboots and no actions until then, at most 7 days | none |
 
@@ -90,11 +90,11 @@ The only way the Server Security bot, or the app, changes anything. The service 
 | `stop-container` | only in an emergency | yes | running; system or rootless Docker |
 | `open-port`, `start-container`, `unignore` | no (except `unignore`) | yes | undo the broker's own steps |
 
-**Emergency** means: root finds, in a scan of the last 3 hours, a finding in the CISA KEV list that the internet reaches, and the action fixes exactly that (an upgrade of that package, the port it listens on, the container of that image). Emergency on/off is a setting (on by default). Off, paused or base layer only: the bot can do nothing but ask for a new scan.
+**Emergency** means: root finds, in a successful scan of the last 3 hours, a finding in the CISA KEV list that the internet reaches, and the action fixes exactly that (an upgrade of that package, the port it listens on, the container of that image). Emergency on/off is a setting (on by default). Off, paused or base layer only: the bot can do nothing but ask for a new scan.
 
 Never, from anyone through the broker: opening the firewall beyond undoing its own block, anything about SSH (that stays in the hardening's own flow with its lock-out guard), removing software, adding a package source.
 
-Who asked (`by`) is set by the service from the caller. On a server with several people the agents run as their own Linux users and cannot write requests themselves. On a single-user server they share the service's user ([security-model.md](security-model.md)): there the root checks above are what holds.
+Who asked (`by`) is set by the service from the caller. On a server with several people the agents run as their own Linux users and cannot write requests themselves. On a single-user server they share the service's user ([security-model.md](security-model.md)): the broker applies the agent's policy to every queued request. Actions that need a separate admin identity require an admin with shell access on that server.
 
 ## The bot
 
@@ -108,10 +108,14 @@ It works only through the API, as any admin's agent could:
 | `GET /api/server-security/findings` | every finding |
 | `POST /api/server-security/action` `{action, args, reason}` | a request for the broker; from an agent it counts as the bot's (its narrower rules) |
 | `GET /api/server-security/action/<id>` | root's answer: done or refused, why, how to undo |
-| `POST /api/server-security/settings` `{mode, delayDays, rebootWindow, emergency, pauseHours}` | the person's own click only |
+| `POST /api/server-security/settings` `{mode, delayDays, rebootWindow, emergency, pauseHours}` | the person's own click only; from an agent it puts up Taskdesk's card with the three choices (the setup does this) |
 
 `open-port` and `start-container` asked by an agent put a card up instead; the person's click sends them as the person's.
 
+## Shadow runs
+
+`sudo env TASKDESK_TRIVY=/path/to/trivy ./scripts/server/scan.sh --shadow` runs the scan and simulates the update plan. It uses the apt indexes already on disk and writes the report and the proposed pins under `/var/lib/taskdesk-security-shadow`. Its scan cache lives under `/var/cache/taskdesk-security-shadow`. The command does not apply the proposed pins or reboot settings, install the scanner, queue broker requests or wake the built-in bot. Use a scanner whose version and checksum match `scripts/server/trivy.sh`.
+
 ## What leaves the server
 
-The scan downloads Trivy's vulnerability database (mirror.gcr.io, once a day), the KEV list (cisa.gov, once a day) and Trivy itself once (github.com). Nothing about the server is sent anywhere. See [security-model.md](security-model.md).
+The scanner downloads Trivy's vulnerability database (mirror.gcr.io, once a day), the KEV list (cisa.gov, once a day) and the pinned Trivy binary (github.com). It also refreshes the configured apt mirrors during regular scans. Host and container scan results are evaluated locally. If you enable the bot, the selected model provider receives the findings and API results used in its chat. These can include package names and versions, container image names, listener ports and scan errors. See [security-model.md](security-model.md).

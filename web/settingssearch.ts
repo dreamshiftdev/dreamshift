@@ -168,6 +168,14 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "care", label: "Update automatically", group: "Server updates", words: "auto updates timer automatic", only: ["server"] }, // i18n-ignore
   { section: "care", label: "Channel", group: "Server updates", words: "update channel stable beta edge trunk release", only: ["server"] }, // i18n-ignore
   { section: "care", label: "Desktop app follows server channel", group: "Server updates", words: "one track track channel sync server desktop phone mobile match same stable beta edge", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Server security", words: "security firewall vulnerabilities cve scan trivy kev hardening bot updates delay", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Who takes care of it", group: "Server security", words: "server security mode off base layer bot recommended", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Last scan", group: "Server security", words: "scan vulnerabilities findings cve", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Safety delay", group: "Server security", words: "updates wait supply chain", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Safety delay for updates", group: "Server security", words: "delay days updates supply chain cooldown", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Act at once on known exploited vulnerabilities the internet reaches", group: "Server security", words: "emergency kev exploited", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Reboot window", group: "Server security", words: "reboot restart night kernel", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Open the Server Security bot", group: "Server security", words: "bot security agent", only: ["server"] }, // i18n-ignore
   { section: "care", label: "This computer", group: "Update settings", words: "this computer updates automatic channel", only: ["mac"] }, // i18n-ignore
   { section: "care", label: "Channel", group: "This computer", words: "update channel stable beta edge trunk release", only: ["mac"] }, // i18n-ignore
   { section: "care", label: "Your computers", group: "Update settings", words: "computer computers mac windows linux pc desktop app update channel stable beta edge switch", only: ["server"] }, // i18n-ignore
