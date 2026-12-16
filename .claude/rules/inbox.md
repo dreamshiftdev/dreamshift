@@ -6,6 +6,8 @@ paths:
   - "web/public/channels/**"
   - "server/inboxsync.ts"
   - "kit/lib/inboxsync.mjs"
+  - "kit/lib/slackview.mjs"
+  - "kit/test/slackview.test.mjs"
   - "server/inbox.ts"
   - "server/inboxsend.ts"
   - "server/inboxsend.test.ts"
@@ -26,6 +28,8 @@ Gmail gives each mail part's own bytes: a text part reads in the charset its Con
 
 Mail text comes from anyone who can write to the person, and on a computer with one person the sync reads it inside the service: `htmlToText` in `kit/lib/inboxsync.mjs` takes time in step with the mail's size (no regex that searches the rest of the mail again for each opener that is never closed) and reads at most the first 2 MB of a mail's HTML (`MAX_HTML_READ`). A hidden (display:none) tag ends at the first close of its own whole name; without one it stays. Tests `bodyOf: a crafted HTML mail takes time in step with its size` and `bodyOf: a hidden tag ends at its own close` in `kit/test/inboxsync.test.mjs`.
 
+Slack attachment text comes from `text` when present, otherwise `fallback`. The view, mention lookup and custom emoji lookup use that same visible body; a hidden fallback must not fetch names or emoji.
+
 Slack follow-ups: `slackHits` accepts replies from either side in a thread already in this source's `known` keys. The other person's reply can reopen an answered thread without another mention. Match the whole thread key, never the channel alone (`server/inbox.test.ts`).
 
 On a shared server an Inbox conversation's session is its owner's alone, listed or not (`ownerOnlyTask` in `store.ts`, used by `tasksFor` and the WebSocket in `index.ts`, as `can` in `authz.ts` says for reading it; test in `server/authz.test.ts`).
@@ -34,3 +38,4 @@ See also (notes that name the same files; read them before you change shared rul
 
 Send timing (`server/inboxsend.ts`): the clock reads the cached outbox. Replies share a conversation draft, so a second due reply waits for a later tick while the first sends. Other conversations can send in parallel. Creating or restoring a waiting send publishes it to that cache only after the atomic write succeeds. A rejected request must never send later. Tests in `server/inboxsend.test.ts`.
 Instant actions: Send (reply, forward, new mail, send later), Archive, Later, Trash, Star and Read/Unread act on the first frame and do the work in the background. A star or label that changes back later (Z, a failed call) changes only the conversation it was set on: after J/K the conversation on screen keeps its own (`toggleLabel` in `web/InboxPage.tsx`). Send clears the compose, hides the thread and opens the next one; the toast (`SendingToast`, `web/SendTiming.tsx`) shows the undo window at once, and Undo (Z) brings back the thread with its draft and cancels the held send (also while the first `POST /api/inbox/outbox` is still in flight). A reply with an undo window moves the thread to `done` locally at once and mirrors the archive to the mailbox only when the send goes out (`server/inboxsend.ts`), so Undo never touches the mailbox. With undo off, `POST /api/inbox/outbox` starts the send in the background and returns `sending`. A send's text that comes back to a reply box (Undo, Edit of a send later, a failure) waits for the conversation to load and goes above what the box holds (a newer draft, or text typed since), never over it (`givenBackText` in `web/sendlater.ts`), as the service keeps a newer draft. Tests `server/inboxsend.test.ts`, `web/sendlater.test.ts`.
+
