@@ -13,14 +13,17 @@
 //   3. The page polls …/status and goes on like oauthCallback: back into the iPhone app (APP_RETURN) or to
 //      /?connectorLogin=<name>&ok=1 (or &error=).
 // When Google asks for a password or passkey (the browser's Google session is gone), it stops, leaves the tab open
-// and says so: the person signs in once in Taskdesk › Browser and tries again. The kit puts the old token back.
+// and says so: the person signs in once in Taskdesk › Browser and tries again. The kit puts the old token back. A
+// connector at "Asks you" whose sign-in is sealed works the same way (no token file here, the new one is in the clear
+// until connseal.ts seals it); its row would still say signed in after a failure, so the failure is kept for the row
+// (logins.ts noteSignin) until a sign-in succeeds.
 // Never Runtime.enable on the page (bot checks see it): Runtime.evaluate works without it.
 import { randomBytes } from 'node:crypto';
 import type http from 'node:http';
 import type { CdpCaller } from './cdpmux.ts';
 import type { KitPerson } from './kit.ts';
 import { googleLogin } from './kit.ts';
-import { APP_RETURN, refreshLogins, takeAppLogin } from './logins.ts';
+import { APP_RETURN, noteSignin, refreshLogins, takeAppLogin } from './logins.ts';
 import { takeWebReturn } from './signinreturn.ts';
 
 // ---- What to do on Google's page (pure, tested) ----
@@ -234,24 +237,34 @@ export async function runJob(p: KitPerson, j: Job): Promise<void> {
         if (!url || run.driving) return;
         console.log(`${tag} Google's page opens in the server browser`);
         run.driving = io.browser(j.person).then((conn) => io.drive(conn, url, j.email, stopDrive.signal, (s) => console.log(`${tag} ${s}`)));
-        void run.driving.then((d) => {
-          if (d === 'done' || d === 'stopped') return;
-          driveFailed = driveError(d, j.email);
-          stopKit.abort();
-        });
+        void run.driving.then(
+          (d) => {
+            if (d === 'done' || d === 'stopped') return;
+            driveFailed = driveError(d, j.email);
+            stopKit.abort();
+          },
+          (err: unknown) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            driveFailed = msg || 'The server browser stopped.';
+            stopKit.abort();
+          },
+        );
       },
       stopKit.signal,
     );
     stopDrive.abort();
-    if (run.driving) await run.driving;
+    if (run.driving) await run.driving.catch(() => {});
     j.state = r.ok ? 'ok' : 'error';
     if (!r.ok) j.error = driveFailed ?? r.error ?? 'The sign-in did not finish.';
   } catch (e) {
     stopDrive.abort();
+    if (run.driving) await run.driving.catch(() => {});
     j.state = 'error';
     j.error = driveFailed ?? (e as Error).message;
   }
   console.log(`${tag} ${j.state === 'ok' ? 'signed in' : `failed: ${j.error}`}`);
+  // A sealed connector still reports signed in (its old seal): its row shows this failure until a sign-in succeeds.
+  noteSignin(j.person, j.connector, j.state === 'ok' ? null : (j.error ?? 'The sign-in did not finish.'));
   io.done(p);
   const back = new URLSearchParams({ connectorLogin: j.connector, ...(j.state === 'ok' ? { ok: '1' } : { error: (j.error ?? '').slice(0, 200) }) });
   j.app = takeAppLogin(j.person, j.connector);
@@ -302,8 +315,14 @@ export function ownAddressEnd(j: Pick<Job, 'state' | 'error' | 'to' | 'app' | 'b
  * page's script runs only with the CSP nonce given in `head`).
  */
 export function googleRoute(p: KitPerson, res: http.ServerResponse, url: URL, own?: { nonce: string; head: Record<string, string> }): void {
-  const [, , , connector, sub] = url.pathname.split('/'); // '', oauth, google, connector, status?
-  const j = ticketJob(url.searchParams.get('t') ?? '', p.id, decodeURIComponent(connector ?? ''));
+  const [, , , rawConnector, sub] = url.pathname.split('/'); // '', oauth, google, connector, status?
+  let connector = '';
+  try {
+    connector = decodeURIComponent(rawConnector ?? '');
+  } catch {
+    connector = '';
+  }
+  const j = connector ? ticketJob(url.searchParams.get('t') ?? '', p.id, connector) : null;
   const head = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', ...own?.head };
   if (sub === 'status') {
     res.writeHead(j ? 200 : 403, { 'content-type': 'application/json', ...head });

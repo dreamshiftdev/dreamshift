@@ -1,8 +1,9 @@
+import { PHONE_QUERY, useMedia } from "./useMedia.ts";
 // Settings (⌘, · the gear in the sidebar · ⌘K "Settings"): every setting of Taskdesk on one screen, like the
 // iPhone's Settings. Left the sections, right the open one. The heavy sections are the existing dialogs
 // (accounts, connectors, Your Mac, places, iPhone pairing, Taskdesk Chrome), drawn inside <Embedded> so they keep
 // their own state and calls; App passes them in `panes`. The small switches live here and call App's toggles.
-import { ariaKeys } from "./keys.ts";
+import { ariaKeys, keyText } from "./keys.ts";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { t as tt, useT } from "./i18n.ts";
 import { api, type ProfilePicture } from "./api.ts";
@@ -11,6 +12,7 @@ import { isMultiplayer, myId } from "./team.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
 import { canNotify } from "./notify.ts";
 import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
+import { NOTIFY_KINDS, withKind } from "./notifykinds.ts";
 import { I } from "./icons.tsx";
 import { Embedded, keyAway } from "./surface.tsx";
 import { catalogEntries, findRow, hitWhere, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
@@ -25,6 +27,8 @@ export type SettingsId =
   | "accounts"
   | "providers"
   | "behavior"
+  | "todos"
+  | "todo-import"
   | "logins"
   | "passwords"
   | "secrets"
@@ -50,6 +54,8 @@ export type SettingsId =
   | "chats"
   | "browser"
   | "browser-sites"
+  | "home-ip"
+  | "browser-signout"
   | "reports"
   | "care"
   | "profile"
@@ -77,6 +83,8 @@ const ICON: Record<SettingsId, keyof typeof I> = {
   profile: "user",
   general: "gear",
   behavior: "sliders",
+  todos: "check",
+  "todo-import": "download",
   notifications: "bell",
   care: "heart",
   people: "people",
@@ -95,8 +103,8 @@ const ICON: Record<SettingsId, keyof typeof I> = {
   slack: "message",
   discord: "message",
   email: "mailUnread",
-  logins: "unplugged",
-  connectors: "unplugged",
+  logins: "plug",
+  connectors: "plug",
   folders: "folder",
   "connector-github": "github",
   passwords: "lock",
@@ -104,6 +112,8 @@ const ICON: Record<SettingsId, keyof typeof I> = {
   webhooks: "external",
   browser: "globe",
   "browser-sites": "globe",
+  "home-ip": "home",
+  "browser-signout": "lock",
   mac: "laptop",
   import: "download",
   phone: "phone",
@@ -155,6 +165,7 @@ export function Settings({
   sections,
   section,
   onSection,
+  onPreload,
   onClose,
   ctx,
   jump,
@@ -165,6 +176,8 @@ export function Settings({
   sections: SettingsSection[];
   section: SettingsId;
   onSection: (id: SettingsId) => void;
+  /** Prefetch a lazy Settings section chunk on hover/focus so opening it feels instant. */
+  onPreload?: (id: SettingsId) => void;
   onClose: () => void;
   /** What this app is, for which rows the search may show. */
   ctx: SearchCtx;
@@ -186,7 +199,7 @@ export function Settings({
   const current = sections.find((s) => s.id === section) ?? sections[0];
   // A phone (full screen, under 700 px) works like a phone's own settings: the list of sections first, then one page
   // with a back button to the list. Beside the chat keeps its strip of sections above the page.
-  const narrow = useNarrow();
+  const narrow = useMedia(PHONE_QUERY);
   const phone = narrow && !beside;
   // Wide screens: Settings is a window over the app (the app stays visible behind a dimmed backdrop; esc or a click
   // on the backdrop closes it); a phone keeps the full screen.
@@ -429,8 +442,8 @@ export function Settings({
             />
             {q ? (
               <IconButton
-                size="xs"
-                className="search-clear"
+                size="sm"
+                className="close-x search-clear"
                 label={tr("Clear search")}
                 tip={tr("Clear · esc")}
                 onClick={() => {
@@ -455,7 +468,10 @@ export function Settings({
                   role="option"
                   aria-selected={i === active}
                   className={`settings-hit ${i === active ? "on" : ""} ${h.section === current.id && (h.isSection || i === active) ? "here" : ""}`}
-                  onMouseMove={() => setActive(i)}
+                  onMouseMove={() => {
+                    setActive(i);
+                    onPreload?.(h.section);
+                  }}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => open(i)}
                 >
@@ -481,13 +497,15 @@ export function Settings({
                   className={`settings-item ${s.id === marked ? "sel" : ""}`}
                   aria-current={s.id === marked ? "page" : undefined}
                   aria-keyshortcuts={ariaKeys(s.keys)}
+                  onMouseEnter={() => onPreload?.(s.id)}
+                  onFocus={() => onPreload?.(s.id)}
                   onClick={() => pick(s.id)}
-                  tip={s.keys ? `${tr(s.label)} · ${s.keys}` : undefined}
+                  tip={s.keys ? `${tr(s.label)} · ${keyText(s.keys)}` : undefined}
                 >
                   <Tile id={s.id} group={s.group} />
                   <span className="settings-item-label">{tr(s.label)}</span>
                   {s.state && <span className={`settings-item-state ${s.warn ? "warn" : ""}`}>{tr(s.state)}</span>}
-                  {s.keys && !s.state && <span className="settings-item-keys" aria-hidden="true">{s.keys}</span>}
+                  {s.keys && !s.state && <span className="settings-item-keys" aria-hidden="true">{keyText(s.keys)}</span>}
                 </Button>
               ))}
             </div>
@@ -510,20 +528,6 @@ export function Settings({
     </div>
     </>
   );
-}
-
-/** Under 700 px wide (a phone, or a narrow window), following changes. */
-function useNarrow() {
-  const q = "(max-width: 700px)";
-  const [on, setOn] = useState(() => matchMedia(q).matches);
-  useEffect(() => {
-    const m = matchMedia(q);
-    const f = () => setOn(m.matches);
-    f();
-    m.addEventListener("change", f);
-    return () => m.removeEventListener("change", f);
-  }, []);
-  return on;
 }
 
 /** A block of rows in one quiet box (the Models page's look): an optional head inside the box. `note`: extra detail
@@ -703,8 +707,9 @@ export function LinkWhere() {
   };
   const opts: [LinkHow | null, string][] = [
     [null, "Ask each time"],
+    ["app", "Local browser (integrated)"],
     ["server", "Server browser"],
-    ["here", "This device"],
+    ["here", "Standard Browser on Device"],
   ];
   return (
     <Segmented label={tr("Open links")} value={how ?? "ask"} options={opts.map(([h, label]) => ({ value: h ?? "ask", label: tr(label) }))} onChange={(v) => pick(v === "ask" ? null : (v as LinkHow))} />
@@ -732,7 +737,7 @@ export function BrowserNotify({ onChange }: { onChange: (on: boolean) => void })
     return () => window.removeEventListener("focus", on);
   }, []);
   return (
-    <SetRow label={tr("This browser")} tip={tr("A system notification when a task needs you and this tab is in the background")}>
+    <SetRow label={tr("This browser")} tip={tr("A system notification when a chat needs you and this tab is in the background")}>
       {state === "on" ? (
         <Badge tone="ok">{tr("On")}</Badge>
       ) : state === "ask" ? (
@@ -757,9 +762,13 @@ export function BrowserNotify({ onChange }: { onChange: (on: boolean) => void })
 
 /** Web Push of this browser (web/webpush.ts): notifications also with no Taskdesk tab open. Shown once the browser's
  *  notifications are on. */
-export function WebPushRow() {
+export function WebPushRow({ onEndpoint }: { /** this browser's subscription as it changes (null: none) */ onEndpoint?: (endpoint: string | null) => void } = {}) {
   const tr = useT();
-  const [endpoint, setEndpoint] = useState<string | null | undefined>(undefined);
+  const [endpoint, setEndpointHere] = useState<string | null | undefined>(undefined);
+  const setEndpoint = (ep: string | null) => {
+    setEndpointHere(ep);
+    onEndpoint?.(ep);
+  };
   // A short state ("Sending…") shows as text; a failure as a warning sign with the reason on hover, so the row keeps
   // one line and its button stays on the right.
   const [note, setNote] = useState<{ text: string; warn?: boolean } | null>(null);
@@ -819,6 +828,46 @@ export function WebPushRow() {
   );
 }
 
+/** What reaches this browser (like the phones' Settings › Notifications): one switch per kind of notification
+ *  (web/notifykinds.ts, server/push.ts `wants`), kept by the server with this browser's Web Push subscription, so each
+ *  browser has its own. Shown only while this browser has a subscription. */
+export function WebPushKinds({ endpoint }: { endpoint: string }) {
+  const tr = useT();
+  const [off, setOff] = useState<string[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .webPush(endpoint)
+      .then((r) => live && setOff(r.off ?? []))
+      .catch((e) => live && setError((e as Error).message));
+    return () => {
+      live = false;
+    };
+  }, [endpoint]);
+  const flip = (id: string, on: boolean) => {
+    if (!off) return;
+    const before = off;
+    const next = withKind(off, id, on);
+    setOff(next);
+    setError(null);
+    api
+      .webPushKinds(endpoint, next)
+      .then((r) => setOff(r.off))
+      .catch((e) => {
+        setOff(before);
+        setError((e as Error).message);
+      });
+  };
+  return (
+    <SetGroup title={tr("What reaches this device")} foot={error ?? tr("What you turn off still waits in the app. This browser only.")}>
+      {NOTIFY_KINDS.map((k) => (
+        <SetSwitch key={k.id} label={k.title} tip={k.detail} on={!!off && !off.includes(k.id)} disabled={!off} onChange={(on) => flip(k.id, on)} />
+      ))}
+    </SetGroup>
+  );
+}
+
 /** The name agents use for you: each person's own (on a shared server it is saved in the team list, people.json). */
 /** Make a picture square and small (256 px, cut from the middle) before it goes to the server. */
 export async function squarePicture(file: File, size = 256): Promise<string> {
@@ -865,7 +914,7 @@ export function ProfilePictureField({ onSaved }: { onSaved: (m: string) => void 
     }
   };
   return (
-    <SetRow label={tr("Profile picture")} tip={tr("Everyone on this server sees it next to your tasks and messages. Without a picture they see your initial.")}>
+    <SetRow label={tr("Profile picture")} tip={tr("Everyone on this server sees it next to your chats and messages. Without a picture they see your initial.")}>
       <span className="pp-now">
         <Avatar person={myId()} size={28} />
       </span>

@@ -122,10 +122,26 @@ test('fields: status keeps done in step, bad values are refused, a backlog issue
 test('labels: made when used, renamed and removed everywhere', () => {
   const i = issues.addIssue(ann, { title: 'Label me', labels: ['bug'] });
   assert.ok(issues.listIssues('ann').labels.some((l) => l.name === 'bug'));
-  issues.setLabel({ was: 'bug', name: 'Bug' });
+  issues.setLabel('ann', { was: 'bug', name: 'Bug' });
   assert.deepEqual(issues.findIssue('ann', i.id)!.labels, ['Bug']);
-  issues.removeLabel('bug');
+  issues.removeLabel('ann', 'bug');
   assert.deepEqual(issues.findIssue('ann', i.id)!.labels, []);
+});
+
+test('labels: Bob cannot rename, recolour or remove a label on Ann\'s private issue', () => {
+  const a = issues.addIssue(ann, { title: 'Ann alone', labels: ['secret'] });
+  const b = issues.addIssue(bob, { title: 'Bob alone', labels: ['secret'] });
+  const colour = issues.listIssues('ann').labels.find((l) => l.name === 'secret')!.color;
+  issues.setLabel('bob', { was: 'secret', name: 'open' });
+  assert.deepEqual(issues.findIssue('ann', a.id)!.labels, ['secret'], 'rename stays on his issues');
+  assert.deepEqual(issues.findIssue('bob', b.id)!.labels, ['open']);
+  assert.throws(() => issues.setLabel('bob', { name: 'secret', color: '#123456' }), /colour stays/);
+  assert.equal(issues.listIssues('ann').labels.find((l) => l.name === 'secret')!.color, colour);
+  issues.removeLabel('bob', 'secret');
+  assert.deepEqual(issues.findIssue('ann', a.id)!.labels, ['secret'], 'removal too');
+  issues.removeLabel('ann', 'secret');
+  assert.deepEqual(issues.findIssue('ann', a.id)!.labels, []);
+  assert.ok(!issues.listIssues('ann').labels.some((l) => l.name === 'secret'), 'gone once nobody uses it');
 });
 
 test('the board: lanes and what a drop changes', () => {
@@ -202,10 +218,12 @@ test('a task a person starts gets its issue; it follows the task: title, folder 
   const h = issues.addIssue(ann, { title: 'Handed over', assignee: null });
   const t4 = store.createTask({ prompt: 'x', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
   issues.startedByAgent('ann', h.id, t4.id);
-  assert.deepEqual([issues.findIssue('ann', h.id)!.status, issues.findIssue('ann', h.id)!.assignee], ['progress', 'agent']);
+  // It stays on the person's list (assigned to them) while the agent does it.
+  assert.deepEqual([issues.findIssue('ann', h.id)!.status, issues.findIssue('ann', h.id)!.assignee], ['progress', 'ann']);
+  assert.ok(issues.listIssues('ann', { open: 'mine' }).issues.some((i) => i.id === h.id), 'open=mine lists it');
   store.deleteTask(t4.id);
   const back = issues.findIssue('ann', h.id)!;
-  assert.deepEqual([back.status, back.assignee, back.agentTask], ['backlog', null, undefined]);
+  assert.deepEqual([back.status, back.assignee, back.agentTask], ['todo', 'ann', undefined]);
 
   // The WhatsApp chat, Bots and incognito tasks get none; a task that becomes a Bot loses its issue.
   const wa = store.createTask({ prompt: 'hi', cwd: dir, model: 'm', owner: 'ann', channel: 'whatsapp' } as Parameters<typeof store.createTask>[0]);

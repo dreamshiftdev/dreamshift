@@ -43,6 +43,7 @@ struct TaskdeskApp: App {
             .id(l10n.lang)
             .environment(\.locale, l10n.locale)
             .tint(Palette.ink)
+            .toggleStyle(LiveSwitchStyle())
             // Every link (cards, messages): Safari, or Safari's in-app view when Settings › App › Links says so.
             .environment(\.openURL, RootLinks.open)
             .onOpenURL { url in
@@ -303,8 +304,7 @@ struct PairView: View {
 struct JoiningView: View {
     var body: some View {
         VStack(spacing: 14) {
-            ProgressView().controlSize(.large)
-            Text(tr("Connecting to your server…")).font(.headline).foregroundStyle(Palette.ink)
+            Text(tr("Connecting to your server…")).font(.headline).foregroundStyle(Palette.ink).shimmer()
             Text(tr("This can take up to a minute.")).font(.footnote).foregroundStyle(Palette.inkMuted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

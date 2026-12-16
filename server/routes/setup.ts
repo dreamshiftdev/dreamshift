@@ -11,6 +11,8 @@
 //   GET  /api/github/app               the GitHub App the sign-in uses { slug, clientId, own, installUrl, signedIn }
 //   POST /api/github/app               { slug, clientId } the person's own app | { reset: true } Taskdesk Agents (the
 //                                      person only; another app drops the old sign-in: { signedOut: true })
+//   POST /api/github/logout            signs the person out of GitHub (gh and the app's token; the person only, never an
+//                                      agent): { signedOut, login, left }
 //   POST /api/setup/create-server      { provider?, size? }: opens "Create my server" in the person's open desktop app
 //                                      (also for the setup agent); 409 with the docs/deploy.md way when none is open
 import fs from 'node:fs';
@@ -22,13 +24,14 @@ import { byAgent, type Ctx } from '../ctx.ts';
 import { canAttachTerminal, ctxPerson, personHome, trackTerminal } from '../authz.ts';
 import { githubDeviceOf } from '../ghdevice.ts';
 import { MODE, isServer } from '../mode.ts';
-import { getProvider, listProviders } from '../providers.ts';
+import { getProvider, listProviders, shownProviders } from '../providers.ts';
 import { defaultProvider } from '../modelready.ts';
 import { parseServerAccounts } from '../serveraccounts.ts';
 import { listPlaces } from '../places.ts';
 import { securityDone, serverSecurity } from '../serversecurity.ts';
-import { linkedServer } from '../private.ts';
+import { linkedServer } from '../linkedserver.ts';
 import { macGuardShown, macStatus } from '../macchannel.ts';
+import { computerLabel } from '../../web/device.ts';
 import { phoneSeen, phonesOf } from '../push.ts';
 import { summary, whatsappAvailable } from '../whatsapp.ts';
 import { vaultsOf } from '../sitelogins.ts';
@@ -37,7 +40,7 @@ import { isMultiplayer } from '../people.ts';
 import { NAME_RULE, getSettings, saveSettings, setOwnName, userName } from '../settings.ts';
 import { starRepo } from '../githubstar.ts';
 import { modelFor } from './accounts.ts';
-import { claudeConfigured } from '../accounts.ts';
+import { claudeConfigured, forgetGhToken } from '../accounts.ts';
 import { broadcast, createTask, getTask, type Task } from '../store.ts';
 import { STEP_ACTIONS, cleanSteps, computerEffect, computerOn, defaultSteps, isRetiredStep, isStepId, loadTour, retiredNote, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
 import { invalidateClaudeLogin, modelsReady } from '../modelready.ts';
@@ -51,7 +54,7 @@ import { send } from '../runner.ts';
 import { capsFor, setupBase } from './system.ts';
 import { dictationStatus } from '../dictate.ts';
 import { cuaPermissions, startCuaGrant } from '../macperms.ts';
-import { GH_LOGIN_CARD, forgetGithubLogin, ghLoginCommand, githubApp, githubAppProblem, githubLoginSettled, setGithubApp } from '../github.ts';
+import { GH_LOGIN_CARD, forgetGithubLogin, ghLoginCommand, githubApp, githubAppProblem, githubLoginSettled, githubLogout, setGithubApp } from '../github.ts';
 import { openTerminal, terminalOutput } from '../terminal.ts';
 import { ACTIONS, applyAction, isItemId, sessionItems, isMailConnector, itemsFor, loadStored, loginsState, openItems, phoneItemFor, phoneState, resolve, saveStored, serverCuaState, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
 import { createServerPreset, desktopOpen } from '../desktopwindows.ts';
@@ -88,7 +91,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
       desktop: { ok: true, detail: 'Desktop app' },
     };
   const s = setupBase(ctx);
-  const others = listProviders().filter((p) => p.kind !== 'claude');
+  const others = shownProviders().filter((p) => p.kind !== 'claude');
   const login = s.login && typeof s.login === 'object' && 'email' in s.login ? String((s.login as { email?: string }).email ?? '') : '';
   const envAccounts = isServer() ? parseServerAccounts() : [];
   // A shared server's accounts live in its registry (added on the Models page or in the tour), not only in the env.
@@ -105,8 +108,8 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
   const stored = loadStored(person);
   const out: Partial<Record<ItemId, Detected>> = {
     model,
-    // A local install: done once the desktop app has a server of its own (this computer then keeps private sessions), or an SSH place.
-    place: platform === 'server' ? { ok: true, detail: `Runs on ${os.hostname()}` } : linkedServer() ? { ok: true, detail: 'Server set up; this computer keeps private sessions' } : places.length ? { ok: true, detail: `This computer + ${plural(places.length, 'place')}` } : { ok: false },
+    // A local install: done once the desktop app has a server of its own, or an SSH place.
+    place: platform === 'server' ? { ok: true, detail: `Runs on ${os.hostname()}` } : linkedServer() ? { ok: true, detail: 'Server set up' } : places.length ? { ok: true, detail: `This computer + ${plural(places.length, 'place')}` } : { ok: false },
     folders: s.folders > 0 ? { ok: true, detail: plural(s.folders, 'folder') } : { ok: false },
     connectors: conns.length ? { ok: true, detail: plural(conns.length, 'connector') } : { ok: false },
     iphone: phoneState({ listener: ui.mobile, mesh: ui.mesh, phones: phones.map((d) => d.name ?? ''), seen: phoneSeen(person) }),
@@ -123,7 +126,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     const sec = serverSecurity();
     out.security = !sec.installed ? { ok: false, na: 'Comes with the next server update' } : securityDone(sec) ? { ok: true, detail: `Firewall on, SSH ${sec.ssh === 'private' ? 'only over the private network' : sec.ssh === 'public' ? 'public with keys only' : 'off'}` } : { ok: false };
     const mac = macStatus(person);
-    out.mac = mac.online ? { ok: true, detail: 'Online' } : mac.macs.length || macGuardShown(person) ? { ok: true, detail: 'Paired, offline now' } : mac.pending ? { ok: false, detail: `${mac.pending.hostName ?? mac.pending.name} waits for your OK (⇧D)` } : { ok: false };
+    out.mac = mac.online ? { ok: true, detail: 'Online' } : mac.macs.length || macGuardShown(person) ? { ok: true, detail: 'Paired, offline now' } : mac.pending ? { ok: false, detail: `${computerLabel(mac.pending)} waits for your OK (⇧D)` } : { ok: false };
     // Computer use on the person's computer (a yes in the tour comes back here as an open item the agent installs).
     out.cua = serverCuaState({ allowed: getSettings(ctx.person ?? null).features.computerUse === true, computer: mac.macs.length > 0, cua: mac.macs.some((m) => m.online && !!m.info?.caps.includes('cua')) });
   } else {
@@ -170,8 +173,22 @@ async function cuaState(connector: boolean): Promise<Detected> {
   return connector ? { ok: true, detail: 'Ready' } : { ok: false, detail: 'Connector not added (taskdesk add cua-driver)' };
 }
 
-/** Starts the "Set up Taskdesk" task with the open, not skipped items (or only `want`); the open one while it works. */
-async function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task: Task } | { error: string }> {
+/** Each person's setup start still on its way (the checks take a moment). */
+const setupStarts = new Map<string, Promise<unknown>>();
+
+/** Starts the "Set up Taskdesk" task with the open, not skipped items (or only `want`); the open one while it works.
+ *  One start at a time per person: a second click waits for the first and gets its task. */
+function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task: Task } | { error: string }> {
+  const key = ctx.person ?? '';
+  const start = (setupStarts.get(key) ?? Promise.resolve()).then(() => startSetupNow(ctx, want));
+  const over = start.catch(() => {}).then(() => {
+    if (setupStarts.get(key) === over) setupStarts.delete(key);
+  });
+  setupStarts.set(key, over);
+  return start;
+}
+
+async function startSetupNow(ctx: Ctx, want: string[] | null): Promise<{ task: Task } | { error: string }> {
   const open = setupTaskOf(ctx.person);
   if (open && open.status === 'working') return { task: open };
   const items = itemsFor(platform);
@@ -331,7 +348,7 @@ async function onboardingRoute(ctx: Ctx, body: Record<string, unknown>) {
     let note: string | undefined;
     if (then === 'agent') {
       const ready = DEMO || (await modelsReady(person, claudeBin())).ready;
-      if (!ready) note = 'No model is ready, so no setup task started; the checklist stays open.';
+      if (!ready) note = 'No model is ready, so no setup chat started; the checklist stays open.';
       else {
         const r = await startSetupAgent(ctx, null);
         if ('error' in r) note = r.error;
@@ -425,6 +442,7 @@ export function register(router: Router) {
     forgetGithubLogin(who);
     const id = openTerminal({ cwd: homeOf(ctx), command: ghLoginCommand(), person: !byAgent(ctx), onExit: (code) => {
       forgetGithubLogin(who);
+      forgetGhToken();
       broadcast({ type: 'setup-items', ...(person ? { person } : {}) });
       if (star && code === 0 && getSettings(person).githubStar !== 'starred') void starRepo(who).then((ok) => { if (ok) saveSettings({ githubStar: 'starred' }, person); });
     } });
@@ -448,10 +466,32 @@ export function register(router: Router) {
       const bad = app && githubAppProblem(app);
       if (bad) return json(res, 400, { error: bad });
       const r = await setGithubApp(who, app);
+      if (r.signedOut) forgetGhToken();
       broadcast({ type: 'setup-items', ...(ctx.person ? { person: ctx.person } : {}) });
       return json(res, 200, r);
     } catch (e) {
       return json(res, 500, { error: (e as Error).message });
+    }
+  });
+  // Sign out of GitHub (Settings › Connectors › GitHub): the person's own click, never an agent's (agents would lose
+  // their own GitHub access; a card asks the person instead). gh forgets its github.com logins and the app's token goes
+  // (kit/lib/github.mjs `logout`); a GitHub item ticked by hand goes back to open, so the page offers Sign in again.
+  router.add(async (ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (parts[0] !== 'api' || parts[1] !== 'github' || parts[2] !== 'logout' || parts.length !== 3 || method !== 'POST') return false;
+    const me = ctxPerson(ctx);
+    if (isMultiplayer() && !me) return json(res, 403, { error: 'You are not a person of this server.' });
+    if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person signs out of GitHub, in Settings › Connectors › GitHub (their agents lose GitHub until they sign in again).' });
+    const who = isMultiplayer() ? (me ?? undefined) : undefined;
+    try {
+      const r = await githubLogout(who);
+      saveStored(ctx.person, applyAction(loadStored(ctx.person), 'github', 'undone', 'person'));
+      return json(res, 200, r);
+    } catch (e) {
+      return json(res, 500, { error: (e as Error).message });
+    } finally {
+      forgetGhToken();
+      broadcast({ type: 'setup-items', ...(ctx.person ? { person: ctx.person } : {}) });
     }
   });
   router.add(async (ctx, req, res, url) => {

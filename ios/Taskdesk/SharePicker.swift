@@ -59,9 +59,9 @@ struct SharePicker: View {
                 if query.isEmpty {
                     Section {
                         Button(action: newTask) {
-                            Label(tr("New task"), systemImage: "square.and.pencil").font(.body.weight(.semibold))
+                            Label(tr("New chat"), systemImage: "square.and.pencil").font(.body.weight(.semibold))
                         }
-                        .accessibilityHint(tr("Starts a new task with what you shared"))
+                        .accessibilityHint(tr("Starts a new chat with what you shared"))
                     }
                 }
                 ViewChips(section: $section)
@@ -74,7 +74,7 @@ struct SharePicker: View {
                             }
                             .buttonStyle(.plain)
                         }
-                        archiveMore
+                        ArchiveMore(section: section)
                     }
                 }
                 if section == .archived {
@@ -93,7 +93,7 @@ struct SharePicker: View {
                     }
                 }
                 if rows.isEmpty && bots.isEmpty && store.loaded {
-                    Text(want.isEmpty ? TaskListView.emptyNote(section, store) : tr("No task matches “{query}”.", ["query": query]))
+                    Text(want.isEmpty ? TaskListView.emptyNote(section, store) : tr("No chat matches “{query}”.", ["query": query]))
                         .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 24)
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
@@ -101,20 +101,11 @@ struct SharePicker: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(Palette.bg)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: tr("Search tasks"))
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: tr("Search chats"))
             .navigationTitle(tr("Share to…"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel"), action: cancel) } }
             .task { if store.tasks.isEmpty { await store.refresh() } }
-        }
-    }
-
-    /// The end of the Archive while more pages wait: it loads the next one when it scrolls into view.
-    @ViewBuilder private var archiveMore: some View {
-        if section == .archived && store.archiveMore {
-            HStack { Spacer(); ProgressView(); Spacer() }
-                .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                .onAppear { Task { await store.loadArchive() } }
         }
     }
 }

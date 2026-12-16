@@ -1,3 +1,7 @@
+// EXPERIMENTAL BETA — NOT READY TO USE:
+// The Inbox is an experimental beta feature and is NOT ready for general use. It is hidden by default for new users
+// and gated behind an explicit opt-in setting in Settings › App › Advanced (web/features.ts).
+//
 // Send timing in the Inbox (docs/inbox.md "Send timing"): Undo send, Send later and "Remind me if no reply". Every send
 // that waits lives here, on the service, never in a browser tab: closing the tab still sends it, and a restart sends it
 // when it starts again (it is in the file). One file per person: <data>/inbox-out.json or <data>/people/<id>/inbox-out.json.
@@ -236,12 +240,11 @@ export async function cancelSend(person: string | null, id: string): Promise<Out
   if (!item) throw new Error('No such send');
   if (item.state === 'cancelled') return item;
   if (item.state !== 'waiting') throw new Error(item.state === 'sending' ? 'It is going out right now.' : 'It went out already.');
-  // One synchronous step from the check to the write: the clock cannot fire it in between.
-  item.state = 'cancelled';
-  item.cancelledAt = clock();
-  save(person, data);
-  await giveBack(person, item);
-  return item;
+  // Keep the cached waiting item intact if persisting the cancellation fails, and update it atomically before the clock can fire.
+  const cancelled: OutItem = { ...item, state: 'cancelled', cancelledAt: clock() };
+  save(person, { ...data, items: data.items.map((i) => (i === item ? cancelled : i)) });
+  await giveBack(person, cancelled);
+  return cancelled;
 }
 
 /** Undo of a Cancel (a send later only): it waits again, at its time (a time that passed: now). */
@@ -301,6 +304,8 @@ export async function fire(person: string | null, id: string): Promise<OutItem |
     await giveBack(person, item, item.error);
     return item;
   }
+  // Replies share the thread's draft. Leave the next one waiting for a later tick while that draft is in use.
+  if (item.thread && item.body.mode !== 'forward' && data.items.some((i) => i.state === 'sending' && i.thread === item.thread && i.body.mode !== 'forward')) return item;
   firing.add(k);
   let it: OutItem;
   let r: SendResult;

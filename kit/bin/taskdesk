@@ -67,7 +67,7 @@ Connectors
   rename <old> <new>         rename it (e.g. notion → notion-work), keeping its login
   list [--json]              your connectors and whether their keys are set
   level <name> [free|approval|never]
-                             its level: free (Fills at once, the default), approval (Asks you: a task gets it
+                             its level: free (Fills at once, the default), approval (Asks you: a chat gets it
                              only after you approve on your phone, through Taskdesk) or never (Never for agents:
                              the gateway refuses it); without a level: prints it
   login <name> [--fresh]     log a connector in now and check it works (e.g. a Google account); --fresh:
@@ -90,7 +90,7 @@ Connectors
   gateway serve [--port n] | login <name> | status [--json] [--person p] | check <name> [--json]
                              on the server: the gateway (systemd runs serve; port: --port, TASKDESK_KIT_GATEWAY_PORT,
                              gateway.json, 7391), a browser login it owns, the logins
-  gateway login <name> --start [--redirect url] | --finish <callback url>
+  gateway login <name> --start [--redirect url] [--client-id url] | --finish <callback url>
                              the same login without a terminal (for an app): --start prints the authorize link as
                              JSON (redirect: https, or http on localhost), --finish takes the address the browser
                              ended on and saves the login
@@ -109,7 +109,7 @@ store, the macOS Keychain (service "taskdesk") or ~/.config/taskdesk/secrets.jso
   secret link [--stdin|--hash]  the link to Taskdesk's vaults (Taskdesk sets it; --hash prints the key's hash and address)
   secret migrate [--json]    move this computer's own keys into the vaults (Taskdesk runs it; again changes nothing)
   secret tidy                delete old copies the vaults replaced, raised or deleted (Taskdesk runs it)
-  A read of a key that asks you waits for your approval in that task; exit 3 when it is not given (yet) or never is.
+  A read of a key that asks you waits for your approval in that chat; exit 3 when it is not given (yet) or never is.
 
 GitHub (Taskdesk's GitHub App: only the repositories you pick, lib/github.mjs)
   github login [--wait]      sign in with a one-time code (enough for bug reports), hand the token to gh and git;
@@ -117,6 +117,7 @@ GitHub (Taskdesk's GitHub App: only the repositories you pick, lib/github.mjs)
   github refresh [--quiet] [--only-app]  renew the 8-hour token when it ends within the hour (--force: now);
                              --only-app (a server, every 30 minutes): signs out any gh login not made through the app
   github status              who is signed in, until when, and the repositories Taskdesk can use
+  github logout [--json]     sign out: gh forgets its github.com logins and the app's token goes (git then has none)
   github app [--json]        which GitHub App the sign-in uses (Taskdesk Agents, or your own)
   github app set --slug <slug> --client-id <Iv23…>   use your own GitHub App (device flow on, no secret);
                              another app signs you out: sign in again
@@ -292,13 +293,16 @@ async function main() {
       const all = loadConnectors()
       const c = all[name]
       if (!c) throw new Error(`taskdesk: no connector ${name}`)
-      const { exportCred, dropCred, importCred, credHash, defOf } = await import('../lib/credseal.mjs')
+      const { exportCred, dropCred, importCred, credHash, defOf, withMint } = await import('../lib/credseal.mjs')
       if (sub === 'export') {
         const b = exportCred(name, c)
+        // With what the approving device needs to refresh it itself (the hash stays the one of what is here).
+        const { getSecret } = await import('../lib/secrets.mjs')
+        const sealedB = withMint(c, b, { secret: getSecret })
         // Its keys, and those another connector that does not ask uses too (they stay where they are).
         const keys = secretsOf(c)
         const shared = keys.filter(k => Object.entries(all).some(([n, o]) => n !== name && o.level !== 'approval' && secretsOf(o).includes(k)))
-        return console.log(JSON.stringify({ ...(b ? { bundle: b, hash: credHash(b) } : { bundle: null }), keys, shared, def: defOf(c) }))
+        return console.log(JSON.stringify({ ...(b ? { bundle: sealedB, hash: credHash(b) } : { bundle: null }), keys, shared, def: defOf(c) }))
       }
       if (sub === 'drop') {
         const dropped = dropCred(name, c, { hash: opt('--hash') })
@@ -312,7 +316,7 @@ async function main() {
       if (sub === 'import') {
         const raw = fs.readFileSync(0, 'utf8')
         importCred(name, c, JSON.parse(raw))
-        const { sealed: _s, ...rest } = c
+        const { sealed: _s, was: _w, ...rest } = c
         all[name] = rest
         saveConnectors(all)
         return console.log(JSON.stringify({ ok: true }))
@@ -402,8 +406,9 @@ async function main() {
         // Without a terminal (Taskdesk): JSON in, JSON out, errors too. No token in either.
         try {
           if (flag('--start')) {
-            if (!name) throw new Error('taskdesk gateway login <name> --start [--redirect url]')
-            console.log(JSON.stringify(await startLogin(name, opt('--redirect') ? { redirect: opt('--redirect') } : {})))
+            if (!name) throw new Error('taskdesk gateway login <name> --start [--redirect url] [--client-id url]')
+            const clientId = opt('--client-id')
+            console.log(JSON.stringify(await startLogin(name, { ...(opt('--redirect') ? { redirect: opt('--redirect') } : {}), ...(clientId ? { clientId } : {}) })))
           } else console.log(JSON.stringify(await finishLogin(opt('--finish'), { name })))
           return process.exit(0)
         } catch (e) {
@@ -449,7 +454,8 @@ async function main() {
           // A connector with keys only is "clear" until Taskdesk moved its keys and marked it sealed.
           const clear = c.level === 'approval' && sealable(c) && (!!exportCred(n, c) || (!c.sealed && secretsOf(c).length > 0))
           const sealedNow = !!c.sealed && !clear
-          const seal = { ...(sealedNow ? { sealed: true } : {}), ...(clear ? { clear: true } : {}) }
+          // was: its names before a rename while sealed (lib/connectors.mjs renameConnector): Taskdesk moves the seal.
+          const seal = { ...(sealedNow ? { sealed: true } : {}), ...(clear ? { clear: true } : {}), ...(c.sealed && c.was?.length ? { was: c.was } : {}) }
           const google = g ? { loginable: true, signedIn: g.signedIn || sealedNow, ...(g.signedInAt ? { signedInAt: g.signedInAt } : {}), ...(g.maxAgeDays ? { maxAgeDays: g.maxAgeDays } : {}), ...(g.expiresAt ? { expiresAt: g.expiresAt } : {}) } : {}
           return { name: n, kind, ...extra, ...google, ...seal, ...(kind === 'login' ? { signedIn: !!l?.accessToken || sealedNow, state: sealedNow ? 'ok' : loginState(l), ...(l?.expiresAt ? { expiresAt: new Date(l.expiresAt).toISOString() } : {}), renews: !!(l?.refreshToken && l?.clientId), ...(l?.refreshedAt ? { refreshedAt: new Date(l.refreshedAt).toISOString() } : {}), ...(l?.error ? { error: l.error, errorAt: new Date(l.errorAt ?? Date.now()).toISOString() } : {}) } : {}) }
         })

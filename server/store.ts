@@ -18,6 +18,7 @@ import type { Bot } from './bots.ts';
 import type { JobLast, WorkItem } from './worklist.ts';
 import { EDIT_TOOLS, gitOf } from './gitplace.ts';
 import { addPrs, prsIn } from '../web/prs.ts';
+import { toolItem, type ToolItem } from '../web/toolitem.ts';
 import { doneTodosOf, isPlanTool, nowOf, openTodosOf, planOf, type PlanItem } from './now.ts';
 
 import type { SessionCommand } from '../web/slash.ts';
@@ -36,9 +37,24 @@ export type Status = 'working' | 'input' | 'archived';
 // Why a task in "Needs input" waits: a question, finished work, a stop, an error or a plain reply.
 export type Pending = 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' | null;
 
-/** `path`: the file or folder on the server a file preview shows (`ui` open_artifact `path`), so the phone apps can
- *  open the preview when the person taps that path as a link (#1413). */
-export type TaskPreview = { url: string; label: string; at: number; path?: string };
+/** `path`: the file or folder on the server a local browser page shows (`ui` open_local_browser `path`), so the phone apps can
+ *  open it in the local browser when the person taps that path as a link (#1413).
+ *  `rev`: the version of what the address shows (a file's mtime, else the time the agent opened it again). It grows when
+ *  the agent opens the same address again or its file changes (server/previewwatch.ts), so every client shows the newest
+ *  version: the address stays the same, so without it a page kept showing the version it loaded first. */
+export type LocalBrowserPage = { url: string; label: string; at: number; path?: string; rev?: number };
+
+export type HeldPrompt = { text: string; evIds: string[]; keep?: HeldPrompt[]; note?: boolean };
+export type HeldTurn = {
+  by?: UserBy;
+  who?: string;
+  redelivered?: boolean;
+  explain?: boolean;
+  parts?: HeldPrompt[];
+  after?: HeldPrompt[];
+  jobId?: string;
+  runModel?: string;
+};
 
 export type Task = {
   id: string;
@@ -46,13 +62,15 @@ export type Task = {
   prompt: string;
   /** One sentence on what the task is, for the details panel. */
   brief?: string;
-  /** Pages the agent opened in the preview next to the chat (`ui` open_artifact), newest first, at most 30 (`MAX_PREVIEWS`; the lists show 8 and
+  /** Pages the agent opened in the local browser next to the chat (`ui` open_local_browser), newest first, at most 30 (`MAX_LOCAL_BROWSER_PAGES`; the lists show 8 and
    *  "Show more"): the Artifacts tab at the top of the details panel opens them again (web/Artifacts.tsx). */
-  previews?: TaskPreview[];
+  localBrowserPages?: LocalBrowserPage[];
   cwd: string;
   model: string;
   /** Provider id (providers.ts); missing = Claude. */
   provider?: string;
+  /** Codex login folders this recovery task is repairing. The default folder is identified by "codex". */
+  codexReloginTargets?: string[];
   /** The provider the current session (sessionId) belongs to; another provider starts a new session. */
   sessionProvider?: string | null;
   /** An incognito task (incognito.ts): its agent runs in a box of its own and knows nothing of the person or this server. */
@@ -100,8 +118,7 @@ export type Task = {
   reportedContext?: { provider: string; used: number; capacity: number };
   /** The place the current session belongs to; another place starts a new session. */
   sessionPlace?: string | null;
-  /** Multiplayer: a Bot its owner offered to someone on its team (Bot settings › Owner); it changes hands only when
-   *  they take it (handover.ts). */
+  /** Multiplayer: a task or Bot its owner offered to someone (handover.ts); it changes hands only when they take it. */
   ownerOffer?: { to: string; from: string; at: number; /** taken with its Bot while it worked: moves when its turn ends */ taken?: boolean; /** the Bot itself was taken while it worked */ bot?: boolean } | null;
   /** Multiplayer: who handed this task over to its owner, and its folder then. Its next turn starts a new session as
    *  the new owner's user, with the conversation so far (runner.ts); then it is cleared. */
@@ -124,7 +141,7 @@ export type Task = {
   viewAt?: number;
   /** When the task was last archived (the Archived list sorts by it); absent while it is not archived. */
   archivedAt?: number;
-  queue: { text: string; mode: 'wait' | 'continue' }[];
+  queue: { text: string; mode: 'wait' | 'continue'; /** the chat events of a message kept over a restart that lets the session run on (detach) */ evIds?: string[] }[];
   /** Server: the session went on in its unit's relay while the service restarted (`detach` in runner.ts); the next
    *  start attaches again from `offset` (recover). `pending`: Claude Code's requests no service answered yet; `run`:
    *  the turn's state (runner.ts RunSnap); `init`: Claude Code's answer to the SDK's first `initialize` (relaychild.ts).
@@ -145,10 +162,12 @@ export type Task = {
   commands?: SessionCommand[];
   /** Set while the task waits for the usage limit (pending 'limit'). */
   limitResetsAt?: number | null;
-  /** The Claude model this task ran on before it moved to another provider because of a usage limit: it goes back to
-   * it as soon as a Claude account has room again (returnFromLimit in runner.ts). A model the person picks later clears it. */
-  /** Per-task cool-down after a provider failed to run a turn. */
-  providerRetryAt?: Record<string, number> | null;
+  /** Providers that failed a turn of this task, skipped by every automatic move: until a time after an error that can
+   * pass, null (for good) after one that cannot or in the failed-turn wait, until a turn runs there again. */
+  providerRetryAt?: Record<string, number | null> | null;
+  /** The subscription (provider and model) the task ran on before it moved because of a usage limit: it goes back as
+   * soon as that subscription has room again (returnFromLimit in runner.ts). `until` is Claude's reset on a single-user
+   * computer. A model picked when the task is not at a limit clears it. */
   limitFrom?: { provider: string; model: string; until?: number } | null;
   /** Automatic model routing (modelroute.ts): on while set. A model the person picks by hand clears it. */
   route?: Route | null;
@@ -158,18 +177,24 @@ export type Task = {
   limitNoModel?: boolean | null;
   /** The wait is for another provider's sign-in (Codex, Antigravity, an ACP agent): signed out, not out of quota. */
   limitSignedOut?: boolean | null;
+  /** Google rejected a prompt even though the CLI can still list models. */
+  googleVerificationAt?: number | null;
+  /** The wait follows a failed turn (settleTurn): the name of the provider that could not finish it, for the banner. */
+  limitFailed?: string | null;
+  /** The task's provider was removed in Settings (#1369): its id, the only name left, for the banner. */
+  limitRemoved?: string | null;
   /** On the person's Mac: since when the task waits for the Mac to connect again (runner.ts `waitForMac`). */
   macWait?: number | null;
   /** Server first, then the person's computer (placement.ts): the turn a person's message started waits for room on
    *  the server or their computer; `text` etc. are that turn (for a restart). Null or absent: not waiting. */
-  placeWait?: { since: number; reason: string; text: string; mode: 'wait' | 'continue'; askId?: string | null; evIds?: string[] } | null;
+  placeWait?: (HeldTurn & { since: number; reason: string; text: string; mode: 'wait' | 'continue'; askId?: string | null; evIds?: string[] }) | null;
   /** A command of its agent waits for one of the server's heavy-job slots (heavy.ts); null or absent: none waits. */
   heavyWait?: { since: number; label: string; inUse: number; slots: number } | null;
   /** Hidden until this time (Remind), then back in Needs input. */
   remindAt?: number | null;
   /** What happens when the reminder is due, besides coming back: the agent goes on with `reply` (a "remind" step or
    *  option of a card that has one; `askId`: the question card it answers). Null: the task only comes back. */
-  remindThen?: { reply: string; askId?: string } | null;
+  remindThen?: { reply: string; askId?: string; by?: string } | null;
   /** Recurring runs Taskdesk starts itself (a Workflow). */
   workflow?: Workflow | null;
   /** A Bot (bots.ts, docs/bots.md): this task has a job instead of an end; its workflow's runs are its wake-ups. */
@@ -184,6 +209,10 @@ export type Task = {
   freshCards?: FreshRun[] | null;
   /** Fresh runs happened since the task's own session last ran: its next turn gets what they did (since this time). */
   freshSince?: number | null;
+  /** A scheduled run in the task's own session (a job without `fresh`) that Taskdesk goes on with by itself: a retry,
+   *  another account or provider, the end of a limit. Its job and where the task was before the run, until the turn
+   *  that goes on starts (runner.ts; a fresh run keeps its job in freshRun). Kept across a restart. */
+  runOn?: { jobId: string; prior?: { status: Status; pending: Pending } } | null;
   /** A card waits for the person (a question, a Mac command): the task shows in Needs input, also while its agent still
    *  works. A suggestion of Taskdesk (merge, split, bug report, …) counts only while the agent does not work, so a working
    *  task stays in Working (waitsOnCard). Kept by addEvent/patchEvent (syncAsking) and updateTask. */
@@ -216,12 +245,10 @@ export type Task = {
   account?: string | null;
   /** An account the person picked for this task; it stays on it (null = none). */
   accountPin?: string | null;
-  /** The task that started this one (an agent's mail or a workflow run). */
+  /** The task that started this one (another task's agent or a workflow run). */
   parentTaskId?: string | null;
   /** A side chat (sidechats.ts): the main task it belongs to. It shows as a tab of that task, not in the lists. */
   sideOf?: string | null;
-  /** How many agent mails led to this task; limits mail loops between agents. */
-  mailHop?: number;
   /** The last entry of the session's conversation Taskdesk saw (a Claude Code message uuid): the parent of the next message. */
   lastUuid?: string | null;
   /** Rewound: the next turn resumes the session at this entry (`resumeSessionAt`), dropping what came after. */
@@ -229,7 +256,7 @@ export type Task = {
 };
 
 /** What an activity row says happened (its icon). */
-export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'priority' | 'page' | 'widget' | 'import';
+export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'priority' | 'page' | 'widget' | 'import' | 'clipboard';
 
 export type CreatedBy = { kind: 'person'; person: string } | { kind: 'agent'; taskId: string } | { kind: 'workflow'; taskId: string };
 
@@ -268,7 +295,7 @@ export type WorkflowJob = { id: string; /** After a merge the job keeps its orig
  *  so that message is the same every run and the prompt cache holds its whole start; the agent reads it with the
  *  `run_input` tool exactly once (`inputRead`); a repeat gets pointed to the tool for its actual next step.
  *  `connectors`: the job's (WorkflowJob.connectors). */
-export type FreshRun = { jobId: string; sessionId: string | null; lastUuid: string | null; model?: string; startedAt: number; input?: string; inputRead?: boolean; connectors?: string[] };
+export type FreshRun = { jobId: string; sessionId: string | null; lastUuid: string | null; sessionProvider?: string | null; model?: string; startedAt: number; input?: string; inputRead?: boolean; connectors?: string[] };
 export type Workflow = { jobs: WorkflowJob[] };
 
 export type Link = { label: string; url: string };
@@ -283,27 +310,34 @@ export type Command = { label: string; command: string; cwd?: string; secret?: b
 /** `more`: a rare choice of a "Taskdesk suggests" card; the web shows it in the card's ⋯ menu (its key 1–9 still works). */
 /** A question on a card (cardqa.ts): the event (an ask or done card, or a decision stack) and, on a stack, the card. */
 export type CardQRef = { card: string; stackCard?: string; q: string };
-export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string; title?: string; more?: boolean };
+export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string; atMs?: number; title?: string; more?: boolean };
 /** A button on the done card: "here" sends `reply` to this session; "new" starts a new task with `prompt` (this one
  *  stays open); "remind" hides the task until `at` and then brings it back (and sends `reply` to the agent, if set), with
  *  `title` as the task's title while it waits (see Option). */
-export type NextStep = { label: string; description?: string; kind: 'here' | 'new' | 'remind'; reply?: string; prompt?: string; at?: string; title?: string };
+export type NextStep = { label: string; description?: string; kind: 'here' | 'new' | 'remind'; reply?: string; prompt?: string; at?: string; atMs?: number; title?: string };
 /** Something left that only the person can do. While any is open, the done card offers no Archive. */
 /** A to-do of a done card. `due`, `remind`, `group`, `fired`: the to-do list's fields (server/todos.ts, web/todos.ts). */
 export type Todo = { text: string; done?: boolean; doneAt?: number; due?: string; remind?: number[]; group?: string; fired?: string[]; /** the task an agent does it in */ agentTask?: string };
 /** An open to-do of a task's newest done card as the lists show it (Task.openTodos). */
 export type OpenTodo = { i: number; text: string; due?: string; remind?: number[]; group?: string; agentTask?: string };
 
-/** Who wrote a user message. A person typed it ('person', with `person` in multiplayer), the orchestrator,
- *  Taskdesk itself ('system') or another task's agent ('agent', with `fromTask`/`fromOwner`/`hop`). 'coordinator':
- *  the removed Coordinator session wrote it (old chats only). */
-export type UserBy = 'person' | 'orchestrator' | 'system' | 'agent' | 'coordinator';
-/** How an agent's mail reached the other task: into the running turn, by waking it, queued, or refused. */
-export type MailDelivery = 'live' | 'woke' | 'queued' | 'refused';
+/** Who wrote a user message. A person typed it ('person', with `person` in multiplayer), the orchestrator or
+ *  Taskdesk itself ('system', also a note from another task's agent). 'coordinator': the removed Coordinator session
+ *  wrote it (old chats only). An old stored `by: 'agent'` reads as 'system' (normalizeEvent). */
+export type UserBy = 'person' | 'orchestrator' | 'system' | 'coordinator';
 
 /** A card Taskdesk itself shows (streams.ts), answered by Taskdesk and not by the agent: merge this task into
  *  another one (`other`), or split a part off into its own task. */
-export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string };
+export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string } | HardSiteProposal | SiteBlockedProposal;
+
+/** The card of siteblock.ts: a site refused the server browser. */
+export type { SiteBlockedProposal } from './siteblock.ts';
+import type { SiteBlockedProposal } from './siteblock.ts';
+
+/** The cards of hardsites.ts: a sign-in that waits (risky-login) or a hint (hard-site). */
+export type HardSiteProposal =
+  | { kind: 'risky-login'; site: string; host: string; /** the person chose Sign in anyway */ ok?: boolean; /** the person chose Set up a home IP (homeip.ts messages the task once it is ready) */ setup?: boolean; /** that message went out */ told?: boolean }
+  | { kind: 'hard-site'; site: string; host: string; ok?: boolean; setup?: boolean; told?: boolean };
 
 /** Where a user message sits in the Claude Code session, for rewind: `uuid` is the message's own id in the session,
  *  `parentUuid` the entry before it (resume there to drop it and all after), `sessionId` the session it went into.
@@ -317,14 +351,17 @@ export type SessionRef = { uuid?: string; parentUuid?: string | null; sessionId?
 /** One field of a card's form (ask_user `fields`). */
 export type CardField = { label: string; placeholder?: string; value?: string; kind?: 'long' | 'code' };
 
+/** The one item model of a tool call (web/toolitem.ts): set by addEvent, filled in for old events by normalizeEvent. */
+export type ToolItemFields = Partial<ToolItem>;
+
 export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled' | 'replaced'; /** emoji reactions (web/reactions.ts) */ reactions?: Reaction[] } & (
   /** Events written before multiplayer say `by: 'tim'` for 'person'; getEvents reads them through normalizeEvent. */
-  | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; /** an "Explain this option" click (asks.ts explainText): answers no card */ explain?: boolean; /** a question on a card (cardqa.ts): the card shows it with the answer, the chat leaves the bubble out */ cardQ?: CardQRef; /** the turn it started only answered a question (runner.ts: asked): the open done card stays, as after an Explain */ asks?: boolean; /** Taskdesk's note of a person's act that hands this task new work (a merge, streams.ts mergeMessage): it moves the work on like the person's own message, so an open done card closes (web/dock.ts movesOn) */ handover?: boolean; /** a voice message (voice.ts): text is the typed part plus the transcript once it is ready */ voice?: VoiceMeta } & SessionRef)
+  | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; /** engines without file checkpoints: the git snapshot of the task's checkout from before the turn this message started (gitsnap.ts), for a code rewind */ snapshot?: { commit: string; top: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; /** an "Explain this option" click (asks.ts explainText): answers no card */ explain?: boolean; /** a question on a card (cardqa.ts): the card shows it with the answer, the chat leaves the bubble out */ cardQ?: CardQRef; /** the turn it started only answered a question (runner.ts: asked): the open done card stays, as after an Explain */ asks?: boolean; /** Taskdesk's note of a person's act that hands this task new work (a merge, streams.ts mergeMessage): it moves the work on like the person's own message, so an open done card closes (web/dock.ts movesOn) */ handover?: boolean; /** Taskdesk's note that only resumes a turn a limit, a sign-in, a provider switch or a failed request stopped ("Continue where you stopped"): it gives no new work, so the message before it still started the turn (handover.ts recipientsTurn) */ resume?: boolean; /** a voice message (voice.ts): text is the typed part plus the transcript once it is ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }
-  | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number; /** edits: the branch the file's checkout was on at the edit (null: detached or unknown; streams.ts) */ branch?: string | null }
+  | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number; /** edits: the branch the file's checkout was on at the edit (null: detached or unknown; streams.ts) */ branch?: string | null } & ToolItemFields
   /** A decision stack (stack.ts, docs/cards.md "Decision stack"): many prepared decisions the person goes through one after the other. */
   | ({ kind: 'stack' } & Stack)
-  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options and send them together (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (web/multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below as suggestions */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; /** questions on the card and their answers (cardqa.ts) */ qa?: CardQuestion[]; answered?: boolean; /** the orchestrator answered it, not the person (they never saw it): the card says "Answered by Taskdesk" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the live view */ browser?: string; /** a passkey OK on a page of another site, opened in-app (approval.ts) */ approval?: Approval; /** Taskdesk checks by itself whether the step worked and then answers the card (cardwatch.ts) */ watch?: CardWatch; proposal?: Proposal; /** An agent's issue text for GitHub (bugreport.ts offerDraft): Taskdesk answers its Send (the person's approval) */ report?: string; /** ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet */ deciding?: boolean; /** The agent closed it because it no longer applies (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done: index → queued (waits for the Mac) or running */ mac?: Record<number, { state: 'queued' | 'running'; by: string }>; /** run_on_mac's "Waits for your computer" card: its one job's result answers it, whatever the exit code */ macJob?: boolean; /** Put up by a fresh scheduled run (WorkflowJob.fresh): its session; an answer goes on there (Task.freshCards) */ freshSession?: string; /** The sign-ins Taskdesk itself started after the move from the person's computer (movedsignin.ts): the card's text field takes Claude's code, GitHub finishes by itself */ signIn?: MovedSignIn }
+  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options and send them together (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (web/multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below as suggestions */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; /** questions on the card and their answers (cardqa.ts) */ qa?: CardQuestion[]; answered?: boolean; /** the orchestrator answered it, not the person (they never saw it): the card says "Answered by Taskdesk" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the live view */ browser?: string; /** a passkey OK on a page of another site, opened in-app (approval.ts) */ approval?: Approval; /** Taskdesk checks by itself whether the step worked and then answers the card (cardwatch.ts) */ watch?: CardWatch; proposal?: Proposal; /** A tickbox under the options (a blocked-site card's Report to Taskdesk, siteblock.ts): the person's own click sets it (`card-tick`) */ tick?: { label: string; on: boolean; hint?: string }; /** An agent's issue text for GitHub (bugreport.ts offerDraft): Taskdesk answers its Send (the person's approval) */ report?: string; /** ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet */ deciding?: boolean; /** The agent closed it because it no longer applies (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done: index → queued (waits for the Mac) or running */ mac?: Record<number, { state: 'queued' | 'running'; by: string }>; /** run_on_mac's "Waits for your computer" card: its one job's result answers it, whatever the exit code */ macJob?: boolean; /** Put up by a fresh scheduled run (WorkflowJob.fresh): its session; an answer goes on there (Task.freshCards) */ freshSession?: string; /** The sign-ins Taskdesk itself started after the move from the person's computer (movedsignin.ts): the card's text field takes Claude's code, GitHub finishes by itself */ signIn?: MovedSignIn }
   | { kind: 'done'; summary: string; links: Link[]; media?: string[]; /** questions on the next steps and their answers (cardqa.ts) */ qa?: CardQuestion[]; nextSteps?: NextStep[]; todos?: Todo[]; chosen?: number; /** Remind steps (indices) already set from this card: they are not offered again and a second click makes no second reminder. */ reminded?: number[]; /** Several next steps picked at once (chosen is the first of them). */ chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string }
   | { kind: 'orchestrator'; action: 'continue' | 'answer' | 'escalate'; text: string; reason?: string }
   /** `askId`/`index`: the question card and the command on it that this run belongs to. */
@@ -336,12 +373,11 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   | { kind: 'compact'; summary?: string; before: number; after?: number; trigger: 'manual' | 'auto' }
   /** Something done to the task without a chat message (activity.ts): a quiet one-line row. `ref`: the other task it
    *  names (a split, a merge, the task whose agent did it); `who`: who did it, when it was not the task's own agent. */
-  | { kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string; url?: string; label?: string; where?: 'preview' | 'browser'; title?: string; html?: string; folded?: boolean; /** widget: the shape a whole page shows in (web/widget.ts) */ aspect?: '16:9' | '4:3' | '2:1' | '1:1' }
+  | { kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string; url?: string; label?: string; where?: 'local-browser' | 'preview' | 'browser'; title?: string; html?: string; folded?: boolean; /** widget: the shape a whole page shows in (web/widget.ts) */ aspect?: '16:9' | '4:3' | '2:1' | '1:1' }
   | { kind: 'error'; text: string }
   /** The printed result of a slash command Taskdesk answers itself (/context, /status, /usage, /todos, /agents; server/slashout.ts). */
   | { kind: 'slash'; name: string; text: string }
   /** A message between two tasks' agents: 'out' in the sender's chat, 'in' in the receiver's. */
-  | { kind: 'mail'; dir: 'out' | 'in'; toTask: string; toOwner?: string; fromTask?: string; text: string; delivered: MailDelivery }
 );
 
 type EventInput = ChatEvent extends infer E ? (E extends ChatEvent ? Omit<E, 'id' | 'at'> : never) : never;
@@ -404,7 +440,15 @@ function load(): Task[] {
   const out = fromDisk(list as (Task & { commandsRef?: string })[], commands);
   // freshCards was a single FreshRun before #1812; a tasks.json from before that still has one as an object. Read
   // as a one-item list so its card still resolves instead of silently never matching again.
-  for (const t of out) if (t.freshCards && !Array.isArray(t.freshCards)) t.freshCards = [t.freshCards as unknown as FreshRun];
+  for (const t of out) {
+    if (t.freshCards && !Array.isArray(t.freshCards)) t.freshCards = [t.freshCards as unknown as FreshRun];
+    // Migrate legacy `previews` field to `localBrowserPages` on load.
+    const legacy = (t as Task & { previews?: LocalBrowserPage[] }).previews;
+    if (legacy && !t.localBrowserPages) {
+      t.localBrowserPages = legacy;
+      delete (t as Task & { previews?: LocalBrowserPage[] }).previews;
+    }
+  }
   return out;
 }
 
@@ -431,6 +475,8 @@ function writeAtomic(file: string, text: string | Buffer) {
   fs.renameSync(tmp, file);
 }
 const unwritten = new Map<string, string>();
+/** Tasks deleted while the service runs: a turn still shutting down (stop only aborts) must not write their chat again. */
+const deleted = new Set<string>();
 const broken = new Set<string>();
 let retryTimer: NodeJS.Timeout | null = null;
 let lastWriteError = '';
@@ -512,6 +558,7 @@ export function saveStats() {
 
 /** Events of a task go to disk in order: a line waits behind the ones that could not be written yet. */
 function appendEventLine(taskId: string, line: string) {
+  if (deleted.has(taskId)) return;
   if (eventsSize.has(taskId)) {
     eventsSize.set(taskId, (eventsSize.get(taskId) ?? 0) + line.length);
     loadedSize += line.length;
@@ -584,7 +631,7 @@ export const getTask = (id: string): Task | undefined => byId.get(id);
 /** A task id as the service makes them: 8 hex digits. */
 export const isTaskId = (id: unknown): id is string => typeof id === 'string' && /^[0-9a-f]{8}$/.test(id);
 
-type TaskOrigin = Pick<Task, 'owner' | 'createdBy' | 'account' | 'accountPin' | 'parentTaskId' | 'mailHop'>;
+type TaskOrigin = Pick<Task, 'owner' | 'createdBy' | 'account' | 'accountPin' | 'parentTaskId'>;
 
 export function createTask(input: { id?: string; prompt: string; cwd: string; model: string; provider?: string; place?: string; title?: string; incognito?: boolean; channel?: 'whatsapp' | 'inbox'; route?: Route; systemFix?: boolean; quiet?: boolean; sideOf?: string; traits?: Traits } & TaskOrigin): Task {
   const now = Date.now();
@@ -617,7 +664,7 @@ export function createTask(input: { id?: string; prompt: string; cwd: string; mo
   if (input.sideOf) task.sideOf = input.sideOf;
   if (input.traits && Object.keys(input.traits).length) task.traits = input.traits;
   // Multiplayer fields only when given: a single-user task stays exactly as before.
-  for (const key of ['owner', 'createdBy', 'account', 'accountPin', 'parentTaskId', 'mailHop'] as const) {
+  for (const key of ['owner', 'createdBy', 'account', 'accountPin', 'parentTaskId'] as const) {
     if (input[key] !== undefined) Object.assign(task, { [key]: input[key] });
   }
   const by = input.createdBy;
@@ -625,6 +672,7 @@ export function createTask(input: { id?: string; prompt: string; cwd: string; mo
   if (followers.length) task.followers = followers;
   tasks.unshift(task);
   byId.set(task.id, task);
+  deleted.delete(task.id);
   save(task.id);
   emit({ type: 'task', task });
   return task;
@@ -659,7 +707,7 @@ function rememberOwnSession(id: string) {
   ownSessions = [...ownSessions!, id].slice(-20_000);
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(OWN_SESSIONS, JSON.stringify(ownSessions));
+    writeAtomic(OWN_SESSIONS, JSON.stringify(ownSessions));
   } catch {}
 }
 
@@ -668,6 +716,7 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (!task) return undefined;
   const now = Date.now();
   const wasArchived = task.status === 'archived';
+  const wasArchivedAt = task.archivedAt;
   // When clearing a due reminder, compare with the view just before it expired.
   const before = 'remindAt' in patch && task.remindAt && !patch.remindAt ? Math.min(now, task.remindAt - 1) : now;
   const viewBefore = viewOf(task, before);
@@ -675,8 +724,13 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   task.viewAt ??= task.updatedAt;
   // A result or an error that comes while a reminder is set ends the reminder:
   // the task needs the person now. One that was already there when it was put away keeps it in Later.
+  // A done report keeps a reminder with a follow-up for the agent (remindThen.reply, e.g. its own "try again in 1 h"):
+  // the agent wakes up as planned then, the person is not needed.
   const result = (p: Task['pending'] | undefined) => p === 'done' || p === 'error';
-  if ('pending' in patch && result(patch.pending) && !result(task.pending) && task.remindAt && task.remindAt > now && !('remindAt' in patch)) patch = { ...patch, remindAt: null };
+  const followUp = patch.pending === 'done' && !!task.remindThen?.reply && !('remindThen' in patch);
+  // An error is new unless the task already shows one: one after the same turn's done report needs the person too.
+  const isNew = patch.pending === 'error' ? task.pending !== 'error' : !result(task.pending);
+  if ('pending' in patch && result(patch.pending) && isNew && task.remindAt && task.remindAt > now && !('remindAt' in patch) && !followUp) patch = { ...patch, remindAt: null };
   if (Array.isArray(patch.commands) && patch.commands.length) patch = { ...patch, commands: intern(patch.commands) };
   Object.assign(task, patch, { updatedAt: now });
   if (typeof patch.sessionId === 'string' && patch.sessionId) rememberOwnSession(patch.sessionId);
@@ -696,6 +750,13 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (closing && task.asking) task.asking = false;
   save(id);
   emit({ type: 'task', task });
+  // A task that leaves Archive, by whatever way (unarchive, undo, a reply, a card answer, a reminder), takes back the
+  // side chats that were put away with it: `archivedAt` is gone from the task now, so this is the one place that knows it.
+  if (wasArchived && task.status !== 'archived' && wasArchivedAt && !task.sideOf) {
+    for (const s of tasks) {
+      if (s.sideOf === id && s.status === 'archived' && (s.archivedAt ?? 0) >= wasArchivedAt) updateTask(s.id, { status: 'input', pending: null });
+    }
+  }
   if (closing) {
     for (const e of storedEvents(id)) {
       if (e.kind === 'ask' && !e.answered && !e.closed) patchEvent(id, e.id, { answered: true, closed: 'Archived', mac: {} });
@@ -723,7 +784,10 @@ export function deleteTask(id: string) {
   tasks = tasks.filter((t) => t.id !== id);
   byId = new Map(tasks.map((t) => [t.id, t]));
   dropEvents(id);
-  // Its chat goes too, also an incognito one; lines still waiting for a write retry must not bring it back.
+  changed.delete(id);
+  // Its chat goes too, also an incognito one; lines still waiting for a write retry must not bring it back, nor the
+  // last stream lines of a turn that is still shutting down (`deleted`).
+  deleted.add(id);
   unwritten.delete(id);
   broken.delete(id);
   produced.delete(id);
@@ -773,6 +837,8 @@ export function copyEvents(fromTask: string, toTask: string, beforeId: string) {
     lines += `${JSON.stringify(copy)}\n`;
   }
   if (lines) appendEventLine(toTask, lines);
+  // A copied done card's to-dos belong to the new task's state too (openTodos), as they do on the task they came from.
+  syncTodos(toTask);
 }
 
 /** The events as stored (patchEvent changes these). */
@@ -824,7 +890,11 @@ function storedEvents(taskId: string): ChatEvent[] {
         if (ev) Object.assign(ev, rec.fields);
         // A field patched to undefined is left out of the JSON line: `unset` names it, so it goes on reading too.
         if (ev && Array.isArray(rec.unset)) for (const k of rec.unset) delete (ev as unknown as Record<string, unknown>)[k];
-      } else {
+      } else if (!seen.has(rec.id)) {
+        // An agent mail of an early version (kind 'mail', no longer written or drawn) stays in the file but reads as
+        // hidden, like a rewound event: no client or rule meets the old kind.
+        if (rec.kind === 'mail') rec.hidden = true;
+        // A failed append's retry writes lines that already reached the disk again: the first copy wins.
         list.push(rec);
         seen.set(rec.id, rec);
       }
@@ -914,12 +984,14 @@ export function addEvent(taskId: string, input: EventInput): ChatEvent {
   if (input.kind === 'tool') {
     const branch = editBranch(taskId, input);
     if (branch !== undefined) input = { ...input, branch };
+    input = { ...input, ...toolItem(input) };
   }
   const ev = { id: randomUUID().slice(0, 12), at: Date.now(), ...input } as ChatEvent;
+  if (deleted.has(taskId)) return ev;
   storedEvents(taskId).push(ev);
   noteEvent(taskId, ev);
   appendEventLine(taskId, `${JSON.stringify(ev)}\n`);
-  emit({ type: 'event', taskId, event: ev });
+  emit({ type: 'event', taskId, event: ev, rev: eventsVersion(taskId) });
   if (ev.kind === 'ask' || ev.kind === 'stack') syncAsking(taskId);
   if (ev.kind === 'done') syncTodos(taskId);
   if (ev.kind === 'done' || ev.kind === 'user') plans.delete(taskId);
@@ -932,6 +1004,7 @@ export function addEvent(taskId: string, input: EventInput): ChatEvent {
 /** Keeps the indexes that outlive a dropped list (askIndex, lastAt) in step with a new event of a loaded list. */
 function noteEvent(taskId: string, ev: ChatEvent) {
   revs.set(taskId, eventsRev(taskId) + 1);
+  noteChange(taskId, ev.id);
   if (ev.kind === 'ask' || ev.kind === 'stack') askIndex.get(taskId)?.push(ev);
   lastAt.set(taskId, Math.max(lastAt.get(taskId) ?? 0, ev.at));
 }
@@ -1034,15 +1107,95 @@ export const eventPatches = (taskId: string): number => patchCount.get(taskId) ?
  *  kept until it grows (streams.ts cachedWorkInfo). */
 const revs = new Map<string, number>();
 export const eventsRev = (taskId: string): number => revs.get(taskId) ?? 0;
+/** This process: a version from before a restart names other revs, so it never passes for a current one. */
+const BOOT = randomUUID().slice(0, 8);
+/** Which events changed (added or patched) in this process, and at which rev: what a client with an older version
+ *  needs (eventsSince). Kept while a list is dropped from memory, so a reconnect after a quiet hour still gets a delta. */
+const changed = new Map<string, Map<string, number>>();
+function noteChange(taskId: string, eventId: string) {
+  let m = changed.get(taskId);
+  if (!m) changed.set(taskId, (m = new Map()));
+  m.set(eventId, eventsRev(taskId));
+}
+
+/** A task's chat version: it changes with every new or changed event (a hidden one too) and with every restart. The
+ *  events route's ETag and the base of a delta (`since`); every live event carries it (`rev`). */
+export const eventsVersion = (taskId: string): string => `${BOOT}.${eventsRev(taskId)}`;
+
+/** A page of a task's visible events, oldest first, without building the whole list: the `limit` events before event
+ *  `before` (the chat's end when none). The chat's end also brings the newest question and done card when they are
+ *  older (as web/chattail.ts: the dock and the list read them). `older`: visible events before the page that are not
+ *  in it. A `before` the chat does not have gives an empty page. */
+/** `from`: the oldest event of the page's own run of events (the open cards it brings along may be older), the `before`
+ *  of the next older page. */
+export function eventsPage(taskId: string, o: { limit: number; before?: string }): { events: ChatEvent[]; older: number; version: string; from?: string } {
+  const list = storedEvents(taskId);
+  const version = eventsVersion(taskId);
+  let end = list.length;
+  if (o.before) {
+    end = list.findIndex((e) => e.id === o.before);
+    if (end < 0) return { events: [], older: 0, version };
+  }
+  const at: number[] = [];
+  let i = end - 1;
+  for (; i >= 0 && at.length < o.limit; i--) if (!list[i].hidden) at.push(i);
+  const from = at.length ? list[at[at.length - 1]].id : undefined;
+  let older = 0;
+  for (let j = i; j >= 0; j--) if (!list[j].hidden) older++;
+  if (!o.before && older) {
+    for (const kind of ['ask', 'done'] as const) {
+      if (at.some((k) => list[k].kind === kind)) continue;
+      for (let j = i; j >= 0; j--) {
+        if (list[j].hidden || list[j].kind !== kind) continue;
+        at.push(j);
+        older--;
+        break;
+      }
+    }
+  }
+  at.sort((a, b) => a - b);
+  const owner = getTask(taskId)?.owner;
+  return { events: at.map((k) => normalizeEvent(list[k], owner)), older, version, ...(from ? { from } : {}) };
+}
+
+/** What changed in a task's chat after `since` (a version of eventsVersion): the new and changed visible events in
+ *  chat order, and the ids of the events hidden since (rewound, cancelled, replaced). `reset`: `since` is not of this
+ *  process (a restart) or not valid; the client loads the chat again. */
+export function eventsSince(taskId: string, since: string): { events: ChatEvent[]; removed: string[]; version: string } | { reset: true; version: string } {
+  const version = eventsVersion(taskId);
+  const [boot, revText] = since.split('.');
+  const rev = Number(revText);
+  if (boot !== BOOT || !/^\d+$/.test(revText ?? '') || rev > eventsRev(taskId)) return { reset: true, version };
+  const ids = new Set<string>();
+  for (const [id, r] of changed.get(taskId) ?? []) if (r > rev) ids.add(id);
+  if (!ids.size) return { events: [], removed: [], version };
+  const owner = getTask(taskId)?.owner;
+  const events: ChatEvent[] = [];
+  const removed: string[] = [];
+  for (const ev of storedEvents(taskId)) {
+    if (!ids.has(ev.id)) continue;
+    if (ev.hidden) removed.push(ev.id);
+    else events.push(normalizeEvent(ev, owner));
+  }
+  return { events, removed, version };
+}
+
 
 export function patchEvent(taskId: string, eventId: string, fields: Record<string, unknown>) {
+  if (deleted.has(taskId)) return;
   const ev = storedEvents(taskId).find((e) => e.id === eventId);
   if (!ev) return;
   patchCount.set(taskId, eventPatches(taskId) + 1);
   revs.set(taskId, eventsRev(taskId) + 1);
+  noteChange(taskId, eventId);
   if (ev.kind === 'tool' && typeof fields.file === 'string') {
     const branch = editBranch(taskId, { name: typeof fields.name === 'string' ? fields.name : ev.name, file: fields.file, branch: ev.branch });
     if (branch !== undefined) fields = { ...fields, branch };
+  }
+  // A new name or input (an engine's update of a running call) gives a new label.
+  if (ev.kind === 'tool' && ('name' in fields || 'input' in fields || 'file' in fields)) {
+    const next = { name: typeof fields.name === 'string' ? fields.name : ev.name, input: typeof fields.input === 'string' ? fields.input : ev.input, summary: typeof fields.summary === 'string' ? fields.summary : ev.summary, file: typeof fields.file === 'string' ? fields.file : ev.file };
+    fields = { ...fields, ...toolItem(next) };
   }
   Object.assign(ev, fields);
   const unset = Object.keys(fields).filter((k) => fields[k] === undefined);
@@ -1051,7 +1204,7 @@ export function patchEvent(taskId: string, eventId: string, fields: Record<strin
   syncPrs(taskId, JSON.stringify(fields));
   if (AGENT_KINDS.has(ev.kind)) syncLinks(taskId, JSON.stringify(fields));
   // `patch`: an update of an event already sent (a card answered or closed), not a new one (channels.ts sends only new ones).
-  emit({ type: 'event', taskId, event: ev, patch: true });
+  emit({ type: 'event', taskId, event: ev, patch: true, rev: eventsVersion(taskId) });
   if (ev.kind === 'ask' || ev.kind === 'stack') syncAsking(taskId);
   if (ev.kind === 'done' || 'hidden' in fields) syncTodos(taskId);
   if ((ev.kind === 'tool' && isPlanTool(ev.name)) || 'hidden' in fields) plans.delete(taskId);
@@ -1104,8 +1257,8 @@ export const hasOpenCard = (taskId: string) => askEvents(taskId).some((e) => e.k
 /** A card Taskdesk itself suggests (a merge, split or move, a bug report, a budget, a security or dictation step),
  *  not one that holds the agent: a Mac command card (`mac`) waits for the person like a question. */
 export const isSuggestion = (e: { proposal?: Proposal }) => !!e.proposal && e.proposal.kind !== 'mac';
-/** A Bot takeover card (handover.ts): it is for the person the Bot is offered to only, so it puts the task in nobody's
- *  Needs you and no push of the task names it (that person gets a push of their own). */
+/** A task takeover card (handover.ts): it is only for the recipient, so it puts the task in nobody's Needs you and
+ *  no push of the task names it (the recipient gets a push of their own). */
 export const isTakeover = (e: ChatEvent): boolean => e.kind === 'ask' && e.proposal?.kind === 'takeover';
 
 /** Whether the task waits on a card of the person (Task.asking): a question card always; a suggestion only once its
@@ -1144,13 +1297,20 @@ export function syncAsking(taskId: string) {
 type OldAnswer = { id: string; at: number; kind: 'answer'; question: string; answer: string; links?: Link[] };
 
 /** The current shape of an event: an old `by: 'tim'` becomes `by: 'person'` with the task's owner (none in
- *  single-user mode); an old Answer card reads as the agent's plain text. Returns a copy when it changes something;
+ *  single-user mode), an old `by: 'agent'` becomes 'system'; an old Answer card reads as the agent's plain text. Returns a copy when it changes something;
  *  the stored event stays as it is. */
 export function normalizeEvent(ev: ChatEvent, owner?: string): ChatEvent {
   if ((ev as { kind: string }).kind === 'answer') {
     const { id, at, question, answer, links } = ev as unknown as OldAnswer;
     const more = (links ?? []).map((l) => `- [${l.label}](${l.url})`).join('\n');
     return { id, at, kind: 'assistant', text: `**${question}**\n\n${answer}${more ? `\n\n${more}` : ''}` };
+  }
+  // Tool events stored before the item model (web/toolitem.ts) get their act, label and icon when they are read.
+  if (ev.kind === 'tool') return ev.labelKey ? ev : { ...ev, ...toolItem(ev) };
+  // A note of another task's agent from an early version (`by: 'agent'`): Taskdesk's message, as such notes are now.
+  if (ev.kind === 'user' && (ev.by as string) === 'agent') {
+    const { fromTask: _t, fromOwner: _o, hop: _h, ...rest } = ev as typeof ev & { fromTask?: string; fromOwner?: string; hop?: number };
+    return { ...rest, by: 'system' };
   }
   if (ev.kind !== 'user' || (ev.by as string) !== 'tim') return ev;
   const person = ev.person ?? owner;
@@ -1160,24 +1320,23 @@ export function normalizeEvent(ev: ChatEvent, owner?: string): ChatEvent {
 /** A message a person typed (of getEvents, where an old 'tim' already reads as 'person'). */
 export const isPersonMessage = (ev: ChatEvent) => ev.kind === 'user' && ev.by === 'person';
 
-type MailEvent = Extract<ChatEvent, { kind: 'mail' }>;
+/** How many pages a task keeps. The lists show the newest 8 and "Show more" (web/LocalBrowserList.tsx, the phone apps). */
+export const MAX_LOCAL_BROWSER_PAGES = 30;
 
-/** Records an agent mail in a task's chat. */
-export function addMail(taskId: string, mail: Omit<MailEvent, 'id' | 'at' | 'kind'>): MailEvent {
-  return addEvent(taskId, { kind: 'mail', ...mail }) as MailEvent;
-}
-
-/** Updates how a recorded mail was delivered (a queued mail that went out later). */
-export function setMailDelivered(taskId: string, eventId: string, delivered: MailDelivery) {
-  patchEvent(taskId, eventId, { delivered });
-}
-
-/** How many pages a task keeps. The lists show the newest 8 and "Show more" (web/PreviewList.tsx, the phone apps). */
-export const MAX_PREVIEWS = 30;
-
-/** A page the agent showed in the preview: newest first, one entry per address, at most `MAX_PREVIEWS`. */
-export function addPreview(list: TaskPreview[] | undefined, url: string, label: string, at = Date.now(), file?: string): TaskPreview[] {
+/** A page the agent showed in the local browser: newest first, one entry per address, at most `MAX_LOCAL_BROWSER_PAGES`. */
+export function addLocalBrowserPage(list: LocalBrowserPage[] | undefined, url: string, label: string, at = Date.now(), file?: string, rev?: number): LocalBrowserPage[] {
   const old = (list ?? []).find((p) => p.url === url);
   const where = file ?? old?.path;
-  return [{ url, label: label || old?.label || '', at, ...(where ? { path: where } : {}) }, ...(list ?? []).filter((p) => p.url !== url)].slice(0, MAX_PREVIEWS);
+  // Never lower: the clients reload a page whose rev grew, and the same address opened again is always news.
+  const r = Math.max(rev ?? at, (old?.rev ?? 0) + (old ? 1 : 0));
+  return [{ url, label: label || old?.label || '', at, ...(where ? { path: where } : {}), rev: r }, ...(list ?? []).filter((p) => p.url !== url)].slice(0, MAX_LOCAL_BROWSER_PAGES);
+}
+
+/** A shown file changed (server/previewwatch.ts): its entry gets the new `rev` and comes first again (newest), so the
+ *  open local browser reloads and the phone apps offer it again. Unchanged (the same list) when the address is not there or
+ *  the rev is not newer. */
+export function bumpLocalBrowserPage(list: LocalBrowserPage[] | undefined, url: string, rev: number, at = Date.now()): LocalBrowserPage[] | undefined {
+  const old = list?.find((p) => p.url === url);
+  if (!list || !old || (old.rev ?? 0) >= rev) return list;
+  return [{ ...old, at, rev }, ...list.filter((p) => p !== old)];
 }

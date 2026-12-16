@@ -139,7 +139,7 @@ struct OnboardingView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     SetupPhaseBar(flow: flow, ctx: Self.ctx)
                     if tour == nil {
-                        ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+                        if error == nil { VStack(alignment: .leading, spacing: 12) { SkeletonRows(count: 3) }.padding(.top, 24) }
                     } else {
                         screen
                     }
@@ -180,7 +180,7 @@ struct OnboardingView: View {
         case .model?: model
         case .github?: github
         case .intro?: intro
-        default: ProgressView().frame(maxWidth: .infinity)
+        default: VStack(alignment: .leading, spacing: 12) { SkeletonRows(count: 3) }
         }
     }
 
@@ -205,7 +205,7 @@ struct OnboardingView: View {
         return VStack(alignment: .leading, spacing: 14) {
             heading(modelReady ? tr("Your AI account is connected") : tr("Connect your AI account"),
                     modelReady ? tr("That is the one thing Taskdesk needs. Then an agent sets up the rest with you: your apps and the phone.")
-                        : tr("Your agents think with an AI subscription you already have. Sign in once; Taskdesk uses it for every task."))
+                        : tr("Your agents think with an AI subscription you already have. Sign in once; Taskdesk uses it for every chat."))
             if modelReady {
                 Label(tr("Ready"), systemImage: "checkmark.circle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.live)
                 SetupPrimaryButton(title: tr("Continue"), busy: busy) { Task { await modelDone() } }
@@ -253,9 +253,9 @@ struct OnboardingView: View {
                         }
                     }
                     .font(.subheadline.weight(.semibold))
-                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text(tr("Waiting for GitHub…")).font(.footnote).foregroundStyle(Palette.inkMuted) }
+                    ShimmerText(tr("Waiting for GitHub…"), font: .footnote)
                 } else if gh != nil {
-                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text(tr("Starting…")).font(.footnote).foregroundStyle(Palette.inkMuted) }
+                    ShimmerText(tr("Starting…"), font: .footnote)
                 } else {
                     SetupPrimaryButton(title: tr("Sign in"), busy: busy) { Task { await startGithub() } }
                 }

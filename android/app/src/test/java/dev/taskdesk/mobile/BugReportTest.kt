@@ -94,9 +94,9 @@ class BugReportTest {
     }
 
     @Test fun anErrorCarriesAShortStack() {
-        ErrorLog.add("Reading tasks failed\nsecond line", IllegalStateException("bad json"))
+        ErrorLog.add("Reading chats failed\nsecond line", IllegalStateException("bad json"))
         val line = ErrorLog.lines().single()
-        assertTrue(line.contains("Reading tasks failed\njava.lang.IllegalStateException: bad json"))
+        assertTrue(line.contains("Reading chats failed\njava.lang.IllegalStateException: bad json"))
         assertFalse(line.contains("second line"))
         assertTrue(line.lines().size <= 5)
     }
@@ -142,7 +142,7 @@ class BugReportTest {
 
     @Test fun gitHubWords() {
         val signedIn = BugReports.githubNote("example/repo", "td-alice")
-        assertTrue(signedIn.startsWith("Preferred: an agent opens a public issue in example/repo by its contribution guide"))
+        assertTrue(signedIn.startsWith("Preferred: an agent prepares a public issue in example/repo with steps to reproduce the problem"))
         assertFalse(signedIn.contains("sign in"))
         assertTrue(BugReports.githubNote(null, null).contains("in ${BugReports.REPO} "))
         assertTrue(BugReports.githubNote("example/repo", null).endsWith("It asks you to sign in to GitHub first."))

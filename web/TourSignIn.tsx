@@ -15,7 +15,7 @@ import { TourMore } from './TourChoice.tsx';
 /** `computer`: the person's paired computer while it is online (a server only, server/signinoncomputer.ts): Codex and
  *  Antigravity can open their page there; `onComputer`: open it there by itself once the link is known (the click that
  *  started the sign-in), instead of in this browser. */
-export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = true, computer = null, onComputer = false, cancel, onConnected, onRetry }: {
+export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = true, computer = null, onComputer = false, cancel, onConnected, onRetry, onHideTerminal }: {
   provider: BrowserProvider;
   computer?: SignInComputer | null;
   onComputer?: boolean;
@@ -26,6 +26,7 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
   cancel: React.RefObject<(() => void) | null>;
   onConnected: () => void;
   onRetry: () => void;
+  onHideTerminal?: () => void;
 }) {
   const tr = useT();
   const [link, setLink] = useState<ReturnType<typeof tourSignIn>>(null);
@@ -170,7 +171,7 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
   return (
     <>
       {exit === 0 ? (
-        <p className="tm-note" role="status">{tr('Sign-in complete. Checking your connection…')}</p>
+        <Shimmer className="tm-note">{tr('Sign-in complete. Checking your connection…')}</Shimmer>
       ) : exit !== null || disconnected ? (
         <div className="tm-actions">
           <p className="tm-note" role="alert">{tr('Sign-in didn’t finish. You can try again.')}</p>
@@ -222,7 +223,7 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
         <p className="tm-note" role="status">{tr('Getting your sign-in link…')}</p>
       )}
       {terminal && spec.id && (
-        <div className="tm-term"><TerminalPane key={spec.id} spec={spec} onClose={onRetry} /></div>
+        <div className="tm-term"><TerminalPane key={spec.id} spec={spec} onClose={onHideTerminal ?? (() => {})} /></div>
       )}
     </>
   );

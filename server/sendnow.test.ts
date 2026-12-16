@@ -38,7 +38,8 @@ const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
 const sid = 's-' + unit;
 const msg = (role, content) => ({ type: role, message: { id: 'm-' + Math.random(), type: 'message', role, model: 'x', content, stop_reason: null, usage: {} }, parent_tool_use_id: null, session_id: sid, uuid: 'u-' + Math.random() });
 const result = (subtype) => out({ type: 'result', subtype, is_error: subtype !== 'success', duration_ms: 1, duration_api_ms: 1, num_turns: 1, result: '', session_id: sid, total_cost_usd: 0, usage: {}, uuid: 'r-' + Math.random() });
-const read = (m) => { out({ type: 'user', message: m.message, session_id: sid, parent_tool_use_id: null, uuid: m.uuid, isReplay: true }); ev('read:' + m.message.content); };
+// Record the read before acknowledging it. The parent can inspect the log as soon as it sees the replay.
+const read = (m) => { ev('read:' + m.message.content); out({ type: 'user', message: m.message, session_id: sid, parent_tool_use_id: null, uuid: m.uuid, isReplay: true }); };
 let busy = false, inited = false, timer = null, stepping = false;
 const pending = [];
 const startTurn = (m) => {
@@ -275,6 +276,20 @@ test("a teammate's message queued in the owner's running turn names the teammate
     fs.writeFileSync(path.join(log, `${unit}.0.release`), '');
     await until('read', () => userEv(t.id, 'from tess').queued === false);
     assert.equal((userEv(t.id, 'from tess') as { person?: string }).person, 'tess', 'still the writer once read');
+  } finally {
+    stop(t.id);
+  }
+});
+
+test("a teammate's slash command in the owner's idle task goes in as their text, never as the owner's command", async () => {
+  const t = newTask();
+  const unit = unitForTask(t.id);
+  try {
+    fs.writeFileSync(path.join(log, `${unit}.0.release`), '');
+    await send(t.id, '/compact', 'continue', 'person', undefined, { person: 'tess' });
+    await until('the session reads it', () => reads(unit, 0).length > 0);
+    // Claude Code runs a message as a command only when it is the command alone: the note in front keeps it text.
+    assert.match(reads(unit, 0)[0], /^read:\[Tess wrote this, not Sam[^\]]*\] \/compact$/);
   } finally {
     stop(t.id);
   }

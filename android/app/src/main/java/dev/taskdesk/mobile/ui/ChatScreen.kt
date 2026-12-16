@@ -1,11 +1,6 @@
 package dev.taskdesk.mobile.ui
 
 import dev.taskdesk.mobile.tr
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import dev.taskdesk.mobile.PreviewSeen
 import dev.taskdesk.mobile.PreviewTap
 import androidx.compose.foundation.background
@@ -30,7 +25,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -96,6 +91,7 @@ import dev.taskdesk.mobile.Cards
 import dev.taskdesk.mobile.Media
 import dev.taskdesk.mobile.Picks
 import dev.taskdesk.mobile.PlanRules
+import dev.taskdesk.mobile.ToolGroups
 import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.RemindTimes
 import dev.taskdesk.mobile.View
@@ -104,7 +100,7 @@ import dev.taskdesk.mobile.Priority
 import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.api.TaskItem
 
-/** The rows the phone shows; the orchestrator's own notes and empty rows stay out, as on the iPhone. */
+/** The rows the phone shows; empty rows stay out. Orchestrator notes show as one short step line (OrchestratorRow). */
 fun shownEvents(events: List<ChatEvent>): List<ChatEvent> =
     events.filter { e ->
         when (e.kind) {
@@ -112,7 +108,7 @@ fun shownEvents(events: List<ChatEvent>): List<ChatEvent> =
             // card with its answer, not as a bubble (while it waits in the queue it stays, to take it back).
             "user" -> (!e.text.isNullOrBlank() || e.voice != null) && (e.cardQ == null || e.queued == true)
             "assistant" -> !e.text.isNullOrBlank()
-            "orchestrator" -> false
+            "orchestrator" -> true
             // The step list's own tool calls: the steps line above the reply box shows them (Steps.kt).
             "tool" -> e.name !in PlanRules.TOOLS
             else -> true
@@ -166,6 +162,8 @@ fun ChatScreen(
     voiceOn: Boolean,
     models: List<Model>,
     onBack: () -> Unit,
+    /** False until the model list answered: the model picker shows loading rows until then. */
+    modelsLoaded: Boolean = true,
     /** The providers (their logos and names in the model picker) and the favourite models (♥ in the picker). */
     providers: List<dev.taskdesk.mobile.api.ProviderUsage> = emptyList(),
     favorites: List<dev.taskdesk.mobile.ModelRows.Pick> = emptyList(),
@@ -200,6 +198,10 @@ fun ChatScreen(
     wide: WideToggle? = null,
     /** Counts up when Ctrl+R asks for the reply box (a hardware keyboard, Wide.kt `Shortcuts`). */
     replyFocus: Int = 0,
+    /** Counts up when H asks for Later's times (a hardware keyboard, PhoneKeys.kt): the ⋯ menu opens. */
+    keyLater: Int = 0,
+    /** A card's number pressed (PhoneKeys.kt): (a count that goes up, the number 1…9). */
+    keyPick: Pair<Int, Int>? = null,
     /** Shared into this task from another app ("Share to…", SharePickerScreen.kt): its text and files go into the reply box. */
     sharedIn: dev.taskdesk.mobile.Store.Shared? = null,
     onSharedTaken: () -> Unit = {},
@@ -211,6 +213,8 @@ fun ChatScreen(
     onRetryLoad: () -> Unit = {},
     /** The setup session's checklist (setup/SetupChecklist.kt): its top bar action, shown only in that task's chat. */
     setupAction: (@Composable () -> Unit)? = null,
+    /** The open task's id, also before its row is loaded: the reply box's recording belongs to it (Recordings). */
+    boxId: String = task?.id.orEmpty(),
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val p = LocalPalette.current
@@ -224,10 +228,14 @@ fun ChatScreen(
     val picks = answers.values.filter { it.picked.isNotEmpty() }.map { it.evId }.toSet() + doneAnswers.values.map { it.evId }
     var cancelled by remember(task?.id) { mutableStateOf(emptySet<String>()) }
     // A Bot takeover card is only for the person it is offered to (Cards.proposalShown); for everyone else it is not shown.
-    val rows = shownEvents(events).filter { it.id != dock.card?.id && it.id !in picks && it.hidden == null && it.id !in cancelled && (it.kind != "ask" || Cards.proposalShown(it.proposal, me)) }
+    val rowsAll = shownEvents(events).filter { it.id != dock.card?.id && it.id !in picks && it.hidden == null && it.id !in cancelled && (it.kind != "ask" || Cards.proposalShown(it.proposal, me)) }
+    // Tool calls and commands in a row show as one group (ToolGroups.kt, ui/ToolSteps.kt): the run's first row stands for it.
+    val toolRuns = remember(rowsAll) { ToolGroups.runs(rowsAll) }
+    val rows = remember(rowsAll, toolRuns) { ToolGroups.collapse(rowsAll, toolRuns) }
     val archiveUnder = if (task == null) null else Cards.replyArchive(events, dock, task.busy, task.status)
     val steps = remember(events) { PlanRules.ofChat(events) }
-    val list = rememberLazyListState()
+    // One scroll state per chat, never kept from another task or an earlier visit: a chat always opens at its bottom.
+    val list = remember(task?.id) { LazyListState() }
     // The draft and its quote are kept per task on this phone (Drafts.kt): leaving the task or the app keeps them.
     var draft by remember(task?.id) { mutableStateOf(task?.let { Drafts.get(ctx, it.id) }.orEmpty()) }
     LaunchedEffect(task?.id, draft) { task?.let { Drafts.set(ctx, it.id, draft) } }
@@ -268,10 +276,28 @@ fun ChatScreen(
     var focusAsk by remember { mutableStateOf(0) }
     LaunchedEffect(focusAsk) { if (focusAsk > 0) runCatching { boxFocus.requestFocus() } }
     LaunchedEffect(replyFocus) { if (replyFocus > 0) focusAsk++ }
-    // A tap on a quote: the chat scrolls to the message it quotes (by id, else the newest with that excerpt).
-    fun showQuoted(q: Quote, id: String = "") {
+    // H: the ⋯ menu with Later's times on top; a pick there then shows no shortcut hint.
+    var menuByKey by remember { mutableStateOf(false) }
+    LaunchedEffect(keyLater) { if (keyLater > 0 && task != null && !archived) { menuByKey = true; menu = true } }
+    // 1…9: the open card's option or next step, as the card numbers them (reminders are chips, not numbered).
+    LaunchedEffect(keyPick) {
+        val i = (keyPick ?: return@LaunchedEffect).second - 1
+        dock.ask?.let { a ->
+            val opts = a.options.orEmpty()
+            opts.indices.filter { !opts[it].isRemind }.getOrNull(i)?.let { cards.pick(a, listOf(it)) }
+            return@LaunchedEffect
+        }
+        dock.proposal?.let { pr -> if (i in pr.options.orEmpty().indices) cards.pick(pr, listOf(i)); return@LaunchedEffect }
+        dock.done?.let { d ->
+            val st = d.nextSteps.orEmpty()
+            st.indices.filter { !st[it].isRemind }.getOrNull(i)?.let { cards.next(d, listOf(it)) }
+        }
+    }
+    // A tap on a quote: the chat scrolls to the message it quotes (by id, else the newest with that excerpt before the
+    // reply `reply` that carries it).
+    fun showQuoted(q: Quote, id: String = "", reply: String? = null) {
         val at = rows.indexOfFirst { it.id == id }.takeIf { it >= 0 }
-            ?: Quotes.sourceOf(rows.filter { it.kind == "user" || it.kind == "assistant" }, q)?.let { src -> rows.indexOfFirst { it.id == src.id } }
+            ?: Quotes.sourceOf(rows.filter { it.kind == "user" || it.kind == "assistant" }, q, reply)?.let { src -> rows.indexOfFirst { it.id == src.id } }
             ?: -1
         if (at >= 0) scope.launch { list.animateScrollToItem(at) }
     }
@@ -279,10 +305,10 @@ fun ChatScreen(
     // has a dot and an "Open preview" row sits right above the reply box, also when the person comes to the chat later.
     // A page the agent opens while the chat is open and the preview stands beside it shows there at once (like the
     // desktop app, which opens it next to the chat).
-    val newest = task?.previews?.firstOrNull()
+    val newest = task?.effectiveLocalBrowserPages?.firstOrNull()
     var openedAt by remember(task?.id) { mutableStateOf(task?.let { PreviewSeen.seen(ctx, it.id) }) }
     val previewSince = remember { PreviewSeen.since(ctx) }
-    val unseen = PreviewSeen.unseen(task?.previews.orEmpty(), openedAt, previewSince)
+    val unseen = PreviewSeen.unseen(task?.effectiveLocalBrowserPages.orEmpty(), openedAt, previewSince)
     fun showPreview(pv: TaskItem.PreviewRef) {
         val t = task ?: return
         PreviewSeen.mark(ctx, t.id, pv.at)
@@ -303,15 +329,15 @@ fun ChatScreen(
     // A link of the server (a share link `/s/<id>/…` or `taskdesk://netshare/<id>`, a task's files, on the Taskdesk
     // network a page of the server) opens in the app's preview, also before a path on the server says "on the server".
     fun openLink(url: String) {
-        val r = PreviewTap.of(url, task?.previews.orEmpty())
+        val r = PreviewTap.of(url, task?.effectiveLocalBrowserPages.orEmpty())
         if (r !is PreviewTap.Result.Open && dev.taskdesk.mobile.LinkOpening.openInApp(url)) return
         when (r) {
             is PreviewTap.Result.Open -> if (openPreview != null) showPreview(r.preview) else runCatching { outerLinks.openUri(url) }
-            PreviewTap.Result.ServerFile -> android.widget.Toast.makeText(ctx, tr("This file is on the server; ask the agent to open it in the preview."), android.widget.Toast.LENGTH_LONG).show()
+            PreviewTap.Result.ServerFile -> android.widget.Toast.makeText(ctx, tr("This file is on the server; ask the agent to open it in the local browser."), android.widget.Toast.LENGTH_LONG).show()
             PreviewTap.Result.Other -> runCatching { outerLinks.openUri(url) }
         }
     }
-    val chatLinks = remember(task?.id, task?.previews, openPreview, outerLinks) {
+    val chatLinks = remember(task?.id, task?.localBrowserPages, task?.previews, openPreview, outerLinks) {
         object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) = openLink(uri) }
     }
     // The open card folds to one line once the person sent something while it stays open (a message in the reply box):
@@ -323,7 +349,7 @@ fun ChatScreen(
     val sentAfter = dock.card?.let { c -> Cards.sentAfterCard(events, c.id) } ?: 0
     val folded = dock.card?.let { Cards.cardFolded(it.id, sent = sentAfter, fold = cardFold, opened = cardOpened, openedAt = cardOpenedAt) } ?: false
     val openCards = remember(cards, chatLinks) {
-        CardActions(cards.pick, cards.explain, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, cards.archive, { url -> if (PreviewTap.of(url, task?.previews.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo, cards.stackAsk)
+        CardActions({ c, i -> dev.taskdesk.mobile.KeyHints.tapped(ctx, "option"); cards.pick(c, i) }, cards.explain, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, { dev.taskdesk.mobile.KeyHints.tapped(ctx, "archive"); cards.archive() }, { url -> if (PreviewTap.of(url, task?.effectiveLocalBrowserPages.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo, cards.stackAsk, cards.stackClose, cards.tick, cards.openApproval)
     }
     val total = rows.size + (if (dock.card != null) 1 else 0)
     // The chat holds still while the person reads (ChatScroll.kt, web/chatscroll.ts): only at the very bottom does it
@@ -341,16 +367,17 @@ fun ChatScreen(
     }
     // The person's own message always shows: it follows again.
     val lastMine = rows.lastOrNull()?.let { it.kind == "user" && it.id.startsWith("local-") } == true
-    // New rows scroll to the end while it follows; a new card that is taller than the chat shows from its top. A fold,
-    // an unfold or a turn of the screen (the same rows) keeps where the chat was.
-    var scrolledFor by rememberSaveable(task?.id) { mutableStateOf("") }
-    var cardFor by rememberSaveable(task?.id) { mutableStateOf<String?>(null) }
+    // New rows scroll to the end while it follows; a new card that is taller than the chat shows from its top. A fold
+    // or an unfold (the same rows) keeps where the chat was. Opening the chat goes to the very end, also under a tall
+    // card: opened higher up, it counted as scrolled up and every new message showed the pill.
+    var scrolledFor by remember(task?.id) { mutableStateOf("") }
+    var cardFor by remember(task?.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(total, dock.card?.id, folded, lastMine) {
         val at = "$total/${dock.card?.id}/$folded"
         val first = scrolledFor.isEmpty()
         if (lastMine) { follow = true; leftAt = null }
         if (total > 0 && at != scrolledFor && (follow || first)) {
-            val newCard = dock.card?.id?.let { it != cardFor } == true
+            val newCard = !first && dock.card?.id?.let { it != cardFor } == true
             // The card's top (clamped to the end when it fits); else the very end.
             if (newCard) list.animateScrollToItem(total - 1) else list.scrollToItem(total - 1, Int.MAX_VALUE / 4)
         }
@@ -360,6 +387,7 @@ fun ChatScreen(
     // Links inside the chat (Markdown) go through `openLink` (#1413).
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides chatLinks) {
     Scaffold(
+        modifier = Modifier.fileDrop(task != null && !archived) { dropped -> files = files + dropped.filterNot { it in files } },
         containerColor = p.bg,
         // "2 new messages" above the reply box while the chat is scrolled up; a tap goes to the newest.
         floatingActionButtonPosition = FabPosition.Center,
@@ -384,7 +412,7 @@ fun ChatScreen(
                                     waiting != null -> tr("Waiting for room")
                                     v == View.WORKING -> task.now?.text ?: tr("Working")
                                     // A teammate's task: whose it is.
-                                    else -> owner?.let { tr("{name}'s task · {folder}", "name" to it.name, "folder" to task.folderName) } ?: task.folderName
+                                    else -> owner?.let { tr("{name}'s chat · {folder}", "name" to it.name, "folder" to task.folderName) } ?: task.folderName
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (waiting != null) p.inkMuted else if (v == View.WORKING) p.live else p.inkFaint,
@@ -400,18 +428,18 @@ fun ChatScreen(
                 },
                 actions = {
                     setupAction?.invoke()
-                    if (task != null && openPreview != null) PreviewsButton(task.previews.orEmpty(), unseen != null, previewApi, task.id, onOpenServer = { pv -> openPreview(pv) }) { pv -> showPreview(pv) }
+                    if (task != null && openPreview != null) PreviewsButton(task.effectiveLocalBrowserPages, unseen != null, previewApi, task.id, onOpenServer = { pv -> openPreview(pv) }) { pv -> showPreview(pv) }
                     openBrowser?.let { IconButton(onClick = it) { Icon(Glyphs.Globe, tr("Server browser")) } }
                     if (task != null) {
                         if (task.placeWait != null && !archived) TextButton(onClick = actions.startNow, enabled = !offline) { Text(tr("Start now")) }
-                        if (archived) TextButton(onClick = actions.unarchive) { Text(tr("Unarchive")) } else IconButton(onClick = actions.archive) { Icon(Glyphs.Archive, tr("Archive##verb")) }
+                        if (archived) TextButton(onClick = actions.unarchive) { Text(tr("Unarchive")) } else IconButton(onClick = { dev.taskdesk.mobile.KeyHints.tapped(ctx, "archive"); actions.archive() }) { Icon(Glyphs.Archive, tr("Archive##verb")) }
                         Box {
-                            IconButton(onClick = { menu = true; actions.loadPlaces() }) { Icon(Icons.Filled.MoreVert, tr("More")) }
+                            IconButton(onClick = { menuByKey = false; menu = true; actions.loadPlaces() }) { Icon(Icons.Filled.MoreVert, tr("More")) }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 if (!archived) RemindTimes.presets().forEach { pr ->
-                                    DropdownMenuItem(text = { Text(tr("Later: {when}", "when" to tr(pr.label))) }, onClick = { menu = false; actions.later(pr.at) })
+                                    DropdownMenuItem(text = { Text(tr("Remind me: {when}", "when" to tr(pr.label))) }, onClick = { menu = false; if (!menuByKey) dev.taskdesk.mobile.KeyHints.tapped(ctx, "later"); actions.later(pr.at) })
                                 }
-                                if (!archived) DropdownMenuItem(text = { Text(tr("Later: At…")) }, onClick = { menu = false; remindAt = true })
+                                if (!archived) DropdownMenuItem(text = { Text(tr("Remind me: At…")) }, onClick = { menu = false; remindAt = true })
                                 if ((task.remindAt ?: 0.0) > System.currentTimeMillis()) DropdownMenuItem(
                                     text = { Text(tr("Unremind")) },
                                     onClick = { menu = false; actions.act("unremind", emptyMap()) {} },
@@ -434,7 +462,7 @@ fun ChatScreen(
                                 DropdownMenuItem(text = { Text(tr("Rename")) }, onClick = { menu = false; renaming = true })
                                 // Compact the session now (Claude Code's /compact), only while the agent is idle.
                                 if (developer && ChatMenu.compacts(task)) DropdownMenuItem(
-                                    text = { Text(tr("Compact session")) },
+                                    text = { Text(tr("Compact chat")) },
                                     enabled = !offline,
                                     onClick = { menu = false; actions.act("compact", emptyMap()) {} },
                                 )
@@ -503,6 +531,7 @@ fun ChatScreen(
                     },
                     onVoice = { wav -> reply.send(Quotes.withQuote("", quote).trim(), dock.ask?.id, emptyList(), wav) {}; setQuote(null) },
                     focus = boxFocus,
+                    box = boxId,
                     onDictate = { wav -> reply.dictate(wav) { t -> if (t.isNotBlank()) draft = if (draft.isBlank()) t else draft.trimEnd() + " " + t } },
                 )
             }
@@ -529,11 +558,12 @@ fun ChatScreen(
                     "ask" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastAskCard(e, answers[e.id]); MediaList(Media.of(e)) }
                     "done" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastDoneCard(e, doneAnswers[e.id]); MediaList(Media.of(e)) }
                     "stack" -> StackRow(e)
+                    "tool", "command" -> ToolGroup(toolRuns[e.id] ?: listOf(e), live = task != null && (task.busy || task.status == "working") && e.id == rows.lastOrNull()?.id)
                     else -> EventRow(
                         e,
                         // Shared server: the name above a message someone else typed.
                         author = if (e.kind == "user" && e.by == "person" && e.person != null && me != null && e.person != me) nameOf(e.person) else null,
-                        onQuote = { q -> showQuoted(q) },
+                        onQuote = { q -> showQuoted(q, reply = e.id) },
                         onReply = if (task != null && !archived && !offline && Quotes.quotable(e, picks)) ({
                             setQuote(Quote(Quotes.whoOf(e.kind, e.by, e.person, me, nameOf), Quotes.excerptOf(e.text.orEmpty())), e.id)
                             focusAsk++
@@ -593,7 +623,7 @@ fun ChatScreen(
             if (task != null && !archived && task.status == "input" && task.pending == "limit" && onAccounts != null) {
                 item(key = "limit") {
                     val login = task.limitLogin == true
-                    val (text, button) = dev.taskdesk.mobile.AccountRules.limitRow(login, task.limitNoModel == true)
+                    val (text, button) = dev.taskdesk.mobile.AccountRules.limitRow(login, task.limitNoModel == true, task.limitFailed, task.limitRemoved)
                     Notice(NoticeTone.danger) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(tr(text), style = MaterialTheme.typography.bodySmall, color = p.ink)
@@ -614,7 +644,7 @@ fun ChatScreen(
                         MediaList(Media.of(c))
                         when (c.kind) {
                             "done" -> OpenDoneCard(c, openCards)
-                            "stack" -> StackDockCard(c, StackActions(openCards.stackPick, openCards.stackUndo, openCards.openUrl, openCards.stackAsk))
+                            "stack" -> StackDockCard(c, StackActions(openCards.stackPick, openCards.stackUndo, openCards.openUrl, openCards.stackAsk, openCards.stackClose))
                             else -> OpenAskCard(c, openCards)
                         }
                     }
@@ -627,7 +657,7 @@ fun ChatScreen(
     if (working && task != null) botSheet?.invoke { working = false }
     if (remindAt && task != null) RemindAtDialog(onPick = { at -> remindAt = false; actions.later(at) }, onDismiss = { remindAt = false })
     if (picking && task != null) {
-        ModelSheet(currentOf(task), models, providers, favorites, onToggleFavorite, onDismiss = { picking = false }, traits = task.traits, onTraits = actions.traits) { prov, m -> picking = false; actions.model(prov, m) }
+        ModelSheet(currentOf(task), models, providers, favorites, onToggleFavorite, onDismiss = { picking = false }, traits = task.traits, onTraits = actions.traits, loaded = modelsLoaded) { prov, m -> picking = false; actions.model(prov, m) }
     }
     if (renaming && task != null) {
         var title by rememberSaveable(task.id) { mutableStateOf(task.title) }
@@ -682,7 +712,8 @@ private fun ReplyMenu(text: String, onReply: (() -> Unit)?, content: @Composable
 private fun EventRow(e: ChatEvent, author: String? = null, onQuote: (Quote) -> Unit = {}, onReply: (() -> Unit)? = null) {
     val p = LocalPalette.current
     when (e.kind) {
-        "user" -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        // A teammate's message (author set) sits on the left with its name on top; mine stay on the right (web/Chat.tsx).
+        "user" -> Box(Modifier.fillMaxWidth(), contentAlignment = if (author == null) Alignment.CenterEnd else Alignment.CenterStart) {
             val (whole, attached) = Attachments.split(e.text.orEmpty())
             // A reply to an earlier message (web/quote.ts): the quote shows as a block above the text.
             val (quote, rest) = remember(whole) { Quotes.split(whole) }
@@ -690,7 +721,7 @@ private fun EventRow(e: ChatEvent, author: String? = null, onQuote: (Quote) -> U
             val (unpicked, picked) = remember(rest) { Picks.split(rest) }
             val body = if (quote != null) unpicked.trim() else unpicked
             val refs = remember(e.text) { Attachments.imageRefs(e.text.orEmpty()) }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(horizontalAlignment = if (author == null) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 author?.let { Text(it, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = p.inkMuted) }
                 ReplyMenu(body, onReply) {
                 Column(Modifier.widthIn(max = 320.dp).background(p.bubble, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -721,15 +752,10 @@ private fun EventRow(e: ChatEvent, author: String? = null, onQuote: (Quote) -> U
             ReplyMenu(e.text.orEmpty(), onReply) { Markdown(e.text.orEmpty(), Modifier.fillMaxWidth()) }
             MediaList(Media.of(e))
         }
-        "tool" -> Text(
-            listOfNotNull(e.name, e.summary?.takeIf { it.isNotBlank() }).joinToString(" · "),
-            style = MaterialTheme.typography.labelMedium,
-            color = if (e.isError == true) p.danger else p.inkFaint,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        "tool" -> ToolGroup(listOf(e))
         "error" -> Text(e.text.orEmpty(), color = p.danger, style = MaterialTheme.typography.bodyMedium)
-        "command" -> Text("$ " + (e.label ?: e.command.orEmpty()) + (e.exitCode?.let { " · " + tr("exit {code}", "code" to it) } ?: ""), style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
+        "command" -> Text("$ " + (e.label ?: e.command.orEmpty()) + (e.exitCode?.let { " · " + tr("exit {code}", "code" to it) } ?: ""), style = MaterialTheme.typography.bodyLarge, color = p.inkFaint)
+        "orchestrator" -> OrchestratorRow(e)
         else -> {
             val text = e.text ?: e.summary ?: return
             Text(text, style = MaterialTheme.typography.labelMedium, color = p.inkFaint, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -744,33 +770,20 @@ private fun quoteLabel(q: Quote): String = when (q.who) {
     else -> q.label
 }
 
-/** Loading placeholders while an uncached chat's first load is in flight (#1417, like iOS ChatSkeleton). */
+/** Loading placeholders while an uncached chat's first load is in flight (#1417, like iOS ChatSkeleton): the shared shimmer. */
 @Composable
 private fun ChatSkeleton() {
-    val p = LocalPalette.current
-    val pulse by rememberInfiniteTransition(label = "chat-skeleton").animateFloat(
-        0.45f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse",
-    )
-    val bar = p.surfaceStrong.copy(alpha = pulse)
     Column(
         Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { contentDescription = tr("Loading the chat") },
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            Box(Modifier.width(190.dp).height(40.dp).background(bar, RoundedCornerShape(16.dp)))
-        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { Skeleton(width = 190.dp, height = 40.dp, radius = 16.dp) }
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            listOf(0.95f, 0.8f, 0.85f, 0.4f).forEach { w ->
-                Box(Modifier.fillMaxWidth(w).height(13.dp).background(bar, RoundedCornerShape(5.dp)))
-            }
+            listOf(0.95f, 0.8f, 0.85f, 0.4f).forEach { w -> Skeleton(Modifier.fillMaxWidth(w), height = 13.dp) }
         }
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            Box(Modifier.width(150.dp).height(36.dp).background(bar, RoundedCornerShape(16.dp)))
-        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { Skeleton(width = 150.dp, height = 36.dp, radius = 16.dp) }
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            listOf(0.9f, 0.6f).forEach { w ->
-                Box(Modifier.fillMaxWidth(w).height(13.dp).background(bar, RoundedCornerShape(5.dp)))
-            }
+            listOf(0.9f, 0.6f).forEach { w -> Skeleton(Modifier.fillMaxWidth(w), height = 13.dp) }
         }
     }
 }

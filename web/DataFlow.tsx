@@ -9,7 +9,7 @@ import { useT } from './i18n.ts';
 export function DataFlow() {
   const tr = useT();
   return (
-    <figure className="df" aria-label={tr('Your data lives on your server. Your devices reach it encrypted; your AI account gets only what a task sends. Taskdesk keeps no copy.')}>
+    <figure className="df" aria-label={tr('Your data lives on your server. Your devices reach it encrypted; your AI account gets only what a chat sends. Taskdesk keeps no copy.')}>
       <div className="df-row">
         <div className="df-node">
           <span className="df-icons">
@@ -21,7 +21,7 @@ export function DataFlow() {
         <div className="df-link both" aria-hidden="true">
           <span className="df-track">
             <i />
-            <i />
+            <i className="back" />
           </span>
           <small>
             <I.lock /> {tr('encrypted')}

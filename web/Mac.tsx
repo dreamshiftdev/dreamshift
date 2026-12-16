@@ -11,9 +11,10 @@ import { ago } from "./md.tsx";
 import { I } from "./icons.tsx";
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen } from './RowMenu.tsx';
-import { clientOs, computerName } from "./device.ts";
-import { isTyping } from './typing.ts';
-import { Badge, Dot, Notice, Segmented, Skeleton, Switch, Kbd, Shimmer } from "./ui.tsx";
+import { clientOs, computerLabel, computerName } from "./device.ts";
+import { approvalWays } from "./approvalways.ts";
+import { inOverlay, isTyping } from './typing.ts';
+import { Badge, Dot, Notice, Segmented, Select, Skeleton, Switch, Kbd, Shimmer } from "./ui.tsx";
 import { getLang, t, useT, useTN } from './i18n.ts';
 import { buttonClass } from './ui/classes.ts';
 import { Button as UiButton } from "./components/ui/button.tsx";
@@ -21,6 +22,7 @@ import { Input } from "./components/ui/input.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { SetGroup } from "./Settings.tsx";
+import { LiveAccesses } from "./LiveAccess.tsx";
 
 type Ev<K extends ChatEvent["kind"]> = Extract<ChatEvent, { kind: K }>;
 export const MAC_EVENT = "taskdesk:mac";
@@ -37,29 +39,40 @@ export function useSiteLogins(): [SiteLoginsPage | null, () => void] {
   useEffect(() => {
     load();
     window.addEventListener(SITE_LOGINS_EVENT, load);
-    return () => window.removeEventListener(SITE_LOGINS_EVENT, load);
+    // The computer connected, left or switched its guard: whether it can approve (`onMac`) changed with it. Without
+    // this a request made while the computer was still connecting kept "Open on phone" after its Touch ID came up.
+    window.addEventListener(MAC_EVENT, load);
+    return () => {
+      window.removeEventListener(SITE_LOGINS_EVENT, load);
+      window.removeEventListener(MAC_EVENT, load);
+    };
   }, [load]);
   return [p, load];
 }
 
 /** The app's card for open approvals (website logins, cards, 1Password changes, protected accounts, SMS codes). Each
- *  has a button that opens the approval itself: "Approve with Touch ID" shows the Mac's Touch ID dialog (when the Mac
- *  can approve it), "Open on iPhone" sends the iPhone a push that opens its Face ID approval. The web app itself cannot
+ *  has a button that opens the approval itself: "Approve with Touch ID" shows the computer's own dialog (when it can
+ *  approve it; Windows Hello on Windows), "Open on phone" sends the phone a push that opens its Face ID approval. The web app itself cannot
  *  approve (only the two devices can open the tokens). */
 export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
   const tr = useT();
   const [page] = useSiteLogins();
   const [note, setNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  // The button whose call runs ("<id>:phone", "<id>:mac", "<id>:deny"): it shimmers until the answer comes.
+  const [working, setWorking] = useState<string | null>(null);
   // In a task's chat (taskId): only that task's approvals, as a card right above the reply box.
   const p = page?.available && taskId ? { ...page, requests: page.requests.filter((r) => r.taskId === taskId), phoneOnly: (page.phoneOnly ?? []).filter((r) => r.taskId === taskId) } : page;
   if (!p?.available || (!p.requests.length && !p.phoneOnly?.length)) return null;
-  const run = (id: string, fn: () => Promise<{ ok: boolean }>, ok: string, bad: string) =>
+  const run = (id: string, fn: () => Promise<{ ok: boolean }>, ok: string, bad: string, what = "") => {
+    setWorking(`${id}:${what}`);
     void fn()
       .then((x) => setNote({ id, ok: x.ok, text: x.ok ? ok : bad }))
-      .catch((e) => setNote({ id, ok: false, text: (e as Error).message }));
+      .catch((e) => setNote({ id, ok: false, text: (e as Error).message }))
+      .finally(() => setWorking(null));
+  };
   const phoneButton = (id: string) => (
-    <Button size="sm" tip={tr("Send your phone a notification that opens this approval (fingerprint or face)")} onClick={() => run(id, () => api.siteLoginsAskPhone(id), tr("Sent to your phone: tap the notification, then Approve (fingerprint or face)."), tr("Your phone did not get it: open Taskdesk on the phone (Settings › Passwords and keys)."))}>
+    <Button size="sm" busy={working === `${id}:phone`} tip={tr("Send your phone a notification that opens this approval (fingerprint or face)")} onClick={() => run(id, () => api.siteLoginsAskPhone(id), tr("Sent to your phone: tap the notification, then Approve (fingerprint or face)."), tr("Your phone did not get it: open Taskdesk on the phone (Settings › Passwords and keys)."), "phone")}>
       <I.phone /> {tr("Open on phone")}
     </Button>
   );
@@ -72,13 +85,14 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
     </Collapsible>
   );
   const dismissButton = (id: string) => (
-    <IconButton size="sm" className="login-request-x" label={tr("Remove")} tip={tr("Remove this request: the agent is told no")} onClick={() => run(id, () => api.siteLoginsDeny(id), tr("Removed."), tr("Could not remove it."))}>
+    <IconButton size="sm" className="login-request-x" label={tr("Remove")} tip={tr("Remove this request: the agent is told no")} disabled={working === `${id}:deny`} onClick={() => run(id, () => api.siteLoginsDeny(id), tr("Removed."), tr("Could not remove it."), "deny")}>
       <I.close />
     </IconButton>
   );
   const head = (id: string, title: string) => (
     <span className="login-request-head"><b>{title}</b>{dismissButton(id)}</span>
   );
+  const ways = (onMac?: boolean) => approvalWays(!!onMac, inElectron, clientOs());
   const status = (id: string) => note?.id === id && (note.ok ? <div className="hint">{note.text}</div> : <Notice tone="danger" inline>{note.text}</Notice>);
   return (
     <div className={`login-requests${taskId ? " in-chat" : ""}`} aria-label={tr("Approvals")}>
@@ -89,13 +103,13 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
             {detail(r.id, `${r.taskTitle} · ${r.items.join(", ")} · ${r.reason}`)}
           </span>
           <span className="login-request-actions">
-            {r.onMac && (
-              <Button variant="primary" size="sm" tip={tr("Approve with fingerprint or face: shows the unlock dialog on your computer now")} onClick={() => run(r.id, () => api.siteLoginsAskMac(r.id), tr("Sent to your computer: the unlock dialog opens there in a moment."), tr("Your computer is not connected or cannot approve this: use the phone."))}>
-                <I.fingerprint /> {tr("Approve")}
+            {ways(r.onMac).computer && (
+              <Button variant="primary" size="sm" busy={working === `${r.id}:mac`} tip={tr("Approve with fingerprint or face: shows the unlock dialog on your computer now")} onClick={() => run(r.id, () => api.siteLoginsAskMac(r.id), tr("Sent to your computer: the unlock dialog opens there in a moment."), tr("Your computer is not connected or cannot approve this: use the phone."), "mac")}>
+                <I.fingerprint /> {tr(ways(r.onMac).computer!)}
               </Button>
             )}
-            {/* In the desktop app, Touch ID is the way: no iPhone button next to it. */}
-            {!(inElectron && r.onMac) && phoneButton(r.id)}
+            {/* In the desktop app, the computer's own dialog is the way: no phone button next to it (approvalways.ts). */}
+            {ways(r.onMac).phone && phoneButton(r.id)}
           </span>
           {r.macError ? <Notice tone="danger" inline>{r.macError}</Notice> : status(r.id)}
         </div>
@@ -237,11 +251,10 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
   const storeUrl = st?.storeUrl || "";
   const menuItems = [
     ...(!connected ? [{ label: tr("Copy connect code"), run: () => void connectCode() }] : []),
-    ...(!connected && online ? [{ label: tr("Developer install on your computer"), run: () => void install() }] : []),
-    ...(connected && online ? [{ label: tr("Update & reload extension"), run: () => void install() }] : []),
+    // One developer-install item: the paired computer writes the files when it is online, else the ZIP is downloaded.
+    { label: connected && online ? tr("Update & reload extension") : tr("Developer install (load unpacked)"), run: () => void (online ? install() : download()) },
     ...(connected ? [{ label: tr("Reload extension"), run: () => void reloadExt() }] : []),
-    { label: tr("Download extension (.zip, developer install)"), run: () => void download() },
-    ...(connected ? [{ label: tr("Disconnect Chrome"), danger: true, confirm: tr("Click again: rotates token and disconnects"), run: () => void disconnect() }] : []),
+    ...(connected ? [{ label: tr("Disconnect Chrome"), danger: true, confirmTitle: tr("Disconnect Chrome?"), confirm: tr("Agents lose the Chrome connection until you connect it again. Its token is replaced."), run: () => void disconnect() }] : []),
   ];
 
   return (
@@ -252,7 +265,7 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
         <Badge tone={connected ? "ok" : "neutral"}>{badgeText}</Badge>
         {!connected && storeUrl && (
           <UiButton asChild variant="outline" size="sm" className={buttonClass("outline", "sm")}>
-            <a href={storeUrl} target="_blank" rel="noreferrer" data-tip={tr("Install the Taskdesk extension from the Chrome Web Store")}>
+            <a href={storeUrl} target="_blank" rel="noreferrer" data-tip={tr(st?.storeChannel === "beta" ? "Install Taskdesk Beta from the Chrome Web Store: this server is on the beta channel, so it gets new versions first" : "Install the Taskdesk extension from the Chrome Web Store")}>
               {tr("Add to Chrome")}
             </a>
           </UiButton>
@@ -265,6 +278,12 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
         <RowMenu label={tr("Your Chrome")} items={menuItems} />
         {busy && connected && <Shimmer className="small">{tr("Working…")}</Shimmer>}
       </div>
+      {connected && st?.legacyExtension && (
+        <div className="mrow-note">
+          {tr("Taskdesk for Chrome moved to a new Chrome Web Store listing. This one gets no more updates: install the new one, then connect it and remove the old one in chrome://extensions.")}{" "}
+          <a href={storeUrl || "https://chromewebstore.google.com/detail/ljjadddbmdjmcoiiekinpfhlcpadgmeh"} target="_blank" rel="noreferrer">{tr("Open the new listing")}</a>
+        </div>
+      )}
       {connected && st && st.claims.length > 0 && (
         <div className="mrow-note muted">
           {tr("In use: {list}", { list: st.claims.map((c) => `${c.label || tr("agent #{id}", { id: c.cid })}${c.title ? ` (${c.title})` : ""}`).join(" · ") })}
@@ -333,7 +352,7 @@ export function MacLogins() {
   };
   const missing = p.mac ? p.vaults.filter((v) => v.tier === "request" && !v.sealedMac) : [];
   const tip = p.mac
-    ? `${tr("Unlock on {host} approves logins on request · key {code}", { host: p.mac.host, code: p.mac.code })}${missing.length ? ` · ${tr("not yet for {names} (run the setup again)", { names: missing.map((v) => v.name).join(", ") })}` : ""}`
+    ? `${tr("Unlock on {host} approves logins on request · key {code}", { host: computerLabel(p.mac), code: p.mac.code })}${missing.length ? ` · ${tr("not yet for {names} (run the setup again)", { names: missing.map((v) => v.name).join(", ") })}` : ""}`
     : p.macToAdd
       ? tr("Open Taskdesk on your phone (Settings › Your computer) and confirm with your fingerprint or face")
       : tr("Link the phone app with this computer (Settings › Your computer): then approving on this computer works too");
@@ -345,7 +364,7 @@ export function MacLogins() {
         <Badge tone={p.mac ? (missing.length ? "bad" : "ok") : "neutral"}>{tr(p.mac ? (missing.length ? "Not all vaults" : "On this computer") : p.macToAdd ? "Waits for your phone" : "Phone only")}</Badge>
         <RowMenu
           label={tr("Website logins")}
-          items={p.mac ? [{ label: tr("Remove this computer"), danger: true, confirm: tr("Click again: your other devices keep approving"), run: () => void run(async () => (await api.siteLoginsRemoveMac(p.mac?.publicKey), tr("Removed: its copies are gone, your other devices keep approving. Pair again on the phone to add it back."))) }] : []}
+          items={p.mac ? [{ label: tr("Remove this computer"), danger: true, confirmTitle: tr("Remove this computer from website logins?"), confirm: tr("Its copies of your passwords are deleted. Your other devices keep approving."), run: () => void run(async () => (await api.siteLoginsRemoveMac(p.mac?.publicKey), tr("Removed: its copies are gone, your other devices keep approving. Pair again on the phone to add it back."))) }] : []}
         />
         {busy && <Shimmer className="small">{tr("Working…")}</Shimmer>}
       </div>
@@ -376,7 +395,7 @@ export function PendingComputerNotice({ onOpen }: { onOpen: () => void }) {
   const [error, setError] = useState("");
   const p = mac?.side === "server" ? mac.pending : null;
   if (!p || p.id === hidden) return null;
-  const name = p.hostName ?? p.name;
+  const name = computerLabel(p);
   const answer = async (allow: boolean) => {
     setBusy(true);
     setError("");
@@ -394,14 +413,14 @@ export function PendingComputerNotice({ onOpen }: { onOpen: () => void }) {
     try {
       localStorage.setItem(HIDDEN_PENDING, p.id);
     } catch {
-      // private window: hidden for this session only
+      // private browsing: hidden for this session only
     }
   };
   return (
     <div className="login-requests" aria-label={tr("Computer waiting for your OK")}>
       <div className="login-request">
         <span className="login-request-head">
-          <b>{tr("{name} waits for your OK to run your tasks", { name })}</b>
+          <b>{tr("{name} waits for your OK to run your chats", { name })}</b>
           <IconButton size="sm" className="login-request-x" label={tr("Hide")} tip={tr("Hide this notice (Your computer, ⇧D, still lists it)")} onClick={hide}>
             <I.close />
           </IconButton>
@@ -501,7 +520,7 @@ export function MacCmd({
   }, [clicked]);
   const shown = state ?? clicked ?? undefined;
   const ok = run?.exitCode === 0;
-  const name = mac?.side === "server" ? (mac.host ?? mac.paired?.name ?? tr("your computer")) : tr("your computer");
+  const name = mac?.side === "server" ? (mac.paired ? computerLabel({ ...mac.paired, label: mac.label ?? mac.paired.label, hostName: mac.host ?? mac.paired.hostName }) : tr("your computer")) : tr("your computer");
   const label = tr(shown?.state === "running" ? "Running on the computer…" : shown?.state === "queued" ? "Waits for the computer" : run ? "Run again on computer" : online ? "Run on computer" : "Approve for later");
   return (
     <div className={`cmd mac${run ? (ok ? " ok" : " failed") : ""}`}>
@@ -556,10 +575,14 @@ export function MacCmd({
   );
 }
 
+/** How long one Touch ID approval on the computer lasts (native/macguard.swift's list). */
+const GUARD_WINDOWS = [0, 15, 60, 120, 240, 480, 1440];
+const windowLabel = (m: number, tr: ReturnType<typeof useT>) => (m === 0 ? tr("Only this step") : m < 60 ? tr("{n} minutes", { n: m }) : m === 60 ? tr("1 hour") : tr("{n} hours", { n: m / 60 }));
+
 /** The Computer guard, a setting of the Mac: switched there, each time with Touch ID (the server only asks). */
 function MacGuard({ guard, online }: { guard: MacGuardState | null; online: boolean }) {
   const tr = useT();
-  const [busy, setBusy] = useState<"on" | "off" | "forget" | null>(null);
+  const [busy, setBusy] = useState<"on" | "off" | "forget" | "window" | null>(null);
   const [error, setError] = useState("");
   const go = async (what: "on" | "off" | "forget") => {
     setBusy(what);
@@ -573,9 +596,21 @@ function MacGuard({ guard, online }: { guard: MacGuardState | null; online: bool
       setBusy(null);
     }
   };
+  const setWindow = async (minutes: number) => {
+    setBusy("window");
+    setError("");
+    try {
+      await api.macGuardWindow(minutes);
+      await refreshMac();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
   const tip = !guard
     ? tr("Its state shows when the computer is connected")
-    : `${guard.on ? tr(guard.paired ? "Nothing runs on the computer for the server without your approval: unlock on the computer or on your paired phone" : "Nothing runs on the computer for the server without your approval: unlock on the computer") : tr("The server runs commands, sessions and tools on the computer without asking you")} · ${tr(guard.paired ? "Phone approvals on" : "Phone approvals off: phone app › Settings › Your computer › Link with your computer")}${guard.unpairQueued ? ` ${tr("(stopping, waits for the computer)")}` : ""}`;
+    : `${guard.on ? tr(guard.paired ? "Nothing runs on the computer for the server without your approval: unlock on the computer or on your paired phone" : "Nothing runs on the computer for the server without your approval: unlock on the computer") : tr("The server runs commands, chats and tools on the computer without asking you")} · ${tr(guard.paired ? "Phone approvals on" : "Phone approvals off: phone app › Settings › Your computer › Link with your computer")}${guard.unpairQueued ? ` ${tr("(stopping, waits for the computer)")}` : ""}`;
   const can = !!guard && online && guard.setOnMac;
   return (
     <div className="mrow" data-tip={tip}>
@@ -590,7 +625,20 @@ function MacGuard({ guard, online }: { guard: MacGuardState | null; online: bool
         )}
         <RowMenu label={tr("Approve commands first")} items={can && guard.paired ? [{ label: tr("Forget the phone"), run: () => void go("forget") }] : []} />
       </div>
-      {busy && <div className="mrow-note">{tr("Confirm on your computer (fingerprint, face or password)…")}</div>}
+      {guard?.on && can && guard.setWindow && (
+        <div className="mrow-main">
+          <span className="set-label">{tr("One approval on the computer lasts")}</span>
+          <Select
+            value={String(guard.window ?? 120)}
+            ariaLabel={tr("One approval on the computer lasts")}
+            tip={tr("The Touch ID sheet on your computer says this time, so you see what you approve")}
+            disabled={!!busy}
+            onChange={(v) => void setWindow(Number(v))}
+            options={GUARD_WINDOWS.map((m) => ({ value: String(m), label: windowLabel(m, tr) }))}
+          />
+        </div>
+      )}
+      {busy && busy !== "window" && <div className="mrow-note">{tr("Confirm on your computer (fingerprint, face or password)…")}</div>}
       {error && <div className="mrow-note bad">{error}</div>}
       {guard && online && !guard.setOnMac && <div className="mrow-note">{tr("Update Taskdesk on your computer to switch the guard there.")}</div>}
     </div>
@@ -602,7 +650,7 @@ let logWish = false;
 export const openMacLog = () => void (logWish = true);
 
 /** ⇧D: the Mac channel. */
-export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: () => void; onImport?: () => void; /** right under the paired computers: Computer use */ top?: ReactNode; /** this computer's own rows (the desktop app's private side) */ thisComputer?: ReactNode }) {
+export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: () => void; onImport?: () => void; /** right under the paired computers: Computer use */ top?: ReactNode; /** this computer's own rows (keep awake) */ thisComputer?: ReactNode }) {
   const tr = useT();
   const tn = useTN();
   const mac = useMac();
@@ -637,7 +685,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
   }, []);
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (keyAway()) return;
+      if (keyAway() || inOverlay(e)) return;
       // An open ⓘ card takes Esc first (it closes only the card).
       if (e.key !== "Escape" || rowMenuOpen() || document.querySelector(".infotip.open")) return;
       e.preventDefault();
@@ -698,7 +746,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
             {waiting.map((p) => (
               <div className="mac-pending" key={p.id}>
                 <span>
-                  {tn(rows.length ? "{name} waits for your OK to run your tasks (as another computer). Allow it if it is yours." : "{name} waits for your OK to run your tasks. Allow it if it is yours.", { name: <b>{p.hostName ?? p.name}</b> })}
+                  {tn(rows.length ? "{name} waits for your OK to run your chats (as another computer). Allow it if it is yours." : "{name} waits for your OK to run your chats. Allow it if it is yours.", { name: <b>{computerLabel(p)}</b> })}
                 </span>
                 <Button variant="primary" size="sm" tip={tr("Trust this computer: agents can run commands on it")} onClick={() => void act(() => api.macPairing(true, p.id), { pendingGone: p.id })}>
                   {tr("Allow")}
@@ -714,7 +762,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
                   <div className="mrow" key={p.id}>
                     <div className="mrow-main">
                       <span className="team-state bad" />
-                      <span className="set-label">{p.hostName ?? p.name}</span>
+                      <span className="set-label">{computerLabel(p)}</span>
                       <Badge>{tr("Refused")}</Badge>
                       <span className="mrow-actions">
                         <Button size="sm" tip={tr("Trust it after all: it connects within a minute")} onClick={() => void act(() => api.macPairing(true, p.id), { refusedGone: p.id })}>
@@ -743,7 +791,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
                 <div className="mrow" key={m.id} data-tip={`${tr("Agents run a command on your computer only when it concerns that machine; the computer connects by itself while Taskdesk runs on it")}${rows.length > 1 ? ` · ${tr(m.primary ? "Default: agents use it when they name no computer" : "Agents use it when they name it")}` : ""}`}>
                   <div className="mrow-main">
                     <span className={`team-state ${m.online ? "ok" : "wait"}`} />
-                    <span className="set-label">{m.host ?? m.name}</span>
+                    <span className="set-label">{computerLabel(m)}</span>
                     <Badge>{tr(computerName(m.platform ?? "mac"))}</Badge>
                     <Badge tone={m.online ? "ok" : "neutral"}>{tr(m.online ? "Connected" : "Offline")}</Badge>
                     {rows.length > 1 && m.primary && <Badge>{tr("Default")}</Badge>}
@@ -752,7 +800,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
                       label={tr("Computer")}
                       items={[
                         ...(rows.length > 1 && !m.primary ? [{ label: tr("Make default"), run: () => void act(() => api.macPrimary(m.id), {}) }] : []),
-                        { label: tr("Forget this computer"), danger: true, confirm: tr("Click again to forget"), run: () => void act(() => api.macUnpair(m.id), { unpaired: m.id }) },
+                        { label: tr("Forget this computer"), danger: true, confirm: true, run: () => void act(() => api.macUnpair(m.id), { unpaired: m.id }) },
                       ]}
                     />
                   </div>
@@ -778,7 +826,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
             {thisComputer}
             {/* What agents may do there without you. */}
             <SetGroup title={tr("Security")}>
-              <div className="mrow set-row" data-tip={tr("Commands of your agents (shell syntax and file writes too), named actions and moves of a task to your computer run at once, without a card. Offline, they wait for the computer · A")}>
+              <div className="mrow set-row" data-tip={tr("Commands of your agents (shell syntax and file writes too), named actions and moves of a chat to your computer run at once, without a card. Offline, they wait for the computer · A")}>
                 <Label htmlFor="mac-auto" className="set-label">
                   {tr("Run on my {cw} without asking", { cw: cwT })} <Kbd hint>A</Kbd>
                 </Label>
@@ -787,6 +835,8 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
               {/* The Computer guard is the Mac's (Touch ID decides there); a Windows or Linux computer has none. */}
               {rows.some((m) => (m.platform ?? "mac") === "mac") && <MacGuard guard={s.guard ?? null} online={s.online} />}
             </SetGroup>
+            {/* Computer guard grants that still run, with End now (approved on the phone or with Touch ID). */}
+            <LiveAccesses kind="computer" />
 
             <Collapsible asChild open={logOpen} onOpenChange={setLogOpen}>
               <div className="mgroup mac-log">
@@ -833,10 +883,10 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
 /** What "I'm closing my computer" says it did. */
 export const closingText = (r: { moving: number; working: number }, cw: string) =>
   r.moving === 0
-    ? t("No task runs on your {cw}: close it whenever you like.", { cw: t(cw) })
+    ? t("No chat runs on your {cw}: close it whenever you like.", { cw: t(cw) })
     : !r.working
-      ? t(r.moving === 1 ? "Moving 1 task to this server." : "Moving {n} tasks to this server.", { n: r.moving })
-      : t(r.working === 1 ? (r.moving === 1 ? "Moving 1 task to this server: the working one finishes its step, pushes and goes on here (up to a minute)." : "Moving {n} tasks to this server: the working one finishes its step, pushes and goes on here (up to a minute).") : "Moving {n} tasks to this server: the {w} working ones finish their step, pushes and goes on here (up to a minute).", { n: r.moving, w: r.working });
+      ? t(r.moving === 1 ? "Moving 1 chat to this server." : "Moving {n} chats to this server.", { n: r.moving })
+      : t(r.working === 1 ? (r.moving === 1 ? "Moving 1 chat to this server: the working one finishes its step, pushes and goes on here (up to a minute)." : "Moving {n} chats to this server: the working one finishes its step, pushes and goes on here (up to a minute).") : "Moving {n} chats to this server: the {w} working ones finish their step, pushes and goes on here (up to a minute).", { n: r.moving, w: r.working });
 
 /** "I'm closing my computer" (server/closing.ts): every task there moves to this server. C. */
 function ClosingRow({ cw }: { cw: string }) {
@@ -860,9 +910,9 @@ function ClosingRow({ cw }: { cw: string }) {
     return () => window.removeEventListener("keydown", on);
   }, [close]);
   return (
-    <div className="mrow set-row" data-tip={tr("Every task on your {cw} finishes its current step, pushes its work to its branch and goes on on this server. No new tasks go there until it connects again · C", { cw: tr(cw) })}>
+    <div className="mrow set-row" data-tip={tr("Every chat on your {cw} finishes its current step, pushes its work to its branch and goes on on this server. No new chats go there until it connects again · C", { cw: tr(cw) })}>
       <span className="set-label">
-        {note ?? tr("Closing your {cw}? Move its tasks here first", { cw: tr(cw) })} <Kbd>C</Kbd>
+        {note ?? tr("Closing your {cw}? Move its chats here first", { cw: tr(cw) })} <Kbd>C</Kbd>
       </span>
       <Button size="sm" onClick={close}>
         {tr("I'm closing my {cw}", { cw: tr(cw) })}
@@ -873,11 +923,11 @@ function ClosingRow({ cw }: { cw: string }) {
 
 // English here (App.tsx's ⌘K reads it too); translated where it shows.
 export const USE_MAC: [UseMac, string, string][] = [
-  ["off", "Off", "New tasks always start on this server"], // i18n-ignore: translated at render
+  ["off", "Off", "New chats always start on this server"], // i18n-ignore: translated at render
   // i18n-ignore: translated at render
-  ["busy", "When the server is busy", "A new task or a message to an idle task goes to your computer while the server is busy (CPU over 80 % for 5 min, under 20 % of its memory free) and your computer has room (its CPU and memory under 80 %, fewer tasks there than your limit)"],
+  ["busy", "When the server is busy", "A new chat or a message to an idle chat goes to your computer while the server is busy (CPU over 80 % for 5 min, under 20 % of its memory free) and your computer has room (its CPU and memory under 80 %, fewer chats there than your limit)"],
   // i18n-ignore: translated at render
-  ["prefer", "Prefer my computer", "New tasks and messages to idle tasks go to your computer whenever it has room"],
+  ["prefer", "Prefer my computer", "New chats and messages to idle chats go to your computer whenever it has room"],
 ];
 
 /** "Use my computer" (server/placement.ts): when new turns go to the paired computer. U steps through the choices. */
@@ -928,7 +978,7 @@ function UseMacRow({ cw }: { cw: string }) {
   const saveMax = useCallback((next: number | null) => {
     const was = maxRef.current;
     if (next === was) return;
-    const label = next === null ? t("Tasks on my computer at once: no limit") : t("Tasks on my computer at once: {n}", { n: next });
+    const label = next === null ? t("Chats on my computer at once: no limit") : t("Chats on my computer at once: {n}", { n: next });
     record(label, () => {
       setMax(was);
       if (was !== null) {
@@ -997,14 +1047,14 @@ function UseMacRow({ cw }: { cw: string }) {
   const tip = hint ? tr(hint) : "";
   return (
     <>
-      <div className="mrow set-row" data-tip={tr("{tip}. Bots, workflows, browser work and folders with work that is not pushed stay on this server · U", { tip })}>
+      <div className="mrow set-row" data-tip={tr("{tip}. Bots, scheduled chats, browser work and folders with work that is not pushed stay on this server · U", { tip })}>
         <span className="set-label">
-          {tr("Use my {cw} for tasks", { cw: tr(cw) })} <Kbd>U</Kbd>
+          {tr("Use my {cw} for chats", { cw: tr(cw) })} <Kbd>U</Kbd>
         </span>
         {mode === null ? (
           <Skeleton shape="block" className="mtop-skel-seg" />
         ) : (
-          <Segmented as="span" label={tr("Use my {cw} for tasks", { cw: tr(cw) })} value={mode} options={USE_MAC.map(([m, label]) => ({ value: m, label: tr(label) }))} onChange={pick} />
+          <Segmented as="span" label={tr("Use my {cw} for chats", { cw: tr(cw) })} value={mode} options={USE_MAC.map(([m, label]) => ({ value: m, label: tr(label) }))} onChange={pick} />
         )}
       </div>
       {mode && mode !== "off" && (
@@ -1012,12 +1062,12 @@ function UseMacRow({ cw }: { cw: string }) {
           className="mrow set-row"
           data-tip={
             max === null
-              ? tr("No task-count limit on your {cw}; its CPU and memory are still checked · − + 0", { cw: tr(cw) })
-              : tr("When this many of your tasks work on your {cw}, new ones stay on this server or wait for room. Its CPU and memory are checked too · − + 0", { cw: tr(cw) })
+              ? tr("No limit on the number of chats on your {cw}; its CPU and memory are still checked · − + 0", { cw: tr(cw) })
+              : tr("When this many of your chats work on your {cw}, new ones stay on this server or wait for room. Its CPU and memory are checked too · − + 0", { cw: tr(cw) })
           }
         >
           <span className="set-label">
-            {tr("Tasks on my {cw} at once", { cw: tr(cw) })} <Kbd>−</Kbd> <Kbd>+</Kbd> <Kbd>0</Kbd>
+            {tr("Chats on my {cw} at once", { cw: tr(cw) })} <Kbd>−</Kbd> <Kbd>+</Kbd> <Kbd>0</Kbd>
           </span>
           <span className="mac-tasks-step">
             {max !== null && (
@@ -1030,7 +1080,7 @@ function UseMacRow({ cw }: { cw: string }) {
                   className="mac-tasks-num"
                   type="text"
                   inputMode="numeric"
-                  aria-label={tr("Tasks on my {cw} at once", { cw: tr(cw) })}
+                  aria-label={tr("Chats on my {cw} at once", { cw: tr(cw) })}
                   value={draft}
                   onChange={(e) => setDraft(e.target.value.replace(/\D+/g, "").slice(0, 3))}
                   onBlur={commitDraft}
@@ -1055,7 +1105,7 @@ function UseMacRow({ cw }: { cw: string }) {
             )}
             <Segmented
               as="span"
-              label={tr("Task limit on my {cw}", { cw: tr(cw) })}
+              label={tr("Chat limit on my {cw}", { cw: tr(cw) })}
               value={max === null ? "none" : "limit"}
               options={[
                 { value: "limit", label: tr("Limit") },
@@ -1119,7 +1169,7 @@ export function ComputerPlacement() {
   useEffect(() => void refreshMac(), []);
   if (!p || p.windowsOnly) return null;
   return (
-    <SetGroup title={tr("Where new tasks run")}>
+    <SetGroup title={tr("Where new chats run")}>
       <UseMacRow cw={p.cw} />
     </SetGroup>
   );

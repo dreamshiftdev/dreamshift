@@ -7,19 +7,16 @@
 .settings .settings-group + .settings-group { margin-top: 16px; }
 .settings .settings-group-name { padding: 0 8px 4px; font-size: var(--fs-2xs); font-weight: 600; color: var(--ink-faint); }
 .settings .settings-item { gap: 9px; height: 30px; padding: 0 8px; border-radius: var(--radius-sm); font-size: var(--fs-md); }
-.settings .settings-item.sel { background: var(--action); color: var(--on-action); font-weight: 500; }
-.settings .settings-item.sel .settings-item-state, .settings .settings-item.sel .settings-item-keys { color: color-mix(in srgb, var(--on-action) 75%, transparent); }
-.settings .settings-item.sel .settings-item-state.warn { color: var(--on-action); font-weight: 600; }
-.settings .settings-item.sel:hover { background: var(--action); }
+.settings .settings-item.sel { background: var(--sidebar-sel); color: var(--ink); font-weight: 500; }
+.settings .settings-item.sel:hover { background: var(--sidebar-sel); }
 
-/* Icon tiles: a white glyph on its group's colour, as in the system settings (one colour per group: You blue, AI purple,
-   Access green, Devices orange, Taskdesk gray). A tile without a group (the welcome tour) takes the primary colour. */
+/* Icon tiles use a white glyph on their group's colour. Ungrouped tiles use the primary action colour. */
 .set-tile { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--radius-xs); color: var(--on-action); background: var(--action); }
 .set-tile svg { width: 13px; height: 13px; stroke-width: 2.2; }
 .set-tile[data-group] { color: var(--on-tile); }
 .set-tile[data-group="preferences"] { background: var(--tile-blue); }
 .set-tile[data-group="ai agents"] { background: var(--tile-purple); }
-.set-tile[data-group="connections"] { background: var(--tile-green); }
+.set-tile[data-group="connections"] { background: #000; } /* design-lint: allow a black Connections icon background in both themes */
 .set-tile[data-group="taskdesk"] { background: var(--tile-orange); }
 
 /* The account card */
@@ -29,10 +26,9 @@
 .settings-me-pic svg { width: 13px; height: 13px; }
 .settings.beside .settings-me-pic { width: 18px; height: 18px; }
 
-/* The page on the right: a large title over grouped boxes on a soft page */
-/* Light: a white list on the left, the page a faint gray so its white boxes still stand out */
-.settings .settings-nav { background: var(--bg); }
-.settings .settings-pane { background: color-mix(in srgb, var(--surface-hover) 55%, var(--bg)); }
+/* The page on the right: a large title over grouped boxes on the same white/sidebar polarity as the main app */
+.settings .settings-nav { background: var(--sidebar); }
+.settings .settings-pane { background: var(--bg); }
 .settings .settings-pane-inner { max-width: 720px; padding: 22px 36px 56px; gap: 18px; }
 .settings .mpage-head h2 { margin: 0; font-size: var(--fs-3xl); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
 .settings .mpage-sub { font-size: var(--fs-sm); color: var(--ink-faint); }
@@ -110,7 +106,9 @@
 .settings .pcard .pcard-pick > .pcard-keys, .settings .pcard .acct-checked { display: none; }
 .settings .pcard .acct-note { font-size: var(--fs-xs); color: var(--ink-faint); text-align: right; }
 .settings .pcard .ubar { gap: 3px; font-size: var(--fs-xs); }
-.settings .pcard .ubar-top > span + span { display: none; }
+.settings .pcard .ubar-top > span:not(:first-child) { display: none; }
+.settings .pcard .ubar-top { flex-wrap: nowrap; }
+.settings .pcard .ubar-top > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .settings .pcard .pcard-menu { top: 50%; transform: translateY(-50%); }
 /* A narrow card (a small window, the phone, Settings beside a sidebar) stacks the usage under the name: by the card's
    own width, not the window's, so the name never shrinks to "c…". */
@@ -153,7 +151,7 @@
 .settings .pcard .acct-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; }
 /* A fold of whole groups (Usage › Details): the head is a box of its own, the groups follow it when open */
 .settings .set-adv-groups { display: flex; flex-direction: column; gap: 18px; }
-.settings .set-adv-groups > .set-adv-head { background: var(--bg); border-radius: var(--radius-lg); }
+.settings .set-adv-groups > .set-adv-head { background: var(--bg); border-radius: var(--radius-lg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent); }
 .settings .set-adv-groups > .set-adv-body { display: flex; flex-direction: column; gap: 18px; }
 .settings .set-adv-groups > .set-adv-body[hidden] { display: none; }
 

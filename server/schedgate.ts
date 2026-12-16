@@ -56,13 +56,13 @@ export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, tas
     let out = '';
     let err = '';
     let timedOut = false;
-    child.stdout?.on('data', (d: Buffer) => {
-      out += d.toString();
+    child.stdout?.setEncoding('utf8').on('data', (d: string) => {
+      out += d;
       if (out.length <= 64_000) return;
       // A skip line the trim cuts off still counts: it stays in front of the kept end.
       out = (SKIP_LINE.test(out) ? `${SKIP_MARKER}\n` : '') + out.slice(-64_000);
     });
-    child.stderr?.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-8_000)));
+    child.stderr?.setEncoding('utf8').on('data', (d: string) => (err = (err + d).slice(-8_000)));
     let settled = false;
     let late: NodeJS.Timeout | undefined;
     const finish = (code: number | null) => {
@@ -195,5 +195,5 @@ export function workflowEnd(lastText: string, openCards: number, prior?: { statu
  *  quietFyi setting): the run also decides itself whether a report is worth a place under Needs you. */
 export const quietNote = (n: string, fyi = false) =>
   fyi
-    ? `\n\n[Taskdesk: you decide whether ${n} must see this run. Needs you is only for what ${n} must act on, decide or would want to know now: a decision or approval, a risk, money, a message from a person to answer, something that went wrong and needs ${n}. Routine work done as planned, a short FYI, nothing new: end with a last line that starts with "${QUIET_PREFIX}" (e.g. "${QUIET_PREFIX} merged #12, nothing else needs ${n}.") and no tool call; a short report above that line may stay, ${n} can read it in the chat, and the task stays in Workflows. When the run could not do its work (blocked, a tool, login or access failed), end with one line that starts with "${FAILED_PREFIX}" and the reason, and no card: after ${FAIL_PAUSE} failed runs in a row Taskdesk pauses this job and asks ${n} once. Any other end shows this task to ${n} under Needs you.]`
-    : `\n\n[Taskdesk: when this run has nothing for ${n}, end with one line that starts with "${QUIET_PREFIX}" (e.g. "${QUIET_PREFIX} no new mail since 09:00.") and no tool call; the task then stays in Workflows. When the run could not do its work (blocked, a tool, login or access failed), end with one line that starts with "${FAILED_PREFIX}" and the reason, and no card: after ${FAIL_PAUSE} failed runs in a row Taskdesk pauses this job and asks ${n} once. Any other end shows this task to ${n} under Needs you.]`;
+    ? `\n\n[Taskdesk: you decide whether ${n} must see this run. Needs you is only for what ${n} must act on, decide or would want to know now: a decision or approval, a risk, money, a message from a person to answer, something that went wrong and needs ${n}. Routine work done as planned, a short FYI, nothing new: end with a last line that starts with "${QUIET_PREFIX}" (e.g. "${QUIET_PREFIX} merged #12, nothing else needs ${n}.") and no tool call; a short report above that line may stay, ${n} can read it in the chat, and the chat stays in Scheduled. When the run could not do its work (blocked, a tool, login or access failed), end with one line that starts with "${FAILED_PREFIX}" and the reason, and no card: after ${FAIL_PAUSE} failed runs in a row Taskdesk pauses this schedule and asks ${n} once. Any other end shows this chat to ${n} under Needs you.]`
+    : `\n\n[Taskdesk: when this run has nothing for ${n}, end with one line that starts with "${QUIET_PREFIX}" (e.g. "${QUIET_PREFIX} no new mail since 09:00.") and no tool call; the chat then stays in Scheduled. When the run could not do its work (blocked, a tool, login or access failed), end with one line that starts with "${FAILED_PREFIX}" and the reason, and no card: after ${FAIL_PAUSE} failed runs in a row Taskdesk pauses this schedule and asks ${n} once. Any other end shows this chat to ${n} under Needs you.]`;

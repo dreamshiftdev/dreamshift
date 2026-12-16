@@ -13,6 +13,8 @@ export type ViewTask = {
   asking?: boolean | null;
   remindAt?: number | null;
   workflow?: { jobs: unknown[] } | null;
+  bot?: unknown;
+  channel?: unknown;
 };
 
 /**
@@ -23,7 +25,7 @@ export const needsYou = (t: ViewTask) =>
   !!t.asking || (!t.busy && t.status !== 'working' && !!t.pending && t.pending !== 'reply');
 
 /**
- * 1. Archived without a schedule: Archived. (Archive does not stop a workflow; "End this workflow" does.)
+ * 1. Archived without a schedule: Archived. (Archive does not stop a workflow; "End this schedule" does.)
  * 2. A running task without an open card stays in Working, including when a reminder is set.
  * 3. Hidden until later: Reminders.
  * 4. Needs the person: Needs input (also a workflow, also while its agent works on with a card open).
@@ -51,6 +53,14 @@ export const botAway = (t: ViewTask & { bot?: unknown }, view: View, botsOn: boo
   botsOn && !!t.bot && view === 'workflows' && !needsYou(t);
 
 /**
+ * Taskdesk's fixed Bots (the Personal Assistant's chat and the Inbox manager) have no row in the lists between their
+ * turns; they live in Bots. Like every Bot they show in Working while they work and in Needs you when they need the
+ * person (a card, a stop). A reply to read is not enough: the assistant answers in its messenger and the manager in the
+ * Inbox, where the person reads it. One rule for the web and the phones' list (server/fixedbots.ts).
+ */
+export const fixedBotListed = (t: ViewTask, now = Date.now()) => viewOf(t, now) === 'working' || needsYou(t);
+
+/**
  * The nightly care task (`quiet`, server retro.ts) is not listed in Needs you or Working while it has nothing for the
  * person: its report and its run stay in its chat, Scheduled and Settings › Maintenance. An open card, an error, a usage
  * limit or a stop shows like any task's. The web lists it again while a search runs.
@@ -62,7 +72,21 @@ export const quietAway = (t: ViewTask & { quiet?: boolean }, view: View) =>
 export const needsYouShown = (t: ViewTask & { quiet?: boolean }, now = Date.now()) => needsYou(t) && !quietAway(t, viewOf(t, now));
 
 /** The people side of a task (multiplayer): its owner, and for a Bot its team, manager and who it asks. */
-export type PeopleTask = { owner?: string; followers?: string[]; bot?: { team?: string[]; manager?: string | null; notify?: 'manager' | 'team' } | null };
+export type PeopleTask = {
+  owner?: string;
+  followers?: string[];
+  bot?: { team?: string[]; manager?: string | null; notify?: 'manager' | 'team' } | null;
+  ownerOffer?: { to: string; taken?: boolean } | null;
+};
+
+/** A standing offer of this task (or Bot) to `person` that they have not taken yet (server handover.ts). */
+export const offeredTo = (t: PeopleTask, person: string) => !!t.ownerOffer && t.ownerOffer.to === person && !t.ownerOffer.taken;
+
+/** The list a task is in for `person` (null: single-user): a teammate's task offered to them is in their Needs you,
+ *  wherever it is for its owner (archived, a reminder, working): it waits for their Take it over or No. The same in
+ *  the phone apps (`TeamRule.viewFor`, `Store.viewFor`) and the server's badge (push.ts). */
+export const viewFor = (t: ViewTask & PeopleTask, person: string | null, now = Date.now()): View =>
+  person && t.owner !== person && offeredTo(t, person) ? 'input' : viewOf(t, now);
 
 /** A task a Bot started follows the Bot's manager and team (server store.ts `followersOf`): it is theirs to watch too. */
 export const follows = (t: PeopleTask, person: string) => !!t.followers?.includes(person);
@@ -84,4 +108,5 @@ export function needsPerson(t: PeopleTask, person: string): boolean {
 /** Archive on a task with a schedule sends it back to Scheduled (its runs go on): the buttons say so. */
 export const archiveLabel = (t: ViewTask) => (t.workflow?.jobs.length ? 'Back to Scheduled' : 'Archive');
 /** The same as a translation key for the web (web/i18n.ts): "Archive##verb" reads "Archive" in English, the verb in German. */
-export const archiveKey = (t: ViewTask) => (t.workflow?.jobs.length ? 'Back to Scheduled' : 'Archive##verb');
+// A Bot's chat goes back to the Bots list (its wake-ups go on); "End Bot" is what stops it.
+export const archiveKey = (t: ViewTask) => (t.bot && !t.channel ? 'Back to Bots' : t.workflow?.jobs.length ? 'Back to Scheduled' : 'Archive##verb');

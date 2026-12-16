@@ -11,6 +11,7 @@ import { pausedTip, runJobNow, toggleJob } from './jobs.tsx';
 import { isMine } from './team.ts';
 import { getLang, langLocale, t, useT } from './i18n.ts';
 import { STATUS_LABEL, sortWork, type WorkItem, type WorkStatus } from './worklist.ts';
+import { safeHref } from './links.ts';
 import { Button, Dot, Empty, IconButton, Segmented } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 
@@ -40,13 +41,13 @@ function ItemRow({ task, w, onRemove }: { task: Task; w: WorkItem; onRemove: (w:
   const facts = [w.from && tr('from {who}', { who: w.from }), w.status === 'done' && w.doneAt ? tr('done {when}', { when: since(w.doneAt) }) : since(w.createdAt)].filter(Boolean).join(' · ');
   return (
     <div className={`work-item ${w.status}`} data-testid="work-item">
-      <IconButton size="xs" className={`work-dot ${w.status}`} label={tr('Move to {status}', { status: tr(STATUS_LABEL[next]) })} tip={tr('{now} · click: {next}', { now: tr(STATUS_LABEL[w.status]), next: tr(STATUS_LABEL[next]) })} onClick={() => (record(tr('Moved “{title}” to {status}', { title: w.title.slice(0, 40), status: tr(STATUS_LABEL[next]) }), () => api.setWork(task.id, { id: w.id, status: w.status })), set(task, { id: w.id, status: next }))}>
+      <IconButton size="sm" className={`work-dot ${w.status}`} label={tr('Move to {status}', { status: tr(STATUS_LABEL[next]) })} tip={tr('{now} · click: {next}', { now: tr(STATUS_LABEL[w.status]), next: tr(STATUS_LABEL[next]) })} onClick={() => (record(tr('Moved “{title}” to {status}', { title: w.title.slice(0, 40), status: tr(STATUS_LABEL[next]) }), () => api.setWork(task.id, { id: w.id, status: w.status })), set(task, { id: w.id, status: next }))}>
         {w.status === 'done' ? <I.check /> : null}
       </IconButton>
       <div className="work-body">
         <div className="work-title">
-          {w.url ? (
-            <a href={w.url} target="_blank" rel="noreferrer">
+          {safeHref(w.url) ? (
+            <a href={safeHref(w.url)!} target="_blank" rel="noreferrer">
               {w.title}
             </a>
           ) : (
@@ -88,14 +89,14 @@ function RoutineRow({ task, j }: { task: Task; j: WorkflowJob }) {
           onClick={() => setOpen(!open)}
           onDoubleClick={() => {
             if (!mine) return;
-            const name = window.prompt(tr('Name of this scheduled job'), title);
-            if (name !== null) (record(tr('Renamed the job “{title}”', { title }), () => api.nameJob(task.id, j.id, j.title ?? '')), void api.nameJob(task.id, j.id, name));
+            const name = window.prompt(tr('Name of this schedule'), title);
+            if (name !== null) (record(tr('Renamed the schedule “{title}”', { title }), () => api.nameJob(task.id, j.id, j.title ?? '')), void api.nameJob(task.id, j.id, name));
           }}
         >
           <I.chevron />
           <Dot tone={endTone(j.last?.end)} size="sm" className="work-last-dot" label={tr('Last run: {text}', { text: lastText(j) })} tip={tr('Last run: {text}', { text: lastText(j) })} />
           <span className="work-rtitle">{title}</span>
-          {j.paused ? <span className="work-rtag">{tr('paused')}</span> : j.failures ? <span className="work-rtag warn" data-tip={tr('Runs in a row that ended with Failed:; at 3 the job pauses')}>{tr('{n} failed', { n: j.failures })}</span> : null}
+          {j.paused ? <span className="work-rtag">{tr('paused')}</span> : j.failures ? <span className="work-rtag warn" data-tip={tr('Runs in a row that ended with Failed:; at 3 the schedule pauses')}>{tr('{n} failed', { n: j.failures })}</span> : null}
         </button>
         <span className="work-ricons">
           <IconButton size="sm" label={tr('Run now')} disabled={!mine || !!task.busy} tip={task.busy ? tr('The agent is working') : tr('Run now: a run at once, without the gate; the schedule stays · ⇧F')} onClick={() => runJobNow(task, j)}>

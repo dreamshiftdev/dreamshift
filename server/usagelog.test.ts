@@ -3,6 +3,7 @@
 // classifier's answer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -71,6 +72,22 @@ test('reading Usage mid-response still counts the message once', () => {
   assert.deepEqual(outputs(), [50]);
   u.flushUsage();
   assert.deepEqual(outputs(), [50]);
+});
+
+test('a stop right after a response keeps its row (#2734)', () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-usagelog-exit-'));
+  try {
+    // A process of its own: the row is still in the 20 s wait when it exits, as when the service stops right away.
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+      const u = await import('./usagelog.ts');
+      u.observeUsage({ task: 'stopped', kind: 'task' }, ${JSON.stringify(msg('msg_stop', 42))});
+      process.exit(0);
+    `], { cwd: import.meta.dirname, env: { ...process.env, TASKDESK_DATA: data }, timeout: 30_000 });
+    const lines = fs.readdirSync(path.join(data, 'usage')).flatMap((f) => fs.readFileSync(path.join(data, 'usage', f), 'utf8').split('\n').filter(Boolean));
+    assert.deepEqual(lines.map((l) => [JSON.parse(l).task, JSON.parse(l).o]), [['stopped', 42]]);
+  } finally {
+    fs.rmSync(data, { recursive: true, force: true });
+  }
 });
 
 // Claude Code sends one message per content block of a response, each with the same usage (the response's whole input
@@ -217,6 +234,14 @@ test('what you pay, split: per provider; the work per day, person and task (plan
     assert.deepEqual(s.perTask.map((x) => [x.id, x.label, x.cost]), [['bbbbbbbb', 'bbbbbbbb', 60], ['aaaaaaaa', 'Build it', 23]]);
     assert.deepEqual(s.perPerson.map((x) => [x.id, x.cost]), [['alice', 60], ['bob', 23]]);
     assert.equal(s.perPerson.reduce((a, x) => a + x.cost, 0), s.perDay.reduce((a, d) => a + d.cost, 0));
+    // Who worked on which day: the same work per person, and every token (local models and Antigravity too).
+    assert.deepEqual(s.perDay[1].byPerson, { alice: 60, bob: 23 });
+    assert.deepEqual(s.perDay[0].byPerson, {});
+    assert.deepEqual(s.perDay[1].tokensByPerson, { alice: 3e6 + 100, bob: 1e6 + 2e6 + 1e6 + 300 });
+    assert.deepEqual(s.perPerson.map((x) => [x.id, x.tokens]), [['alice', 3e6 + 100], ['bob', 4e6 + 300]]);
+    // What was paid splits per person and day the same way, and its tokens are the same.
+    for (const d of s.actual.perDay) assert.ok(Math.abs(Object.values(d.byPerson).reduce((x, y) => x + y, 0) - d.cost) < 1e-9);
+    assert.deepEqual(s.actual.perDay[1].tokensByPerson, s.perDay[1].tokensByPerson);
     assert.ok(Math.abs(s.perTask.reduce((a, x) => a + x.share, 0) - 1) < 1e-9);
     // A plan of a provider without a recorded call still counts, at nothing per call.
     const unused = u.costSplit([], [{ vendor: 'openai', inPeriod: 0 }], { from: t - 3 * 86_400_000, to: t });
@@ -284,4 +309,34 @@ test('summary category: a deleted task counts as "other", an existing task witho
   assert.equal(u.categoryFor(t.id), undefined);
   assert.equal(u.categoryFor('gone1234'), 'other');
   assert.equal(u.categoryFor('k:orchestrator'), 'other');
+});
+
+test('actual cost allocates recorded subscription fees by account or owner and keeps unused fees visible', () => {
+  const t = Date.parse('2026-12-01T10:00:00Z');
+  const base = { t, k: 'task' as const, m: 'claude-opus-5-5', i: 0, o: 1e6, cr: 0, cw: 0 };
+  const costs = u.costSplit([
+    { ...base, task: 'build', p: 'alice', a: 'shared' },
+    { ...base, task: 'review', p: 'bob', a: 'shared', o: 3e6 },
+    { ...base, task: 'api', p: 'bob', v: 'anthropic' },
+    { ...base, task: 'local', p: 'bob', v: 'ollama' },
+  ], [
+    { id: 'shared', owner: 'company', vendor: 'claude', inPeriod: 40 },
+    { owner: 'alice', vendor: 'google', inPeriod: 12 },
+    { owner: 'bob', vendor: 'openai', inPeriod: 8 },
+  ], {
+    from: t - 86_400_000, to: t,
+    antigravity: [{ t, p: 'alice', task: 'mobile', antigravityTokens: 25 }, { t, p: 'alice', task: 'research', antigravityTokens: 75 }],
+  });
+  assert.equal(costs.work, 100);
+  assert.equal(costs.actual.work, 80);
+  assert.deepEqual(costs.actual.perTask.map(({ id, cost }) => [id, cost]), [
+    ['review', 30], ['api', 20], ['build', 10], ['research', 9], ['mobile', 3], ['k:unassigned-plan', 8],
+  ]);
+  assert.deepEqual(costs.actual.perPerson.map(({ id, cost }) => [id, cost]), [['bob', 58], ['alice', 22]]);
+  assert.deepEqual(costs.actual.perDay.map(({ byProvider }) => byProvider), [
+    { codex: 4 }, { anthropic: 20, claude: 40, antigravity: 12, codex: 4 },
+  ]);
+  const total = (rows: { cost: number }[]) => rows.reduce((sum, { cost }) => sum + cost, 0);
+  assert.equal(total(costs.providers), total(costs.actual.perDay));
+  assert.equal(total(costs.actual.perPerson), total(costs.actual.perTask));
 });

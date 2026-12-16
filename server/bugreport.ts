@@ -30,7 +30,10 @@ import { getProvider } from './providers.ts';
 
 export const SCHEMA = 'taskdesk.bug-report/1';
 export const DEFAULT_REPORT_URL = 'https://reports.taskdesk.dev/api/taskdesk-reports';
-/** Where an agent takes a report on GitHub (the preferred way): issues and pull requests of the open-source repo. */
+/** Where Report it (via Email) ends up: the team's receiver (`TASKDESK_REPORT_URL`) mails each report there. */
+export const SUPPORT_EMAIL = 'support@taskdesk.dev';
+
+/** Where an agent takes a report on GitHub (the preferred way): issues of the open-source repo. */
 export const reportRepo = (env: Record<string, string | undefined> = process.env) => env.TASKDESK_REPORT_REPO?.trim() || 'taskdeskdev/taskdesk';
 export const TEXT_MAX = 5000;
 export const SCREENSHOT_MAX_BYTES = 1_500_000;
@@ -87,9 +90,23 @@ const OCTET = '(?:25[0-5]|2[0-4]\\d|[01]?\\d\\d?)';
 // Not a version after a name (a browser version after its name).
 const IPV4 = new RegExp(`(?<![A-Za-z0-9.])(?<![A-Za-z]/)(?:${OCTET}\\.){3}${OCTET}(?!\\.?[A-Za-z0-9])`, 'g');
 const IPV6 = /(?<![A-Za-z0-9:.])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![\w:])|(?<![A-Za-z0-9:.])(?:[0-9a-f]{1,4}:){1,6}:[0-9a-f]{0,4}(?::[0-9a-f]{1,4}){0,5}(?![\w:])/gi;
+/** A Windows home folder (C:\Users\<name>, d:/users/<name>, or JSON-escaped with doubled backslashes) or a WSL home
+ *  seen from Windows (\\wsl.localhost\<distro>\home\<name>, \\wsl$\…): the drive or share goes too, so only ~ is left. */
+const WINDOWS_HOME = /\b[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+[^\\/\s'"]+|\\{2,}wsl(?:\.localhost|\$)\\+[^\\\s'"]+\\+home\\+[^\\\s'"]+/gi;
 const URL_PASSWORD = /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^:\s/@"']*:)(?!\[secret\])([^\s/@"']+)@/g;
 const AUTH_SCHEME = /\b((?:[Bb]earer|Basic)\s+)(?!\[secret\])([^\s"',;]{8,})/g;
-const KEY_VALUE = /\b([A-Za-z0-9_-]*?(?:api[_-]?key|token|secret|password|passwd|pass|authorization|cookie|session)["']?\s*[:=]\s*(?:(?:Bearer|Basic)\s+)?)(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;]{6,}))/gi;
+// A name that ends in _PWD / -PWD (MYSQL_PWD) is a password; a plain PWD or OLDPWD is the shell's folder.
+const KEY_VALUE = /\b([A-Za-z0-9_-]*?(?:api[_-]?key|token|secret|password|passwd|pass|[_-]pwd|authorization|cookie|session)["']?\s*[:=]\s*(?:(?:Bearer|Basic)\s+)?)(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;]{6,}))/gi;
+// A secret flag with a space before its value, as command lines write it ("--password hunter2"; the `=` form is
+// KEY_VALUE's). The flag's name ends in the secret word ("--admin-password", "--github-token"), so "--max-tokens 4096"
+// and "--token-count 5" stay; a next flag is no value. keytool writes one dash ("-storepass", "-srckeypass").
+const SECRET_FLAG = /(?<![\w-])(--(?:[a-z0-9]+-)*(?:password|passwd|secret|token|api-?key|apikey)(?![\w-])\s+|-(?:src|dest)?(?:store|key)pass\s+)(?:"([^"\r\n]*)"|'([^'\r\n]*)'|(?!\[secret\]|-)([^\s"',;]+))/gi;
+// "gh secret set NAME --body X" (or -b X, --body=X): the secret's value.
+const GH_SECRET = /(\bgh\s+secret\s+set\b[^\r\n]*?\s(?:--body|-b)(?:\s+|=))(?:"([^"\r\n]*)"|'([^'\r\n]*)'|(?!\[secret\]|-)([^\s"',;]+))/g;
+// A .netrc entry, on one line or several: "machine host login name password X" (also "default …").
+const NETRC = /(\b(?:machine\s+\S+|default)(?:\s+(?:login|account|port)\s+\S+)*\s+password\s+)(?!\[secret\])(\S+)/g;
+// curl's "-u name:password" / "--user name:password": the password part. Only after curl: "docker run -u 1000:1000" is ids.
+const CURL_USER = /(\bcurl\b[^\r\n]*?\s(?:-u\s*|--user[\s=]+)["']?[^\s:"']*:)(?!\[secret\])([^\s"']+)/g;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The words this install knows that would name someone or something: people, logins, Linux users, homes, hosts. */
@@ -124,6 +141,9 @@ export function knownWords(): string[] {
   return [...words].sort((a, b) => b.length - a.length);
 }
 
+/** A masked value keeps its quotes. */
+const quoted = (_: string, before: string, dq?: string, sq?: string) => (dq !== undefined ? `${before}"[secret]"` : sq !== undefined ? `${before}'[secret]'` : `${before}[secret]`);
+
 /** A text as it may leave: secrets, emails, phone numbers, IPs, tailnet names and the known words replaced. */
 export function mask(text: string, known: string[] = knownWords()): string {
   let t = text;
@@ -132,9 +152,14 @@ export function mask(text: string, known: string[] = knownWords()): string {
     t = t.replace(new RegExp(w.includes('/') ? escape(w) : `(?<![A-Za-z0-9])${escape(w)}(?![A-Za-z0-9])`, 'gi'), label);
   }
   return t
+    .replace(WINDOWS_HOME, '~')
     .replace(/\/(?:home|Users)\/[^/\s'"]+/g, '~')
     .replace(URL_PASSWORD, '$1[secret]@')
-    .replace(KEY_VALUE, (_, prefix: string, dq?: string, sq?: string) => (dq !== undefined ? `${prefix}"[secret]"` : sq !== undefined ? `${prefix}'[secret]'` : `${prefix}[secret]`))
+    .replace(SECRET_FLAG, quoted)
+    .replace(GH_SECRET, quoted)
+    .replace(NETRC, '$1[secret]')
+    .replace(CURL_USER, '$1[secret]')
+    .replace(KEY_VALUE, quoted)
     .replace(AUTH_SCHEME, '$1[secret]')
     .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[email]')
     .replace(/\b[\w-]+(?:\.[\w-]+)*\.ts\.net\b/gi, '[host].ts.net')
@@ -159,7 +184,7 @@ export function watchServiceLog() {
     console[level] = (...args: unknown[]) => {
       try {
         const text = args.map((a) => (a instanceof Error ? `${a.name}: ${a.message}\n${a.stack ?? ''}` : typeof a === 'string' ? a : safeJson(a))).join(' ');
-        serviceLines.push({ at: Date.now(), text: text.slice(0, 2000) });
+        serviceLines.push({ at: Date.now(), text: mask(text, []).slice(0, 2000) }); // masked before the cut: a cut secret keeps no part
         if (serviceLines.length > 300) serviceLines.splice(0, serviceLines.length - 300);
       } catch {
         // never break logging
@@ -208,17 +233,20 @@ export function clientErrorsOf(person: string | null, now = Date.now(), dataDir 
 
 // ---------- the task's technical trail ----------
 
-/** The steps of a task, without what anyone wrote: tool names and failures, errors, statuses, the orchestrator's reasons. */
-export function trailOf(events: ChatEvent[], max = 40): string[] {
+/** The steps of a task, without what anyone wrote: tool names and failures, errors, statuses, the orchestrator's reasons.
+ *  Each text is masked before it is cut, so a secret at the cut keeps no part of it. */
+export function trailOf(events: ChatEvent[], max = 40, masked?: (s: string) => string): string[] {
+  const known = masked ? [] : knownWords();
+  const cut = (s: string, n: number) => (masked ?? ((t: string) => mask(t, known)))(s).slice(0, n);
   const lines: string[] = [];
   for (const ev of events) {
     const at = new Date(ev.at).toISOString().slice(11, 19);
     if (ev.kind === 'user') lines.push(`${at} message (${ev.by ?? 'person'}${ev.mode ? `, ${ev.mode}` : ''})`);
     else if (ev.kind === 'assistant') lines.push(`${at} agent text (${ev.text.length} chars)`);
-    else if (ev.kind === 'tool') lines.push(`${at} tool ${ev.name}${ev.isError ? ` FAILED: ${(ev.summary ?? '').slice(0, 300)}` : ''}`);
-    else if (ev.kind === 'error') lines.push(`${at} ERROR ${ev.text.slice(0, 1500)}`);
-    else if (ev.kind === 'status') lines.push(`${at} status ${ev.text.slice(0, 300)}`);
-    else if (ev.kind === 'orchestrator') lines.push(`${at} orchestrator ${ev.action}${ev.reason ? `: ${ev.reason.slice(0, 300)}` : ''}`);
+    else if (ev.kind === 'tool') lines.push(`${at} tool ${ev.name}${ev.isError ? ` FAILED: ${cut(ev.summary ?? '', 300)}` : ''}`);
+    else if (ev.kind === 'error') lines.push(`${at} ERROR ${cut(ev.text, 1500)}`);
+    else if (ev.kind === 'status') lines.push(`${at} status ${cut(ev.text, 300)}`);
+    else if (ev.kind === 'orchestrator') lines.push(`${at} orchestrator ${ev.action}${ev.reason ? `: ${cut(ev.reason, 300)}` : ''}`);
     else if (ev.kind === 'ask') lines.push(`${at} card${ev.proposal ? ` (${ev.proposal.kind})` : ''}${ev.answered ? ' answered' : ev.closed ? ' closed' : ''}`);
     else if (ev.kind === 'done') lines.push(`${at} done card`);
     else if (ev.kind === 'activity') lines.push(`${at} ${ev.act}`);
@@ -345,9 +373,9 @@ export function buildReport(input: BuildInput): Report {
     created_at: new Date(now).toISOString(),
     kind: input.kind === 'idea' ? 'idea' : 'bug',
     source: input.source ?? 'manual',
-    text: m((input.text ?? '').trim().slice(0, TEXT_MAX)),
+    text: m((input.text ?? '').trim()).slice(0, TEXT_MAX),
   };
-  if (input.summary?.trim()) report.summary = m(input.summary.trim().slice(0, 500));
+  if (input.summary?.trim()) report.summary = m(input.summary.trim()).slice(0, 500);
   const contact = input.contact?.trim();
   if (contact && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(contact) && contact.length <= 254) report.contact = contact;
   if (include.system) {
@@ -366,14 +394,14 @@ export function buildReport(input: BuildInput): Report {
       status: task.status,
       pending: task.pending ?? null,
       age_min: Math.round((now - task.createdAt) / 60_000),
-      ...(include.errors && lastError ? { error: m(lastError.text.slice(0, 4000)) } : {}),
-      ...(include.steps ? { steps: trailOf(events).map(m) } : {}),
+      ...(include.errors && lastError ? { error: m(lastError.text).slice(0, 4000) } : {}),
+      ...(include.steps ? { steps: trailOf(events, 40, m) } : {}),
     };
   }
   if (include.errors) {
     // The client's performance lines go after its errors, each marked `perf:` (the schema stays as the receiver knows it).
-    const perf = (input.clientPerf ?? []).filter((x) => typeof x === 'string' && x.trim()).slice(-PERF_LINES).map((x) => `perf: ${x.slice(0, PERF_LINE_MAX)}`);
-    const client = [...clientErrorsOf(input.person), ...(input.clientErrors ?? []).filter((x) => typeof x === 'string').slice(-10).map((x) => x.slice(0, 2000)), ...perf].map(m);
+    const perf = (input.clientPerf ?? []).filter((x) => typeof x === 'string' && x.trim()).slice(-PERF_LINES).map((x) => `perf: ${m(x).slice(0, PERF_LINE_MAX)}`);
+    const client = [...clientErrorsOf(input.person).map(m), ...(input.clientErrors ?? []).filter((x) => typeof x === 'string').slice(-10).map((x) => m(x).slice(0, 2000)), ...perf];
     const service = serviceLinesFor(task?.id).map(m);
     if (client.length || service.length) report.errors = { ...(client.length ? { client } : {}), ...(service.length ? { service } : {}) };
   }
@@ -532,11 +560,11 @@ export function offerReport(taskId: string, source: Exclude<ReportSource, 'manua
   addEvent(taskId, {
     kind: 'ask',
     question: 'Report this error to the Taskdesk team?',
-    context: `${source === 'orchestrator' ? 'Taskdesk noticed a problem' : 'Taskdesk hit an error'}: ${short}\n\nOn GitHub (the preferred way) an agent opens a public issue in ${reportRepo()} by its contribution guide and, when it can, a pull request with the fix; it asks you to sign in to GitHub first if needed and shows you the text before it posts. Or send the report privately to the Taskdesk team. Either way it holds the error with its stack trace, the versions and this task's technical steps (no chat text), with keys, emails, names, addresses and hosts masked.`,
+    context: `${source === 'orchestrator' ? 'Taskdesk noticed a problem' : 'Taskdesk hit an error'}: ${short}\n\nVia GitHub, an agent writes a public issue in ${reportRepo()} with steps to reproduce it and shows it to you before it posts; it signs you in to GitHub first if needed and changes no code.${reportUrl() ? ` Via Email, Taskdesk sends it to ${SUPPORT_EMAIL}, not public; no mail account needed.` : ''} Either way it holds the error with its stack trace, the versions and this chat's technical steps (no chat text), with keys, emails, names, addresses and hosts masked.`,
     options: [
-      { label: 'Report it', reply: 'bug-github', description: `On GitHub: a new task opens an issue in ${reportRepo()} and, when it can, a pull request with the fix (public, shown to you first)` },
-      ...(reportUrl() ? [{ label: 'Send privately', reply: 'bug-send', description: 'Only to the Taskdesk team, not public', more: true }] : []),
-      { label: 'See it first', reply: 'bug-look', description: 'Opens the report: what goes along, a screenshot and your note' },
+      { label: 'Report it (via GitHub)', reply: 'bug-github', description: `A new chat writes a public issue in ${reportRepo()} for you to review; no fork, no code change` },
+      ...(reportUrl() ? [{ label: 'Report it (via Email)', reply: 'bug-send', description: `To ${SUPPORT_EMAIL}, not public` }] : []),
+      { label: 'Show me how the report will look first', reply: 'bug-look', description: 'Opens the report: what goes along, a screenshot and your note' },
       { label: 'Not now', reply: 'bug-no' },
       { label: 'Never ask', reply: 'bug-never', description: 'No more offers; Report a bug still works (⌘K)', more: true },
     ],
@@ -558,8 +586,8 @@ export function offerDraft(taskId: string, kind: ReportKind, title: string, body
   const task = getTask(taskId);
   if (!task || task.incognito) return { ok: false, why: 'no task' };
   const known = knownWords();
-  const t = mask(title.replace(/\s+/g, ' ').trim().slice(0, 200), known);
-  const b = mask(body.trim().slice(0, TEXT_MAX), known);
+  const t = mask(title.replace(/\s+/g, ' ').trim(), known).slice(0, 200);
+  const b = mask(body.trim(), known).slice(0, TEXT_MAX);
   if (!t) return { ok: false, why: 'title: the issue title' };
   if (!b) return { ok: false, why: 'text: the issue text in Markdown' };
   const person = task.owner ?? null;
@@ -568,10 +596,11 @@ export function offerDraft(taskId: string, kind: ReportKind, title: string, body
   const what = kind === 'idea' ? 'idea' : 'bug report';
   const card = addEvent(taskId, {
     kind: 'ask',
-    question: `Send this ${what} to the Taskdesk team on GitHub?`,
-    context: `**${t}**\n\n${b}\n\n---\n\nSend posts it as a public issue in ${reportRepo()} with your GitHub account, exactly as shown (keys, emails, names and hosts are masked). A new task posts it and, when it can, opens a pull request. To change it, write what to change.`,
+    question: `Report this ${what} to the Taskdesk team?`,
+    context: `**${t}**\n\n${b}\n\n---\n\nVia GitHub, a new chat posts it as a public issue in ${reportRepo()} with your GitHub account, exactly as shown (keys, emails, names and hosts are masked).${reportUrl() ? ` Via Email, Taskdesk sends exactly this text to ${SUPPORT_EMAIL}, not public.` : ''} To change it, write what to change.`,
     options: [
-      { label: 'Send', reply: 'report-send', description: `Post it in ${reportRepo()} (public)` },
+      { label: 'Report it (via GitHub)', reply: 'report-send', description: `Post it in ${reportRepo()} (public)` },
+      ...(reportUrl() ? [{ label: 'Report it (via Email)', reply: 'report-email', description: `To ${SUPPORT_EMAIL}, not public` }] : []),
       { label: 'Not now', reply: 'report-no', description: 'Nothing is posted' },
     ],
     links: [],
@@ -596,4 +625,52 @@ export async function answerOffer(taskId: string, reportId: string, choice: stri
   if (overLimit(s.person)) return { status: 429, body: { error: `At most ${PER_HOUR} reports an hour. Try again later.` }, close: false };
   const sent = await sendReport({ person: s.person, offerId: s.id, text: note, client, task: getTask(taskId) }, fetcher);
   return { status: 200, body: { ok: true, report: { id: sent.id, status: sent.status } }, close: true };
+}
+
+/** The report as a GitHub issue (title and Markdown body): what the fallback buttons of the report dialog copy and
+ *  prefill, when neither the agent's GitHub issue nor the email to support goes (sending off, offline). The preview's
+ *  report is already masked by the server. */
+type PreviewReport = {
+  kind?: string; text?: string; summary?: string;
+  app?: { version?: string; commit?: string | null; mode?: string };
+  system?: { os?: string; release?: string; arch?: string; node?: string; claude_code?: string | null };
+  client?: { platform?: string; version?: string };
+  task?: { engine?: string; model?: string; status?: string; error?: string; steps?: string[] };
+  errors?: { client?: string[]; service?: string[] };
+};
+
+const firstLine = (s: string | undefined) => (s ?? '').split('\n').map((x) => x.trim()).find(Boolean) ?? '';
+
+export function issueOf(r: PreviewReport): { title: string; body: string } {
+  const idea = r.kind === 'idea';
+  const head = firstLine(r.text) || firstLine(r.summary) || (idea ? 'Idea' : 'Bug');
+  const title = head.length > 120 ? `${head.slice(0, 119)}…` : head;
+  const out: string[] = [];
+  const section = (name: string, lines: (string | undefined | null | false)[], code = false) => {
+    const l = lines.filter((x): x is string => !!x);
+    if (!l.length) return;
+    out.push(`### ${name}`, code ? '```\n' + l.join('\n') + '\n```' : l.join('\n'), '');
+  };
+  section(idea ? 'The idea' : 'What happened', [r.text?.trim()]);
+  section('Error', [r.summary], true);
+  const a = r.app ?? {}, s = r.system ?? {}, c = r.client ?? {};
+  section('Versions', [
+    a.version && `- Taskdesk ${a.version}${a.commit ? ` (${a.commit})` : ''}${a.mode ? `, ${a.mode}` : ''}`,
+    s.os && `- ${[s.os, s.release, s.arch].filter(Boolean).join(' ')}${s.node ? `, Node ${s.node}` : ''}${s.claude_code ? `, Claude Code ${s.claude_code}` : ''}`,
+    c.platform && `- Client: ${[c.platform, c.version].filter(Boolean).join(' ')}`,
+  ]);
+  if (r.task) section('Steps', [...(r.task.steps ?? []).slice(-30), r.task.error && `Last error: ${r.task.error}`], true);
+  const lines = [...(r.errors?.service ?? []), ...(r.errors?.client ?? [])].slice(-10);
+  section('Error lines', lines, true);
+  return { title, body: out.join('\n').trim() };
+}
+
+/** GitHub's "new issue" page with the title and body filled in. The address stays under GitHub's limit: the body is
+ *  cut (with a note) when the address would get too long. */
+export function prefilledIssueUrl(repo: string, issue: { title: string; body: string }, max = 7000): string {
+  const base = `https://github.com/${repo}/issues/new?title=${encodeURIComponent(issue.title)}&body=`;
+  let body = issue.body;
+  const note = '\n\n_(cut: the rest did not fit into the address)_';
+  while (body && base.length + encodeURIComponent(body).length > max) body = body.slice(0, Math.floor(body.length * 0.8));
+  return base + encodeURIComponent(body === issue.body ? body : body + note);
 }

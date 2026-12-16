@@ -14,7 +14,8 @@ process.on('exit', () => fs.rmSync(data, { recursive: true, force: true }));
 fs.writeFileSync(
   path.join(data, 'people.json'),
   JSON.stringify({
-    people: [{ id: 'ana', name: 'Ana', logins: ['ana@example.com'], linuxUser: 'td-ana', admin: true, git: { name: 'Ana', email: 'ana@example.com' }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' }],
+    people: [{ id: 'ana', name: 'Ana', logins: ['ana@example.com'], linuxUser: 'td-ana', admin: true, git: { name: 'Ana', email: 'ana@example.com' }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' },
+      { id: 'bob', name: 'Bob', logins: ['bob@example.com'], linuxUser: 'td-bob', admin: false, git: { name: 'Bob', email: 'bob@example.com' }, gateway: { port: 7401 }, accountOrder: [], allowAgentWake: 'no' }],
   }),
 );
 const people = await import('./people.ts');
@@ -121,4 +122,26 @@ test("keybindingsOf keeps only well-formed keys of the person (Settings › Keyb
   assert.deepEqual(keybindingsOf({ "task.archive": "⇧E", "tasks.palette": "", bad: "X", "Task.Up": "X", "task.long": "x".repeat(41), "task.num": 3 }), { "task.archive": "⇧E", "tasks.palette": "" });
   assert.deepEqual(keybindingsOf(null), {});
   assert.deepEqual(keybindingsOf(["task.archive"]), {});
+});
+
+test("botsShown reads the person's own Show Bots, not the one of the scope it runs in", () => {
+  delete process.env.TASKDESK_BOTS;
+  settings.saveSettings({ bots: false }, 'ana');
+  settings.saveSettings({ bots: true }, null);
+  // Outside Ana's scope (a check for her from server code): her switch, not the server's.
+  assert.equal(settings.botsShown('ana'), false);
+  assert.equal(settings.botsShown(null), true);
+  // Inside her scope: the server's own flag stays the server's.
+  assert.equal(settings.asPerson('ana', () => settings.botsShown(null)), true);
+  assert.equal(settings.asPerson('ana', () => settings.botsShown('ana')), false);
+  settings.saveSettings({ bots: true }, 'ana');
+  assert.equal(settings.botsShown('ana'), true);
+});
+
+test('two people using the same provider id keep independent usage caps', () => {
+  settings.saveSettings({ providerCaps: { codex: { fiveHour: 60 } } }, 'ana');
+  settings.saveSettings({ providerCaps: { codex: { fiveHour: 90 } } }, 'bob');
+  settings.saveSettings({ providerCaps: {} }, 'bob');
+  assert.equal(settings.getSettings('ana').providerCaps?.codex.fiveHour, 60);
+  assert.deepEqual(settings.getSettings('bob').providerCaps, {});
 });

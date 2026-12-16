@@ -1,12 +1,13 @@
-// Settings › Chat apps › Telegram (and the other messengers besides WhatsApp): talk to your Taskdesk agent from a messenger
+// Settings › Messenger apps › Telegram (and the other messengers besides WhatsApp): talk to your Taskdesk agent from a messenger
 // (server/channels.ts, one adapter per messenger). Three steps on one page: connect the bot (its key), link your own
 // account (a one-time code you send to the bot once), and who may write. docs/channels.md.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ChannelId, type ChannelStatus } from "./api.ts";
 import { SetAdvanced, SetFoot, SetGroup, SetRow, SetTitle } from "./Settings.tsx";
-import { Notice, Button, Badge, SkeletonRows } from "./ui.tsx";
+import { Notice, Button, Badge, Shimmer, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { t, tNodes, useT, useTN } from "./i18n.ts";
+import { useConfirm } from "./ConfirmDialog.tsx";
 
 /** What differs per messenger: the words, the key field and the steps to get it. */
 type Spec = {
@@ -44,7 +45,7 @@ export const MESSENGERS: Partial<Record<ChannelId, Spec>> = {
   // The English words stay here; MessengerPage translates them as it shows them (tr), so a language change shows at once.
   telegram: {
     label: "Telegram",
-    intro: "Talk to your personal assistant from Telegram. You make a Telegram bot of your own (free, one minute with @BotFather), connect it here, and link your Telegram account to it. The assistant answers there, with the same access as your tasks.",
+    intro: "Talk to your personal assistant from Telegram. You make a Telegram bot of your own (free, one minute with @BotFather), connect it here, and link your Telegram account to it. The assistant answers there, with the same access as your chats.",
     keys: [{ name: "token", label: "Bot token", placeholder: "123456789:AA…" }], // i18n-ignore: tr() at render
     linkTaps: true,
     commands: () => tNodes("{new} starts a fresh chat, {stop} stops the agent, {help} lists them", { new: <b>/new</b>, stop: <b>/stop</b>, help: <b>/help</b> }),
@@ -68,7 +69,7 @@ export const MESSENGERS: Partial<Record<ChannelId, Spec>> = {
   },
   slack: {
     label: "Slack",
-    intro: "Talk to your personal assistant in a direct message in Slack. You add a small Slack app of your own to your workspace (two minutes, from the link below), connect it here, and link your Slack account to it. The assistant answers there, with the same access as your tasks.",
+    intro: "Talk to your personal assistant in a direct message in Slack. You add a small Slack app of your own to your workspace (two minutes, from the link below), connect it here, and link your Slack account to it. The assistant answers there, with the same access as your chats.",
     keys: [
       { name: "app", label: "App-level token", placeholder: "xapp-1-…" }, // i18n-ignore: tr() at render
       { name: "bot", label: "Bot token", placeholder: "xoxb-…" }, // i18n-ignore: tr() at render
@@ -102,7 +103,7 @@ export const MESSENGERS: Partial<Record<ChannelId, Spec>> = {
   },
   discord: {
     label: "Discord",
-    intro: "Talk to your personal assistant in a direct message in Discord. You make a Discord bot of your own (free, two minutes in Discord's developer portal), connect it here, add it to one of your servers and link your Discord account to it. The assistant answers there, with the same access as your tasks.",
+    intro: "Talk to your personal assistant in a direct message in Discord. You make a Discord bot of your own (free, two minutes in Discord's developer portal), connect it here, add it to one of your servers and link your Discord account to it. The assistant answers there, with the same access as your chats.",
     keys: [{ name: "token", label: "Bot token", placeholder: "MTA…" }], // i18n-ignore: tr() at render
     linkTaps: false,
     commands: () => tNodes("{new} starts a fresh chat, {stop} stops the agent, {help} lists them", { new: <b>/new</b>, stop: <b>/stop</b>, help: <b>/help</b> }),
@@ -135,7 +136,7 @@ export const MESSENGERS: Partial<Record<ChannelId, Spec>> = {
   },
   email: {
     label: "Email",
-    intro: "Talk to your personal assistant by email. You give it a new mailbox of its own (at Gmail, iCloud, Fastmail, GMX, …), connect it here with an app password, and link your own address. The assistant answers your mails in the same thread, with the same access as your tasks.",
+    intro: "Talk to your personal assistant by email. You give it a new mailbox of its own (at Gmail, iCloud, Fastmail, GMX, …), connect it here with an app password, and link your own address. The assistant answers your mails in the same thread, with the same access as your chats.",
     keys: [
       { name: "address", label: "Mailbox address", placeholder: "agent@example.com", text: true }, // i18n-ignore: tr() at render
       { name: "password", label: "App password", placeholder: "abcd efgh ijkl mnop", tip: "It stays on this server, readable only by Taskdesk" }, // i18n-ignore: tr() at render
@@ -191,21 +192,26 @@ export function channelStateText(s: Pick<ChannelStatus, "state" | "bot" | "linke
 
 /** The line on top of every personal assistant channel page: this is the assistant's own channel, not one of the
  * person's accounts. Agents that read the person's own mail or Slack and write drafts live in the Inbox. */
-export function AssistantNote({ mail }: { mail?: boolean }) {
+export function AssistantNote({ mail, inboxOn }: { mail?: boolean; inboxOn?: boolean }) {
   const tr = useT();
   const tn = useTN();
   const marks = { title: <b>{tr("Personal assistant channel.")}</b>, inbox: <a href="#/inbox">{tr("Inbox")}</a> };
   return (
     <Notice tone="info" as="p" className="pa-note">
-      {mail
-        ? tn("{title} The assistant has this mailbox for itself and writes here only with you and the people you allow. Not your own mailbox: agents that read your own mail and Slack and write drafts for you are set up in the {inbox} › Channels and style.", marks)
-        : tn("{title} The assistant has this account for itself and writes here only with you and the people you allow. Not your own accounts: agents that read your own mail and Slack and write drafts for you are set up in the {inbox} › Channels and style.", marks)}
+      {inboxOn
+        ? mail
+          ? tn("{title} The assistant has this mailbox for itself and writes here only with you and the people you allow. Not your own mailbox: agents that read your own mail and Slack and write drafts for you are set up in the {inbox} › Channels and style.", marks)
+          : tn("{title} The assistant has this account for itself and writes here only with you and the people you allow. Not your own accounts: agents that read your own mail and Slack and write drafts for you are set up in the {inbox} › Channels and style.", marks)
+        : mail
+          ? tn("{title} The assistant has this mailbox for itself and writes here only with you and the people you allow.", marks)
+          : tn("{title} The assistant has this account for itself and writes here only with you and the people you allow.", marks)}
     </Notice>
   );
 }
 
-export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChanged: () => void; flash: (m: string) => void }) {
+export function MessengerPage({ id, onChanged, flash, inboxOn }: { id: ChannelId; onChanged: () => void; flash: (m: string) => void; inboxOn?: boolean }) {
   const tr = useT();
+  const [confirmUi, ask] = useConfirm();
   const tn = useTN();
   const spec = MESSENGERS[id]!;
   const name = tr(spec.label);
@@ -284,9 +290,9 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
   const connect = async () => {
     if (await run(api.channelSetup(id, Object.fromEntries(spec.keys.map((k) => [k.name, (keys[k.name] ?? "").trim()]))), tr("{name} connected.", { name }))) setKeys({});
   };
-  const unlink = () => {
+  const unlink = async () => {
     const what = kind === "mailbox" ? tr("the mailbox's app password") : kind === "app" ? tr("the app's token") : tr("the bot's token");
-    if (!window.confirm(tr("Disconnect {name}? Taskdesk forgets {what} and who may write. Connect it again any time.", { name, what }))) return;
+    if (!(await ask({ title: tr("Disconnect {name}?", { name }), body: tr("Taskdesk forgets {what} and who may write. Connect it again any time.", { what }), action: tr("Disconnect") }))) return;
     void run(api.channelUnlink(id), tr("{name} disconnected.", { name }));
   };
   const saveAllow = (list: string[]) => run(api.channelAllow(id, list), tr("Saved who may write to the assistant."));
@@ -335,10 +341,10 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
         }
       >
         <span data-testid="ch-state">
-          <Badge tone={state.tone || "neutral"}>{state.text}</Badge>
+          <Badge tone={state.tone || "neutral"}>{state.text.endsWith("…") ? <Shimmer>{state.text}</Shimmer> : state.text}</Badge>
         </span>
       </SetTitle>
-      <AssistantNote mail={spec.email} />
+      <AssistantNote mail={spec.email} inboxOn={inboxOn} />
 
       {!st.bot ? (
         <SetGroup title={tr(spec.connectTitle)}>
@@ -376,10 +382,11 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
           <SetRow
             label={<span className="mono">{spec.botWord(st.bot)}{st.team ? <span className="ch-id"> · {st.team}</span> : null}</span>}
           >
-            <Badge tone={st.state === "connected" ? "ok" : st.state === "error" ? "bad" : "neutral"}>{st.state === "connected" ? tr("Connected") : st.state === "error" ? tr("Problem") : tr("Connecting…")}</Badge>
-            <Button size="sm" onClick={unlink} disabled={busy} tip={tr("Forget the bot's token and who may write")}>
+            <Badge tone={st.state === "connected" ? "ok" : st.state === "error" ? "bad" : "neutral"}>{st.state === "connected" ? tr("Connected") : st.state === "error" ? tr("Problem") : <Shimmer>{tr("Connecting…")}</Shimmer>}</Badge>
+            <Button size="sm" onClick={() => void unlink()} disabled={busy} tip={tr("Forget the bot's token and who may write")}>
               {tr("Disconnect")}
             </Button>
+            {confirmUi}
           </SetRow>
           {st.error && <Notice tone="danger" inline as="p" className="mrow">{st.error}</Notice>}
         </SetGroup>

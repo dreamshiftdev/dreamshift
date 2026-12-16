@@ -106,11 +106,16 @@ cat > "$PLIST" <<PL
 </dict></plist>
 PL
 # The service runs server/ directly: a restart is needed only when that code, the dependencies or this job changed.
-# A UI-only update keeps it (and the tasks on this Mac) running; the open window reloads itself from dist/.
-SERVICE_STAMP="$(cat "$PLIST" package.json pnpm-lock.yaml; find server electron/server.cjs -type f ! -name '*.test.ts' | LC_ALL=C sort | xargs cat)"
+# A UI-only update keeps it (and the tasks on this Mac) running; the open window reloads itself from dist/. The web/ and
+# kit/ files the service imports are its code too (scripts/service-files.mjs); when that list cannot be made, it restarts.
+# shellcheck source=scripts/update-channel.sh
+. "$ROOT/scripts/update-channel.sh"
+SHARED_OK=1
+td_service_files "$ROOT" || SHARED_OK=0
+SERVICE_STAMP="$(cat "$PLIST" package.json pnpm-lock.yaml; find server electron/server.cjs ${TD_SERVICE_FILES[@]+"${TD_SERVICE_FILES[@]}"} -type f ! -name '*.test.ts' -print0 | LC_ALL=C sort -z | xargs -0 cat)"
 SERVICE_STAMP="$(printf '%s' "$SERVICE_STAMP" | shasum | cut -c1-40)"
 SERVICE_STAMP_FILE="$HOME/.taskdesk/service.build"
-if [ "${FORCE_SERVICE:-0}" != 1 ] && [ "$(cat "$SERVICE_STAMP_FILE" 2>/dev/null)" = "$SERVICE_STAMP" ] && launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
+if [ "${FORCE_SERVICE:-0}" != 1 ] && [ "$SHARED_OK" = 1 ] && [ "$(cat "$SERVICE_STAMP_FILE" 2>/dev/null)" = "$SERVICE_STAMP" ] && launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
   ok "Service: unchanged, keeps running"
 elif [ -n "${TASKDESK_RESTART_MARK:-}" ]; then
   # Run through the Mac channel (run_on_mac, a card's "Run on Mac"): the service carries that channel, so restarting
@@ -196,12 +201,18 @@ if [ "${TASKDESK_SIGNED_LOGINS:-1}" != 0 ] && [ "$(cat "$LOGINS_APP.build" 2>/de
     | grep -o "\"browser_download_url\": *\"https://[^\"]*/$LNAME\"" | head -1 | sed 's/.*"\(https:[^"]*\)"$/\1/')"
   if [ -n "$LURL" ]; then
     LTMP="$(mktemp -d)"
+    # Each tool's whole output is read first and matched after: under pipefail, `tool | grep -q` fails when grep stops
+    # at the first match and the tool then dies of SIGPIPE (exit 141), which refused every good helper.
+    LAPP="$LTMP/x/TaskdeskLogins.app"
     if curl -fsSL --max-time 120 "$LURL" -o "$LTMP/h.zip" && ditto -x -k "$LTMP/h.zip" "$LTMP/x" \
-      && codesign --verify --strict "$LTMP/x/TaskdeskLogins.app" 2>/dev/null \
-      && codesign -dv "$LTMP/x/TaskdeskLogins.app" 2>&1 | grep -q '^Identifier=dev.taskdesk.app.logins$' \
-      && codesign -dvv "$LTMP/x/TaskdeskLogins.app" 2>&1 | grep -q '^Authority=Developer ID Application:' \
-      && codesign -d --entitlements - --xml "$LTMP/x/TaskdeskLogins.app" 2>/dev/null | grep -q 'dev.taskdesk.logins' \
-      && spctl -a -t exec -vv "$LTMP/x/TaskdeskLogins.app" 2>&1 | grep -q 'source=Notarized Developer ID'; then
+      && codesign --verify --strict "$LAPP" 2>/dev/null \
+      && LSIG="$(codesign -dvv "$LAPP" 2>&1)" \
+      && LENT="$(codesign -d --entitlements - --xml "$LAPP" 2>/dev/null)" \
+      && LGK="$(spctl -a -t exec -vv "$LAPP" 2>&1)" \
+      && printf '%s\n' "$LSIG" | grep '^Identifier=dev.taskdesk.app.logins$' >/dev/null \
+      && printf '%s\n' "$LSIG" | grep '^Authority=Developer ID Application:' >/dev/null \
+      && printf '%s\n' "$LENT" | grep 'dev.taskdesk.logins' >/dev/null \
+      && printf '%s\n' "$LGK" | grep 'source=Notarized Developer ID' >/dev/null; then
       rm -rf "$LOGINS_APP.new" && mv "$LTMP/x/TaskdeskLogins.app" "$LOGINS_APP.new" && rm -rf "$LOGINS_APP" && mv "$LOGINS_APP.new" "$LOGINS_APP"
       printf '%s\n' "$LOGINS_SHORT" > "$LOGINS_APP.build"
       ok "Website logins: Taskdesk's signed helper (its key stays with it)"

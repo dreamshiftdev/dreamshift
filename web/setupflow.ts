@@ -54,6 +54,11 @@ export type Ctx = {
   keys: boolean;
 };
 
+// The menu skips initial setup, but a Mac connected to a server still uses that server's API.
+export function menuTourContext(mac: boolean, onServer: boolean): Ctx {
+  return { app: false, onServer, canLocal: false, computer: mac, mac, bring: false, keys: true };
+}
+
 /** The person's answers. Each screen's forward sets its own answer, so a stale one from a path given up never counts. */
 export type Answers = {
   /** S1: rent a new server, a server the person has (one command), Taskdesk already on a server (invite link), or only this computer. */
@@ -233,15 +238,15 @@ export const SCREENS: readonly ScreenDef[] = [
     next: [{ to: 'practice', via: 'Connect', commit: true, connect: true, dialog: 'D1 the desktop app asks once: Connect to taskdesk-…?' }],
   },
   {
-    // The app's own layout with demo tasks (web/Practice.tsx): each key once, until Needs you is empty. No tour bar.
+    // The demo: the app's own layout with the demo's sample tasks (web/Practice.tsx, web/demo.json): each key once, until Needs you is empty. No tour bar.
     id: 'practice',
     code: 'P0',
     phase: 'you',
-    title: 'Practice the keys', // i18n-ignore
+    title: 'Try the keys in the demo', // i18n-ignore
     primary: 'Next',
     optional: true,
     shown: (c) => c.keys,
-    next: [{ to: 'hello', via: 'Needs you is empty (or Skip the practice)' }],
+    next: [{ to: 'hello', via: 'Needs you is empty (or Skip the demo)' }],
   },
   {
     id: 'hello',

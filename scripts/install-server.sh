@@ -233,7 +233,7 @@ apt_key() {  # apt_key URL FILE: a repository's signing key, swapped in at once
   rm -f "$2.new"
   return 1
 }
-PKGS=(ca-certificates curl gnupg git jq rsync sudo unzip build-essential python3 ffmpeg procps qrencode xvfb xauth xfonts-base
+PKGS=(ca-certificates curl gnupg git jq rsync sudo acl unzip build-essential python3 ffmpeg procps qrencode xvfb xauth xfonts-base
   libgl1-mesa-dri xdotool openssh-client less fonts-liberation fonts-noto-color-emoji fonts-noto-core)
 # cmake: scripts/server/dictation.sh builds whisper.cpp with it (speech to text, below).
 [ "${WITH_DICTATION:-0}" != 1 ] || PKGS+=(cmake)
@@ -272,7 +272,7 @@ if [ "${SKIP_TAILSCALE:-0}" != 1 ] && ! have tailscale; then
 fi
 apt_update
 apt_get install -y -qq --no-install-recommends "${PKGS[@]}" >/dev/null
-ok "git, curl, jq, rsync, build tools, ffmpeg, qrencode, keepassxc-cli, fonts"
+ok "git, curl, jq, rsync, acl, build tools, ffmpeg, qrencode, keepassxc-cli, fonts"
 # The folders the units and tmpfiles below go to (a container without systemd has none of them).
 install -d -m 0755 /etc/systemd/system /etc/tmpfiles.d
 
@@ -445,6 +445,9 @@ dictation_job() { TASKDESK_USER="$USER_NAME" TASKDESK_HOME="$HOME_DIR" "$ROOT/sc
 [ "${WITH_DICTATION:-0}" != 1 ] || bg_start dictation dictation_job
 # The Codex CLI of that lockfile, shared root-owned, so every person runs Codex as themselves (OpenAI Codex engine).
 "$APP/scripts/install-codex.sh" "$APP" | sed 's/^/  /' || warn "Codex CLI not installed: the OpenAI Codex provider stays off on this server"
+# Claude Code of the same lockfile, shared root-owned the same way: a new person runs it as themselves, with nothing
+# installed in their home (add-person.sh installs no engine; people added before keep their own ~/.local/bin/claude).
+"$APP/scripts/install-claude.sh" "$APP" | sed 's/^/  /' || warn "Claude Code not installed for everyone: new people get no Claude engine until it is"
 
 step "Kit (connectors, gateway, keys, accounts) in /opt/taskdesk/kit"
 # One copy for every person's user: root-owned and readable, updated with every deploy. Each person's own files stay
@@ -733,15 +736,21 @@ if systemd_up; then
     fi
   fi
   systemctl enable taskdesk >/dev/null 2>&1
-  # Restart only when what the service runs changed: server/, native/, its packages, the unit and drop-ins. A change
-  # to web/ only needs the new build above: the open web UI reloads itself and working tasks keep running (like
-  # `pnpm watch` on a Mac). The stamp is written after a restart, so an install that failed before it restarts next time.
-  # RESTART=1 restarts always, RESTART=0 never.
+  # Restart only when what the service runs changed: server/, the web/ and kit/ files it imports
+  # (scripts/service-files.mjs), native/, its packages, the unit and drop-ins. A change to the web UI only needs the new
+  # build above: the open web UI reloads itself and working tasks keep running (like `pnpm watch` on a Mac). The stamp
+  # is written after a restart, so an install that failed before it restarts next time. When the list of imported files
+  # cannot be made, it restarts. RESTART=1 restarts always, RESTART=0 never.
   STAMP="$ETC/running-server.sha256"
-  SERVER_HASH="$(cd "$APP" && { find server native deploy/taskdesk.service package.json pnpm-lock.yaml -type f -print0 2>/dev/null || true; \
+  # shellcheck source=scripts/update-channel.sh
+  . "$APP/scripts/update-channel.sh"
+  shared_ok=1
+  td_service_files "$APP" || shared_ok=0
+  SERVER_HASH="$(cd "$APP" && { find server native deploy/taskdesk.service package.json pnpm-lock.yaml ${TD_SERVICE_FILES[@]+"${TD_SERVICE_FILES[@]}"} -type f -print0 2>/dev/null || true; \
     find "$(dirname "$DROPIN")" -name '*.conf' -print0 2>/dev/null || true; } | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
   restart=0
   [ "$SERVER_HASH" != "$(cat "$STAMP" 2>/dev/null)" ] && restart=1
+  [ "$shared_ok" = 1 ] || restart=1
   systemctl is-active --quiet taskdesk || restart=1
   case "${RESTART:-}" in 1) restart=1 ;; 0) restart=0 ;; esac
   if [ "$restart" = 1 ]; then
@@ -886,6 +895,9 @@ elif [ -f /usr/local/sbin/taskdesk-backup ]; then
   # Backups set up earlier: the installed taskdesk-backup comes along with every update (fixes to restore, too).
   install -m 0750 -o root -g root "$ROOT/scripts/server/taskdesk-backup" /usr/local/sbin/taskdesk-backup && ok "taskdesk-backup updated"
 fi
+# An update runs none of the optional scripts again: the commands they copied into /usr/local get this version here.
+step "Installed server commands"
+"$APP/scripts/server/refresh-commands.sh" 2>&1 | sed 's/^/  /' || warn "scripts/server/refresh-commands.sh failed (see above)"
 
 TS_NAME=""
 if have tailscale; then TS_NAME="$( (tailscale status --json 2>/dev/null || true) | jq -r '.Self.DNSName // empty' 2>/dev/null | sed 's/\.$//' || true)"; fi

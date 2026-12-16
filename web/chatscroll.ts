@@ -11,6 +11,15 @@ export function atBottom(scrollHeight: number, scrollTop: number, clientHeight: 
   return scrollHeight - scrollTop - clientHeight <= BOTTOM_SLACK;
 }
 
+/** A scroll event of a chat that follows the bottom, not at the bottom now: does the person leave the bottom? Only when
+ *  the chat moved up (`top` below the last one, `prevTop`): the person scrolled towards older messages. Content that
+ *  grew below the view (a widget or an image that loads, the chat getting narrower when the side panel opens) moves
+ *  nothing, and the event only reported the gap the chat closes at once: it keeps following. Without this a chat opened
+ *  together with such growth stayed somewhere in the middle. Web only (the phone apps leave the bottom on a drag). */
+export function leavesBottom(prevTop: number, top: number): boolean {
+  return top < prevTop - 1;
+}
+
 type Ev = { kind: string; hidden?: unknown; by?: unknown };
 
 /** A row the pill counts as a message: what the agent writes, a card, a done report, an error. Tool calls, status rows
@@ -28,6 +37,14 @@ export function newSince(events: readonly Ev[], seen: number | null): number {
   return n;
 }
 
+/** `seen` for `newSince`: right after `last`, the newest event when the person left the bottom. Found by id, not kept
+ *  as a count: a chat opened with only its end (chattail.ts) gets its older events in above afterwards. */
+export function seenUpTo(events: readonly { id: string }[], last: string | null): number | null {
+  if (last == null) return null;
+  const i = events.findIndex((e) => e.id === last);
+  return i < 0 ? events.length : i + 1;
+}
+
 export function pillText(n: number): string {
   return n === 1 ? "1 new message" : `${n} new messages`;
 }
@@ -37,4 +54,20 @@ export function pillText(n: number): string {
 export function cardTop(cardOffsetTop: number, cardHeight: number, clientHeight: number, gap = 12): number | null {
   if (cardHeight + gap <= clientHeight) return null;
   return Math.max(0, cardOffsetTop - gap);
+}
+
+/** The first index whose bottom is below `top` (n when none), for rows in page order; rows without a box take the
+ *  answer of the nearest row before them. Pure; tested in chatscroll.test.ts. */
+export function firstBelow(n: number, bottom: (i: number) => number | null, top: number): number {
+  let lo = 0;
+  let hi = n;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    let j = mid;
+    let b = bottom(j);
+    while (b == null && j > lo) b = bottom(--j);
+    if (b != null && b > top) hi = j;
+    else lo = mid + 1;
+  }
+  return lo;
 }

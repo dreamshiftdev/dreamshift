@@ -3,20 +3,19 @@
 // app's pairing screen (on the iPhone the Camera app opens it too), and "Open in the app" for when this page is open in
 // the phone's own browser. The token text never shows. Beside it the app's download (TestFlight) as a QR code too
 // (GetPhoneApp.tsx), so nothing has to be copied to the phone.
-// On a computer that is connected to a server, the phone belongs to the server: this page says so first, and this
-// computer's own code (its private side only) stays folded behind a button.
+// On a computer that is connected to a server, the phone belongs to the server: this page says so and shows no code of
+// this computer.
 // A server on the Taskdesk network (docs/mesh.md) shows the phone invite link instead (POST /api/mesh/join, the same as
 // Settings › Environments › Taskdesk network › Add a phone; one scan connects and pairs, no Tailscale on the phone). When the
 // server runs Tailscale too, its code stays one click away ("Use Tailscale instead").
 import { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
 import { api } from './api.ts';
 import { here } from './mode.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { Button, Notice } from "./ui.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { buttonClass } from "./ui/classes.ts";
-import { GetAppTile, QrTile } from './GetPhoneApp.tsx';
+import { GetAppTile, QrTile, TypeCodeHint, TypeCodeRow } from './GetPhoneApp.tsx';
 import { uiLocale, useT, useTN } from './i18n.ts';
 
 // The server's pairing section. The old address on purpose: a server that is not updated yet knows only this one, a
@@ -26,12 +25,11 @@ const SERVER_PAIRING = '#settings=iphone';
 export function PairPhone({ onClose, serverHost }: { onClose: () => void; serverHost?: string | null }) {
   const tr = useT();
   const tn = useTN();
-  const [showLocal, setShowLocal] = useState(!serverHost);
+  const showLocal = !serverHost;
   const [link, setLink] = useState<{ url: string; host: string; port: number } | null>(null);
-  const [qr, setQr] = useState('');
   const [error, setError] = useState('');
   // The Taskdesk network: its phone invite link (expires) and whether Tailscale's code is offered beside it.
-  const [mesh, setMesh] = useState<{ expires: string; tailscale: boolean } | null>(null);
+  const [mesh, setMesh] = useState<{ expires: string; tailscale: boolean; short?: { address: string; code: string }; shortPort?: number } | null>(null);
   const [useTailscale, setUseTailscale] = useState(false);
 
   useEffect(() => {
@@ -44,30 +42,33 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
       if (r.mesh && !useTailscale) {
         // The person's own click (⇧I) makes the code; the server refuses an agent.
         const j = await api.meshJoin('phone');
-        const img = await QRCode.toDataURL(j.code, { errorCorrectionLevel: 'M', margin: 2, width: 240 });
         if (!live) return;
-        setMesh({ expires: j.expires, tailscale: !!ts });
+        setMesh({ expires: j.expires, tailscale: !!ts, short: j.short, shortPort: j.shortPort });
         setLink({ url: j.code, host: '', port: 0 });
-        setQr(img);
         return;
       }
       if (!ts) throw new Error(tr('Tailscale is not running on {where}, so the phone cannot reach it.', { where: tr(here()) }));
-      const img = await QRCode.toDataURL(ts.url, { errorCorrectionLevel: 'M', margin: 2, width: 240 });
       if (!live) return;
       setMesh(null);
       setLink(ts);
-      setQr(img);
     })().catch((e) => live && setError((e as Error).message));
     return () => {
       live = false;
     };
   }, [showLocal, useTailscale]);
 
+  // The dialog closes (or turns to Tailscale's code): its typed phone code goes with it.
+  const hasShort = !!mesh?.short;
+  useEffect(() => {
+    if (!hasShort) return;
+    return () => void api.meshJoinDrop().catch(() => {});
+  }, [hasShort]);
+
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (keyAway()) return;
-      // An open ⓘ card takes Esc first (it closes only the card).
-      if (e.key !== 'Escape' || document.querySelector('.infotip.open')) return;
+      // An open ⓘ card takes Esc first (it closes only the card), so does a QR code shown full screen (QrCode.tsx).
+      if (e.key !== 'Escape' || document.querySelector('.infotip.open, .qr-full')) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       onClose();
@@ -90,7 +91,7 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
         <span className="mrow-fill" />
         {serverHost ? (
           <UiButton asChild variant="default" size="sm" className={buttonClass("primary", "sm")}>
-            <a href={`${serverHost.startsWith('http') ? serverHost : `https://${serverHost}`}/${SERVER_PAIRING}`} target="_blank" rel="noreferrer" data-tip={tr("Your phone connects to the server, where your tasks run")}>
+            <a href={`${serverHost.startsWith('http') ? serverHost : `https://${serverHost}`}/${SERVER_PAIRING}`} target="_blank" rel="noreferrer" data-tip={tr("Your phone connects to the server, where your chats run")}>
               {tr("Open the server's code")}
             </a>
           </UiButton>
@@ -111,19 +112,13 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
             <span className="set-label">
               {tn("Connects to {host}", { host: <span className="mono">{serverHost.replace(/^https?:\/\//, '')}</span> })}
             </span>
-            {!showLocal && (
-              <Button variant="ghost" size="sm" onClick={() => setShowLocal(true)} tip={tr("Connects the phone to this computer's private side only (private sessions)")}>
-                {tr("Show this computer's code")}
-              </Button>
-            )}
-            {showLocal && openInApp}
           </div>
         </div>
       )}
       {showLocal && (
         <div className="mgroup">
           <div className="mgroup-head" data-tip={mesh ? tr("The device connects to this server's own network with it; no account needed") : link ? tr('The phone must be on the same Tailscale network as {where}; the app connects to {host}:{port}', { where: tr(here()), host: link.host, port: link.port }) : tr('The phone must be on the same Tailscale network as {where}', { where: tr(here()) })}>
-            {serverHost ? tr("This computer's private side: scan it on the phone app's start screen, then confirm in the app") : tr("Scan it on the phone app's start screen, then confirm in the app")}
+            {tr("Scan it on the phone app's start screen, then confirm in the app")}
           </div>
           <p className="mgroup-note">{tr("iPhone: the Camera app opens the code too. Android: scan it on the app's own start screen, not with the camera app.")}</p>
           {error ? (
@@ -131,10 +126,12 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
           ) : (
             <div className="mrow qr-tiles">
               <GetAppTile step={tr("1. Get the phone app")} />
-              <QrTile step={tr("2. Scan this in the app")} img={qr} alt={tr("Connection code for the Taskdesk phone app")} />
+              <QrTile step={tr("2. Scan this in the app")} text={link?.url} alt={tr("Connection code for the Taskdesk phone app")} />
             </div>
           )}
-          {!error && <p className="mgroup-note pair-warn">{tr("Keep this code private: whoever scans it controls your tasks.")}</p>}
+          {!error && mesh?.short && <TypeCodeRow short={mesh.short} />}
+          {!error && mesh && !mesh.short && mesh.shortPort && <TypeCodeHint port={mesh.shortPort} />}
+          {!error && <p className="mgroup-note pair-warn">{tr("Keep this code private: whoever scans it controls your chats.")}</p>}
           {!error && mesh && (
             <p className="mgroup-note">{tr("Valid once, until {time}.", { time: new Date(mesh.expires).toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" }) })}</p>
           )}

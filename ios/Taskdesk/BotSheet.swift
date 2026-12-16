@@ -71,7 +71,7 @@ struct BotSheet: View {
                         LabeledContent(tr("State"), value: b.stateText)
                         if let m = b.bot.metric?.text { LabeledContent(tr("Outcome"), value: m) }
                         LabeledContent(tr("Spend"), value: b.spendText)
-                        if let c = b.aiCost { LabeledContent(tr("Claude use this week"), value: BotStats.money(c)) }
+                        if let c = b.aiCost { LabeledContent(tr("AI use this week"), value: BotStats.money(c)) }
                     }
                     if offeredToMe { takeOverSection }
                     Section {
@@ -128,13 +128,13 @@ struct BotSheet: View {
                             ForEach(BotStats.levels.indices, id: \.self) { i in Text("\(i) · \(BotStats.levels[i])").tag(i) }
                         }
                     } footer: {
-                        Text(tr("Budget: company spend it may decide on (domains, tools), not Claude use; 0 = every payment is a card first. Level: what it may do without asking; everything above it becomes a card."))
+                        Text(tr("Budget: company spend it may decide on (domains, tools), not AI use; 0 = every payment is a card first. Level: what it may do without asking; everything above it becomes a card."))
                     }
                     if iOwnIt { ownerSection }
                     if store.multiplayer { teamSection }
                     Section {
                         Button(tr("End Bot…"), role: .destructive) { confirmEnd = true }.disabled(busy != nil)
-                    } footer: { Text(tr("The task and its routines stay; it is a normal task again.")) }
+                    } footer: { Text(tr("The chat and its routines stay; it is a normal chat again.")) }
                 } else {
                     Text(tr("This is no longer a Bot.")).foregroundStyle(Palette.inkMuted)
                 }
@@ -144,10 +144,10 @@ struct BotSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(tr("Close")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    if busy == "save" { ProgressView() } else { Button(tr("Save")) { Task { await save() } }.disabled(!changed || !valid || busy != nil) }
+                    Button(tr("Save")) { Task { await save() } }.disabled(!changed || !valid || busy != nil).shimmer(busy == "save")
                 }
             }
-            .confirmationDialog(tr("End the Bot? The task and its routines stay."), isPresented: $confirmEnd, titleVisibility: .visible) {
+            .confirmationDialog(tr("End the Bot? The chat and its routines stay."), isPresented: $confirmEnd, titleVisibility: .visible) {
                 Button(tr("End Bot"), role: .destructive) { Task { await end() } }
             }
             .onAppear(perform: fill)
@@ -173,16 +173,16 @@ struct BotSheet: View {
         Section {
             HStack(spacing: 10) {
                 Button { Task { await take(no: false) } } label: { Text(tr("Take it over")).frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(InkButtonStyle())
                 Button { Task { await take(no: true) } } label: { Text(tr("No")).frame(maxWidth: .infinity) }
                     .buttonStyle(.bordered)
-                if busy == "take" { ProgressView() }
+                if busy == "take" { ShimmerMark() }
             }
             .disabled(busy != nil)
         } header: {
             Text(tr("{name} hands this Bot over to you", ["name": personName(taskOwner)]))
         } footer: {
-            Text(tr("It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. The open tasks it started for {name} come along. Its routines pause: resume them after a look.", ["name": personName(taskOwner)]))
+            Text(tr("It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. The open chats it started for {name} come along. Its routines pause: resume them after a look.", ["name": personName(taskOwner)]))
         }
     }
 
@@ -266,7 +266,7 @@ struct BotSheet: View {
                     .disabled(b?.working == true || busy != nil)
                 Button { Task { await act(paused ? "resume-job" : "pause-job", id) } } label: { Label(paused ? tr("Resume") : tr("Pause"), systemImage: paused ? "arrow.clockwise" : "pause.fill") }
                     .disabled(busy != nil)
-                if busy == id { ProgressView() }
+                if busy == id { ShimmerMark() }
             }
             .buttonStyle(.bordered).controlSize(.small).disabled(id.isEmpty)
         }

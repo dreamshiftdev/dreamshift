@@ -9,11 +9,11 @@ import { cleanEnv } from './env.ts';
 import { agyBin } from './antigravity.ts';
 import { agentSpec } from './acpagents.ts';
 import { acpBin } from './acpprobe.ts';
-import { needsKey, codexBin, engineOf, listProviders, providerStatus, readSharedKeyFor, type Provider } from './providers.ts';
+import { accountsOf, baseIdOf, orderedAccountsOf, shownProviders, needsKey, codexBin, engineOf, listProviders, providerStatus, readSharedKeyFor, type Provider } from './providers.ts';
 import { getSettings } from './settings.ts';
 import { isServer } from './mode.ts';
 import { isMultiplayer } from './people.ts';
-import { isSubscription, orderSubscriptions } from './fallback.ts';
+import { isSubscription, orderSubscriptions, switchModeOf, type SwitchMode } from './fallback.ts';
 
 /** Is the Claude Code binary there (`bin`: an absolute path, or a name on the PATH)? */
 export function binInstalled(bin: string): boolean {
@@ -87,13 +87,37 @@ export const hasApiKey = (p: Provider, person: string | null) => !!readSharedKey
 /** Is this provider one of the person's subscriptions (Claude, ChatGPT plan, Google plan; fallback.ts)? */
 export const subscriptionOf = (p: Provider, person: string | null) => isSubscription(p, hasApiKey(p, person));
 
+/** May Taskdesk move a task to this provider by itself (the person's switch per account; default: subscriptions auto, the rest ask first)? */
+export const switchModeFor = (p: Provider, person: string | null): SwitchMode => switchModeOf(baseIdOf(p.id), subscriptionOf(p, person), getSettings(person).fallback);
+
+/** The same, for accounts: an account follows its agent's switch unless it has its own. */
+export const autoSwitchOf = (p: Provider, person: string | null): boolean => {
+  const own = getSettings(person).fallback.modes?.[p.id];
+  return (own ?? switchModeFor(p, person)) === 'auto';
+};
+
+/** Every provider's effective switch mode (the person's setting, else the default: subscription auto, the rest ask first), for the lists. */
+export const switchModes = (person: string | null, providers: Provider[] = listProviders()): Record<string, SwitchMode> =>
+  Object.fromEntries(subscriptionsShown(person, providers).map((p) => [p.id, switchModeFor(p, person)]));
+
 /**
- * The person's subscriptions in their order (Settings › AI providers: their own order, else their default provider first,
- * then by name). Not checked for readiness.
+ * All the person's providers in their one order (Settings › AI providers: their own order, then Claude, OpenAI,
+ * Google, Grok, the rest by name), accounts of an agent following it. Subscriptions and API keys alike; not checked for readiness.
  */
+export function providersInOrder(person: string | null, providers: Provider[] = listProviders()): Provider[] {
+  return subscriptionsShown(person, providers).flatMap((p) => orderedAccountsOf(p.id, person, providers));
+}
+
+/** The providers Taskdesk may move a task to by itself (switch `auto`), in the person's order. Not checked for readiness. */
 export function subscriptionsFor(person: string | null, providers: Provider[] = listProviders()): Provider[] {
+  return providersInOrder(person, providers).filter((a) => autoSwitchOf(a, person));
+}
+
+/** The person's providers as the lists show them: one per agent (an agent's further accounts follow it in
+ *  providersInOrder, in the person's account order), every kind, in the one order. Old orders that name an account count for its agent. */
+export function subscriptionsShown(person: string | null, providers: Provider[] = listProviders()): Provider[] {
   const s = getSettings(person);
-  return orderSubscriptions(providers.filter((p) => subscriptionOf(p, person)), s.fallback.order, s.use?.provider ?? null);
+  return orderSubscriptions(shownProviders(providers), s.fallback.order.map(baseIdOf));
 }
 
 /** The first subscription that looks ready (no network call), for Automatic's start; null when the person has none. */

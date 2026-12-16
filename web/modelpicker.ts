@@ -9,6 +9,17 @@ export const favKey = (f: Fav) => `${f.provider}\u0000${f.model}`;
 
 export type PickRow = { kind: 'model'; provider: string; id: string; label: string; isDefault?: boolean; typed?: boolean; recent?: boolean } | { kind: 'more'; provider: string; open: boolean };
 
+/** The providers as a task on `place` sees them: one whose agent cannot run there (`places`, e.g. not installed on
+ *  the person's computer, server/agentready.ts) shows as not ready, with that reason as its status, so the rail dims
+ *  it and its tab says why. Without a place (or a reason) the list stays as it is. */
+export function forPlace<T extends Pick<ProviderStatus, 'ready' | 'status' | 'places'>>(providers: T[], place: string | null | undefined): T[] {
+  if (!place) return providers;
+  return providers.map((p) => {
+    const why = p.places?.[place];
+    return why ? { ...p, ready: false, status: why } : p;
+  });
+}
+
 /** Rows of a provider tab before "Show more" (T3 folds legacy models; we fold the long tail of big lists). */
 export const SHOWN = 8;
 const AUTO_ROW: PickRow = { kind: 'model', provider: 'auto', id: 'auto', label: 'Automatic' }; // i18n-ignore: translated where shown
@@ -25,8 +36,8 @@ export function kindTags(ps: { id: string; kind: string; agent?: string }[]): Ma
   return out;
 }
 
-/** Kinds whose providers are accounts of one service (several ChatGPT, Google or Grok sign-ins): the server already
- *  moves a task to the next account of the same kind (fallback.ts sameKindFirst), so the picker shows them as one
+/** Kinds whose providers are accounts of one service (several ChatGPT, Google or Grok sign-ins): the server expands
+ *  them in the saved provider and account order (providersInOrder), so the picker shows them as one
  *  provider, like Claude's accounts. OpenRouter keys and custom endpoints stay apart (different keys, bills or services). */
 const ACCOUNT_KINDS = new Set(['codex', 'antigravity', 'acp']);
 const accountKey = (p: { id: string; kind: string; agent?: string }) => (ACCOUNT_KINDS.has(p.kind) ? `${p.kind}:${p.agent ?? ''}` : `id:${p.id}`);
@@ -209,3 +220,20 @@ export function saveSticky(p: Fav, t: Traits) {
     // storage blocked
   }
 }
+
+/** Automatic's modes (server/modelroute.ts, RouteMode): the Models page's setting and the picker's column for one task. */
+export const ROUTE_MODE_INFO: Record<'economy' | 'balanced' | 'quality', { label: string; tip: string }> = {
+  economy: { label: 'Economy', tip: 'More chats on the fast model, Low or Medium effort (never High)' }, // i18n-ignore: translated where shown
+  balanced: { label: 'Balanced', tip: 'The fast model only when sure; Low, Medium (preferred for standard tasks) or High effort' }, // i18n-ignore: translated where shown
+  quality: { label: 'Quality', tip: 'Every chat on the strong model, Medium or High effort (never Low)' }, // i18n-ignore: translated where shown
+};
+/** The id of Automatic's mode as a picker option (it lives in Task.route.mode, not in Task.traits). */
+export const ROUTE_MODE_ID = 'routeMode';
+/** Automatic's modes as the picker's right column; `isDefault` marks the person's own setting (shown as "Default"). */
+export const routeModeOption = (personMode: string) => ({
+  id: ROUTE_MODE_ID,
+  label: 'Mode', // i18n-ignore: translated where shown
+  type: 'select' as const,
+  role: 'reasoning' as const,
+  options: (Object.keys(ROUTE_MODE_INFO) as (keyof typeof ROUTE_MODE_INFO)[]).map((m) => ({ id: m, label: ROUTE_MODE_INFO[m].label, description: ROUTE_MODE_INFO[m].tip, ...(m === personMode ? { isDefault: true } : {}) })),
+});

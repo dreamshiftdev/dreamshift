@@ -2,8 +2,8 @@ package dev.taskdesk.mobile
 
 /**
  * Android's Settings as a plain list: the profile entry, the root's groups and sections in their order, and for every
- * page (Profile, Sessions, Notifications, Voice, App, AI providers, Memory, Connectors, Passwords and keys (Keys inside it), Agent
- * browser, Chat apps, Webhooks, Your computer, Environments, Maintenance, AI cost, Team) their group
+ * page (Profile, Sessions, To-dos (Import to-dos inside it), Notifications, Voice, App, Keybindings, AI providers, Memory, Connectors, GitHub, Passwords and keys (Keys inside it), Agent
+ * browser, Messenger apps, Webhooks, Your computer, Environments, Maintenance, AI cost, Team) their group
  * titles and row labels in order. web/settings.cases.json
  * is the spec (the same Settings on web, iPhone and Android; web/settingstree.ts and ios/Taskdesk/SettingsTree.swift keep
  * their own list); SettingsTreeTest checks this one against the spec's "android" entries. The screens read their headers
@@ -32,18 +32,22 @@ object SettingsTree {
     val groups = listOf("Preferences", "AI agents", "Connections", "Taskdesk")
 
     val sections = listOf(
-        Section("behavior", "Sessions", "Preferences"),
+        Section("behavior", "Chats", "Preferences"),
+        Section("todos", "To-dos", "Preferences"),
+        Section("todo-import", "Import to-dos", "Preferences", parent = "todos"),
         Section("notifications", "Notifications", "Preferences"),
         Section("voice", "Voice", "Preferences"),
         Section("app", "App", "Preferences"),
+        Section("keybindings", "Keybindings", "Preferences"),
         Section("accounts", "AI providers", "AI agents"),
         Section("memory", "Memory", "AI agents"),
         Section("usage", "AI cost", "AI agents"),
         Section("connectors", "Connectors", "Connections"),
+        Section("connector-github", "GitHub", "Connections"),
         Section("passwords", "Passwords and keys", "Connections"),
         Section("secrets", "Keys", "Connections", parent = "passwords"),
         Section("browser", "Agent browser", "Connections"),
-        Section("chats", "Chat apps", "Connections"),
+        Section("chats", "Messenger apps", "Connections"),
         Section("webhooks", "Webhooks", "Connections"),
         Section("mac", "Your computer", "Taskdesk"),
         Section("places", "Environments", "Taskdesk"),
@@ -72,20 +76,20 @@ object SettingsTree {
         )
     }
 
-    /** Settings › Sessions (BehaviorPage): the task list, what needs you, and how new tasks start. */
+    /** Settings › Chats (BehaviorPage): the task list, what needs you, and how new tasks start. */
     object Behavior {
-        const val TASK_LIST = "Task list"
-        const val WORKING_SEPARATELY = "Working tasks in their own tab"
+        const val TASK_LIST = "Chat list"
+        const val WORKING_SEPARATELY = "Show working chats separately"
         const val SHOW_BOTS = "Show Bots"
-        const val ONLY_MINE = "Only my tasks"
+        const val ONLY_MINE = "Only my chats"
         const val NEEDS_YOU = "Needs you"
         const val SORT_URGENCY = "Sort by urgency"
-        const val NEXT_TASK = "Open the next task after a decision"
+        const val NEXT_TASK = "Open the next chat after a decision"
         const val QUIET_FYI = "Scheduled runs decide what needs you"
-        const val NEW_TASKS = "New tasks"
+        const val NEW_TASKS = "New chats"
         const val DEFAULT_FOLDER = "Default folder"
-        const val SAME_TASK = "Follow-ups in the same task"
-        const val NAMES_IN_APP_LANGUAGE = "Task names in the app's language"
+        const val SAME_TASK = "Follow-ups in the same chat"
+        const val NAMES_IN_APP_LANGUAGE = "Chat names in the app's language"
         val groups = listOf(
             Group(TASK_LIST, listOf(WORKING_SEPARATELY, SHOW_BOTS, ONLY_MINE)),
             Group(NEEDS_YOU, listOf(SORT_URGENCY, NEXT_TASK, QUIET_FYI)),
@@ -93,12 +97,42 @@ object SettingsTree {
         )
     }
 
-    /** Settings › Notifications (NotificationsPage): this phone's push and the kinds that reach it. */
+    /** Settings › To-dos (ui/TodoSettings.kt TodosSettingsPage): how the To-dos tab looks, the groups, and the row into
+     *  Import to-dos (a page inside it). */
+    object Todos {
+        const val VIEW = "View"
+        /** The To-dos tab on this device (SideHide `todos`): its one switch, not under App › Sidebar. */
+        const val SHOW_IN_SIDEBAR = "Show in the sidebar"
+        const val TODO_STYLE = "To-do style"
+        const val SHOW_DONE = "Show done ones"
+        const val GROUPS = "Groups"
+        const val BRING_IN = "Bring in to-dos"
+        /** The row that opens Import to-dos (TodoImportPage), the spec's child `todo-import`. */
+        const val IMPORT = "Import to-dos"
+        val groups = listOf(
+            Group(VIEW, listOf(SHOW_IN_SIDEBAR, TODO_STYLE, SHOW_DONE)),
+            Group(GROUPS, emptyList()),
+            Group(BRING_IN, listOf(IMPORT)),
+        )
+    }
+
+    /** Settings › To-dos › Import to-dos (TodoImportPage): one row per source, each opening its own page. */
+    object TodoImport {
+        const val LINEAR = "Linear"
+        const val GITHUB = "GitHub Issues"
+        const val CSV = "CSV file"
+        val groups = listOf(
+            Group("", listOf(LINEAR, GITHUB, CSV)),
+        )
+    }
+
+    /** Settings › Notifications (NotificationsPage): this phone's push, its sound when a task needs you, and the kinds that reach it. */
     object Notifications {
         const val NOTIFICATIONS = "Notifications"
+        const val SOUND = "Sound when a chat needs you"
         const val REACHES = "What reaches this device"
         val groups = listOf(
-            Group("", listOf(NOTIFICATIONS)),
+            Group("", listOf(NOTIFICATIONS, SOUND)),
             Group(REACHES, emptyList()),
         )
     }
@@ -112,30 +146,42 @@ object SettingsTree {
         const val LIVE_TEXT = "Live text"
         const val DICTIONARY = "Your dictionary"
         const val SNIPPETS = "Your snippets"
+        const val ADVANCED = "Advanced"
+        const val SKIP_SILENCE = "Skip silence"
+        const val REMOVE_FILLERS = "Remove filler words"
+        const val CLEANUP = "Clean up transcripts"
+        const val CLEANUP_MODEL = "Clean-up model"
         val groups = listOf(
             Group("", listOf(VOICE_INPUT, TRANSCRIBE_WITH, TEST, LANGUAGES, LIVE_TEXT)),
             Group(DICTIONARY, emptyList()),
             Group(SNIPPETS, emptyList()),
+            Group(ADVANCED, listOf(SKIP_SILENCE, REMOVE_FILLERS, CLEANUP, CLEANUP_MODEL)),
         )
     }
 
-    /** Settings › App (AppPage): the app's language, Developer tools, links, this device and help. */
+    /** Settings › App (AppPage): the app's language, Developer tools, visible sections, links, this device and help. */
     object App {
         const val LANGUAGE = "Language"
         const val DEVELOPER = "Developer tools"
+        const val CLIPBOARD = "Agents may use the clipboard"
+        const val SIDEBAR = "Sidebar"
+        const val LATER = "Later"
+        const val SCHEDULED = "Scheduled"
+        const val TODOS = "To-dos"
+        const val BOTS = "Bots"
         const val LINKS = "Links"
         const val OPEN_LINKS = "Open links in"
         const val THIS_DEVICE = "This device"
         const val FULL_WIDTH = "Chat full width on a wide screen"
         const val HAPTICS = "Haptics"
-        const val QUICK_LINK = "Quick link"
         const val HELP = "Help"
         const val WELCOME_TOUR = "Welcome tour"
         const val PRIVACY = "Privacy policy"
         val groups = listOf(
-            Group("", listOf(LANGUAGE, DEVELOPER)),
+            Group("", listOf(LANGUAGE, DEVELOPER, CLIPBOARD)),
+            Group(SIDEBAR, listOf(LATER, SCHEDULED, BOTS)),
             Group(LINKS, listOf(OPEN_LINKS)),
-            Group(THIS_DEVICE, listOf(FULL_WIDTH, HAPTICS, QUICK_LINK)),
+            Group(THIS_DEVICE, listOf(FULL_WIDTH, HAPTICS)),
             Group(HELP, listOf(WELCOME_TOUR, PRIVACY)),
         )
     }
@@ -171,7 +217,7 @@ object SettingsTree {
         const val ADD_PROVIDER = "Add provider"
         const val PREFERRED_MODEL = "Preferred AI model"
         const val AUTOMATIC_PREFERS = "Automatic choice prefers"
-        const val SUBSCRIPTION_ORDER = "Priority of usage of subscriptions"
+        const val SUBSCRIPTION_ORDER = "Priority of usage"
         const val CLAUDE = "Claude"
         const val ADVANCED = "Advanced"
         const val COMPACT = "Compact long chats at"
@@ -247,7 +293,7 @@ object SettingsTree {
         /** The module's switch on top (web/features.ts "computerUse"). */
         const val COMPUTER_USE = "Computer use"
         const val IMPORT = "Import from your computer"
-        const val CLOSING = "Closing your computer? Move its tasks here first"
+        const val CLOSING = "Closing your computer? Move its chats here first"
         const val SECURITY = "Security"
         const val RUN_WITHOUT_ASKING = "Run on my computer without asking"
         const val APPROVE_FIRST = "Approve commands first"
@@ -265,30 +311,27 @@ object SettingsTree {
         )
     }
 
-    /** Settings › Environments (DevicesScreen): the map or list of the machines, where new tasks run, then the network
-     *  blocks (`networkBlocks` in ui/ServerPage.kt): the Taskdesk network, the Connection (the server and your servers)
-     *  and the shared links. SSH over the Taskdesk network is the desktop app's (web only). */
+    /** Settings › Environments (DevicesScreen): Add, the network map and grouped list, placement, and shared links. */
     object Places {
-        const val ADD_ENVIRONMENT = "Add environment"
-        const val SERVER = "Server"
-        const val MY_DEVICES = "My devices"
-        const val WHERE_NEW_TASKS = "Where new tasks run"
-        const val USE_MAC = "Use my computer for tasks"
-        const val TASKS_AT_ONCE = "Tasks on my computer at once"
-        const val MESH = "Taskdesk network"
-        const val ADD_PHONE = "Add a phone"
-        const val ADD_COMPUTER = "Add a computer"
-        const val CONNECTION = "Connection"
-        const val ADDRESS = "Address"
-        const val YOUR_SERVERS = "Your servers"
+        const val ADD_PHONE = "Add phone"
+        const val ADD_COMPUTER = "Add computer"
+        const val ADD_SERVER = "Add server"
+        const val ADD_SSH = "Add SSH environment"
+        const val SERVERS = "Servers"
+        const val COMPUTERS = "Computers"
+        const val PHONES = "Phones"
+        const val SSH_ENVIRONMENTS = "SSH environments"
+        const val WHERE_NEW_TASKS = "Where new chats run"
+        const val USE_MAC = "Use my computer for chats"
+        const val TASKS_AT_ONCE = "Chats on my computer at once"
         const val SHARED_LINKS = "Shared links"
         val groups = listOf(
-            Group("", listOf(ADD_ENVIRONMENT)),
-            Group(SERVER, emptyList()),
-            Group(MY_DEVICES, emptyList()),
+            Group("", listOf(ADD_PHONE, ADD_COMPUTER, ADD_SERVER, ADD_SSH)),
+            Group(SERVERS, emptyList()),
+            Group(COMPUTERS, emptyList()),
+            Group(PHONES, emptyList()),
+            Group(SSH_ENVIRONMENTS, emptyList()),
             Group(WHERE_NEW_TASKS, listOf(USE_MAC, TASKS_AT_ONCE)),
-            Group(MESH, listOf(ADD_PHONE, ADD_COMPUTER)),
-            Group(CONNECTION, listOf(ADDRESS, YOUR_SERVERS)),
             Group(SHARED_LINKS, emptyList()),
         )
     }
@@ -299,7 +342,7 @@ object SettingsTree {
         const val BY_PROVIDER = "By provider"
         const val PER_DAY = "Per day"
         const val PER_PERSON = "Per person"
-        const val PER_TASK = "Per task"
+        const val PER_TASK = "Per chat"
         val groups = listOf(
             Group(WHAT_YOU_PAY, emptyList()),
             Group(BY_PROVIDER, emptyList()),
@@ -315,7 +358,7 @@ object SettingsTree {
         const val NEW_NOTE = "New note"
         const val NOTES = "Notes"
         const val ADVANCED = "Advanced"
-        const val IMPORT = "Import from Claude Code"
+        const val IMPORT = "Import the models' own memories"
         const val CLEAN_UP = "Notes to clean up"
         const val TRASH = "Trash"
         val groups = listOf(
@@ -326,7 +369,7 @@ object SettingsTree {
         )
     }
 
-    /** Settings › Chat apps (ChatAppsPage): the Personal assistant switch, then one row per messenger, each opening its own
+    /** Settings › Messenger apps (ChatAppsPage): the Personal assistant switch, then one row per messenger, each opening its own
      *  page (a child, not in the spec). */
     object Chats {
         /** The module's switch on top (web/features.ts "assistant"). */
@@ -361,7 +404,7 @@ object SettingsTree {
         const val CREATE = "Create webhook"
         const val NAME = "Name"
         const val DEFAULT_FOLDER = "Default folder"
-        const val MAY_REPLY = "May reply to existing tasks"
+        const val MAY_REPLY = "May reply to existing chats"
         const val SECRET_TOKEN = "Secret token"
         val groups = listOf(
             Group(NEW_URL, emptyList()),
@@ -374,29 +417,49 @@ object SettingsTree {
     object Browser {
         const val LIVE_VIEW = "Live view"
         const val EXITS = "Network exit per site"
-        const val SIGN_OUT = "Sign out after each task"
+        const val SIGN_OUT = "Sign out after each chat"
+        // On the child pages Network exit per site and Sign out after each task (not in the spec).
         const val ADD_SITE = "Add a site"
         const val YOUR_CHROME = "Your Chrome"
         const val RETRY_ON_COMPUTER = "Retry failed browser steps on my computer"
         // On the child page Network exit per site (not in the spec, like the web's `browser-sites`).
         const val ALL_OTHER = "All other sites"
         val groups = listOf(
-            Group("", listOf(LIVE_VIEW, EXITS)),
-            Group(SIGN_OUT, listOf(ADD_SITE)),
+            Group("", listOf(LIVE_VIEW, EXITS, SIGN_OUT)),
             Group(YOUR_CHROME, listOf(YOUR_CHROME, RETRY_ON_COMPUTER)),
         )
     }
 
+    /** Settings › GitHub (GithubPage): the sign-in, the GitHub App and its repositories, then a self-hoster's own app. */
+    object Github {
+        const val SIGNED_IN = "Signed in"
+        const val APP = "GitHub App"
+        const val REPOSITORIES = "Repositories"
+        const val USE_OWN = "Use your own GitHub App"
+        const val OWN_APP = "Your own GitHub App"
+        const val SLUG = "App slug"
+        const val CLIENT_ID = "Client ID"
+        const val BACK_TO_DEFAULT = "Back to Taskdesk Agents"
+        val groups = listOf(
+            Group("", listOf(SIGNED_IN, APP, REPOSITORIES)),
+            Group(USE_OWN, listOf(OWN_APP, SLUG, CLIENT_ID, BACK_TO_DEFAULT)),
+        )
+    }
+
     /** Settings › Team (PeoplePage), admins of a shared server. */
+    // Add person is the button at the top right: its row opens at the top of this list.
     object People {
         const val ON_SERVER = "People on this server"
-        const val ADD = "Add a person"
-        const val NAME = "Name"
-        const val LOGIN = "Tailscale login"
-        const val ADMIN = "Admin"
         val groups = listOf(
             Group(ON_SERVER, emptyList()),
-            Group(ADD, listOf(NAME, LOGIN, ADMIN)),
+        )
+    }
+
+    /** Settings › Keybindings (ui/Keybindings.kt): listed while a hardware keyboard is connected (PhoneKeys.kt). */
+    object Keys {
+        const val HINTS = "Shortcut hints"
+        val groups = listOf(
+            Group("", listOf(HINTS)),
         )
     }
 
@@ -404,12 +467,16 @@ object SettingsTree {
     val pages: Map<String, List<Group>> = mapOf(
         "profile" to Profile.groups,
         "behavior" to Behavior.groups,
+        "todos" to Todos.groups,
+        "todo-import" to TodoImport.groups,
         "notifications" to Notifications.groups,
         "voice" to Voice.groups,
         "app" to App.groups,
+        "keybindings" to Keys.groups,
         "accounts" to Accounts.groups,
         "memory" to Memory.groups,
         "connectors" to Connectors.groups,
+        "connector-github" to Github.groups,
         "passwords" to Passwords.groups,
         "secrets" to Secrets.groups,
         "browser" to Browser.groups,

@@ -24,7 +24,7 @@ The website's privacy policy says what it keeps (`privacy.html#push-relay` in th
 4. The relay passes on only the blob (`e`), the badge number and an opaque collapse id (an HMAC of the task id with
    the phone's key; on a phone with several servers the HMAC of `<sid8>:<task id>`, so two servers' tasks never
    collapse into one). The phone's id for the server (`sid`) rides inside the blob only, the relay never sees it.
-   - Apple gets `{aps: {alert: "Taskdesk / A task needs you", mutable-content: 1, badge}, e}`; the notification service
+   - Apple gets `{aps: {alert: "Taskdesk / A chat needs you", mutable-content: 1, badge}, e}`; the notification service
      extension (`ios/TaskdeskNotify`) opens `e` and shows the real text.
    - Google gets a data message `{data: {e}, android: {priority: high, collapse_key, ttl}}`, no `notification` block:
      Firebase shows nothing by itself, the app (`push/TaskdeskMessaging.kt`) opens `e` and builds the notification.
@@ -36,9 +36,10 @@ Without the phone's key nobody, the relay included, can read a notification or p
 
 A phone can save several Taskdesk servers and get notifications from all of them (docs/multi-server-push.md). Each
 server signs the same push token up on its own and gets its own handle and secret: `/register` never replaces another
-server's row. At most 8 rows per token (`MAX_PER_TOKEN`); a ninth sign-up deletes the one used least recently (`last`,
-then `created`). Migration `0003_several_servers.sql` rebuilt `devices` without the UNIQUE on `token` (rows and
-`platform` kept, an index on `token`).
+server's row. At most 8 active rows per token (`MAX_PER_TOKEN`): an unauthenticated ninth sign-up never evicts an
+active row (it returns `429`; only rows unused for 30 days are cleared, or a server replaces its own row by sending its
+existing `{handle, secret}`). Migration `0003_several_servers.sql` rebuilt `devices` without the UNIQUE on `token`
+(rows and `platform` kept, an index on `token`).
 
 ## API (JSON, POST)
 

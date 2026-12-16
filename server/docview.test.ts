@@ -81,8 +81,91 @@ test('number formats: dates, times, decimals, thousands, percent, currency', () 
   assert.equal(formatNumber(12.5, '#,##0.00 [$€-407]'), '12.50 €');
   assert.equal(formatNumber(12.5, '"$"#,##0.00'), '$12.50');
   assert.equal(formatNumber(-5, '#,##0;(#,##0)'), '(5)');
+  // Leading zeros of the format stay (#2829): a zip code, an invoice number.
+  assert.equal(formatNumber(2134, '00000'), '02134');
+  assert.equal(formatNumber(7, '000'), '007');
+  assert.equal(formatNumber(5.5, '000.0'), '005.5');
+  assert.equal(formatNumber(-7, '0000'), '-0007');
+  assert.equal(formatNumber(123456, '00000'), '123456', 'a longer number is not cut');
+  assert.equal(formatNumber(0.5, '0.00'), '0.50', 'one 0 pads nothing');
   assert.equal(formatNumber(0.1 + 0.2, undefined), '0.3');
   assert.equal(formatNumber(1.5, '[h]:mm'), '36:00');
+  // Elapsed times count on past a day, whatever the brackets' unit and whatever comes before it (a timesheet's total).
+  assert.equal(formatNumber(1.5, '[hh]:mm'), '36:00');
+  assert.equal(formatNumber(1.5, '[Red][h]:mm'), '36:00');
+  assert.equal(formatNumber(1.5, '[mm]:ss'), '2160:00');
+  // Rounded as Excel shows it: the number read to 15 significant digits, a half up (toFixed rounded the binary number,
+  // and 1.005 is 1.00499999999999989… there). Optional decimals and the exponent's digits as the format says.
+  assert.equal(formatNumber(1.005, '0.00'), '1.01');
+  assert.equal(formatNumber(2.675, '#,##0.00'), '2.68');
+  assert.equal(formatNumber(-2.675, '"$"#,##0.00'), '-$2.68');
+  assert.equal(formatNumber(0.285, '0%'), '29%');
+  assert.equal(formatNumber(1.25, '0.0#'), '1.25');
+  assert.equal(formatNumber(1.5, '0.0#'), '1.5');
+  assert.equal(formatNumber(12345, '0.00E+00'), '1.23E+04');
+  assert.equal(formatNumber(0.000123, '0.00E+00'), '1.23E-04');
+  assert.equal(formatNumber(9.995, '0.00E+00'), '1.00E+01');
+  // Only #s after the point (#2829 follow-up): pad and group like fixed decimals; over 100 decimals no longer throws.
+  assert.equal(formatNumber(5.5678, '000.##'), '005.57');
+  assert.equal(formatNumber(1234.5, '#,##0.##'), '1,234.5');
+  assert.doesNotThrow(() => formatNumber(1.5, `0.${'0'.repeat(120)}`));
+});
+
+test('Excel preview shows AM and PM for 12-hour clocks', () => {
+  assert.equal(formatNumber(0, 'h:mm AM/PM'), '12:00 AM');
+  assert.equal(formatNumber(0.25, 'h:mm AM/PM'), '6:00 AM');
+  assert.equal(formatNumber(0.5, 'h:mm AM/PM'), '12:00 PM');
+  assert.equal(formatNumber(0.75, 'h:mm AM/PM'), '6:00 PM');
+  assert.equal(formatNumber((18 * 3600 + 5 * 60 + 9) / 86400, 'h:mm:ss AM/PM'), '6:05:09 PM');
+  assert.equal(formatNumber(46023.75, 'yyyy-mm-dd hh:mm AM/PM'), '2026-01-01 06:00 PM');
+  assert.equal(formatNumber(0.75, 'h AM/PM'), '6 PM');
+  assert.equal(formatNumber(0.75, 'h:mm "AM/PM"'), '18:00');
+  assert.equal(formatNumber(0.75, 'h:mm'), '18:00');
+});
+
+test('Excel preview: a clock without hours starts at the minutes (built-in mm:ss and mm:ss.0)', () => {
+  const sec = (n: number) => n / 86400;
+  assert.equal(formatNumber(sec(65), 'mm:ss'), '01:05');
+  assert.equal(formatNumber(sec(65), 'm:ss'), '1:05');
+  assert.equal(formatNumber(sec(3599), 'mm:ss'), '59:59');
+  assert.equal(formatNumber(sec(65.25), 'mm:ss.0'), '01:05.3');
+  assert.equal(formatNumber(sec(65.96), 'mm:ss.0'), '01:06.0', 'tenths round up into the next second');
+  assert.equal(formatNumber(sec(83.456), 'mm:ss.00'), '01:23.46');
+  assert.equal(formatNumber(sec(9), 'ss'), '09');
+  assert.equal(formatNumber(sec(3725.5), 'hh:mm:ss.0'), '01:02:05.5');
+  assert.equal(formatNumber(sec(3725), 'h:mm:ss'), '01:02:05', 'a clock with hours is as before');
+});
+
+test('number formats: a comma after the last digit shows thousands or millions (a report "in thousands")', () => {
+  // Each comma that ends the digits divides by 1,000; one between digits stays the thousands separator.
+  assert.equal(formatNumber(1234567, '#,##0,'), '1,235');
+  assert.equal(formatNumber(1234567, '#,##0,"K"'), '1,235K');
+  assert.equal(formatNumber(1234567, '0.0,,'), '1.2');
+  assert.equal(formatNumber(-1234567, '#,##0.0,,;(#,##0.0,,)'), '(1.2)');
+  assert.equal(formatNumber(987654321, '#,##0,,'), '988');
+  assert.equal(formatNumber(1500, '0,'), '2');
+  assert.equal(formatNumber(1234567, '#,##0'), '1,234,567', 'a comma between digits only separates');
+  assert.equal(formatNumber(1234567, '#,##0.00'), '1,234,567.00');
+});
+
+test('number formats: text around the number stays (1.2K, 3 items, USD 1,234), signs are not written twice', () => {
+  assert.equal(formatNumber(1234, '0.0,"K"'), '1.2K');
+  assert.equal(formatNumber(1234567, '#,##0,,"M"'), '1M');
+  assert.equal(formatNumber(3, '0 "items"'), '3 items');
+  assert.equal(formatNumber(-5, '0" pcs"'), '-5 pcs');
+  assert.equal(formatNumber(1234, '"USD "#,##0'), 'USD 1,234');
+  assert.equal(formatNumber(1234, '"US$ "#,##0'), 'US$ 1,234');
+  assert.equal(formatNumber(1234.5, '#,##0.00\\ "kg"'), '1,234.50 kg');
+  assert.equal(formatNumber(5, '0\\h'), '5h');
+  assert.equal(formatNumber(0.5, '0%" done"'), '50% done');
+  assert.equal(formatNumber(1, '"Total: "0'), 'Total: 1');
+  // What formatNumber writes itself stays once: the currency sign, a negative section's brackets and minus, %.
+  assert.equal(formatNumber(1234.5, '#,##0.00\\ "€"'), '1,234.50 €');
+  assert.equal(formatNumber(-1234.5, '"$"#,##0.00;\\("$"#,##0.00\\)'), '($1,234.50)');
+  assert.equal(formatNumber(1234.5, '_("$"* #,##0.00_)'), '$1,234.50');
+  assert.equal(formatNumber(-1234, '#,##0;[Red]\\-#,##0'), '-1,234');
+  assert.equal(formatNumber(1234, '#,##0 ;(#,##0)'), '1,234');
+  assert.equal(formatNumber(0.25, '0.0%'), '25.0%');
 });
 
 test('columns, CSV and links', () => {
@@ -103,6 +186,22 @@ function populatedPreviewRows(page: string): string[][] {
     Array.from(row!.matchAll(/<td\b[^>]*>([^<]+)<\/td>/g), ([, cell]) => cell!),
   ).filter((row) => row.length > 0);
 }
+
+test('CSV and TSV previews read the UTF-16 byte order mark before splitting rows and columns', async () => {
+  const csv = Buffer.from('\uFEFFCity;Note\r\nLondon;"£1,200, paid, shipped"\r\n', 'utf16le');
+  const tsv = Buffer.from('\uFEFFCity\tNote\r\nLondon\t£1,200, paid, shipped\r\n', 'utf16le').swap16();
+  const rows = [['City', 'Note'], ['London', '£1,200, paid, shipped']];
+  assert.deepEqual(populatedPreviewRows(await documentPage('csv', 'cities.csv', csv, '')), rows);
+  assert.deepEqual(populatedPreviewRows(await documentPage('tsv', 'cities.tsv', tsv, '')), rows);
+});
+
+test('CSV preview keeps decimal commas in semicolon-separated amounts', async () => {
+  const csv = 'Price;Tax;Total\n10,00;1,10;11,10\n20,00;2,20;22,20\n30,00;3,30;33,30\n40,00;4,40;44,40\n';
+  assert.equal(guessSep(csv), ';');
+  const rows = populatedPreviewRows(await documentPage('csv', 'prices.csv', Buffer.from(csv), ''));
+  assert.deepEqual(rows[0], ['Price', 'Tax', 'Total']);
+  assert.deepEqual(rows[1], ['10,00', '1,10', '11,10']);
+});
 
 test('CSV preview ignores quoted separators when the sample ends inside a cell', async () => {
   const note = 'done, archived, invoiced, confirmed, filed';
@@ -164,6 +263,27 @@ test('xlsx: sheets as tabs, shared strings, styles, merges; hidden sheets left o
   assert.ok(html.indexOf('class="panes"') < html.indexOf('class="tabs"'), 'sheet tabs at the bottom');
   assert.ok(html.includes('width:145px'));
   assert.ok(html.includes('>second<'));
+});
+
+test('xlsx: hidden rows and columns are left out, as Excel shows the sheet', () => {
+  const cell = (r: string, v: string) => `<c r="${r}" t="inlineStr"><is><t>${v}</t></is></c>`;
+  const buf = zip({
+    'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    // B hidden (with a width), D hidden without one; row 2 hidden; A4:C4 merged across the hidden B; D6:E6 starts in
+    // the hidden D, so it is no merge.
+    'xl/worksheets/sheet1.xml': `<worksheet><cols><col min="2" max="2" width="12" hidden="1" customWidth="1"/><col min="4" max="4" hidden="true"/></cols><sheetData><row r="1">${cell('A1', 'a1')}${cell('B1', 'secret col')}${cell('C1', 'c1')}${cell('D1', 'secret too')}${cell('E1', 'e1')}</row><row r="2" hidden="1">${cell('A2', 'secret row')}</row><row r="3">${cell('A3', 'a3')}${cell('C3', 'c3')}</row><row r="4">${cell('A4', 'wide')}</row><row r="6">${cell('D6', 'gone')}${cell('E6', '')}${cell('F6', 'f6')}</row></sheetData><mergeCells><mergeCell ref="A4:C4"/><mergeCell ref="D6:E6"/></mergeCells></worksheet>`,
+  });
+  const html = xlsxPage('s.xlsx', buf, '');
+  assert.ok(!html.includes('secret'), 'no hidden cell');
+  assert.ok(!html.includes('gone'));
+  const heads = [...html.matchAll(/<thead>.*?<\/thead>/gs)][0]![0];
+  assert.ok(heads.includes('<th>A</th><th>C</th><th>E</th><th>F</th>'), 'the letters skip B and D');
+  assert.ok(/<tr><th>1<\/th>[^]*?<tr><th>3<\/th>/.test(html) && !html.includes('<tr><th>2</th>'), 'the numbers skip row 2');
+  // Columns after a hidden one name their place (data-c), so the formula bar shows C3, not B3.
+  assert.ok(html.includes('<tr><th>3</th><td>a3</td><td data-c="2">c3</td>'));
+  assert.ok(html.includes('colspan="2"') && !html.includes('colspan="3"'), 'A4:C4 spans the two shown columns');
+  assert.ok(html.includes('<td data-c="4"></td><td data-c="5">f6</td>'), 'D6:E6 starts hidden: E6 is a cell of its own');
 });
 
 test('pptx: slides in order, placeholders placed by the layout, text sizes, pictures, theme colours', () => {
@@ -262,7 +382,7 @@ test('an xlsx of a few hundred bytes cannot keep the service busy', () => {
   // Excel keeps a format to 255 characters: up to that it applies, a longer one leaves the cell General.
   const fits = xlsxPage('x.xlsx', book('0.00' + '"x"'.repeat(80), 1), '');
   const long = xlsxPage('x.xlsx', book('0.00' + '"x"'.repeat(100), 1), '');
-  assert.equal(fits.match(/>1234\.50<\/td>/g)?.length, 1);
+  assert.equal(fits.match(/>1234\.50x{80}<\/td>/g)?.length, 1);
   assert.equal(long.match(/>1234\.5<\/td>/g)?.length, 1);
   assert.equal((fits + long).match(/>1,234\.50<\/td>/g)?.length, 2, 'a real format on the same sheet still applies');
 });
@@ -287,4 +407,18 @@ test('a picture on every slide goes into the page once', () => {
 
 test('docx: embedded HTML (altChunk) is not rendered', () => {
   assert.ok(docxPage('a.docx', '/L/', '').includes('renderAltChunks:false'));
+});
+
+test('pptx: a chart frame is drawn from its chart part as an SVG', () => {
+  const C = 'xmlns:c="c" xmlns:a="a"';
+  const buf = zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="${R}" xmlns:c="c"><p:cSld><p:spTree><p:graphicFrame><p:xfrm><a:off x="0" y="0"/><a:ext cx="6096000" cy="3429000"/></p:xfrm><a:graphic><a:graphicData><c:chart r:id="rId5"/></a:graphicData></a:graphic></p:graphicFrame></p:spTree></p:cSld></p:sld>`,
+    'ppt/slides/_rels/slide1.xml.rels': `<Relationships><Relationship Id="rId5" Type="${R}/chart" Target="../charts/chart1.xml"/></Relationships>`,
+    'ppt/charts/chart1.xml': `<c:chartSpace ${C}><c:chart><c:plotArea><c:lineChart><c:ser><c:val><c:numRef><c:numCache><c:ptCount val="3"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>3</c:v></c:pt><c:pt idx="2"><c:v>2</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:lineChart></c:plotArea></c:chart></c:chartSpace>`,
+  });
+  const html = pptxPage('d.pptx', buf, '');
+  assert.ok(html.includes('class="sh chart" style="left:0%;top:0%;width:50%;height:50%"'));
+  assert.ok(html.includes('<svg class="chart"') && html.includes('<path d="M'), 'the line of the series');
 });

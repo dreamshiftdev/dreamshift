@@ -16,11 +16,12 @@ import { ago } from "./md.tsx";
 import { NEW_SECRET, OPEN_SECRET, takePendingSecret } from "./secretlink.tsx";
 import { matches, partOf, sortSecrets, usedLabel } from "./secretlist.ts";
 import { useT } from "./i18n.ts";
+import { useConfirm } from "./ConfirmDialog.tsx";
 
 // i18n-ignore: translated at render
 const LEVELS: { value: SecretLevel; label: string; tip: string }[] = [
   { value: "free", label: "Fills at once", tip: "Taskdesk and your agents use it without asking you" }, // i18n-ignore
-  { value: "approval", label: "Asks you", tip: "A task asks you first, on your phone or computer (face or fingerprint)" }, // i18n-ignore
+  { value: "approval", label: "Asks you", tip: "A chat asks you first, on your phone or computer (face or fingerprint)" }, // i18n-ignore
   { value: "never", label: "Never for agents", tip: "Only you, on your own devices" }, // i18n-ignore
 ];
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -247,7 +248,7 @@ function SecretDetail({ row: r, page, wide, flash, reload, onClose, onSection }:
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState("");
-  const [drop, setDrop] = useState(false);
+  const [confirmUi, ask] = useConfirm();
   const valueRef = useRef<HTMLInputElement>(null);
   const svc = r.service === "taskdesk" ? undefined : r.service;
   const run = (what: string, fn: () => Promise<unknown>) => {
@@ -271,8 +272,8 @@ function SecretDetail({ row: r, page, wide, flash, reload, onClose, onSection }:
     );
   };
   const level = (l: SecretLevel) => void run("level", () => api.secretLevel(r.name, l, svc).then((x) => (flash(tr("{name} is in {vault} now.", { name: r.name, vault: x.vault })), reload())));
-  const remove = () => {
-    if (!drop) return setDrop(true);
+  const remove = async () => {
+    if (!(await ask({ title: tr("Delete {name}?", { name: r.name }), body: tr("Agents can no longer use it. It stays in the archive of its vault."), action: tr("Delete") }))) return;
     void run("delete", () => api.secretDelete(r.name, svc).then(() => (flash(tr("{name} deleted (in the archive of its vault).", { name: r.name })), onClose(), reload())));
   };
   useEffect(() => {
@@ -410,10 +411,11 @@ function SecretDetail({ row: r, page, wide, flash, reload, onClose, onSection }:
         )}
         <span className="mrow-fill" />
         {!r.missing && (
-          <Button variant={drop ? "danger" : "ghost"} size="sm" busy={busy === "delete"} onClick={remove} onBlur={() => setDrop(false)}>
-            {drop ? tr("Click again to delete") : tr("Delete")}
+          <Button variant="ghost" size="sm" busy={busy === "delete"} onClick={() => void remove()}>
+            {tr("Delete")}
           </Button>
         )}
+        {confirmUi}
       </div>
       {r.missing && <Badge tone="warn">{tr("Connectors that need it connect once it is stored")}</Badge>}
     </div>
