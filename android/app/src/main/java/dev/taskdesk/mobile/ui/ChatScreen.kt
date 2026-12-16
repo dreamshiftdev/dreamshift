@@ -116,7 +116,8 @@ fun shownEvents(events: List<ChatEvent>): List<ChatEvent> =
             "assistant" -> !e.text.isNullOrBlank()
             "orchestrator" -> true
             // The step list's own tool calls and tool loading (`quiet`): the steps line above the reply box shows the list.
-            "tool" -> e.quiet != true
+            // A thought that still runs is the working line ("Thinking"), not a second row labelled "Thought".
+            "tool" -> e.quiet != true && !ToolGroups.isLiveThought(e)
             else -> true
         }
     }
@@ -782,6 +783,7 @@ fun ChatScreen(
                                         loadingFolds = loadingFolds + fid
                                         scope.launch {
                                             val fetched = runCatching { previewApi.foldEvents(task.id, fid) }.getOrDefault(emptyList())
+                                                .filter { !ToolGroups.isLiveThought(it) }
                                             loadedFolds = loadedFolds + (fid to fetched)
                                             loadingFolds = loadingFolds - fid
                                         }

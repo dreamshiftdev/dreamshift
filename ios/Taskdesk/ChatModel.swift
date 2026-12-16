@@ -316,6 +316,7 @@ final class ChatModel: ObservableObject {
             var grouped: [ChatRow] = []
             for e in evs {
                 if e.kind == "tool", e.quiet == true { continue }
+                if ToolSteps.isLiveThought(e) { continue }
                 let liveSub = TurnFold.isRunningSubagent(e)
                 if ToolSteps.isStep(e), !liveSub, case let .tools(list)? = grouped.last, !list.contains(where: TurnFold.isRunningSubagent) {
                     grouped[grouped.count - 1] = .tools(list + [e])
@@ -541,6 +542,8 @@ final class ChatModel: ObservableObject {
             if e.kind == "user", e.cardQ != nil, e.queued != true { continue }
             // The step list's own tool calls and tool loading (`quiet`): the steps line above the reply box shows the list.
             if e.kind == "tool", e.quiet == true { continue }
+            // A thought that still runs is the working line ("Thinking"), not a second row labelled "Thought".
+            if ToolSteps.isLiveThought(e) { continue }
             // Status lines and Taskdesk's messages in the person's place show as notes (NoteRow.swift), like on the web.
             guard !pinned.contains(e.id) else { continue }
             // Someone else's Bot takeover offer: not even folded (the activity row says what happened).

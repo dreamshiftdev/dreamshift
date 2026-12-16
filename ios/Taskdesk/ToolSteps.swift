@@ -36,6 +36,25 @@ enum ToolSteps {
     /// A row of a step group: a tool call, a command the person ran from a card, an orchestrator note.
     static func isStep(_ e: ChatEvent) -> Bool { e.kind == "tool" || e.kind == "command" || e.kind == "orchestrator" }
 
+    /// A thinking step the chat must not draw yet (shared/items/thinking.ts liveThought). The working line already
+    /// says "Thinking"; the row appears when the thought ends ("Thought for {time}", or "Thought" with no time).
+    static func isLiveThought(_ e: ChatEvent) -> Bool {
+        guard e.kind == "tool" else { return false }
+        let reasoning: ChatItem.ReasoningItem? = {
+            if case .reasoning(let r) = e.item { return r }
+            return nil
+        }()
+        let think = reasoning != nil || e.act == "think" || e.name == "Thinking"
+        guard think else { return false }
+        switch reasoning?.status {
+        case .running, .pending: return true
+        case .completed, .failed, .interrupted, .cancelled: return false
+        case .unknown, nil: break
+        }
+        if e.running == true { return true }
+        return e.result == nil && e.running != false
+    }
+
     /// What the group line reads of a step.
     struct Step: Equatable {
         var act: String?
