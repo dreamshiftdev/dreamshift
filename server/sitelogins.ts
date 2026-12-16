@@ -37,6 +37,8 @@ import { type ItemChange, CHANGE_SIGNED_MS, SIGNED_MS, changeJson, changeLines, 
 export { isMacKeyText };
 import { PAUSE_MS, limited, readableVaultError } from './vaulterrors.ts';
 import { readLoginToken, writeLoginToken, deleteLoginToken } from './tokenstore.ts';
+import { pairedComputers } from './macchannel.ts';
+import { computerLabel } from '../web/device.ts';
 
 export type Tier = 'free' | 'request' | 'item';
 export type VaultCfg = {
@@ -205,7 +207,7 @@ function tooManyAsks(taskId: string, recent: number, what: string, now: number):
   const open = counted.some((g) => g.state === 'pending');
   const oldest = Math.min(...counted.map((g) => g.createdAt));
   const mins = Math.max(1, Math.ceil((oldest + 10 * 60_000 - now) / 60_000));
-  return new Error(`This task asked${what} ${recent} times in 10 minutes without an approval. ${open ? 'Wait for the answer on the phone or computer.' : `Ask again in ${mins} minute${mins === 1 ? '' : 's'}.`}`);
+  return new Error(`This chat asked${what} ${recent} times in 10 minutes without an approval. ${open ? 'Wait for the answer on the phone or computer.' : `Ask again in ${mins} minute${mins === 1 ? '' : 's'}.`}`);
 }
 /** At most this many requests of one task in 10 minutes (no push spam). */
 export const MAX_REQUESTS_10MIN = 4;
@@ -508,7 +510,7 @@ export function registerComputerKey(person: string, input: { publicKey: unknown;
   // before several computers has none and stands for the default computer) only with `replace`: its copies go.
   // A key without a node is the one computer of before several computers: "Set up again" there (replace) swaps it.
   const before = list.find((m) => (node && m.node === node) || (!m.node && (input.node === undefined || replace)));
-  if (before && !replace) throw new Error(`${before.host} is set up for passwords already with another key. Remove it first (Settings › Passwords and keys), then set up this computer.`);
+  if (before && !replace) throw new Error(`${vaultComputerLabel(person, before)} is set up for passwords already with another key. Remove it first (Settings › Passwords and keys), then set up this computer.`);
   if (before) dropComputer(person, c, before.publicKey);
   const m: MacKey = { publicKey, host, requestedAt: now, at: now, by: 'computer', ...bound, ...computerFacts(input), ...(node ? { node } : {}) };
   c.computers = [...(c.computers ?? []), m];
@@ -1052,6 +1054,24 @@ export function mintAskOf(g: LoginGrant, device: string): Record<string, unknown
     ...(g.mint.moveTo ? { moveTo: { vault: g.mint.moveTo.vault, item: g.mint.moveTo.id, keep: b.moveKeep } } : {}),
     ...(g.mint.reveal ? { reveal: true } : {}),
   };
+}
+
+/**
+ * A device moved a connector's sign-in into "Connector sign-ins" (connseal.ts writeResealed): every other request and
+ * approval still open for it points there now, without a move of its own. Otherwise the next one found no sign-in at
+ * its old place, the device got no boxes and its approval failed ("This phone has no token for these logins yet").
+ * `except`: the request that made the move (connseal.ts sets its own). Returns how many it changed.
+ */
+export function retargetMint(person: string, from: { vault: string; id: string }, to: { vault: string; id: string }, except?: string): number {
+  let n = 0;
+  for (const g of load().grants) {
+    if (g.person !== person || g.id === except || !g.mint || g.mint.vault !== from.vault || g.mint.id !== from.id) continue;
+    if (g.state !== 'pending' && g.state !== 'approving' && g.state !== 'active') continue;
+    g.mint = { vault: to.vault, id: to.id, title: g.mint.title, ...(g.mint.reveal ? { reveal: true as const } : {}) };
+    n++;
+  }
+  if (n) save();
+  return n;
 }
 
 /** What happens to a mint request besides its decision: claimed (the other devices close their dialog), remint (the
@@ -1904,6 +1924,20 @@ export async function checkFreeToken(token: string, vault: string, run: OpRunner
 
 // ---------- views ----------
 
+// Keep the hostname used by older key records separate from the current display name.
+function vaultComputerLabel(person: string, m: { host: string; node?: string }) {
+  const paired = pairedComputers(person || null).find((x) => m.node ? x.id === m.node : x.primary);
+  return paired?.label ?? computerLabel({ host: m.host });
+}
+
+/** The computer the phone should link again after the security switch: its key is bound, no phone signed it yet, and
+ *  the phone holds the vaults' key (without one there is nothing to link). `mac`: its computer channel id, if known. */
+export function relinkOf(person: string): { host: string; label: string; mac: string | null } | null {
+  if (!phoneKeyOf(person)) return null;
+  const m = computersOf(person).find((x) => x.bound === true && !x.signature);
+  return m ? { host: m.host, label: vaultComputerLabel(person, m), mac: m.node ?? null } : null;
+}
+
 /** For the person (web, setup script): vaults without tokens, the phone key's code. */
 export function overview(person: string) {
   const c = load().people[person];
@@ -1916,7 +1950,10 @@ export function overview(person: string) {
     computers: computersOf(person).map((m) => computerView(person, m)),
     // The pairing covered a logins key the phone has not signed yet (it does so right after the pairing, Face ID): also
     // when the computer set up that key itself before (the phone then seals its own vaults to it).
-    macToAdd: c?.paired?.loginsKey && !computersOf(person).some((m) => m.publicKey === c.paired!.loginsKey && m.signature) ? { host: c.paired.host } : null,
+    macToAdd: c?.paired?.loginsKey && !computersOf(person).some((m) => m.publicKey === c.paired!.loginsKey && m.signature) ? { host: c.paired.host, label: vaultComputerLabel(person, c.paired) } : null,
+    // A computer whose key is new and bound to the signed helper (the one-time security switch, web/bindswitch.ts) and
+    // not linked with the phone yet: the phone apps ask on their own to link it again (one tap: the pairing, then Face ID).
+    relink: relinkOf(person),
     vaults: (c?.vaults ?? []).map((v) => ({ slug: v.slug, name: v.name, account: v.account, tier: v.tier, items: v.index?.length ?? null, indexedAt: v.indexedAt ?? null, sealed: !!v.sealed, sealedTo: v.sealed?.kid ?? null, sealedMac: !!v.sealedComputers?.length, cards: v.cards?.length ?? 0, addedAt: v.addedAt, manager: v.manager ?? 'onepassword' })),
   };
 }
@@ -1925,7 +1962,7 @@ export function overview(person: string) {
  *  Hello after the app's dialog, `dialog` the app's dialog alone). */
 function computerView(person: string, m: MacKey) {
   const platform = m.platform ?? 'mac';
-  return { publicKey: m.publicKey, host: m.host, text: m.text ?? null, signature: m.signature ?? null, code: keyCode(m.publicKey), at: m.at ?? null, by: m.by ?? 'phone', linked: macLinked(person, m.publicKey), platform, presence: platform === 'mac' ? 'touchid' : (m.presence ?? 'dialog') };
+  return { publicKey: m.publicKey, host: m.host, label: vaultComputerLabel(person, m), text: m.text ?? null, signature: m.signature ?? null, code: keyCode(m.publicKey), at: m.at ?? null, by: m.by ?? 'phone', linked: macLinked(person, m.publicKey), platform, presence: platform === 'mac' ? 'touchid' : (m.presence ?? 'dialog') };
 }
 
 /** One vault for an answer (no token). */
@@ -1959,8 +1996,10 @@ export function phoneView(person: string) {
       // itself with them), the text it shows and signs, and for a change the values it sets (a given password).
       ...(g.state === 'pending' ? { itemTokens: itemTokensOf(g), signText: signTextOf(g), ...(g.kind === 'change' && g.change ? { changeSecrets: changeSecretsOf(g.change) } : {}) } : {}),
       // A sealed connector's sign-in: the phone's own boxes (it refreshes the sign-in itself), and later in the
-      // approval whether its approving phone should refresh again (`remint`).
-      ...(g.state === 'pending' && g.mint ? { mint: mintAskOf(g, 'phone') } : {}),
+      // approval whether its approving phone should refresh again (`remint`). Never the stored `mint` itself (vault,
+      // id, title): the phone apps read `mint` as these boxes, and one entry they cannot read drops the whole list,
+      // so a single ended request hid every open one (Approve then did nothing).
+      mint: g.state === 'pending' && g.mint ? mintAskOf(g, 'phone') : undefined,
       ...(g.mint && g.claimedBy === 'phone' && remintWaiting(g.id) ? { remint: true } : {}),
       signed: undefined,
     })),

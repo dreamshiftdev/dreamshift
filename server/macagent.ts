@@ -13,6 +13,7 @@
 // its result. Run here, those scripts only leave a mark ($TASKDESK_RESTART_MARK); the restart follows once the server
 // acknowledged the result, in a one-shot launchd job of its own (scripts/restart-service.sh --detached).
 import { claudeHere } from './claudethere.ts';
+import { displayNameHere } from './computername.ts';
 import { agentsCheck } from './agentready.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -21,9 +22,9 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { getConf as macBrowserConf, listSites, macBrowserStatus, openChrome, preview as previewLogin, relayPasskey, sendTarget, sendToServer, startShare, stopShare } from './macbrowser.ts';
-import { hasLoginsHelper, loginsAskHere, loginsDismissHere, loginsKeyFile, loginsKeyForPairing, registerHere, shareHere, canBindHere, refreshBind } from './loginsmac.ts';
+import { hasLoginsHelper, loginsAskHere, loginsDismissHere, loginsKeyFile, loginsKeyForPairing, loginsMintHere, registerHere, shareHere, canBindHere, canMintHere, refreshBind, refreshBindIfChanged } from './loginsmac.ts';
 import { dismissAsk, onAsk, onChange, onRead, doneFile, onRun, setConfig, startItems, syncNow, tokensFile, shareWithPhone, configDue, trustedLoginsKey, forgetVault, changeable } from './macitemlogins.ts';
-import { channelServer, meshChromePort, meshHeaders, refusePrivatePath } from './private.ts';
+import { channelServer, meshChromePort, meshHeaders, refuseLocalData } from './linkedserver.ts';
 import { ACTIONS, OUTPUT_MAX, actionArgv, checkAction, outputMaxOf } from './macactions.ts';
 import { availableMb } from './places.ts';
 import { setChannelBusy } from './awake.ts';
@@ -139,6 +140,9 @@ export async function updateHere(o: { env?: NodeJS.ProcessEnv; repo?: string; ho
   return { exitCode: 0, output: JSON.stringify({ state: 'started' }), ms: Date.now() - started };
 }
 
+/** What this computer can do, in its hello and its stats ("spawn": it runs whole task sessions for the server; "logins-bind":
+ *  the logins helper here is the signed bundle; "logins-mint": it opens a sealed connector's sign-in for its own use). */
+const capsHere = (): string[] => ['spawn', 'resume', 'mcp-relay', 'passkey', 'guard', 'guard-ask', 'guard-end', 'guard-pair2', 'guard-window', 'logins-ask', 'items', 'update-channel', 'macbrowser', 'chrome-store', ...(updateKind() ? ['update-now'] : []), ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : []), ...(canMintHere() ? ['logins-mint'] : [])];
 /** The update fields of the hello and the stats: the step of an update that runs, and whether a newer version is out. */
 const availableNow = () => {
   const a = availableHere();
@@ -200,13 +204,6 @@ export async function serverMcp(task: string, connector: string, token: string, 
 }
 const MAX_OPEN_MCP = 64;
 let openMcp = 0;
-
-/** Tells the server something on the channel, without an answer; false without a connection. */
-export function tellServer(m: { t: string } & Record<string, unknown>): boolean {
-  if (status.state !== 'connected' || ws?.readyState !== WebSocket.OPEN) return false;
-  sendNow(m);
-  return true;
-}
 
 /**
  * The server's commands: running, or done with the result kept until the server acknowledges it. A reconnect does
@@ -329,6 +326,9 @@ export function startMacAgent() {
 }
 
 /** Tests: the channel drops like on a network change (no close frame); the agent reconnects by itself. */
+/** The stats of the live channel (every 60 s); tests send them at once. */
+let sendStats: () => Promise<void> = async () => {};
+export const _sendStats = () => sendStats();
 export function _dropChannel() {
   ws?.terminate();
 }
@@ -348,7 +348,7 @@ const agentsNow = () => {
   return a ? { agents: a } : {};
 };
 
-/** The Mac app's Chrome relay port on the Taskdesk network, for the hello and stats (private.ts meshChromePort). */
+/** The Mac app's Chrome relay port on the Taskdesk network, for the hello and stats (linkedserver.ts meshChromePort). */
 const chromePortHere = (server: string) => {
   const port = meshChromePort(server);
   return port ? { chromePort: port } : {};
@@ -391,7 +391,7 @@ export async function macBrowserOp(m: { op?: unknown; site?: unknown; on?: unkno
 function connect(server: string) {
   connectedServer = server;
   status.state = 'connecting';
-  // A server on the Taskdesk network: through the Mac app's proxy, with its secret (private.ts meshHeaders).
+  // A server on the Taskdesk network: through the Mac app's proxy, with its secret (linkedserver.ts meshHeaders).
   const sock = new WebSocket(channelUrl(server), { headers: { 'x-taskdesk': '1', ...meshHeaders(server) }, handshakeTimeout: 15_000, maxPayload: 4 * 1024 * 1024 });
   ws = sock;
   const send = (m: unknown) => sock.readyState === sock.OPEN && sock.send(JSON.stringify(m));
@@ -416,8 +416,11 @@ function connect(server: string) {
     status.error = null;
     // caps "spawn": this Mac runs whole task sessions for the server (procs below). "logins-bind": the logins helper
     // here is the signed bundle (asked first, at most 3 s).
-    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'mcp-relay', 'passkey', 'guard', 'guard-ask', 'guard-end', 'guard-pair2', 'guard-window', 'logins-ask', 'items', 'update-channel', 'macbrowser', 'chrome-store', ...(updateKind() ? ['update-now'] : []), ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine(), claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }));
-    stats = setInterval(() => send({ t: 'stats', ...machine(), channel: computerChannel() ?? 'edge', claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }), 60_000);
+    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), label: displayNameHere(), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: capsHere(), guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine(), claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }));
+    // The stats carry the caps too: a helper replaced while the channel stays (install.sh swaps the signed logins helper
+    // without a service restart) changes them, and the server must know (logins-mint: Touch ID for sealed sign-ins).
+    sendStats = () => refreshBindIfChanged().then(() => void send({ t: 'stats', ...machine(), caps: capsHere(), channel: computerChannel() ?? 'edge', claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }));
+    stats = setInterval(() => void sendStats(), 60_000);
     // An update's steps (started here, from the phone, or by the Mac's own Update Now) go to the server as they come.
     lastFeed = JSON.stringify(progressHere());
     progress = setInterval(() => {
@@ -501,7 +504,8 @@ function connect(server: string) {
       else void shareHere(m as Record<string, unknown>, phoneKey).then((r) => send({ t: 'guard-result', id, ...r }));
     }
     // Website logins (loginsmac.ts): requests approved here with Touch ID.
-    else if (m.t === 'logins-ask') loginsAskHere(m as Record<string, unknown>, (a) => sendNow({ t: 'logins-local', ...a }));
+    else if (m.t === 'logins-ask') loginsAskHere(m as Record<string, unknown>, (a) => sendNow({ t: 'logins-local', ...a }), sendNow);
+    else if (m.t === 'logins-claimed' || m.t === 'logins-remint' || m.t === 'logins-forget') loginsMintHere(m as Record<string, unknown>, sendNow);
     else if (m.t === 'logins-dismiss') (loginsDismissHere(m.id), dismissAsk(m.id));
     // Item vaults (macitemlogins.ts): this Mac reads and writes them, only for signed or Touch ID approvals.
     else if (m.t === 'items-config') {
@@ -700,9 +704,9 @@ export async function execute(m: { t?: string; command?: string; cwd?: string; n
     const checked = checkAction({ name: m.name, args: m.args });
     if ('error' in checked) return { exitCode: null, output: '', ms: 0, error: checked.error };
     const a = checked.action;
-    // The private side's tasks, chats and memory (private.ts) stay on this Mac.
+    // This computer's own Taskdesk data (tasks, chats, memory; linkedserver.ts) stays on this computer.
     const at = (f: string) => samePath(expand(a.args!.path), f);
-    const refused = a.name === 'file.read' || a.name === 'file.write' ? (at(guardFile()) ? 'The Mac guard file stays on this Mac.' : at(loginsKeyFile()) ? 'The logins key file stays on this Mac.' : at(tokensFile()) ? 'The 1Password tokens stay on this Mac.' : at(doneFile()) ? 'The list of changes this Mac ran stays on this Mac.' : refusePrivatePath(expand(a.args!.path))) : null;
+    const refused = a.name === 'file.read' || a.name === 'file.write' ? (at(guardFile()) ? 'The Mac guard file stays on this Mac.' : at(loginsKeyFile()) ? 'The logins key file stays on this Mac.' : at(tokensFile()) ? 'The 1Password tokens stay on this Mac.' : at(doneFile()) ? 'The list of changes this Mac ran stays on this Mac.' : refuseLocalData(expand(a.args!.path))) : null;
     if (refused) return { exitCode: 1, output: '', ms: Date.now() - started, error: refused };
     if (a.name === 'file.read') {
       const file = expand(a.args!.path);
