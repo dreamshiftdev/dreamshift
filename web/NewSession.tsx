@@ -111,7 +111,7 @@ export function FolderPicker({ folders, current, onPick, onClose, loading = fals
       />
       <div className="pick-list" ref={listRef}>
         {rows.length === 0 && !loading && <Empty>{tr('No folder matches.')}</Empty>}
-        {loading && !q.trim() && <SkeletonRows rows={4} label={tr('Loading…')} />}
+        {loading && !q.trim() && <SkeletonRows rows={4} leading="icon" label={tr('Loading…')} />}
         {rows.map((r, i) => {
           const isAuto = r.path === AUTO_FOLDER;
           const section = r.typed || isAuto ? '' : r.recent ? 'Recent' : 'Repositories';

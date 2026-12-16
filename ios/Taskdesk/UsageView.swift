@@ -415,9 +415,9 @@ struct AIModelsView: View {
                 }
                 if accounts == nil && error == nil {
                     VStack(alignment: .leading, spacing: 12) {
-                        Skeleton(height: 96, radius: 14)
-                        Skeleton(height: 96, radius: 14)
-                        Skeleton(height: 96, radius: 14)
+                        ProviderCardSkeleton(index: 0)
+                        ProviderCardSkeleton(index: 1)
+                        ProviderCardSkeleton(index: 2)
                     }
                     .padding(.top, 8)
                 } else {
@@ -2033,8 +2033,8 @@ struct AccountSwitchView: View {
                     }
                     if accounts == nil && error == nil {
                         VStack(alignment: .leading, spacing: 12) {
-                            Skeleton(height: 96, radius: 14)
-                            Skeleton(height: 96, radius: 14)
+                            ProviderCardSkeleton(index: 0)
+                            ProviderCardSkeleton(index: 1)
                         }
                         .padding(.top, 8)
                     } else if accounts != nil && shown.isEmpty {
@@ -2212,4 +2212,27 @@ func resetText(_ ms: Double) -> String {
     if cal.isDateInToday(d) { return d.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.shared.locale)) }
     if d.timeIntervalSinceNow < 6 * 86400 { return d.formatted(.dateTime.weekday(.abbreviated).hour().minute().locale(L10n.shared.locale)) }
     return d.formatted(.dateTime.day().month(.abbreviated).locale(L10n.shared.locale))
+}
+
+/// Loading card matching `UsageCard` / `ProviderUsageCard` (logo + name + badge, subtitle, usage bar inside `.raisedCard()`).
+private struct ProviderCardSkeleton: View {
+    let index: Int
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Skeleton(width: 20, height: 20, radius: 10)
+                Skeleton(width: index % 2 == 0 ? 136 : 112, height: 14)
+                Spacer()
+                Skeleton(width: 64, height: 18, radius: 9)
+            }
+            Skeleton(width: index % 2 == 0 ? 156 : 124, height: 11)
+            Skeleton(height: 6, radius: 3)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .raisedCard()
+        .accessibilityElement()
+        .accessibilityLabel(Text(tr("Loading…")))
+        .accessibilityHidden(index > 0)
+    }
 }

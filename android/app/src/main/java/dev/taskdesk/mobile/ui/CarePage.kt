@@ -183,7 +183,7 @@ fun CarePage(
             item { Head(tr(t.HEALTHY)) }
             if (c == null) item {
                 if (failed != null) Plain(failed!!)
-                else SkeletonRows(3)
+                else SkeletonRows(3, trailing = SkeletonTrailing.SWITCH)
             } else {
                 item {
                     SwitchRow(tr(t.NIGHTLY), null, c.nightly.on, !busy && !offline && c.nightly.available) { on ->

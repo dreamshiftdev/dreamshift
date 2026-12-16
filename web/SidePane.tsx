@@ -9,7 +9,8 @@ import { I } from "./icons.tsx";
 import { Md } from "./md.tsx";
 import { useT } from "./i18n.ts";
 import { baseName, crumbs, humanSize, isMarkdown, joinPath, splitDiff, statusWord, withLineEnds, type FileDiff } from "./sidepane.ts";
-import { Button, CloseX, IconButton, Segmented, Shimmer, SkeletonRows } from "./ui.tsx";
+import { Button, CloseX, IconButton, Segmented, Shimmer } from "./ui.tsx";
+import { ChangesSkeleton, FileCodeSkeleton } from "./skeletons.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 
 // The Files tab keeps its folder per task while it is open (a breadcrumb in a file tab can set it).
@@ -68,7 +69,7 @@ export function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path:
   }, [taskId]);
   const [folded, setFolded] = useState<Set<string>>(new Set());
   if (error) return <p className="sp-note">{error}</p>;
-  if (!data) return <SkeletonRows rows={4} className="sp-note" label={tr("Loading…")} />;
+  if (!data) return <ChangesSkeleton label={tr("Loading…")} />;
   if (!data.repo) return <p className="sp-note muted">{tr("This folder is not a git repository.")}</p>;
   if (!data.files.length) return <p className="sp-note muted">{tr("No changes. The working tree matches the last commit.")}</p>;
   const diffs = new Map<string, FileDiff>(splitDiff(data.diff).map((d) => [d.path, d]));
@@ -553,7 +554,7 @@ export function FileView({ taskId, folder, path, line, onFolder }: { taskId: str
       </div>
       {save === "error" && <p className="sp-note">{saveError || tr("The file could not be saved.")}</p>}
       {error && <p className="sp-note">{error}</p>}
-      {!error && !file && <SkeletonRows rows={8} meta={false} className="sp-note" label={tr("Loading…")} />}
+      {!error && !file && <FileCodeSkeleton label={tr("Loading…")} />}
       {file?.binary && <p className="sp-note muted">{tr("{name} is a binary file ({size}).", { name: baseName(path), size: humanSize(file.size) })}</p>}
       {file?.tooBig && !file.binary && <p className="sp-note muted">{tr("{name} is too big to show here ({size}).", { name: baseName(path), size: humanSize(file.size) })}</p>}
       {text != null && mode === "view" && <Md className="sp-md" text={text} />}

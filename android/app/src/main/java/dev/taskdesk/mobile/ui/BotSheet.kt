@@ -145,7 +145,7 @@ fun BotSheet(
                 ) {
                     val e = edit
                     if (stats == null || b == null || e == null) {
-                        if (task.isBot) SkeletonRows(4)
+                        if (task.isBot) SheetGroup { SkeletonRows(4, meta = false, trailing = SkeletonTrailing.VALUE, divided = true) }
                         else SheetFoot(tr("This is no longer a Bot."))
                         return@Column
                     }

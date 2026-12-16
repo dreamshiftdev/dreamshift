@@ -67,7 +67,7 @@ struct SetupChecklistSheet: View {
                     if let page {
                         ForEach(page.items.filter { $0.state != "na" }) { item in itemCard(item) }
                     } else if error == nil {
-                        SkeletonRows(count: 4)
+                        SkeletonRows(count: 4, meta: false, leading: .check, trailing: .chevron)
                     }
                 }
                 .padding(16)

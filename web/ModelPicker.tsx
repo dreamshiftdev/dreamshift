@@ -14,7 +14,8 @@ import { barOptions, claudeOptions, columnOptions, currentValue, levelLabel, nex
 import { providerRank } from './vendors.ts';
 import { FAV, favKey, foldAccounts, foldPicks, forPlace, initialTab, kindTags, readRecents, routeModeOption, rowsFor, ROUTE_MODE_ID, ROUTE_MODE_INFO, saveRecent, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
 import { AUTO_PICK, isAutoPick, useModels, type Pick } from './Models.tsx';
-import { Badge, Chip, Segmented, Kbd, SkeletonRows } from './ui.tsx';
+import { Badge, Chip, Segmented, Kbd } from './ui.tsx';
+import { ModelPickerSkeleton } from './skeletons.tsx';
 import { accountLabel, accountOf, agentIdOf, providerOf } from './provideraccount.ts';
 import { Button as UiButton } from './components/ui/button.tsx';
 import { Input } from './components/ui/input.tsx';
@@ -303,7 +304,7 @@ export function ModelPicker({
             />
           </div>
           <div className="mp-list" ref={list} role="listbox">
-            {rows.length === 0 && !modelsLoaded && <SkeletonRows rows={5} label={tr('Loading…')} className="px-3" />}
+            {rows.length === 0 && !modelsLoaded && <ModelPickerSkeleton rows={5} label={tr('Loading…')} />}
             {rows.length === 0 && modelsLoaded && <div className="mp-empty">{tab === FAV && !q ? tr('No favorites yet') : tr('No models found')}</div>}
             {rows.map((r, i) => {
               if (r.kind === 'more')

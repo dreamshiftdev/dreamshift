@@ -41,7 +41,7 @@ struct ServerUpdatesSections: View {
             if Host.isServer, let u = update {
                 updates(u)
             } else if Host.isServer, !loaded, store.pairing?.isDemo != true {
-                Section { SkeletonRows(count: 2) }
+                Section { SkeletonRows(count: 2, trailing: .value) }
             } else if let c = care {
                 let up = CareRules.updateLine(c.update)
                 Section {

@@ -240,7 +240,7 @@ struct ModelPicker: View {
                 Text(failed).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity, maxHeight: .infinity).padding()
             } else {
-                List { Section { SkeletonRows(count: 6) } }
+                List { Section { SkeletonRows(count: 6, leading: .circle, trailing: .badge) } }
                     .listStyle(.insetGrouped)
             }
         } else {

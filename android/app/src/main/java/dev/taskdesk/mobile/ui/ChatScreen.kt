@@ -779,6 +779,10 @@ private fun ChatSkeleton() {
     ) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { Skeleton(width = 190.dp, height = 40.dp, radius = 16.dp) }
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Skeleton(width = 8.dp, height = 8.dp, radius = 4.dp)
+                Skeleton(width = 150.dp, height = 11.dp)
+            }
             listOf(0.95f, 0.8f, 0.85f, 0.4f).forEach { w -> Skeleton(Modifier.fillMaxWidth(w), height = 13.dp) }
         }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { Skeleton(width = 150.dp, height = 36.dp, radius = 16.dp) }

@@ -68,7 +68,7 @@ struct VaultView: View {
                 SMSSections(requests: page.sms ?? [], reload: { await load(quiet: true) })
                 if vaults.page != nil { FillOtherAppsSection() }
             } else if error == nil {
-                Section { SkeletonRows(count: 4) }
+                Section { SkeletonRows(count: 4, leading: .icon, trailing: .chevron) }
             }
         }
         .navigationTitle(tr(SettingsTree.entry("passwords").key))

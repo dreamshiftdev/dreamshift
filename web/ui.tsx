@@ -9,7 +9,7 @@ import { cn } from "./lib/utils.ts";
 
 // The shared parts: one import for every page (docs/design-system.md).
 export { Button, IconButton, CloseX, Badge, Card, Count, Dot, StatusMark, IconRow, Chip, Menu, MenuSep, Empty, Progress, Segmented, type SegOption, Notice, Kbd, Switch, Icon, type IconName } from "./ui/parts.tsx";
-export { Skeleton, SkeletonRows } from "./components/ui/skeleton.tsx";
+export { Skeleton, SkeletonRows, SetRowsSkeleton } from "./components/ui/skeleton.tsx";
 export { Shimmer } from "./components/ui/shimmer.tsx";
 export { Surface as Dialog, CloseButton } from "./surface.tsx";
 export type { ButtonVariant, ButtonSize, BadgeTone, CountTone, DotTone, IconSize, ProgressTone, NoticeTone, IconButtonSize, StatusState, StatusMarkSize } from "./ui/classes.ts";

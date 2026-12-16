@@ -31,6 +31,7 @@ import { ArtifactCards, artifactsIn, isArtifact, PICK_NOTE_EVENT, PICKED_EVENT, 
 import { SHOT_EVENT, type ShotDetail } from "./shot.ts";
 import { I } from "./icons.tsx";
 import { Badge, Button, Chip, Dialog, IconButton, Kbd, Select } from "./ui.tsx";
+import { ChatSkeleton } from "./skeletons.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
@@ -2940,11 +2941,7 @@ export function Chat(props: {
               {props.onRetryLoad && <Button size="sm" onClick={props.onRetryLoad}>{tr("Try again")}</Button>}
             </div>
           ) : !events ? (
-            <div className="skeleton-lines">
-              <div className="skeleton-line" />
-              <div className="skeleton-line w80" />
-              <div className="skeleton-line w60" />
-            </div>
+            <ChatSkeleton label={tr("Loading…")} />
           ) : (
             <>
               {(hiddenRows > 0 || older > 0) && (

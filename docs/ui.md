@@ -44,15 +44,20 @@ Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Wher
      "Searching…" / "Starting…" text, a spinner, a pulse of its own or bouncing dots. A failed load ends the shimmer
      and shows the error; nothing shimmers forever.
    - One look per platform, the same parts under the same names (each drawn in its platform's own way): web
-     `Skeleton`, `SkeletonRows`, `PageSkeleton`, `Shimmer`, `<Button busy>` (`web/ui.tsx`); iPhone `Skeleton`,
-     `SkeletonRows`, `ShimmerMark`, `ShimmerText`, `.shimmer()`, `.busy()` (`ios/Taskdesk/Loading.swift`); Android
-     `Skeleton`, `SkeletonRows`, `ShimmerMark`, `ShimmerText`, `Modifier.shimmer()`, `Modifier.busy()`
-     (`android/…/ui/Loading.kt`); the desktop app's own pages a shimmering text (`.shim` in `electron/connect.cjs`,
-     `install.cjs`, `cloudpage.cjs`); the page before the web app runs a shimmering outline of the app
-     (`web/index.html`).
-   - Use `Skeleton` / `SkeletonRows` / `PageSkeleton` while content or a lazy-loaded page loads (the shape of what
-     comes), `Shimmer` for a line or badge that waits ("Checking the code…"), and `<Button busy>` while a click is
-     answered (its label shimmers, its size stays). A running step's label shimmers (tool rows, the working line).
+     `Skeleton`, `SkeletonRows`, `SetRowsSkeleton`, `PageSkeleton`, `Shimmer`, `<Button busy>` (`web/ui.tsx`) plus
+     layout-coupled screen skeletons (`web/skeletons.tsx`, `web/css/skeletons.css`); iPhone `Skeleton`,
+     `SkeletonRows` (with `leading`/`trailing`), `SkeletonBarChart`, `.skeletonPlaceholder()`, `ShimmerMark`,
+     `ShimmerText`, `.shimmer()`, `.busy()` (`ios/Taskdesk/Loading.swift`); Android `Skeleton`, `SkeletonRows` (with
+     `SkeletonLeading`/`SkeletonTrailing`/`divided`), `SkeletonBarChart`, `ShimmerMark`, `ShimmerText`,
+     `Modifier.shimmer()`, `Modifier.busy()` (`android/…/ui/Loading.kt`); the desktop app's own pages a shimmering
+     text (`.shim` in `electron/connect.cjs`, `install.cjs`, `cloudpage.cjs`); the page before the web app runs a
+     shimmering outline of the app (`web/index.html`).
+   - Use layout-coupled screen skeletons (`web/skeletons.tsx` and the co-located phone equivalents registered in
+     `design/skeletons.json`, checked by `web/skeletons.test.ts`) so every loading screen reuses the real layout
+     containers/rows and stays in sync on future adjustments; `SetRowsSkeleton` / `SkeletonRows` for Settings groups
+     and generic lists (title always wider than meta), `Shimmer` for a line or badge that waits ("Checking the code…"),
+     and `<Button busy>` while a click is answered (its label shimmers, its size stays). A running step's label shimmers
+     (tool rows, the working line).
    - Coming in: `td-enter` (fade and a 4 px rise) for what appears (toasts, banners, cards, new rows); `td-pop` (fade
      and scale from 95 %) for what opens over the page, the same as the shadcn overlays. Going: a short fade.
    - Hover and press change colour only. `prefers-reduced-motion` stops all of it. Determinate progress stays a

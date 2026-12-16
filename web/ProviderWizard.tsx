@@ -242,7 +242,7 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
       </div>
 
       {!catalog ? (
-        <SkeletonRows rows={5} meta={false} label={tr('Loading…')} />
+        <SkeletonRows rows={5} meta={false} leading="circle" trailing="chevron" divided label={tr('Loading…')} />
       ) : step === 'provider' ? (
         <>
           <Input

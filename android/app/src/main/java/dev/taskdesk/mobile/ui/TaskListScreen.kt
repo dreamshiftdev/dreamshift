@@ -406,7 +406,12 @@ fun TaskListScreen(
                     // when the Archive opens). Its key changes with each page, so the next end loads again.
                     if (segment == Segment.ARCHIVE && (archiveMore || rows.isEmpty())) item(key = "archive-more-${tasks.size}") {
                         androidx.compose.runtime.LaunchedEffect(tasks.size) { onArchiveMore() }
-                        if (archiveMore) SkeletonRows(if (rows.isEmpty()) 5 else 2)
+                        if (archiveMore) Column {
+                            repeat(if (rows.isEmpty()) 5 else 2) { i ->
+                                TaskRowSkeleton(i)
+                                HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
+                            }
+                        }
                     }
                     botsSection(botRows, botFolds, onOpen)
                     // Under the chats: Later, Scheduled and Archived as one row of tiles (respecting Settings › App › Sidebar).
@@ -581,7 +586,7 @@ private fun SwipeRow(
     }
 }
 
-/** A loading row: the shape of a task row (dot, title, a line, the folder), with the shared shimmer (Loading.kt). */
+/** A loading row: the shape of a task row (dot, title, badge/folder and right time), with the shared shimmer (Loading.kt). */
 @Composable
 private fun TaskRowSkeleton(index: Int) {
     val widths = listOf(0.72f, 0.55f, 0.84f, 0.62f, 0.78f, 0.5f)
@@ -589,9 +594,13 @@ private fun TaskRowSkeleton(index: Int) {
         Skeleton(Modifier.padding(top = 4.dp), width = 8.dp, height = 8.dp, radius = 4.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Skeleton(Modifier.fillMaxWidth(widths[index % widths.size]), height = 14.dp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Skeleton(Modifier.fillMaxWidth(widths[index % widths.size]), height = 14.dp) }
+                Spacer(Modifier.width(10.dp))
+                Skeleton(width = 34.dp, height = 11.dp)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (index % 3 == 0) Skeleton(width = 54.dp, height = 14.dp)
+                if (index % 3 == 0) Skeleton(width = 54.dp, height = 14.dp, radius = 7.dp)
                 Skeleton(width = 70.dp, height = 11.dp)
             }
         }

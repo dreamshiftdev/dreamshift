@@ -367,7 +367,7 @@ fun ConnectorsScreen(
         githubCode?.let { (_, s) -> item { GithubCodePanel(s) } }
         val pg = page
         when {
-            pg == null -> if (error == null) item { SkeletonRows(4) }
+            pg == null -> if (error == null) item { SkeletonRows(4, leading = SkeletonLeading.ICON, trailing = SkeletonTrailing.CHEVRON) }
             !pg.available -> item { Foot(tr("Connectors are per person on a shared server. This Taskdesk uses the computer's own sign-ins.")) }
             else -> {
                 // Needs you (the spec's blocks: Needs you, Connected, Connect a service): what does not work now, each with

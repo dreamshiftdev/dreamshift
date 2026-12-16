@@ -12,13 +12,21 @@
     "color-raw": 4
   },
   "ios/Taskdesk/Issues.swift": {
-    "color-raw": 3
+    "color-raw": 3,
+    "loading-static": 1
   },
   "ios/Taskdesk/TaskListView.swift": {
-    "color-raw": 2
+    "color-raw": 2,
+    "loading-static": 1
   },
   "ios/Taskdesk/Todos.swift": {
     "color-raw": 1
+  },
+  "ios/Taskdesk/UsageReport.swift": {
+    "loading-static": 1
+  },
+  "ios/Taskdesk/UsageView.swift": {
+    "loading-static": 1
   },
   "web/AccountRow.tsx": {
     "button-raw": 1,
@@ -210,7 +218,7 @@
     "radius-raw": 118,
     "selector-dup": 10,
     "selector-slow": 3,
-    "styles-rule": 2464,
+    "styles-rule": 2450,
     "z-index-raw": 27
   }
 }

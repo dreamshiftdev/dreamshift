@@ -26,7 +26,7 @@ struct CareView: View {
             } else {
                 ServerUpdatesSections(care: care)
                 if let care { healthy(care) } else {
-                    Section { if let failed { Text(failed).foregroundStyle(.secondary) } else { SkeletonRows(count: 3) } }
+                    Section { if let failed { Text(failed).foregroundStyle(.secondary) } else { SkeletonRows(count: 3, trailing: .toggle) } }
                 }
                 BugReportsSection()
                 if let care {

@@ -306,7 +306,7 @@ internal fun LazyListScope.updatesBlock(up: ServerUpdates, offline: Boolean, fal
     val v = u?.version ?: s?.version
     item { Spacer8() }
     if (s == null) {
-        item { if (fallback != null) InfoRow(tr(SettingsTree.Care.UPDATES), fallback) else if (!up.loaded) SkeletonRows(2) }
+        item { if (fallback != null) InfoRow(tr(SettingsTree.Care.UPDATES), fallback) else if (!up.loaded) SkeletonRows(2, trailing = SkeletonTrailing.VALUE) }
         return
     }
     item { InfoRow(tr(SettingsTree.Care.UPDATES), u?.let { ServerInfo.updateLabel(it)?.text } ?: ServerInfo.behindLabel(v?.behind?.commits) ?: fallback ?: tr("Up to date")) }

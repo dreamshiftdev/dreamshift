@@ -155,7 +155,7 @@ export function SignOutSitesPage({ flash }: { flash: (text: string) => void }) {
 
       <SetGroup foot={sensitive && !sensitive.canEditSites ? tr("Only an admin changes this list.") : undefined}>
         {!sensitive ? (
-          !error && <SkeletonRows rows={3} label={tr("Loading…")} className="set-skel" />
+          !error && <SkeletonRows variant="settings" rows={3} label={tr("Loading…")} trailing="value" />
         ) : sensitive.sites.length === 0 ? (
           <SetRow label={tr("No sites yet")} />
         ) : (
@@ -340,7 +340,7 @@ export function HomeIpPage({ flash }: { flash: (text: string) => void }) {
       )}
 
       {!st ? (
-        !error && <SkeletonRows rows={3} label={tr("Loading…")} className="set-skel" />
+        !error && <SkeletonRows variant="settings" rows={3} label={tr("Loading…")} trailing="value" />
       ) : !st.set ? (
         <SetGroup
           title={tr("Set up")}

@@ -459,6 +459,49 @@ struct IssuesView: View {
         return groupFilter == "all" ? all : all.filter { $0.group == groupFilter }
     }
 
+    /// Layout-coupled loading skeleton for To-dos: matches `SimpleIssueRow` (checkbox + title + due/group) or `IssueRow` (priority + title + key/meta) in sections.
+    @ViewBuilder private var issueListSkeleton: some View {
+        let widths: [CGFloat] = [0.68, 0.54, 0.78, 0.60, 0.72]
+        ForEach(0..<2, id: \.self) { sec in
+            Section {
+                ForEach(0..<(sec == 0 ? 3 : 2), id: \.self) { i in
+                    let idx = sec * 3 + i
+                    HStack(alignment: .top, spacing: 10) {
+                        if simple {
+                            Skeleton(width: 20, height: 20, radius: 10)
+                        } else {
+                            Skeleton(width: 16, height: 16, radius: 4).padding(.top, 2)
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            GeometryReader { g in
+                                Skeleton(width: g.size.width * widths[idx % widths.count], height: 14)
+                            }
+                            .frame(height: 14)
+                            HStack(spacing: 8) {
+                                if !simple { Skeleton(width: 44, height: 10, radius: 4) }
+                                Skeleton(width: 54, height: 10, radius: 4)
+                                Skeleton(width: 68, height: 10, radius: 4)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, 12)
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
+                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .accessibilityElement()
+                    .accessibilityLabel(Text(tr("Loading…")))
+                    .accessibilityHidden(idx > 0)
+                }
+            } header: {
+                Skeleton(width: sec == 0 ? 78 : 96, height: 12, radius: 4)
+            }
+        }
+    }
+
     var body: some View {
         let all = shown
         List {
@@ -476,7 +519,7 @@ struct IssuesView: View {
                     groupChips.listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
             }
-            if store.issueList == nil { Section { SkeletonRows(count: 4) } }
+            if store.issueList == nil { issueListSkeleton }
             else if simple { simpleSections(all) } else if groupBy == .who { whoSections(all) } else { listSections(all) }
         }
         .listStyle(.plain)

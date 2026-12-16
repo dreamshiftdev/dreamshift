@@ -16,7 +16,8 @@ import { agoText } from "./ago.ts";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { fold, hasFolded } from "./find.ts";
 import { I } from "./icons.tsx";
-import { Badge, Button, Chip, Dot, Empty, IconButton, Segmented, Select, Kbd, SkeletonRows } from "./ui.tsx";
+import { Badge, Button, Chip, Dot, Empty, IconButton, Segmented, Select, Kbd, Skeleton } from "./ui.tsx";
+import { IssuesSkeleton } from "./skeletons.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
@@ -1232,7 +1233,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
       <header className="is-top">
         {!side && <h1>{tr("To-dos")}</h1>}
         {team && <Segmented tabs className="is-seg is-who" label={tr("Whose to-dos")} value={who} onChange={setWho} options={WHO.map((w) => ({ value: w.id, label: tr(w.name), tip: `${tr(w.tip)} · F` }))} />}
-        <span className="is-count">{tr("{n} open", { n: counts.open })}</span>
+        <span className="is-count">{data ? tr("{n} open", { n: counts.open }) : <Skeleton className="is-count-skel" />}</span>
         {!simple && <div className="is-order-wrap">
           <Popover open={orderOpen} onOpenChange={setOrderOpen}>
             <PopoverTrigger asChild>
@@ -1300,7 +1301,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
       </div>}
       {!simple && view === "board" && quick}
       <div className="is-body">
-        <div className="is-main">{!data ? <SkeletonRows rows={6} className="is-loading" label={tr("Loading…")} /> : simple ? simpleList : view === "board" ? board : list}</div>
+        <div className="is-main">{!data ? <IssuesSkeleton simple={simple} view={view} showGroup={group === "all"} label={tr("Loading…")} /> : simple ? simpleList : view === "board" ? board : list}</div>
         {current && (
           <Detail
             key={current.id}

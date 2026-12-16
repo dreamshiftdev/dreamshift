@@ -91,6 +91,21 @@ class TodoActions(
 )
 
 /** The to-do list (docs/todos.md): own to-dos and the open to-dos of done cards by due date, group chips to filter. */
+/** Layout-coupled loading skeleton for To-dos: section heads + round tick checkbox + title + due/group meta. */
+@Composable
+private fun TodoListSkeleton() {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        listOf(3, 2).forEachIndexed { sec, count ->
+            Box(Modifier.padding(start = 16.dp, top = if (sec == 0) 8.dp else 16.dp, bottom = 6.dp)) {
+                Skeleton(width = if (sec == 0) 76.dp else 94.dp, height = 12.dp, radius = 4.dp)
+            }
+            SkeletonRows(count, leading = SkeletonLeading.CHECK, trailing = SkeletonTrailing.VALUE, divided = true)
+            if (sec == 0) HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 52.dp))
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodosScreen(
@@ -137,7 +152,7 @@ fun TodosScreen(
             if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             val shown = entries.filter { filter == null || it.group == filter }
             val doneRows = done(filter)
-            if (shown.isEmpty() && doneRows.isEmpty() && loading) { SkeletonRows(4); return@Column }
+            if (shown.isEmpty() && doneRows.isEmpty() && loading) { TodoListSkeleton(); return@Column }
             if (shown.isEmpty() && doneRows.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(tr("Nothing to do."), color = p.inkFaint) }
                 return@Column

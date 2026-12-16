@@ -64,7 +64,7 @@ struct LoginsView: View {
                 if let catalog = page.catalog, !catalog.isEmpty { connectSection(catalog) }
                 searchSection(page)
             } else if error == nil {
-                Section { SkeletonRows(count: 4) }
+                Section { SkeletonRows(count: 4, leading: .icon, trailing: .chevron) }
             }
             if let vault { ConnectorGrantSections(page: vault, reload: { await load() }) { asksSection(vault) } }
         }

@@ -122,10 +122,10 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
       <>
         <SetTitle title={tr("Memory")} />
         <SetGroup title={tr("How agents remember")}>
-          <SkeletonRows rows={2} label={tr("Loading…")} className="set-skel" />
+          <SkeletonRows variant="settings" rows={2} label={tr("Loading…")} trailing="value" />
         </SetGroup>
         <SetGroup title={tr("Notes")}>
-          <SkeletonRows rows={4} label={tr("Loading…")} className="set-skel" />
+          <SkeletonRows variant="settings" rows={4} label={tr("Loading…")} trailing="value" />
         </SetGroup>
       </>
     );

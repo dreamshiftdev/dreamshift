@@ -616,7 +616,7 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
                 note?.let { n -> item(key = "note") { Text(n, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, modifier = Modifier.padding(horizontal = 4.dp)) } }
                 error?.let { e -> item(key = "error") { Text(e, style = MaterialTheme.typography.bodySmall, color = p.danger, modifier = Modifier.padding(horizontal = 4.dp)) } }
                 if (accounts.isEmpty() && providers.isEmpty() && !loaded) {
-                    item { SkeletonRows(4) }
+                    item { SkeletonRows(4, leading = SkeletonLeading.ICON, trailing = SkeletonTrailing.VALUE) }
                 } else {
                     if (sections.isEmpty()) item {
                         Text(tr(SettingsRules.NO_PROVIDER), color = p.inkFaint, modifier = Modifier.padding(top = 24.dp))

@@ -151,7 +151,8 @@ import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { archivedBots, botsBehind } from "./botlist.ts";
 import type { BuildExtra } from "./HireBot.tsx";
-import { Badge, Button, CloseX, Dot, Empty, IconButton, Notice, Segmented, SkeletonRows, Kbd } from "./ui.tsx";
+import { Badge, Button, CloseX, Dot, Empty, IconButton, Notice, Segmented, SetRowsSkeleton, Kbd } from "./ui.tsx";
+import { ChatSkeleton, SidebarDrawersSkeleton, SidebarTasksSkeleton } from "./skeletons.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { FolderHead, MAX_FOLDER_DEPTH } from "./BotFolders.tsx";
 import { builderPrompt } from "./botdir.ts";
@@ -220,15 +221,15 @@ import { desktopReporter, deviceId, deviceRows, type SeenDevice } from "./device
 import { clientOs, computerLabel, computerName } from "./device.ts";
 import { isTyping, inOverlay } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
-import { lazyPage } from "./lazypage.tsx";
+import { lazyPage, PageSkeleton } from "./lazypage.tsx";
 import { inDemo, LEAVE_DEMO_EVENT, OPEN_TASK_EVENT } from "./demolink.ts";
 
 // Opened on demand (web/lazypage.tsx): not part of the start bundle.
 const DesignGallery = lazyPage(() => import("./DesignGallery.tsx").then((m) => m.DesignGallery));
 const VoicePage = lazyPage(() => import("./VoiceSettings.tsx").then((m) => m.VoicePage));
 const Onboarding = lazyPage(() => import("./Onboarding.tsx").then((m) => m.Onboarding));
-const ModelsPage = lazyPage(() => import("./ModelsPage.tsx").then((m) => m.ModelsPage));
-const UsagePage = lazyPage(() => import("./Usage.tsx").then((m) => m.UsagePage));
+const ModelsPage = lazyPage(() => import("./ModelsPage.tsx").then((m) => m.ModelsPage), <PageSkeleton kind="models" />);
+const UsagePage = lazyPage(() => import("./Usage.tsx").then((m) => m.UsagePage), <PageSkeleton kind="usage" />);
 const PairPhone = lazyPage(() => import("./PairPhone.tsx").then((m) => m.PairPhone));
 const EnvironmentsPage = lazyPage(() => import("./Environments.tsx").then((m) => m.EnvironmentsPage));
 const PasswordsPage = lazyPage(() => import("./Passwords.tsx").then((m) => m.PasswordsPage));
@@ -242,7 +243,7 @@ const AgentBrowserPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) =>
 const BrowserSitesPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.BrowserSitesPage));
 const HomeIpPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.HomeIpPage));
 const SignOutSitesPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.SignOutSitesPage));
-const HireBot = lazyPage(() => import("./HireBot.tsx").then((m) => m.HireBot));
+const HireBot = lazyPage(() => import("./HireBot.tsx").then((m) => m.HireBot), <PageSkeleton kind="hire" />);
 
 /** The service says my settings changed (a `settings` message over the WebSocket): read them again. */
 const SETTINGS_EVENT = "taskdesk:settings";
@@ -7237,7 +7238,7 @@ export function App() {
                 </Button>
               </SetTitle>
               <SetGroup>
-                {bugRows === null && <SkeletonRows rows={3} label={tr("Loading…")} className="set-skel" />}
+                {bugRows === null && <SetRowsSkeleton rows={3} label={tr("Loading…")} meta={false} trailing="value" />}
                 {bugRows?.length === 0 && <SetRow label={tr("None yet")} />}
                 {bugRows?.map((r) => (
                   <SetRow key={r.id} label={`${r.kind === "idea" ? tr("Idea") : "Bug"} · ${new Date(r.at).toLocaleString(uiLocale())}`} tip={r.text || r.summary || undefined}>
@@ -7260,7 +7261,7 @@ export function App() {
             {updateSettings}
             {care === null && (
               <SetGroup title={tr("Automatic repairs")}>
-                <SkeletonRows rows={3} label={tr("Loading…")} className="set-skel" />
+                <SetRowsSkeleton rows={3} label={tr("Loading…")} trailing="switch" />
               </SetGroup>
             )}
             {care && (
@@ -8608,13 +8609,7 @@ export function App() {
         )}
         <div className="side-list" ref={sideListRef} onScroll={checkListCut}>
           {!loaded ? (
-            <div className="skeleton-rows" role="status" aria-label={tr("Loading")} aria-busy="true">
-              <div />
-              <div />
-              <div />
-              <div />
-              <div />
-            </div>
+            <SidebarTasksSkeleton rows={6} label={tr("Loading")} />
           ) : botsMode && !query.trim() ? (
             activeBotTasks.length + fixedBotTasks.length === 0 ? (
               <Empty className="side-empty">
@@ -8876,13 +8871,7 @@ export function App() {
             })}
           </nav>
         )}
-        {!loaded && (botsMode || !phone) && (
-          <div className="side-drawers skeleton-drawers" aria-hidden="true">
-            <div className="skeleton-drawer" />
-            {!botsMode && <div className="skeleton-drawer" />}
-            {!botsMode && <div className="skeleton-drawer" />}
-          </div>
-        )}
+        {!loaded && (botsMode || !phone) && <SidebarDrawersSkeleton botsMode={botsMode} />}
         {loaded && !query.trim() && (botsMode || !phone) && (() => {
           const nonBotArchived = byTab.archived.filter((t) => !t.bot);
           const groups: { id: string; label: string; rows: Task[]; keys?: string; more?: boolean; count?: number; thin?: boolean }[] = botsMode
@@ -9150,7 +9139,7 @@ export function App() {
                 </Button>
               </header>
             )}
-            {!loaded ? <SkeletonRows rows={4} label={tr("Loading…")} className="center-skeleton" /> : <>
+            {!loaded ? <ChatSkeleton centered label={tr("Loading…")} /> : <>
             <h2>{tr(EMPTY[listTab][0])}</h2>
             <p className="muted">{tr(EMPTY[tab][1])}</p>
             {(tab === "input" || tab === "working") && (

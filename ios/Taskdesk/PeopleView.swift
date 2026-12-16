@@ -126,7 +126,7 @@ struct PeopleView: View {
                         }
                     }
                 } else if error == nil {
-                    SkeletonRows(count: 3)
+                    SkeletonRows(count: 3, leading: .circle, trailing: .badge)
                 }
             }
         }

@@ -134,7 +134,7 @@ export function SecretsPage({ flash, onSection }: { flash: (text: string) => voi
           <Input ref={filterRef} className="plain sec-filter" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Filter {n} keys", { n: page?.secrets.length ?? 0 })} aria-label={tr("Filter keys")} data-tip={tr("Filter · /")} spellCheck={false} />
           {!page && !error && (
             <div className="mgroup">
-              <SkeletonRows rows={4} label={tr("Loading…")} className="set-skel" />
+              <SkeletonRows variant="settings" rows={4} label={tr("Loading…")} leading="icon" trailing="value" />
             </div>
           )}
           {!wide && creating && detail}

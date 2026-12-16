@@ -492,7 +492,7 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
           </div>
           <div className="pw-list-body">
             {items === null ? (
-              <SkeletonRows rows={3} label={tr("Loading…")} />
+              <SkeletonRows variant="settings" rows={3} label={tr("Loading…")} leading="icon" trailing="chevron" />
             ) : shown.length === 0 ? (
               <div className="muted small pw-pad">{tr(needle ? "Nothing matches." : archive ? "The archive is empty." : "No items yet. Add one, or import an export file (I).")}</div>
             ) : (

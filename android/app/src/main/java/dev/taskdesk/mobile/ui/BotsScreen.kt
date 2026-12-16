@@ -3,6 +3,7 @@ package dev.taskdesk.mobile.ui
 import dev.taskdesk.mobile.tr
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -99,7 +100,10 @@ fun BotsScreen(
                                 }
                             }
                         }
-                        if (!loaded && bots.isEmpty()) item(key = "loading") { SkeletonRows(4) }
+                        if (!loaded && bots.isEmpty()) items(4, key = { "bot-skel-$it" }) { i ->
+                            BotRowSkeleton(i)
+                            HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 64.dp))
+                        }
                         if (loaded && bots.isEmpty()) item(key = "empty") { Empty(tr("No Bots yet.")) }
                         if (ended.isNotEmpty()) item(key = "ended") {
                             Spacer(Modifier.size(8.dp))
@@ -140,6 +144,26 @@ private fun FolderRow(f: Bots.Folder, folded: Boolean, onClick: () -> Unit) {
             modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp),
         )
         Text("${f.count}", style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+/** Loading row matching `BotRow` (36dp face avatar, name + status line, right spend). */
+@Composable
+private fun BotRowSkeleton(index: Int) {
+    val names = listOf(0.54f, 0.68f, 0.46f, 0.60f)
+    val states = listOf(0.72f, 0.56f, 0.64f, 0.48f)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Skeleton(width = 36.dp, height = 36.dp, radius = 18.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Skeleton(Modifier.fillMaxWidth(names[index % names.size]), height = 14.dp)
+            Skeleton(Modifier.fillMaxWidth(states[index % states.size]), height = 11.dp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Skeleton(width = 44.dp, height = 12.dp)
     }
 }
 

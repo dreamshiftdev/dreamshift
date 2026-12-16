@@ -125,7 +125,7 @@ export function VoicePage({ flash, server, top }: { flash: (text: string) => voi
         <SetTitle title={tr("Voice##settings section")} />
         <SetGroup>
           {top}
-          <SkeletonRows rows={4} label={tr("Loading")} className="set-skel" />
+          <SkeletonRows variant="settings" rows={4} label={tr("Loading")} trailing="switch" />
         </SetGroup>
       </>
     );

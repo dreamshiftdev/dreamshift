@@ -762,7 +762,7 @@ export function Logins({
           {!data && !error && (
             <div className="mgroup">
               <div className="mrow">
-                <SkeletonRows rows={4} label={tr('Loading…')} />
+                <SkeletonRows variant="settings" rows={4} label={tr('Loading…')} leading="icon" trailing="button" />
               </div>
             </div>
           )}

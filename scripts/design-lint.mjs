@@ -30,6 +30,8 @@
 //   loading-static  an un-animated loading state: <Suspense> with fallback={null}/false/empty element, or static
 //                   "Loading…" / "Checking…" / "Connecting…" / "Searching…" / "Starting…" text without Shimmer/Skeleton
 //                   (on the phones a Text(tr("Loading…")) without ShimmerText / .shimmer())
+//   skeleton-legacy a legacy hand-rolled shimmer class (.skeleton-rows, .skeleton-lines, .skeleton-line,
+//                   .skeleton-drawer, .skel-line, .skel-bar) instead of <Skeleton> / web/skeletons.tsx
 //   selector-slow   a CSS selector the browser must check against every element of a tag (or all of them) and that
 //                   marks their parents: a bare tag or `*` next to `+`/`~` (`span + span`, `> * + *`), or :nth-*/:*-of-type
 //                   on a compound without a class, id or attribute (`div:nth-child(2)`). Then every row added to a long
@@ -186,6 +188,7 @@ export function lintText(file, text, defined = null) {
       if (z && Math.abs(Number(z[1])) >= 10) hit('z-index-raw', i)
       if (/(?:^|[;{\s])all\s*:\s*unset/.test(l)) hit('css-unset', i)
       if (/rotate\(\s*(?:360deg|1turn)\s*\)/.test(l)) hit('spinner', i)
+      if (/\.(?:skeleton-rows|skeleton-lines|skeleton-line|skeleton-drawer|skel-line|skel-bar)\b/.test(l)) hit('skeleton-legacy', i)
       // Every selector of the rule on this line that hovers a toggle must leave the pressed state out.
       const sel = /^([^{}]*)\{/.exec(l)?.[1]
       if (sel && !/^\s*@/.test(sel) && slowSelector(sel)) hit('selector-slow', i)
@@ -225,6 +228,7 @@ export function lintText(file, text, defined = null) {
     } else if (kind === 'page') {
       // The desktop app's own pages and web/index.html (their CSS sits in a template string): only the loading rule.
       if (/rotate\(\s*(?:360deg|1turn)\s*\)/.test(l)) hit('spinner', i)
+      if (/\.(?:skeleton-rows|skeleton-lines|skeleton-line|skeleton-drawer|skel-line|skel-bar)\b/.test(l)) hit('skeleton-legacy', i)
     } else if (kind === 'swift') {
       if (SWIFT_COLOR.test(l)) hit('color-raw', i)
       if (/\.borderedProminent\b/.test(l)) hit('prominent-raw', i)

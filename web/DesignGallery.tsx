@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
 import { inOverlay } from "./typing.ts";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, Card, CloseX, Chip, Count, Dialog, Dot, Empty, Icon, IconButton, IconRow, Kbd, Notice, Progress, Segmented, Select, Shimmer, Skeleton, SkeletonRows, StatusMark, Switch, type IconName } from "./ui.tsx";
+import { Badge, Button, Card, CloseX, Chip, Count, Dialog, Dot, Empty, Icon, IconButton, IconRow, Kbd, Notice, Progress, Segmented, Select, SetRowsSkeleton, Shimmer, Skeleton, SkeletonRows, StatusMark, Switch, type IconName } from "./ui.tsx";
+import { ChatSkeleton, IssuesSkeleton } from "./skeletons.tsx";
 import { Card as UiCard, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "./components/ui/card.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
@@ -484,7 +485,16 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
       </Section>
       <Section id="loading" title={tr("Loading and motion")} note={tr("Waiting is a shimmer, never a spinner: <Skeleton> and <SkeletonRows> while content loads, <Shimmer> for a line that waits, <Button busy> while a click is answered. Things come in with one short fade and rise.")}>
         <div className="dg-col">
-          <SkeletonRows rows={3} label={tr("Loading")} />
+          <div className="mgroup dg-skel-card">
+            <SetRowsSkeleton rows={3} label={tr("Loading")} trailing="switch" />
+          </div>
+          <div className="dg-skel-card">
+            <IssuesSkeleton simple label={tr("Loading")} />
+          </div>
+          <div className="dg-skel-card">
+            <ChatSkeleton label={tr("Loading")} />
+          </div>
+          <SkeletonRows rows={2} label={tr("Loading")} leading="icon" trailing="badge" />
           <div className="dg-line">
             <Skeleton shape="circle" />
             <Skeleton className="dg-skel-w" />
