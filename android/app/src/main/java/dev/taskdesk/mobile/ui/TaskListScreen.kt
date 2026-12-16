@@ -20,8 +20,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
@@ -246,7 +244,7 @@ fun TaskListScreen(
     // Shared server: Mine or Everyone (web/team.ts filterTasks); a teammate's tasks show only under Everyone.
     val shown = TeamRule.filter(tasks, who, viewer)
     val everyone = viewer.shared && who == Who.ALL
-    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
     val want = if (pick != null) dev.taskdesk.mobile.ShareTargets.words(query) else emptyList()
     Scaffold(
         containerColor = p.bg,
@@ -291,11 +289,7 @@ fun TaskListScreen(
                     }
                     HorizontalDivider(color = p.line)
                 }
-                androidx.compose.material3.OutlinedTextField(
-                    value = query, onValueChange = { query = it }, singleLine = true,
-                    placeholder = { Text(tr("Search chats")) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp),
-                )
+                SearchField(query, { query = it }, tr("Search chats"), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
             val labels = segments.map { s ->
                 val count = if (s == Segment.ACTIVE) shown.count { TeamRule.viewFor(it, viewer) == View.INPUT } else 0
@@ -352,7 +346,7 @@ fun TaskListScreen(
                         val seen = if (pick != null || offline || t.status == "archived") null else onSeen
                         SwipeRow(t, if (own) onRowAction else null, Pins.isPinned(t, pinWho), pin, unread, seen) { menu ->
                             val offerFrom = if (dev.taskdesk.mobile.Cards.offeredToMe(t.ownerOffer, t.status, viewer.person)) (t.ownerOffer?.from?.let { people[it]?.name ?: it } ?: "") else null
-                            TaskRow(t, v, unread = unread, owner = if (offerFrom != null) null else dev.taskdesk.mobile.PeopleRules.rowOwner(t, viewer, people, everyone), offerFrom = offerFrom, onClick = { onOpen(t.id) }, onLongClick = menu)
+                            TaskRow(t, v, unread = unread, owner = if (offerFrom != null) null else dev.taskdesk.mobile.PeopleRules.rowOwner(t, viewer, people, everyone), offerFrom = offerFrom, query = query, onClick = { onOpen(t.id) }, onLongClick = menu)
                         }
                         HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
                     }
@@ -364,9 +358,10 @@ fun TaskListScreen(
                     // The Archive's first page still loads: its loading rows show below, not "Nothing archived."
                     val archiveWaits = segment == Segment.ARCHIVE && archiveMore && want.isEmpty()
                     if (loaded && !archiveWaits && sections.all { it.rows.isEmpty() } && botRows.isEmpty()) item(key = "empty") {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
+                        if (want.isNotEmpty()) SearchEmpty(query, tr("chats"), { query = "" })
+                        else Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
                             Text(
-                                if (want.isNotEmpty()) tr("No chat matches “{query}”.", "query" to query.trim()) else when (segment) {
+                                when (segment) {
                                     Segment.ACTIVE -> if (everyone) tr("Nothing waits for anyone.") else tr("Nothing needs you.")
                                     Segment.WORKING -> tr("No agent at work.")
                                     Segment.LATER -> tr("No reminders.")
@@ -612,10 +607,11 @@ private fun TaskRowSkeleton(index: Int) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.taskdesk.mobile.api.PersonItem? = null, offerFrom: String? = null, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
+internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.taskdesk.mobile.api.PersonItem? = null, offerFrom: String? = null, query: String = "", onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
     val p = LocalPalette.current
     val text = RowStatus.text(t, v)
     val since = if (t.busy) t.turnStartedAt else null
+    val title = highlighted(RowStatus.title(t), query, searchHitColor())
     // One line, like the desktop sidebar: the icon, the title, a robot glyph for a Bot, then the run time while it works.
     // The task open beside the list on a wide screen is shaded (WideFrame.kt).
     Row(
@@ -637,9 +633,9 @@ internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.t
             Spacer(Modifier.width(4.dp))
         }
         if (offerFrom != null) Column(Modifier.weight(1f)) {
-            Text(RowStatus.title(t), fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(tr("From {name} · take it over?", "name" to offerFrom), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = p.info, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        } else Text(RowStatus.title(t), fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        } else Text(title, fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (priority) Priority.left(t)?.let { left ->
             Text(left, style = MaterialTheme.typography.labelSmall, color = p.amber, fontWeight = FontWeight.Medium, maxLines = 1)
         }

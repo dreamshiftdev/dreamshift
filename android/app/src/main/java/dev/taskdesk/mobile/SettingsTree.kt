@@ -171,7 +171,6 @@ object SettingsTree {
         const val LATER = "Later"
         const val SCHEDULED = "Scheduled"
         const val TODOS = "To-dos"
-        const val BOTS = "Bots"
         const val LINKS = "Links"
         const val OPEN_LINKS = "Open links in"
         const val THIS_DEVICE = "This device"
@@ -179,13 +178,17 @@ object SettingsTree {
         const val HAPTICS = "Haptics"
         const val HELP = "Help"
         const val WELCOME_TOUR = "Welcome tour"
+        const val ADVANCED = "Advanced"
+        const val INBOX = "Inbox"
+        const val UNDO_SEND = "Undo send"
         const val PRIVACY = "Privacy policy"
         val groups = listOf(
             Group("", listOf(LANGUAGE, DEVELOPER, CLIPBOARD)),
-            Group(SIDEBAR, listOf(LATER, SCHEDULED, BOTS)),
+            Group(SIDEBAR, listOf(LATER, SCHEDULED)),
             Group(LINKS, listOf(OPEN_LINKS)),
             Group(THIS_DEVICE, listOf(FULL_WIDTH, HAPTICS)),
             Group(HELP, listOf(WELCOME_TOUR, PRIVACY)),
+            Group(ADVANCED, listOf(INBOX, UNDO_SEND)),
         )
     }
 

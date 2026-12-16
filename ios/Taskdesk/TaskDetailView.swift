@@ -794,7 +794,7 @@ struct TaskChat: View {
         .alert(tr("This file is on the server; ask the agent to open it in the local browser."), isPresented: $serverFileNote) {
             Button(tr("OK"), role: .cancel) {}
         }
-        .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
+        .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: nil, taskId: taskId) } }
         .task { await load(); await store.loadPlaces(); if loaded, let t = task, store.isUnread(t) { await store.markSeen(t, unread: false) } }
         #if DEBUG
         // Screenshots: `-demoPreviews 1` opens the task's previews once they are in (`-demoPreviewPage <n>` one of them).
@@ -1141,7 +1141,7 @@ struct TaskChat: View {
 
     @ViewBuilder private var dockContent: some View {
         if let a = focusedAsk {
-            DockAskCard(event: a, owner: teammate?.name, note: hasNote,
+            DockAskCard(event: a, taskId: taskId, owner: teammate?.name, note: hasNote,
                         pick: { i in HardwareKeyboard.shared.tapped("option"); pickOption(a, i) }, pickMany: { idx in pickOptions(a, idx) },
                         explain: { i, text in explain(a.id, i, text) },
                         remindOption: own ? { i in let o = a.options?[safe: i]; remindFrom(["askId": a.id, "option": i], at: o?.at, atMs: o?.atMs) } : nil,
@@ -3221,10 +3221,16 @@ private struct HistorySearch: View {
     @State private var query = ""
     var body: some View {
         NavigationStack {
-            List(tasks.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }) { task in
-                Button(task.title) { dismiss(); open(task.id) }
+            let found = SearchMatch.filter(tasks, query) { [$0.rowTitle, $0.cwd] }
+            List {
+                ForEach(found) { task in
+                    Button { dismiss(); open(task.id) } label: { Text(task.rowTitle, highlighting: query) }
+                }
+                if found.isEmpty && !SearchMatch.terms(query).isEmpty {
+                    SearchEmptyView(query: query, things: tr("chats")) { query = "" }
+                }
             }
-            .searchable(text: $query)
+            .pinnedSearch($query, prompt: tr("Search chats"))
             .navigationTitle(tr("Chats"))
         }
     }

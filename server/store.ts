@@ -153,6 +153,10 @@ export type Task = {
    *  A Codex or agy turn: `engine` (runner.ts EngineSnap) and `token`, the task's MCP token its CLI still sends.
    *  Cleared once read. */
   relay?: { unit: string; offset: number; pending: string[]; at: number; init?: unknown; run: Record<string, unknown>; engine?: Record<string, unknown>; token?: string } | null;
+  /** Service restart recovery: when the post-turn orchestrator check started for a plain-text stop (runner.ts
+   *  `judgeStop`). If the service restarts while this is set and recent, `recover()` runs that check again instead of
+   *  leaving the chat waiting. Cleared once the check finishes, or when a turn starts or the task leaves Working. */
+  judgingStop?: number | null;
   /** Taskdesk's notes for the agent's next turn (streams.ts: a part was split off while it was idle). */
   notes?: string[];
   /** Messages no session read: a turn found no usable Claude account (all at their limit), so none started. The next
@@ -754,6 +758,9 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (viewOf(task, now) !== viewBefore) task.viewAt = now;
   // The Now line belongs to a turn: gone when the agent stops.
   if (patch.busy === false && task.now) task.now = null;
+  // A stop-check belongs only to an idle Working task between turns: gone once a turn starts or the task leaves Working.
+  if ((task.status !== 'working' || task.busy) && task.judgingStop) delete task.judgingStop;
+  if (task.judgingStop === null) delete task.judgingStop;
   // A reminder that ends without firing (removed, a reply, archive) takes its follow-up with it.
   if (patch.remindAt === null && !('remindThen' in patch)) delete task.remindThen;
   if (task.status === 'archived') {

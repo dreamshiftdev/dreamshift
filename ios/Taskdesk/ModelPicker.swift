@@ -58,7 +58,7 @@ struct ModelPicker: View {
         let m = mine.first { $0.id == current.model } ?? (current.model.isEmpty ? mine.first { $0.isDefault == true } : nil)
         return m?.options ?? []
     }
-    private var searching: Bool { !q.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var searching: Bool { !SearchMatch.terms(q).isEmpty }
 
     var body: some View {
         NavigationStack {
@@ -167,21 +167,10 @@ struct ModelPicker: View {
     }
 
     private var searchField: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Palette.inkFaint)
-            TextField(tr("Search models"), text: $q)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .onSubmit { if let r = rows.first(where: \.isModel) { pick(r) } }
-            if !q.isEmpty {
-                Button { q = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.inkFaint) }
-                    .accessibilityLabel(tr("Clear"))
-            }
+        SearchField(text: $q, prompt: tr("Search models")) {
+            if let r = rows.first(where: \.isModel) { pick(r) }
         }
-        .padding(.horizontal, 10).padding(.vertical, 9)
-        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
-        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 8)
+        .padding(.horizontal, 16).padding(.vertical, 8)
     }
 
     /// ♥ first, then one logo per provider (a number on a logo two providers share), scrolling sideways.
@@ -247,7 +236,8 @@ struct ModelPicker: View {
             List {
                 let all = rows
                 if all.isEmpty {
-                    Text(tab == ModelRows.fav && !searching ? tr("No favorites yet") : tr("No models found")).foregroundStyle(.secondary)
+                    if searching { SearchEmptyView(query: q, things: tr("models")) { q = "" } }
+                    else { Text(tab == ModelRows.fav ? tr("No favorites yet") : tr("No models found")).foregroundStyle(.secondary) }
                 } else if tab == ModelRows.fav && !searching {
                     // Automatic and the favourites, then each provider's last used and recommended model.
                     let isFav = { (r: ModelRows.Row) in r.provider == "auto" || favs.contains(.init(provider: r.provider, model: r.id)) }
@@ -298,10 +288,10 @@ struct ModelPicker: View {
                     else { ProviderLogo(key: provider.map(ModelRows.logoKey) ?? "anthropic", size: 20) }
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(isAuto ? tr("Automatic") : r.label).foregroundStyle(Palette.ink).lineLimit(1)
+                            Text(isAuto ? tr("Automatic") : r.label, highlighting: q).foregroundStyle(Palette.ink).lineLimit(1)
                             if !inFav && !searching, let why { tag(why) }
                         }
-                        if let sub { Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                        if let sub { Text(sub, highlighting: q).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     }
                     Spacer(minLength: 4)
                     if sel { Image(systemName: "checkmark").foregroundStyle(Palette.turn).fontWeight(.semibold) }

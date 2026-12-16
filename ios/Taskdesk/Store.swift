@@ -144,6 +144,7 @@ final class Store: ObservableObject {
     var showsWho: Bool { ListSettings.showsWho(multiplayer: multiplayer, onlyMine: personal?.onlyMine == true) }
     /// Optional features › Developer is on for the person.
     var developer: Bool { ListSettings.developer(personal) }
+    var inboxOn: Bool { personal?.features?["inbox"] ?? (personal?.inboxUsed == true) }
     /// The refusal of an action (e.g. "Only Alice can archive this task."), shown once as an alert.
     @Published var notice: String?
     /// The to-do list's own to-dos and groups (server/todos.ts), loaded with the task list.
@@ -783,6 +784,14 @@ final class Store: ObservableObject {
         archiveMore = page.next != nil
         if let total = page.total { archiveTotal = total }
         withAnimation(.snappy) { publish() }
+    }
+
+    /// Loads a single task (e.g. an archived agent chat opened from a to-do) so its title and controls appear.
+    func ensureTask(_ id: String) async {
+        guard task(id) == nil, let api else { return }
+        guard let t = try? await api.task(id) else { return }
+        server = Store.mergeSome(server, [t])
+        publish()
     }
 
     private func resetList() {

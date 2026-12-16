@@ -1,3 +1,5 @@
+import { metrics, metricFields } from './goaltypes.ts';
+import { goalRun } from './botgoal.ts';
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
 import { resumeStackFlushes, setStackNames, setStackSender, stackWaitsIn } from './stackflow.ts';
 import { parseDecision, type Decision } from './decision.ts';
@@ -109,7 +111,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
-import { type Provider, KINDS, accountOf, baseIdOf, orderedAccountsOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
+import { type Provider, KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, knownAccountEmails, orderedAccountsOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
 import { blocksReloginProvider, codexReloginTargets, reloginRunner, requestCodexRelogin } from './relogin.ts';
 import { LimitBook, byRoom, cappedUntil, exhaustedUntil, limitMarkOf, limitNote, moveUpTarget, walkOrder, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
 import { autoSwitchOf, looksReady, providersInOrder, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
@@ -146,8 +148,8 @@ export const claudeBin = () => resolveClaude() ?? 'claude';
 const MAX_AUTO_TURNS = 8;
 /** How long the orchestrator may think about one stop; after that the person decides (a hung judge never leaves a task in Working). */
 const JUDGE_TIMEOUT_MS = Number(process.env.TASKDESK_JUDGE_TIMEOUT_MS) || 3 * 60_000;
-/** The orchestrators thinking right now, per task: a stop ends them. */
-const judging = new Map<string, AbortController>();
+/** The orchestrators thinking right now, per task: a stop ends them; drain aborts only post-turn stop checks. */
+const judging = new Map<string, { abort: AbortController; kind: 'ask' | 'done' | 'stop' }>();
 /** When the person last pressed Stop on a task: an orchestrator decision from before it is dropped. */
 const stoppedAt = new Map<string, number>();
 /** The task was stopped after `at`: a voice message (or one waiting behind it) sent before that is not read by a session. */
@@ -316,6 +318,20 @@ function fitsTask(p: Provider, task: Task): boolean {
   return fitsPlace(p, task) && !(isMultiplayer() && !can(engineOf(p), 'sharedServer'));
 }
 
+/** True when `p` is a secondary Codex/Antigravity slot whose CLI-reported email already belongs to an earlier slot. */
+function isDuplicateSlot(p: Provider, person: string | null, reportedEmail?: string): boolean {
+  if (p.kind !== 'codex' && p.kind !== 'antigravity') return false;
+  const emails = reportedEmail ? [reportedEmail.trim().toLowerCase()] : knownAccountEmails(p.id, person, { includeManual: false });
+  if (!emails.length) return false;
+  const canonical = providerAccountsOf(p.kind);
+  const myIdx = canonical.findIndex((a) => a.id === p.id);
+  if (myIdx <= 0) return false;
+  return canonical.slice(0, myIdx).some((other) => {
+    const otherEmails = knownAccountEmails(other.id, person, { includeManual: false });
+    return emails.some((e) => otherEmails.includes(e));
+  });
+}
+
 /**
  * The subscription a task of this person goes to (fallback.ts): Automatic's pick, and the next one when its provider is
  * out of quota or signed out. Only providers set to switch automatically (subscriptions by default, API keys and local models ask first) that are
@@ -328,10 +344,19 @@ async function pickSubscription(task: Task, except: string | null, retrySignedOu
   if (task.incognito) return null;
   const person = task.owner ?? null;
   const retry = (p: Provider) => retrySignedOut && p.id === except && p.kind === 'codex';
+  const exceptProvider = except ? listProviders().find((p) => p.id === except) : undefined;
+  const exceptEmails = exceptProvider && (exceptProvider.kind === 'codex' || exceptProvider.kind === 'antigravity')
+    ? new Set(knownAccountEmails(exceptProvider.id, person, { includeManual: false }))
+    : null;
+  const sameAsExcept = (p: Provider, reportedEmail?: string) => {
+    if (!exceptEmails?.size || !exceptProvider || p.kind !== exceptProvider.kind || retry(p)) return false;
+    const emails = reportedEmail ? [reportedEmail.trim().toLowerCase()] : knownAccountEmails(p.id, person, { includeManual: false });
+    return emails.some((e) => exceptEmails.has(e));
+  };
   const ok = (p: Provider) => {
     // A restored sign-in is the one exception to the cooldown: the live check below must be allowed to retry the same
     // account, or a task with no other subscription would wait for a message even after its automatic re-login worked.
-    if ((p.id === except && !retry(p)) || blocksReloginProvider(task, p) || skips(task, p.id) || (!retry(p) && providerLimits.limited(accountSource(p, person), p.id)) || probeExhausted.limited(accountSource(p, person), p.id)) return false;
+    if ((p.id === except && !retry(p)) || isDuplicateSlot(p, person) || sameAsExcept(p) || blocksReloginProvider(task, p) || skips(task, p.id) || (!retry(p) && providerLimits.limited(accountSource(p, person), p.id)) || probeExhausted.limited(accountSource(p, person), p.id)) return false;
     if (!fitsTask(p, task)) return false;
     return p.kind === 'claude' ? claudeReadyFor(person) : looksReady(p, person);
   };
@@ -374,6 +399,7 @@ async function pickSubscription(task: Task, except: string | null, retrySignedOu
     if (p.kind === 'claude') return p;
     const st = await statusOf(p);
     if (blocksReloginProvider(task, p)) continue;
+    if (st?.ready && (isDuplicateSlot(p, person, st.email) || sameAsExcept(p, st.email))) continue;
     if (st?.ready && (!retry(p) || st.codexSessionVerified)) {
       const who = st.limitOn ?? person;
       for (const hit of st.limitHits ?? []) probeExhausted.mark(hit.person, p.id, hit.until);
@@ -431,7 +457,7 @@ function pickAccount(task: Task): Task {
   const pref = getSettings(person).preferredAccount;
   const first = task.route || task.limitFrom ? current.id : pref?.agent === baseIdOf(current.id) ? pref.account : undefined;
   if (first) accounts.sort((a, b) => Number(b.id === first) - Number(a.id === first));
-  const next = accounts.find((a) => !blocksReloginProvider(task, a) && !providerLimits.limited(accountSource(a, person), a.id) && !probeExhausted.limited(accountSource(a, person), a.id) && !skips(task, a.id) && fitsTask(a, task) && looksReady(a, person));
+  const next = accounts.find((a) => !isDuplicateSlot(a, person) && !blocksReloginProvider(task, a) && !providerLimits.limited(accountSource(a, person), a.id) && !probeExhausted.limited(accountSource(a, person), a.id) && !skips(task, a.id) && fitsTask(a, task) && looksReady(a, person));
   if (!next || next.id === current.id) return task;
   updateTask(task.id, { provider: next.id });
   activity(task.id, 'account', `${getProvider(baseIdOf(next.id)).name} account ${next.name}`);
@@ -1833,6 +1859,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     closingHeld.set(task0.id, held);
     return;
   }
+  // A new turn supersedes any in-flight post-turn stop-check from the previous stop.
+  if (judging.get(task0.id)?.kind === 'stop') judging.get(task0.id)?.abort.abort();
+  if (task0.judgingStop) updateTask(task0.id, { judgingStop: null });
   // The service stops: no new session (it would be ended at once). The message waits for the restart (recover).
   if (draining) {
     // An answer (an option click, a reply) still answers its card now: else the card stays open at the bottom of the
@@ -5298,25 +5327,43 @@ async function settleTurn(taskId: string, run: Run) {
     updateTask(taskId, { status: 'input', pending: openAsks(taskId).length ? 'ask' : 'reply' });
     return;
   }
+  await judgeStop(taskId);
+}
+
+/** Runs the post-turn orchestrator check for a plain-text stop, keeping `Task.judgingStop` on disk so a restart in the
+ *  middle repeats the check instead of leaving the chat waiting. */
+async function judgeStop(taskId: string, resumedAt?: number) {
   const judgeStarted = Date.now();
+  updateTask(taskId, { judgingStop: resumedAt ?? judgeStarted });
+  // Service is already shutting down: skip spawning a new judge now; recover() will run this check after the restart.
+  if (draining) return;
   const message = await orchestrate(taskId, 'stop').catch((err) => {
     console.error(`[${taskId}] orchestrate failed:`, err instanceof Error ? err.message : String(err));
     return null;
   });
-  // The judge can take minutes. Meanwhile the person may have archived, stopped or deleted the task, or another turn
-  // started (a workflow run, a system message): that state wins over the orchestrator.
+  // The judge can take minutes. Meanwhile the person may have archived, stopped, rewound, replied or deleted the task,
+  // or another turn started (a workflow run, a system message): that state wins over the orchestrator.
   const after = getTask(taskId);
-  if (!after || after.status === 'archived' || running.has(taskId)) return;
+  if (!after || after.status === 'archived' || running.has(taskId) || placing.has(taskId) || placeStarts.has(taskId) || rewinding.has(taskId)) return;
   if ((stoppedAt.get(taskId) ?? 0) >= judgeStarted) {
-    stoppedRow(taskId);
-    updateTask(taskId, { status: 'input', pending: 'stopped' });
+    if (after.status === 'working') {
+      stoppedRow(taskId);
+      updateTask(taskId, { status: 'input', pending: 'stopped', judgingStop: null });
+    }
+    return;
+  }
+  // Service is shutting down for a restart: keep judgingStop + status='working' so recover() runs this check again.
+  if (draining) return;
+  if ((rewoundAt.get(taskId) ?? 0) >= judgeStarted || getEvents(taskId).some((e) => isPersonMessage(e) && e.at >= judgeStarted)) {
+    if (after.judgingStop) updateTask(taskId, { judgingStop: null });
     return;
   }
   if (!message) {
     // The agent's text is its reply; no question card from Taskdesk. An open card of the agent stays.
-    updateTask(taskId, { status: 'input', pending: openAsks(taskId).length ? 'ask' : 'reply' });
+    updateTask(taskId, { status: 'input', pending: openAsks(taskId).length ? 'ask' : 'reply', judgingStop: null });
     return;
   }
+  updateTask(taskId, { judgingStop: null });
   addEvent(taskId, { kind: 'user', text: message, by: 'orchestrator', mode: 'continue' });
   await runTurn(after, message, 'continue', 'orchestrator');
 }
@@ -5334,7 +5381,10 @@ export async function orchestrate(taskId: string, situation: 'ask' | 'done' | 's
   const intervened = () => getEvents(taskId).some((e) => isPersonMessage(e) && e.at > started) || (rewoundAt.get(taskId) ?? 0) > started || (stoppedAt.get(taskId) ?? 0) >= started;
   try {
     const decision = await judge(task, situation);
+    // The service is shutting down for a restart: leave no decision or side effects for a stop-check so recover() can repeat it.
+    if (draining && situation === 'stop') return null;
     if (decision.stuck) await routeUp(taskId, 'the orchestrator saw it was stuck');
+    if (draining && situation === 'stop') return null;
     // The orchestrator saw Taskdesk itself misbehave: offer the person a bug report to the Taskdesk team.
     // A planned restart (an update, a deploy) is no bug: the agent only gets the "service restarted" note and goes on.
     if (decision.bug && !/restart/i.test(decision.bug)) {
@@ -5366,7 +5416,7 @@ export async function orchestrate(taskId: string, situation: 'ask' | 'done' | 's
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`[${taskId}] orchestrate failed:`, msg);
     try {
-      if (!intervened()) addEvent(taskId, { kind: 'orchestrator', action: 'escalate', text: '', reason: `Orchestrator failed: ${msg}` });
+      if (!(draining && situation === 'stop') && !intervened()) addEvent(taskId, { kind: 'orchestrator', action: 'escalate', text: '', reason: `Orchestrator failed: ${msg}` });
     } catch {
       // Secondary logging failure must not keep the turn stuck on Working.
     }
@@ -5414,7 +5464,11 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
   const settings = own ? own.settings : claudeSettings(p);
   o.abort?.signal.throwIfAborted();
   // Multiplayer: the session runs as another user; only the wrapper can end its unit.
-  const onAbort = () => spawner && stopRunAs(spawner.unit).catch(() => {});
+  const onAbort = () => {
+    if (!spawner) return;
+    const p = stopRunAs(spawner.unit).catch(() => {});
+    if (draining) ends.push(p);
+  };
   o.abort?.signal.addEventListener('abort', onAbort, { once: true });
   const q = query({
     prompt: o.prompt,
@@ -5673,8 +5727,8 @@ async function judge(task: Task, kind: 'ask' | 'done' | 'stop'): Promise<Decisio
   const prompt = `Chat title: ${task.title}\nWorking folder: ${task.cwd}\n\nTask as ${n} wrote it:\n${task.prompt}\n\nConversation so far (oldest first, long parts cut):\n${transcript(task.id)}\n\nNow: ${situation}\nDecide. Reply with the JSON object only.`;
   let text = '';
   const abort = new AbortController();
-  judging.get(task.id)?.abort();
-  judging.set(task.id, abort);
+  judging.get(task.id)?.abort.abort();
+  judging.set(task.id, { abort, kind });
   let timer: NodeJS.Timeout | undefined;
   // Also when the provider ignores the abort (a hung SSH spawn, a stuck process): the race ends the wait.
   const timedOut = new Promise<never>((_, reject) => {
@@ -5694,7 +5748,7 @@ async function judge(task: Task, kind: 'ask' | 'done' | 'stop'): Promise<Decisio
     return { action: 'escalate', message: '', reason: `Orchestrator failed: ${err instanceof Error ? err.message : String(err)}` };
   } finally {
     clearTimeout(timer);
-    if (judging.get(task.id) === abort) judging.delete(task.id);
+    if (judging.get(task.id)?.abort === abort) judging.delete(task.id);
   }
   return parseDecision(text);
 }
@@ -5814,8 +5868,10 @@ export function stop(taskId: string, by?: ActBy) {
     crashTimers.delete(taskId);
   }
   crashTries.delete(taskId);
-  judging.get(taskId)?.abort();
-  if (draining && getTask(taskId)?.busy) return stopInDrain(taskId, after);
+  const activeJudge = judging.get(taskId);
+  activeJudge?.abort.abort();
+  if (draining && (getTask(taskId)?.busy || getTask(taskId)?.judgingStop || activeJudge?.kind === 'stop')) return stopInDrain(taskId, after);
+  if (getTask(taskId)?.judgingStop) updateTask(taskId, { judgingStop: null });
   const run = running.get(taskId);
   if (!run) {
     keepUnread(taskId, after);
@@ -6560,7 +6616,7 @@ function stopInDrain(taskId: string, after: Pushed[] = []) {
     run.abort.abort();
   }
   if (unit) ends.push(stopRunAs(unit).catch(() => {}));
-  updateTask(taskId, { busy: false, relay: null, queue: [] });
+  updateTask(taskId, { busy: false, relay: null, queue: [], judgingStop: null });
   keepUnread(taskId, unread);
   endSubagents(taskId);
   if (t.status === 'archived') return;
@@ -6711,6 +6767,9 @@ export async function drain(maxMs: number): Promise<{ parked: number; forced: nu
   draining = true;
   if (timer) clearInterval(timer);
   timer = null;
+  // Stop any in-flight post-turn orchestrator checks cleanly so their units do not linger; their tasks keep
+  // `judgingStop` on disk and recover() runs the check again after the restart.
+  for (const j of judging.values()) if (j.kind === 'stop') j.abort.abort();
   const all = running.size;
   let forced = 0;
   const end = (id: string, run: Run) => {
@@ -6826,16 +6885,37 @@ export function recover() {
   }
 }
 
+/** A stop whose orchestrator check a restart interrupted: only when Taskdesk actually marked the stop-check in
+ *  progress recently, the task is still Working between turns, and no open card/approval or decision stack waits. */
+export function canResumeJudge(
+  t: Pick<Task, 'id' | 'status' | 'busy' | 'sessionId' | 'placeWait' | 'macWait' | 'judgingStop' | 'incognito' | 'channel' | 'lastMode' | 'freshRun'>,
+  now = Date.now(),
+): boolean {
+  if (!cutBetweenTurns(t)) return false;
+  if (typeof t.judgingStop !== 'number' || !Number.isFinite(t.judgingStop) || t.judgingStop <= 0) return false;
+  if (now - t.judgingStop >= 30 * 60_000) return false;
+  if (t.incognito || t.channel === 'inbox' || t.lastMode === 'wait' || t.freshRun) return false;
+  if (openAsks(t.id).length > 0 || stackWaitsIn(t.id)) return false;
+  return true;
+}
+
 /** After a restart cut a task off between two turns (cutBetweenTurns): a message of the person no turn read yet goes to
- *  the agent now; else the stop the orchestrator was looking at waits for the person, as an escalation would. */
+ *  the agent now; an interrupted post-turn orchestrator check runs again; any other cut waits for the person. */
 function settleCut(t: Task) {
   const last = getEvents(t.id).findLast((e) => e.kind === 'user' || e.kind === 'assistant' || e.kind === 'ask' || e.kind === 'done' || e.kind === 'tool');
   if (last?.kind === 'user' && last.by === 'person' && !last.explain) {
+    if (t.judgingStop) updateTask(t.id, { judgingStop: null });
     void deliver(t, last, last.text, last.text, last.mode ?? 'continue', 'person', undefined, last.person ?? null, {});
     return;
   }
+  if (canResumeJudge(t)) {
+    void asPerson(t.owner ?? null, () => judgeStop(t.id, t.judgingStop!))
+      .then(() => afterTurnHandover(t.id))
+      .catch((e) => console.error(`[${t.id}] resume judge: ${String(e)}`));
+    return;
+  }
   addEvent(t.id, { kind: 'status', text: 'Taskdesk restarted while the orchestrator looked at this stop, so it waits for you.' });
-  updateTask(t.id, { status: 'input', pending: openAsks(t.id).length ? 'ask' : 'reply' });
+  updateTask(t.id, { status: 'input', pending: openAsks(t.id).length ? 'ask' : 'reply', judgingStop: null });
 }
 
 /** The person's message a turn on Taskdesk's own loop never sent to the model: the turn names its session first
@@ -7249,6 +7329,7 @@ export function runJobNow(taskId: string, jobId: string): string | null {
   const t = getTask(taskId);
   const job = t?.workflow?.jobs.find((j) => j.id === jobId);
   if (!t || !job) return 'No such scheduled run.';
+  if (job.paused && metrics(t.bot).some(g => g.id === jobId)) return 'Resume goal checks before running one.';
   if (!freeForRun(t) || gating.has(t.id)) return 'It is busy now. Try again when this run has ended.';
   const cur = t.workflow!.jobs;
   updateTask(t.id, { workflow: { jobs: cur.map((j) => (j.id === job.id ? { ...j, lastRunAt: Date.now() } : j)) } });
@@ -7463,7 +7544,15 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
     updateTask(taskId, { freshRun: { jobId: job.id, sessionId: null, lastUuid: null, ...(model ? { model } : {}), startedAt: Date.now(), ...(input ? { input } : {}), ...(connectors ? { connectors } : {}) }, freshSince: t.freshSince ?? Date.now() });
     const state = statePathOf(t, job.id, job.stateTaskId);
     const kept = t.bot && fs.existsSync(stateFileOf(t, job.id, job.stateTaskId)) ? `This routine also has its own state file from before it joined you: ${state}. Read it first and keep it current.\n\n` : '';
-    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, state, ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi) + care;
+    const goals = metrics(t.bot);
+    const current = goals.find(g => g.tracking && g.id === job.id);
+    if (t.bot && current) {
+      const run = goalRun(current, t.id);
+      updateTask(t.id, { bot: { ...t.bot, ...metricFields(goals.map(g => g === current ? run.goal : g)) } });
+      prompt = botNote({ id: t.id, title: t.title, bot: { ...t.bot, job: 'Check the approved goal described below.' } }, ownerName(t), connectors, botNames(t), botPeers(t)) + run.prompt;
+    } else {
+      prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, state, ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi) + care;
+    }
   } else if (runModelOf(job, !!t.route)) runModels.set(taskId, runModelOf(job, !!t.route)!);
   void send(taskId, prompt, 'continue', 'system', undefined, { origin: { kind: 'automation', jobId: job.id } });
 }

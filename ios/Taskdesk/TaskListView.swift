@@ -39,7 +39,7 @@ private struct LastOpenTracking: ViewModifier {
 /// place: it is the compose button in the Chats page's bar, as in Mail and Notes. The server browser has no tab: the
 /// globe in the Chats bar, a card or the chat opens its live view (a full-screen cover, or beside the chat).
 /// `tasks` is the Chats tab (the raw value stays: LastOpen saved it).
-enum MainTab: String, Hashable { case tasks, bots, todos, issues, settings }
+enum MainTab: String, Hashable { case tasks, bots, todos, issues, inbox, settings }
 
 struct TaskListView: View {
     @EnvironmentObject var store: Store
@@ -139,11 +139,13 @@ struct TaskListView: View {
     /// Handovers offered to me (web/takeover.ts withOffers): on top of every page but Archive, above the pins, in a
     /// group of their own; left out below it.
     private var offers: [TaskItem] { section == .archived ? [] : store.offeredTasks }
-    /// Bots are on for the person (`caps.bots`): the Bots tab shows unless hidden in Settings › App › Sidebar.
+    /// Bots are on for the person (`caps.bots`: Settings › Chats › Show Bots and the server's flag): the Bots tab shows.
     private var botsOn: Bool { store.me?.caps?.bots == true }
     private var hiddenSections: Set<SideRow> { SideHide.read(hiddenSectionsRaw) }
     private func sideShown(_ row: SideRow) -> Bool { SideHide.isShown(hiddenSections, row) }
-    private var showBotsTab: Bool { botsOn && sideShown(.bots) }
+    private var showBotsTab: Bool { botsOn }
+    @State private var showInboxChannels = false
+    private var showInboxTab: Bool { store.inboxOn && store.pairing?.isDemo == false }
     private var showTodosTab: Bool { sideShown(.todos) }
     private func unpinned(_ l: [TaskItem]) -> [TaskItem] { l.filter { !store.isOffered($0) && (pins.isEmpty || !store.isPinned($0)) } }
     private var taskOpen: Bool { selected != nil }
@@ -177,9 +179,16 @@ struct TaskListView: View {
                         todosList
                     }
                 }
+                .overlay(alignment: .bottom) { flashOverlay }
                 .tabItem { Label(tr("To-dos"), systemImage: "checklist").environment(\.symbolVariants, .none) }
                 .badge(store.issueList == nil ? store.todoEntries.count : 0)
                 .tag(MainTab.todos)
+            }
+            if showInboxTab, let api = store.api {
+                InboxView(api: api, showChannels: $showInboxChannels, openTask: { id in tab = .tasks; openFromTodo(id) })
+                    .id(api.pairing.label)
+                    .tabItem { Label(tr("Inbox"), systemImage: "tray").environment(\.symbolVariants, .none) }
+                    .tag(MainTab.inbox)
             }
             NavigationStack { SettingsView(inTab: true) }
                 .tabItem { Label(tr("Settings"), systemImage: "gearshape").environment(\.symbolVariants, .none) }
@@ -220,8 +229,14 @@ struct TaskListView: View {
         // A tab whose content went away (Bots turned off, or a section hidden on this device):
         // another tab instead of an empty one. One modifier, so this long chain stays quick for the type checker.
         .modifier(TabFallbacks(botsOn: showBotsTab, todosOn: showTodosTab, laterOn: sideShown(.later), scheduledOn: sideShown(.scheduled), tab: $tab, section: $section))
-        // Dismiss any active search bar on tab switch so its glass capsule cannot outlive the tab on iPhone Duo (#2712).
+        // Clear inline search when switching tabs.
         .onChange(of: tab) { _, _ in SearchReset.shared.clear() }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("InboxChannels"))) { _ in
+            if showInboxTab { showInboxChannels = true; tab = .inbox }
+        }
+        .onChange(of: showInboxTab, initial: true) { _, visible in
+            if !visible { showInboxChannels = false; if tab == .inbox { tab = .tasks } }
+        }
         .background { keyboardShortcuts }
         // The shortcut hint after a tap on a main action with a keyboard connected (PhoneKeys.swift).
         .overlay(alignment: .bottom) { KeyHintPill().padding(.bottom, 96) }
@@ -229,7 +244,7 @@ struct TaskListView: View {
         // (`tabBarMinimizeBehavior`): on the closed iPhone Duo the bar lives in the side strip, and the shrunk bar left
         // two empty glass capsules under the reply box.
         .onChange(of: split) { _, on in
-            // Dismiss any active search bar across a Duo fold/unfold so its glass capsule is not left behind (#2712).
+            // Clear inline search across a Duo fold or unfold.
             SearchReset.shared.clear()
             // Folded or unfolded: the open Duo turns with the phone, the closed one stays upright (Orientation).
             Orientation.refresh()
@@ -374,7 +389,7 @@ struct TaskListView: View {
             section = chipOf(store.task(id)?.view ?? .input)
             open(id)
         } else if let t = last.tab.flatMap(MainTab.init(rawValue:)) {
-            tab = t == .todos || t == .issues ? todosTab : t == .bots && !botsOn ? .tasks : t
+            tab = t == .todos || t == .issues ? todosTab : (t == .bots && !botsOn || t == .inbox && !showInboxTab) ? .tasks : t
         }
     }
 
@@ -382,11 +397,13 @@ struct TaskListView: View {
     /// buttons' titles). Invisible buttons only carry the shortcuts; the tabs and the list stay the way to reach the same.
     private var keyboardShortcuts: some View {
         let todosKey: KeyEquivalent = showBotsTab ? "3" : "2"
-        let settingsKey: KeyEquivalent = showBotsTab && showTodosTab ? "4" : (showBotsTab || showTodosTab ? "3" : "2")
+        let inboxKey: KeyEquivalent = showBotsTab && showTodosTab ? "4" : (showBotsTab || showTodosTab ? "3" : "2")
+        let settingsKey: KeyEquivalent = !showInboxTab ? inboxKey : (showBotsTab && showTodosTab ? "5" : (showBotsTab || showTodosTab ? "4" : "3"))
         return Group {
             Button(tr("Chats")) { tab = .tasks }.keyboardShortcut("1")
             if showBotsTab { Button(tr("Bots")) { tab = .bots }.keyboardShortcut("2") }
             if showTodosTab { Button(tr("To-dos")) { tab = todosTab }.keyboardShortcut(todosKey) }
+            if showInboxTab { Button(tr("Inbox")) { tab = .inbox }.keyboardShortcut(inboxKey) }
             Button(tr("Settings")) { tab = .settings }.keyboardShortcut(settingsKey)
             Button(tr("Refresh")) { Task { await store.refresh() } }.keyboardShortcut("r")
             // The web's main keys (PhoneKeys.swift, web/phonekeys.cases.json); a chat's own keys are TaskDetailView's.
@@ -569,7 +586,8 @@ struct TaskListView: View {
                 .id(b.id)
                 .transition(.move(edge: .trailing))
         } else if let b = beside, !b.preview, let api = store.api {
-            LiveBrowserView(api: api, url: b.url, onClose: { beside = nil }, inline: true)
+            LiveBrowserView(api: api, url: b.url, taskId: b.fromTask ? selected : nil, onClose: { beside = nil }, inline: true)
+                .id(b.fromTask ? selected : nil)
                 .id(b.id)
                 .transition(.move(edge: .trailing))
         } else {
@@ -1194,7 +1212,34 @@ struct TaskListView: View {
         .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 14))
     }
 
-    private func openFromTodo(_ id: String) { section = chipOf(store.task(id)?.view ?? .input); open(id) }
+    @ViewBuilder private var flashOverlay: some View {
+        ZStack(alignment: .bottom) {
+            if let f = store.flash {
+                FlashBar(flash: f, undo: {
+                    HardwareKeyboard.shared.tapped("undo")
+                    store.flash = nil
+                    f.undo?()
+                    if let id = f.reopen { openFromFlash(id) }
+                }, next: {
+                    store.flash = nil
+                    if let id = f.next { openFromFlash(id) }
+                })
+                .padding(.bottom, 16).padding(.horizontal, 16)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy, value: store.flash)
+    }
+
+    private func openFromTodo(_ id: String) {
+        if let t = store.task(id) {
+            section = chipOf(t.view)
+        } else {
+            section = .input
+            Task { await store.ensureTask(id) }
+        }
+        open(id)
+    }
 
     private func doneRow(_ r: TodoEntry) -> some View {
         TodoRowView(entry: r, group: store.todoGroup(r.group), done: true) {
@@ -1520,12 +1565,14 @@ struct TaskRow: View, Equatable {
     var offerFrom: String?
     /// The priority as of when the row was made (it ends with the clock), part of `==`.
     private let priority: Bool
+    private let searchQuery: String
 
-    init(task: TaskItem, owner: PersonItem? = nil, unread: Bool = false, offerFrom: String? = nil) {
+    init(task: TaskItem, owner: PersonItem? = nil, unread: Bool = false, offerFrom: String? = nil, searchQuery: String = "") {
         self.task = task
         self.owner = owner
         self.unread = unread
         self.offerFrom = offerFrom
+        self.searchQuery = searchQuery
         priority = task.isPriority
     }
 
@@ -1559,12 +1606,12 @@ struct TaskRow: View, Equatable {
             }
             if let offerFrom {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body.weight(unread ? .heavy : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                    Text(title, highlighting: searchQuery).font(.body.weight(unread ? .heavy : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                     Text(tr("From {name} · take it over?", ["name": offerFrom]))
                         .font(.footnote.weight(.semibold)).foregroundStyle(Palette.info).lineLimit(1)
                 }
             } else {
-                Text(title).font(.body.weight(unread ? .heavy : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                Text(title, highlighting: searchQuery).font(.body.weight(unread ? .heavy : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
             }
             Spacer(minLength: 4)
             if task.priority?.until != nil { PriorityLeft(task: task) }
@@ -1928,6 +1975,7 @@ struct SafariView: UIViewControllerRepresentable {
 /// One Bot in the list: face, name, status line (its metric, else its state), the state dot and the spend.
 struct BotRow: View {
     let b: BotStats
+    var searchQuery = ""
     private var dot: DotTone { b.stuck != nil ? .bad : b.needsYou ? .info : b.working ? .ok : .muted }
     var body: some View {
         // The icon lines up with the name (first line), is never clipped and has no tile.
@@ -1936,7 +1984,7 @@ struct BotRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Dot(tone: dot)
-                    Text(b.bot.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                    Text(b.bot.name, highlighting: searchQuery).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                 }
                 Text(b.isAssistant && b.stuck != nil ? b.stateText : b.bot.metric?.text ?? b.stateText).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(1)
                 Text(b.isAssistant ? tr("In WhatsApp") : "\(b.levelText) · \(b.spendText)").font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)

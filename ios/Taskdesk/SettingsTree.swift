@@ -78,7 +78,7 @@ enum SettingsTree {
     }
 
     /// Settings › Chats (`BehaviorView`): how the task list, Needs you and new tasks act. Bring in
-    /// sessions is the computer's (web only). The Inbox switch is Settings › App › Advanced (web only).
+    /// sessions is the computer's (web only). The Inbox switch is Settings › App › Advanced.
     enum Behavior {
         static let taskList = "Chat list" // i18n-ignore
         static let workingSeparately = "Show working chats separately" // i18n-ignore
@@ -174,7 +174,6 @@ enum SettingsTree {
         static let later = "Later" // i18n-ignore
         static let scheduled = "Scheduled" // i18n-ignore
         static let todos = "To-dos" // i18n-ignore
-        static let bots = "Bots" // i18n-ignore
         static let links = "Links" // i18n-ignore
         static let openLinks = "Open links in" // i18n-ignore
         static let thisDevice = "This device" // i18n-ignore
@@ -182,13 +181,17 @@ enum SettingsTree {
         static let haptics = "Haptics" // i18n-ignore
         static let help = "Help" // i18n-ignore
         static let welcomeTour = "Welcome tour" // i18n-ignore
+        static let advanced = "Advanced" // i18n-ignore
+        static let inbox = "Inbox" // i18n-ignore
+        static let undoSend = "Undo send" // i18n-ignore
         static let privacy = "Privacy policy" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [language, developer, clipboard]),
-            Group(title: sidebar, rows: [later, scheduled, bots]),
+            Group(title: sidebar, rows: [later, scheduled]),
             Group(title: links, rows: [openLinks]),
             Group(title: thisDevice, rows: [fullWidth, haptics]),
             Group(title: help, rows: [welcomeTour, privacy]),
+            Group(title: advanced, rows: [inbox, undoSend]),
         ]
     }
 

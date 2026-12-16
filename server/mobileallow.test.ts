@@ -218,7 +218,7 @@ test('the phone may compact a task (the iPhone\'s Compact session)', () => {
   assert.equal(ok('POST', '/api/tasks/abc12345/compact'), true);
 });
 
-test('the phone reads, adds and changes issues, manages groups and imports (Settings › To-dos); labels and delete stay on the web', () => {
+test('the phone reads, adds and changes issues, manages groups and imports (Settings › To-dos), edits tags, deletes and restores', () => {
   assert.equal(ok('GET', '/api/issues'), true);
   assert.equal(ok('POST', '/api/issues'), true);
   assert.equal(ok('GET', '/api/issues/TAS-2'), true);
@@ -227,6 +227,10 @@ test('the phone reads, adds and changes issues, manages groups and imports (Sett
     ['POST', '/api/issues/groups'],
     ['POST', '/api/issues/groups/g1'],
     ['DELETE', '/api/issues/groups/g1'],
+    ['DELETE', '/api/issues/TAS-2'],
+    ['POST', '/api/issues/labels'],
+    ['DELETE', '/api/issues/labels/bug'],
+    ['POST', '/api/issues/restore'],
     ['GET', '/api/issues/import'],
     ['GET', '/api/issues/import/linear'],
     ['POST', '/api/issues/import/linear'],
@@ -235,13 +239,15 @@ test('the phone reads, adds and changes issues, manages groups and imports (Sett
     ['POST', '/api/issues/import/csv'],
   ]) assert.equal(ok(m, p), true, `${m} ${p}`);
   for (const [m, p] of [
-    ['DELETE', '/api/issues/TAS-2'],
     ['GET', '/api/issues/groups'],
     ['GET', '/api/issues/import/csv'],
     ['POST', '/api/issues/import/jira'],
-    ['POST', '/api/issues/labels'],
-    ['DELETE', '/api/issues/labels/bug'],
-    ['POST', '/api/issues/restore'],
+    ['GET', '/api/issues/restore'],
+    ['DELETE', '/api/issues/restore'],
+    ['DELETE', '/api/issues/labels'],
+    ['POST', '/api/issues/labels/bug'],
+    ['DELETE', '/api/issues/labels/bug/extra'],
+    ['DELETE', '/api/issues/TAS-2/extra'],
     ['GET', '/api/issues/TAS-2/extra'],
   ]) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
@@ -559,4 +565,20 @@ test('Settings parity: Settings › GitHub on the phone reads and changes the Gi
     ['POST', '/api/github/app/x'],
     ['POST', '/api/github/logout/x'],
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
+});
+
+test('Inbox on a phone uses only the person’s actions and the keyed outbox', () => {
+  const cases: Record<string, string[]> = {
+    GET: ['', '/search', '/connectors', '/calendar', '/threads/a', '/threads/a/mail', '/threads/a/labels', '/threads/a/slack', '/outbox'],
+    POST: ['/open', '/auto', '/rules', '/sync', '/sources', '/sources/a', '/sources/a/study', '/threads/a',
+      '/threads/a/research', '/threads/a/session', '/threads/a/gmail', '/threads/a/slack', '/outbox', '/outbox/settings', '/outbox/send-123/cancel'],
+    DELETE: ['/sources/a'],
+  };
+  const denied = ['/threads', '/threads/a/send', '/threads/a/sent', '/compose', '/sources/a/style',
+    '/threads/a/session/extra', '/threads/a%2Fb', '/outbox/send-123/restore', '/unknown'];
+  for (const suffix of [...Object.values(cases).flat(), ...denied]) {
+    for (const method of [...Object.keys(cases), 'PUT', 'PATCH']) {
+      assert.equal(ok(method, '/api/inbox' + suffix), cases[method]?.includes(suffix) ?? false, method + ' ' + suffix);
+    }
+  }
 });

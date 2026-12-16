@@ -466,27 +466,21 @@ fun ConnectorsScreen(
                 item {
                     Panel {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                query, { query = it; if (it.isBlank()) hits = null },
-                                Modifier.weight(1f),
-                                placeholder = { Text(tr("A service, or a connector URL")) },
-                                singleLine = true,
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { searchAll() }),
-                            )
+                            SearchField(query, { query = it; hits = null }, tr("Search services, or paste a connector URL"),
+                                Modifier.weight(1f), onSearch = { if (!offline && busy == null) searchAll() })
                             if (busy == "search" || busy?.startsWith("add:http") == true) BusyMark()
                             else TextButton(onClick = { searchAll() }, enabled = !offline && busy == null && query.isNotBlank()) {
                                 Text(if (ConnectorRules.isUrl(query)) tr("Add this URL") else tr("Search"), fontWeight = FontWeight.SemiBold)
                             }
                         }
                         hits?.let { list ->
-                            if (list.isEmpty()) Text(tr("Nothing found. A connector's URL works too."), color = p.inkFaint, modifier = Modifier.padding(vertical = 8.dp))
+                            if (list.isEmpty()) SearchEmpty(query, tr("services"), { query = ""; hits = null })
                             list.take(8).forEach { h ->
                                 HorizontalDivider(color = p.line)
                                 val have = pg.connectors.any { it.name == h.id }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
-                                        Text(h.title.ifBlank { h.id }, color = p.ink, fontWeight = FontWeight.SemiBold)
+                                        Text(highlighted(h.title.ifBlank { h.id }, query, searchHitColor()), color = p.ink, fontWeight = FontWeight.SemiBold)
                                         Text(listOf(h.trust, h.description).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 2)
                                     }
                                     when {

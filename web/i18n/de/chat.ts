@@ -223,8 +223,6 @@ export const DE_CHAT: Record<string, string> = {
   'Show subagents in the details panel · ⌘\\': 'Subagenten im Detailbereich zeigen · ⌘\\',
   '{n} subagent': '{n} Subagent',
   '{n} subagents': '{n} Subagenten',
-  "Open the local browser again · V": "Lokalen Browser wieder öffnen · V",
-  "Open the local browser again": "Lokalen Browser wieder öffnen",
   'Preview': 'Vorschau',
   'Next chat · {n} more need you': 'Nächster Chat · {n} weitere brauchen dich',
   'Remind me later… · H': 'Später erinnern… · H',

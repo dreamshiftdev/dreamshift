@@ -4,6 +4,7 @@ import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.AccountMenu
 import dev.taskdesk.mobile.InUseState
 import dev.taskdesk.mobile.ProviderMenu
+import dev.taskdesk.mobile.SearchMatch
 import dev.taskdesk.mobile.ProviderModels
 import dev.taskdesk.mobile.ModelRows
 import dev.taskdesk.mobile.api.PersonRef
@@ -14,7 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.material3.Button
@@ -322,6 +322,10 @@ internal fun AppPage(offline: Boolean, demo: Boolean, actions: SettingsActions, 
             // The server's welcome tour again (its name, use, model and GitHub steps, then the setup); not in the demo.
             if (!demo) actions.tour?.let { t -> item { SettingsRow(tr(a.WELCOME_TOUR), value = tr("Start##verb"), chevron = false, onClick = t) } }
             item { SettingsRow(tr(a.PRIVACY), chevron = false, onClick = { openPrivacy(ctx) }) }
+            actions.call?.let { c ->
+                item { Head(tr(a.ADVANCED)) }
+                item { InboxSettings(c, offline) }
+            }
             item { Spacer8() }
         }
     }
@@ -868,21 +872,8 @@ private fun ProviderEditForm(
             }
         }
 
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            placeholder = { Text(tr("Search models or type an ID…")) },
-            leadingIcon = { Icon(Icons.Filled.Search, null, tint = p.inkMuted, modifier = Modifier.size(18.dp)) },
-            trailingIcon = if (query.isNotEmpty()) {
-                {
-                    IconButton(onClick = { query = "" }) {
-                        Icon(Icons.Filled.Close, tr("Clear"), tint = p.inkMuted, modifier = Modifier.size(18.dp))
-                    }
-                }
-            } else null,
-        )
+        SearchField(query, { query = it }, tr("Search models or type an ID"))
+        val hitColor = searchHitColor()
 
         if (modelsLoading && catalog.isEmpty()) {
             Column(
@@ -916,9 +907,9 @@ private fun ProviderEditForm(
                             }
                         }
                         Column(Modifier.weight(1f)) {
-                            Text(opt.label, color = p.ink, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(highlighted(opt.label, query, hitColor), color = p.ink, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (showId) {
-                                Text(opt.id, color = p.inkMuted, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(highlighted(opt.id, query, hitColor), color = p.inkMuted, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -939,12 +930,10 @@ private fun ProviderEditForm(
                     }
                 }
                 if (filtered.isEmpty() && customId == null) {
-                    Text(
-                        if (query.trim().isEmpty()) tr("Type a model ID above to add one.") else tr("No matching models."),
-                        color = p.inkMuted,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(10.dp),
-                    )
+                    if (SearchMatch.terms(query).isEmpty()) {
+                        Text(tr("Type a model ID above to add one."), color = p.inkMuted,
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                    } else SearchEmpty(query, tr("models"), { query = "" })
                 }
             }
         }

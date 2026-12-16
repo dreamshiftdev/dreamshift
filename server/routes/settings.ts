@@ -133,7 +133,9 @@ export function register(router: Router) {
             || body.text.includes('\0') || Buffer.byteLength(body.text) > PROJECT_FILE_BYTES) {
             return json(res, 400, { error: 'Choose a non-empty text file under 24 KB.' });
           }
-          if (!addProjectFile(ctx.person, id, name, body.text)) return json(res, 400, { error: 'A project can hold up to 10 text files.' });
+          const added = addProjectFile(ctx.person, id, name, body.text);
+          if (added === 'duplicate') return json(res, 409, { error: `A file named "${name}" is already in this project.` });
+          if (added === 'limit') return json(res, 400, { error: 'A project can hold up to 10 text files.' });
         }
         broadcast(ctx.person ? { type: 'settings', person: ctx.person } : { type: 'settings' });
         return json(res, 200, projectFileList(ctx.person, id));

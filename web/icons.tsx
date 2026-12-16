@@ -720,6 +720,59 @@ export const I = {
       <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
     </Svg>
   ),
+  arrowUpRight: () => (
+    <Svg size={14}>
+      <path d="M7 17 17 7M8 7h9v9" />
+    </Svg>
+  ),
+  arrowDown: () => (
+    <Svg size={14}>
+      <path d="M12 5v14M19 12l-7 7-7-7" />
+    </Svg>
+  ),
+  target: () => (
+    <Svg size={14}>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="12" cy="12" r="1" />
+    </Svg>
+  ),
+  wallet: () => (
+    <Svg size={15}>
+      <path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2" />
+      <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />
+    </Svg>
+  ),
+  trendChart: () => (
+    <Svg size={15}>
+      <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+      <path d="m7 15 4-5 3 3 6-7" />
+    </Svg>
+  ),
+  activity: () => (
+    <Svg size={15}>
+      <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+    </Svg>
+  ),
+  database: () => (
+    <Svg size={15}>
+      <ellipse cx="12" cy="5" rx="8" ry="3" />
+      <path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0" />
+    </Svg>
+  ),
+  history: () => (
+    <Svg size={14}>
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5M12 7v5l4 2" />
+    </Svg>
+  ),
+  pr: () => (
+    <Svg size={15}>
+      <circle cx="18" cy="18" r="3" />
+      <circle cx="6" cy="6" r="3" />
+      <path d="M13 6h3a2 2 0 0 1 2 2v7M6 9v12" />
+    </Svg>
+  ),
 };
 
 /** Priority marks for the chat list and the To-dos page. They live with the other icons so the To-dos page can stay off the first load. */

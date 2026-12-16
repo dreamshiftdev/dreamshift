@@ -212,20 +212,20 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, onChange
             }
             when (step) {
                 ProviderWizard.Step.PROVIDER -> {
-                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Search providers and agents")) })
+                    SearchField(query, { query = it }, tr("Search providers and agents"))
                     val shown = ProviderWizard.visibleEntries(cat.entries, more, query)
                     shown.forEachIndexed { i, e ->
                         if (i > 0) HorizontalDivider(color = p.line)
                         Column(Modifier.fillMaxWidth().clickable { choose(e) }.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(tr(e.label), color = p.ink, fontWeight = FontWeight.SemiBold)
+                                Text(highlighted(tr(e.label), query, searchHitColor()), color = p.ink, fontWeight = FontWeight.SemiBold)
                                 if (ProviderWizard.reuses(e, existing)) Text(tr("Added"), style = MaterialTheme.typography.labelSmall, color = p.inkMuted)
                                 if (e.installed == false) Text(tr("Not installed"), style = MaterialTheme.typography.labelSmall, color = p.danger)
                             }
                             if (e.hint.isNotBlank()) Text(e.hint, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                         }
                     }
-                    if (shown.isEmpty()) Text(tr("No provider or agent matches “{q}”.", "q" to query), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                    if (shown.isEmpty() && query.isNotBlank()) SearchEmpty(query, tr("providers or agents"), { query = "" })
                     val moreN = ProviderWizard.moreCount(cat.entries)
                     if (query.isBlank() && moreN > 0) {
                         OutlinedButton(onClick = { more = !more }) {

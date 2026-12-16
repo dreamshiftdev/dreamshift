@@ -131,6 +131,8 @@ export const DE_PAGES: Record<string, string> = {
   'Example choice': 'Beispielauswahl',
   'Exit full screen': 'Vollbild beenden',
   'Files': 'Dateien',
+  'Search icons': 'Icons suchen',
+  'icons': 'Icons',
   'Filter icons': 'Icons filtern',
   'Fold (↵) · drag or ⌥↑ ⌥↓ to move': 'Einklappen (↵) · ziehen oder ⌥↑ ⌥↓ zum Verschieben',
   'Fold': 'Einklappen',
