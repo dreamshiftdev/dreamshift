@@ -80,6 +80,7 @@ if [ "$mode" = codex ]; then
     exit 1
   fi
 fi
+if [ "$mode" = codex ] && [[ " $* " == *" app-server "* ]] && [ ! -f "$L/$user/app-server.cjs" ]; then exit 1; fi
 printf '%s\\n' "$user" "$mode" "$unit" "$@" > "$L/$unit.args"
 echo "$mode" >> "$L/$unit.starts"
 n=0 account= shared=
@@ -102,7 +103,8 @@ if [ "$mode" = kit ] && [ "$2" = codex-usage ]; then
   shift
   HOME="$L/$user" CODEX_HOME="$L/$user/.codex" exec '${process.execPath}' '${path.resolve(import.meta.dirname, '../kit/bin/taskdesk')}' "$@"
 fi
-if [ "$mode" = codex ] && [ "$2" = app-server ] && [ -f "$L/$user/app-server.cjs" ]; then
+if [ "$mode" = codex ] && [ "$2" = app-server ]; then
+  [ -f "$L/$user/app-server.cjs" ] || exit 1
   if [ -f "$L/expected-account" ] && [ "$account" != "$(cat "$L/expected-account")" ]; then exit 1; fi
   exec '${process.execPath}' "$L/$user/app-server.cjs"
 fi
@@ -156,6 +158,9 @@ fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [perso
 fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Server' }));
 
 const store = await import('./store.ts');
+// Fake turns never consume a server slot. Keep them independent of the test host’s memory pressure.
+const { placementDeps } = await import('./placement.ts');
+placementDeps.load = () => ({ cpus: 4, cpuPct5: 0, memAvailableMb: 8192, memTotalMb: 8192, psiFull60: 0 });
 afterEach(() => {
   for (const task of store.listTasks()) store.deleteTask(task.id);
 });
@@ -532,6 +537,70 @@ test('a bare Codex exit shortly after startup retries once on the same provider'
       }
     });
   }
+});
+
+// Several Codex accounts on one ChatGPT workspace: the credits are the workspace's, so one "out of credits" turn
+// blocks them all (no hop from account to account), and only Check again or a turn that worked lifts it.
+test('Codex: a workspace out of credits blocks every account on it', async (t) => {
+  const file = path.join(data, 'providers.json');
+  const ids = ['codex-ws-a', 'codex-ws-b', 'codex-ws-c', 'codex-ws-other'];
+  fs.writeFileSync(file, JSON.stringify(ids.map((id) => ({ id, kind: 'codex', name: id, models: [''] }))));
+  t.after(() => fs.rmSync(file, { force: true }));
+  const oldCheck = process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+  process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
+  t.after(() => {
+    if (oldCheck === undefined) delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+    else process.env.TASKDESK_CODEX_SYSTEM_CHECK = oldCheck;
+  });
+  const { getProvider, noteCodexWorkspace } = await import('./providers.ts');
+  const { providerCreditsExhausted, providerLimitedUntil, checkProviderAgain, returnFromLimit } = await import('./runner.ts');
+  for (const id of ids) noteCodexWorkspace('sam', id, id === 'codex-ws-other' ? 'bbbbbbbbbbbbbbbb' : 'aaaaaaaaaaaaaaaa');
+  t.after(() => { for (const id of ids) noteCodexWorkspace('sam', id, null); });
+
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-ws-a', owner: 'sam' });
+  const prefix = path.join(log, unitForTask(task.id));
+  fs.writeFileSync(prefix + '.events', JSON.stringify({ type: 'turn.failed', error: { message: 'Your workspace is out of credits. Ask your workspace owner to refill in order to continue.' } }) + '\n');
+  fs.writeFileSync(prefix + '.failure', '');
+  await send(task.id, 'hello', 'wait');
+  const events = store.getEvents(task.id);
+  // Never onto another account of the same workspace.
+  assert.ok(!events.some((e) => e.kind === 'activity' && /codex-ws-[bc]/.test(e.text)), 'no hop to an account of the same workspace');
+  assert.notEqual(store.getTask(task.id)!.provider, 'codex-ws-b');
+  assert.notEqual(store.getTask(task.id)!.provider, 'codex-ws-c');
+  for (const id of ['codex-ws-a', 'codex-ws-b', 'codex-ws-c']) {
+    assert.ok(providerCreditsExhausted(getProvider(id), 'sam', 'sam'), `${id} is out with its workspace`);
+    assert.equal(providerLimitedUntil('sam', id), null, 'workspace credits have no scheduled reset');
+  }
+  // An account on another workspace has its own credits: it is still tried (it fails here too, on the same fake turn).
+  assert.ok(events.some((e) => e.kind === 'activity' && e.text.includes('codex-ws-other')), 'another workspace is still tried');
+
+  // A chat already on a fallback must not announce that the workspace has room again.
+  store.updateTask(task.id, { provider: 'codex-ws-other', limitFrom: { provider: 'codex-ws-a', model: '' } });
+  assert.equal(returnFromLimit(), 0);
+  assert.equal(store.getTask(task.id)!.provider, 'codex-ws-other');
+  assert.ok(!store.getEvents(task.id).some(e => e.kind === 'activity' && /has room again/.test(e.text)));
+
+  // Check again on one account: the credits may be back, so the whole workspace is tried again.
+  store.deleteTask(task.id);
+  checkProviderAgain('sam', 'codex-ws-b');
+  for (const id of ['codex-ws-a', 'codex-ws-b', 'codex-ws-c']) {
+    assert.equal(providerCreditsExhausted(getProvider(id), 'sam', 'sam'), false, `${id} is free again`);
+  }
+});
+
+test('ACP errors: the agent\'s reason from JSON-RPC data, stderr cut at a line start', async () => {
+  const { acpErrorDetail, stderrLines: stderrTail } = await import('./runner.ts');
+  const err = (data: unknown) => Object.assign(new Error('Internal error'), { code: -32603, data });
+  assert.equal(acpErrorDetail(err('Weekly credits used up. Resets Mon.')), 'Internal error: Weekly credits used up. Resets Mon.');
+  assert.equal(acpErrorDetail(err({ message: 'rate limit exceeded' })), 'Internal error: rate limit exceeded');
+  assert.equal(acpErrorDetail(err({ details: 'model not found' })), 'Internal error: model not found');
+  assert.equal(acpErrorDetail(err({ token: 'private' })), 'Internal error');
+  assert.equal(acpErrorDetail(err(undefined)), 'Internal error');
+  assert.equal(acpErrorDetail(new Error('ACP agent exited (exit 1)')), 'ACP agent exited (exit 1)');
+  const log = `${'x'.repeat(280)} started\nINFO session ready\nERROR internal error: (quota exceeded)\n`;
+  assert.equal(stderrTail(log), 'INFO session ready\nERROR internal error: (quota exceeded)');
+  assert.equal(stderrTail('y'.repeat(400), 300), 'y'.repeat(300));
+  assert.equal(stderrTail(''), '');
 });
 
 for (const failureAlreadyRead of [false, true]) {
