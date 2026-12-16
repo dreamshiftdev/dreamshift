@@ -50,7 +50,7 @@ On shared servers each ready non-Claude provider account has an immutable source
 
 To resolve an account without starting a task, call POST /api/providers/:id/select-account with an optional account ID in pin. The service uses this member’s saved /account-order, then eligible owned and shared accounts. It checks grants again after the live provider and limit check. It returns account metadata or null.
 
-The loop treats a clean SSE EOF without either a finish reason or `[DONE]` as an interrupted response (#3855): `complete` retries it before any partial output or tool call is saved or executed. `server/agentloop-stream.test.ts` exercises recovery, exhausted retries and both completion markers.
+The loop treats a clean SSE EOF without either a finish reason or `[DONE]` as an interrupted response (#3855): `complete` retries it before any partial output or tool call is saved or executed. `server/agentloop-stream.test.ts` shows the retry.
 
 The loop command runner checks for Stop before spawning (including after the first Grep probe). Bash and Grep treat a signal exit as a failed tool call and keep partial output. Tests in `server/agentloop.test.ts`. A restart before a loop turn wrote its session file (it waited for `loopWindow`) left the model without the person's message: after the start that message goes to the model, not the restart note (`unsentLoopMessage` in `server/runner.ts`; test in `server/unsentloop.test.ts`).
 
