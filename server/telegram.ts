@@ -13,7 +13,7 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
+import { botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
 
 /** The bot's command menu (setMyCommands); German comes from web/i18n/de/server.ts. */
@@ -131,6 +131,7 @@ export function telegramUnlink(person: string | null): TelegramStatus {
   files.setSecret(person, null);
   files.write(person, { bot: null, botId: null, offset: 0, allow: [], names: {}, chatId: null });
   conns.delete(keyOf(person));
+  dropCodes(person, 'telegram');
   return telegramStatus(person);
 }
 

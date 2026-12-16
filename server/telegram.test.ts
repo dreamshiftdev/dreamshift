@@ -123,6 +123,16 @@ test('a second person on the same server cannot connect the same Telegram bot', 
   tg.telegramUnlink('alice');
 });
 
+test('Disconnect drops open link codes: an old code lets nobody in on the next bot', async () => {
+  assert.equal((await tg.setToken(null, TOKEN)).state, 'connected');
+  const old = tg.telegramLink(null);
+  tg.telegramUnlink(null);
+  assert.equal((await tg.setToken(null, TOKEN)).state, 'connected');
+  queue.push(msg(1001, `/start ${old.code}`));
+  await new Promise((r) => setTimeout(r, 400));
+  assert.deepEqual(tg.telegramStatus(null).allow, []);
+});
+
 test('Telegram HTML: formatting kept, everything else escaped', () => {
   assert.equal(tg.toTelegram('**bold** and `a<b>` & [site](https://example.com)'), '<b>bold</b> and <code>a&lt;b&gt;</code> &amp; <a href="https://example.com">site</a>');
   assert.equal(tg.toTelegram('```js\nif (a < b) {}\n```'), '<pre>if (a &lt; b) {}</pre>');
