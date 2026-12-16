@@ -287,13 +287,13 @@ private fun CleanupModelRow(s: SpeechSettings, st: SpeechStatus, cleanup: Speech
     val rec = st.cleanupDefault
     val current = cleanup.model ?: rec
     Box {
-        SettingsRow(tr(SettingsTree.Voice.CLEANUP_MODEL), value = current?.let { SpeechRules.modelName(it.model) } ?: tr("Not set"), enabled = enabled, chevron = false) { open = true }
+        SettingsRow(tr(SettingsTree.Voice.CLEANUP_MODEL), value = current?.let { cur -> SpeechRules.modelName(cur.model, st.cleanupChoices.firstOrNull { it.provider == cur.provider }?.labels.orEmpty()) } ?: tr("Not set"), enabled = enabled, chevron = false) { open = true }
         DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.align(Alignment.TopEnd)) {
             st.cleanupChoices.forEach { c ->
                 DropdownMenuItem(text = { Text(c.name, style = MaterialTheme.typography.labelMedium, color = LocalPalette.current.inkFaint) }, onClick = {}, enabled = false)
                 c.models.forEach { m ->
                     val ref = SpeechModelRef(c.provider, m)
-                    val name = SpeechRules.modelName(m)
+                    val name = SpeechRules.modelName(m, c.labels)
                     DropdownMenuItem(
                         text = { Text(if (ref == rec) tr("{model} (Recommended)", "model" to name) else name, fontWeight = if (ref == current) FontWeight.SemiBold else null) },
                         onClick = {

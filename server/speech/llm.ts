@@ -2,9 +2,10 @@
 // (a small call on their Claude login), Codex (ChatGPT) and Antigravity (Gemini) as a read-only one-shot on their fast
 // model, or an Anthropic-compatible endpoint (OpenRouter, Ollama, LM Studio, a custom endpoint) asked directly. ACP
 // agents are whole agents without a quick call, so they are not offered.
-import { KINDS, accountOf, listProviders, readKeyFor, tierModelsFor, type Provider } from '../providers.ts';
+import { KINDS, accountOf, modelName, listProviders, providerModels, readKeyFor, tierModelsFor, type Provider } from '../providers.ts';
 import { isMultiplayer } from '../people.ts';
-import { defaultProvider } from '../modelready.ts';
+import { defaultProvider, looksReady } from '../modelready.ts';
+import { providerRank } from '../../web/vendors.ts';
 import { openModel } from '../openmodels.ts';
 
 const QUICK_KINDS = new Set(['claude', 'openrouter', 'ollama', 'lmstudio', 'anthropic', 'codex', 'antigravity']);
@@ -15,22 +16,45 @@ type Tiers = (p: Provider) => Promise<{ strong: string; fast: string }>;
 const tiersOf = (person: string | null | undefined): Tiers => (p) => tierModelsFor(p, person ?? null).catch(() => ({ strong: '', fast: '' }));
 
 /** The providers (and their models) the clean-up can use: Claude's Haiku and Sonnet, a subscription's fast and strong
- *  model (Codex, Antigravity), every model of an endpoint. */
-export async function cleanupChoices(person?: string | null, providers: Provider[] = listProviders(), tiers: Tiers = tiersOf(person)): Promise<{ provider: string; name: string; kind: string; models: string[] }[]> {
+ *  model (Codex, Antigravity), every model of an endpoint. Only providers that are ready to use (`looksReady`: signed
+ *  in, key stored), in the model picker's vendor order (`providerRank`: Claude, OpenAI, Google, xAI, the rest), each
+ *  model with its display name (`labels`: "Haiku 5.5", "Kimi K3.1 Pro"), so every app shows the same words. */
+export async function cleanupChoices(
+  person?: string | null,
+  providers: Provider[] = listProviders(),
+  tiers: Tiers = tiersOf(person),
+  ready: (p: Provider) => boolean = (p) => looksReady(p, person ?? null),
+  names: (p: Provider) => Promise<Record<string, string>> = (p) => listedNames(p, person),
+): Promise<{ provider: string; name: string; kind: string; models: string[]; labels: Record<string, string> }[]> {
+  const shown = providers
+    // One entry per subscription: its further accounts (`codex-2`) are the same models.
+    .filter((p) => QUICK_KINDS.has(p.kind) && !accountOf(p) && ready(p))
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => providerRank(a.p) - providerRank(b.p) || a.i - b.i)
+    .map(({ p }) => p);
   const out = await Promise.all(
-    providers
-      // One entry per subscription: its further accounts (`codex-2`) are the same models.
-      .filter((p) => QUICK_KINDS.has(p.kind) && !accountOf(p))
-      .map(async (p) => {
-        if (p.kind === 'claude') return { provider: p.id, name: p.name, kind: p.kind, models: ['haiku', 'sonnet'] };
-        if (AGENT_KINDS.has(p.kind)) {
-          const t = await tiers(p);
-          return { provider: p.id, name: p.name, kind: p.kind, models: [...new Set([t.fast, t.strong].filter(Boolean))] };
-        }
-        return { provider: p.id, name: p.name, kind: p.kind, models: p.models.filter(Boolean) };
-      }),
+    shown.map(async (p) => {
+      let models: string[];
+      if (p.kind === 'claude') models = ['haiku', 'sonnet'];
+      else if (AGENT_KINDS.has(p.kind)) {
+        const t = await tiers(p);
+        models = [...new Set([t.fast, t.strong].filter(Boolean))];
+      } else models = p.models.filter(Boolean);
+      const listed = await names(p).catch(() => ({}) as Record<string, string>);
+      const labels = Object.fromEntries(models.map((m) => [m, listed[m] || modelName(m)]));
+      return { provider: p.id, name: p.name, kind: p.kind, models, labels };
+    }),
   );
   return out.filter((c) => c.models.length);
+}
+
+/** The names the provider's own model list gives its models (Codex's "GPT-6.3 Astra", Antigravity's Gemini names,
+ *  OpenRouter's "Kimi K3.1 Pro"; the list is cached, and reading OpenRouter's keeps its names, modelnames.ts); Claude
+ *  and the other endpoints are named by `modelName`. */
+async function listedNames(p: Provider, person: string | null | undefined): Promise<Record<string, string>> {
+  if (!AGENT_KINDS.has(p.kind) && p.kind !== 'openrouter') return {};
+  const list = await providerModels(p, person ?? null);
+  return Object.fromEntries(list.filter((m) => m.id && m.label && m.label !== m.id).map((m) => [m.id, m.label]));
 }
 
 async function anthropicCompatible(p: Provider, model: string, system: string, user: string, person: string | null | undefined, maxTokens: number): Promise<string> {

@@ -409,7 +409,8 @@ function LiveTextRow() {
 
 /** Settings › Voice › Microphone: this device's microphones in your order; voice input uses the first
  *  one that is connected (web/mics.ts; the desktop app's dictation gets the same order). */
-const modelName = (m: string) => (/^(sonnet|haiku|opus)$/.test(m) ? m[0].toUpperCase() + m.slice(1) : m);
+/** A clean-up model's name: the server's display name, else (older servers) the id. */
+const modelName = (m: string, labels?: Record<string, string>) => labels?.[m] || (/^(sonnet|haiku|opus)$/.test(m) ? m[0].toUpperCase() + m.slice(1) : m);
 
 /** The clean-up's model: every quick model of the person's providers, the recommended one (a cheap model of the main
  *  provider) preselected; picking it again goes back to automatic. */
@@ -422,7 +423,8 @@ function CleanupModel({ s, p, save }: { s: SpeechStatus; p: SpeechPrefs; save: (
     ...c.models.map((m) => {
       const isRec = !!rec && rec.provider === c.provider && rec.model === m;
       const icon = c.kind === "anthropic" ? <I.server /> : <Logo kind={c.kind} />;
-      return { value: key({ provider: c.provider, model: m }), label: isRec ? tr("{model} (Recommended)", { model: modelName(m) }) : modelName(m), short: modelName(m), icon };
+      const name = modelName(m, c.labels);
+      return { value: key({ provider: c.provider, model: m }), label: isRec ? tr("{model} (Recommended)", { model: name }) : name, short: name, icon };
     }),
   ]);
   if (!s.cleanupChoices.length) return null;

@@ -490,8 +490,10 @@ struct VoiceAdvancedSection: View {
         }
     }
 
-    private static func modelName(_ m: String) -> String {
-        ["sonnet", "haiku", "opus"].contains(m) ? m.prefix(1).uppercased() + m.dropFirst() : m
+    /// The server's display name of a clean-up model, else (older servers) the id.
+    private static func modelName(_ m: String, _ labels: [String: String]? = nil) -> String {
+        if let l = labels?[m], !l.isEmpty { return l }
+        return ["sonnet", "haiku", "opus"].contains(m) ? m.prefix(1).uppercased() + m.dropFirst() : m
     }
 
     /// Every quick model of the person's providers, the recommended one (a cheap model of the main provider)
@@ -512,7 +514,7 @@ struct VoiceAdvancedSection: View {
                     Section(c.name) {
                         ForEach(c.models, id: \.self) { m in
                             let ref = SpeechModelRef(provider: c.provider, model: m)
-                            Text(ref == rec ? tr("{model} (Recommended)", ["model": Self.modelName(m)]) : Self.modelName(m)).tag(SpeechModelRef?.some(ref))
+                            Text(ref == rec ? tr("{model} (Recommended)", ["model": Self.modelName(m, c.labels)]) : Self.modelName(m, c.labels)).tag(SpeechModelRef?.some(ref))
                         }
                     }
                 }
