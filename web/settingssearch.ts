@@ -106,6 +106,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "todos", label: "Show in the sidebar", group: "View", words: "sidebar hide show todo to-do row tab navigation" }, // i18n-ignore
   { section: "todos", label: "To-do style", group: "View", words: "simple advanced checklist board kanban linear status priority tags labels todo to-do" }, // i18n-ignore
   { section: "todos", label: "Show done ones", group: "View", words: "done completed finished hide show todo to-do window days" }, // i18n-ignore
+  { section: "todos", label: "AI agents", words: "ai agent agents todo to-do add edit automatic ask never" }, // i18n-ignore
+  { section: "todos", label: "Add and edit to-dos", group: "AI agents", words: "ai agent agents todo to-do add edit tick automatic ask never" }, // i18n-ignore
   { section: "todos", label: "Groups", words: "groups projects companies colour color shared team todo to-do" }, // i18n-ignore
   { section: "todos", label: "Colour", group: "Groups", words: "group color colour dot" }, // i18n-ignore
   { section: "todos", label: "Shared with the team", group: "Groups", words: "group shared team everyone private", only: ["mp"] }, // i18n-ignore

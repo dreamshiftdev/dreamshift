@@ -1503,6 +1503,8 @@ export function register(router: Router) {
           return json(res, 200, { ok: true, newTaskId: nextId });
         }
         if (action === 'todo') {
+          // The person turned off agent edits of their to-dos (settings.ts `agentTodos`).
+          if ((ctx.actor.kind === 'agent' || !!ctx.via) && getSettings(task.owner ?? null).agentTodos === 'off') return json(res, 403, { error: 'This person turned off agent edits of their to-dos (Settings › To-dos › AI agents).' });
           // Ticks or unticks a to-do of the latest done card. The card offers Archive only when none is open.
           const done = [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done' && !e.hidden);
           const index = Number(body.index);

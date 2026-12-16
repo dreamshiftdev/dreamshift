@@ -305,6 +305,9 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
   // times themselves, not "tomorrow 9:00" or "fri 14:00"). The click still reads `at` again.
   const withAtMs = (at?: string): { atMs?: number } => { const ms = at ? reminderTime(at.trim()) : null; return ms === null ? {} : { atMs: ms }; };
   const n = ownerName(task0);
+  // What agents may do with the person's to-dos (settings.ts `agentTodos`: auto, ask (default), off).
+  const todoMode = task0 ? getSettings(task0.owner ?? null).agentTodos : 'ask';
+  const ownTodos = todoMode === 'auto';
   // The owner's paired computer (server mode): without one, no run_on_mac, no `where: "mac"`, no "my-mac" place, no word of a Mac.
   const computer = isServer() && task0 ? computerPlatform(task0.owner ?? null) : null;
   const cw = computerName(computer);
@@ -564,7 +567,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ...(computer ? [runOnMacTool(taskId, n, outcome, computer)] : []),
     def(
       'report_done',
-      `Report that the work is finished and verified ("Done means finished" in your Taskdesk instructions; its card has Archive on it). End your turn right after this call. When new problems, follow-ups or obvious next steps came up, list them in next_steps: ${n} then acts on them with one click instead of only archiving. Anything left that only ${n} can do goes into open_todos (not only into the summary): they stay on ${n}'s to-do list, also after the chat is archived. In a scheduled chat a report without next_steps and open_todos goes straight back to Scheduled and does not show under Needs you: give it next steps or to-dos only when ${n} really has something to decide or do.`,
+      `Report that the work is finished and verified ("Done means finished" in your Taskdesk instructions; its card has Archive on it). End your turn right after this call. When new problems, follow-ups or obvious next steps came up, list them in next_steps: ${n} then acts on them with one click instead of only archiving. ${todoMode === 'auto' ? `Anything left that only ${n} can do goes into open_todos (not only into the summary): they stay on ${n}'s to-do list, also after the chat is archived.` : todoMode === 'off' ? `${n} turned off agent edits of their to-dos: leave open_todos empty (Taskdesk refuses them) and say in the summary what is left for ${n}.` : `Use open_todos only when ${n} asked for a to-do, ${n}'s own rules say so, or ${n} said yes on an ask_user card; otherwise say in the summary what is left for ${n}.`} In a scheduled chat a report without next_steps and open_todos goes straight back to Scheduled and does not show under Needs you: give it next steps or to-dos only when ${n} really has something to decide or do.`,
       {
         summary: z.string().describe('The summary the person reads first, standing on its own without the chat: what is now true, what you verified and how, the answer to each open question of theirs, what is not done. Markdown.'),
         links: z.array(linkSchema).optional().describe(`PR, pages, deploys to look at. ${PREVIEW_LINKS(n)}`),
@@ -583,7 +586,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
               kind: z
                 .enum(['here', 'new', 'remind'])
                 .describe(
-                  `"here": you do it in this session (it continues with \`reply\`). "new": start a new chat in the same folder with \`prompt\` (for a separate topic; this chat stays open, the person archives it themselves); when ${n} keeps follow-ups in the same chat (their setting), it becomes a "here" step with \`prompt\` as its message. "remind": something you (the agent) can do or check once the time is right (follow up on a ticket, re-check a build, wait for a reply): the click hides the chat until \`at\` and wakes you up with \`reply\` (e.g. "Check the Telnyx ticket again"), or brings it back to ${n} if \`reply\` is omitted. Never use "remind" for something only ${n} can do — put that in \`open_todos\` with a \`due\` date.`,
+                  `"here": you do it in this session (it continues with \`reply\`). "new": start a new chat in the same folder with \`prompt\` (for a separate topic; this chat stays open, the person archives it themselves); when ${n} keeps follow-ups in the same chat (their setting), it becomes a "here" step with \`prompt\` as its message. "remind": something you (the agent) can do or check once the time is right (follow up on a ticket, re-check a build, wait for a reply): the click hides the chat until \`at\` and wakes you up with \`reply\` (e.g. "Check the Telnyx ticket again"), or brings it back to ${n} if \`reply\` is omitted. Never use "remind" for something only ${n} can do${ownTodos ? ' — put that in \`open_todos\` with a \`due\` date' : ''}.`,
                 ),
               reply: z.string().optional().describe('kind "here": the message you get when clicked; default: the label. kind "remind": the message you get when the reminder is due; leave it out to only bring the chat back'),
               prompt: z.string().optional().describe('kind "new": the full prompt of the new chat. It must stand on its own: background, files, links, what done means.'),
@@ -608,10 +611,14 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           .max(10)
           .optional()
           .describe(
-            `Everything left that only ${n} can do — whether now or in the future (a form in their account, a key, a decision, a check on a device, a call next week), one short line each. Set \`due\` to today ("YYYY-MM-DD") if actionable right now, or to the future date/time ("YYYY-MM-DD" or "YYYY-MM-DDTHH:MM") if only doable later. They show as a checklist on the card and stay on ${n}'s to-do list (across chats) until ticked, also after Archive. Never list what you can do yourself (use a "remind" next step if you should check or act on it later). Give each the \`group\` that fits it (${todoGroupsHelp(task0)}); leave it out only when none fits.`,
+            `${todoMode === 'auto' ? '' : todoMode === 'off' ? `Leave empty: ${n} turned off agent edits of their to-dos (Taskdesk refuses them). ` : `Only when ${n} asked for a to-do, ${n}'s own rules say so, or ${n} said yes on an ask_user card (else leave it empty). `}Everything left that only ${n} can do — whether now or in the future (a form in their account, a key, a decision, a check on a device, a call next week), one short line each. Set \`due\` to today ("YYYY-MM-DD") if actionable right now, or to the future date/time ("YYYY-MM-DD" or "YYYY-MM-DDTHH:MM") if only doable later. They show as a checklist on the card and stay on ${n}'s to-do list (across chats) until ticked, also after Archive. Never list what you can do yourself (use a "remind" next step if you should check or act on it later). Give each the \`group\` that fits it (${todoGroupsHelp(task0)}); leave it out only when none fits.`,
           ),
       },
       async (args) => {
+        // The person turned off agent edits of their to-dos (settings.ts `agentTodos`): refuse open_todos on the done card.
+        if (args.open_todos?.some((item) => (typeof item === 'string' ? item : item.text).trim()) && getSettings(getTask(taskId)?.owner ?? null).agentTodos === 'off') {
+          return text('This person turned off agent edits of their to-dos (Settings › To-dos › AI agents). Leave open_todos empty and put anything left for them in the summary. Call report_done again.', true);
+        }
         // The person's setting "Follow-ups in the same task": a step that would start a new task goes on here, with its
         // prompt as the message.
         const same = getSettings(getTask(taskId)?.owner ?? null).sameTask;
@@ -690,7 +697,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         for (const a of stale) closeAsk(taskId, a.id, 'Closed with the done report.');
         outcome().ask = null;
         const unseenDone = cardNeedsText(taskId) ? writeTextNow(n) : '';
-        return text(`Reported to ${n}. End your turn now.${unseenDone}${stale.length ? `\nClosed ${stale.length} open question card(s) with it: ${stale.map((a) => `"${a.question}"`).join(', ')}. Anything still needed from ${n} belongs in open_todos.` : ''}`);
+        return text(`Reported to ${n}. End your turn now.${unseenDone}${stale.length ? `\nClosed ${stale.length} open question card(s) with it: ${stale.map((a) => `"${a.question}"`).join(', ')}.${ownTodos ? ` Anything still needed from ${n} belongs in open_todos.` : ''}` : ''}`);
       },
     ),
     def(

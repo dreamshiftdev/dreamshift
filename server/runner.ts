@@ -1862,6 +1862,7 @@ export const agentDevices = (task: Pick<Task, 'owner'>) => ({
   cua: isServer() ? computerCua(task.owner ?? null) : null,
   captchaOnComputer: isServer() ? getSettings(task.owner ?? null).captchaOnComputer !== false : false,
   language: getSettings(task.owner ?? currentPerson()).language,
+  agentTodos: getSettings(task.owner ?? currentPerson()).agentTodos,
 });
 
 /** A scheduled run's model (runModelOf) on the task's provider: Claude as it is, another provider its own fast model

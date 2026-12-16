@@ -110,12 +110,15 @@ enum SettingsTree {
         static let showInSidebar = "Show in the sidebar" // i18n-ignore
         static let todoStyle = "To-do style" // i18n-ignore
         static let showDone = "Show done ones" // i18n-ignore
+        static let aiAgents = "AI agents" // i18n-ignore
+        static let agentTodos = "Add and edit to-dos" // i18n-ignore
         static let groupsTitle = "Groups" // i18n-ignore
         static let bringIn = "Bring in to-dos" // i18n-ignore
         /// The row that opens Import to-dos (`TodoImportView`), a page inside To-dos on every app.
         static let importTodos = "Import to-dos" // i18n-ignore
         static let groups = [
             Group(title: view, rows: [showInSidebar, todoStyle, showDone]),
+            Group(title: aiAgents, rows: [agentTodos]),
             Group(title: groupsTitle, rows: []),
             Group(title: bringIn, rows: [importTodos]),
         ]

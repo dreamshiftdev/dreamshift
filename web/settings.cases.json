@@ -57,6 +57,7 @@
     ],
     "todos": [
       { "title": "View", "rows": [{ "label": "Show in the sidebar" }, { "label": "To-do style" }, { "label": "Show done ones" }] },
+      { "title": "AI agents", "rows": [{ "label": "Add and edit to-dos" }] },
       { "title": "Groups", "rows": [] },
       { "title": "Bring in to-dos", "rows": [{ "label": "Import to-dos" }] }
     ],
