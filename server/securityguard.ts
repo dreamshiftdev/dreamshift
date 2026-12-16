@@ -476,15 +476,16 @@ export type Seen = { act: string[]; kev: string[]; ports: string[]; errors: stri
 export type News = { act: Finding[]; ports: string[]; errors: string[]; stale: boolean };
 
 /** What is new since the bot last looked: act findings (KEV ones too), open ports, scan errors, a scan too old. Pure. */
-export function newsOf(scan: Scan | null, seen: Seen | null, now: number): { news: News | null; seen: Seen } {
+export function newsOf(scan: Scan | null, seen: Seen | null, now: number, enabledAt = now): { news: News | null; seen: Seen } {
   const prev: Seen = seen ?? { act: [], kev: [], ports: [], errors: '' };
-  if (!scan) return { news: null, seen: prev };
-  const stale = now - scan.at > 3 * 3_600_000;
+  const scanAt = scan?.at ?? prev.scanAt;
+  const stale = now - (scanAt ?? enabledAt) > 3 * 3_600_000;
   if (stale) {
     // Once per stale stretch: the timer or the scan is broken.
-    const send = !prev.staleSent || (prev.scanAt ?? 0) !== scan.at;
-    return { news: send ? { act: [], ports: [], errors: [], stale: true } : null, seen: { ...prev, staleSent: send ? now : prev.staleSent, scanAt: scan.at } };
+    const send = !prev.staleSent || prev.scanAt !== scanAt;
+    return { news: send ? { act: [], ports: [], errors: [], stale: true } : null, seen: { ...prev, staleSent: send ? now : prev.staleSent, scanAt } };
   }
+  if (!scan) return { news: null, seen: prev };
   const act = scan.findings.filter((f) => f.level === 'act');
   const ports = [...new Set(scan.ports.filter((p) => p.exposure === 'open').map((p) => `${p.proto}/${p.port}`))];
   const errors = scan.errors.join('\n');
@@ -497,14 +498,14 @@ export function newsOf(scan: Scan | null, seen: Seen | null, now: number): { new
     errors: errors && errors !== prev.errors ? scan.errors : [],
     stale: false,
   };
-  // The first look (nothing seen yet) names the open ports only if something else is new too.
+  // The first scan establishes the port baseline.
   if (!seen) news.ports = [];
   return { news: news.act.length || news.ports.length || news.errors.length ? news : null, seen: next };
 }
 
 /** The wake-up message. Pure. */
 export function wakeText(n: News): string {
-  if (n.stale) return '[Server Security] The last security scan is more than 3 hours old: the timer or the scan fails. Look at `GET /api/server-security` (scan errors) and tell the person in one card what is wrong and how to fix it.';
+  if (n.stale) return '[Server Security] There is no security scan report from the last 3 hours. Look at `GET /api/server-security` and tell the person in one card what is wrong and how to fix it.';
   const lines = ['[Server Security] The scan found something new. Judge each (your bot.md), act through the API or ignore with a reason, then one or two lines here.'];
   for (const f of n.act.slice(0, 15)) {
     lines.push(`- ${f.kev.length ? 'KNOWN EXPLOITED ' : ''}${f.severity} ${f.pkg} ${f.installed} in ${f.kind === 'image' ? `image ${f.image ?? f.target}` : f.target}${f.fixed.length ? `, fixed in ${f.fixed.join(', ')}` : ', no fix yet'}; ${f.cveCount} CVE${f.cveCount === 1 ? '' : 's'}${f.kev.length ? ` (KEV: ${f.kev.join(', ')})` : ''}; ${f.why} (id ${f.id})`);
@@ -527,7 +528,7 @@ export async function guardTick(wake: (taskId: string, text: string) => Promise<
   const id = botTaskId(dir);
   const task = id ? getTask(id) : undefined;
   if (!task || task.status === 'archived' || task.busy || task.status === 'working') return false;
-  const { news, seen } = newsOf(readScan(state), readJson(seenFile(dir)) as Seen | null, now);
+  const { news, seen } = newsOf(readScan(state), readJson(seenFile(dir)) as Seen | null, now, s.chosenAt ?? task.bot?.since);
   if (news) await wake(task.id, wakeText(news));
   writeAtomic(seenFile(dir), `${JSON.stringify(seen)}\n`, 0o640);
   return !!news;

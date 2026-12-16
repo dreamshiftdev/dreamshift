@@ -97,6 +97,17 @@ test('newsOf: only new act findings, newly open ports, new errors, and a stale s
   assert.equal(g.newsOf(s2, stale.seen, late + 600_000).news, null, 'once per stale stretch');
 });
 
+test('newsOf wakes the bot once if no scan has run since enabling it', () => {
+  const late = NOW + 4 * 3_600_000;
+  assert.equal(g.newsOf(null, null, NOW, NOW).news, null, 'give the first scan time to run');
+  const missing = g.newsOf(null, null, late, NOW);
+  assert.equal(missing.news?.stale, true);
+  assert.equal(g.newsOf(null, missing.seen, late + 1, NOW).news, null);
+  const recovered = g.newsOf(scanOf(late + 2, []), missing.seen, late + 2, NOW);
+  assert.equal(recovered.seen.staleSent, undefined);
+  assert.equal(g.newsOf(null, recovered.seen, late + 3, NOW).news, null, 'briefly missing report after a fresh scan');
+});
+
 test('the routes: settings by the person only, the bot made once, agents act as the bot, person-only steps become a card', async () => {
   assert.equal((await callApi(ctx('bob'), 'POST', '/api/server-security/settings', { mode: 'full' })).status, 403);
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'm', owner: 'ann' });
