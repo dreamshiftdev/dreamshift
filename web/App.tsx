@@ -1950,7 +1950,7 @@ export function App() {
     window.addEventListener("taskdesk:flash", on);
     return () => window.removeEventListener("taskdesk:flash", on);
   }, []);
-  /** An owner-only action on a teammate's task: say who may, and do nothing. */
+  /** For action handlers only. During render use canDo directly, since flash updates state. */
   const denied = useCallback(
     (t: Task | null | undefined, action: OwnerAction) => {
       if (!t || canDo(t, action)) return false;
@@ -7647,13 +7647,13 @@ export function App() {
       }
       }
       onShell={() => openShell()}
-      onOpenChanges={!task.incognito && !denied(task, "terminal") ? () => openTool(instanceOf(task.id, "changes")) : undefined}
+      onOpenChanges={!task.incognito && canDo(task, "terminal") ? () => openTool(instanceOf(task.id, "changes")) : undefined}
       shellInPanel={devOn}
       onExport={() => void exportMarkdown(task)}
       onTogglePanel={togglePanel}
       sidePanelOpen={!!panelOpen}
       onToggleSidePanel={toggleSidePanel}
-      onOpenDiff={devOn && !task.incognito && !denied(task, "terminal") ? (filePath) => { focusChangeFile(task.id, filePath); openTool(instanceOf(task.id, "changes")); } : undefined}
+      onOpenDiff={devOn && !task.incognito && canDo(task, "terminal") ? (filePath) => { focusChangeFile(task.id, filePath); openTool(instanceOf(task.id, "changes")); } : undefined}
       closedPreview={closedPreview}
       onReopenPreview={togglePreview}
       onServerBrowser={server ? () => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }) : undefined}
@@ -7667,7 +7667,7 @@ export function App() {
           : undefined
       }
       onSwitchAccount={() => setAccounts(true)}
-      onMoveTask={placesShown && !task.incognito && !(!isMine(task) && denied(task, "place")) ? () => setPlacesOpen(true) : undefined}
+      onMoveTask={placesShown && !task.incognito && canDo(task, "place") ? () => setPlacesOpen(true) : undefined}
       top={(() => {
         const b = task.bot || task.channel ? bots.find((x) => x.id === task.id) : undefined;
         const activeSched = !task.bot && !task.channel ? (task.workflow?.jobs ?? []).filter((j) => !j.paused) : [];
@@ -7769,7 +7769,7 @@ export function App() {
       onPick={(r, askId, note) => pick(r, askId, note, sideChat)}
       onRemind={(until, from) => void setReminder(until, from, sideChat)}
       onRemindCustom={() => flash(tr("Pick a time in the main chat (H) or on the card's remind options."))}
-      onOpenChanges={!mainTask.incognito && !denied(mainTask, "terminal") ? () => openTool(instanceOf(mainTask.id, "changes")) : undefined}
+      onOpenChanges={!mainTask.incognito && canDo(mainTask, "terminal") ? () => openTool(instanceOf(mainTask.id, "changes")) : undefined}
       onNextMany={(idx, note) => void pickNextMany(idx, note, sideChat)}
       onExplain={(cardId, index, text) => {
         void api.explain(sideChat.id, cardId, index, text).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
@@ -7784,7 +7784,7 @@ export function App() {
       onExport={() => void exportMarkdown(sideChat)}
       onTogglePanel={togglePanel}
       onSwitchAccount={() => setAccounts(true)}
-      onMoveTask={placesShown && !sideChat.incognito && !(!isMine(sideChat) && denied(sideChat, "place")) ? () => setPlacesOpen(true) : undefined}
+      onMoveTask={placesShown && !sideChat.incognito && canDo(sideChat, "place") ? () => setPlacesOpen(true) : undefined}
       onOpenTask={openLinkedTask}
     />
   ) : null;
