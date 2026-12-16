@@ -88,7 +88,6 @@
       { "title": "Sidebar", "rows": [
         { "label": "Later" },
         { "label": "Scheduled" },
-        { "label": "Inbox", "on": ["web"], "why": "the Inbox is on the computer only" },
         { "label": "To-dos" },
         { "label": "Bots" }
       ] },

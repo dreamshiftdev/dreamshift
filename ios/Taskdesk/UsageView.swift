@@ -246,6 +246,11 @@ struct ProviderUsage: Codable, Identifiable {
         }
     }
 
+    /// Position among the big vendors (web/vendors.ts `VENDOR_FIRST`): Claude, OpenAI, Google, xAI; 4 for the rest.
+    static func vendorFirst(_ label: String) -> Int {
+        ["claude", "openai", "google", "xai"].firstIndex(of: label.lowercased().filter { !$0.isWhitespace }) ?? 4
+    }
+
     /// The order of the sections (web/vendors.ts `vendorOrder`): Claude always first (ready or not), then sections
     /// with something ready to use, then the rest, each part by name. Empty sections are left out by the caller.
     static func vendorOrder<S>(_ sections: [S], label: (S) -> String, ready: (S) -> Bool) -> [S] {
@@ -253,6 +258,9 @@ struct ProviderUsage: Codable, Identifiable {
         return sections.enumerated().sorted { a, b in
             let ra = rank(a.element), rb = rank(b.element)
             if ra != rb { return ra < rb }
+            // Claude, OpenAI, Google and Grok (xAI) before the rest (web/vendors.ts `VENDOR_FIRST`).
+            let fa = vendorFirst(label(a.element)), fb = vendorFirst(label(b.element))
+            if fa != fb { return fa < fb }
             // The same name key as web/vendors.ts `nameKey`: lower case, no spaces ("OpenAI" before "Open source").
             let ka = label(a.element).lowercased().filter { !$0.isWhitespace }, kb = label(b.element).lowercased().filter { !$0.isWhitespace }
             if ka != kb { return ka < kb }
@@ -1540,7 +1548,7 @@ private struct ProviderEditFormView: View {
                 }
             }
             if provider.kind == "anthropic" {
-                Toggle(tr("No key (keyless server)"), isOn: $keyless).font(.subheadline).tint(Palette.ink)
+                Toggle(tr("No key (keyless server)"), isOn: $keyless).font(.subheadline)
                 if !keyless {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(tr("Key name")).font(.caption).foregroundStyle(Palette.inkMuted)

@@ -215,7 +215,7 @@ The redirect changes once when a server gets its own sign-in address (the Taskde
 
 ### Client metadata document
 
-Some services (ElevenLabs) let no app register and have no developer console, but take a client metadata document instead (CIMD: their OAuth metadata says `client_id_metadata_document_supported: true`). The client id is then the https address of a small JSON file that names your sign-in's redirect. The service fetches that file itself, so it must be public (GitHub Pages works; a tailnet name does not):
+Some services (ElevenLabs) let no app register and have no developer console, but take a client metadata document instead (CIMD: their OAuth metadata says `client_id_metadata_document_supported: true`). The client id is then the https address of a small JSON file that names your sign-in's redirect. The service fetches that file itself, so it must be public (GitHub Pages works; the server's name on the Taskdesk network does not):
 
 ```json
 {
@@ -228,7 +228,7 @@ Some services (ElevenLabs) let no app register and have no developer console, bu
 }
 ```
 
-`client_id` is the file's own address; the redirects are the server's sign-in (the one the Connectors page shows: on a server with the Taskdesk network its own sign-in address on port 8444, else its public name, which may be a tailnet name: only the browser goes there; when the server's address changes, list the new one too) and `taskdesk gateway login` on your own computer. Then add the connector with that address as its client id (no secret):
+`client_id` is the file's own address; the redirects are the server's sign-in (the one the Connectors page shows: on a server with the Taskdesk network its own sign-in address on port 8444, else its public name: only the browser goes there; when the server's address changes, list the new one too) and `taskdesk gateway login` on your own computer. Then add the connector with that address as its client id (no secret):
 
 ```bash
 taskdesk add https://api.us.elevenlabs.io/v1/mcp --name elevenlabs --client-id https://you.github.io/taskdesk-oauth/elevenlabs.json

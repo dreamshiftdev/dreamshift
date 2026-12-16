@@ -578,6 +578,8 @@ struct TaskChat: View {
         #if DEBUG
         // Simulator shots: `-demoBotSheet 1` opens the Bot's page.
         .task { if UserDefaults.standard.bool(forKey: "demoBotSheet") { try? await Task.sleep(for: .seconds(1)); showBot = true } }
+        // `-demoBugReport 1`: the bug report sheet about this task, for screenshots (SHOTS_ONLY=bugreport, light and dark).
+        .task { if UserDefaults.standard.bool(forKey: "demoBugReport") { try? await Task.sleep(for: .seconds(1)); openReport() } }
         // `-demoModels 1` opens the model picker (`-demoModelTab <provider>` on that provider's tab, `fav` on ♥).
         .task { if UserDefaults.standard.bool(forKey: "demoModels") { try? await Task.sleep(for: .seconds(3)); showModels = true } }
         #endif

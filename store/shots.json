@@ -36,8 +36,7 @@
    "ios": "store-03-list.png",
    "android": "03-list.png",
    "title": "See what waits and what runs",
-   "sub": "Every chat on your own server, in one list.",
-   "ipad": "store-06-working.png"
+   "sub": "Every chat on your own server, in one list."
   },
   {
    "id": "done",

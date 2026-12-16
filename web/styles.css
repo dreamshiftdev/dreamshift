@@ -1020,7 +1020,7 @@ div.out-row { cursor: default; }
 .bp-overlay.bottom { bottom: 0; }
 .bp-overlay > * { pointer-events: auto; }
 .bp-overlay .bp-banner { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); }
-.bp-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 12px; background: var(--danger); color: #fff; font-size: var(--fs-sm); font-weight: 500; }
+.bp-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 12px; background: var(--danger); color: var(--on-action); font-size: var(--fs-sm); font-weight: 500; }
 .bp-banner.paused { background: var(--info); }
 .bp-stage { flex: 1; position: relative; overflow: hidden; touch-action: none; outline: none; background: var(--surface-strong); }
 .bp-stage img:not([src]) { visibility: hidden; } /* no frame yet (browser off or starting): no broken-image icon */
@@ -1882,7 +1882,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .phone .phone-tabs > button.on { color: var(--ink); font-weight: 600; }
   .phone .pt-icon { position: relative; display: grid; place-items: center; height: 26px; }
   .phone .pt-icon svg { width: 24px; height: 24px; }
-  .phone .pt-badge { position: absolute; left: 14px; top: -5px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: #fff; font-size: var(--fs-2xs); font-weight: 600; line-height: 18px; text-align: center; }
+  .phone .pt-badge { position: absolute; left: 14px; top: -5px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: var(--on-action); font-size: var(--fs-2xs); font-weight: 600; line-height: 18px; text-align: center; }
   .phone .pt-dot { position: absolute; right: -4px; top: -1px; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); }
   .phone .phone-tabs > .pt-new { align-self: center; }
   .phone .pt-new > span { display: grid; place-items: center; width: 54px; height: 54px; margin-top: -18px; border-radius: 50%; background: var(--action); color: var(--on-action); box-shadow: 0 6px 16px rgb(28 25 23 / 0.28); }
@@ -2392,7 +2392,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .peek-card::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--prio); }
 .peek-head { display: flex; gap: 8px; align-items: center; font-size: var(--fs-xs); color: var(--ink-faint); }
 .peek-head b { color: var(--ink); font-size: var(--fs-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.peek-n { margin-left: auto; flex: none; padding: 0 8px; border-radius: 999px; background: var(--prio); color: #fff; font-size: var(--fs-2xs); font-weight: 600; line-height: 18px; }
+.peek-n { margin-left: auto; flex: none; padding: 0 8px; border-radius: 999px; background: var(--warn); color: var(--on-action); font-size: var(--fs-2xs); font-weight: 600; line-height: 18px; }
 .peek-body { margin: 4px 0 10px; font-size: var(--fs-base); font-weight: 500; line-height: 21px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .peek-acts { display: flex; gap: 6px; align-items: center; }
 .peek-acts input { flex: 1; min-width: 0; height: var(--control-h-sm); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); outline: none; }
@@ -2443,7 +2443,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .work-item.done .work-title { color: var(--ink-muted); text-decoration: line-through; }
 .work-dot { width: 16px; height: 16px; margin-top: 1px; border-radius: 50%; border: 1.5px solid var(--ink-faint); background: none; padding: 0; display: grid; place-items: center; cursor: pointer; color: #fff; }
 .work-dot.doing { border-color: var(--info); background: conic-gradient(var(--info) 0 50%, transparent 50% 100%); }
-.work-dot.done { background: var(--live); border-color: var(--live); }
+.work-dot.done { background: var(--live); border-color: var(--live); color: var(--on-action); }
 .work-dot.done svg { width: 10px; height: 10px; }
 .work-body { min-width: 0; }
 .work-title { font-size: var(--fs-xs); font-weight: 500; line-height: 18px; color: var(--ink); display: flex; gap: 5px; align-items: center; }

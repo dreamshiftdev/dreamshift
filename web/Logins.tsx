@@ -87,6 +87,8 @@ function subOf(c: LoginConnector, secrets: LoginSecret[]): string {
   }
   // Sealed to devices of which none is linked now (server/connseal.ts): only a new sign-in helps.
   if (c.state === 'needs-login' && c.error?.startsWith('Sign in again: its sign-in was sealed')) return t('Sealed to devices that are no longer linked: sign in again');
+  // Sealed, and its last "Sign in again" failed (server/logins.ts SIGNIN_FAILED): the old seal still works, the error says why.
+  if (c.state === 'needs-login' && c.error?.startsWith('Sign in again failed: ')) return c.error;
   if (c.state === 'needs-login') return t('No login on the server yet');
   if (c.unsealing) return t('Back to “Fills at once” once you approve on your phone or computer');
   switch (groupOf(c)) {

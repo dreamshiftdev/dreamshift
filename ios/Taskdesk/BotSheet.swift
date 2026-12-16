@@ -173,7 +173,7 @@ struct BotSheet: View {
         Section {
             HStack(spacing: 10) {
                 Button { Task { await take(no: false) } } label: { Text(tr("Take it over")).frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(InkButtonStyle())
                 Button { Task { await take(no: true) } } label: { Text(tr("No")).frame(maxWidth: .infinity) }
                     .buttonStyle(.bordered)
                 if busy == "take" { ShimmerMark() }

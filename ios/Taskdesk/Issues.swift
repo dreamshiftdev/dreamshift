@@ -679,7 +679,7 @@ struct IssuesView: View {
                 if !IssueRules.closed(i) {
                     Button { done(i) } label: { Label(tr("Done"), systemImage: "checkmark") }.tint(.green)
                 } else {
-                    Button { Task { _ = await store.editIssue(i, ["status": "todo"]) } } label: { Label(tr("Open again"), systemImage: "arrow.uturn.backward") }
+                    Button { Task { _ = await store.editIssue(i, ["status": "todo"]) } } label: { Label(tr("Open again"), systemImage: "arrow.uturn.backward") }.tint(Palette.swipeQuiet)
                 }
             }
             .swipeActions(edge: .trailing) {
@@ -1037,6 +1037,7 @@ struct IssueEditor: View {
                     Menu {
                         ForEach(all, id: \.name) { l in
                             Toggle(isOn: Binding(get: { labels.contains(l.name) }, set: { on in if on { labels.insert(l.name) } else { labels.remove(l.name) } })) { Text(l.name) }
+                                .toggleStyle(.automatic) // a menu's tick, not the app's LiveSwitchStyle (Theme.swift)
                         }
                     } label: {
                         if labels.isEmpty {

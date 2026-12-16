@@ -138,7 +138,7 @@ struct PeopleView: View {
                     adding.toggle()
                     nameFocused = adding
                 }
-                .buttonStyle(.borderedProminent).tint(Palette.ink)
+                .buttonStyle(InkButtonStyle(small: true))
                 .disabled(data?.status.installed != true)
             }
         }
@@ -166,7 +166,7 @@ struct PeopleView: View {
                 .pickerStyle(.menu).labelsHidden().disabled(sending)
                 Spacer()
                 Button(tr("Cancel")) { closeAdd() }.buttonStyle(.borderless)
-                Button(tr("Add")) { Task { await add() } }.buttonStyle(.borderedProminent).tint(Palette.ink).disabled(!canAdd)
+                Button(tr("Add")) { Task { await add() } }.buttonStyle(InkButtonStyle()).disabled(!canAdd)
             }
         }
     }

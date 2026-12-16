@@ -91,7 +91,7 @@ struct AgentBrowserView: View {
                         Text(tr("Watch the agents, sign in to a site yourself, paste a key")).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(tr("Open")) { live = true }.buttonStyle(.borderedProminent).tint(Palette.live).controlSize(.small)
+                    Button(tr("Open")) { live = true }.buttonStyle(InkButtonStyle(small: true))
                 }
                 NavigationLink {
                     BrowserSitesView(routes: $routes)
@@ -252,7 +252,7 @@ struct TaskdeskChromeSection: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Button(tr("Send login to server")) { Task { await sendLogin() } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(InkButtonStyle())
                     .disabled(busy || site.isEmpty || blocked != nil)
             }
         } header: { Text(tr("Taskdesk Chrome")) } footer: {
@@ -415,7 +415,7 @@ struct YourChromeSection: View {
                     Text(storeLine(c)).font(.caption).foregroundStyle(.secondary)
                 }
                 HStack {
-                    Button(tr("Connect")) { Task { await connectCode() } }.buttonStyle(.borderedProminent)
+                    Button(tr("Connect")) { Task { await connectCode() } }.buttonStyle(InkButtonStyle())
                     if online { Button(tr("Developer install on your computer")) { Task { await installChrome() } }.buttonStyle(.bordered) }
                 }
                 .disabled(busy)
