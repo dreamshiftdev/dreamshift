@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answeredMessage, avatarHue, channelLogo, focusDm, foldThread, initials, isSlackDm, readable, type ShownMessage } from "./inbox-rules.ts";
+import { answeredMessage, avatarHue, channelLogo, focusDm, foldThread, initials, isSlackDm, mailReplyFields, readable, type ShownMessage } from "./inbox-rules.ts";
 
 test("channelLogo: brand logos, mail by connector or address", () => {
   assert.equal(channelLogo("slack"), "slack");
@@ -48,12 +48,12 @@ test("slackReplyTarget: always a thread reply, under the newest message from som
   assert.deepEqual(slackReplyTarget({ ext: "D1", messages: [m("5.5", 5), m("7.7", 7, { reply: "0.5" })] }), { channel: "D1", threadTs: "0.5" });
 });
 
-test("answeredMessage: the message named at Send stays the one answered when a newer one comes in", () => {
+test("a mail reply sends the id of the message To came from, and stays with it when a newer one comes in", () => {
   const ann = { id: "a", from: "Ann", at: 1, text: "Just between us?" };
   const bob = { id: "b", from: "Bob", at: 2, text: "Hi all" };
-  const atSend = answeredMessage([ann])?.id;
-  assert.equal(atSend, "a");
-  assert.equal(answeredMessage([ann, bob], atSend)?.id, "a");
+  const sent = mailReplyFields({ mode: "reply" }, answeredMessage([ann]));
+  assert.deepEqual(sent, { mode: "reply", msg: "a" });
+  assert.equal(answeredMessage([ann, bob], sent.msg)?.id, "a");
   assert.equal(answeredMessage([ann, bob])?.id, "b", "no message named: the newest from someone else");
 });
 

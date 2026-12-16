@@ -336,6 +336,12 @@ export function answeredMessage<M extends InboxMessage>(messages: M[], msg?: str
   return messages.find((m) => m.id === msg) ?? [...messages].reverse().find((m) => !m.fromMe) ?? messages.at(-1);
 }
 
+/** What a mail reply sends besides its text: always the id of the message it answers (`of`), since the server would take a
+ *  newer one when the reply goes out; To and Cc only when the person changed them. Pure, tested. */
+export function mailReplyFields(compose: { mode: "reply" | "all" | "forward"; msg?: string; to?: string; cc?: string; edited?: boolean }, of: InboxMessage | undefined) {
+  return { mode: compose.mode, msg: of?.id, ...(compose.edited ? { to: compose.to, cc: compose.cc } : {}) };
+}
+
 /** The message a reply in a Slack DM answers: the one named (`msg`: the one the page showed at Send), else the newest
  *  top-level message from the other side (the one the DM view shows open and marks, `focusDm`), else the newest
  *  top-level message. A reply in one of the DM's sub-threads is not a target by itself: the Send would land in that
