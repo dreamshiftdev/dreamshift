@@ -576,6 +576,7 @@ export const DE_APP: Record<string, string> = {
   'Disk almost full': 'Festplatte fast voll',
   'Memory almost full': 'Speicher fast voll',
   'CPU busy for a minute': 'CPU seit einer Minute ausgelastet',
+  'Hide until tomorrow': 'Bis morgen ausblenden',
   'Taskdesk cannot save ({error}). It keeps everything in memory and tries again every 10 s. Free up space now.': 'Taskdesk kann nicht speichern ({error}). Es behält alles im Arbeitsspeicher und versucht es alle 10 s erneut. Schaffe jetzt Platz.',
   'Agents get slow or fail when the disk, memory or CPU is full. An agent can find the cause and free it up.': 'Agenten werden langsam oder scheitern, wenn Festplatte, Speicher oder CPU voll sind. Ein Agent kann die Ursache finden und Platz schaffen.',
   '{free} free of {total}': '{free} frei von {total}',

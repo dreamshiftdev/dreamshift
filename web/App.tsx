@@ -12,7 +12,7 @@ import { StarPrompt, StarTick } from "./StarPrompt.tsx";
 import { noteSent } from "./star.ts";
 import { KeyHint } from "./KeyHint.tsx";
 import { OFF_KEY as KEY_HINTS_OFF } from "./keyhints.ts";
-import { cloneElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { cloneElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { runNextNow, runJobNow, toggleAllJobs, toggleJob } from "./jobs.tsx";
 import {
   api,
@@ -1324,6 +1324,34 @@ export function App() {
   const [reconnect, setReconnect] = useState<{ since: number; nextAt: number | null; attempt: number } | null>(null);
   const retryNowRef = useRef<() => void>(() => {});
   const [sys, setSys] = useState<SystemStatus | null>(null);
+  // The red notice's × hides warnings until the next calendar day (per server/origin); "Disk full: cannot save" never hides.
+  const [sysHiddenDay, setSysHiddenDay] = useState<string>(() => {
+    try { return localStorage.getItem(SYS_HIDE_KEY) ?? ""; } catch { return ""; }
+  });
+  const [sysDay, setSysDay] = useState(() => localDay());
+  const hideSysNotice = useCallback(() => {
+    const day = localDay();
+    setSysDay(day);
+    setSysHiddenDay(day);
+    try { localStorage.setItem(SYS_HIDE_KEY, day); } catch {}
+  }, []);
+  useEffect(() => {
+    const on = (e: StorageEvent) => {
+      if (e.key === SYS_HIDE_KEY || e.key === null) {
+        try { setSysHiddenDay(localStorage.getItem(SYS_HIDE_KEY) ?? ""); } catch {}
+      }
+    };
+    window.addEventListener("storage", on);
+    return () => window.removeEventListener("storage", on);
+  }, []);
+  useEffect(() => {
+    if (sysHiddenDay !== sysDay) return;
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+    const t = setTimeout(() => setSysDay(localDay()), Math.max(1000, nextMidnight - now.getTime() + 50));
+    return () => clearTimeout(t);
+  }, [sysHiddenDay, sysDay]);
+  const sysWarnHidden = !!sys && !sys.saveError && sysHiddenDay === sysDay;
   // Other hosts (places over SSH, and the person's paired Mac while it is connected): their CPU, memory and disk
   // under this machine's line. Checked every minute.
   const [hosts, setHosts] = useState<Place[]>([]);
@@ -9093,8 +9121,8 @@ export function App() {
             </button>
           </div>
         )}
-        {connected && sys && sysProblem(sys) && (
-          <SystemLine sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} hub={hubName} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} dev={devOn} />
+        {connected && sys && sysProblem(sys) && !sysWarnHidden && (
+          <SystemLine sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} onHide={hideSysNotice} server={server} hub={hubName} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} dev={devOn} />
         )}
         {behind && (
           <div className="disk-warn behind-warn" role="status" data-tip={behind.tip}>
@@ -9167,7 +9195,7 @@ export function App() {
             While it asks, the GitHub star prompt sits above the account row: part of the sidebar, so it covers no page
             (#1196); with the sidebar hidden it waits here until the sidebar shows again. */}
         <div className="side-bottom">
-        {connected && sys && devOn && !sysProblem(sys) && (
+        {connected && sys && devOn && (!sysProblem(sys) || sysWarnHidden) && (
           <SystemLine dev quiet sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} hub={hubName} />
         )}
         <StarPrompt />
@@ -9902,12 +9930,15 @@ function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerU
   );
 }
 
+const SYS_HIDE_KEY = "taskdesk.sysNoticeHiddenDay";
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
 /** Something on this machine is near its limit: then the system line shows by itself, with its warning. */
 const sysProblem = (sys: SystemStatus) => sys.low || !!sys.saveError || sys.memLow || sys.cpuHigh;
 
 /** `dev`: the machine list (this machine and the others, one short line each) shows only in developer mode; the red
  *  notice when something is near its limit shows for everyone. */
-function SystemLine({ sys, hosts, fixing, onFix, server = false, hub = "", fixTask, quiet = false, dev = false }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; server?: boolean; hub?: string; fixTask?: Task; quiet?: boolean; dev?: boolean }) {
+function SystemLine({ sys, hosts, fixing, onFix, onHide, server = false, hub = "", fixTask, quiet = false, dev = false }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; onHide?: () => void; server?: boolean; hub?: string; fixTask?: Task; quiet?: boolean; dev?: boolean }) {
   const diskBad = sys.low || !!sys.saveError;
   const problems = [
     sys.saveError ? tr("Disk full: cannot save") : sys.low ? tr("Disk almost full") : "",
@@ -9915,11 +9946,21 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, hub = "", fixTa
     sys.cpuHigh ? tr("CPU busy for a minute") : "",
   ].filter(Boolean);
   const memPct = sys.memTotal ? Math.round((100 * sys.memUsed) / sys.memTotal) : 0;
+  // Cannot save: no × (never hides). After the ×, focus moves on to what comes next so a keyboard keeps its place.
+  const canHide = !!onHide && !sys.saveError;
+  const hide = (e: ReactMouseEvent<HTMLButtonElement>) => {
+    const box = e.currentTarget.closest(".disk-warn");
+    const next = [...document.querySelectorAll<HTMLElement>(":is(button, a[href], input, select, textarea, [tabindex]):not([tabindex='-1'])")].find(
+      (el) => box && !box.contains(el) && !el.matches(":disabled") && el.offsetParent !== null && box.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    onHide?.();
+    next?.focus();
+  };
   return (
     <>
-      {problems.length > 0 && (
+      {!quiet && problems.length > 0 && (
         <div
-          className="disk-warn"
+          className={`disk-warn${canHide ? " can-hide" : ""}`}
           role="alert"
           data-tip={
             sys.saveError
@@ -9947,6 +9988,7 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, hub = "", fixTa
               {fixing ? tr("Starting…") : tr("Fix it")}
             </Button>
           )}
+          {canHide && <CloseX className="disk-warn-x" onClick={hide} label={tr("Hide until tomorrow")} tip={tr("Hide until tomorrow")} />}
         </div>
       )}
       {dev && (
