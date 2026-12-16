@@ -5124,8 +5124,8 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
 export const HANDOVER_CHARS = 40_000;
 
 /** The conversation as text for an agent or the orchestrator. Too long, it keeps the newest part and the task's first
- *  message of the person (its goal), so a new session never loses what the task is for. `skip`: events left out (the
- *  ones the turn itself delivers). */
+ *  message of the person (its goal), or the compaction summary in its place after a compaction, so a new session never
+ *  loses what the task is for. `skip`: events left out (the ones the turn itself delivers). */
 export function transcript(taskId: string, maxChars = 14000, since = 0, skip?: Set<string>): string {
   const lines: string[] = [];
   let goal = -1;
@@ -5141,6 +5141,7 @@ export function transcript(taskId: string, maxChars = 14000, since = 0, skip?: S
       if (!e.hidden && !skip?.has(e.id) && e.kind === 'compact' && e.summary) {
         startIdx = i + 1;
         effectiveSince = e.at;
+        goal = lines.length;
         lines.push(`[Conversation summary before compaction]\n${e.summary}`);
         break;
       }
