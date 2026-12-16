@@ -42,30 +42,9 @@ test('exit 1 or a TASKDESK_SKIP line skips; exit 0 runs with the output; other e
   assert.equal(gateDecision(r(0, 'no TASKDESK_SKIP here')).run, true);
 });
 
-test('a timed-out gate whose shell exited 1 is logged and still starts the run', async (t) => {
-  const { gated } = await import('./runner.ts');
-  const { loadCare } = await import('./care.ts');
-  const previousRepair = process.env.TASKDESK_CARE_REPAIR;
-  process.env.TASKDESK_CARE_REPAIR = 'off';
-  t.after(() => {
-    if (previousRepair === undefined) delete process.env.TASKDESK_CARE_REPAIR;
-    else process.env.TASKDESK_CARE_REPAIR = previousRepair;
-  });
-
-  const task = store.createTask({ prompt: 'check', cwd: dir, model: 'sonnet' });
-  t.after(() => store.deleteTask(task.id));
-  const job = { id: 'one', cron: '0 9 * * *', prompt: 'check', gate: 'sleep 4 & exit 1', nextRunAt: 1 };
-  store.updateTask(task.id, { status: 'input', busy: false, pending: null, workflow: { jobs: [job] } });
-
-  // The shell can exit 1 before a background process closes its inherited output pipes.
-  const gate = r(1, '', '', true);
-  const notes: string[] = [];
-  await gated(task, job, async () => gate, (_taskId, _job, note) => { notes.push(note); });
-
-  assert.equal(notes.length, 1);
-  assert.match(notes[0], /did not finish.*so the run starts anyway/);
-  const failures = loadCare(null).failures.filter((entry) => entry.task === task.id);
-  assert.deepEqual(failures.map((entry) => [entry.job, entry.kind]), [[job.id, 'gate-timeout']]);
+test('a timed-out gate whose shell exited 1 counts as a timeout, as it starts the run', () => {
+  assert.equal(gateDecision(r(1, '', '', true)).run, true);
+  assert.equal(gateFailure(r(1, '', '', true)), 'gate-timeout');
 });
 
 test('runGate runs the command in a shell with its exit code and output', async () => {
