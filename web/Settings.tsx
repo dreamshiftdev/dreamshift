@@ -27,6 +27,8 @@ export type SettingsId =
   | "accounts"
   | "providers"
   | "behavior"
+  | "todos"
+  | "todo-import"
   | "logins"
   | "passwords"
   | "secrets"
@@ -81,6 +83,8 @@ const ICON: Record<SettingsId, keyof typeof I> = {
   profile: "user",
   general: "gear",
   behavior: "sliders",
+  todos: "check",
+  "todo-import": "download",
   notifications: "bell",
   care: "heart",
   people: "people",

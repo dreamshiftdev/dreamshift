@@ -7,11 +7,13 @@
 // Who reads what: Linear with the person's own key (LINEAR_API_KEY in their Keys, Settings › Passwords and keys), else
 // the server's key, which reads the whole workspace (then only an admin imports); GitHub with the person's own `gh`
 // login, run as them; a CSV file is what the person uploads. People are matched by email, GitHub login or name.
+import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { linearKey } from './linear.ts';
-import { importIssues, openImported, type ImportedIssue } from './issues.ts';
+import { importIssues, importedCount, openImported, type ImportedIssue } from './issues.ts';
+import { DATA_DIR } from './store.ts';
 import { getPerson, isMultiplayer, listPeople, type Person } from './people.ts';
 import { serverSecret } from './secrets.ts';
 import { githubLogin, githubLoginNow } from './github.ts';
@@ -492,4 +494,40 @@ export function importCsv(person: string | null, text: string, name: string): Im
   const { items } = fromCsv(parseCsv(text), name);
   if (!items.length) throw new Error('No to-dos found: the file needs a header row with a title column (Summary, Title, Name, Task name or Card name).');
   return importIssues(person, items);
+}
+
+// ---------- The runs (Settings › To-dos › Import) ----------
+
+export type ImportSource = 'linear' | 'github' | 'csv';
+/** One import run: when, what it read (teams, repositories, the file's name) and what it did. */
+export type ImportRun = { source: ImportSource; at: number; what: string[] } & ImportResult;
+const RUNS = () => path.join(DATA_DIR, 'issue-imports.json');
+const KEEP = 20;
+
+function readRuns(): Record<string, ImportRun[]> {
+  try {
+    const v = JSON.parse(fs.readFileSync(RUNS(), 'utf8'));
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Keeps the person's last runs (the newest first), so the Import page can say what came in when. */
+export function recordRun(person: string | null, source: ImportSource, what: string[], r: ImportResult): ImportResult {
+  const all = readRuns();
+  const k = person ?? '';
+  all[k] = [{ source, at: Date.now(), what: what.slice(0, 20), ...r }, ...(all[k] ?? [])].slice(0, KEEP);
+  const tmp = `${RUNS()}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(all), { mode: 0o600 });
+  fs.renameSync(tmp, RUNS());
+  return r;
+}
+
+export type SourceStatus = { all: number; open: number; runs: ImportRun[] };
+/** Per source: the to-dos from it this person sees here and their last runs of it (3, newest first). */
+export function importStatus(person: string | null): Record<ImportSource, SourceStatus> {
+  const runs = readRuns()[person ?? ''] ?? [];
+  const one = (s: ImportSource): SourceStatus => ({ ...importedCount(person, s), runs: runs.filter((r) => r.source === s).slice(0, 3) });
+  return { linear: one('linear'), github: one('github'), csv: one('csv') };
 }

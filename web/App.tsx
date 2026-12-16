@@ -129,7 +129,8 @@ import { liveLine, liveName } from "./liveaccess.ts";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
-import { DONE_WINDOWS, GROUPINGS, ORDER_FIELDS, WHO, todoStyleOf, type TodoStyle } from "./issues.ts";
+import { DONE_WINDOWS, GROUPINGS, ORDER_FIELDS, WHO } from "./issues.ts";
+import { TodoImportPage, TodosSettingsPage } from "./TodoSettings.tsx";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
 import { boldRow, isUnread } from "./unread.ts";
@@ -1016,8 +1017,6 @@ export function App() {
   const [namesInAppLang, setNamesInAppLang] = useState(false);
   // Compact at (Settings › Tasks and replies): the person's tasks compact at 400k (default) or only near Claude's 1M.
   const [fullContext, setFullContext] = useState(false);
-  // To-dos: simple checklist (default) or advanced (board, status, priority): the person's own (`todoStyle`).
-  const [todoStyle, setTodoStyle] = useState<TodoStyle>("simple");
   // "Open the next chat after a decision" (this device, off by default): when a task is put away (Archive, a
   // merge, a reminder) the session in Needs you that waits longest opens at once. A task that goes on (an option, a next
   // step, a reply) stays open.
@@ -1141,7 +1140,6 @@ export function App() {
         setFeaturesLoaded(true);
         setGitSeen(s.gitSeen === true);
         setFullContext(s.fullContext === true);
-        setTodoStyle(todoStyleOf(s.todoStyle));
         setBringToFront(s.bringToFront === true);
         setVoiceOn(s.voice !== false);
         setClipboardOn(s.clipboard !== false);
@@ -7112,24 +7110,6 @@ export function App() {
               <SetSwitch label={tr("Show Bots")} tip={tr("Bots: chats with a schedule that wake up on their own; off hides them for you, your Bots keep waking up")} on={showBots} onChange={toggleShowBots} />
               {mp && <SetSwitch label={tr("Only my chats")} keys="⇧O" tip={tr("Hides the Mine / Everyone switch; your own setting")} on={onlyMine} onChange={toggleOnlyMine} />}
             </SetGroup>
-            <SetGroup title={tr("To-dos")}>
-              <SetRow label={tr("To-do style")} tip={tr("Simple: a plain checklist by due date. Advanced: like Linear, with a board, status, priority and tags. Your own setting, on all your devices")}>
-                <Segmented
-                  as="span"
-                  label={tr("To-do style")}
-                  value={todoStyle}
-                  options={[{ value: "simple", label: tr("Simple") }, { value: "advanced", label: tr("Advanced") }]}
-                  onChange={(v) => {
-                    const was = todoStyle;
-                    setTodoStyle(v);
-                    api.saveSettings({ todoStyle: v }).then(
-                      () => window.dispatchEvent(new Event("taskdesk:settings")),
-                      (e: Error) => (setTodoStyle(was), flash(e.message)),
-                    );
-                  }}
-                />
-              </SetRow>
-            </SetGroup>
             <SetGroup title={tr("Needs you")}>
               <SetSwitch label={tr("Sort by urgency")} tip={tr("Quietly puts the most important chats in Needs you at the top")} on={smartOrder} onChange={(on: boolean) => { record(tr(on ? "{name} on" : "{name} off", { name: tr("Sort by urgency") }), () => (setSmartOrder(!on), api.saveSettings({ smartOrder: !on }))); setSmartOrder(on); void api.saveSettings({ smartOrder: on }); }} />
               <SetSwitch label={tr("Open the next chat after a decision")} tip={tr("After Archive, a merge or a reminder the chat in Needs you that waits longest opens at once; a chat that goes on stays open; this device")} on={autoNext} onChange={toggleAutoNext} />
@@ -7330,6 +7310,10 @@ export function App() {
           </>
         );
       }
+      case "todos":
+        return <TodosSettingsPage flash={(t, o) => flash(t, o)} onImport={() => setSettings("todo-import")} />;
+      case "todo-import":
+        return <TodoImportPage flash={(t, o) => flash(t, o)} />;
       case "memory":
         return <MemoryPage flash={(t) => flash(t)} />;
       case "load":

@@ -19,7 +19,7 @@ import type { Router } from './router.ts';
 import { isAdmin } from '../authz.ts';
 import { json, jsonCached, readBody, route } from './router.ts';
 import { addGroup, addIssue, findIssue, listIssues, removeGroup, removeIssue, removeLabel, restoreIssue, setLabel, updateGroup, updateIssue, type Issue } from '../issues.ts';
-import { NO_LINEAR_KEY, githubRepos, importCsv, importGithub, importLinear, linearKeyFor, linearTeams, previewCsv } from '../issueimport.ts';
+import { NO_LINEAR_KEY, githubRepos, importCsv, importGithub, importLinear, importStatus, linearKeyFor, linearTeams, previewCsv, recordRun } from '../issueimport.ts';
 import { getPerson, isMultiplayer } from '../people.ts';
 import { tidyLater } from '../issuetidy.ts';
 
@@ -71,9 +71,10 @@ export function register(router: Router) {
         }
         return json(res, 404, { error: 'Not found' });
       }
+      if (parts[2] === 'import' && parts.length === 3 && method === 'GET') return json(res, 200, importStatus(person));
       if (parts[2] === 'import' && parts.length === 4) {
         // Only the person imports (their keys and logins read it), never an agent.
-        if (agent) return json(res, 403, { error: 'The person starts an import (To-dos › ⋯ › Import…).' });
+        if (agent) return json(res, 403, { error: 'The person starts an import (Settings › To-dos › Import to-dos).' });
         if (parts[3] === 'linear') {
           const k = linearKeyFor(person);
           if (!k) return json(res, 400, { error: NO_LINEAR_KEY, needsKey: true });
@@ -82,7 +83,8 @@ export function register(router: Router) {
           if (method === 'GET') return json(res, 200, { teams: await linearTeams(k.key), own: k.own });
           if (method === 'POST') {
             const body = await readBody(req);
-            return json(res, 200, await importLinear(person, k.key, Array.isArray(body.teams) ? body.teams.map(String) : undefined));
+            const teams = Array.isArray(body.teams) ? body.teams.map(String) : undefined;
+            return json(res, 200, recordRun(person, 'linear', teams ?? [], await importLinear(person, k.key, teams)));
           }
         }
         if (parts[3] === 'github') {
@@ -90,7 +92,8 @@ export function register(router: Router) {
           if (method === 'GET') return json(res, 200, { repos: await githubRepos(p) });
           if (method === 'POST') {
             const body = await readBody(req);
-            return json(res, 200, await importGithub(person, Array.isArray(body.repos) ? body.repos.map(String) : []));
+            const repos = Array.isArray(body.repos) ? body.repos.map(String) : [];
+            return json(res, 200, recordRun(person, 'github', repos, await importGithub(person, repos)));
           }
         }
         if (parts[3] === 'csv' && method === 'POST') {
@@ -99,7 +102,7 @@ export function register(router: Router) {
           const csv = typeof body.csv === 'string' ? body.csv : '';
           const name = typeof body.name === 'string' ? body.name.slice(0, 120) : 'Imported';
           if (!csv.trim()) return json(res, 400, { error: 'The file is empty.' });
-          return json(res, 200, body.preview ? previewCsv(csv, name) : importCsv(person, csv, name));
+          return json(res, 200, body.preview ? previewCsv(csv, name) : recordRun(person, 'csv', [name], importCsv(person, csv, name)));
         }
         return json(res, 404, { error: 'Not found' });
       }

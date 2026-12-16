@@ -1033,6 +1033,8 @@ const rawApi = {
   setIssueLabel: (fields: { name: string; color?: string; was?: string }) => call<IssueLabel>('POST', '/api/issues/labels', fields),
   deleteIssueLabel: (name: string) => call<{ ok: boolean }>('DELETE', `/api/issues/labels/${encodeURIComponent(name)}`),
   /** Every open Linear issue, once (again: only the new ones). The person only. */
+  /** Settings › To-dos › Import to-dos: per source the to-dos from it and its last runs. */
+  importStatus: () => call<import('./TodoSettings.tsx').ImportStatus>('GET', '/api/issues/import'),
   importLinear: (teams?: string[]) => call<IssueImportResult>('POST', '/api/issues/import/linear', teams ? { teams } : {}),
   linearTeams: () => call<{ teams: { key: string; name: string }[]; own: boolean }>('GET', '/api/issues/import/linear'),
   githubRepos: () => call<{ repos: { name: string; private: boolean; open: number }[] }>('GET', '/api/issues/import/github'),

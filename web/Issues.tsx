@@ -1,5 +1,5 @@
 // To-dos (docs/todos.md): the one list of things to do, an issue tracker like Linear shared with the team. One page
-// (#/todos, G T, the sidebar's To-dos row) in two styles (the person's `todoStyle`, Settings › Behavior › To-dos):
+// (#/todos, G T, the sidebar's To-dos row) in two styles (the person's `todoStyle`, Settings › To-dos):
 // Simple (the default) is a plain checklist by due date: a circle to tick (the to-do is struck through, then goes to
 // Done at the bottom), groups only once there are groups, Mine · Everyone (F) only with several people, who does it
 // only when a to-do on screen is someone else's. Advanced is the Linear-like page: List (default) or Board with the
@@ -33,7 +33,6 @@ import { record, undoable } from "./undo.ts";
 import { serverText, t, useT } from "./i18n.ts";
 import { isTyping, inField, inOverlay } from "./typing.ts";
 import "./css/todos-simple.css";
-import { ImportPanel } from "./IssueImport.tsx";
 
 /** After an undo: every list of to-dos loads again (this page, the sidebar). */
 const reloadTodos = () => void window.dispatchEvent(new Event(TODOS_EVENT));
@@ -322,7 +321,6 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   const openQuickRef = useRef(() => {});
   const openQuick = useCallback(() => openQuickRef.current(), []);
   // Undo (Z): every change here goes on the app's one history (undo.ts); App.tsx's Z takes them back, newest first.
-  const [importOpen, setImportOpen] = useState(false);
   const addRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -661,7 +659,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           }
           return;
         }
-        if (orderOpen || groupsOpen || importOpen || addingAt) return take(), setOrderOpen(false), setGroupsOpen(false), setImportOpen(false), setAddingAt(null);
+        if (orderOpen || groupsOpen || addingAt) return take(), setOrderOpen(false), setGroupsOpen(false), setAddingAt(null);
         if (s.open) return take(), setOpen(null);
         return;
       }
@@ -701,7 +699,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [edit, check, remove, me, side, orderOpen, groupsOpen, importOpen, addingAt]);
+  }, [edit, check, remove, me, side, orderOpen, groupsOpen, addingAt]);
 
   // Drag and drop on the board.
   const [drag, setDrag] = useState<string | null>(null);
@@ -1280,8 +1278,8 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           <DropdownMenuContent>
             <DropdownMenuItem onSelect={() => setStyle(simple ? "advanced" : "simple")}>{simple ? tr("Advanced to-dos: board, status, priority") : tr("Simple checklist")}</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setGroupsOpen(true)}>{tr("Groups…")}</DropdownMenuItem>
-            {/* Imports belong to the advanced page (a checklist needs none): Linear, GitHub, a CSV file. */}
-            {!simple && <DropdownMenuItem onSelect={() => setImportOpen(true)}>{tr("Import…")}</DropdownMenuItem>}
+            {/* Import to-dos lives in Settings › To-dos (web/TodoSettings.tsx); the menu opens it there. */}
+            <DropdownMenuItem onSelect={() => void (location.hash = "#/settings/todo-import")}>{tr("Import to-dos…")}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </header>
@@ -1318,7 +1316,6 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           />
         )}
       </div>
-      {importOpen && !simple && <ImportPanel onClose={() => setImportOpen(false)} onDone={load} flash={flash} />}
       {groupsOpen && data && <GroupsPanel data={data} multi={multi} onClose={() => setGroupsOpen(false)} onReload={load} flash={flash} />}
     </section>
   );

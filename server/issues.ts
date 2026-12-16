@@ -1036,6 +1036,14 @@ export function openImported(person: string | null, source: 'linear' | 'github' 
   return f.issues.filter((i) => i.ext?.[source] && !closed(i.status) && sees(f, me, i)).map((i) => i.ext!);
 }
 
+/** How many to-dos from a source this person sees here, and how many of them are open (Settings › To-dos › Import). */
+export function importedCount(person: string | null, source: 'linear' | 'github' | 'csv'): { all: number; open: number } {
+  const f = load();
+  const me = meOf(person);
+  const mine = f.issues.filter((i) => i.ext?.[source] && sees(f, me, i));
+  return { all: mine.length, open: mine.filter((i) => !closed(i.status)).length };
+}
+
 /** The person's group of this name, shared (the team's), with this key when it is free. */
 function ensureGroupWithKey(f: File, me: string, name: string, key: string): Group {
   const same = f.groups.find((g) => seesGroup(me, g) && (g.name.toLowerCase() === name.toLowerCase() || g.key === key));

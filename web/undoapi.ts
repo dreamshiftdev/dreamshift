@@ -304,7 +304,7 @@ export const NO_STEP = [
   "onboardingStep",
   // The bug report preview (web/BugReport.tsx): it only builds the report to show; nothing is sent or saved.
   "bugPreview",
-  // A CSV file's preview in Import… (web/IssueImport.tsx): it only reads the file; nothing is added.
+  // A CSV file's preview in Settings › To-dos › Import to-dos (web/TodoSettings.tsx): it only reads the file; nothing is added.
   "previewCsv",
   // A closed Add phone box drops its typed phone code (server/paircodes.ts): a code shown again is a new one.
   "meshJoinDrop",
