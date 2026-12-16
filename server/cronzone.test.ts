@@ -221,3 +221,34 @@ test("an agent turn gets the person's zone as TZ (#2864); none without a known z
   saveSettings({ timeZone: null });
   assert.deepEqual(sessionZoneEnv({ owner: null }), {});
 });
+
+test("schedule tool: the same cron keeps the job's zone, and a job without one still follows the person", async () => {
+  const { taskdeskTools } = await import('./tools.ts');
+  const NY = 'America/New_York', BERLIN = 'Europe/Berlin', cron = '0 9 * * *';
+  const make = () => {
+    const { id } = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
+    const tool = taskdeskTools(id, () => ({ ask: null, done: null }) as never).find((x) => x.name === 'schedule')!;
+    return { job: () => store.getTask(id)!.workflow!.jobs[0], set: (prompt: string) => tool.handler({ cron, prompt, title: 'R' }) };
+  };
+  const zone = async (timeZone: string) => assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings', { timeZone })).status, 200);
+
+  // Made while the person's zone is not known: it has no zone of its own.
+  saveSettings({ timeZone: null });
+  const follows = make();
+  await follows.set('Report');
+  await zone(NY);
+  const own = make();
+  await own.set('Report');
+  const { id: ownId, nextRunAt: before } = own.job();
+
+  await zone(BERLIN);
+  await own.set('Report and weather');
+  await follows.set('Report and weather');
+  assert.equal(own.job().id, ownId);
+  assert.equal(own.job().prompt, 'Report and weather');
+  assert.deepEqual([own.job().tz, follows.job().tz], [NY, undefined]);
+  assert.equal(own.job().nextRunAt, before);
+  await zone(NY);
+  assert.equal(follows.job().nextRunAt, nextCron(cron, Date.now(), NY));
+  saveSettings({ timeZone: null });
+});
