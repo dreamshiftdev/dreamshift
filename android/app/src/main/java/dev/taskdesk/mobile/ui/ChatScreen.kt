@@ -281,7 +281,9 @@ fun ChatScreen(
     val live = task != null && (task.busy || task.status == "working")
     val stepsMode = TurnFold.Mode.of(chatSteps) ?: TurnFold.Mode.FOLD
     val shown = remember(rows, toolRuns, stepsMode, live, task?.turnStartedAt) { TurnFold.shown(rows, toolRuns, stepsMode, live, task?.turnStartedAt) }
-    val turnFiles = remember(rows, shown, live, task?.turnStartedAt) { TurnFold.turnFilesOf(rows, shown, live, task?.turnStartedAt) }
+    val turnFiles = remember(rows, toolRuns, shown, live, task?.turnStartedAt) {
+        TurnFold.turnFiles(rows, toolRuns, shown, live, task?.turnStartedAt)
+    }
     var openTurns by remember(task?.id) { mutableStateOf(emptySet<String>()) }
     var loadedFolds by remember(task?.id) { mutableStateOf<Map<String, List<ChatEvent>>>(emptyMap()) }
     var loadingFolds by remember(task?.id) { mutableStateOf<Set<String>>(emptySet()) }
