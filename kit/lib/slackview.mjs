@@ -40,7 +40,7 @@ export function channelInfo(c, fallbackId) {
 const attachmentBody = a => a.text || a.fallback || ''
 /** The words an attachment shows: pretext, title and its body, which is `fallback` when it has no `text` (as in viewMessage). */
 function attachmentWords(a) {
-  return `${a.pretext ?? ''} ${a.title ?? ''} ${a.text || a.fallback || ''}`
+  return `${a.pretext ?? ''} ${a.title ?? ''} ${attachmentBody(a)}`
 }
 
 /** The user ids a message names: its author, mentions in the text and attachments, and who reacted (pure). */
