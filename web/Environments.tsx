@@ -226,27 +226,32 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
     const clean = nextName.trim();
     if (!clean || clean === d.name) return;
     setError("");
+    const prevName = d.name;
     const macId = pairedMacId(d);
     if (d.device) {
-      const r = await api.meshRename(d.device, clean);
-      setMeshDevices((l) => l.map((x) => (x.id === d.device ? { ...x, name: r.name } : x)));
+      const id = d.device;
+      const r = await api.meshRename(id, clean);
+      setMeshDevices((l) => l.map((x) => (x.id === id ? { ...x, name: r.name } : x)));
       if (d.place === "my-mac") {
         void loadMacs();
         void reload();
       }
-      flash(tr("Renamed to {name}.", { name: r.name }));
+      record(tr("Renamed to {name}.", { name: r.name }), () => api.meshRename(id, prevName).then(() => (void loadMesh(), d.place === "my-mac" ? (void loadMacs(), void reload()) : undefined)));
+      flash(tr("Renamed to {name}.", { name: r.name }), { undo: true });
     } else if (macId) {
       const r = await api.macRename(macId, clean);
       if (r.side === "server" && r.macs) setMacs(r.macs);
       else void loadMacs();
       void reload();
-      flash(tr("Renamed to {name}.", { name: clean }));
+      record(tr("Renamed to {name}.", { name: clean }), () => api.macRename(macId, prevName).then(() => (void loadMacs(), void reload())));
+      flash(tr("Renamed to {name}.", { name: clean }), { undo: true });
     } else if (d.kind === "ssh" && d.place) {
       const p = places?.find((x) => x.id === d.place);
       if (!p?.ssh) return;
       await api.addPlace({ id: p.id, name: clean, ssh: p.ssh, ...(p.home ? { home: p.home } : {}) });
       void reload();
-      flash(tr("Renamed to {name}.", { name: clean }));
+      record(tr("Renamed to {name}.", { name: clean }), () => api.addPlace({ id: p.id, name: prevName, ssh: p.ssh!, ...(p.home ? { home: p.home } : {}) }).then(() => reload()));
+      flash(tr("Renamed to {name}.", { name: clean }), { undo: true });
     }
   };
   const act = (d: EnvDevice, a: EnvUiAction) => {

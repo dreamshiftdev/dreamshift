@@ -484,7 +484,7 @@ export function allowed(method: string, parts: string[]): boolean {
   // Settings › Environments › Load: the last 1 to 30 days of this server's (or the person's paired computer's)
   // one-minute samples, read only (routes/system.ts). The rest of /api/system (fixes, folders) stays on the computer.
   if (parts[1] === 'system' && parts.length === 3 && parts[2] === 'history') return method === 'GET';
-  if (parts[1] === 'mesh') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'shares' && method === 'GET') || (parts.length === 3 && (parts[2] === 'join' || parts[2] === 'shares') && method === 'POST') || (parts.length === 4 && (parts[2] === 'devices' || parts[2] === 'shares') && method === 'DELETE');
+  if (parts[1] === 'mesh') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'shares' && method === 'GET') || (parts.length === 3 && (parts[2] === 'join' || parts[2] === 'shares') && method === 'POST') || (parts.length === 4 && (parts[2] === 'devices' || parts[2] === 'shares') && method === 'DELETE') || (parts.length === 5 && parts[2] === 'devices' && parts[4] === 'rename' && method === 'POST');
   // Settings › AI providers › Preferred AI model: the model new tasks start on, or Automatic (routes/accounts.ts).
   if (parts[1] === 'use' && parts.length === 2) return method === 'POST';
   // Settings › Passwords and keys: the person's own vaults as the web lists them (no secrets: those stay sealed), a

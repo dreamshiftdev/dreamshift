@@ -2045,6 +2045,7 @@ struct API {
         try JSONDecoder().decode(LoadHistory.self, from: await send("/api/system/history?days=\(days)\(computer ? "&machine=computer" : "")", timeout: 20))
     }
     func meshRemove(_ id: String) async throws { _ = try await send("/api/mesh/devices/\(id)", method: "DELETE", timeout: 20) }
+    func meshRename(_ id: String, name: String) async throws { _ = try await send("/api/mesh/devices/\(id)/rename", method: "POST", body: ["name": name], timeout: 20) }
     /// Settings › Environments › Shared links: the share links the person sees (GET /api/mesh/shares, server/meshshare.ts).
     func meshShares() async throws -> [MeshShareItem] {
         struct R: Decodable { var shares: [MeshShareItem] }
