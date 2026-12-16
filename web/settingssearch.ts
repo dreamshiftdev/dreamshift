@@ -280,7 +280,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "import", label: "Or from a terminal on your computer", group: "Import from your computer", words: "export-to ssh command line fallback", only: ["server"] }, // i18n-ignore
   { section: "import", label: "Which file, into which vault", group: "Import from your computer", words: "password export file vault csv 1pux import", only: ["server"] }, // i18n-ignore
   // Phone app
-  { section: "phone", label: "Connect the phone app", words: "iphone android qr code pair connect scan testflight install", find: "Phone app" }, // i18n-ignore
+  { section: "phone", label: "Connect the phone app", words: "iphone android qr code pair connect scan app store testflight install", find: "Phone app" }, // i18n-ignore
   // People (People.tsx, admins of a shared server)
   // Add person is the button next to the title: its row opens at the top of this list.
   { section: "people", label: "People on this server", words: "people team members users admins list add person new user invite invite link join code teammate colleague login tailscale role member remove", only: ["mp"] }, // i18n-ignore

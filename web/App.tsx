@@ -6934,6 +6934,18 @@ export function App() {
   const MOVED: Partial<Record<SettingsId, SettingsId>> = { reports: "care", general: "behavior", features: "app", network: "places", ...(mp ? { connectors: "logins" as const } : {}) };
   const settingsWant = settings ? (MOVED[settings] ?? settings) : settings;
   const settingsId = settingsWant && settingsSections.some((s) => s.id === settingsWant) ? settingsWant : "behavior";
+  // `add-phone` (the setup checklist's phone item, also what the setup agent opens as #/settings/add-phone): Settings ›
+  // Environments › Add phone, which walks through it (get the app, scan the code); without Environments the phone
+  // app's own pairing page. False: this app has neither.
+  const openAddPhone = () => {
+    if (settingsSections.some((x) => x.id === "places")) return setSettings("places"), environmentsAction("phone"), true;
+    if (!settingsSections.some((x) => x.id === "phone")) return false;
+    setSettings("phone");
+    return true;
+  };
+  useEffect(() => {
+    if ((settings as string) === "add-phone" && !openAddPhone()) setSettings(null);
+  }, [settings]); // eslint-disable-line react-hooks/exhaustive-deps
   const closeSettings = () => setSettings(null);
   // A provider's sign-in from the Models page: the terminal takes the window, and when it ends the page comes back.
   const modelsSignIn = (label: string, call: () => Promise<{ terminalId: string }>) => {
@@ -9282,6 +9294,7 @@ export function App() {
             if (what === "github") void startTerm(tr("GitHub: sign in"), () => api.githubLogin(star), true);
           }}
           onOpenSection={(id) => {
+            if (id === "add-phone") return openAddPhone();
             // A section of a module that is off (Passwords, a messenger): opening it turns the module on.
             const f = featureOfSection(id);
             const offered = id === "passwords" ? server : id === "whatsapp" ? waOn : id === "telegram" ? !!tg : id === "slack" ? !!sl : id === "discord" ? !!dc : id === "email" ? !!em : true;

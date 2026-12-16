@@ -971,7 +971,7 @@ export function mobileUpgrade(liveView: LiveViewUpgrade, whois: Whois = tailscal
 let bound: string | null = null;
 /** The Tailscale listener is up: the pairing QR code (`pairLink`) needs its address. A server only on the Taskdesk
  *  network pairs phones with the network's phone invite link instead (Settings › Environments › Taskdesk network › Add a phone, ⇧I;
- *  caps.ts `has('iphone')`, `phoneItemFor`). */
+ *  caps.ts `has('iphone')`). */
 export const mobileListening = () => bound !== null;
 
 /** Whether this instance opens the phone listener. A second instance (a test or a branch, `TASKDESK_PORT` other than
