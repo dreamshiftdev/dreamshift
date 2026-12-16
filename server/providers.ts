@@ -355,6 +355,18 @@ function duplicateProviderError(candidate: Provider, existing: Provider[], exclu
   return `${candidate.name} is already added.`;
 }
 
+// A numbered account owns its login folder and its settings. Keep the highest number even after removal.
+function lastAccountNumber(kind: string, list: Provider[], removing = false): number {
+  const file = path.join(DATA_DIR, `last-${kind}-account`);
+  const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : 1;
+  const last = Math.max(saved, ...accountsOf(kind, list).map((p) => p.id === kind ? 1 : Number(p.id.slice(kind.length + 1))));
+  if (removing && last > saved) {
+    fs.writeFileSync(file + '.tmp', String(last));
+    fs.renameSync(file + '.tmp', file);
+  }
+  return last;
+}
+
 export function addProvider(input: { kind: string; name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; agent?: string }, person?: string | null): Provider {
   if (!(input.kind in KINDS) || input.kind === 'claude') throw new Error('Unknown provider type.');
   const kind = input.kind as Kind;
@@ -368,7 +380,14 @@ export function addProvider(input: { kind: string; name?: string; baseUrl?: stri
   const base = kind === 'anthropic' ? 'custom' : spec ? spec.id : kind;
   const label = spec ? spec.label : info.label;
   let id = base;
-  for (let n = 2; list.some((p) => p.id === id); n++) id = `${base}-${n}`;
+  if ((kind === 'codex' || kind === 'antigravity') && list.some((p) => p.id === base)) {
+    let n = lastAccountNumber(kind, list) + 1;
+    // A login folder can outlive a provider removed before we remembered its number.
+    while (kind === 'codex' && !perPerson() && fs.existsSync(codexFolder(`codex-${n}`))) n++;
+    id = `${base}-${n}`;
+  } else {
+    for (let n = 2; list.some((p) => p.id === id); n++) id = `${base}-${n}`;
+  }
   const p: Provider = {
     id,
     kind,
@@ -456,7 +475,24 @@ export function agentKeyEnv(p: Provider, person: string | null | undefined): Rec
   return value ? { [env]: value } : undefined;
 }
 
-export function removeProvider(id: string) {
+export async function removeProvider(id: string) {
+  const list = loadSaved();
+  const p = list.find((x) => x.id === id);
+  if (p && accountOf(p)) {
+    lastAccountNumber(p.kind, list, true);
+    if (!perPerson()) {
+      if (p.kind === 'codex') fs.rmSync(codexFolder(id), { recursive: true, force: true });
+    } else {
+      // Only the owner can clear their home. Antigravity's empty directory itself has a root-owned parent.
+      const cmd = p.kind === 'codex'
+        ? '[[ $CODEX_HOME == "$HOME/.codex-accounts/$1" ]] && rm -rf --one-file-system -- "$CODEX_HOME"'
+        : '[[ $TASKDESK_AGY_HOME == "/var/lib/taskdesk-accounts/$USER/$1" ]] && find "$TASKDESK_AGY_HOME" -xdev -mindepth 1 -delete';
+      await Promise.all(listPeople().map(async (person) => {
+        const r = await cliRun('pty', null, ['-c', cmd, '_', id], person.id, 10000, undefined, id);
+        if (!r.ok) throw new Error('Could not clear the account folder.');
+      }));
+    }
+  }
   providerShares.forget(id);
   invalidateProviderStatus(id);
   for (const k of seenEmails.keys()) if (k.endsWith(`\0${id}`)) seenEmails.delete(k);
@@ -736,9 +772,11 @@ const agyLoginPrefix = (p: { id: string; kind: string }) => (accountOf(p) ? 'HOM
  *  wrapper sets it for the terminal instead. */
 const codexLoginPrefix = (account: string | undefined) => (account && !perPerson() ? `CODEX_HOME='${codexHomeHere(account)}' ` : '');
 
+const codexFolder = (account: string) => path.join(os.homedir(), '.codex-accounts', account);
+
 /** This computer: the Codex folder of another account (made when missing). */
 function codexHomeHere(account: string): string {
-  const dir = path.join(os.homedir(), '.codex-accounts', account);
+  const dir = codexFolder(account);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
 }
