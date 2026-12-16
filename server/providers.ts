@@ -33,7 +33,7 @@ import { exhaustedUntil, tierModels, type TierModel } from './fallback.ts';
 import { openModel } from './openmodels.ts';
 import { displayName, learnNames } from './modelnames.ts';
 import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/modeloptions.ts';
-import { kitDir } from './github.ts';
+import { kitCommandLine, kitDir } from './kitcmd.ts';
 import { AGENTS, agentSpec, learnedOptions, sessionModels, sessionOptions, type AcpSession, type AcpAgentSpec } from './acpagents.ts';
 import { acpBin, acpLoginCommand, authMethodsOf, learnedAll, mayProbe, notInstalled, probe } from './acpprobe.ts';
 
@@ -515,7 +515,9 @@ export function readKey(name: string | undefined): string | null {
 /** The command the person runs in the terminal to type a key (hidden input). */
 const KEY_NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-const kitCommand = () => `${shellQuote(process.execPath)} ${shellQuote(path.join(ROOT, 'kit/bin/taskdesk'))}`;
+/** node and the kit: cmd.exe has no single quotes (kitcmd.ts), so a Windows terminal runs it through `kitCommandLine`. */
+const kitCommand = () =>
+  process.platform === 'win32' ? kitCommandLine() : `${shellQuote(process.execPath)} ${shellQuote(path.join(ROOT, 'kit/bin/taskdesk'))}`;
 
 /**
  * The apiKeyHelper command that hands Claude Code a provider key from where this install keeps it, per platform

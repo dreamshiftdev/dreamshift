@@ -101,7 +101,7 @@ import { LoopHttpError, askOnce, lineCount, runLoop, type ExternalTool, type Loo
 import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
 import { loopGuard } from './loophooks.ts';
 import { codexHooks } from './codexhooks.ts';
-import { kitDir } from './github.ts';
+import { kitDir } from './kitcmd.ts';
 import { cachedClaudeSubPct, limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
 import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, sq, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
 import { serverLabel } from './servername.ts';

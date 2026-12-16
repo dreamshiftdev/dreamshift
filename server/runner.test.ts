@@ -1348,7 +1348,7 @@ test('back on Claude from another provider: a new session with a handover, never
   assert.ok(!argv.includes('5e551014-0000-4000-8000-000000000a6e'), 'no --resume of the other engine\'s session');
 });
 
-test('a terminal of a task runs as its owner through the wrapper (no token)', async () => {
+test('a terminal of a task runs as its owner through the wrapper (no token)', { skip: process.platform === 'win32' ? 'the owner wrapper is POSIX (runAs on a server, the Mac app): one person on Windows' : false }, async () => {
   const { openTerminal, terminalOwner } = await import('./terminal.ts');
   const task = ownTask('kim');
   const out = await new Promise<{ code: number; output: string }>((resolve) => {
