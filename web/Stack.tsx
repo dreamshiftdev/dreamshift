@@ -23,6 +23,7 @@ import { STACK_INSTRUCTIONS_KEY } from "./keymap.data.ts";
 import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceMic } from "./Voice.tsx";
 import { around, dictate } from "./voicetext.ts";
 import { SKIP, askingCard, countsOf, currentOf, nextAfter, positionOf, shownCards, stackLine, STATE_WORD, undoKind, waitingCard, waitsFor, type StackEv } from "./stack.ts";
+import { I } from "./icons.tsx";
 
 /** A number key (1–9) for the open card (App.tsx sends it; Dock.tsx exports the same name). */
 const DOCK_KEY = "taskdesk:dock-key";
@@ -63,7 +64,7 @@ export function StackDock({ task, stack, onUndo, onClose }: { task: Task; stack:
   const commentBox = useRef<HTMLTextAreaElement>(null);
   // Dictation into the Custom Instructions field, the same mic as the reply box (Voice.tsx): the words come into the field.
   const dictBox = `stack:${stack.id}`;
-  const voice = useVoice((rec) => rec && dictate(dictBox, rec, around(commentBox.current, document.activeElement === commentBox.current)));
+  const voice = useVoice(dictBox, (rec) => rec && dictate(dictBox, rec, around(commentBox.current, document.activeElement === commentBox.current)), { label: tr("Custom instructions") });
   const dictation = useDictationBox(dictBox, commentBox, setComment);
   const [leftOut, setLeftOut] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -337,7 +338,7 @@ export function StackDock({ task, stack, onUndo, onClose }: { task: Task; stack:
             <Shimmer>{tr("All decided. Sending your answers to the agent…")}</Shimmer>
           ) : (
             <>
-              <span className="stack-finished-mark" aria-hidden="true">✓</span>
+              <span className="stack-finished-mark" aria-hidden="true"><I.check /></span>
               {tr("All decided. Your answers go to the agent.")}
             </>
           )}
