@@ -7247,15 +7247,17 @@ async function sendNowOne(taskId: string, eventId: string) {
   const run = running.get(taskId);
   // Held after a failed turn (Task.unread): a new turn reads every held message at once, in order; a turn that does
   // not read them (a slash command) gets them queued.
+  // One that waits with a fresh run starts that run's turn (by 'system': the person's would end the run).
   const held = getTask(taskId)?.unread ?? [];
-  if (held.some((p) => p.evIds.includes(eventId))) {
+  const inRun = !run && !!getTask(taskId)?.freshRun?.unread?.some((p) => p.evIds.includes(eventId));
+  if (inRun || held.some((p) => p.evIds.includes(eventId))) {
     if (run) {
       updateTask(taskId, { unread: [] });
       for (const p of held) run.inbox.push(p.text, p.evIds);
     } else if (!isPlacing(taskId)) {
       const t = getTask(taskId)!;
       patchEvent(taskId, eventId, { queued: true, sendingNow: true });
-      void asPerson(t.owner ?? null, () => runTurn(t, '', ev.mode, 'person', undefined, true, undefined, [])).catch((e) => console.error(`[${taskId}] send now: ${String(e)}`));
+      void asPerson(t.owner ?? null, () => runTurn(t, '', ev.mode, inRun ? 'system' : 'person', undefined, true, undefined, [])).catch((e) => console.error(`[${taskId}] send now: ${String(e)}`));
     }
     if (!run) return;
   }

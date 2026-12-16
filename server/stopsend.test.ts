@@ -543,6 +543,7 @@ describe("a fresh run's message no session read", () => {
 
   for (const c of [
     { when: 'the run goes on', act: async () => {}, reads: { session: 's-run', answer: 1 } },
+    { when: 'Send now', act: (id: string, ev: string) => sendNow(id, ev), reads: { session: 's-run', answer: 1 } },
     { when: 'Cancel', act: (id: string, ev: string) => cancelQueued(id, ev), reads: { session: 's-run', answer: 0 } },
     { when: 'the person writes', act: (id: string) => send(id, 'HELLO', 'continue', 'person', undefined, SAM), reads: { session: 's-main', answer: 1 } },
   ])
