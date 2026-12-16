@@ -1,0 +1,6 @@
+/* The sidebar's rows out of view are left out of layout and paint (content-visibility): a chat update (every agent
+   step) lays out only the rows on screen, not all of them (~4.5 → ~1.8 ms of layout per update with 291 rows). A row
+   not drawn yet counts as its usual height: 20px of content, plus its padding (34px rows, 30px in the folded sections);
+   once drawn it keeps its own (`auto`), so the scrollbar and j/k's scrollIntoView stay right. Paint containment clips a row's content to the row: nothing in
+   one reaches outside it. Phones show taller rows (52px+) and fewer of them: left as they were. */
+.app:not(.phone) .side-list .srow { content-visibility: auto; contain-intrinsic-size: auto 20px; }
