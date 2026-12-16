@@ -35,7 +35,7 @@ class TaskdeskApp : Application() {
         MeshNode.init(this)
         // A server setup the phone started (Create my server) goes on: its watch runs again (docs/phone-setup.md).
         dev.taskdesk.mobile.setup.PhoneSetup.init(this)
-        // This phone's own settings: notifications, links and the Quick link, Live text.
+        // This phone's own settings: notifications, links, Live text.
         dev.taskdesk.mobile.push.Push.load(this)
         LinkOpening.load(this)
         LiveText.load(this)
@@ -61,13 +61,13 @@ class TaskdeskApp : Application() {
          *  and after a change of the Needs you sound (a task's channel id names its sound, NeedsYouSoundRules). */
         fun createChannels(ctx: Context) {
             val nm = ctx.getSystemService(NotificationManager::class.java)
-            // A task's channels carry this phone's "Sound when a task needs you" (NeedsYouSound): one id per sound.
-            NeedsYouSound.makeChannel(ctx, nm, CHANNEL_TASKS) { NotificationChannel(it, tr("Tasks that need you"), NotificationManager.IMPORTANCE_HIGH) }
+            // A task's channels carry this phone's "Sound when a chat needs you" (NeedsYouSound): one id per sound.
+            NeedsYouSound.makeChannel(ctx, nm, CHANNEL_TASKS) { NotificationChannel(it, tr("Chats that need you"), NotificationManager.IMPORTANCE_HIGH) }
             nm.createNotificationChannel(NotificationChannel(CHANNEL_OTHER, tr("Reminders and sign-ins"), NotificationManager.IMPORTANCE_DEFAULT))
             // Priority tasks (Priority.kt): their cards show as heads-up, so they get through while the phone is in use.
             NeedsYouSound.makeChannel(ctx, nm, CHANNEL_PRIORITY) {
-                NotificationChannel(it, tr("Priority tasks"), NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = tr("Cards of the tasks you marked as priority")
+                NotificationChannel(it, tr("Priority chats"), NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = tr("Cards of the chats you marked as priority")
                     enableVibration(true)
                 }
             }

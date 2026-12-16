@@ -43,12 +43,12 @@ const LEVEL_TEXT: Record<string, string> = { free: 'Fills at once', approval: 'A
 /** A connector's levels, named and explained as on Settings › Passwords and keys › Keys. */
 const LEVELS: { value: ConnectorLevel; label: string; tip: string }[] = [
   { value: 'free', label: 'Fills at once', tip: 'Your agents use it without asking you' }, // i18n-ignore
-  { value: 'approval', label: 'Asks you', tip: 'Each task asks you first, on your phone (face or fingerprint)' }, // i18n-ignore
-  { value: 'never', label: 'Never for agents', tip: 'Turned off for agents: no task gets it' }, // i18n-ignore
+  { value: 'approval', label: 'Asks you', tip: 'Each chat asks you first, on your phone (face or fingerprint)' }, // i18n-ignore
+  { value: 'never', label: 'Never for agents', tip: 'Turned off for agents: no chat gets it' }, // i18n-ignore
 ];
 /** Why a level is not open to a connector today (one line in its level form). */
 const levelOff = (c: LoginConnector, l: ConnectorLevel): string =>
-  l === 'free' ? 'Its sign-in stays on your phone, so a task always asks you there first.' : l === 'approval' ? (c.levelWhy ?? '“Asks you” needs Taskdesk on a shared server: the approval goes to your phone.') : '';
+  l === 'free' ? 'Its sign-in stays on your phone, so a chat always asks you there first.' : l === 'approval' ? (c.levelWhy ?? '“Asks you” needs Taskdesk on a shared server: the approval goes to your phone.') : '';
 const levelsOf = (c: LoginConnector): ConnectorLevel[] => c.levels ?? ['free', 'never'];
 const levelNow = (c: LoginConnector): ConnectorLevel => c.level ?? (groupOf(c) === 'protected' ? 'approval' : 'free');
 const groupOf = (c: LoginConnector): LoginGroup => c.group ?? (c.kind === 'login' ? 'login' : c.kind === 'key' ? 'key' : 'server');
@@ -330,7 +330,7 @@ export function Logins({
       const name = titleOf(c);
       // Sealed: back to “Fills at once” waits for the approval on a device (server/connseal.ts).
       if (r.pending) return setNote({ ok: true, text: tr('Approve on your phone or computer: {name} goes back to “Fills at once” then.', { name }) });
-      setNote({ ok: true, text: level === 'never' ? tr('{name} is turned off for agents. Tasks get it again once you set another level.', { name }) : tr('{name}: {level}. Tasks get it from their next turn.', { name, level: tr(LEVEL_TEXT[level]) }) });
+      setNote({ ok: true, text: level === 'never' ? tr('{name} is turned off for agents. Chats get it again once you set another level.', { name }) : tr('{name}: {level}. Chats get it from their next turn.', { name, level: tr(LEVEL_TEXT[level]) }) });
     });
   };
   // A failed sign-in shows in its row (the page's error line is far above a long list: the click looked dead).

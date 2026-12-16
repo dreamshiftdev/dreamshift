@@ -81,11 +81,11 @@ stay gets `design-lint: allow <reason>` on its line. Rules and tests: `scripts/d
 
 ## Design audit
 
-`pnpm build && pnpm design:audit` opens every main page (the gallery `#/design`, the task list, To-dos, Later,
+`pnpm build && pnpm design:audit` opens every main page (the gallery `#/design`, Chats, To-dos, Later,
 Scheduled, Bots, Hire a Bot and the Settings sections) on a test instance with demo data in headless Chrome, at desktop
 width (light and dark), the desktop app's narrow window (760 px) and phone width (light and dark). It also opens
 states that only show after a key or a click (`STATES` in `scripts/design-audit.mjs`: ⌘K, ?, ⇧A, ⇧P, a settings
-search, an open setup item) and the open cards of three demo tasks (`DEMO_TASKS`, written into the test instance
+search, an open setup item) and the open cards of three demo chats (`DEMO_TASKS`, written into the test instance
 before it starts: a multi-pick question, a question with a reminder, a done card with next steps), and the gallery's "Notices in place" shows the floating parts (toast, update panel, setup
 checklist) with long texts in the page, so their wrapping is checked at every width. A new dialog or floating part
 goes into one of the two. It checks what the static lint cannot see:
@@ -99,5 +99,5 @@ Like the lint it ratchets: `design/audit-baseline.json` holds the counts per pag
 down (`--update` after a fix, `--list` shows each finding, `--only design,todos` runs a few pages). `--shots <dir>`
 writes a screenshot per page and view, `--compare <old dir>` marks the screens that look different
 (`scripts/pngdiff.mjs`, `<dir>/diff/*.png`, `<dir>/summary.md`). The workflow `.github/workflows/design.yml` runs it
-after a merge to master that touches the web UI (for the newest such commit when several wait) and lists the findings
-in the job summary. Chrome comes from `$CHROME` or the usual places (`scripts/headless.mjs`).
+every 3 hours on master (and by hand), skips itself when the web UI and the audit did not change since its last run,
+and lists the findings in the job summary. Chrome comes from `$CHROME` or the usual places (`scripts/headless.mjs`).
