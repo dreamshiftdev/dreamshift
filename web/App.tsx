@@ -12,6 +12,7 @@ import { StarPrompt, StarTick } from "./StarPrompt.tsx";
 import { noteSent } from "./star.ts";
 import { KeyHint } from "./KeyHint.tsx";
 import { OFF_KEY as KEY_HINTS_OFF } from "./keyhints.ts";
+import { ComposingGate, composingNow, setComposingNow } from "./composing.tsx";
 import { cloneElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { runNextNow, runJobNow, toggleAllJobs, toggleJob } from "./jobs.tsx";
 import {
@@ -1487,7 +1488,8 @@ export function App() {
   // The reply box shows only after ↵ (or R) and closes on esc; a send keeps it open for the next message, like a chat app,
   // except a reply that takes the task out of Needs you (`decided`): then it closes, so → (Next task) and the other keys
   // work at once without esc. While it is open no single-key shortcut runs.
-  const [composing, setComposing] = useState(false);
+  // The reply box open or closed: a store (composing.tsx), so opening it does not re-render the whole app.
+  const setComposing = setComposingNow;
   // The person clicked outside the open reply box: keys are shortcuts again (X stops, E archives), not text for the box.
   const leftComposer = useRef(false);
   useEffect(() => {
@@ -1515,10 +1517,10 @@ export function App() {
     leftComposer.current = true;
     setComposing(false);
   }, []);
-  // ⌘⇧M / ⌘⇧E while the reply box is folded: open it, then its model picker (ModelPicker.tsx handles them once open).
+  // ⌘⇧M / ⌘⇧E while the reply box is inactive: make it active, then open its model picker (ModelPicker.tsx handles them once open).
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (composing || !selected || !(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || (e.code !== "KeyM" && e.code !== "KeyE")) return;
+      if (composingNow() || !selected || !(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || (e.code !== "KeyM" && e.code !== "KeyE")) return;
       e.preventDefault();
       openComposer();
       const ev = e.code === "KeyE" ? OPEN_MODEL_EFFORT : OPEN_MODEL_PICKER;
@@ -1526,7 +1528,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [composing, selected, openComposer]);
+  }, [selected, openComposer]);
   // A task just started from New task or a newly opened side chat opens with the reply box open and focused.
   useEffect(() => {
     if (selected && openOnSelect.current === selected) {
@@ -1656,8 +1658,6 @@ export function App() {
       window.removeEventListener("taskdesk:dictation-live", onLive);
     };
   }, [selected, openComposer]);
-  const composingRef = useRef(false);
-  composingRef.current = composing;
 
   const flashRef = useRef<(t: string, o?: { undo?: boolean; next?: string; open?: string }) => void>(() => {});
   const flash = useCallback((text: string, opts?: { undo?: boolean; next?: string; open?: string }) => {
@@ -2681,7 +2681,7 @@ export function App() {
     let first: string | null = null;
     let ready = false;
     let tick: ReturnType<typeof setInterval> | null = null;
-    const quiet = () => !isTyping() && !composingRef.current;
+    const quiet = () => !isTyping() && !composingNow();
     const tryReload = () => {
       if (!ready || !quiet()) return;
       if (document.hidden || !document.hasFocus() || Date.now() - lastInput.current > UPDATE_IDLE_MS) location.reload();
@@ -6798,9 +6798,9 @@ export function App() {
           return;
         else if (sideOwns() && sideComposingRef.current)
           setSideComposing(false);
-        else if (composing && !sideOwns() && !document.activeElement?.closest(".term") && !window.dispatchEvent(new Event(DROP_QUOTE, { cancelable: true })))
+        else if (composingNow() && !sideOwns() && !document.activeElement?.closest(".term") && !window.dispatchEvent(new Event(DROP_QUOTE, { cancelable: true })))
           return; // the reply box's quote went; the box stays open (quote.ts)
-        else if (composing && !sideOwns() && !document.activeElement?.closest(".term"))
+        else if (composingNow() && !sideOwns() && !document.activeElement?.closest(".term"))
           setComposing(false);
         else if (isTyping() && !document.activeElement?.closest(".term"))
           (document.activeElement as HTMLElement).blur();
@@ -6842,7 +6842,7 @@ export function App() {
       // The side chat in the side panel has the input: the task keys act on it (`kt`), never on the main chat behind it.
       const sideKeys = sideOwns() && !!sideChatRef.current;
       const kt = sideKeys ? sideChatRef.current : task;
-      if (composing && !leftComposer.current && !sideKeys) {
+      if (composingNow() && !leftComposer.current && !sideKeys) {
         if (e.key.length === 1 || e.key === 'Enter') composerRef.current?.focus();
         return;
       }
@@ -7030,7 +7030,6 @@ export function App() {
     task,
     events,
     query,
-    composing,
     openComposer,
     move,
     switchTab,
@@ -7843,7 +7842,9 @@ export function App() {
       : tr("Propose a measurable Bot goal, check its baseline, and start tracking once measured. Wait for my approval before optimizing. Goal: {goal}", { goal: text }),
     "continue", undefined, undefined, task ?? undefined,
   );
+  // The reply box opens and closes in ComposingGate (composing.tsx), not here: only the open chat re-renders.
   const chatEl = task ? (
+    <ComposingGate>
     <Chat
       stepsMode={stepsMode}
       key={task.id}
@@ -7858,7 +7859,7 @@ export function App() {
       info={info[task.id] ?? null}
       panelOpen={detailsShown}
       composerRef={composerRef}
-      composing={composing || phone}
+      composing={phone}
       onOpenComposer={openComposer}
       onCloseComposer={closeComposer}
       onLetGoComposer={letGoComposer}
@@ -7970,6 +7971,7 @@ export function App() {
       })()}
       onOpenTask={openLinkedTask}
     />
+    </ComposingGate>
   ) : null;
   // The side panel's Side chat tab (wide screens): one tab per side chat on top, the chat picked there below it. It is a
   // whole chat (messages, cards, its own reply box, voice) for the side task; the app's chat keys reach it while the
