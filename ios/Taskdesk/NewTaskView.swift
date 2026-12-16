@@ -800,6 +800,7 @@ struct AppView: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
+    @AppStorage(AppTheme.key) private var appThemeRaw = AppTheme.system.rawValue
     @AppStorage(LinkOpening.whereKey) private var linksWhere = ""
     @AppStorage(Haptics.key) private var haptics = true
     @AppStorage(SideHide.key) private var hiddenSectionsRaw = ""
@@ -815,6 +816,11 @@ struct AppView: View {
                 Picker(tr(A.language), selection: Binding(get: { l10n.lang }, set: { l in Task { await setLanguage(l) } })) {
                     Text("English").tag(Lang.en) // i18n-ignore: a language's own name, the same in every language
                     Text("Deutsch").tag(Lang.de) // i18n-ignore
+                }
+                Picker(tr(A.appearance), selection: Binding<AppTheme>(get: { AppTheme(rawValue: appThemeRaw) ?? .system }, set: { appThemeRaw = $0.rawValue })) {
+                    Text(tr("System")).tag(AppTheme.system)
+                    Text(tr("Light")).tag(AppTheme.light)
+                    Text(tr("Dark")).tag(AppTheme.dark)
                 }
                 if store.pairing != nil, store.pairing?.isDemo != true { FeatureSwitch(id: "developer") }
                 // clipboard_set (server/clipboard.ts): on all the person's devices; this phone copies while the app is open.

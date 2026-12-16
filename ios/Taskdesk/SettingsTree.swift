@@ -168,6 +168,7 @@ enum SettingsTree {
     /// Settings › App (`AppView`): the app itself: its language, Developer tools, visible sections, links, how this phone feels, help.
     enum App {
         static let language = "Language" // i18n-ignore
+        static let appearance = "Appearance" // i18n-ignore
         static let developer = "Developer tools" // i18n-ignore
         static let clipboard = "Agents may use the clipboard" // i18n-ignore
         static let sidebar = "Sidebar" // i18n-ignore
@@ -186,7 +187,7 @@ enum SettingsTree {
         static let undoSend = "Undo send" // i18n-ignore
         static let privacy = "Privacy policy" // i18n-ignore
         static let groups = [
-            Group(title: "", rows: [language, developer, clipboard]),
+            Group(title: "", rows: [language, appearance, developer, clipboard]),
             Group(title: sidebar, rows: [later, scheduled]),
             Group(title: links, rows: [openLinks]),
             Group(title: thisDevice, rows: [fullWidth, haptics]),

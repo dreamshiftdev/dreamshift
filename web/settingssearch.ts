@@ -143,6 +143,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   // App
   { section: "app", label: "App", words: "app language developer links help tour privacy" }, // i18n-ignore
   { section: "app", label: "Language", words: "english german deutsch sprache ui language translate" }, // i18n-ignore
+  { section: "app", label: "Appearance", words: "theme dark mode light mode white night system colors colours darstellung dunkel hell" }, // i18n-ignore
   { section: "app", label: "Developer tools", words: "developer coding code git folders branches terminal changes places models compact programmer" }, // i18n-ignore
   { section: "app", label: "Agents may use the clipboard", words: "clipboard copy paste clipboard_set agent text copy button" }, // i18n-ignore
   { section: "app", label: "Sidebar", words: "hidden rows hide show unhide restore navigation" }, // i18n-ignore

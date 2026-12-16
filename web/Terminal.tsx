@@ -9,6 +9,13 @@ import { terminalLinks, signInFrom, type SignIn } from './termlinks.ts';
 import { tourSignIn } from './tourSignIn.ts';
 import { isPasteKey } from './termkeys.ts';
 import { useT } from './i18n.ts';
+import { isDark, useIsDark } from './theme.ts';
+
+// Dark and light terminal colours (the terminal stays dark in both; dark mode is a step darker).
+const termTheme = (dark: boolean) =>
+  dark
+    ? { background: '#161412', foreground: '#ece9e4', cursor: '#ece9e4', selectionBackground: '#3a3632' }
+    : { background: '#1c1917', foreground: '#f3f2ee', cursor: '#f3f2ee', selectionBackground: '#44403c' };
 import { Button, Shimmer } from './ui.tsx';
 
 const openUrl = (url: string) => window.open(url, '_blank', 'noopener');
@@ -21,6 +28,7 @@ export type TermSpec = { id: string; label: string; autoClose?: boolean; token?:
 export function TerminalPane({ spec, onClose, docked = false, hidden = false }: { spec: TermSpec; onClose: () => void; docked?: boolean; hidden?: boolean }) {
   const tr = useT();
   const ref = useRef<HTMLDivElement>(null);
+  const termRef = useRef<XTerm | null>(null);
   const [exit, setExit] = useState<number | null>(null);
   // A sign-in link (and a device code) in the output: shown above it as a button and a copy line (web/termlinks.ts).
   const [signIn, setSignIn] = useState<(SignIn & { verify?: boolean }) | null>(null);
@@ -28,16 +36,14 @@ export function TerminalPane({ spec, onClose, docked = false, hidden = false }: 
 
   useEffect(() => {
     if (!spec.id) return;
-    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
     const term = new XTerm({
       fontFamily: '"Geist Mono", ui-monospace, "SF Mono", Menlo, monospace',
       fontSize: 12,
       lineHeight: 1.25,
       cursorBlink: true,
-      theme: dark
-        ? { background: '#161412', foreground: '#ece9e4', cursor: '#ece9e4', selectionBackground: '#3a3632' }
-        : { background: '#1c1917', foreground: '#f3f2ee', cursor: '#f3f2ee', selectionBackground: '#44403c' },
+      theme: termTheme(isDark()),
     });
+    termRef.current = term;
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(ref.current!);
@@ -99,8 +105,15 @@ export function TerminalPane({ spec, onClose, docked = false, hidden = false }: 
       links.dispose();
       ws.close();
       term.dispose();
+      termRef.current = null;
     };
   }, [spec.id]);
+
+  // The Appearance choice or the system's look changed: recolour the open terminal.
+  const dark = useIsDark();
+  useEffect(() => {
+    if (termRef.current) termRef.current.options.theme = termTheme(dark);
+  }, [dark]);
 
   useEffect(() => {
     if (exit === 0 && spec.autoClose) {

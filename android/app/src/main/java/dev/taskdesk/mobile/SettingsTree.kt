@@ -165,6 +165,7 @@ object SettingsTree {
     /** Settings › App (AppPage): the app's language, Developer tools, visible sections, links, this device and help. */
     object App {
         const val LANGUAGE = "Language"
+        const val APPEARANCE = "Appearance"
         const val DEVELOPER = "Developer tools"
         const val CLIPBOARD = "Agents may use the clipboard"
         const val SIDEBAR = "Sidebar"
@@ -183,7 +184,7 @@ object SettingsTree {
         const val UNDO_SEND = "Undo send"
         const val PRIVACY = "Privacy policy"
         val groups = listOf(
-            Group("", listOf(LANGUAGE, DEVELOPER, CLIPBOARD)),
+            Group("", listOf(LANGUAGE, APPEARANCE, DEVELOPER, CLIPBOARD)),
             Group(SIDEBAR, listOf(LATER, SCHEDULED)),
             Group(LINKS, listOf(OPEN_LINKS)),
             Group(THIS_DEVICE, listOf(FULL_WIDTH, HAPTICS)),

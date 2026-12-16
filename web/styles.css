@@ -342,8 +342,6 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 @supports (position-anchor: --a) { .key-hint { position-anchor: --chat-head; left: anchor(center, 50%); top: anchor(bottom, calc(env(safe-area-inset-top) + 2px)); margin-top: 8px; } .key-hint.below { margin-top: 38px; } }
 @keyframes key-hint { 0% { opacity: 0; } 8% { opacity: 1; } 85% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .key-hint { animation: none; } }
-/* Dark mode: the dark pills need a thin light edge to stand out from the dark page. */
-@media (prefers-color-scheme: dark) { .toast, .key-hint { box-shadow: 0 0 0 1px color-mix(in srgb, var(--pill-ink) 16%, transparent), 0 2px 8px rgba(0, 0, 0, 0.4); } }
 
 /* Narrow windows (half a laptop screen) */
 @media (max-width: 980px) {
@@ -2704,7 +2702,6 @@ details[open] > summary::before { transform: rotate(90deg); }
 .ib-list { flex: 1; overflow-y: auto; padding: 4px 0 16px; }
 .ib-spark { color: var(--info); opacity: 0.85; }
 .ib-tag { flex: none; white-space: nowrap; }
-@media (prefers-color-scheme: dark) { .ib-ch.logo { box-shadow: none; } }
 .ib-keys { flex: none; margin-top: auto; display: flex; align-items: center; box-sizing: border-box; height: var(--foot-h); gap: 16px; padding: 0 18px; border-top: 1px solid var(--line); font-size: var(--fs-xs); overflow: hidden; }
 .ib-keys span { display: inline-flex; gap: 3px; align-items: center; flex: none; white-space: nowrap; }
 .ib-setup { max-width: 620px; margin: 48px auto; padding: 24px 28px; background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }

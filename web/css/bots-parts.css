@@ -179,12 +179,10 @@
   --rim-c-ink: #18181b; /* design-lint: allow dark eyes/mouth on onboarding mint face */
   --rim-c-face: #a7f3d0; /* design-lint: allow onboarding mascot mint fill (matches web/Logo.tsx) */
 }
-@media (prefers-color-scheme: dark) {
-  .rim-v-c {
-    --rim-c-ring: var(--ink);
-    --rim-c-ink: #18181b; /* design-lint: allow dark eyes/mouth on onboarding mint face */
-    --rim-c-face: #7adba6; /* design-lint: allow dark-mode onboarding mascot mint fill */
-  }
+:where([data-theme="dark"]) .rim-v-c {
+  --rim-c-ring: var(--ink);
+  --rim-c-ink: #18181b; /* design-lint: allow dark eyes/mouth on onboarding mint face */
+  --rim-c-face: #7adba6; /* design-lint: allow dark-mode onboarding mascot mint fill */
 }
 @media (prefers-reduced-motion: no-preference) {
   .bot-zzz-1 { animation: bot-zzz-float 2.4s ease-in-out infinite; }
