@@ -8,6 +8,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 - Server updates wait at most 15 minutes (down from 45 minutes) to bundle a service restart while chats work, and routine server deploys skip redundant system package and Playwright checks.
 - Nightly care no longer gets the warning meant for a forgotten monitor, which asked its agent to unschedule it, and its done report is no longer turned back because of its own schedule.
 - One account is In use across every provider. Use for new chats holds until that account hits its limit or you pick a preferred model, then your saved order applies again. The pick does not change that order.
+- Icons line up with the first line of longer labels and scale with text on iPhone and iPad. Buttons keep a comfortable touch area on phones.
 - Filters, status labels and counts now share one look on desktop and phones. Notification badges in the system navigation keep their familiar colour.
 - Chats, setup and steps now use the same status symbols across the desktop and phone apps. A muted check means done, a key means approval and a live wave means working.
 

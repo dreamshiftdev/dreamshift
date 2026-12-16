@@ -217,7 +217,7 @@ fun IssuesScreen(
                         // Display (Linear's Display options on the phone): grouping, ordering.
                         TextButton(onClick = { display = true }) {
                             Text(tr("Display"), color = p.ink, maxLines = 1)
-                            Icon(Icons.Filled.ArrowDropDown, null, tint = p.inkMuted, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.ArrowDropDown, null, tint = p.inkMuted, modifier = Modifier.size(IconSize.row))
                         }
                     }
                 },
@@ -294,7 +294,7 @@ fun IssuesScreen(
                             ) {
                                 Text(tr("Done"), style = MaterialTheme.typography.labelLarge, color = p.ink, fontWeight = FontWeight.SemiBold)
                                 Count(done.size)
-                                if (!searching) Icon(if (openDone) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowRight, if (openDone) tr("Hide done to-dos") else tr("Show done to-dos"), tint = p.inkFaint, modifier = Modifier.size(18.dp))
+                                if (!searching) Icon(if (openDone) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowRight, if (openDone) tr("Hide done to-dos") else tr("Show done to-dos"), tint = p.inkFaint, modifier = Modifier.size(IconSize.row))
                             }
                         }
                         if (doneExpanded) items(done, key = { "done/${it.id}" }) { simpleRow(it) }
@@ -383,12 +383,12 @@ private fun SimpleIssueRow(i: Issue, list: IssueList, ticked: Boolean, showGroup
                 due?.let { d ->
                     val (text, tone) = TodoRules.label(d)
                     Text(text, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = toneColor(tone))
-                    if (!i.remind.isNullOrEmpty()) Icon(Icons.Filled.Notifications, tr("Reminders"), tint = toneColor(tone), modifier = Modifier.size(12.dp))
+                    if (!i.remind.isNullOrEmpty()) Icon(Icons.Filled.Notifications, tr("Reminders"), tint = toneColor(tone), modifier = Modifier.size(IconSize.inline))
                 }
                 g?.let {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Dot(groupColor(it.color, p.inkFaint), PartSize.sm)
-                        Text(it.name, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 3.dp))
+                        Text(it.name, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = DOT_GAP))
                     }
                 }
                 if (others) Text(IssueRules.assigneeName(i.assignee, list.me, list.people), style = MaterialTheme.typography.labelSmall, color = p.inkMuted, maxLines = 1)
@@ -427,7 +427,7 @@ private fun DisplaySheet(view: Store.IssueView, onDismiss: () -> Unit, onSimple:
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { head(tr("Ordering")) }
                 if (view.order.hasDirection) TextButton(onClick = { onChange(view.copy(desc = !view.desc)) }) {
-                    Icon(if (view.desc) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, tint = p.inkMuted, modifier = Modifier.size(18.dp))
+                    Icon(if (view.desc) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, tint = p.inkMuted, modifier = Modifier.size(IconSize.row))
                     Spacer(Modifier.width(4.dp))
                     Text(if (view.desc) tr("Descending") else tr("Ascending"), color = p.ink)
                 }
@@ -550,12 +550,12 @@ fun IssueRow(i: Issue, list: IssueList, hidden: Set<String> = emptySet(), onStat
                 if (!closed && "due" !in hidden) i.due?.let { d ->
                     val (text, tone) = TodoRules.label(d)
                     Text(text, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = toneColor(tone))
-                    if (!i.remind.isNullOrEmpty()) Icon(Icons.Filled.Notifications, tr("Reminders"), tint = toneColor(tone), modifier = Modifier.size(12.dp))
+                    if (!i.remind.isNullOrEmpty()) Icon(Icons.Filled.Notifications, tr("Reminders"), tint = toneColor(tone), modifier = Modifier.size(IconSize.inline))
                 }
                 if ("labels" !in hidden) i.labels.take(3).forEach { l ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Dot(groupColor(list.labels.firstOrNull { it.name == l }?.color.orEmpty(), p.inkFaint), PartSize.sm)
-                        Text(l, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1, modifier = Modifier.padding(start = 3.dp))
+                        Text(l, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1, modifier = Modifier.padding(start = DOT_GAP))
                     }
                 }
                 if ("group" !in hidden) list.groups.firstOrNull { it.id == i.group }?.let { g ->
@@ -613,7 +613,7 @@ fun StatusGlyph(status: String, size: Int = 14) {
 fun PriorityGlyph(priority: Int) {
     val p = LocalPalette.current
     val desc = IssueRules.priorityName(priority)
-    Canvas(Modifier.size(14.dp).semantics { contentDescription = desc }) {
+    Canvas(Modifier.size(IconSize.inline).semantics { contentDescription = desc }) {
         val s = size.minDimension
         when (priority) {
             1 -> {
@@ -770,7 +770,7 @@ private fun IssueEditor(
                 } else if (issue != null && !IssueRules.closed(issue)) {
                     HorizontalDivider(color = p.line)
                     TextButton(enabled = onHandOff != null && !offline, onClick = { onHandOff?.invoke(notes.takeIf { it.trim() != issue.notes.orEmpty().trim() && it.isNotBlank() }) }) {
-                        Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp).padding(end = 4.dp))
+                        Icon(Icons.Filled.PlayArrow, null, Modifier.padding(end = 4.dp).size(IconSize.inline))
                         Text(tr("Let an agent do it"))
                     }
                     Text(tr("A new chat does this to-do and ticks it when done."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
