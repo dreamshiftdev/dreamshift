@@ -45,7 +45,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   passwords: "passwords keys website logins vaults 1password bitwarden keepass logins credentials cards",
   secrets: "secrets keys api key tokens token oauth client env environment variables credentials bot token app password",
   "connector-github": "github git gh sign in sign out log out logout repositories repos app",
-  mac: "computer mac laptop desktop pc pair run commands keep awake sleep computer use private chats",
+  mac: "computer mac laptop desktop pc pair run commands keep awake sleep computer use",
   phone: "iphone android mobile phone app pair qr",
   chats: "personal assistant chats chat apps messengers whatsapp telegram slack discord email channel",
   whatsapp: "whatsapp chat messages number assistant",
@@ -268,7 +268,6 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "mac", label: "Keep the computer awake while tasks work", group: "This computer", words: "sleep awake caffeinate lid closed battery", only: ["mac"] }, // i18n-ignore
   { section: "mac", label: "Also while the server runs tasks here", group: "This computer", words: "keep awake sleep server sessions commands lid", only: ["mac"] }, // i18n-ignore
   { section: "mac", label: "Also while an agent uses this computer", group: "This computer", words: "keep awake sleep computer use cua lock lease chrome", only: ["mac"] }, // i18n-ignore
-  { section: "mac", label: "Private chats, only on this computer", group: "This computer", words: "private local incognito", only: ["electron", "server"] }, // i18n-ignore
   { section: "mac", label: "Security", words: "security guard permissions approve without asking", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Run on my computer without asking", group: "Security", words: "auto approve commands run_on_mac without asking", find: "without asking", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Approve commands first", group: "Security", words: "computer guard guard touch id approval face id security mac guard", only: ["server"] }, // i18n-ignore

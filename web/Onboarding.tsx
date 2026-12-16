@@ -86,12 +86,12 @@ export function Onboarding({
   }, [firstRun]);
   const mac = canAllowMac();
   // What holds for this window (web/setupflow.ts Ctx). The server phase only in the desktop app on its own computer
-  // (not a server, not the private window). ⌘K › Welcome tour: the computer-use question and the three things only.
+  // (not a server). ⌘K › Welcome tour: the computer-use question and the three things only.
   // The tour from the menu needs nothing of the setup info: it starts at once, also while /api/setup is slow or fails.
   const ctx = useMemo<Ctx | null>(() => {
     if (!firstRun) return menuTourContext(mac, server);
     if (!setup) return null;
-    const app = !!setupApp()?.joinServer && !server && !setup.private;
+    const app = !!setupApp()?.joinServer && !server;
     return { app, onServer: server, canLocal: app, computer: server ? inElectron : mac, mac, bring: server || hasSessions !== false, keys: true };
   }, [setup, firstRun, server, mac, hasSessions]);
 

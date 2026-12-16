@@ -77,7 +77,7 @@ export function macTrashScript(p: string): string {
 export async function readMacFile(person: string | null, taskId: string, macPath: unknown, mac?: unknown, agent = false): Promise<{ name: string; data: Buffer }> {
   const p = typeof macPath === 'string' ? macPath.trim() : '';
   if (!p || p.length > 1024 || !(p.startsWith('/') || p.startsWith('~/') || WIN_FILE.test(p)) || /[\0\n\r]/.test(p)) throw new Error('macPath: an absolute path on the computer (or ~/…).');
-  // Taskdesk's own files there (the guard and logins keys, tokens, private sessions) are never read this way.
+  // Taskdesk's own files there (the guard and logins keys, tokens, its own tasks) are never read this way.
   if (OWN_FILES.test(p)) throw new Error('Taskdesk\'s own files on the computer stay there.');
   const m = resolveMac(person, typeof mac === 'string' ? mac : null);
   if (!m.ok) throw new Error(m.error);

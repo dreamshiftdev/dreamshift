@@ -292,7 +292,7 @@ enum SettingsTree {
 
     /// Settings › Your computer (`MacView`): the computer (Computer use, Import, Closing), Security, then the phone's own
     /// blocks (the computer's requests this phone approves with Approve commands first, and its access now) and the
-    /// Command history. This computer (keep awake, private chats) is the computer's own (web only).
+    /// Command history. This computer (keep awake) is the computer's own (web only).
     enum Mac {
         /// The Computer use module's own switch (agents use apps on the computer, Cua Driver).
         static let computerUse = "Computer use" // i18n-ignore

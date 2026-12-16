@@ -51,7 +51,6 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 
 /* Sidebar */
 .side { background: var(--sidebar); display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
-.private-badge { -webkit-app-region: no-drag; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--info-soft); color: var(--info); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; cursor: default; }
 .side-actions { padding: 0 8px 6px; display: flex; flex-direction: column; gap: 1px; }
 .side-item { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); text-align: left; }
 .side-item > span { flex: 1; }
@@ -898,8 +897,6 @@ button.media-tile:focus-visible { outline: 2px solid var(--ink); outline-offset:
 .acct-actions .link { cursor: pointer; }
 .acct-actions .link:hover { color: var(--ink); }
 .acct-row.add .acct-email { color: var(--ink-muted); }
-.acct-row.server-acct { cursor: default; }
-.acct-server-note { margin: 2px 0 6px; padding: 0 12px; }
 .acct-dialog { position: relative; }
 .acct-models { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--surface) 70%, transparent); border-radius: var(--radius-md); z-index: 5; }
 .acct-models .pick { position: static; width: min(460px, calc(100% - 40px)); }
@@ -1405,9 +1402,6 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .chat-foot-main { min-width: 0; }
 
 
-/* New task › Private (⇧⌘I): the task runs in the Mac's own Taskdesk, never on the server. */
-.pill.private-toggle.on { background: var(--info-soft); color: var(--info); border-color: transparent; }
-.composer.big.private { box-shadow: 0 0 0 1.5px var(--info), var(--shadow-card); }
 /* New task › Incognito (⇧⌘U): the agent runs in an empty box and knows nothing of the person (server/incognito.ts). */
 .pill.incognito-toggle.on { background: var(--ink); color: var(--surface); border-color: transparent; }
 .composer.big.incognito { box-shadow: 0 0 0 1.5px var(--ink), var(--shadow-card); }
@@ -1847,7 +1841,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .phone .phone-head { display: flex; align-items: center; justify-content: space-between; padding: calc(env(safe-area-inset-top) + 14px) 20px 2px; }
   .phone .seg-row { display: none; }
   .phone .phone-head h1 { margin: 0; font-size: var(--fs-4xl); line-height: 41px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
-  .phone .side-top:not(:has(.private-badge)) { display: none; }
+  .phone .side-top { display: none; }
   .phone .side-actions { padding: 8px 16px 0; }
   .phone .side-actions > .side-item:not(.search), .phone .side-actions > .side-row { display: none; }
   .phone .side-actions .side-item.search { height: 40px; border-radius: 10px; background: var(--surface-strong); padding: 0 12px; font-size: var(--fs-lg); }

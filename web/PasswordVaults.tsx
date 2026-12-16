@@ -870,7 +870,7 @@ export function ImportFile({ page, onClose, flash, reload }: { page: Extract<PwP
     try {
       localStorage.setItem(LAST_APP, a.id);
     } catch {
-      /* private window */
+      /* private browsing */
     }
   };
   const back = () => (setApp(null), setFile(null), setPreview(null), setError(""));
