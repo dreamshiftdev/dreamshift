@@ -42,6 +42,8 @@ const { loadSiteRoutes, loadHomeIp } = await import('./browsernet.ts');
 const ctx = (p: string) => ({ person: p, actor: { kind: 'person' as const, person: p } });
 const cards = (id: string) => store.getEvents(id).filter((e) => e.kind === 'ask' && e.proposal?.kind === 'site-blocked') as Extract<ChatEvent, { kind: 'ask' }>[];
 const settle = () => new Promise((r) => setTimeout(r, 300));
+// A report that must arrive: wait for it (a fixed pause was too short on a loaded runner, the full suite failed there).
+const waitGot = async (n: number) => { for (let i = 0; i < 100 && got.length < n; i++) await new Promise((r) => setTimeout(r, 50)); };
 
 test('block pages by their title; normal pages are none', () => {
   assert.equal(sb.blockOfTitle('Just a moment...'), 'cloudflare');
@@ -72,7 +74,7 @@ test('no home IP: one card per task and site, Set up a home IP; the tick sends o
   }
   const r = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'block-no', askId: card.id });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  await settle();
+  await waitGot(1);
   assert.equal(got.length, 1);
   assert.deepEqual(Object.keys(got[0]).sort(), ['exit', 'how', 'listed', 'schema', 'server', 'site', 'version']);
   assert.equal(got[0].site, 'example-shop.com');
