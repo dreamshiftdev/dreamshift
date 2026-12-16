@@ -1110,6 +1110,12 @@ export function register(router: Router) {
       // The person a task is offered to (handover.ts) may bring it back from Archive or Reminders to take it over.
       const offeredHere = (action === 'unarchive' || action === 'unremind') && method === 'POST' && !!ctx.person && task.ownerOffer?.to === ctx.person && !task.ownerOffer.taken;
       if (act && !adminBot && !offeredHere && !can(ctx, task, act)) return json(res, 403, { error: deniedMessage(task, act) });
+      // A stale notification must never answer a new question, archive a running task or put it off.
+      if (body.taskVersion !== undefined && ['reply', 'archive', 'remind'].includes(action)) {
+        const latest = getTask(task.id);
+        if (!latest || latest.status !== 'input' || body.taskVersion !== latest.updatedAt + '/' + eventsVersion(task.id))
+          return json(res, 409, { error: 'This notification is out of date.' });
+      }
       // Taken over while it works (handover.ts): it moves when this turn ends. A message now would still run in the
       // old owner's session, as them; it waits for the move instead.
       if (method === 'POST' && task.ownerOffer?.taken && !task.bot && TURN_ACTIONS.has(action ?? '')) {

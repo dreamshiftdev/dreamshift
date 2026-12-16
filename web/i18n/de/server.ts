@@ -565,4 +565,9 @@ export const DE_SERVER: Record<string, string> = {
   'Allow it to run your tasks, or refuse it.': 'Erlaube ihm, deine Chats auszuführen, oder lehne ab.',
   "The agent that does the work in each task. Anthropic’s own installer.": "Der Agent, der in jedem Chat die Arbeit macht. Anthropics eigener Installer.",
   "Optional. Agents need git to work with code; other tasks run without it. Apple’s own installer opens in its own window (about 1 GB, 5 to 15 minutes).": "Optional. Agenten brauchen git, um mit Code zu arbeiten; andere Chats laufen auch ohne. Apples eigener Installer öffnet sich in einem eigenen Fenster (ca. 1 GB, 5 bis 15 Minuten).",
+  'Send the recommended answer': 'Empfohlene Antwort senden',
+  'Archive##verb': 'Archivieren',
+  'Remind in 1 hour': 'In 1 Stunde erinnern',
+  'Reply': 'Antworten',
+  'This notification is out of date.': 'Diese Benachrichtigung ist nicht mehr aktuell.',
 };
