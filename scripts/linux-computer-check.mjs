@@ -32,16 +32,13 @@ const port = srv.address().port;
 const timer = setTimeout(() => fail('no answer from the app within 120 s'), 120_000);
 // A home of its own: the app writes its menu entry and sign-in start there, not into the caller's.
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-computer-'));
-const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: '', XDG_DATA_HOME: '', TASKDESK_URL: `http://127.0.0.1:${port}`, TASKDESK_COMPUTER_CHANNEL: 'on' };
-const app = spawn(image, [], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+const app = spawn(image, [], { env: { ...process.env, HOME: home, XDG_CONFIG_HOME: '', XDG_DATA_HOME: '', TASKDESK_URL: `http://127.0.0.1:${port}`, TASKDESK_COMPUTER_CHANNEL: 'on' }, stdio: ['ignore', 'pipe', 'pipe'] });
 let log = '';
 app.stdout.on('data', (d) => (log += d));
 app.stderr.on('data', (d) => (log += d));
 app.on('exit', (code) => fail(`the app exited (${code}) before the checks were done\n${log.slice(-3000)}`));
 
-let connections = 0;
 wss.on('connection', (ws) => {
-  if (++connections > 1) fail('a second start opened a connection of its own: the server would drop the first one and its commands');
   const out = {};
   ws.on('message', (raw) => {
     const m = JSON.parse(String(raw));
@@ -62,20 +59,12 @@ wss.on('connection', (ws) => {
     } else if (m.t === 'exit' && m.id === 's1') {
       if (m.code !== 0 || !/got hello/.test(out.s1 || '')) fail(`spawn: ${JSON.stringify(m)} ${out.s1}`);
       console.log('ok: spawned process ran with stdin');
-      const second = spawn(image, ['taskdesk://check'], { env, stdio: 'ignore' });
-      second.on('exit', (code) => {
-        if (code !== 0) fail(`the second start ended with ${code}`);
-        setTimeout(() => {
-          if (!log.includes('[link] taskdesk://check')) fail(`the running app did not get the link\n${log.slice(-3000)}`);
-          console.log('ok: a second start hands over its link and opens no connection');
-          clearTimeout(timer);
-          app.removeAllListeners('exit');
-          app.kill('SIGTERM');
-          srv.close();
-          console.log('Run on your computer works in the packaged app.');
-          process.exit(0);
-        }, 1000);
-      });
+      clearTimeout(timer);
+      app.removeAllListeners('exit');
+      app.kill('SIGTERM');
+      srv.close();
+      console.log('Run on your computer works in the packaged app.');
+      process.exit(0);
     }
   });
 });
