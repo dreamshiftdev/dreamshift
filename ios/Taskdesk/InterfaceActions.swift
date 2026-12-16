@@ -114,6 +114,7 @@ enum InterfaceActions {
         "proposal.bug",
         "proposal.tick",
         "approval.deny",
+        "approval.sealed",
         "approval.connector",
         "approval.login",
         "approval.sms",

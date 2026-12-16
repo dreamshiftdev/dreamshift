@@ -84,7 +84,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # A pull request needs the base commit to see what it changes (affected tests below).
-          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+          fetch-depth: 0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -92,6 +92,14 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm licenses:check
+      - name: Check platform parity and review exceptions
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          # Only the maintainer who records individual decisions can add or widen an exception.
+          PARITY_MAINTAINER: ${{ github.event_name != 'pull_request' || github.event.pull_request.user.id == 10620257 }}
+        run: |
+          if [ "$BASE" = 0000000000000000000000000000000000000000 ]; then BASE=""; fi
+          node scripts/parity.mjs "$BASE"
       - run: pnpm design:check
       - run: pnpm typecheck
       # A pull request runs the tests its change can affect (scripts/affected-tests.mjs follows the imports and the
