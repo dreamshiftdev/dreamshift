@@ -422,6 +422,12 @@ export const I = {
       <path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" />
     </Svg>
   ),
+  folderPlus: () => (
+    <Svg size={14}>
+      <path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" />
+      <path d="M12 10.5v5M9.5 13h5" />
+    </Svg>
+  ),
   /** GitHub's mark (simple-icons, CC0), filled in the text colour: the GitHub page's tile in Settings. */
   github: () => (
     <svg width={14} height={14} viewBox="0 0 1024 1024" fill="currentColor" aria-hidden="true">
@@ -720,6 +726,59 @@ export const I = {
       <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
     </Svg>
   ),
+  arrowUpRight: () => (
+    <Svg size={14}>
+      <path d="M7 17 17 7M8 7h9v9" />
+    </Svg>
+  ),
+  arrowDown: () => (
+    <Svg size={14}>
+      <path d="M12 5v14M19 12l-7 7-7-7" />
+    </Svg>
+  ),
+  target: () => (
+    <Svg size={14}>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="12" cy="12" r="1" />
+    </Svg>
+  ),
+  wallet: () => (
+    <Svg size={15}>
+      <path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2" />
+      <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />
+    </Svg>
+  ),
+  trendChart: () => (
+    <Svg size={15}>
+      <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+      <path d="m7 15 4-5 3 3 6-7" />
+    </Svg>
+  ),
+  activity: () => (
+    <Svg size={15}>
+      <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+    </Svg>
+  ),
+  database: () => (
+    <Svg size={15}>
+      <ellipse cx="12" cy="5" rx="8" ry="3" />
+      <path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0" />
+    </Svg>
+  ),
+  history: () => (
+    <Svg size={14}>
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5M12 7v5l4 2" />
+    </Svg>
+  ),
+  pr: () => (
+    <Svg size={15}>
+      <circle cx="18" cy="18" r="3" />
+      <circle cx="6" cy="6" r="3" />
+      <path d="M13 6h3a2 2 0 0 1 2 2v7M6 9v12" />
+    </Svg>
+  ),
 };
 
 /** Priority marks for the chat list and the To-dos page. They live with the other icons so the To-dos page can stay off the first load. */
@@ -779,7 +838,7 @@ function useWaveSync(on: boolean) {
 
 /** The symbol of a status mark (StatusMark in web/ui/parts.tsx): one outline set, Lucide's shapes (ISC licence) in a
  *  circle where there is one, at the icons' one line weight. Only the checkbox of a to-do fills; no mark here does. */
-function statusShape(state: StatusState): ReactNode {
+export function statusShape(state: StatusState): ReactNode {
   const c = <circle cx="12" cy="12" r="10" />;
   switch (state) {
     case 'question': return <>{c}<path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3" /><path d="M12 17h.01" /></>;
@@ -807,7 +866,7 @@ function statusShape(state: StatusState): ReactNode {
 export function StatusGlyph({ state, size = 16 }: { state: StatusState; size?: StatusMarkSize }) {
   useWaveSync(state === 'working');
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={size >= 20 ? 2.15 : 1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {statusShape(state)}
     </svg>
   );

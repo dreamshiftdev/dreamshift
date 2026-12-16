@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { until } from './testuntil.ts';
-import { Acp, BRIDGE, Updates, allowPermission, guardedPermission, permissionCall, rejectPermission, bridgeServer, parseModels, parseUsage, toolEvent, type AcpPromptResult, type ToolEv } from './antigravity.ts';
+import { Acp, BRIDGE, Updates, agySupportsSteer, isAcpSteerDeclined, allowPermission, guardedPermission, permissionCall, rejectPermission, bridgeServer, parseModels, parseUsage, toolEvent, type AcpPromptResult, type ToolEv } from './antigravity.ts';
 
 test('parseModels reads the id and label lines of agy models', () => {
   const out = 'Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n';
@@ -391,4 +391,38 @@ test("agy's subagent is an Agent step, and its state comes after the step", () =
   const ev = toolEvent({ name: 'invoke_subagent', status: 'completed', rawInput: { Role: 'Check the docs', Prompt: 'Read docs/', TypeName: 'research' }, rawOutput: { output: 'ok' } });
   assert.deepEqual(JSON.parse(ev!.input), { description: 'Check the docs', prompt: 'Read docs/', subagent_type: 'research' });
   assert.equal(ev?.result, 'ok');
+});
+
+test('agySupportsSteer detects Antigravity 1.5.0+ from initialize agentInfo', () => {
+  assert.equal(agySupportsSteer({ agentInfo: { name: 'Antigravity ACP Server', version: '1.5.0' } }), true);
+  assert.equal(agySupportsSteer({ agentInfo: { name: 'Antigravity ACP Server', version: '1.5.21' } }), true);
+  assert.equal(agySupportsSteer({ agentInfo: { name: 'Antigravity ACP Server', version: '2.0.0' } }), true);
+  assert.equal(agySupportsSteer({ agentInfo: { name: 'Antigravity ACP Server', version: '1.4.12' } }), false);
+  assert.equal(agySupportsSteer({ agentInfo: { name: 'Antigravity ACP Server' } }), false);
+  assert.equal(agySupportsSteer(null), false);
+});
+
+test('isAcpSteerDeclined separates steer-busy rejections from auth, quota, and process errors', () => {
+  assert.equal(isAcpSteerDeclined(Object.assign(new Error('Method not found'), { code: -32601 })), true);
+  assert.equal(isAcpSteerDeclined(new Error('Session is busy: active prompt in progress')), true);
+  assert.equal(isAcpSteerDeclined(new Error('Concurrent session/prompt not supported')), true);
+  assert.equal(isAcpSteerDeclined(new Error('Not logged in: authentication required')), false);
+  assert.equal(isAcpSteerDeclined(new Error('RESOURCE_EXHAUSTED: quota exceeded')), false);
+  assert.equal(isAcpSteerDeclined(new Error('Antigravity ended (exit 1)')), false);
+});
+
+test('Updates tracks active tools and fires onStepBoundary when the last tool finishes', () => {
+  let boundaries = 0;
+  const u = new Updates({ text: () => {}, tool: () => {}, context: () => {} });
+  u.onStepBoundary = () => boundaries++;
+  assert.equal(u.busy, false);
+  u.on({ sessionUpdate: 'tool_call', toolCallId: 't1', name: 'run_command', status: 'in_progress', rawInput: { CommandLine: 'ls' } });
+  u.on({ sessionUpdate: 'tool_call', toolCallId: 't2', name: 'run_command', status: 'in_progress', rawInput: { CommandLine: 'pwd' } });
+  assert.equal(u.busy, true);
+  u.on({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' });
+  assert.equal(u.busy, true);
+  assert.equal(boundaries, 0);
+  u.on({ sessionUpdate: 'tool_call_update', toolCallId: 't2', status: 'completed' });
+  assert.equal(u.busy, false);
+  assert.equal(boundaries, 1);
 });

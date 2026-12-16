@@ -39,6 +39,8 @@ targets:
       # view, made by scripts/phonesetup-bundle.mjs. A resource, never compiled (Xcode would put a .js into Compile Sources).
       - path: Taskdesk/phonesetup.bundle.js
         buildPhase: resources
+      - path: ../web/mobile-pick.js
+        buildPhase: resources
       # The demo's sample tasks (Demo.swift), the same file the web, the desktop app and Android read.
       - path: ../web/demo.json
         buildPhase: resources
@@ -211,6 +213,8 @@ targets:
     sources:
       - TaskdeskTests
       - path: ../web/view.cases.json  # the same cases as web/view.test.ts
+        buildPhase: resources
+      - path: ../web/search.cases.json  # the one search rule (SearchMatch.swift), the same cases as web/search.test.ts
         buildPhase: resources
       - path: ../web/demo.json  # DemoTests: the demo shows exactly these sample tasks
         buildPhase: resources

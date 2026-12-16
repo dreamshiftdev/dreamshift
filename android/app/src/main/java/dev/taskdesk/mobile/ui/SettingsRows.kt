@@ -9,6 +9,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.style.TextOverflow
 import dev.taskdesk.mobile.FolderSearch
+import dev.taskdesk.mobile.SearchMatch
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -167,28 +168,20 @@ internal fun FolderSearchDialog(
 ) {
     var q by remember { mutableStateOf("") }
     val rows = FolderSearch.rows(folders, q)
-    val needle = FolderSearch.fold(q.trim())
-    val showNone = needle.isEmpty() || (noneValue != null && (FolderSearch.fold("automatic").contains(needle) || FolderSearch.fold(noneLabel).contains(needle)))
+    val showNone = SearchMatch.terms(q).isEmpty() || (noneValue != null && SearchMatch.matches(listOf("automatic", noneLabel), q))
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             Column {
-                OutlinedTextField(
-                    q, { q = it }, singleLine = true,
-                    placeholder = { Text(tr("Search folders, or type a path")) },
-                    modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
-                )
+                SearchField(q, { q = it }, tr("Search folders, or type a path"))
                 LazyColumn(Modifier.heightIn(max = 360.dp).padding(top = 8.dp)) {
                     if (showNone) item { FolderPick(noneLabel, null, current == noneValue) { onPick(noneValue) } }
                     items(rows, key = { (if (it.typed) "t:" else "f:") + it.path }) { r ->
                         if (r.typed) FolderPick(tr("Use {path}", "path" to r.path), null, false) { onPick(r.path) }
-                        else FolderPick(r.path.trimEnd('/').substringAfterLast('/'), r.path + if (r.recent) " · " + tr("Recent") else "", r.path == current) { onPick(r.path) }
+                        else FolderPick(r.path.trimEnd('/').substringAfterLast('/'), r.path + if (r.recent) " · " + tr("Recent") else "", r.path == current, query = q) { onPick(r.path) }
                     }
-                    if (rows.isEmpty() && !showNone && q.isNotBlank()) item {
-                        Text(tr("No folder matches."), color = LocalPalette.current.inkFaint, modifier = Modifier.padding(8.dp))
-                    }
+                    if (rows.isEmpty() && !showNone && q.isNotBlank()) item { SearchEmpty(q, tr("folders"), { q = "" }) }
                 }
             }
         },
@@ -198,12 +191,12 @@ internal fun FolderSearchDialog(
 }
 
 @Composable
-private fun FolderPick(title: String, sub: String?, on: Boolean, onClick: () -> Unit) {
+private fun FolderPick(title: String, sub: String?, on: Boolean, query: String = "", onClick: () -> Unit) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = p.ink, fontWeight = if (on) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(highlighted(title, query, searchHitColor()), color = p.ink, fontWeight = if (on) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub != null) Text(highlighted(sub, query, searchHitColor()), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (on) Icon(Icons.Filled.Check, null, tint = p.ink, modifier = Modifier.size(18.dp))
     }

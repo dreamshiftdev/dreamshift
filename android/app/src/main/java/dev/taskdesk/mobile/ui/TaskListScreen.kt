@@ -20,8 +20,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
@@ -290,7 +288,8 @@ fun TaskListScreen(
     // Shared server: Mine or Everyone (web/team.ts filterTasks); a teammate's tasks show only under Everyone.
     val shown = TeamRule.filter(tasks, who, viewer)
     val everyone = viewer.shared && who == Who.ALL
-    val want = dev.taskdesk.mobile.ShareTargets.words(query)
+    // The chat search (docs/search.md): every term in the title or the folder, in any order; the list keeps its order.
+    val want = dev.taskdesk.mobile.SearchMatch.terms(query)
     val archiveSearching = pick == null && segment == Segment.ARCHIVE && query.isNotBlank()
     Scaffold(
         containerColor = p.bg,
@@ -350,20 +349,9 @@ fun TaskListScreen(
                     }
                     HorizontalDivider(color = p.line)
                 }
-                androidx.compose.material3.OutlinedTextField(
-                    value = query, onValueChange = { query = it }, singleLine = true,
-                    placeholder = { Text(tr("Search chats")) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp),
-                )
+                SearchField(query, { query = it }, tr("Search chats"), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             } else if (searching) {
-                androidx.compose.material3.OutlinedTextField(
-                    value = query, onValueChange = { query = it }, singleLine = true,
-                    placeholder = { Text(tr("Search chats")) },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, tr("Clear")) }
-                    },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                )
+                SearchField(query, { query = it }, tr("Search chats"), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
             val labels = segments.map { s ->
                 val count = if (s == Segment.ACTIVE) shown.count { TeamRule.viewFor(it, viewer) == View.INPUT } else 0
@@ -395,7 +383,7 @@ fun TaskListScreen(
             if (updating && !offline && tasks.isNotEmpty()) ShimmerText(tr("Updating…"), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
             else if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             else if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            val found = { t: TaskItem -> dev.taskdesk.mobile.ShareTargets.matches(t.title, t.cwd, want) }
+            val found = { t: TaskItem -> dev.taskdesk.mobile.SearchMatch.matchesTerms(listOf(t.title, t.cwd), want) }
             val rows = listFor(shown, segment, workingChip = workingChip, smartOrder = smartOrder, botsOn = botsOn, viewer = viewer).filter { it.second.id !in hidden && found(it.second) }
             val pinWho = viewer.person ?: ""
             val sections = sectionsWithPins(rows, shown.filter { it.id !in hidden && found(it) }, segment, pinWho)
@@ -408,7 +396,7 @@ fun TaskListScreen(
                 showEmpty = segment == Segment.ACTIVE && want.isEmpty()) else emptyList()
             val projectRowOf = projectRows.associateBy { it.second.id }
             // Only "Share to…" lists the Bots here (a Bot takes the share); the Chats list has them in the Bots tab.
-            val botRows = if (pick != null && segment == Segment.ACTIVE && botsOn) bots.filter { dev.taskdesk.mobile.ShareTargets.matches(it.bot.name.ifBlank { it.title }, null, want) } else emptyList()
+            val botRows = if (pick != null && segment == Segment.ACTIVE && botsOn) bots.filter { dev.taskdesk.mobile.SearchMatch.matchesTerms(listOf(it.bot.name.ifBlank { it.title }), want) } else emptyList()
             val botFolds = rememberBotFolds()
             PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize(), state = if (sub) subScroll else chatsScroll) {
@@ -431,7 +419,7 @@ fun TaskListScreen(
                             onLater = if (own && onRemindAt != null && (t.remindAt ?: 0.0) <= System.currentTimeMillis() && t.status != "archived") ({ remindingTask = t }) else null,
                         ) { menu ->
                             val offerFrom = if (dev.taskdesk.mobile.Cards.offeredToMe(t.ownerOffer, t.status, viewer.person)) (t.ownerOffer?.from?.let { people[it]?.name ?: it } ?: "") else null
-                            TaskRow(t, v, unread = unread, owner = if (offerFrom != null) null else dev.taskdesk.mobile.PeopleRules.rowOwner(t, viewer, people, everyone), offerFrom = offerFrom, onClick = { onOpen(t.id) }, onLongClick = menu)
+                            TaskRow(t, v, unread = unread, owner = if (offerFrom != null) null else dev.taskdesk.mobile.PeopleRules.rowOwner(t, viewer, people, everyone), offerFrom = offerFrom, query = query, onClick = { onOpen(t.id) }, onLongClick = menu)
                         }
                         HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
                     }
@@ -444,9 +432,7 @@ fun TaskListScreen(
                             }
                         } else if (searchRows.isEmpty()) {
                             item(key = "arch-search-empty") {
-                                Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
-                                    Text(tr("No chat matches “{query}”.", "query" to query.trim()), color = p.inkFaint)
-                                }
+                                SearchEmpty(query, tr("chats"), { query = "" })
                             }
                         } else {
                             rowItems(searchRows)
@@ -464,9 +450,10 @@ fun TaskListScreen(
                     // The Archive's first page still loads: its loading rows show below, not "Nothing archived."
                     val archiveWaits = segment == Segment.ARCHIVE && archiveMore && want.isEmpty()
                     if (loaded && !archiveWaits && sections.all { it.rows.isEmpty() } && botRows.isEmpty()) item(key = "empty") {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
+                        if (want.isNotEmpty()) SearchEmpty(query, tr("chats"), { query = "" })
+                        else Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
                             Text(
-                                if (want.isNotEmpty()) tr("No chat matches “{query}”.", "query" to query.trim()) else when (segment) {
+                                when (segment) {
                                     Segment.ACTIVE -> if (everyone) tr("Nothing waits for anyone.") else tr("Nothing needs you.")
                                     Segment.WORKING -> tr("No agent at work.")
                                     Segment.LATER -> tr("No reminders.")
@@ -875,10 +862,11 @@ private fun TaskRowSkeleton(index: Int) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.taskdesk.mobile.api.PersonItem? = null, offerFrom: String? = null, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
+internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.taskdesk.mobile.api.PersonItem? = null, offerFrom: String? = null, query: String = "", onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
     val p = LocalPalette.current
     val text = RowStatus.text(t, v)
     val since = if (t.busy) t.turnStartedAt else null
+    val title = highlighted(RowStatus.title(t), query, searchHitColor())
     // One line, like the desktop sidebar: the icon, the title, a robot glyph for a Bot, then the run time while it works.
     // The task open beside the list on a wide screen is shaded (WideFrame.kt).
     Row(
@@ -900,9 +888,9 @@ internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.t
             Spacer(Modifier.width(4.dp))
         }
         if (offerFrom != null) Column(Modifier.weight(1f)) {
-            Text(RowStatus.title(t), fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(tr("From {name} · take it over?", "name" to offerFrom), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = p.info, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        } else Text(RowStatus.title(t), fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        } else Text(title, fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (priority) Priority.left(t)?.let { left ->
             Text(left, style = MaterialTheme.typography.labelSmall, color = p.amber, fontWeight = FontWeight.Medium, maxLines = 1)
         }

@@ -23,6 +23,7 @@ struct NewTaskView: View {
     @State private var models: [ModelItem] = []
     @State private var providers: [ProviderUsage] = []
     @State private var pickingModel = false
+    @State private var showHireBot = false
     @State private var error: String?
     /// The project of a draft that did not start and came back here (when New task opened outside a project).
     @State private var draftProject: String?
@@ -180,6 +181,16 @@ struct NewTaskView: View {
                         }
                     }
                 }
+                if store.me?.caps?.bots == true && !incognito && files.isEmpty && activeProject == nil {
+                    Section {
+                        Button { showHireBot = true } label: {
+                            Label(tr("Hire a Bot"), systemImage: "person.badge.plus")
+                        }
+                        .disabled(store.offline)
+                    } footer: {
+                        Text(tr("A teammate with a job and its own schedule"))
+                    }
+                }
                 // Developer off (Optional features): no folder, model or place here, like the web's New task; the task
                 // starts on the Automatic folder, the default model and the default place (`create`).
                 if !incognito && store.developer {
@@ -247,6 +258,13 @@ struct NewTaskView: View {
             .sheet(isPresented: $creatingProject) {
                 ProjectEditorSheet(onCreated: { id in pickedProjectId = id })
                     .environmentObject(store)
+            }
+            .sheet(isPresented: $showHireBot) {
+                HireBotSheet(initial: prompt) { id in
+                    dismiss()
+                    onCreated(id)
+                }
+                .environmentObject(store)
             }
             .navigationTitle(activeProject.map { tr("New chat in {project}", ["project": $0.name]) } ?? tr("New chat"))
             .scrollDismissesKeyboard(.interactively)
@@ -405,7 +423,7 @@ struct NewTaskView: View {
             CapsuleButton(tr("Delete"), danger: true) { withAnimation { voiceOutbox.discard(it.id) } }
             CapsuleButton(tr("Send"), primary: true) {
                 guard let n = it.newTask else { return }
-                store.add(pendingTask(id: it.taskId, text: it.typed, voice: true, cwd: n.cwd, place: n.place ?? "", incognito: n.incognito))
+                store.start(pendingTask(id: it.taskId, text: it.typed, voice: true, cwd: n.cwd, place: n.place ?? "", incognito: n.incognito))
                 voiceOutbox.retry(it.id, store: store)
                 dismiss()
                 onCreated(it.taskId)
@@ -449,7 +467,7 @@ struct NewTaskView: View {
         if let file {
             let st = store
             took = nil
-            store.add(t)
+            store.start(t)
             dismiss()
             onCreated(id)
             Task {
@@ -463,19 +481,21 @@ struct NewTaskView: View {
         }
         guard let api = store.api else { return }
         took = nil
-        store.add(t)
+        store.start(t)
         dismiss()
         onCreated(id)
         Task {
             do {
                 let full = await files.composeWhenReady(text)
-                _ = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito,
+                let created = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito,
                                        provider: pick?.provider, model: pick?.model, traits: picks, projectId: projectId, repeatCron: repeatCron, tz: tz)
+                store.finishStarting(id, task: created)
                 if projectId != nil { store.projectsDue() }
                 _ = await store.refresh()
             } catch {
                 // The answer may be what got lost: when the server knows the id, the task did start.
                 if await api.taskExists(id) == true {
+                    store.finishStarting(id)
                     _ = await store.refresh()
                     return
                 }
@@ -873,6 +893,7 @@ struct AppView: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
+    @AppStorage(AppTheme.key) private var appThemeRaw = AppTheme.system.rawValue
     @AppStorage(LinkOpening.whereKey) private var linksWhere = ""
     @AppStorage(Haptics.key) private var haptics = true
     @AppStorage(SideHide.key) private var hiddenSectionsRaw = ""
@@ -888,6 +909,11 @@ struct AppView: View {
                 Picker(tr(A.language), selection: Binding(get: { l10n.lang }, set: { l in Task { await setLanguage(l) } })) {
                     Text("English").tag(Lang.en) // i18n-ignore: a language's own name, the same in every language
                     Text("Deutsch").tag(Lang.de) // i18n-ignore
+                }
+                Picker(tr(A.appearance), selection: Binding<AppTheme>(get: { AppTheme(rawValue: appThemeRaw) ?? .system }, set: { appThemeRaw = $0.rawValue })) {
+                    Text(tr("System")).tag(AppTheme.system)
+                    Text(tr("Light")).tag(AppTheme.light)
+                    Text(tr("Dark")).tag(AppTheme.dark)
                 }
                 if store.pairing != nil, store.pairing?.isDemo != true { FeatureSwitch(id: "developer") }
                 // clipboard_set (server/clipboard.ts): on all the person's devices; this phone copies while the app is open.
@@ -935,6 +961,12 @@ struct AppView: View {
                 Button { showTour = true } label: { Label(tr(A.welcomeTour), systemImage: "hand.wave") }
                 Link(destination: Privacy.url) { Label(tr(A.privacy), systemImage: "hand.raised") }
             } header: { Text(tr(A.help)) }
+            if let api = store.api, !api.pairing.isDemo {
+                Section(tr(A.advanced)) {
+                    FeatureSwitch(id: "inbox")
+                    if store.inboxOn { UndoSendPicker(api: api) }
+                }
+            }
         }
         .navigationTitle(tr(SettingsTree.entry("app").key))
         .navigationBarTitleDisplayMode(.inline)

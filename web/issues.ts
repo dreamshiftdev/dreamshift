@@ -3,6 +3,7 @@
 
 import type { Issue, IssueFields } from './api.ts';
 import { clip } from './imagerefs.ts';
+import { matches as searchMatches } from './search.ts';
 import { BUCKETS, bucketOf, byDue, cleanGroupName, DAY_TIME, hasTime, type Bucket } from './todos.ts';
 export const ISSUE_STATUSES = ['backlog', 'todo', 'progress', 'review', 'done', 'canceled'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
@@ -403,13 +404,10 @@ export const byDone = <T extends { doneAt?: number; updatedAt: number }>(a: T, b
 /** The list view's sections by status: active work first. */
 export const LIST_ORDER: IssueStatus[] = ['progress', 'review', 'todo', 'backlog', 'done', 'canceled'];
 
-/** Search: every word must be in the key, the title, the notes or a label. */
-export function matches(i: { key: string; text: string; notes?: string; labels: string[] }, q: string): boolean {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return true;
-  const hay = `${i.key} ${i.text} ${i.notes ?? ''} ${i.labels.join(' ')}`.toLowerCase();
-  return words.every((w) => hay.includes(w));
-}
+/** Search (web/search.ts, docs/search.md): every term in the title, the key, the notes or a label, in any order;
+ *  case and accents do not count. The list keeps its own order. */
+export const issueFields = (i: { key: string; text: string; notes?: string; labels: string[] }) => [i.text, i.key, i.notes, ...i.labels];
+export const matches = (i: { key: string; text: string; notes?: string; labels: string[] }, q: string): boolean => searchMatches(issueFields(i), q);
 
 /** The fields that put an issue back as it was before `f` changed it (undo.ts). */
 export function issueBack(i: Issue, f: IssueFields): IssueFields {

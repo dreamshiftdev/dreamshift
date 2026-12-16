@@ -4,10 +4,11 @@
 // own view with what to pick, a preview and its last runs. A run brings the open issues into shared groups; run again,
 // it adds the new ones and follows what was closed or moved there (server/issueimport.ts). The iPhone and Android have
 // the same pages (ios/Taskdesk/TodoSettings.swift, android/…/ui/TodoSettings.kt; web/settings.cases.json).
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type CsvPreview, type IssueGroup, type IssueImportResult, type IssueList } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Button, Empty, Segmented, Select } from "./ui.tsx";
+import { Button, Empty, Highlight, SearchEmpty, SearchField, Segmented, Select } from "./ui.tsx";
+import { filterBy } from "./search.ts";
 import { Input } from "./components/ui/input.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
@@ -284,10 +285,20 @@ function LastRuns({ runs, from }: { runs: Run[]; from: string }) {
 }
 
 /** A list to tick (teams, repositories) as rows, with All / None in the box's head and a filter once it is long. */
-function Picks({ title, items, picked, setPicked, render }: { title: string; items: string[]; picked: Set<string>; setPicked: (s: Set<string>) => void; render: (id: string) => ReactNode }) {
+function Picks({ title, placeholder, things, items, picked, setPicked, render }: {
+  title: string;
+  placeholder: string;
+  things: string;
+  items: { id: string; name: string }[];
+  picked: Set<string>;
+  setPicked: (s: Set<string>) => void;
+  render: (id: string, title: ReactNode) => ReactNode;
+}) {
   const tr = useT();
+  const search = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState("");
-  const shown = useMemo(() => (q ? items.filter((i) => i.toLowerCase().includes(q.toLowerCase())) : items), [items, q]);
+  const shown = filterBy(items, q, ({ name, id }) => [name, id]);
+  const shownIds = new Set(shown.map(({ id }) => id));
   const toggle = (id: string) => {
     const n = new Set(picked);
     if (n.has(id)) n.delete(id);
@@ -299,22 +310,25 @@ function Picks({ title, items, picked, setPicked, render }: { title: string; ite
       title={title}
       actions={
         <>
-          <Button size="sm" variant="ghost" onClick={() => setPicked(new Set([...picked, ...shown]))}>{tr("All")}</Button>
-          <Button size="sm" variant="ghost" onClick={() => setPicked(new Set([...picked].filter((p) => !shown.includes(p))))}>{tr("None")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setPicked(new Set([...picked, ...shownIds]))}>{tr("All")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setPicked(new Set([...picked].filter((p) => !shownIds.has(p))))}>{tr("None")}</Button>
         </>
       }
     >
       {items.length > 8 && (
         <div className="mrow set-row tds-filter">
-          <I.search />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Filter")} aria-label={tr("Filter {what}", { what: title })} />
+          <SearchField ref={search} size="sm" value={q} onChange={setQ} placeholder={placeholder} />
         </div>
       )}
       <div className="tds-picks">
-        {shown.map((id) => (
+        {!shown.length && <SearchEmpty query={q} things={things} onClear={() => {
+          setQ("");
+          search.current?.focus();
+        }} />}
+        {shown.map(({ id, name }) => (
           <Label key={id} htmlFor={`tds-pick-${id}`} className="mrow set-row tds-pick">
             <Checkbox id={`tds-pick-${id}`} checked={picked.has(id)} onCheckedChange={() => toggle(id)} />
-            <span className="set-label">{render(id)}</span>
+            <span className="set-label">{render(id, <Highlight text={name} query={q} />)}</span>
           </Label>
         ))}
       </div>
@@ -376,17 +390,18 @@ function LinearImport({ onDone, flash }: { onDone: () => void; flash: Flash }) {
   if (problem) return <Empty size="sm" center boxed>{problem.text}</Empty>;
   if (!teams) return <Empty size="sm" center>{tr("Asking Linear for your teams…")}</Empty>;
   if (!teams.length) return <Empty size="sm" center boxed>{tr("This Linear key sees no teams.")}</Empty>;
-  const name = new Map(teams.map((t) => [t.key, t.name]));
   return (
     <>
       <Picks
         title={tr("Teams")}
-        items={teams.map((t) => t.key)}
+        placeholder={tr("Search teams")}
+        things={tr("teams")}
+        items={teams.map(({ key, name }) => ({ id: key, name }))}
         picked={picked}
         setPicked={setPicked}
-        render={(k) => (
+        render={(k, name) => (
           <>
-            {name.get(k)} <span className="tds-meta">{k}</span>
+            {name} <span className="tds-meta">{k}</span>
           </>
         )}
       />
@@ -427,12 +442,14 @@ function GithubImport({ onDone, flash }: { onDone: () => void; flash: Flash }) {
     <>
       <Picks
         title={tr("Repositories")}
-        items={repos.map((r) => r.name)}
+        placeholder={tr("Search repositories")}
+        things={tr("repositories")}
+        items={repos.map(({ name }) => ({ id: name, name }))}
         picked={picked}
         setPicked={setPicked}
-        render={(n) => (
+        render={(n, name) => (
           <>
-            {n} {by.get(n)!.private && <span className="tds-meta">{tr("private")}</span>}
+            {name} {by.get(n)!.private && <span className="tds-meta">{tr("private")}</span>}
           </>
         )}
       />
