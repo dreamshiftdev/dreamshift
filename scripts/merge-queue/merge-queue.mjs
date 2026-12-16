@@ -41,10 +41,10 @@ let CLONE_DIR = join(STATE_DIR, 'clone-readonly'); // `run`/`once` use their own
 const OVERLAP_IGNORE = new Set(['CHANGELOG.md']);
 // The checks that decide a merge: the repository's required checks, the CI core (ci.yml and private-scan.yml). All must
 // be there and green. Everything else (iOS, Android, the design audit, the desktop builds, mesh, native) never blocks.
-export const CORE_CHECKS = ['Typecheck, test, build', 'Server mode (Linux)', 'Secret scan', 'Private data scan'];
+export const CORE_CHECKS = ['CI passed', 'Private data scan'];
 // Trunk health: the core jobs of ci.yml's push runs on the trunk (the private data scan is its own workflow).
 export const TRUNK_CI = 'ci.yml';
-export const TRUNK_JOBS = ['Typecheck, test, build', 'Server mode (Linux)', 'Secret scan'];
+export const TRUNK_JOBS = ['CI passed'];
 const PROTECTED = new Set([TRUNK]); // never a PR head (of this repository) the queue updates or merges
 const QUEUE_MERGE = (head) => `Merge ${TRUNK} into ${head} (merge queue`; // the queue's own merge commits
 
