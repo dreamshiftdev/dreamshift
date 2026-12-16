@@ -170,6 +170,57 @@ export const I = {
       <path d="M11 18h2" />
     </Svg>
   ),
+  // A computer's platform in Settings › Passwords and keys › Devices (PasswordVaults.tsx): 14px.
+  apple: () => (
+    <Svg size={14}>
+      <path d="M12 7.5c-1.3-1-2.6-1.2-3.8-.8C5.9 7.4 4.6 10 5.2 13.4c.5 3 2.3 6.6 4.4 6.6.9 0 1.4-.5 2.4-.5s1.5.5 2.4.5c1.5 0 2.8-2 3.6-4.1-1.6-.8-2.5-2.2-2.5-3.9 0-1.5.7-2.7 1.9-3.5-.8-1.1-2-1.6-3.2-1.6-.9 0-1.6.3-2.2.6z" />
+      <path d="M12 7c0-2 1.2-3.6 3-4" />
+    </Svg>
+  ),
+  windows: () => (
+    <Svg size={14}>
+      <path d="M3.5 5.6 10.5 4.6v6.9h-7zM13.5 4.2l7-1v8.3h-7zM3.5 14.5h7v6.9l-7-1zM13.5 14.5h7v8.3l-7-1z" />
+    </Svg>
+  ),
+  monitor: () => (
+    <Svg size={14}>
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20h8M12 16v4" />
+    </Svg>
+  ),
+  /** Not linked (with the phone): a broken chain. */
+  unlink: () => (
+    <Svg size={14}>
+      <path d="m18.8 13.4 1.7-1.7a5 5 0 0 0-7-7l-1.7 1.7M5.2 10.6l-1.7 1.7a5 5 0 0 0 7 7l1.7-1.7M8 2v3M2 8h3M16 22v-3M22 16h-3" />
+    </Svg>
+  ),
+  file: () => (
+    <Svg size={14}>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5" />
+    </Svg>
+  ),
+  // A vault's counts (PasswordVaults.tsx VaultList): cards, passkeys, notes; 13px.
+  card: () => (
+    <Svg size={13}>
+      <rect x="2.5" y="5" width="19" height="14" rx="2" />
+      <path d="M2.5 10h19" />
+    </Svg>
+  ),
+  passkey: () => (
+    <Svg size={13}>
+      <circle cx="9" cy="7" r="4" />
+      <path d="M3 21v-2a4 4 0 0 1 4-4h4" />
+      <circle cx="18" cy="14.5" r="2.5" />
+      <path d="M18 17v5M18 20h2" />
+    </Svg>
+  ),
+  note: () => (
+    <Svg size={13}>
+      <path d="M4 4h16v11l-5 5H4z" />
+      <path d="M15 20v-5h5M8 9h8M8 13h4" />
+    </Svg>
+  ),
   // Activity rows (Chat.tsx ActivityRow): 13px.
   split: () => (
     <Svg size={13}>
