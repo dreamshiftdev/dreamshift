@@ -89,8 +89,9 @@ test('taskdesk-backup: default BACKUP_PATHS includes the state kept under /var/l
   assert.ok(!custom.backupLine.includes(custom.stateRoot), custom.backupLine);
 });
 
-// `restic backup` ends with `code` and writes `stderr`; every other restic call works. What the run did.
-function runWithBackupResult(code, stderr) {
+// `restic backup` ends with `code` and writes `stderr`; every other restic call works. `first`: bash restic runs before
+// that. What the run did.
+function runWithBackupResult(code, stderr, first = '') {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-backup-test-'));
   try {
     const bin = path.join(tmp, 'bin');
@@ -101,7 +102,7 @@ function runWithBackupResult(code, stderr) {
     fs.writeFileSync(path.join(bin, 'id'), '#!/usr/bin/env bash\necho 0\n', { mode: 0o755 });
     fs.writeFileSync(
       path.join(bin, 'restic'),
-      `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> ${JSON.stringify(log)}\n` +
+      `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> ${JSON.stringify(log)}\n${first}\n` +
         `if [ "$1" = backup ]; then echo 'snapshot 1a2b3c4d saved'; cat ${JSON.stringify(errs)} >&2; exit ${code}; fi\nexit 0\n`,
       { mode: 0o755 },
     );
@@ -139,6 +140,23 @@ test('taskdesk-backup: files deleted while restic ran do not fail the backup, ot
   const fatal = runWithBackupResult(1, 'Fatal: unable to open repository\n');
   assert.equal(fatal.status, 1);
   assert.ok(!fatal.lastOk && !fatal.forgot);
+});
+
+// A run cut off in `forget` or `prune` leaves its exclusive lock in the repository. `restic unlock` removes it only when
+// its process is gone.
+test('taskdesk-backup: a lock left by a cut-off run is cleared, a live one is named', () => {
+  const locked = (unlock) => `if [ "$1" = unlock ]; then ${unlock}; exit 0; fi
+case " $* " in *" --no-lock "*) exit 0 ;; esac
+[ -e "$0.unlocked" ] || { echo 'unable to create lock in backend: repository is already locked exclusively by PID 42' >&2; exit 1; }`;
+  const dead = runWithBackupResult(0, '', locked('touch "$0.unlocked"'));
+  assert.equal(dead.status, 0, dead.stderr);
+  assert.ok(dead.lastOk && dead.forgot);
+
+  const live = runWithBackupResult(0, '', locked(':'));
+  assert.equal(live.status, 1);
+  assert.ok(!live.lastOk);
+  assert.match(live.stderr, /already locked/);
+  assert.doesNotMatch(live.stderr, /No repository yet/);
 });
 
 // restic restores files with the old server's numeric ids. A restore to / gives each restored tree the ids its owner
