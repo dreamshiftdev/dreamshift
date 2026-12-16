@@ -1559,6 +1559,11 @@ class Store(app: Application) : AndroidViewModel(app) {
     private val seenSent = java.util.concurrent.ConcurrentHashMap<String, Double>()
 
     /** Mark a task read (looked at) or unread for me (POST /api/tasks/<id>/seen {unread}); the title turns bold or plain at once. */
+    /** A card's tickbox (Report to Taskdesk on a blocked-site card): the person's own tap, sent at once. */
+    fun cardTick(taskId: String, card: ChatEvent, on: Boolean) {
+        act(taskId, "card-tick", mapOf("askId" to card.id, "on" to on)) { ok -> if (!ok) refresh() }
+    }
+
     fun markSeen(t: TaskItem, unread: Boolean) {
         val who = viewer.person ?: ""
         if (Unread.isUnread(t, who) == unread) return

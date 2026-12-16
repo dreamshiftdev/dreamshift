@@ -137,12 +137,12 @@ is then the provider's account, so it is the one to keep in a vault:
 Other sites do the same: LinkedIn, TikTok and X restrict or lock accounts, Amazon and PayPal can put the whole account
 (orders, money) on hold for review.
 
-Taskdesk warns before it happens, but only until the server has a home IP. One fixed list in `server/hardsites.ts`
-(`HARD_SITES`) names the sites that lock accounts signed in from a server (Meta: `facebook.com` with
-`business.facebook.com`, `instagram.com`, `meta.com`, `threads.net`, `threads.com`, `messenger.com`; `linkedin.com`,
-`tiktok.com`, `x.com`, `twitter.com`, `amazon.com`, `amazon.de`, `paypal.com`) and the sites that block or keep
-checking a server's address (Reddit, Discord, Uber, Shopify, Claude, Lufthansa, Miles & More, Deutsche Bahn, Vodafone,
-Indeed, ZipRecruiter, Glassdoor, Wellfound).
+Taskdesk warns before it happens, but only until the server has a home IP. One list, `server/hardsites.json` (read by
+`server/hardsites.ts`), names the sites that lock accounts signed in from a server (Meta's sites, LinkedIn, TikTok, X,
+Snapchat, Pinterest, Reddit, Amazon, eBay, Etsy, PayPal, Venmo, Cash App, Coinbase, Robinhood, the big US banks, Upwork,
+Fiverr) and the sites that block or keep checking a server's address (Walmart, Target, Best Buy, Nike, Adidas, Delta,
+United, American Airlines, Uber, Lyft, DoorDash, Instacart, Yelp, Zillow, Discord, Shopify, Claude, ChatGPT). How the
+list is made and how it grows from people's reports: [hard-sites.md](hard-sites.md).
 
 Before a home IP exists:
 
@@ -166,7 +166,8 @@ dedicated ISP proxy) counts as set up too and gets the same list once per list v
 whose card waited for it are told when it is set up.
 
 Once a home IP exists, Taskdesk never warns again: the sites on it go through it, and a site the admin took off it is
-their choice.
+their choice. A site that blocks the server browser anyway (on the list or not) gets the blocked-site card, with Try it
+through the home IP, Always, and a Report to Taskdesk tickbox ([hard-sites.md](hard-sites.md)).
 
 ## On-request vaults
 

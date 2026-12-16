@@ -364,6 +364,8 @@ const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'ex
   'pin',
   // Mark a task read or unread (bold title in the list).
   'seen',
+  // A card's tickbox (a blocked-site card's Report to Taskdesk, siteblock.ts): the person's own click.
+  'card-tick',
   // A voice bubble: Cancel while it transcribes, Transcribe again once it failed or heard nothing (#1254, as on the web).
   'voice-cancel', 'voice-retry']);
 

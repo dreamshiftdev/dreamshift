@@ -349,7 +349,7 @@ fun ChatScreen(
     val sentAfter = dock.card?.let { c -> Cards.sentAfterCard(events, c.id) } ?: 0
     val folded = dock.card?.let { Cards.cardFolded(it.id, sent = sentAfter, fold = cardFold, opened = cardOpened, openedAt = cardOpenedAt) } ?: false
     val openCards = remember(cards, chatLinks) {
-        CardActions({ c, i -> dev.taskdesk.mobile.KeyHints.tapped(ctx, "option"); cards.pick(c, i) }, cards.explain, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, { dev.taskdesk.mobile.KeyHints.tapped(ctx, "archive"); cards.archive() }, { url -> if (PreviewTap.of(url, task?.effectiveLocalBrowserPages.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo, cards.stackAsk, cards.stackClose)
+        CardActions({ c, i -> dev.taskdesk.mobile.KeyHints.tapped(ctx, "option"); cards.pick(c, i) }, cards.explain, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, { dev.taskdesk.mobile.KeyHints.tapped(ctx, "archive"); cards.archive() }, { url -> if (PreviewTap.of(url, task?.effectiveLocalBrowserPages.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo, cards.stackAsk, cards.stackClose, cards.tick)
     }
     val total = rows.size + (if (dock.card != null) 1 else 0)
     // The chat holds still while the person reads (ChatScroll.kt, web/chatscroll.ts): only at the very bottom does it

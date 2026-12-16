@@ -281,6 +281,8 @@ export const DE_CHAT: Record<string, string> = {
   '{label} + note': '{label} + Notiz',
   'Taskdesk suggests': 'Taskdesk schlägt vor',
   'Taskdesk warns': 'Taskdesk warnt',
+  'Report to Taskdesk': 'An Taskdesk melden',
+  "Only the site's name, the kind of block and which address it came through.": 'Nur der Name der Website, die Art der Sperre und über welche Adresse sie kam.',
   'Taskdesk suggests · {text}': 'Taskdesk schlägt vor · {text}',
   'Taskdesk warns · {text}': 'Taskdesk warnt · {text}',
   'Done · {text}': 'Fertig · {text}',

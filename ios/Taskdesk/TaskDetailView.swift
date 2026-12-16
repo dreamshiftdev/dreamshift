@@ -962,7 +962,7 @@ struct TaskChat: View {
                           close: { stackClose(st) })
                 .id(st.id)
         } else if let p = dockProposal {
-            SuggestBar(event: p) { i in pickProposal(p, i) }
+            SuggestBar(event: p, pick: { i in pickProposal(p, i) }, setTick: { on in setCardTick(p, on) })
         } else if let d = dockDone {
             DockDoneCard(event: d, canArchive: own && task?.status != "archived", archiveLabel: task?.archiveLabel ?? "Archive", note: hasNote, // i18n-ignore: the English key; DockDoneCard shows it through ArchiveWord.shown
                          archive: { HardwareKeyboard.shared.tapped("archive"); archive() }, next: { i in pickNext(i, d) }, nextMany: { idx in pickNextMany(idx, d) },
@@ -1079,6 +1079,15 @@ struct TaskChat: View {
     }
 
     /// A button of a "Taskdesk suggests" bar: only its buttons answer it.
+    /// A card's tickbox (Report to Taskdesk on a blocked-site card): the person's own tap, sent at once.
+    private func setCardTick(_ p: ChatEvent, _ on: Bool) {
+        let id = taskId
+        guard let api = store.api, !store.offline else { return }
+        Task {
+            do { try await api.action(id, "card-tick", body: ["askId": p.id, "on": on]) } catch { self.error = error.localizedDescription }
+        }
+    }
+
     private func pickProposal(_ p: ChatEvent, _ i: Int) {
         guard let o = p.options?[safe: i] else { return }
         if p.proposal?.kind == "bug" { pickBug(p, i, o); return }

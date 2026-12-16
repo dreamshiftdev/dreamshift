@@ -813,6 +813,7 @@ class MainActivity : ComponentActivity() {
         stackUndo = { st, c -> store.stackUndo(id, st, c) },
         stackAsk = { st, c, text, i, done -> store.stackAsk(id, st, c, text, i, done) },
         stackClose = { st -> store.stackClose(id, st) },
+        tick = { card, on -> store.cardTick(id, card, on) },
     )
 
     /** Ctrl shortcuts reach the screen before any text field (Ctrl+Enter is the reply box's own, Composer.kt). A plain

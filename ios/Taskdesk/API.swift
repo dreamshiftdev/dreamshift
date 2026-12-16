@@ -521,6 +521,10 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var handover: Bool?
     /// A merge or split card ("merge" / "split"): only its buttons answer it.
     var proposal: Proposal?
+    /// A tickbox under a card's buttons (a blocked-site card's Report to Taskdesk, server/siteblock.ts): the person's
+    /// own tap sets it (`card-tick`), the pick sends the report only when it is on.
+    var tick: Tick?
+    struct Tick: Codable, Equatable { var label: String; var on: Bool; var hint: String? }
     /// An activity row (kind "activity"): what happened (its icon), the other task it names, who did it.
     var act: String?
     var ref: TaskRef?

@@ -187,6 +187,8 @@ export const DE_UNDO: Record<string, string> = {
 
   // Server browser
   'Changed the home IP settings': 'Einstellungen für die Home-IP geändert',
+  "Changed a card's tickbox": 'Ein Häkchen auf einer Karte geändert',
+  'Click it again on the card.': 'Klick es auf der Karte noch mal an.',
   'Changed where a site goes out': 'Geändert, worüber eine Website rausgeht',
   "Change it again in the browser's settings.": 'Ändere es in den Einstellungen des Browsers erneut.',
   'Changed the sensitive sites': 'Sensible Websites geändert',

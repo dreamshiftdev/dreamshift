@@ -638,6 +638,37 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     }
     return { status: 200, body: { ok: true, setup } };
   }
+  if (p.kind === 'site-blocked') {
+    // A site refused the server browser (siteblock.ts): only the owner answers, by their own click. Routes are the
+    // server's, so Try and Always need an admin. The tick sends the report (sitereport.ts), only on this click.
+    if (personOnly(ctx) || notOwner) return { status: 403, body: { error: 'Only the owner of this task decides this, by their own click.' } };
+    const pick = choice.replace(/^block-/, '');
+    if ((pick === 'try' || pick === 'always') && !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server changes where the server browser goes out.' } };
+    const sb = await import('../siteblock.ts');
+    const { applyBrowserNetwork } = await import('../browser.ts');
+    if (pick === 'try') sb.startTrial(p.site);
+    if (pick === 'always') sb.keepOnHomeIp(p.site);
+    if (pick === 'try' || pick === 'always') {
+      const { noteRouteChoice } = await import('../homeip.ts');
+      if (pick === 'always') noteRouteChoice(p.site, 'careful');
+      await applyBrowserNetwork();
+    }
+    patchEvent(task.id, card.id, { answered: true, proposal: { ...p, choice: pick, setup: pick === 'setup' } });
+    if (sb.reportTicked(card)) {
+      const { queueSiteReport } = await import('../sitereport.ts');
+      queueSiteReport({ site: p.site, how: p.how, exit: p.exit });
+      activity(task.id, 'report', `Reported to Taskdesk: ${p.site} blocks the server browser`);
+    }
+    const name = userName();
+    const say = {
+      setup: `[Taskdesk: ${name} is setting up a home IP for ${p.host}. Go on with other steps; Taskdesk messages you once it is ready.]`,
+      try: `[Taskdesk: ${name} chose to try ${p.host} through the home IP: ${p.site} goes through it for the next 2 hours. Reload the page now and go on.]`,
+      always: `[Taskdesk: ${name} put ${p.site} on the home IP for good. Reload the page now and go on.]`,
+      no: `[Taskdesk: ${name} chose not now for ${p.host}. Do not try to get past its check another way; use browser_mac when you have it, or ask ${name} with ask_user to do that step in their own browser.]`,
+    }[pick];
+    if (say) void send(task.id, say, 'continue', 'system');
+    return { status: 200, body: { ok: true } };
+  }
   if (p.kind === 'dictation') {
     // Installing local speech to text as root: an admin's own click, never an agent.
     if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };
@@ -1450,6 +1481,16 @@ export function register(router: Router) {
           const pins = pinsAfter(task, ctx.person ?? '', on, Date.now());
           updateTask(task.id, { pins, pinned: null });
           return json(res, 200, { ok: true, pins });
+        }
+        if (action === 'card-tick') {
+          // A card's tickbox (a blocked-site card's Report to Taskdesk, siteblock.ts): the owner's own click only.
+          const notOwner = isMultiplayer() && (task.owner ?? null) !== ctx.person;
+          if (personOnly(ctx) || notOwner) return json(res, 403, { error: 'Only the owner of this task changes this, by their own click.' });
+          const ev = getEvents(task.id).find((e): e is AskEv => e.id === body.askId && e.kind === 'ask');
+          if (!ev?.tick) return json(res, 404, { error: 'No card with a tickbox here.' });
+          if (ev.answered || ev.closed) return json(res, 409, { error: 'This card was already answered.' });
+          patchEvent(task.id, ev.id, { tick: { ...ev.tick, on: body.on === true } });
+          return json(res, 200, { ok: true, on: body.on === true });
         }
         if (action === 'seen') {
           // Read (default) or marked unread for the person who asks (web/unread.ts): a view setting, no activity row.
