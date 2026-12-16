@@ -13,7 +13,7 @@ routes = [
 [[d1_databases]]
 binding = "DB"
 database_name = "taskdesk-site-reports"
-database_id = "00000000-0000-0000-0000-000000000000"  # set by `wrangler d1 create` (README, Deploy)
+database_id = "e9ec11fd-ed96-4a18-a3bf-7fe9595b6c2e"  # made by `wrangler d1 create` (README, Deploy)
 migrations_dir = "migrations"
 
 [triggers]
