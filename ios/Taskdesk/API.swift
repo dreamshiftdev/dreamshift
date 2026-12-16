@@ -39,6 +39,12 @@ struct ArchiveCounts: Decodable {
     var mine: Int?
 }
 
+/// What changed in the list since the one the app has (GET /api/tasks?delta=1, server/routes/router.ts jsonListBy).
+struct ListDelta: Decodable {
+    let changed: [TaskItem]
+    let gone: [String]
+}
+
 /// A page of the archive (GET /api/tasks/archive).
 struct ArchivePage: Decodable {
     var tasks: [TaskItem]
@@ -1699,11 +1705,20 @@ struct API {
 
     /// The list without the archive (server/tasklist.ts: slim, gzipped). `etag`: the list the app has; nil `tasks`
     /// means it did not change (a 304 without a body, the usual answer of the 4-second poll).
-    func tasks(etag: String? = nil) async throws -> (tasks: [TaskItem]?, etag: String?) {
+    /// `since`: the list the app has, the one `etag` names. The server then answers with only the tasks that changed
+    /// and the ids that left (`?delta=1`, server/routes/router.ts jsonListBy), put together with it here; an older
+    /// server, or one that no longer knows that list, answers with the whole list.
+    func tasks(etag: String? = nil, since have: [TaskItem]? = nil) async throws -> (tasks: [TaskItem]?, etag: String?) {
+        let delta = etag != nil && have != nil
         // `for=phone`: without the fields the app never reads (server tasklist.ts phoneTask), about half the size.
-        let r = try await exchange("/api/tasks?archived=none&for=phone", timeout: 10, ifNoneMatch: etag)
+        let r = try await exchange("/api/tasks?archived=none&for=phone\(delta ? "&delta=1" : "")", timeout: 10, ifNoneMatch: etag)
         if r.notModified { return (nil, r.etag ?? etag) }
-        return (try Perf.interval("list decode") { try JSONDecoder().decode([TaskItem].self, from: r.data) }, r.etag)
+        return (try Perf.interval("list decode") {
+            if delta, let have, r.data.first == UInt8(ascii: "{") {
+                return Store.applying(try JSONDecoder().decode(ListDelta.self, from: r.data), to: have)
+            }
+            return try JSONDecoder().decode([TaskItem].self, from: r.data)
+        }, r.etag)
     }
     func archiveCounts() async throws -> ArchiveCounts {
         try JSONDecoder().decode(ArchiveCounts.self, from: await send("/api/tasks/archive?counts=1&limit=1", timeout: 15))

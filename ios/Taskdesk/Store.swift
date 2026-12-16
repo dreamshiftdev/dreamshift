@@ -13,6 +13,8 @@ final class Store: ObservableObject {
     private var server: [TaskItem] = []
     /// The ETag of the list the app has (server/tasklist.ts): the 4-second poll sends it and mostly gets a 304.
     private var listEtag: String?
+    /// The list as the server last sent it (the one `listEtag` names): the next poll asks only for what changed since.
+    private var listed: [TaskItem]?
     /// The same for the to-dos, issues and Bots the poll reads with the list (routes/router.ts jsonCached): an unchanged
     /// one is a 304, nothing is decoded or set. `issuesEtag` is set by `loadIssues` too (Issues.swift).
     private var todosEtag: String?
@@ -658,11 +660,12 @@ final class Store: ObservableObject {
         var ok = false
         var changed = false
         do {
-            let got = try await api.tasks(etag: server.isEmpty ? nil : listEtag)
+            let got = try await api.tasks(etag: server.isEmpty ? nil : listEtag, since: listed)
             // Another server became current while this list loaded (Servers.swift): it is not the list on screen.
             guard pairing == api.pairing else { return false }
             listEtag = got.etag
             if let list = got.tasks {
+                listed = list
                 server = Store.mergeLoaded(server, list)
                 if let p = pairing, !p.isDemo { ListCache.save(list, for: p.label, me: me); touchedAt = Date() }
                 listIn = true
@@ -881,6 +884,19 @@ final class Store: ObservableObject {
         return out
     }
 
+    /// The list the app has with what changed since (`ListDelta`): changed tasks in place of their copies, new ones first
+    /// (the screens sort the list themselves), the gone ones out. Same rule as Android (TaskListMerge.applying).
+    nonisolated static func applying(_ d: ListDelta, to have: [TaskItem]) -> [TaskItem] {
+        var byId = Dictionary(d.changed.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let gone = Set(d.gone)
+        var seen = Set<String>()
+        var kept: [TaskItem] = []
+        kept.reserveCapacity(have.count + d.changed.count)
+        for t in have where !gone.contains(t.id) && seen.insert(t.id).inserted { kept.append(byId.removeValue(forKey: t.id) ?? t) }
+        let added = d.changed.filter { byId.removeValue(forKey: $0.id) != nil && seen.insert($0.id).inserted }
+        return added + kept
+    }
+
     /// Tasks loaded on their own (a page of the archive): added, or in place of an older copy (web/tasksync.ts mergeSome).
     /// Consumes each new id once so duplicate entries in a page never produce duplicate rows (#1006).
     nonisolated static func mergeSome(_ have: [TaskItem], _ got: [TaskItem]) -> [TaskItem] {
@@ -973,6 +989,7 @@ final class Store: ObservableObject {
 
     private func resetList() {
         listEtag = nil
+        listed = nil
         todosEtag = nil
         issuesEtag = nil
         issuesLoaded = false
