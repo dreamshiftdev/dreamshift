@@ -185,17 +185,47 @@ export function jsonCachedBy(req: http.IncomingMessage, res: http.ServerResponse
   return sendCached(req, res, body);
 }
 
-/** A list's recent versions for `jsonListBy` deltas: per key, per ETag (oldest first), each item's id and hash. */
-const snapshots = new Map<string, Map<string, Map<string, string>>>();
+/** A list's recent versions for `jsonListBy` deltas, by key: per ETag (oldest first), each item's id and hash, and
+ *  how many ids they hold together. Only for lists a client has asked a delta of (older apps poll others, e.g. the whole
+ *  list with its archive, and nobody could use theirs). */
+type Versions = { tags: Map<string, Map<string, string>>; entries: number };
+const snapshots = new Map<string, Versions>();
 /** How many versions of one list a client can be behind and still get only the changes (every agent step is one). */
 export const DELTA_VERSIONS = 64;
-/** The most ids kept in all snapshots together (~100 B each): past it the oldest versions of the fullest lists go. */
+/** The most ids kept in all snapshots together (~100 B each): past it the oldest versions of the list that keeps the
+ *  most ids go first. */
 export const DELTA_ENTRIES = 200_000;
 let snapshotEntries = 0;
-/** The current text of each item of a `jsonListBy` list, by key (to send the changed ones). */
+/** The current text of each item of a `jsonListBy` list that keeps versions, by key (to send the changed ones). */
 const items = new Map<string, { etag: string; ids: string[]; parts: string[]; hashes: string[] }>();
 const itemHash = (text: string) => crypto.createHash('sha1').update(text).digest('base64url').slice(0, 16);
 const bareTag = (t: string) => (t.startsWith('W/') ? t.slice(2) : t);
+
+function dropVersion(v: Versions, tag: string) {
+  const n = v.tags.get(tag)?.size ?? 0;
+  v.entries -= n;
+  snapshotEntries -= n;
+  v.tags.delete(tag);
+}
+
+/** Keeps this version of the list (`ids`, `hashes`) under its ETag, within DELTA_VERSIONS and DELTA_ENTRIES. */
+function keepVersion(key: string, tag: string, ids: string[], hashes: string[]) {
+  let v = snapshots.get(key);
+  if (!v) snapshots.set(key, (v = { tags: new Map(), entries: 0 }));
+  dropVersion(v, tag); // a list that came back to an earlier text is the newest again
+  const snap = new Map(ids.map((id, i) => [id, hashes[i]]));
+  v.tags.set(tag, snap);
+  v.entries += snap.size;
+  snapshotEntries += snap.size;
+  while (v.tags.size > DELTA_VERSIONS) dropVersion(v, v.tags.keys().next().value!);
+  // Over the budget (many people, long lists): the oldest version of the list that keeps the most ids, until under.
+  while (snapshotEntries > DELTA_ENTRIES) {
+    let most: Versions | undefined;
+    for (const m of snapshots.values()) if (m.tags.size > 1 && (!most || m.entries > most.entries)) most = m;
+    if (!most) break;
+    dropVersion(most, most.tags.keys().next().value!);
+  }
+}
 
 /**
  * jsonCachedBy for a list of items with an `id` (the task lists the phones poll), which also answers with only what
@@ -209,43 +239,30 @@ const bareTag = (t: string) => (t.startsWith('W/') ? t.slice(2) : t);
  */
 export function jsonListBy(req: http.IncomingMessage, res: http.ServerResponse, key: string, version: unknown, make: () => { id: string }[], delta: boolean, now = Date.now()): Promise<true> {
   let body = bodies.get(key);
-  if (!body || body.version !== version || now - body.at > CACHED_BODY_MS) {
+  // The first delta request of a list that keeps no versions yet builds it again, so it starts keeping them.
+  const keeps = delta || items.has(key);
+  if (!body || body.version !== version || now - body.at > CACHED_BODY_MS || (keeps && !items.has(key))) {
     if (bodies.size >= 500) bodies.clear();
     const list = make();
     const parts = list.map((t) => toWire(t));
-    const ids = list.map((t) => t.id);
-    // An item that did not change keeps its hash string, so the versions kept share it.
-    const prev = items.get(key);
-    const prevAt = new Map(prev?.ids.map((id, i) => [id, i]));
-    const hashes = parts.map((text, i) => {
-      const j = prevAt.get(ids[i]);
-      return j !== undefined && prev!.parts[j] === text ? prev!.hashes[j] : itemHash(text);
-    });
     body = { ...cachedText(`[${parts.join(',')}]`), version, at: now };
     bodies.set(key, body);
-    if (items.size >= 500) (items.clear(), snapshots.clear(), (snapshotEntries = 0));
-    items.set(key, { etag: body.etag, ids, parts, hashes });
-    let seen = snapshots.get(key);
-    if (!seen) snapshots.set(key, (seen = new Map()));
-    const tag = bareTag(body.etag);
-    const drop = (m: Map<string, Map<string, string>>, t: string) => {
-      snapshotEntries -= m.get(t)?.size ?? 0;
-      m.delete(t);
-    };
-    drop(seen, tag); // a list that came back to an earlier text is the newest again
-    seen.set(tag, new Map(ids.map((id, i) => [id, hashes[i]])));
-    snapshotEntries += ids.length;
-    while (seen.size > DELTA_VERSIONS) drop(seen, seen.keys().next().value!);
-    // Over the budget (many people, long lists): the oldest version of the list that keeps the most, until under.
-    while (snapshotEntries > DELTA_ENTRIES) {
-      let most: Map<string, Map<string, string>> | undefined;
-      for (const m of snapshots.values()) if (m.size > 1 && (!most || m.size > most.size)) most = m;
-      if (!most) break;
-      drop(most, most.keys().next().value!);
+    if (keeps) {
+      const ids = list.map((t) => t.id);
+      // An item that did not change keeps its hash string, so the versions kept share it.
+      const prev = items.get(key);
+      const prevAt = new Map(prev?.ids.map((id, i) => [id, i]));
+      const hashes = parts.map((text, i) => {
+        const j = prevAt.get(ids[i]);
+        return j !== undefined && prev!.parts[j] === text ? prev!.hashes[j] : itemHash(text);
+      });
+      if (items.size >= 500) (items.clear(), snapshots.clear(), (snapshotEntries = 0));
+      items.set(key, { etag: body.etag, ids, parts, hashes });
+      keepVersion(key, bareTag(body.etag), ids, hashes);
     }
   }
   const asked = String(req.headers['if-none-match'] ?? '').trim();
-  const had = delta && asked && !asked.includes(',') && bareTag(asked) !== bareTag(body.etag) ? snapshots.get(key)?.get(bareTag(asked)) : undefined;
+  const had = delta && asked && !asked.includes(',') && bareTag(asked) !== bareTag(body.etag) ? snapshots.get(key)?.tags.get(bareTag(asked)) : undefined;
   const cur = items.get(key);
   // With `delta` the same URL answers a delta or the whole list for the same ETag: a cache must keep neither.
   const cache = delta ? 'private, no-store' : undefined;

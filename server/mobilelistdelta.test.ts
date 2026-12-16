@@ -14,7 +14,10 @@ process.env.TASKDESK_DATA = path.join(dir, 'data');
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
-after(() => fs.rmSync(dir, { recursive: true, force: true }));
+after(() => {
+  store.flushTasks(); // written before the folder goes
+  fs.rmSync(dir, { recursive: true, force: true });
+});
 
 const { mobileHandler, mobileToken } = await import('./mobile.ts');
 const store = await import('./store.ts');

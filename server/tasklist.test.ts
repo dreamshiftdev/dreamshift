@@ -258,6 +258,33 @@ test('jsonListBy: with `delta` and the ETag of a recent version, only the change
     }
     assert.equal((await get('/?delta=1', { 'if-none-match': tag1 })).json instanceof Array, true);
     assert.equal(builds, 3 + DELTA_VERSIONS + 1, 'one build per version (1, 2, 3 and the loop)');
+
+    // A list nobody asked a delta of keeps no versions: its first delta request builds it once more, then deltas work.
+    let plainBuilds = 0;
+    let plainList = [task('p1'), task('p2'), task('p3')];
+    const plain = http.createServer((req, res) => void jsonListBy(req, res, 'k-plain', plainList.length, () => (plainBuilds++, plainList), new URL(req.url ?? '/', 'http://x').searchParams.get('delta') === '1', 1_000_000));
+    await new Promise<void>((r) => plain.listen(0, '127.0.0.1', r));
+    const pport = (plain.address() as { port: number }).port;
+    const pget = (path: string, headers: Record<string, string> = {}) =>
+      new Promise<{ status: number; etag: string; json: unknown }>((resolve, reject) => {
+        http.get({ host: '127.0.0.1', port: pport, path, headers }, (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, etag: String(res.headers.etag), json: chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null }));
+        }).on('error', reject);
+      });
+    try {
+      const old = await pget('/');
+      assert.equal(plainBuilds, 1);
+      const asked = await pget('/?delta=1', { 'if-none-match': old.etag });
+      assert.equal(asked.status, 304, 'the same list, so a 304');
+      assert.equal(plainBuilds, 2, 'built once more to keep its versions');
+      plainList = [...plainList, task('p4')];
+      const d = await pget('/?delta=1', { 'if-none-match': old.etag });
+      assert.deepEqual(d.json, { changed: [task('p4')], gone: [] });
+    } finally {
+      plain.close();
+    }
   } finally {
     srv.close();
   }
