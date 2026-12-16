@@ -1,4 +1,7 @@
 import { PHONE_QUERY, useMedia } from "./useMedia.ts";
+import { BotDetails, BotTopBento, type BentoViewKind } from "./BotDetails.tsx";
+import type { AskGoal } from "./BotGoal.tsx";
+import { expression } from "./botface.ts";
 import { ariaKeys, keyText, isPanelKey, modKey } from "./keys.ts";
 import { environmentsAction } from "./envaction.ts";
 import { setCustomKeys, type KeyAction } from "./keymap.ts";
@@ -52,7 +55,7 @@ import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { joinSaid, type Dictated } from "./voicetext.ts";
 import { I } from "./icons.tsx";
 import { ROW_WORD_TEXT, rowKind, rowMark, rowMarkText, rowWord } from "./rowstatus.ts";
-import { BotFace } from "./BotFace.tsx";
+import { BotFace, followBotPointer, startBotRowHover, stopBotPointer, stopBotRowHover } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
 import { agoText } from "./ago.ts";
 import { splitIssueKey } from "./issuekey.ts";
@@ -142,16 +145,15 @@ import { insertSnippetCommand, requestNewSnippet, saveSnippetCommand, SNIPPET_NE
 import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./TaskPages.tsx";
 import { SidePane } from "./Side.tsx";
 import { clampShare, openTodoCount, readSide } from "./side.ts";
-import { withFace } from "./botface.ts";
 import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
-import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
+import { BotSettings, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { archivedBots, botsBehind } from "./botlist.ts";
 import type { BuildExtra } from "./HireBot.tsx";
 import { Badge, Button, CloseX, Count, Dot, Empty, IconButton, Notice, Segmented, Select, SetRowsSkeleton, SidebarRow, StatusMark, Kbd } from "./ui.tsx";
 import { ChatSkeleton, SidebarDrawersSkeleton, SidebarTasksSkeleton } from "./skeletons.tsx";
 import { CHAT_STEPS, chatStepsMode, chatStepsOf, type ChatSteps } from "./turnfold.ts";
 import { Input } from "./components/ui/input.tsx";
-import { FolderHead, MAX_FOLDER_DEPTH } from "./BotFolders.tsx";
+import { FolderHead, MAX_FOLDER_DEPTH, NewBotFolderPopover } from "./BotFolders.tsx";
 import { builderPrompt } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
 import { parseRoute, routeHash, sameRoute, settingsSection, type Route } from "./route.ts";
@@ -1276,6 +1278,7 @@ export function App() {
       return [];
     }
   });
+  const [newBotFolderAt, setNewBotFolderAt] = useState<{ x: number; y: number } | null>(null);
   const saveBotFolders = useCallback((paths: string[]) => {
     setBotFolders(paths);
     try {
@@ -1334,7 +1337,7 @@ export function App() {
   }, [connected]);
   // The details panel: open by default on a wide screen (room for it next to the chat), else closed; the person's
   // own toggle is kept per device (`panelPick`; the older `panel` key was written on every start, so it is not a pick).
-  const [panel, setPanel] = useState(() => {
+  const [taskPanel, setTaskPanel] = useState(() => {
     const pick = store.get("panelPick");
     return pick ? pick === "1" : window.matchMedia("(min-width: 1440px)").matches;
   });
@@ -1399,8 +1402,6 @@ export function App() {
     return at;
   });
   previewsRef.current = previews;
-  const panelRef = useRef(panel);
-  panelRef.current = panel;
   /** A task's panel before it has an entry of its own: closed. Its kept preview address stays for V and the chip, but
    *  it does not open the panel (it did, and a page hidden with the panel's × kept coming back). */
   const panelDefault = useCallback((_taskId: string): PanelTabs => CLOSED, []);
@@ -2561,8 +2562,8 @@ export function App() {
 
   useEffect(() => {
     if (panelFirst.current) panelFirst.current = false;
-    else store.set("panelPick", panel ? "1" : "0");
-  }, [panel]);
+    else store.set("panelPick", taskPanel ? "1" : "0");
+  }, [taskPanel]);
   // A Bot's work list (WorkList.tsx): open the panel, then its tab (after the panel has drawn).
   const openWork = (tab: WorkTab, add = false) => {
     uiPanelRef.current(true);
@@ -3053,6 +3054,17 @@ export function App() {
   // Side chat tab (the effect further down moves the selection). On a phone it stays a chat of its own with tabs on top.
   const sideMove = !phone && !inboxThread ? sideRedirect(taskOpen, tasksAll) : null;
   const task = sideMove ? sideMove.main : taskOpen;
+  // On wide screens the Bot Bento sidebar is always open by default; on narrow/phone screens it stays closed until tapped.
+  const wideDetails = useMedia("(min-width: 981px)");
+  const botId = task?.bot && !task.channel ? task.id : null;
+  const [botPanel, setBotPanel] = useState<{ id: string; open: boolean } | null>(null);
+  const [botInitialView, setBotInitialView] = useState<{ view: BentoViewKind; param?: string; nonce: number } | null>(null);
+  useEffect(() => setBotPanel(null), [botId]);
+  const panel = botId ? (botPanel?.id === botId ? botPanel.open : wideDetails) : taskPanel;
+  const setPanel = useCallback((show: boolean) => {
+    if (botId) setBotPanel({ id: botId, open: show });
+    else setTaskPanel(show);
+  }, [botId]);
   // The open task's handlers act on it unless they get another one (the side chat in the side panel).
   const selTask = task;
   // An Inbox thread's session shows beside the thread: its chat is one of the chats App draws for (watchChats).
@@ -3201,10 +3213,21 @@ export function App() {
     },
     [tasksAll],
   );
-  // Bots (web/Bots.tsx): their stats from GET /api/bots, the All Bots board (G B), Hire (⇧N) and a Bot's settings (⇧G).
-  const botsBoard = route.page === "bots";
-  // Leaving the board (a task opens) is a step of its own: Back comes back to the board.
-  const setBotsBoard = useCallback((v: boolean) => (v ? go({ page: "bots" }) : routeRef.current.page === "bots" && go({ page: "home" })), [go]);
+  // Bots (web/Bots.tsx): their stats from GET /api/bots, Hire (⇧N) and a Bot's settings (⇧G).
+  const botsBoard = false;
+  const setBotsBoard = useCallback((_v: boolean) => {
+    if (routeRef.current.page === "bots") go({ page: "home" }, true);
+  }, [go]);
+  useEffect(() => {
+    if (route.page === "bots") {
+      setSideMode("bots");
+      if (phone) {
+        setPhoneTab("bots");
+        setPhoneChat(false);
+      }
+      go({ page: "home" }, true);
+    }
+  }, [route.page, phone, go]);
   const hire = route.page === "hire" ? { start: TEMPLATES.find((t) => t.id === route.template) } : null;
   const setHire = useCallback((h: { start?: BotTemplate } | null) => (h ? go({ page: "hire", ...(h.start ? { template: h.start.id } : {}) }) : closePage("hire")), [go, closePage]);
   const botEdit = route.page === "bot" ? route.id : null;
@@ -3268,8 +3291,11 @@ export function App() {
   };
   const showBoard = () => {
     (document.activeElement as HTMLElement | null)?.blur?.();
-    setCreating(false);
-    setBotsBoard(true);
+    setSideMode("bots");
+    if (phone) {
+      setPhoneTab("bots");
+      setPhoneChat(false);
+    }
   };
   const [groupNames, setGroupNames] = useState<string[]>([]);
   useEffect(() => {
@@ -3319,20 +3345,41 @@ export function App() {
     setSelected(t.id);
     setPhoneChat(true);
   };
-  // Hire a Bot: the new task's agent drafts what the person left open, makes the task a Bot and sets it up.
+  // Open the saved Bot as soon as creation returns. Its first turn proposes the setup in the chat.
   // Its files are listed under the first message; a voice message's transcript comes at its end (like a new task's).
   const buildBot = async (want: string, start: BotTemplate | undefined, extra: BuildExtra) => {
     const id = newTaskId();
     const voice = extra.rec ? (await api.voice(extra.rec.wav)).id : undefined;
-    const prompt = await extra.compose(builderPrompt(id, want, companiesOf(myBots), start, unitsOf(myBots), !!voice, extra.chosen));
-    const t = await api.create({ id, prompt, cwd: extra.cwd || "~", model: "auto", provider: "auto", ...(voice ? { voice } : {}) });
+    const jobText = want.trim() || (start ? tr(start.job) : "");
+    const botName = extra.chosen.name?.trim() || (start ? tr(start.name) : "New Bot");
+    const prompt = await extra.compose(jobText || tr("Set up as my Bot."));
+    const t = await api.create({
+      id,
+      prompt,
+      cwd: extra.cwd || "~",
+      model: "auto",
+      provider: "auto",
+      ...(voice ? { voice } : {}),
+      bot: {
+        name: botName,
+        ...(extra.chosen.face ? { face: extra.chosen.face } : {}),
+        job: jobText || tr("Help me with recurring work."),
+        level: extra.chosen.level ?? 3,
+        ...(extra.chosen.budget !== undefined ? { budget: extra.chosen.budget } : {}),
+        ...(extra.chosen.team ? { team: extra.chosen.team } : {}),
+        ...(extra.chosen.manager ? { manager: extra.chosen.manager } : {}),
+        ...(extra.chosen.notify ? { notify: extra.chosen.notify } : {}),
+        ...(extra.chosen.company ? { company: extra.chosen.company } : {}),
+        ...(extra.chosen.unit ? { unit: extra.chosen.unit } : {}),
+      },
+    });
     // Z: the new Bot's task stops and goes (like a new task's, startTask).
     record(tr("Hired a Bot"), async () => {
       await api.action(t.id, "stop").catch(() => {});
       await api.action(t.id, "delete");
     });
     go({ page: "home" }, true);
-    flash(tr("Your Bot is setting itself up: it picks its name and face and asks only what it can't find out."));
+    setSideMode("bots");
     // The new task is not in the list yet: put it in now, so its tab opens and the selection does not move on to
     // another task before the next list comes (#1185).
     setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));
@@ -4092,9 +4139,11 @@ export function App() {
   // Rename gives every Bot in the folder (and its subfolders) the new path; Delete moves them one folder up.
   const inFolder = (path: string, p: string) => p === path || p.startsWith(`${path} / `);
   const addBotFolder = (parent: string, name: string) => {
-    const path = `${parent} / ${name}`;
+    const cleanName = name.replace(/\//g, " ").trim();
+    if (!cleanName) return;
+    const path = parent ? `${parent} / ${cleanName}` : cleanName;
     if (!botFolders.includes(path)) saveBotFolders([...botFolders, path]);
-    if (shutBotProjects.includes(parent)) toggleBotProject(parent);
+    if (parent && shutBotProjects.includes(parent)) toggleBotProject(parent);
   };
   const renameBotFolder = (path: string, name: string) => {
     const to = [...path.split(" / ").slice(0, -1), name].join(" / ");
@@ -4409,7 +4458,6 @@ export function App() {
   besideShown.current = besideSettings;
   // The right panel (RightPanel.tsx): the open task's tabs, only the tools that are there now. Details needs the
   // room of a wide window (it was hidden below 980 px before); the setup chat has its checklist instead.
-  const wideDetails = useMedia("(min-width: 981px)");
   const toolThere = (id: TabId): boolean => {
     if (!task) return id === "browser" && browserDockMode;
     const tool = toolOf(id);
@@ -4619,8 +4667,8 @@ export function App() {
       return;
     }
     if (t) setSide(false);
-    setPanel((p) => !p);
-  }, [changePanel]);
+    setPanel(!panel || besideSettings || side);
+  }, [changePanel, panel, besideSettings, side, setPanel]);
   // The agent's `ui` panel action: the open task's Details tab on or off.
   const uiPanelRef = useRef((show: boolean) => void show);
   uiPanelRef.current = (show: boolean) => {
@@ -4670,7 +4718,7 @@ export function App() {
       if (tool === "files" && instOf(id) > 1) dropFiles(instKey(t, id));
       changePanel(t, (s) => keepOnly(closeTab(s, id), toolThereRef.current));
     }
-  }, [changePanel, setPreviewFor, closeShell, setPreviewList]);
+  }, [changePanel, setPreviewFor, closeShell, setPreviewList, setPanel]);
   const closeActiveTab = useCallback(() => {
     if (panelActiveRef.current) closeToolTab(panelActiveRef.current);
   }, [closeToolTab]);
@@ -6087,14 +6135,11 @@ export function App() {
       },
       {
         id: "bots",
-        label: tr("All Bots"),
+        label: tr("Bots"),
         group: "Taskdesk",
         keys: "G B",
         when: botsShown,
-        run: () => {
-          setCreating(false);
-          setBotsBoard(true);
-        },
+        run: () => showBoard(),
       },
       {
         id: "hire-bot",
@@ -7637,11 +7682,19 @@ export function App() {
     setPhoneChat(true);
     return true;
   };
+  const askGoal: AskGoal = (text, baselineId) => reply(
+    baselineId
+      ? tr("Measure the baseline for the existing goal {goal} (ID {id}). Use its saved measurement definition and source. If available, fill the same draft with the baseline action. Leave tracking off.", { goal: text, id: baselineId })
+      : tr("Propose a measurable Bot goal and check its baseline. Wait for my approval before tracking or optimizing. Goal: {goal}", { goal: text }),
+    "continue", undefined, undefined, task ?? undefined,
+  );
   const chatEl = task ? (
     <Chat
       stepsMode={stepsMode}
       key={task.id}
       task={task}
+      onBotDetails={botId ? togglePanel : undefined}
+      botDetailsExpanded={!!botId && (wideDetails ? detailsShown : panel)}
       setupSession={setupTaskOpen}
       events={events[task.id]}
       loadError={evErrors[task.id]}
@@ -7701,7 +7754,7 @@ export function App() {
       }
       onSwitchAccount={() => setAccounts(true)}
       onMoveTask={placesShown && !task.incognito && canDo(task, "place") ? () => setPlacesOpen(true) : undefined}
-      top={(() => {
+      top={() => {
         const b = task.bot || task.channel ? bots.find((x) => x.id === task.id) : undefined;
         const activeSched = !task.bot && !task.channel ? (task.workflow?.jobs ?? []).filter((j) => !j.paused) : [];
         const firstJob = activeSched[0];
@@ -7747,8 +7800,19 @@ export function App() {
             onClose={(t) => (t.id === task.id ? void archive() : void mutate(t.id, patches.archive(), () => api.action(t.id, "archive")).catch((e) => flash((e as Error).message)))}
           />
         );
-        return b || schedStrip || tabs ? (
+        const botTop = botId && !wideDetails && !detailsHere ? (
+          <BotTopBento
+            task={task}
+            stats={bots.find((x) => x.id === task.id)}
+            onExpand={(view, param) => {
+              setBotInitialView(view ? { view, param, nonce: Date.now() } : null);
+              setPanel(true);
+            }}
+          />
+        ) : null;
+        return botTop || b || schedStrip || tabs ? (
           <>
+            {botTop}
             {b && (
               <div className="bot-tiles-wrap">
                 <BotTiles b={b} now={now} onSettings={() => (b.channel === "inbox" ? openInboxChannels() : b.channel ? setSettings(assistantSection()) : setBotEdit(task.id))} />
@@ -7758,7 +7822,7 @@ export function App() {
             {tabs}
           </>
         ) : undefined;
-      })()}
+      }}
       parent={(() => {
         const by = task.createdBy;
         const id = by && by.kind !== "person" ? by.taskId : null;
@@ -7858,10 +7922,8 @@ export function App() {
         setPhoneChat(true);
       }}
     />
-  ) : hire ? (
-    <HireBot key={hire.start?.id ?? "new"} start={hire.start} companies={companyChoices} units={unitsOf(myBots)} onClose={() => setHire(null)} onBuild={buildBot} />
   ) : botEditTask ? (
-    <BotSettings key={botEditTask.id} task={botEditTask} companies={companyChoices} units={unitsOf(myBots)} onClose={() => setBotEdit(null)} flash={flash} />
+    <BotSettings key={botEditTask.id} task={botEditTask} onClose={() => setBotEdit(null)} flash={flash} />
   ) : inboxPage && !inboxOn ? (
     featuresLoaded ? (
       <Empty page icon={<I.tray />} title={tr("Inbox is turned off")}>
@@ -8061,7 +8123,6 @@ export function App() {
       const run = nextRun(t);
       const theirs = mp && !isMine(t);
       const shown = splitIssueKey(serverText(t.title));
-      // A Bot's task: its face in a tile instead of in the title, its name in the second line, a tinted row.
       const face = t.bot?.face?.trim();
       // A Bot's row always carries the Bot's name (its tasks' own titles change with each wake-up).
       const title = t.bot?.name?.trim() || (face && shown.title.startsWith(face) ? shown.title.slice(face.length).trim() : shown.title);
@@ -8134,6 +8195,10 @@ export function App() {
             e.preventDefault();
             setRowMenu({ x: e.clientX, y: e.clientY, taskId: t.id });
           }}
+          onPointerEnter={t.bot ? startBotRowHover : undefined}
+          onPointerMove={t.bot ? followBotPointer : undefined}
+          onPointerLeave={t.bot ? stopBotRowHover : undefined}
+          onPointerCancel={t.bot ? stopBotRowHover : undefined}
           className={`srow ${boldRow(t, pinWho(), t.id === rowSel) ? "unread" : ""} ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${offeredToMe(t, myId()) ? "offer" : ""} ${isCurrentChat ? "sel" : ""} ${!drawer && !botsMode && v !== listTab && !(listTab === "input" && v === "working" && !workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}${rowDrop}`}
           aria-current={isCurrentChat ? "true" : undefined}
           data-k={rowKind(t, v, needsYou(t))}
@@ -8148,10 +8213,13 @@ export function App() {
         >
           {isCurrentChat && <span className="srow-selection" aria-hidden="true" />}
           {botDrag && <span className="srow-grip" aria-hidden="true"><I.grip /></span>}
-          {offeredToMe(t, myId()) ? <span className="srow-offer-mark" aria-hidden="true"><I.handover /></span> : <StatusMark className="row-mark" state={mark} label={markText} title={markText} />}
+          {t.bot ? (
+            <span className="srow-face" aria-hidden="true">
+              <BotFace state={expression(t)} face={face || "🤖"} size={32} rowHover />
+            </span>
+          ) : offeredToMe(t, myId()) ? <span className="srow-offer-mark" aria-hidden="true"><I.handover /></span> : <StatusMark className="row-mark" state={mark} label={markText} title={markText} />}
           <span className="srow-text">
             <span className="srow-title">
-              {t.bot && <span className="srow-face" aria-hidden="true">{face ? <BotFace face={face} /> : <I.bot />}</span>}
               {isPriority(t, now) && (
                 <span className="srow-prio" title={priorityLeft(t, now) ? tr("Priority, {time} left · ⇧X to change", { time: priorityLeft(t, now) ?? "" }) : tr("Priority · ⇧X to change")} aria-label={tr("Priority")}>
                   <I.zap />
@@ -8178,7 +8246,7 @@ export function App() {
             </span>
           )}
           {((t.bot && anyTimerRow) || (t.busy && t.turnStartedAt && !t.placeWait)) && <span className="srow-col srow-tm">{t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}</span>}
-          {t.bot && <span className="srow-col srow-bt" title={t.bot.name || tr("Bot")}>{face ? <BotFace face={face} size={14} /> : <I.bot />}</span>}
+          {t.bot && (mark === "question" || mark === "error" || mark === "limit" || mark === "passkey") && <StatusMark className="row-mark" state={mark} label={markText} title={markText} />}
           {t.channel === "inbox" && inboxSourceOf.get(t.id) && (
             <span className="srow-col srow-chan">
               <InboxBadge channel={inboxSourceOf.get(t.id)!.channel} connector={inboxSourceOf.get(t.id)!.connector} account={inboxSourceOf.get(t.id)!.account} small />
@@ -8248,34 +8316,7 @@ export function App() {
             </span>
           )}
           {botsMode && t.bot && !isEndedBot(t) && !t.channel && (
-            // Active Bot row in Bots tab: Edit settings, End Bot (stops & moves to Ended Bots), and More (Rename, Pin, Later, Mark read/unread, Delete).
             <span className="srow-acts">
-              <span
-                role="button"
-                tabIndex={-1}
-                className="srow-pin"
-                aria-label={tr("Edit settings")}
-                data-tip={`${tr("Edit settings")} · ⇧G`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setBotEdit(t.id);
-                }}
-              >
-                <I.gear />
-              </span>
-              <span
-                role="button"
-                tabIndex={-1}
-                className="srow-pin"
-                aria-label={tr("End Bot")}
-                data-tip={tr("End Bot")}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  endBotRow(t);
-                }}
-              >
-                <I.stop />
-              </span>
               <span
                 role="button"
                 tabIndex={-1}
@@ -8560,9 +8601,13 @@ export function App() {
                 {
                   value: "bots" as const,
                   tip: `${tr("Bots")} · G B`,
+                  onPointerEnter: followBotPointer,
+                  onPointerMove: followBotPointer,
+                  onPointerLeave: stopBotPointer,
+                  onPointerCancel: stopBotPointer,
                   label: (
                     <>
-                      <I.bot />
+                      <BotFace face="g:smile" size={19} rowHover />
                       {tr("Bots")}
                     </>
                   ),
@@ -8570,30 +8615,6 @@ export function App() {
               ]}
             />
             {botsMode ? <SideSort sidebar={{ ...sidebarSort, sort: botSort }} onChange={(x) => setBotSort(x.sort)} who={who} onWho={setWho} showWho={mp && !onlyMine} bots /> : <SideSort sidebar={sidebarSort} onChange={saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} />}
-          </div>
-        )}
-        {botsMode && !query.trim() && (
-          <div className="side-bots-bar">
-            <Button
-              variant="ghost"
-              size={phone ? "md" : "sm"}
-              className="side-bots-btn"
-              onClick={() => setHire({})}
-              tip={`${tr("New Bot")} · ⇧N`}
-            >
-              <I.plus />
-              <span>{tr("New Bot")}</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size={phone ? "md" : "sm"}
-              className={`side-bots-btn${botsBoard && !creating ? " on" : ""}`}
-              onClick={showBoard}
-              tip={`${tr("Manage Bots")} · G B`}
-            >
-              <I.sliders />
-              <span>{tr("Manage Bots")}</span>
-            </Button>
           </div>
         )}
         {TABS.find((t) => t.id === tab)?.icon && (
@@ -8689,7 +8710,18 @@ export function App() {
             onClose={() => setFolderPick(null)}
           />
         )}
-        <div className="side-list" ref={sideListRef} onScroll={checkListCut}>
+        <div
+          className="side-list"
+          ref={sideListRef}
+          onScroll={checkListCut}
+          onContextMenu={(e) => {
+            if (botsMode && !query.trim() && botSort !== "list" && e.target === e.currentTarget) {
+              e.preventDefault();
+              setNewBotFolderAt({ x: e.clientX, y: e.clientY });
+            }
+          }}
+        >
+          <NewBotFolderPopover at={newBotFolderAt} onCreate={(name) => addBotFolder("", name)} onClose={() => setNewBotFolderAt(null)} />
           {!loaded ? (
             <SidebarTasksSkeleton rows={6} label={tr("Loading")} />
           ) : botsMode && !query.trim() ? (
@@ -8722,7 +8754,7 @@ export function App() {
                   return n;
                 };
                 for (const t of [...fixedBotTasks, ...restBots]) nodeFor(botPathOf(t)).rows.push(t);
-                for (const f of botFolders) if (nodes.has(f.split(" / ")[0])) nodeFor(f);
+                for (const f of botFolders) nodeFor(f);
                 const projOrder = [
                   ...(nodes.has(PERSONAL_PROJECT) && !sidebarSort.projects.some((p) => p.name === PERSONAL_PROJECT) ? [PERSONAL_PROJECT] : []),
                   ...sidebarSort.projects.map((p) => p.name).filter((n) => nodes.has(n)),
@@ -8731,61 +8763,15 @@ export function App() {
                 ];
                 const countOf = (n: BotFolder): number => n.rows.length + n.kids.reduce((a, k) => a + countOf(k), 0);
                 const folderNode = (n: BotFolder, depth: number): ReactNode => {
+                  if (n.path === NO_FOLDER) {
+                    return <div key={n.path} className="side-bot-group-list">{n.rows.map((t) => rowFor(t, null, false, n.path))}</div>;
+                  }
                   const open = !shutBotProjects.includes(n.path);
-                  const label = n.path === NO_FOLDER ? tr(NO_FOLDER) : n.path === PERSONAL_PROJECT ? tr("Personal") : n.name;
+                  const label = n.path === PERSONAL_PROJECT ? tr("Personal") : n.name;
                   const isProjDrop = botDrop?.kind === "project" && botDrop.name === n.path;
                   const kids = [...n.kids].sort((a, b) => a.name.localeCompare(b.name));
                   return (
                     <div key={n.path} className={`side-bot-group${open ? " open" : ""}${depth ? " sub" : ""}`} style={{ "--depth": depth } as CSSProperties}>
-                      {n.path === NO_FOLDER ? (
-                        <div className={`side-bot-group-head${isProjDrop ? " drop" : ""}`}>
-                          {/* design-lint: allow a sidebar folder/drawer head toggle, styled like the sidebar rows (css/sidebar-sections.css) */}
-                          <button
-                            type="button"
-                            className="side-bot-group-toggle"
-                            aria-expanded={open}
-                            title={undefined}
-                            onDragOver={(e) => {
-                              if (!e.dataTransfer.types.includes("text/x-taskdesk-bot")) return;
-                              e.preventDefault();
-                              setBotDrop((cur) => (cur?.kind === "project" && cur.name === n.path ? cur : { kind: "project", name: n.path }));
-                              if (!open && springOpen.current?.path !== n.path) {
-                                endSpring();
-                                springOpen.current = {
-                                  path: n.path,
-                                  timer: window.setTimeout(() => {
-                                    springOpen.current = null;
-                                    toggleBotProject(n.path);
-                                    window.setTimeout(checkListCut, 240);
-                                  }, 700),
-                                };
-                              }
-                            }}
-                            onDragLeave={(e) => {
-                              if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-                              if (springOpen.current?.path === n.path) endSpring();
-                              setBotDrop((cur) => (cur?.kind === "project" && cur.name === n.path ? null : cur));
-                            }}
-                            onDrop={(e) => {
-                              endSpring();
-                              const id = e.dataTransfer.getData("text/x-taskdesk-bot");
-                              if (!id) return;
-                              e.preventDefault();
-                              setBotDrop(null);
-                              moveBotToProject(id, n.path === NO_FOLDER ? "" : n.path);
-                            }}
-                            onClick={() => {
-                              toggleBotProject(n.path);
-                              window.setTimeout(checkListCut, 240);
-                            }}
-                          >
-                            <span className="side-bot-group-icon"><I.folder /></span>
-                            <span className="side-bot-group-label">{label}</span>
-                            <span className="side-drawer-n thin">{countOf(n)}</span>
-                            <span className="side-drawer-chev"><I.chevron /></span>
-                          </button>
-                        </div>
-                      ) : (
                         <FolderHead
                           path={n.path}
                           className={`side-bot-group-head${isProjDrop ? " drop" : ""}`}
@@ -8800,7 +8786,7 @@ export function App() {
                             type="button"
                             className="side-bot-group-toggle"
                             aria-expanded={open}
-                            title={n.path === NO_FOLDER ? undefined : n.path.split(" / ").join(" › ")}
+                            title={n.path.split(" / ").join(" › ")}
                             onDragOver={(e) => {
                               if (!e.dataTransfer.types.includes("text/x-taskdesk-bot")) return;
                               e.preventDefault();
@@ -8828,7 +8814,7 @@ export function App() {
                               if (!id) return;
                               e.preventDefault();
                               setBotDrop(null);
-                              moveBotToProject(id, n.path === NO_FOLDER ? "" : n.path);
+                              moveBotToProject(id, n.path);
                             }}
                             onClick={() => {
                               toggleBotProject(n.path);
@@ -8841,7 +8827,6 @@ export function App() {
                             <span className="side-drawer-chev"><I.chevron /></span>
                           </button>
                         </FolderHead>
-                      )}
                       <div className="side-drawer-body" aria-hidden={!open}>
                         <div className="side-drawer-inner">
                           <div className="side-bot-group-list">
@@ -8952,6 +8937,20 @@ export function App() {
               );
             })}
           </nav>
+        )}
+        {botsMode && !query.trim() && (
+          <div className="side-bots-bar">
+            <Button
+              variant="ghost"
+              size={phone ? "md" : "sm"}
+              className="side-bots-btn"
+              onClick={() => setHire({})}
+              tip={`${tr("New Bot")} · ⇧N`}
+            >
+              <I.plus />
+              <span>{tr("New Bot")}</span>
+            </Button>
+          </div>
         )}
         {!loaded && (botsMode || !phone) && <SidebarDrawersSkeleton botsMode={botsMode} />}
         {loaded && !query.trim() && (botsMode || !phone) && (() => {
@@ -9115,9 +9114,17 @@ export function App() {
               </span>
               {tr("Chats")}
             </button>
-            <button type="button" className={phoneTab === "bots" ? "on" : ""} onClick={() => setPhoneTab("bots")}>
+            <button
+              type="button"
+              className={phoneTab === "bots" ? "on" : ""}
+              onClick={() => setPhoneTab("bots")}
+              onPointerEnter={followBotPointer}
+              onPointerMove={followBotPointer}
+              onPointerLeave={stopBotPointer}
+              onPointerCancel={stopBotPointer}
+            >
               <span className="pt-icon">
-                <I.bot />
+                <BotFace face="g:smile" size={19} rowHover />
                 {loaded && botsNeedCount > 0 && <span className="pt-badge">{botsNeedCount}</span>}
               </span>
               {tr("Bots")}
@@ -9178,18 +9185,6 @@ export function App() {
             }}
           />
           </>
-        ) : botsBoard && botsShown ? (
-          <>
-          {phone && (
-            <header className="phone-new-head">
-              <Button variant="ghost" size="sm" className="phone-back" onClick={() => setBotsBoard(false)} aria-label={tr("Back to the Bots")}>
-                <I.back />
-                <span>{tr("Bots")}</span>
-              </Button>
-            </header>
-          )}
-          <BotsBoard bots={inboxOn ? myBots : myBots.filter((b) => b.channel !== "inbox")} archived={archivedBots(tasks, bots, mp ? myBot : undefined)} now={now} onOpen={openBot} onHire={(t) => setHire({ start: t })} onSettings={(id) => setBotEdit(id)} onAssistant={() => setSettings(assistantSection())} onManager={inboxOn ? openInboxChannels : undefined} folderActions={{ folders: botFolders, add: addBotFolder, rename: renameBotFolder, remove: deleteBotFolder }} />          </>
-
         ) : inboxOn && inboxThread && inbox && !task ? (
           <div className={`ib-split ${inbox.threads.some((t) => t.id === inboxThread) ? "" : "solo"}`}>
             <InboxThreadPane id={inboxThread} data={inbox} now={now} flash={flash} onBack={() => go({ page: "inbox" }, true)} onOpen={(id) => go({ page: "inbox", thread: id }, true)} />
@@ -9335,7 +9330,22 @@ export function App() {
           </div>
         ))}
       </RightPanel>
-      {detailsHere && task && (
+      {hire && <HireBot key={hire.start?.id ?? "new"} start={hire.start} companies={companyChoices} units={unitsOf(myBots)} onClose={() => setHire(null)} onBuild={buildBot} />}
+      {botId && task && (detailsHere || (panel && !wideDetails && !pageView && !creating && (!phone || phoneChat))) && (
+        <BotDetails
+          key={task.id}
+          task={task}
+          stats={bots.find((b) => b.id === task.id)}
+          sheet={!wideDetails}
+          initialView={botInitialView}
+          onClose={() => {
+            setPanel(false);
+            setBotInitialView(null);
+          }}
+          ask={askGoal}
+        />
+      )}
+      {detailsHere && !botId && task && (
         <Panel
           task={task}
           events={events[task.id]}

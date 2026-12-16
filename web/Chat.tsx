@@ -1,8 +1,10 @@
 import { Camera } from "./Camera.tsx";
 // The conversation of one task, laid out like Claude Code desktop.
+import { expression } from "./botface.ts";
 import { ariaKeys } from "./keys.ts";
-import { withFace } from "./botface.ts";
-import { BotFace, parseFace } from "./BotFace.tsx";
+import { botTitleText } from "./botface.ts";
+import { ChatGraph, useChatGraph } from "./BotGoal.tsx";
+import { BotFace, followBotPointer, stopBotPointer } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { dropRef, goneRefs, imageRef, insertRef, refParts, splitAttachments } from "./imagerefs.ts";
 import { DictationState, HoldBar, useDictationBox, useHoldMark, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceRetryKey } from "./Voice.tsx";
@@ -1686,12 +1688,13 @@ export function Chat(props: {
   onSwitchAccount: () => void;
   /** Multiplayer: the task whose agent (or workflow) started this one. */
   parent?: { id: string; title: string };
-  /** The task's artifact preview the person closed: the header shows a chip that opens it again (same as V). */
   onOpenTask?: (id: string) => boolean | void;
   onOpenDiff?: (path: string) => void;
   onMoveTask?: () => void;
-  /** Shown right under the header: a Bot's stat tiles (web/Bots.tsx). */
-  top?: ReactNode;
+  /** Shown right under the header: channel tiles, schedule or side chats. */
+  top?: ReactNode | (() => ReactNode);
+  onBotDetails?: () => void;
+  botDetailsExpanded?: boolean;
   /** A side chat in the side panel's Side chat tab (App.tsx): no header (the tab strip above names it), its own reply
    *  box, and the app's chat keys only while the person works in it (chatowner.ts). */
   embedded?: boolean;
@@ -2185,6 +2188,8 @@ export function Chat(props: {
 
   const { composing, onOpenComposer } = props;
   const [titleOpen, setTitleOpen] = useState(false);
+  const graph = useChatGraph(task);
+  const titleBot = props.onBotDetails && !renaming ? task.bot : null;
   const prevDraft = useRef(draft);
   // An image added puts "[image #n]" in at the cursor (or at the end), a removed one takes it out (imagerefs.ts).
   const pickNote = useRef("");
@@ -2469,6 +2474,18 @@ export function Chat(props: {
     return !last || last.kind === "user";
   }, [events]);
 
+  // A new Bot opens straight to its chat while it prepares its first reply.
+  const botStarting = useMemo(() => {
+    if (!task.bot) return false;
+    let messages = 0;
+    for (const event of events ?? []) {
+      if (event.hidden) continue;
+      if (event.kind === "assistant" || event.kind === "ask" || event.kind === "done") return false;
+      if (event.kind === "user" && event.by !== "system" && ++messages > 1) return false;
+    }
+    return true;
+  }, [events, task.bot]);
+
   // The turn answers an "Explain" click: the open card stays below, the label says what runs.
   const explaining = useMemo(() => {
     const last = [...(events ?? [])].reverse().find((e): e is Ev<"user"> => e.kind === "user" && e.by !== "system");
@@ -2597,7 +2614,9 @@ export function Chat(props: {
           <Ticking on={task.busy} turn={task.turnStartedAt}>{(now) => (
           <div className="working">
             <span>
-              {task.status === "working"
+              {botStarting && task.status === "working"
+                ? tr("Preparing first steps…")
+                : task.status === "working"
                 ? thinkingRunning
                   ? <span className="work-text td-shimmer-text">{tr("Thinking")}</span>
                   : (() => {
@@ -2614,7 +2633,7 @@ export function Chat(props: {
                     ? tr("Still running in the background")
                   : tr("Answering")}
             </span>
-            {task.turnStartedAt && (
+            {!botStarting && task.turnStartedAt && (
               <span className="muted">
                 {duration(Math.max(0, now - task.turnStartedAt))}
               </span>
@@ -2635,7 +2654,7 @@ export function Chat(props: {
         )}
         {!task.busy && task.status === "working" && (
           <div className="working">
-            <span className="td-shimmer-text">{task.placeWait ? tr("Waiting for room…") : turnStarting ? tr("Starting…") : tr("Waiting for the orchestrator…")}</span>
+            <span className={botStarting ? undefined : "td-shimmer-text"}>{task.placeWait ? tr("Waiting for room…") : botStarting ? tr("Preparing first steps…") : turnStarting ? tr("Starting…") : tr("Waiting for the orchestrator…")}</span>
             {/* Start now right at the waiting line, as on the phones (their working line); the header chip may be out of view. */}
             {task.placeWait && <StartNowButton taskId={task.id} inline />}
           </div>
@@ -2944,15 +2963,27 @@ export function Chat(props: {
         />
       )}
       {files.overlay}
-      {!embedded && <header className="chat-head">
+      {!embedded && <header className={titleBot ? "chat-head bot-chat-head" : "chat-head"}>
         {props.onBack && (
           <Button variant="ghost" className="phone-back" onClick={props.onBack} aria-label={tr("Back to the chats")}>
             <I.back />
             <span>{tr("Chats")}</span>
           </Button>
         )}
+        {titleBot && (
+          <Button variant="outline" className="title-btn bot-title-toggle" onClick={props.onBotDetails}
+            onPointerEnter={followBotPointer} onPointerMove={followBotPointer}
+            onPointerLeave={stopBotPointer} onPointerCancel={stopBotPointer}
+            aria-expanded={props.botDetailsExpanded}
+            aria-controls={props.botDetailsExpanded ? `bot-details-${task.id}` : undefined}
+            tip={tr("Bot details")}>
+            <span className="title-face title-bot"><BotFace size={30} state={expression(task)} face={titleBot.face} rowHover /></span>
+            <span className="bot-title-name">{titleBot.name}</span>
+            <I.chevronDown />
+          </Button>
+        )}
         <div className="chat-title">
-          {renaming ? (
+          {titleBot ? null : renaming ? (
             <Input
               bare
               autoFocus
@@ -2974,20 +3005,14 @@ export function Chat(props: {
             <Button
               variant="ghost"
               className={`title-btn${titleOpen ? " open" : ""}`}
-              // Phone: the topic shows one line with "…"; a tap shows all of it (rename stays on wider screens).
               onClick={() => (props.onBack ? setTitleOpen((v) => !v) : canDo(task, "rename") && setRenaming(true))}
               tip={tipFor(task, "rename", tr("Rename"))}
             >
               {task.channel === "whatsapp" && <span className="title-face"><BotFace face="g:smile:green" /></span>}
               {task.channel === "inbox" && task.title === "Inbox manager" && <span className="title-face"><BotFace face="g:inbox:blue" /></span>}
-              {task.channel !== "whatsapp" && task.bot && parseFace(task.bot.face) && <span className="title-face"><BotFace face={task.bot.face} /></span>}
-              {task.channel === "whatsapp" ? tr("Personal Assistant") : task.channel === "inbox" && task.title === "Inbox manager" ? tr("Inbox manager") : withFace(serverText(task.title), task.bot)}
+              {!task.channel && task.bot && <span className="title-face title-bot"><BotFace size={34} state={expression(task)} face={task.bot.face} /></span>}
+              {task.channel === "whatsapp" ? tr("Personal Assistant") : task.channel === "inbox" && task.title === "Inbox manager" ? tr("Inbox manager") : botTitleText(serverText(task.title), task.bot)}
             </Button>
-          )}
-          {task.bot && task.channel !== "whatsapp" && !task.title.includes(task.bot.name) && (
-            <span className="chip bot-chip" title={tr("Bot: {name}", { name: task.bot.name })}>
-              <span className="chip-text">{task.bot.name}</span>
-            </span>
           )}
           {(() => {
             const nl = task.heavyWait ? nowLine(task) : null; // the plain Now line is not shown in the header
@@ -3083,6 +3108,11 @@ export function Chat(props: {
           </div>
           <HeadMenu
             items={[
+              ...(graph.goal ? [{
+                icon: I.gauge,
+                label: graph.hidden ? tr("Show graph") : tr("Hide graph"),
+                run: graph.toggle,
+              }] : []),
               ...(props.next ? [{ icon: I.forward, label: tr("Next chat · {n} more need you", { n: props.next.left }), keys: props.next.keys, run: props.next.run }] : []),
               ...(task.status !== "archived" ? [{ icon: I.clock, label: tr("Remind me later…"), keys: "H", run: props.onRemindCustom, off: !canDo(task, "remind") }] : []),
               {
@@ -3111,7 +3141,8 @@ export function Chat(props: {
         </div>
       </header>}
       {handoverOpen && <TaskHandoverDialog task={task} onClose={() => setHandoverOpen(false)} />}
-      {!embedded && props.top}
+      {!embedded && <ChatGraph graph={graph} />}
+      {!embedded && (typeof props.top === "function" ? props.top() : props.top)}
 
       <div className="chat-row">
       <div className="chat-col">

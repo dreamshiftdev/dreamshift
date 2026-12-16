@@ -441,7 +441,7 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 /* Row actions on hover at the row's right: Archive, Remind, ⋯ (the row menu, with Pin). */
 .srow-acts { position: absolute; top: 6px; right: 8px; display: none; gap: 2px; }
 .srow:hover .srow-acts { display: inline-flex; }
-.srow:hover .srow-tm, .srow:hover .srow-bt { visibility: hidden; }
+.srow:hover .srow-tm { visibility: hidden; }
 .srow-pin { position: static; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--ink-muted); background: var(--surface); }
 .srow-pin:hover { color: var(--ink); background: var(--surface-hover); }
 .srow-pin.on { color: var(--action); }
@@ -1108,8 +1108,8 @@ div.out-row { cursor: default; }
 .msg-row:hover .msg-actions, .msg-actions:focus-within, .msg-actions.show { opacity: 1; }
 .msg-actions.agent { margin-top: -12px; }
 .msg-agent-wrap:hover > .msg-actions.agent, .msg-actions.agent:hover { opacity: 1; }
-.msg-act { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-faint); }
-.msg-act:hover { background: var(--surface-hover); color: var(--ink); }
+.msg-act, .goal-card .icon-btn { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-faint); }
+.msg-act:hover, .goal-card .icon-btn:hover { background: var(--surface-hover); color: var(--ink); }
 .msg-act.text { padding: 0 8px; font-size: var(--fs-xs); font-weight: 500; color: var(--ink-muted); }
 .msg-queued { font-size: var(--fs-2xs); font-weight: 500; color: var(--ink-muted); padding: 2px 7px; border-radius: 9px; box-shadow: 0 0 0 1px var(--line); margin-right: 2px; }
 
@@ -1799,7 +1799,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .phone-tasks .todos-side { display: none; }
   .phone-bots .side-actions, .phone-bots .todos-side, .phone-bots .list-head { display: none; }
   .phone-bots .side-bots-bar { padding: 10px 16px 4px; gap: 8px; }
-  .phone-bots .side-bots-btn { height: 32px; font-size: var(--fs-md); }
+  .phone-bots .side-bots-btn.btn { height: 44px; font-size: var(--fs-md); }
   .phone-todos .side-actions > .side-item, .phone-todos .side-list, .phone-todos .list-head { display: none; }
   .phone-todos .side-actions { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 16px; }
   .phone-todos .todo-row { min-height: 52px; font-size: var(--fs-lg); background: var(--surface); border-radius: 12px; margin-bottom: 6px; padding: 6px 8px; box-shadow: 0 0 0 0.5px var(--line); }
@@ -2178,25 +2178,14 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 
 /* All Bots as a compact list per company (shadcn-like: one bordered box, rows with dividers). */
 .bots-list { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); overflow: hidden; container-type: inline-size; }
-.bot-line { display: grid; grid-template-columns: 22px minmax(150px, 220px) minmax(0, 1fr) auto 150px 24px; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; cursor: pointer; color: var(--ink); transition: background 0.1s; }
+.bot-line { display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; }
 .bot-line + .bot-line { border-top: 1px solid var(--line); }
-.bot-line:hover, .bot-line:focus-visible { background: var(--surface-hover); outline: none; }
 .bot-line.needs { box-shadow: inset 2px 0 0 var(--action); }
-.bot-line .bot-face { font-size: var(--fs-lg); }
-.bot-line-name { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.bot-line .bot-line-open { flex: 1; min-width: 0; min-height: 36px; justify-content: flex-start; text-align: left; }
+.bot-line-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .bot-line-name b { font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bot-line-metric { min-width: 0; font-size: var(--fs-sm); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bot-line-metric.bad { color: var(--danger); }
-.bot-line-num { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.bot-line-num .bot-bar { width: 100%; }
-.bot-line:hover .bot-gear, .bot-line:focus-visible .bot-gear { opacity: 1; }
 .bots-group-head span { font-weight: 500; color: var(--ink-faint); margin-left: 4px; }
 .bots-group + .bots-group { margin-top: 18px; }
-@container (max-width: 640px) {
-  .bot-line { grid-template-columns: 22px minmax(0, 1fr) auto 24px; row-gap: 4px; }
-  .bot-line-metric { grid-column: 2 / -1; grid-row: 2; }
-  .bot-line-num { display: none; }
-}
 
 /* Pages with an address (web/Page.tsx, web/route.ts): the big screens that were dialogs. They take the chat's
    place (the sidebar stays): a back link, the title, the content in one card. */
@@ -2900,7 +2889,7 @@ a.ib-at:hover { text-decoration: underline; }
 .is-top > * { flex-shrink: 0; }
 /* A small base that grows to 220px: with wrapping on, a fixed 220px base wrapped the last control onto its own row
    before the search could shrink. */
-.is-top > .is-search { flex: 1 1 96px; max-width: 220px; min-width: 96px; }
+.is-top > .is-search { container: todo-search / inline-size; flex: 1 1 96px; max-width: 220px; min-width: 96px; }
 .is-row-meta { display: flex; align-items: center; gap: 6px; max-width: 45%; overflow: hidden; flex: 0 1 auto; min-width: 0; }
 .phone .issues-pg .is-top { padding-top: calc(env(safe-area-inset-top) + 10px); }
 @media (hover: none) { .is-add-key { display: none; } }
@@ -3064,15 +3053,15 @@ a.ib-at:hover { text-decoration: underline; }
 .face-edit-btn { display: inline-flex; align-items: center; justify-content: center; width: auto; height: auto; padding: 3px; margin: -3px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .face-edit-btn:hover, .face-edit-btn[aria-expanded="true"] { background: var(--surface-hover); }
 .face-pop { width: auto; padding: 0; border: 0; background: none; box-shadow: none; overflow: visible; }
-.face-picker { width: 292px; padding: 12px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 10px 30px rgba(0, 0, 0, 0.18); color: var(--ink); }
-.face-colors { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; padding-bottom: 10px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.face-picker { width: min(348px, calc(100vw - 24px)); padding: 12px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 10px 30px rgba(0, 0, 0, 0.18); color: var(--ink); }
+.face-colors { display: grid; grid-template-columns: repeat(9, 1fr); gap: 2px; justify-items: center; padding-top: 12px; margin-top: 8px; border-top: 1px solid var(--line); }
 .face-colors button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
 .face-colors button.none { background: none; color: var(--ink-muted); }
 .face-colors button.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--action); }
-.face-glyphs { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
-.face-glyphs button { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; display: grid; place-items: center; cursor: pointer; color: var(--ink); }
+.face-glyphs { display: grid; grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: 4px; max-height: min(268px, 45dvh); overflow-y: auto; overscroll-behavior: contain; }
+.face-glyphs button { width: 100%; height: 64px; padding: 0; border: 0; border-radius: 8px; background: none; display: grid; place-items: center; cursor: pointer; color: var(--ink); }
 .face-glyphs button:hover { background: var(--surface-hover); }
-.face-glyphs button.on { background: var(--surface-strong); }
+.face-glyphs button.on { background: var(--surface-strong); box-shadow: inset 0 0 0 1.5px var(--action); }
 .bot-page .face-picker { box-shadow: none; padding: 0; width: auto; max-width: 340px; background: none; }
 .title-face { display: inline-flex; vertical-align: -0.12em; margin-right: 6px; }
 
@@ -3102,13 +3091,12 @@ a.ib-at:hover { text-decoration: underline; }
 
 /* A working row's run time (RowTimer in App.tsx), right of the title; the phone keeps its own layout. */
 .srow-col { flex: none; display: flex; align-items: center; justify-content: flex-end; }
-.srow-bt { width: 16px; font-size: var(--fs-sm); line-height: 1; }
 .srow-tm { width: 52px; }
 /* An Inbox conversation's session: its channel logo right of the time. */
 .srow-chan { width: 22px; }
 .srow-chan .ib-ch.small { width: 16px; height: 16px; }
-/* A Bot shows its own face (emoji or drawn glyph) left of the time column, not a robot. */
-.srow-face { place-items: center; width: 18px; height: 18px; margin-right: 6px; font-size: var(--fs-base); line-height: 1; vertical-align: -3px; display: none; }
+.srow-face { display:grid; place-items:center; flex:none; width:32px; height:32px; font-size:var(--fs-xl); line-height:1; }
+.srow.bot { padding-block: 3px; gap: 8px; }
 .srow-run { font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; color: var(--ink-faint); white-space: nowrap; }
 
 /* Cards: an option's "?" (Explain) shows only while the pointer is on that option or it has focus, so a card reads calm;

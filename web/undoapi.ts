@@ -330,6 +330,8 @@ export const NO_STEP = [
   "addPerson",
   // Settings › Passwords and keys › Keys: showing a value and checking a key change nothing.
   "secretReveal", "secretCheck",
+  // Bot goal tracking preview (web/BotGoal.tsx, web/BotDetails.tsx): only computes the first check time; nothing is saved.
+  "previewGoalTracking",
 ];
 
 /** Wraps every listed call of the api so that it records its step at the click (dropped again when the call fails). */
