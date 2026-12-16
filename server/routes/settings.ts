@@ -77,6 +77,8 @@ function personalView(person: string | null) {
   return { smartOrder: s.smartOrder, bots: s.bots, onlyMine: s.onlyMine, sameTask: s.sameTask, quietFyi: s.quietFyi, fullContext: s.fullContext, defaultFolder: s.defaultFolder,
     // Settings › Behavior › To-dos: simple checklist or advanced (web/issues.ts `todoStyle`).
     todoStyle: s.todoStyle,
+    // Settings › To-dos › Show done ones (web/issues.ts `doneWindow`).
+    doneWindow: s.doneWindow,
     // Settings › AI providers and Your computer on the phone (savePlacement).
     routeMode: s.routeMode, fallback: s.fallback, useMac: s.useMac, macTasks: s.macTasks, captchaOnComputer: s.captchaOnComputer,
     // Settings › Memory (how agents remember) and the feature switches on the phone: the person's own switches
@@ -254,6 +256,11 @@ export function register(router: Router) {
         if (key === 'todoStyle') {
           if (!TODO_STYLES.includes(body.todoStyle)) return json(res, 400, { error: 'todoStyle must be simple or advanced' });
           saveSettings({ todoStyle: todoStyleOf(body.todoStyle) });
+          return json(res, 200, personalView(ctx.person));
+        }
+        if (key === 'doneWindow') {
+          if (!DONE_WINDOWS.some((w) => w.id === body.doneWindow)) return json(res, 400, { error: 'doneWindow must be 1d, 7d, 14d or all' });
+          saveSettings({ doneWindow: doneWindowOf(body.doneWindow) });
           return json(res, 200, personalView(ctx.person));
         }
         if (!(PERSONAL_SWITCHES as readonly string[]).includes(key)) return json(res, 400, { error: `${key} is not a setting the phone changes.` });
