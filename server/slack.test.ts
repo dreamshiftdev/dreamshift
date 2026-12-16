@@ -127,6 +127,33 @@ test('a section cut at 3000 keeps a whole emoji, never half of one', async () =>
   assert.ok(shown.endsWith('a'), 'the cut moved back rather than splitting the emoji');
 });
 
+test('long formatted Slack text splits within 3000 without losing anything', async () => {
+  const raw = 'x'.repeat(2600) + '&'.repeat(90) + 'TAIL_LOST';
+  const ch = await import('./channels.ts');
+  calls.length = 0;
+  await ch.say(null, raw, [], { via: sl.slackChannel, choices: [{ label: 'Tea' }], log: false });
+  const sent = posted();
+  assert.ok(sent.length >= 2, 'split into parts');
+  assert.equal(sent.map((c) => c.body.text).join(''), sl.toSlack(raw), 'no text lost across posts');
+  assert.ok(sent.every((c) => (c.body.text ?? '').length <= 3000), 'every formatted part fits a section');
+  const last = sent.at(-1)!;
+  const blocks = JSON.parse(last.body.blocks) as { type: string; text?: { text: string } }[];
+  const sections = blocks.filter((b) => b.type === 'section').map((b) => b.text!.text);
+  assert.equal(sections.join(''), last.body.text, 'the block section holds the whole last part');
+  assert.ok(sections.every((s) => s.length <= 3000));
+  assert.equal(blocks.at(-1)!.type, 'actions');
+  assert.ok(last.body.text.endsWith('TAIL_LOST'));
+
+  // A formatted part over 3000 (e.g. handed straight to the adapter) splits into sections, never clipped.
+  calls.length = 0;
+  const formatted = `${'x'.repeat(2998)}&amp;TAIL_LOST`;
+  await sl.slackChannel.send(null, { parts: [formatted], media: [], choices: [{ label: 'Tea' }] } as never);
+  const one = JSON.parse(posted().at(-1)!.body.blocks) as typeof blocks;
+  const pieces = one.filter((b) => b.type === 'section').map((b) => b.text!.text);
+  assert.deepEqual(pieces, ['x'.repeat(2998), '&amp;TAIL_LOST'], 'no escape split or clipped');
+  assert.equal(one.at(-1)!.type, 'actions');
+});
+
 test('a slash command from another direct message answers in the direct message with the app', async () => {
   calls.length = 0;
   sock!.send(JSON.stringify({ type: 'slash_commands', envelope_id: 'sc1', payload: { user_id: 'UADA00001', channel_id: 'D0000009', text: 'help' } }));

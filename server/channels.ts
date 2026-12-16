@@ -63,6 +63,9 @@ export interface Channel {
   linked(person: string | null): boolean;
   /** The agent's markdown in this messenger's format. */
   format(md: string): string;
+  /** Splits `md` into parts already in this messenger's format when the format can grow past a message limit (default:
+   *  `chunks` at `maxLen`, then `format`). */
+  split?(md: string): string[];
   /** The longest text of one message; longer text is cut at paragraphs. */
   maxLen: number;
   /** Whether choices show as buttons. */
@@ -719,7 +722,7 @@ export function say(person: string | null, md: string, media: string[] = [], o: 
     if (o.log !== false) appendChat(person, { ...agentEntry(Date.now(), md), ...(media.length ? { text: [md, ...media.map((f) => `[sent ${path.basename(f)}]`)].join('\n') } : {}) });
     const re = replyRef(md);
     const q = re.ref ? refMsg(person, re.ref) : undefined;
-    const parts = chunks(re.text, c.maxLen).map((p) => c.format(p)).filter((p) => p.trim());
+    const parts = (c.split ? c.split(re.text) : chunks(re.text, c.maxLen).map((p) => c.format(p))).filter((p) => p.trim());
     await c.send(person, { parts, media, ...(o.choices?.length ? { choices: o.choices, ...(o.card ? { card: o.card } : {}) } : {}), ...(q && q.channel === c.id ? { quote: q.native } : {}) });
   });
   const safe = job.catch((e) => console.error(`[chat] ${key}: send failed: ${(e as Error).message}`));

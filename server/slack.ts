@@ -15,7 +15,7 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, clip, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
+import { botTaken, chunks, claimCode, clip, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, pairSafe, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
 
 /** `names`: how each allowed user is called ("Ada Lovelace"), shown next to their id in Settings. */
 type Config = { allow: string[]; names?: Record<string, string>; chatId: string | null; bot: string | null; botUserId: string | null; team: string | null; teamName: string | null; appId: string | null };
@@ -107,6 +107,59 @@ const EMOJI: Record<string, string> = {
   '📌': 'pushpin', '📞': 'telephone_receiver', '🏠': 'house', '🍽️': 'fork_and_knife_with_plate', '⚠️': 'warning', '❌': 'x', '🚀': 'rocket', '💪': 'muscle',
 };
 export const reactionName = (emoji: string) => EMOJI[emoji] ?? EMOJI[emoji.replace(/️/g, '')] ?? null;
+
+/** Slack's block section limit. */
+const SECTION_MAX = 3000;
+/** Slack raw part length before formatting (below the section limit for ordinary text). */
+const MAX_LEN = 2800;
+
+/** Slack mrkdwn parts from raw markdown: chunks at `MAX_LEN`, split finer when escaping (`&` -> `&amp;`) would grow a
+ *  formatted part past a 3000-character block section. */
+export function slackParts(md: string): string[] {
+  const out: string[] = [];
+  const add = (raw: string, max: number) => {
+    for (const piece of chunks(raw, max)) {
+      const formatted = toSlack(piece);
+      if (formatted.length <= SECTION_MAX) {
+        if (formatted.trim()) out.push(formatted);
+        continue;
+      }
+      // Actual growth of this piece keeps the next split useful; at most 5x, so this strictly shortens it.
+      const next = Math.max(1, Math.min(piece.length - 1, Math.floor((piece.length * SECTION_MAX) / formatted.length)));
+      add(piece, next);
+    }
+  };
+  add(md, MAX_LEN);
+  return out;
+}
+
+/** An already formatted part in sections of at most 3000 characters, without clipping or cutting an escape/link. */
+function sections(text: string): string[] {
+  if (text.length <= SECTION_MAX) return [text];
+  const out: string[] = [];
+  let rest = text;
+  while (rest.length > SECTION_MAX) {
+    let cut = rest.lastIndexOf('\n\n', SECTION_MAX);
+    if (cut < SECTION_MAX / 2) cut = rest.lastIndexOf('\n', SECTION_MAX);
+    if (cut < SECTION_MAX / 2) cut = rest.lastIndexOf(' ', SECTION_MAX);
+    if (cut < SECTION_MAX / 2) {
+      cut = pairSafe(rest, SECTION_MAX);
+      // Do not split a Slack entity (&amp; etc.) or an angle-bracket link/mention in half.
+      const amp = rest.lastIndexOf('&', cut - 1);
+      if (amp >= 0 && rest.lastIndexOf(';', cut - 1) < amp) {
+        const end = rest.indexOf(';', amp);
+        if (end >= cut && end - amp <= 8) cut = amp;
+      }
+      const lt = rest.lastIndexOf('<', cut - 1);
+      if (lt > 0 && rest.lastIndexOf('>', cut - 1) < lt && rest.indexOf('>', lt) >= cut) cut = lt;
+    }
+    if (cut < 1) cut = pairSafe(rest, SECTION_MAX);
+    out.push(rest.slice(0, cut));
+    rest = rest.slice(cut);
+  }
+  if (rest) out.push(rest);
+  return out;
+}
 
 // ---------- state ----------
 
@@ -371,8 +424,9 @@ export const slackChannel: Channel = {
   live: (person) => conns.get(keyOf(person))?.state === 'connected' && isLinked(person) && !!files.read(person).chatId,
   linked: isLinked,
   format: toSlack,
-  // Below Slack's 3000 for a block: escaping (&amp; …) makes the text a little longer.
-  maxLen: 2800,
+  split: slackParts,
+  // Raw chunks; slackParts splits finer when formatting would pass Slack's 3000-character block section.
+  maxLen: MAX_LEN,
   commands: 'new (or /taskdesk new): start a fresh chat\nstop (or /taskdesk stop): stop what I am doing',
   buttons: true,
   async send(person, msg) {
@@ -384,7 +438,7 @@ export const slackChannel: Channel = {
       const body: Record<string, unknown> = { channel: chat, text: part, unfurl_links: false, unfurl_media: false };
       if (last && msg.choices?.length) {
         body.blocks = [
-          { type: 'section', text: { type: 'mrkdwn', text: clip(part, 3000) } },
+          ...sections(part).map((text) => ({ type: 'section', text: { type: 'mrkdwn', text } })),
           { type: 'actions', elements: msg.choices.slice(0, 25).map((c, n) => ({ type: 'button', action_id: `pick_${n + 1}`, value: msg.card ? `${msg.card}:${n + 1}` : String(n + 1), text: { type: 'plain_text', text: clip(`${n + 1}. ${c.label}`, 75), emoji: true } })) },
         ];
       }
