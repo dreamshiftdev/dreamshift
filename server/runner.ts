@@ -153,6 +153,8 @@ const JUDGE_TIMEOUT_MS = Number(process.env.TASKDESK_JUDGE_TIMEOUT_MS) || 3 * 60
 const judging = new Map<string, { abort: AbortController; kind: 'ask' | 'done' | 'stop' }>();
 /** When the person last pressed Stop on a task: an orchestrator decision from before it is dropped. */
 const stoppedAt = new Map<string, number>();
+/** Monotonic count of Stop calls per task: a Stop after a turn leaves `running` supersedes what `settleTurn` does next. */
+const stopCount = new Map<string, number>();
 /** The task was stopped after `at`: a voice message (or one waiting behind it) sent before that is not read by a session. */
 const stoppedSince = (taskId: string, at: number) => (stoppedAt.get(taskId) ?? 0) > at;
 /** The person stopped this turn and it is shutting down. A Send now aborts a turn too, with `sendNow` set. */
@@ -1210,6 +1212,8 @@ type Run = {
   lastUuid: string | null | undefined;
   /** Tool calls of the main thread that started and have no result yet (drain waits until none is open). */
   tools: Set<string>;
+  /** Stop count when this turn left `running`: a Stop after it supersedes what `settleTurn` does next. */
+  stopCount?: number;
   /** The service stops (drain): the session was ended at a safe point and goes on after the restart, or the person
    *  stopped it meanwhile and the task already says so (stopInDrain). No afterTurn. */
   parked?: boolean;
@@ -2257,6 +2261,7 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
       // Overlap notes its agent did not read in this turn (no tool call came after them) go with the next one.
       flushPending(task.id);
     }
+    run.stopCount = stopCount.get(task.id) ?? 0;
     clearTimeout(run.idleTimer);
     clearTimeout(run.lostTimer);
     run.inbox.close();
@@ -4931,8 +4936,9 @@ const newerTurn = (taskId: string, run: Run) => {
   const cur = running.get(taskId);
   return cur && cur !== run && !cur.parked ? cur : null;
 };
-/** A newer turn runs, or a person's turn is still deciding where it runs (placement: not in `running` yet). */
-const newerStarted = (taskId: string, run: Run) => !!newerTurn(taskId, run) || placing.has(taskId) || placeStarts.has(taskId);
+/** A newer turn runs, a person's turn is in placement, or the task was stopped after this turn ended. */
+const turnSuperseded = (taskId: string, run: Run) =>
+  !!newerTurn(taskId, run) || placing.has(taskId) || placeStarts.has(taskId) || (stopCount.get(taskId) ?? 0) > (run.stopCount ?? Infinity);
 
 async function settleTurn(taskId: string, run: Run) {
   const task = getTask(taskId);
@@ -4961,7 +4967,7 @@ async function settleTurn(taskId: string, run: Run) {
   broadcast({ type: 'delta-clear', taskId });
   // A turn on the account worked: a problem noted on it before is over (multiplayer).
   if (!outcome.error && !outcome.limit && !outcome.aborted && isServer() && getProvider(task.provider).kind === 'claude') accountWorked(run.account ?? null);
-  if (task.status === 'archived') return;
+  if (task.status === 'archived' || turnSuperseded(taskId, run)) return;
   // The person closes the computer (closeComputer): it moves the task and lets it go on, on the server; messages
   // that came meanwhile are in the chat it hands over.
   if (closingTasks.has(taskId)) {
@@ -5099,7 +5105,7 @@ async function settleTurn(taskId: string, run: Run) {
   }
   const transientLimit = outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && TRANSIENT_LIMIT.test(outcome.limit.text);
   const transientFallback = transientLimit ? await pickSubscription(task, getProvider(task.provider).id) : null;
-  if (transientLimit && newerStarted(taskId, run)) return;
+  if (transientLimit && turnSuperseded(taskId, run)) return;
   if (transientLimit && !transientFallback && outcome.limit) {
     const tries = (transientTries.get(taskId) ?? 0) + 1;
     if (tries <= TRANSIENT_RETRIES) {
@@ -5162,7 +5168,7 @@ async function settleTurn(taskId: string, run: Run) {
         else signedOutLimits.clear(who, from.id);
       }
       const to = transientFallback ?? await pickSubscription(task, from.id);
-      if (newerStarted(taskId, run)) return;
+      if (turnSuperseded(taskId, run)) return;
       const cur = getTask(taskId) ?? task;
       // Moved back to its own provider while this limited turn ended (returnFromLimit): it goes on there, no move.
       if ((cur.provider || 'claude') !== from.id && cur.status !== 'archived') {
@@ -5175,6 +5181,7 @@ async function settleTurn(taskId: string, run: Run) {
       }
       if (to) {
         const model = await modelOn(to, cur);
+        if (turnSuperseded(taskId, run)) return;
         const back = backOf(cur, from, to, from.kind === 'claude' && !isServer() ? until : undefined);
         updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
         if (!cur.brief) void summarize(taskId);
@@ -5216,7 +5223,7 @@ async function settleTurn(taskId: string, run: Run) {
   }
   routeErrors(taskId, !!outcome.error);
   if (!outcome.error) await routeTurnDone(taskId);
-  if (newerStarted(taskId, run)) return;
+  if (turnSuperseded(taskId, run)) return;
   // The task's folder is gone (a removed worktree, a deleted clone): Claude Code cannot start there, retrying does
   // not help and it is no Taskdesk bug to report. Say so and how to go on.
   if (outcome.error && !task.place && task.cwd && !fs.existsSync(task.cwd)) {
@@ -5270,7 +5277,7 @@ async function settleTurn(taskId: string, run: Run) {
     const to = await pickSubscription({ ...task, providerRetryAt }, from.id);
     const model = to && await modelOn(to, task);
     const cur = getTask(taskId);
-    if (!cur || cur.status === 'archived' || cur.provider !== previousProvider || newerStarted(taskId, run)) return;
+    if (!cur || cur.status === 'archived' || cur.provider !== previousProvider || turnSuperseded(taskId, run)) return;
     if (to && model !== null) {
       crashTries.delete(taskId);
       updateTask(taskId, { providerRetryAt, provider: to.id === 'claude' ? undefined : to.id, model, limitFrom: backOf({ ...task, providerRetryAt }, from, to, retryAt) });
@@ -5962,6 +5969,7 @@ export function stop(taskId: string, by?: ActBy) {
   else stoppedBy.delete(taskId);
   // After a turn the orchestrator may be deciding (no run then): the stop ends it and afterTurn respects it.
   stoppedAt.set(taskId, Date.now());
+  stopCount.set(taskId, (stopCount.get(taskId) ?? 0) + 1);
   // A voice message still transcribing (#1301): its transcription ends now (the engine stops, as with Cancel), and
   // `send` hands it to no session (stoppedSince); the bubble says Stopped and offers Transcribe again.
   for (const e of getEvents(taskId)) if (e.kind === 'user' && e.voice?.state === 'pending') cancelVoice(e.voice.id, STOPPED);
