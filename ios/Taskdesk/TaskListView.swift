@@ -79,6 +79,12 @@ struct TaskListView: View {
     @State private var columns: NavigationSplitViewVisibility = .all
     /// Settings › App › This device: a task opens with the chat full width (the list hidden), e.g. for the Duo turned.
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
+    /// The columns when nothing asks otherwise: no open task shows the list; an open one leaves it to the system
+    /// (`.automatic`: held across the list sits beside the chat, held upright the chat is full screen and the list an
+    /// overlay), or the chat alone when that is the default (Settings › This device).
+    private var restingColumns: NavigationSplitViewVisibility {
+        selected == nil ? .all : (chatFullscreen ? .detailOnly : .automatic)
+    }
     /// Settings › App › Sidebar: sections hidden on this device (SideHide.swift).
     @AppStorage(SideHide.key) private var hiddenSectionsRaw = ""
     /// Two columns: the server browser in the detail column; the open task's chat then moves to the list column.
@@ -216,12 +222,17 @@ struct TaskListView: View {
         // The tab bar stays under an open chat, as in Apple's apps. It does not shrink on scroll
         // (`tabBarMinimizeBehavior`): on the closed iPhone Duo the bar lives in the side strip, and the shrunk bar left
         // two empty glass capsules under the reply box.
-        .onChange(of: split) { _, on in if !on { beside = nil } }
+        .onChange(of: split) { _, on in
+            if !on { beside = nil }
+            // Unfolded again: the columns as the system shows them in this pose, not what folding left behind (it left
+            // the list hidden, and the open Duo then showed the chat alone across the screen).
+            else { columns = restingColumns }
+        }
         // A task's previews belong to it: another task picked closes them.
         .onChange(of: selected) { _, _ in if beside?.preview == true { beside = nil } }
         // Opening a task goes full width when that is the default; no open task shows the list again.
         .onChange(of: selected) { old, new in
-            if new == nil { columns = .all } else if old == nil && chatFullscreen { columns = .detailOnly }
+            if new == nil || old == nil { columns = restingColumns }
         }
         .sheet(isPresented: $showNew, onDismiss: { newProject = nil }) { NewTaskView(project: newProject) { id in open(id) } }
         .sheet(item: $openProject) { p in
