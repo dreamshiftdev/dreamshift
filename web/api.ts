@@ -412,7 +412,7 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   | ({ kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number } & Partial<ToolItem>)
   /** A decision stack (server/stack.ts, web/stack.ts): many prepared decisions, one after the other. */
   | ({ kind: 'stack' } & StackData)
-  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; /** questions on the options and their answers (server/cardqa.ts) */ qa?: CardQuestion[]; answered?: boolean; /** the orchestrator answered it, not the person: shows "Answered by Taskdesk" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the server browser */ browser?: string; /** a passkey OK on a page of another site (server/approval.ts): opens in-app, closes by itself */ approval?: { url: string; label?: string; check?: string; done?: number; /** when the site's request ends (ms) */ expires?: number; /** when Taskdesk saw it end: the page has nothing to approve any more */ expired?: number }; /** a merge or split card: only its buttons answer it */ proposal?: { kind: 'merge' | 'split' | 'move' | 'mac' | 'budget' | 'bug' | 'takeover'; report?: string; /** split: the new task's title and brief */ title?: string; brief?: string; /** takeover: the person the Bot is offered to, and its owner (web/takeover.ts) */ to?: string; from?: string }; /** the agent closed it (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done yet (by index) */ mac?: Record<number, { state: 'queued' | 'running'; by: string }> }
+  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; /** questions on the options and their answers (server/cardqa.ts) */ qa?: CardQuestion[]; answered?: boolean; /** the orchestrator answered it, not the person: shows "Answered by Taskdesk" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the server browser */ browser?: string; /** a passkey OK on a page of another site (server/approval.ts): opens in-app, closes by itself */ approval?: { url: string; label?: string; check?: string; done?: number; /** when the site's request ends (ms) */ expires?: number; /** when Taskdesk saw it end: the page has nothing to approve any more */ expired?: number }; /** a merge or split card: only its buttons answer it */ proposal?: { kind: 'merge' | 'split' | 'move' | 'mac' | 'budget' | 'bug' | 'takeover' | 'risky-login' | 'hard-site'; report?: string; /** split: the new task's title and brief */ title?: string; brief?: string; /** takeover: the person the Bot is offered to, and its owner (web/takeover.ts) */ to?: string; from?: string }; /** the agent closed it (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done yet (by index) */ mac?: Record<number, { state: 'queued' | 'running'; by: string }> }
   | { kind: 'done'; summary: string; links: Link[]; media?: string[]; qa?: CardQuestion[]; nextSteps?: NextStep[]; todos?: Todo[]; chosen?: number; reminded?: number[]; chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string }
   | { kind: 'orchestrator'; action: 'continue' | 'answer' | 'escalate'; text: string; reason?: string }
   | { kind: 'command'; label: string; command: string; exitCode: number | null; secret?: boolean; output?: string; askId?: string; index?: number; where?: 'mac'; approvedBy?: string }
@@ -1227,6 +1227,10 @@ const rawApi = {
   browserRoutes: () => call<{ defaultExit: string; exits: string[]; sites: Record<string, string>; careful: string[] }>('GET', '/api/browser/routes'),
   /** Server mode: move a site to a named exit ("careful": residential IP and paced agents), or back with exit "default". Restarts the caller's server browser (tabs come back). */
   browserRoute: (site: string, exit: string) => call<{ defaultExit: string; exits: string[]; sites: Record<string, string>; careful: string[]; applied: boolean; note: string }>('POST', '/api/browser/routes', { site, exit }),
+  /** Server mode: the home IP (server/homeip.ts): a residential proxy as the careful exit, the recommended sites on it. */
+  homeIp: () => call<HomeIpStatus>('GET', '/api/browser/home-ip'),
+  /** Server mode, admins: set it up (the proxy with its login, the person's own hand), remove it, Every site, one site on or off. */
+  setHomeIp: (body: { upstream: string } | { remove: true } | { always: boolean } | { site: string; on: boolean }) => call<HomeIpStatus & { ip?: string; added?: number }>('POST', '/api/browser/home-ip', body),
   /** Server mode: sensitive sites (production dashboards) whose sign-ins are wiped after use (always on). */
   sensitiveSites: () => call<SensitiveSites>('GET', '/api/browser/sensitive'),
   /** Server mode: change the list (admins). */
@@ -1634,6 +1638,18 @@ export type LinearIssue = { identifier: string; title: string; url: string; stat
 
 export type FilesPreview = { canRewind: boolean; error?: string; filesChanged?: string[]; insertions?: number; deletions?: number };
 export type RewindPreview = { files: FilesPreview; conversation: { ok: boolean; error?: string; later: number } };
+
+/** The home IP (server/homeip.ts): never its login, only host:port. */
+export type HomeIpStatus = {
+  set: boolean;
+  source: 'app' | 'server' | null;
+  host: string | null;
+  always: boolean;
+  sites: { site: string; who: string; why: 'locks' | 'blocks'; on: boolean }[];
+  helpers: string[];
+  provider: { name: string; product: string; url: string };
+  canEdit: boolean;
+};
 
 export type SensitiveSites = { sites: string[]; canEditSites: boolean };
 

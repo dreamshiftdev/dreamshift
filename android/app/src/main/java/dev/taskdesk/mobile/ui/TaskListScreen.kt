@@ -99,9 +99,9 @@ import dev.taskdesk.mobile.api.TaskItem
  *  idle Bot lives in the Bots section; off, it lists in Flows like any task (web view.ts botAway). */
 fun listFor(
     tasks: List<TaskItem>, segment: Segment, now: Double = System.currentTimeMillis().toDouble(), workingChip: Boolean = false,
-    smartOrder: Boolean = false, botsOn: Boolean = true,
+    smartOrder: Boolean = false, botsOn: Boolean = true, viewer: Viewer = Viewer.SINGLE,
 ): List<Pair<View, TaskItem>> =
-    tasks.map { ViewRule.viewOf(it, now) to it }
+    tasks.map { TeamRule.viewFor(it, viewer, now) to it }
         // A Bot idle between wake-ups shows only in the Bots section (docs/bots.md), not in Flows.
         .filter { (v, t) -> Segment.of(v, workingChip) == segment && !ViewRule.botAway(t, now, botsOn) }
         .sortedWith(compareBy<Pair<View, TaskItem>> { if (it.first == View.INPUT) 0 else 1 }
@@ -295,7 +295,7 @@ fun TaskListScreen(
                 )
             }
             val labels = segments.map { s ->
-                val count = if (s == Segment.ACTIVE) shown.count { ViewRule.viewOf(it) == View.INPUT } else 0
+                val count = if (s == Segment.ACTIVE) shown.count { TeamRule.viewFor(it, viewer) == View.INPUT } else 0
                 val label = Segment.label(s, workingChip)
                 if (count > 0) "$label $count" else label
             }
@@ -324,7 +324,7 @@ fun TaskListScreen(
             else if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             else if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             val found = { t: TaskItem -> dev.taskdesk.mobile.ShareTargets.matches(t.title, t.cwd, want) }
-            val rows = listFor(shown, segment, workingChip = workingChip, smartOrder = smartOrder, botsOn = botsOn).filter { it.second.id !in hidden && found(it.second) }
+            val rows = listFor(shown, segment, workingChip = workingChip, smartOrder = smartOrder, botsOn = botsOn, viewer = viewer).filter { it.second.id !in hidden && found(it.second) }
             val pinWho = viewer.person ?: ""
             val sections = sectionsWithPins(rows, shown.filter { it.id !in hidden && found(it) }, segment, pinWho)
             // Sorted by projects (web/projects.ts): Pinned stays on top, the other rows go under their project's heading.
@@ -407,7 +407,7 @@ fun TaskListScreen(
                     botsSection(botRows, botFolds, onOpen)
                     // Under the chats: Later, Scheduled and Archived as one row of tiles (respecting Settings › App › Sidebar).
                     if (!sub && loaded && want.isEmpty()) item(key = "view-tiles") {
-                        val count = { s: Segment -> listFor(shown, s, workingChip = workingChip, botsOn = botsOn).count { it.second.id !in hidden } }
+                        val count = { s: Segment -> listFor(shown, s, workingChip = workingChip, botsOn = botsOn, viewer = viewer).count { it.second.id !in hidden } }
                         ViewTiles(
                             listOfNotNull(
                                 if (showLater) ViewTile(Segment.LATER, Glyphs.Schedule, count(Segment.LATER)) else null,

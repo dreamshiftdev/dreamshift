@@ -15,6 +15,7 @@ export type SwitchComputer = {
   linked: boolean;
   toShare: number;
   bound?: boolean;
+  switchKey?: boolean;
   onlyHere?: number;
   platform?: "mac" | "windows" | "linux";
   canBind?: boolean;
@@ -22,9 +23,9 @@ export type SwitchComputer = {
   here?: boolean;
 };
 
-/** A Mac whose helper can bind and whose key is not bound yet. Windows and Linux keys are never bound (no keychain
+/** A Mac whose helper can bind that needs a new key or still awaits the phone after the switch. Windows and Linux keys are never bound (no keychain
  *  group there). Known only while it is online: its caps come with its hello. */
-export const needsSwitch = (c: SwitchComputer): boolean => (c.platform ?? "mac") === "mac" && !c.bound && !!c.canBind;
+export const needsSwitch = (c: SwitchComputer): boolean => (c.platform ?? "mac") === "mac" && !!c.canBind && (!c.bound || (!!c.switchKey && !c.linked));
 
 /** The key a computer is remembered by within one start of the app (Later). */
 export const switchKeyOf = (c: SwitchComputer): string => c.mac ?? c.host;

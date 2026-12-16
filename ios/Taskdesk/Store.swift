@@ -116,7 +116,7 @@ final class Store: ObservableObject {
         server = saved.tasks
         if listAt == nil { listAt = saved.at }
         // Who the app acted as when it saved the list: the list opens on Mine at once, not on everyone's tasks.
-        if me == nil, let m = saved.me { me = m; Host.isServer = m.multiplayer }
+        if me == nil, let m = saved.me { me = m; Host.isServer = m.multiplayer; Host.person = m.multiplayer ? m.person : nil }
         listIn = true
         markFetched()
         publish()
@@ -396,6 +396,7 @@ final class Store: ObservableObject {
             Pairing.deleteAllTokens()
             PwShared.clear()  // the vaults as last seen, waiting saves and the extension's server go with the last pairing
             Host.isServer = false
+            Host.person = nil
             ApprovalCenter.shared.stop()
             ApprovalCenter.shared.reset()
             pairing = nil
@@ -444,6 +445,7 @@ final class Store: ObservableObject {
             if let p = pairing, !p.isDemo, !server.isEmpty { ListCache.save(server, for: p.label, me: m) }
             if let l = m.language, let lang = Lang(rawValue: l) { L10n.shared.set(lang) }
             Host.isServer = m.multiplayer
+            Host.person = m.multiplayer ? m.person : nil
             if m.multiplayer, let list = try? await api.people() { people = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
             if m.multiplayer { await loadLogins() }
             if let p = try? await api.personalSettings(), pairing == api.pairing, p != personal { personal = p }
@@ -648,7 +650,8 @@ final class Store: ObservableObject {
         guard changed || badgeDue else { return ok }
         badgeDue = false
         // The badge counts what waits for me: on a shared server my own tasks only.
-        let waiting = tasks.filter { $0.view == .input && !isTeammates($0) }
+        // A teammate's task offered to me counts too (TaskItem.view puts it in my Needs you; server push.ts badgeFor).
+        let waiting = tasks.filter { $0.view == .input && (!isTeammates($0) || $0.ownerOffer.map { $0.to == me?.person && $0.taken != true } == true) }
         // Every saved server sends its own count (docs/multi-server-push.md): the badge is the sum, this one's from its list.
         let sid = api.pairing.id
         try? await UNUserNotificationCenter.current().setBadgeCount(api.pairing.isDemo ? waiting.count : PushBadges.set(sid, waiting.count))
@@ -882,6 +885,8 @@ final class Store: ObservableObject {
             if b.notify == "team" { return inTeam }
             return (b.manager ?? o) == person
         }()
+        // A teammate's task or Bot offered to me, not yet taken: its takeover card is only for me (web/view.ts offeredTo).
+        if let p = person, let o = t.ownerOffer, o.to == p, o.taken != true { return true }
         // A task without an owner is the admin's (web/team.ts isMine).
         let mine = t.owner.map { $0 == person } ?? (me?.admin == true)
         return t.bot != nil && t.view == .input ? asksMe : mine
