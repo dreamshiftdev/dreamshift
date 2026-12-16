@@ -1,6 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const L = require('./localservice.cjs');
 
 const RES = '/Applications/Taskdesk.app/Contents/Resources';
@@ -299,4 +302,86 @@ test('an app update swaps the launchd job: it waits until launchd let the old jo
   assert.deepEqual(waits, [250, 250, 1000]);
   assert.ok(logs.includes('launchd: loaded'));
   assert.equal(r.busy(), false);
+});
+
+// An AppImage (#3937): the app is mounted at a new random folder on every start.
+function appImageHome(t) {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'td-appimage-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const mount = (name) => {
+    const root = path.join(home, `.mount_${name}`, 'taskdesk', 'resources', 'service');
+    fs.mkdirSync(root, { recursive: true });
+    return root;
+  };
+  return { home, mount };
+}
+
+test('linkService: the link follows each start’s mount, also when the old mount is gone', { skip: process.platform === 'win32' }, (t) => {
+  const { home, mount } = appImageHome(t);
+  const link = L.serviceLink(home);
+  const one = mount('TaskdeAAAAAA');
+  assert.equal(L.linkService({ home, root: one }), true);
+  assert.equal(fs.realpathSync(link), one);
+  assert.equal(L.linkService({ home, root: one }), true, 'the same mount again');
+  fs.rmSync(path.join(home, '.mount_TaskdeAAAAAA'), { recursive: true });
+  const two = mount('TaskdeBBBBBB');
+  assert.equal(L.linkService({ home, root: two }), true);
+  assert.equal(fs.realpathSync(link), two);
+  assert.deepEqual(fs.readdirSync(path.dirname(link)), ['service'], 'no temp link left');
+});
+
+test('linkService leaves a folder at that path alone', (t) => {
+  const { home, mount } = appImageHome(t);
+  const link = L.serviceLink(home);
+  fs.mkdirSync(link, { recursive: true });
+  fs.writeFileSync(path.join(link, 'mine'), 'x');
+  assert.equal(L.linkService({ home, root: mount('TaskdeAAAAAA') }), false);
+  assert.equal(fs.readFileSync(path.join(link, 'mine'), 'utf8'), 'x');
+});
+
+test('namesMount finds connectors an older build registered from a mount, and nothing else', () => {
+  const old = '/tmp/.mount_TaskdeX1y2Z3/taskdesk/resources/service';
+  const json = (s) => JSON.stringify({ mcpServers: { x: s } });
+  assert.equal(L.namesMount(json({ type: 'stdio', command: `${old}/runtime/bin/node`, args: [`${old}/kit/bin/taskdesk`, 'run', 'x'] })), true);
+  assert.equal(L.namesMount(json({ type: 'http', url: 'https://x/mcp', headersHelper: `'${old}/runtime/bin/node' '${old}/kit/bin/taskdesk' headers x` })), true);
+  const link = L.serviceLink('/home/alice');
+  assert.equal(L.namesMount(json({ type: 'stdio', command: `${link}/runtime/bin/node`, args: [`${link}/kit/bin/taskdesk`, 'run', 'x'] })), false);
+  assert.equal(L.namesMount(json({ type: 'stdio', command: '/tmp/.mount_OtherAbc/usr/bin/tool', args: [] })), false, 'another program’s AppImage');
+  for (const t of ['', 'not json', 'null', '{}', '{"mcpServers":null}', '{"mcpServers":{"x":null}}']) assert.equal(L.namesMount(t), false, t);
+});
+
+test('start from an AppImage links the service first and registers connectors of an old mount again, once', { skip: process.platform === 'win32' }, async (t) => {
+  const { home, mount } = appImageHome(t);
+  const claudeJson = path.join(home, '.claude.json');
+  const register = (root) => fs.writeFileSync(claudeJson, JSON.stringify({ mcpServers: { x: { type: 'stdio', command: `${root}/runtime/bin/node`, args: [`${root}/kit/bin/taskdesk`, 'run', 'x'] } } }));
+  const launch = async (root, appImage = true) => {
+    const applied = [];
+    let linkedAtSpawn = null;
+    const spawn = () => {
+      linkedAtSpawn = fs.existsSync(L.serviceLink(home)) && fs.realpathSync(L.serviceLink(home));
+      return Object.assign(new EventEmitter(), { pid: 1, kill: () => {} });
+    };
+    const b = { root, node: path.join(root, 'runtime/bin/node'), bin: path.join(root, 'bin'), index: path.join(root, 'server/index.ts') };
+    L.start({ bundle: b, url: 'http://127.0.0.1:5391', version: '1.2.3', home, platform: 'linux', appImage, env: {}, deps: { spawn, execFile: (cmd, args) => applied.push([cmd, ...args]), log: () => {}, fetchOk: async () => false } });
+    await new Promise((res) => setImmediate(res));
+    return { applied, linkedAtSpawn };
+  };
+
+  register('/tmp/.mount_TaskdeOLD123/taskdesk/resources/service');
+  const one = mount('TaskdeAAAAAA');
+  const first = await launch(one);
+  assert.equal(first.linkedAtSpawn, one);
+  assert.deepEqual(first.applied, [[`${one}/runtime/bin/node`, `${one}/kit/bin/taskdesk`, 'apply']]);
+
+  register(L.serviceLink(home));
+  const two = mount('TaskdeBBBBBB');
+  const second = await launch(two);
+  assert.equal(second.linkedAtSpawn, two);
+  assert.deepEqual(second.applied, [], 'the stable path needs no new registration');
+
+  // A .deb, .rpm or plain folder has lasting paths of its own.
+  fs.rmSync(L.serviceLink(home));
+  const deb = await launch(two, false);
+  assert.equal(deb.linkedAtSpawn, false);
+  assert.deepEqual(deb.applied, []);
 });

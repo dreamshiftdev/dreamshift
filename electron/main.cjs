@@ -3141,6 +3141,7 @@ function startLocalService() {
     version: app.getVersion(),
     home: os.homedir(),
     appPath: MAC ? path.resolve(process.execPath, '..', '..', '..') : null,
+    appImage: !!APPIMAGE,
     uid: process.getuid?.(),
     deps: {
       spawn,

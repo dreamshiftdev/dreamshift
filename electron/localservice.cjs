@@ -12,6 +12,10 @@
 // Linux: the service runs as a child of the app while the app runs (an AppImage's files exist only while it runs). The
 // app starts at sign-in (electron/linux.cjs), so it is there whenever the person is.
 //
+// An AppImage is mounted at a new random folder (/tmp/.mount_…) on every start, so nothing that outlives the app may name
+// a path in it. ~/.local/share/taskdesk/service links to the current mount's service (`linkService`, at every start), and
+// the kit writes that path into Claude Code's settings (kit/lib/util.mjs).
+//
 // Data stays where every Taskdesk keeps it: ~/.taskdesk (TASKDESK_DATA), never inside the app.
 // The pure parts are tested in localservice.test.cjs.
 
@@ -29,6 +33,43 @@ function bundleOf(resourcesPath, exists = fs.existsSync) {
   const node = path.join(root, 'runtime', 'bin', 'node');
   if (!exists(path.join(root, 'server', 'index.ts')) || !exists(node)) return null;
   return { root, node, bin: path.join(root, 'bin'), index: path.join(root, 'server', 'index.ts') };
+}
+
+/** The path of the AppImage's service that stays the same over restarts and updates (kit/lib/util.mjs reads it too). */
+const serviceLink = (home) => path.join(home, '.local', 'share', 'taskdesk', 'service');
+
+/**
+ * Points the stable link at this start's mount. The new link replaces the old one in one step, so a connector that
+ * starts meanwhile never finds it missing. Something there that is not a link is left alone. Returns whether the link
+ * leads to `root` now.
+ */
+function linkService({ home, root, pid = process.pid, fs: fsx = fs }) {
+  const link = serviceLink(home);
+  const st = fsx.lstatSync(link, { throwIfNoEntry: false });
+  if (st && !st.isSymbolicLink()) return false;
+  if (st && fsx.readlinkSync(link) === root) return true;
+  fsx.mkdirSync(path.dirname(link), { recursive: true });
+  const tmp = `${link}.${pid}.tmp`;
+  fsx.rmSync(tmp, { force: true });
+  fsx.symlinkSync(root, tmp);
+  fsx.renameSync(tmp, link);
+  return true;
+}
+
+/**
+ * Whether Claude Code's settings (~/.claude.json) start a connector from an AppImage mount: written by a build from
+ * before the stable link, and broken since the app's next start.
+ */
+function namesMount(claudeJson) {
+  let servers;
+  try {
+    servers = JSON.parse(claudeJson)?.mcpServers;
+  } catch {
+    return false;
+  }
+  if (!servers || typeof servers !== 'object') return false;
+  const inMount = (s) => typeof s === 'string' && /\/\.mount_[^/]+\/(?:[^/]+\/)*service\/(?:runtime\/bin\/node|kit\/bin\/taskdesk)\b/.test(s);
+  return Object.values(servers).some((s) => inMount(s?.command) || inMount(s?.headersHelper) || (Array.isArray(s?.args) && s.args.some(inMount)));
 }
 
 /** The port of the app's address (the service listens there), 5270 by default. */
@@ -176,12 +217,13 @@ function shouldStart({ bundle, selfService, platform = process.platform, beside,
 
 /**
  * Starts and keeps the app's service. `canReplace(url)` checks that the current launchd service can be restarted.
+ * `appImage`: the app runs from an AppImage, whose paths are gone after it quits (`linkService`).
  * Returns { mode, retry(), stop() }: retry() (the start page's retry loop) starts a child again that ended; stop()
  * ends a child (launchd's job keeps running, like install.sh's).
  */
 const LOAD_TRIES = 5;
 
-function start({ bundle, url, version, home, platform = process.platform, appPath, env: base = process.env, uid, deps }) {
+function start({ bundle, url, version, home, platform = process.platform, appPath, appImage = false, env: base = process.env, uid, deps }) {
   const { spawn, execFile, log } = deps;
   const fsx = deps.fs || fs;
   const port = portOf(url);
@@ -308,6 +350,25 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
     return { mode: action === 'foreign' ? 'install.sh' : 'launchd', retry, busy: () => loading || checking, stop: () => { stopped = true; } };
   }
 
+  // Before the service starts: its kit already writes the stable path then. Connectors an older build registered from a
+  // mount that is gone are registered again, once; without the link the service runs all the same.
+  if (platform === 'linux' && appImage) {
+    try {
+      if (linkService({ home, root: bundle.root, fs: fsx })) {
+        let claudeJson = '';
+        try {
+          claudeJson = fsx.readFileSync(path.join(home, '.claude.json'), 'utf8');
+        } catch {}
+        if (namesMount(claudeJson)) {
+          log('connectors point into an old AppImage mount: registering them again');
+          execFile(bundle.node, [path.join(bundle.root, 'kit', 'bin', 'taskdesk'), 'apply'], { env, timeout: 60_000 }, (err) => log(err ? `connectors: ${err.message}` : 'connectors: registered again'));
+        }
+      } else log(`${serviceLink(home)} is not a link: left alone, connectors break when the app restarts`);
+    } catch (err) {
+      log(`could not link the service: ${err.message}`);
+    }
+  }
+
   // A child of the app.
   let child = null;
   let quitting = false;
@@ -354,4 +415,4 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
   };
 }
 
-module.exports = { LABEL, DEFAULT_PORT, bundleOf, portOf, serviceEnv, launchdPlist, plistAction, macWhere, mayRestart, ownsListener, shouldStart, start };
+module.exports = { LABEL, DEFAULT_PORT, bundleOf, serviceLink, linkService, namesMount, portOf, serviceEnv, launchdPlist, plistAction, macWhere, mayRestart, ownsListener, shouldStart, start };
