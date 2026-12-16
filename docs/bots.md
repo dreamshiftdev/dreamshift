@@ -137,13 +137,13 @@ The Bot can also use the **connectors at "Asks you"** of its manager and team, n
 
 ### Goals
 
-Open Bot details, choose **Set a goal** and describe a target. The Bot proposes a short description, measurement source, unit and window. A single measured baseline shows its value and target. A chart appears after two measurements. If the source has insufficient data, choose **Ask Bot to measure** to fill the existing draft when data arrives. Select **Start tracking** to review the exact first daily check and its time zone before confirming. Tracking runs an AI measurement and updates the chart. Improvement attempts require separate approval.
+Open Bot details, choose **Set a goal** and describe a target. The Bot proposes a short description, measurement source, unit, window, baseline and any available historical readings from the source so the chart starts filled with real history right away. If the source has insufficient data, choose **Ask Bot to measure** to fill the existing draft when data arrives. Select **Start tracking** to review the exact first daily check and its time zone before confirming. Tracking runs an AI measurement and updates the chart. Improvement attempts require separate approval.
 
 Click the Bot's name at the top of the chat to open its details. Choose **Edit profile** to change the name, description, avatar or permission level from the profile card. The full Bot settings (⇧G) include budget and assignment.
 
 Bot details show two goals at first. Select **View all** for more. Expand a metric for its chart preview. **Goal details** opens the chart, tracking controls, source and history. **Edit goal** changes its description and chart. A pinned style stays in place across readings until it is set back to **Auto**. Adding another metric creates a separate draft, history and schedule. A new measurement definition or unit needs its own baseline.
 
-The chat shows a graph when a goal has at least two measurements. Use the graph's close button to hide it and **More actions → Show graph** to restore it. The selected metric and visibility are saved per Bot on this device.
+The chat shows the goal graph pinned at the top as soon as a Bot has a goal. Use the graph's close button to hide it and **More actions → Show graph** to restore it. The selected metric and visibility are saved per Bot on this device.
 
 Each metric gets a separate check in the 9 am hour in the owner's time zone. Checks use AI even in tracking-only mode. The graph shows the baseline and up to 89 recent observations. A failed measurement leaves a gap.
 

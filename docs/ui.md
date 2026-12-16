@@ -68,8 +68,9 @@ Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Wher
      `design/skeletons.json`, checked by `web/skeletons.test.ts`) so every loading screen reuses the real layout
      containers/rows and stays in sync on future adjustments; `SetRowsSkeleton` / `SkeletonRows` for Settings groups
      and generic lists (title always wider than meta), `Shimmer` for a line or badge that waits ("Checking the code…"),
-     and `<Button busy>` while a click is answered (its label shimmers, its size stays). A running step's label shimmers
-     (tool rows, the working line).
+     and `<Button busy>` while a click is answered (its label shimmers, its size stays). The working line shimmers
+     while the agent writes; a running tool row keeps its known label calm with a live dot and shimmers `Running…`
+     only inside its opened detail while waiting for output.
    - Coming in: `td-enter` (fade and a 4 px rise) for what appears (toasts, banners, cards, new rows); `td-pop` (fade
      and scale from 95 %) for what opens over the page, the same as the shadcn overlays. Going: a short fade.
    - Hover and press change colour only. `prefers-reduced-motion` stops all of it. Determinate progress stays a
@@ -108,7 +109,7 @@ the near-white ink in dark mode; use `InkButtonStyle`), styled/filled buttons in
 inside a pill; Android `TopAppBar` `actions` use `TextButton`/`IconButton`, not `Button`), `all: unset`
 (`css-unset`), a selector given a rule a second time outside `@media` (`selector-dup`; `.a, .b { … }` lists are fine),
 and every rule in `web/styles.css` (`styles-rule`: that file only shrinks, new CSS goes into `web/css/`). Today's findings are in `design/lint-baseline.json`; the counts may only go
-down: after a fix run `node scripts/design-lint.mjs --update`. `--list` prints every finding. A value that must
+down (checked against both `design/lint-baseline.json` and the git base commit, so feature PRs do not need to edit `design/lint-baseline.json` when counts drop — only run `node scripts/design-lint.mjs --update` when intentionally resyncing the snapshot or adding a rule). `--list` prints every finding. A value that must
 stay gets `design-lint: allow <reason>` on its line. Rules and tests: `scripts/design-lint.mjs`.
 
 ## Design audit

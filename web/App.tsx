@@ -28,7 +28,8 @@ import { chatOf as storedChat, hasChat, liveEvent, loadedChats, olderOf, partSta
 import { applyDelta, chatLoadError, chatsToTrim, newerVersion, openChatToLoad, prependPage, reloadOnReconnect, trimChat } from "./chatload.ts";
 import { CHAT_CAP, CHAT_PAGE, CHAT_TAIL } from "./chattail.ts";
 import { reportError } from "./errors.ts";
-import { OPEN_FIND, fold } from "./find.ts";
+import { OPEN_FIND } from "./find.ts";
+import { terms } from "./search.ts";
 import { TO_NEWEST } from "./ChatScroll.tsx";
 import { hasPr, prQuery } from "./prs.ts";
 import { askArchive, foundInArchive, taskMatches, type ArchiveFound } from "./tasksearch.ts";
@@ -55,7 +56,7 @@ import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { joinSaid, type Dictated } from "./voicetext.ts";
 import { I } from "./icons.tsx";
 import { ROW_WORD_TEXT, rowKind, rowMark, rowMarkText, rowWord } from "./rowstatus.ts";
-import { BotFace, followBotPointer, startBotRowHover, stopBotPointer, stopBotRowHover } from "./BotFace.tsx";
+import { BotFace, followBotPointer, startBotRowHover, stopBotPointer, stopBotRowHover, type BotAlert } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
 import { agoText } from "./ago.ts";
 import { splitIssueKey } from "./issuekey.ts";
@@ -101,6 +102,7 @@ import { HANDOVER_EVENT, OFFER_HEAD, handoverShown, offeredToMe, withOffers } fr
 import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
 import { getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt } from "./i18n.ts";
+import { setThemePref, themeOf, useThemePref } from "./theme.ts";
 import { LOAD_MACHINE, LoadPage } from "./Load.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
 import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, ComputerPlacement, YourChrome, PendingComputerNotice, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, useApprovalPrompts, MAC_TASKS, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
@@ -146,10 +148,10 @@ import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./Ta
 import { SidePane } from "./Side.tsx";
 import { clampShare, openTodoCount, readSide } from "./side.ts";
 import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
-import { BotSettings, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
+import { BotSettings, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { archivedBots, botsBehind } from "./botlist.ts";
 import type { BuildExtra } from "./HireBot.tsx";
-import { Badge, Button, CloseX, Count, Dot, Empty, IconButton, Notice, Segmented, Select, SetRowsSkeleton, SidebarRow, StatusMark, Kbd } from "./ui.tsx";
+import { Badge, Button, CloseX, Count, Dot, Empty, Highlight, IconButton, Notice, SearchEmpty, SearchField, Segmented, Select, SetRowsSkeleton, SidebarRow, StatusMark, Kbd } from "./ui.tsx";
 import { ChatSkeleton, SidebarDrawersSkeleton, SidebarTasksSkeleton } from "./skeletons.tsx";
 import { CHAT_STEPS, chatStepsMode, chatStepsOf, type ChatSteps } from "./turnfold.ts";
 import { Input } from "./components/ui/input.tsx";
@@ -406,6 +408,8 @@ export function App() {
   const [serverTasks, setTasks] = useState<Task[]>([]);
   // Every action shows at once; the service gets it in the background (web/optimistic.ts).
   const { tasks: tasksAll, mutate, add: addNow, pending: pendingTasks } = useOptimisticTasks(serverTasks);
+  const pendingTasksRef = useRef(pendingTasks);
+  pendingTasksRef.current = pendingTasks;
   // The newest mutate for undo steps that run long after the click (undo.ts).
   const mutateRef = useRef(mutate);
   mutateRef.current = mutate;
@@ -510,6 +514,8 @@ export function App() {
   const versionsRef = useRef(new Map<string, string>());
   const syncChatRef = useRef<(id: string) => void>(() => {});
   const loadEvents = useCallback((id: string, first = false, again = false, ahead = false) => {
+    // A newly started task whose POST /api/tasks is still in flight is not on the server yet: no 404 before creation.
+    if (pendingTasksRef.current.has(id)) return;
     const q = evLoads.current;
     if (!ahead) q.ahead.delete(id);
     if (q.busy.has(id)) {
@@ -558,7 +564,7 @@ export function App() {
           })
           .catch((e: unknown) => {
             // A chat that has nothing to show yet: the error instead of placeholders, and the error log (#1322).
-            if (!hasChat(next)) {
+            if (!hasChat(next) && !pendingTasksRef.current.has(next)) {
               const msg = e instanceof Error ? e.message : String(e);
               setEvErrors((m) => (m[next] === msg ? m : { ...m, [next]: msg }));
               reportError("error", new Error(chatLoadError(next, msg)));
@@ -818,6 +824,7 @@ export function App() {
   const [setupForced, setSetupForced] = useState(false);
   // The UI language (web/i18n.ts): English or German, each person's own.
   const [lang] = useLang();
+  const themeChoice = useThemePref();
   const changeLanguage = useCallback((next: Lang) => {
     const was = getLang();
     if (was !== next) record(tr("Language {name}", { name: tr(next === "de" ? "German" : "English") }), () => changeLanguageRef.current(was));
@@ -854,6 +861,7 @@ export function App() {
   const [awakeFor, setAwakeFor] = useState({ awakeServer: true, awakeComputerUse: true });
   // Server mode (TASKDESK_MODE=server on Linux): no keep awake, no Electron menu.
   const [server, setServer] = useState(false);
+  const [setupLoaded, setSetupLoaded] = useState(false);
   // The server's own name (/api/setup `hub` on a server): the saved servers keep it (ServerSwitch.tsx).
   const [hubName, setHubName] = useState("");
   const servers = useServers(hubName);
@@ -878,6 +886,7 @@ export function App() {
       .then((s) => {
         setMode(s.mode, s.hub);
         setServer(s.mode === "server");
+        setSetupLoaded(true);
         setHubName(s.mode === "server" ? s.hub ?? "" : "");
         setCaps({ incognito: s.mode === "server", ...(s.incognito !== undefined ? { incognito: s.incognito } : {}), ...s.caps });
         setSrvCaps(getCaps());
@@ -1226,7 +1235,8 @@ export function App() {
   // task's chat with a back chevron. `phoneChat`: the chat (or New task) is the page on screen.
   const phone = useMedia(PHONE_QUERY);
   const [phoneChat, setPhoneChat] = useState(() => openedTaskUrl.current);
-  const [phoneTab, setPhoneTab] = useState<"tasks" | "todos" | "bots">("tasks");
+  const [selectedPhoneTab, setPhoneTab] = useState<"tasks" | "todos" | "bots">("tasks");
+  const phoneTab = selectedPhoneTab === "bots" && !srvCaps.bots ? "tasks" : selectedPhoneTab;
   const [sideMode, setSideModeState] = useState<"chats" | "bots">(() => {
     try {
       return localStorage.getItem("side-mode") === "bots" ? "bots" : "chats";
@@ -1355,7 +1365,7 @@ export function App() {
   const toggleSide = useCallback(() => setSideOff((v) => { store.set("sideOff", v ? "0" : "1"); return !v; }), []);
   // Artifact previews next to the chat: one per task, kept when the person switches to another task and back,
   // and kept over a reload. Other tasks' panes stay mounted (hidden), so scroll and page state survive.
-  // Closing one keeps its address (`closed`), so V, ⌘K "Local browser" or the header's Local browser chip opens it again;
+  // Closing one keeps its address (`closed`), so V or ⌘K "Local browser" opens it again;
   // only the agent's next open_artifact replaces it.
   // The right panel's tabs per task (RightPanel.tsx, paneltabs.ts): which tools are open and which one shows. Kept over
   // a reload. A task without its own entry (never opened here, or no longer among the kept ones) starts closed
@@ -1368,7 +1378,7 @@ export function App() {
   const [shells, setShells] = useState<Record<string, TermSpec>>({});
   // Taskdesk's own Settings an agent opened for the person (`ui` open_artifact "#/settings/<section>", issue #1127),
   // per task: it waits in its task while another task (or none) is open and opens beside the chat when the person
-  // comes to it; `closed` once it was shown, so the Local browser chip and V open it again. Never a page in the local browser.
+  // comes to it; `closed` once it was shown, so V opens it again. Never a page in the local browser.
   // A newer page in the task's preview takes its place (`setPreviewFor`).
   const [settingsAsks, setSettingsAsks] = useState<Record<string, Link & { closed?: boolean }>>({});
   // `rev`: the page's version (server/previewwatch.ts); a newer one reloads the open pane (ArtifactPane).
@@ -2595,7 +2605,7 @@ export function App() {
     (t) => t.pending === "limit" && t.status === "input",
   );
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || !setupLoaded) return;
     const ids = new Set(limited.map((t) => t.id));
     const seen = limitSeen.current;
     limitSeen.current = ids;
@@ -2606,7 +2616,7 @@ export function App() {
     else if (server) flash(ids.size === 1 ? tr("A chat waits for a usage limit; Taskdesk moves it to an account with room · ⇧A accounts") : tr("{n} chats wait for a usage limit; Taskdesk moves them to an account with room · ⇧A accounts", { n: ids.size }));
     // Never over the welcome tour: it would replace the tour's page; the footer and Needs you still show the limit.
     else if (!tourRef.current && !firstStart.current) setAccounts(true);
-  }, [loaded, limited.map((t) => t.id).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loaded, setupLoaded, server, limited.map((t) => t.id).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A new UI build: never reload under the person's hands. It loads when the window is in the background, after
   // 15 seconds without input (a banner top right counts down; any input starts it again), or at once with ⇧U or a
@@ -2785,9 +2795,9 @@ export function App() {
         // Events may have come while offline: load the chats again, but keep showing the old ones meanwhile.
         // Also the open chat and chats whose load failed, which have no events yet (#1322). The open chat only while the
         // task list has it: the first connect comes before the list, whose arrival then loads it (chatload.ts).
-        const open = openChatToLoad(selectedRef.current, (id) => tasksRef.current.some((t) => t.id === id));
+        const open = openChatToLoad(selectedRef.current, (id) => tasksRef.current.some((t) => t.id === id), pendingTasksRef.current);
         // A loaded chat asks only for what changed since its version (syncChat).
-        for (const id of reloadOnReconnect(loadedChats(), open, Object.keys(evErrorsRef.current))) {
+        for (const id of reloadOnReconnect(loadedChats(), open, Object.keys(evErrorsRef.current), pendingTasksRef.current)) {
           if (hasChat(id) && !evErrorsRef.current[id]) syncChatRef.current(id);
           else loadEvents(id, id === selectedRef.current, true, partialRef.current.has(id));
         }
@@ -2994,12 +3004,12 @@ export function App() {
   // What the service found in the archive for the search box's text (below).
   const [archiveFound, setArchiveFound] = useState<ArchiveFound>({ q: "", ids: new Set() });
   const byTab = useMemo(() => {
-    const q = fold(query.trim()); // a Turkish İ or ı counts as i, as in ⌘F (find.ts)
+    const searching = terms(query).length > 0;
     const pr = prQuery(query.trim().toLowerCase()); // "#123", "repo#123", a PR link (web/prs.ts)
     const match = (t: Task) =>
-      !q ||
+      !searching ||
       foundInArchive(t, query, archiveFound) ||
-      taskMatches(t, q) ||
+      taskMatches(t, query) ||
       (!!pr && hasPr(t.prs, pr));
     // Newest in its list on top; a task keeps its place while it stays in a list (viewAt, server store.ts).
     const sort = (a: Task, b: Task) => (b.viewAt ?? b.updatedAt) - (a.viewAt ?? a.updatedAt);
@@ -3016,9 +3026,9 @@ export function App() {
       // A Bot lives in the Bots section; between its wake-ups it leaves Workflows. Whenever it needs the person (a card,
       // a result, a problem) it shows in Needs you like every task (web/Bots.tsx).
       // A Bot handed over to me stays listed: it waits on top until I take it over (web/takeover.ts).
-      if (!q && botAway(t, v, !!getCaps().bots) && !offeredToMe(t, myId())) continue;
+      if (!searching && botAway(t, v, !!getCaps().bots) && !offeredToMe(t, myId())) continue;
       // The nightly care task has no row in Needs you or Working while it has nothing for the person (Scheduled keeps it).
-      if (!q && quietAway(t, v)) continue;
+      if (!searching && quietAway(t, v)) continue;
       out[v].push(t);
     }
     for (const v of Object.keys(out) as View[]) out[v].sort(sort);
@@ -3283,7 +3293,8 @@ export function App() {
     [tasks, botPool, mp, who],
   );
   const botsNeedCount = activeBotTasks.filter((t) => needsYou(t)).length;
-  const botsMode = phone ? phoneTab === "bots" : sideMode === "bots";
+  // Bots off for the person (Settings › Chats › Show Bots, or the server's flag): the lists are chats only.
+  const botsMode = botsShown && (phone ? phoneTab === "bots" : sideMode === "bots");
   // The logo: the New task view (also closes any page).
   const goHome = () => {
     go({ page: "home" });
@@ -3719,7 +3730,7 @@ export function App() {
     const want: string[] = [];
     // The open task only while the list has it: the one saved at the last start can be gone by now (chatload.ts).
     // Load the open chat as soon as the list arrives without waiting for the live socket; ws.onopen syncs any delta.
-    const open = openChatToLoad(selected, (id) => tasksAll.some((t) => t.id === id));
+    const open = openChatToLoad(selected, (id) => tasksAll.some((t) => t.id === id), pendingTasks);
     if (open) want.push(open);
     // The open Inbox thread's own session (its chat shows beside the thread).
     if (task && task.id !== selected) want.unshift(task.id);
@@ -3732,12 +3743,13 @@ export function App() {
       for (const t of list.slice(0, PREFETCH_TOP)) want.push(t.id);
     }
     for (const id of want) {
+      if (pendingTasks.has(id)) continue;
       const open = id === selected || id === task?.id || id === sideChatId;
       if (!hasChat(id)) loadEvents(id, open, false, !open);
       // Loaded ahead with only its end: opening it loads the whole chat (the end shows at once meanwhile).
       else if (open && partialRef.current.has(id)) loadEvents(id, true, true);
     }
-  }, [connected, loaded, selected, task?.id, sideChatId, tasks, list, who]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [connected, loaded, selected, task?.id, sideChatId, tasks, list, who, pendingTasks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Git info of the open task: on open, and each time its agent starts or stops.
   const busy = task?.busy;
@@ -3778,25 +3790,6 @@ export function App() {
     },
     [visibleRows, rowSel, tab, workingTab, now, chatOf, leftId],
   );
-  // The next task that needs the person, for the "Next" button: below the open one first, then above it.
-  const nextInput = useMemo(() => {
-    const others = byTab.input.filter((t) => t.id !== selected);
-    if (!others.length) return null;
-    if (tab !== "input")
-      return { task: others[0], keys: "⌘1", left: others.length };
-    const i = visibleRows.findIndex((t) => t.id === selected);
-    const isInput = (t: Task) =>
-      t.id !== selected && viewFor(t, isMultiplayer() ? myId() : null, now) === "input";
-    const after = visibleRows.slice(i + 1).find(isInput);
-    const before = visibleRows.slice(0, Math.max(i, 0)).reverse().find(isInput);
-    const t = after ?? before;
-    return t ? { task: t, keys: after ? "J" : "K", left: others.length } : null;
-  }, [byTab, visibleRows, selected, tab, now]);
-  const goNextInput = useCallback(() => {
-    if (!nextInput) return;
-    if (tab !== "input") setTab("input");
-    setSelected(nextInput.task.id);
-  }, [nextInput, tab]);
   const switchTab = useCallback(
     (to: View) => {
       // Without a Working tab, G W and ⌘2 go to Active (Working is its lower part).
@@ -4489,7 +4482,7 @@ export function App() {
   const kept = task ? previews[previewKey] : undefined;
   const preview = kept && !kept.closed ? kept : undefined;
   // An agent's Settings page for this task (issue #1127): opens beside the chat once the person is in the task, then
-  // waits as closed for the Local browser chip and V.
+  // waits as closed for V.
   const settingsAsk = task && !creating ? settingsAsks[task.id] : undefined;
   useEffect(() => {
     const section = task && settingsAsk && !settingsAsk.closed ? settingsSection(settingsAsk.url) : null;
@@ -4499,7 +4492,6 @@ export function App() {
     setSettingsAsks((m) => (m[task.id] ? { ...m, [task.id]: { ...m[task.id], closed: true } } : m));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task?.id, settingsAsk, creating]);
-  const closedPreview = settingsAsk && !preview ? settingsAsk : kept?.closed ? kept : undefined;
   const browserDocked = browserDockMode && panelActive === "browser";
   // Details is a column of its own, shown while the tabbed side panel is closed (either one, never both): opening the
   // side panel hides it, closing the side panel brings it back while Details is on (`panel`, ⌘\\).
@@ -6655,8 +6647,6 @@ export function App() {
         else if (placesOpen) setPlacesOpen(false);
         else if (LIST_PAGES.has(routeRef.current.page) && !document.querySelector(".scrim")) closePage(routeRef.current.page);
         else if (taskModel) setTaskModel(false);
-        else if (document.activeElement === searchRef.current && query)
-          setQuery("");
         // The side chat in the side panel has the input (chatowner.ts): Esc acts on its own reply box.
         else if (sideOwns() && sideComposingRef.current && !window.dispatchEvent(new Event(DROP_QUOTE, { cancelable: true })))
           return;
@@ -7257,6 +7247,9 @@ export function App() {
               <SetRow label={tr("Language")}>
                 <Segmented as="span" label={tr("Language")} value={lang} options={[{ value: "en", label: "English" }, { value: "de", label: "Deutsch" }]} onChange={(v) => changeLanguage(v as Lang)} /> {/* i18n-ignore: each language names itself */}
               </SetRow>
+              <SetRow label={tr("Appearance")} tip={tr("Light, dark, or the look of your system; this device")}>
+                <Segmented as="span" label={tr("Appearance")} value={themeChoice} options={[{ value: "system", label: tr("System") }, { value: "light", label: tr("Light") }, { value: "dark", label: tr("Dark") }]} onChange={(v) => setThemePref(themeOf(v))} />
+              </SetRow>
               {featureSwitch("developer")}
               <SetSwitch label={tr("Agents may use the clipboard")} tip={tr("An agent puts text you will paste (a command, a draft, an address) into the clipboard of the device you use: at once in the desktop app and the phone app, with a Copy button (⌥⇧C) in a browser; never passwords or codes; all your devices")} on={clipboardOn} onChange={toggleClipboard} />
             </SetGroup>
@@ -7742,19 +7735,7 @@ export function App() {
       onTogglePanel={togglePanel}
       sidePanelOpen={!!panelOpen}
       onToggleSidePanel={toggleSidePanel}
-      onOpenDiff={devOn && !task.incognito && canDo(task, "terminal") ? (filePath) => { focusChangeFile(task.id, filePath); openTool(instanceOf(task.id, "changes")); } : undefined}
-      closedPreview={closedPreview}
-      onReopenPreview={togglePreview}
       onServerBrowser={server ? () => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }) : undefined}
-      next={
-        nextInput
-          ? {
-              keys: nextInput.keys,
-              left: nextInput.left,
-              run: goNextInput,
-            }
-          : undefined
-      }
       onSwitchAccount={() => setAccounts(true)}
       onMoveTask={placesShown && !task.incognito && canDo(task, "place") ? () => setPlacesOpen(true) : undefined}
       top={() => {
@@ -8215,10 +8196,15 @@ export function App() {
           }}
         >
           {isCurrentChat && <span className="srow-selection" aria-hidden="true" />}
-          {botDrag && <span className="srow-grip" aria-hidden="true"><I.grip /></span>}
           {t.bot ? (
             <span className="srow-face" aria-hidden="true">
-              <BotFace state={expression(t)} face={face || "🤖"} size={32} rowHover />
+              <BotFace
+                state={expression(t)}
+                alert={(mark === "question" || mark === "error" || mark === "limit" || mark === "passkey" ? mark : null) as BotAlert}
+                face={face || "🤖"}
+                size={28}
+                rowHover
+              />
             </span>
           ) : offeredToMe(t, myId()) ? <span className="srow-offer-mark" aria-hidden="true"><I.handover /></span> : <StatusMark className="row-mark" state={mark} label={markText} title={markText} />}
           <span className="srow-text">
@@ -8228,7 +8214,7 @@ export function App() {
                   <I.zap />
                 </span>
               )}
-              {title}
+              <Highlight text={title} query={query} />
               {isPriority(t, now) && priorityLeft(t, now) && <span className="srow-prio-left">{priorityLeft(t, now)}</span>}
             </span>
             {(() => {
@@ -8249,7 +8235,6 @@ export function App() {
             </span>
           )}
           {((t.bot && anyTimerRow) || (t.busy && t.turnStartedAt && !t.placeWait)) && <span className="srow-col srow-tm">{t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}</span>}
-          {t.bot && (mark === "question" || mark === "error" || mark === "limit" || mark === "passkey") && <StatusMark className="row-mark" state={mark} label={markText} title={markText} />}
           {t.channel === "inbox" && inboxSourceOf.get(t.id) && (
             <span className="srow-col srow-chan">
               <InboxBadge channel={inboxSourceOf.get(t.id)!.channel} connector={inboxSourceOf.get(t.id)!.connector} account={inboxSourceOf.get(t.id)!.account} small />
@@ -8478,36 +8463,15 @@ export function App() {
               aria-keyshortcuts={ariaKeys("C")}
             />
           )}
-          {/* A click anywhere on the row (the icon, the key) puts the cursor in the field, as the old <label> did. */}
-          <div className={`side-item search ${query ? "on" : ""}`} onMouseDown={(e) => e.target === e.currentTarget || !(e.target as Element).closest("button, input") ? (e.preventDefault(), searchRef.current?.focus()) : undefined}>
-            <I.search />
-            <Input
-              bare
-              ref={searchRef}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={tr("Search")}
-              aria-label={tr("Search chats")}
-              aria-keyshortcuts={ariaKeys("/")}
-              spellCheck={false}
-            />
-            {query ? (
-              <IconButton
-                size="sm"
-                className="close-x search-clear"
-                label={tr("Clear search")}
-                tip={tr("Clear search · esc")}
-                onClick={() => {
-                  setQuery("");
-                  searchRef.current?.focus();
-                }}
-              >
-                <I.close />
-              </IconButton>
-            ) : (
-              <Kbd hint>/</Kbd>
-            )}
-          </div>
+          <SearchField
+            className="side-search"
+            size="sm"
+            ref={searchRef}
+            value={query}
+            onChange={setQuery}
+            placeholder={tr(phone && tab === "archived" ? "Search archived chats" : "Search chats")}
+            shortcut="/"
+          />
           {TABS.map((t, i) => {
             // Later and Workflows show only when they hold a task (or are open); G R / G F reach them always.
             const rows = !phone && t.id === "workflows" ? flowTasks : byTab[t.id];
@@ -8565,22 +8529,6 @@ export function App() {
             listen={(!todosPage || (phone && phoneTab === "todos")) && !sideSplit}
           />}
         </div>
-        {false && !phone && botsShown && sideShown("bots") && (
-          <BotsSide
-            bots={myBots}
-            selected={selected}
-            board={botsBoard && !creating}
-            onBoard={showBoard}
-            onOpen={openBot}
-            onHire={() => setHire({})}
-            needMe={(b) => {
-              if (!(b.needsYou || b.stuck)) return false;
-              const t = tasks.find((x) => x.id === b.id);
-              const me = myId();
-              return !mp || !t || !me || needsPerson(t, me);
-            }}
-          />
-        )}
         {!phone && (
           <div className="seg-row">
             <Segmented
@@ -8601,20 +8549,22 @@ export function App() {
                     </>
                   ),
                 },
-                {
-                  value: "bots" as const,
-                  tip: `${tr("Bots")} · G B`,
-                  onPointerEnter: followBotPointer,
-                  onPointerMove: followBotPointer,
-                  onPointerLeave: stopBotPointer,
-                  onPointerCancel: stopBotPointer,
-                  label: (
-                    <>
-                      <BotFace face="g:smile" size={19} rowHover />
-                      {tr("Bots")}
-                    </>
-                  ),
-                },
+                ...(botsShown
+                  ? [{
+                      value: "bots" as const,
+                      tip: `${tr("Bots")} · G B`,
+                      onPointerEnter: followBotPointer,
+                      onPointerMove: followBotPointer,
+                      onPointerLeave: stopBotPointer,
+                      onPointerCancel: stopBotPointer,
+                      label: (
+                        <>
+                          <BotFace face="g:smile" size={21} mascot rowHover />
+                          {tr("Bots")}
+                        </>
+                      ),
+                    }]
+                  : []),
               ]}
             />
             {botsMode ? <SideSort sidebar={{ ...sidebarSort, sort: botSort }} onChange={(x) => setBotSort(x.sort)} who={who} onWho={setWho} showWho={mp && !onlyMine} bots /> : <SideSort sidebar={sidebarSort} onChange={saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} />}
@@ -8830,7 +8780,7 @@ export function App() {
                             <span className="side-drawer-chev"><I.chevron /></span>
                           </button>
                         </FolderHead>
-                      <div className="side-drawer-body" aria-hidden={!open}>
+                      <div className="side-drawer-body" aria-hidden={!open} inert={!open}>
                         <div className="side-drawer-inner">
                           <div className="side-bot-group-list">
                             {n.rows.map((t) => rowFor(t, null, false, n.path))}
@@ -8857,9 +8807,12 @@ export function App() {
               })()
             )
           ) : sidebarRows.length === 0 ? (
-            <Empty className="side-empty">
-              {query ? tr("No chat here matches “{q}”.", { q: query.trim() }) : tr(EMPTY[listTab][0])}
-            </Empty>
+            query.trim() ? (
+              <SearchEmpty className="side-empty" query={query} things={tr("chats")} onClear={() => {
+                setQuery("");
+                searchRef.current?.focus();
+              }} />
+            ) : <Empty className="side-empty">{tr(EMPTY[listTab][0])}</Empty>
           ) : folderSort && !query.trim() ? (
             // Projects: a folder heading per project (the groups are projects too), folded per device like the Bots'.
             (() => {
@@ -8953,6 +8906,19 @@ export function App() {
               <I.plus />
               <span>{tr("New Bot")}</span>
             </Button>
+            <Button
+              variant="ghost"
+              size={phone ? "md" : "sm"}
+              className="side-bots-btn side-bots-folder-btn"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                setNewBotFolderAt({ x: r.left, y: r.top });
+              }}
+              aria-label={tr("New folder")}
+              tip={tr("New folder")}
+            >
+              <I.folderPlus />
+            </Button>
           </div>
         )}
         {!loaded && (botsMode || !phone) && <SidebarDrawersSkeleton botsMode={botsMode} />}
@@ -8989,7 +8955,7 @@ export function App() {
                     >
                       {tr(g.label)}
                     </SidebarRow>
-                    <div className="side-drawer-body" aria-hidden={!open}>
+                    <div className="side-drawer-body" aria-hidden={!open} inert={!open}>
                       <div className="side-drawer-inner">
                         <div className="side-drawer-list">
                           {g.rows.length === 0 ? <div className="side-drawer-empty">{tr("Nothing here")}</div> : g.rows.map((t) => rowFor(t, null, true, undefined, g.id))}
@@ -9117,21 +9083,23 @@ export function App() {
               </span>
               {tr("Chats")}
             </button>
-            <button
-              type="button"
-              className={phoneTab === "bots" ? "on" : ""}
-              onClick={() => setPhoneTab("bots")}
-              onPointerEnter={followBotPointer}
-              onPointerMove={followBotPointer}
-              onPointerLeave={stopBotPointer}
-              onPointerCancel={stopBotPointer}
-            >
-              <span className="pt-icon">
-                <BotFace face="g:smile" size={19} rowHover />
-                {loaded && botsNeedCount > 0 && <span className="pt-badge">{botsNeedCount}</span>}
-              </span>
-              {tr("Bots")}
-            </button>
+            {botsShown && (
+              <button
+                type="button"
+                className={phoneTab === "bots" ? "on" : ""}
+                onClick={() => setPhoneTab("bots")}
+                onPointerEnter={followBotPointer}
+                onPointerMove={followBotPointer}
+                onPointerLeave={stopBotPointer}
+                onPointerCancel={stopBotPointer}
+              >
+                <span className="pt-icon">
+                  <BotFace face="g:smile" size={21} mascot rowHover />
+                  {loaded && botsNeedCount > 0 && <span className="pt-badge">{botsNeedCount}</span>}
+                </span>
+                {tr("Bots")}
+              </button>
+            )}
             <button type="button" className="pt-new" onClick={() => setCreating(true)} aria-label={tr("New chat")}>
               <span><I.plus /></span>
             </button>
