@@ -1043,18 +1043,6 @@ function PageCard({ ev }: { ev: Ev<"activity"> }) {
 
 function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void; taskId: string; events?: ChatEvent[] }) {
   const tr = useT();
-  // A clipped activity line shows its whole text in a tip; a line that fits needs none.
-  const [clipped, setClipped] = useState(false);
-  const textRef = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const el = textRef.current;
-    if (!el) return;
-    const check = () => setClipped(el.scrollWidth > el.clientWidth + 1);
-    check();
-    const ro = new ResizeObserver(check);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [ev.text, ev.ref?.title, ev.who]);
   if (ev.act === "page" && ev.url) return <PageCard ev={ev} />;
   if (ev.act === "widget" && ev.html) return <WidgetCard id={ev.id} taskId={taskId} title={ev.title ?? tr("Visual")} html={ev.html} folded={ev.folded} aspect={ev.aspect} at={ev.at} versions={widgetVersions(events ?? [], ev.title ?? "Visual")} url={ev.url} />;
   // The server's item (web/activityitem.ts); an event it sent before it had one gets it here.
@@ -1063,11 +1051,10 @@ function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; o
   const t = (k: string, v?: Record<string, string>) => tr(k, v);
   const text = it.labelKey ? partText({ key: it.labelKey, vars: it.labelVars, subs: it.labelSubs }, t) : serverText(ev.text);
   const who = it.whoKey ? tr(it.whoKey, it.whoVars) : ev.who && serverText(ev.who);
-  const full = [text, who || "", ev.ref ? serverText(ev.ref.title) : ""].filter(Boolean).join(" ");
   return (
     <div className="act-row" data-act={ev.act}>
-      <span className="act-ico"><Icon /></span>
-      <span className="act-text" ref={textRef} data-tip={clipped ? full : undefined}>
+      <span className="act-ico" aria-hidden><Icon /></span>
+      <span className="act-text">
         {text}
         {ev.ref && (
           <>
@@ -1078,10 +1065,10 @@ function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; o
           </>
         )}
         {who && <span className="act-who"> {who}</span>}
+        <time className="act-time" dateTime={new Date(ev.at).toISOString()} title={new Date(ev.at).toLocaleString(uiLocale())}>
+          {actTime(ev.at)}
+        </time>
       </span>
-      <time className="act-time" dateTime={new Date(ev.at).toISOString()} title={new Date(ev.at).toLocaleString(uiLocale())}>
-        {actTime(ev.at)}
-      </time>
     </div>
   );
 }
@@ -1156,24 +1143,17 @@ function AutomationRow({ ev, jobName, onOpenSchedule }: { ev: Ev<"user">; jobNam
   );
 }
 
-function AgentSentRow({ ev, taskTitle, taskId, onOpenTask }: { ev: Ev<"user">; taskTitle: string; taskId?: string; onOpenTask?: (id: string) => boolean | void }) {
+function AgentSentRow({ ev, taskTitle }: { ev: Ev<"user">; taskTitle: string }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const body = ev.text.replace(AGENT_NOTE_RE, "").trim() || ev.text;
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="origin-agent" data-ev={ev.id}>
-      <div className="origin-agent-bar">
-        <CollapsibleTrigger className="origin-agent-trigger">
-          <span className="tstep-ico" aria-hidden><I.bot /></span>
-          <span>{tr("From {title}", { title: taskTitle })}</span>
-          <span className="chev"><I.chevron /></span>
-        </CollapsibleTrigger>
-        {taskId && onOpenTask && (
-          <UiButton type="button" variant="link" size="sm" onClick={() => onOpenTask(taskId)}>
-            {tr("Open task")}
-          </UiButton>
-        )}
-      </div>
+    <Collapsible open={open} onOpenChange={setOpen} className={`origin-agent${open ? " open" : ""}`} data-ev={ev.id}>
+      <CollapsibleTrigger className="origin-agent-trigger">
+        <span className="note-ico" aria-hidden><I.bot /></span>
+        <span>{tr("Received a message from {title}", { title: taskTitle })}</span>
+        <span className="chev"><I.chevron /></span>
+      </CollapsibleTrigger>
       <CollapsibleContent className="origin-agent-body">
         <Md text={body} />
       </CollapsibleContent>
@@ -1187,6 +1167,7 @@ function noticeActionLabel(key: NoticeAction["key"], tr: ReturnType<typeof useT>
     case "switchAccount": return tr("Switch account");
     case "signIn": return tr("Sign in");
     case "move": return tr("Move task");
+    case "prioritize": return tr("Prioritize");
   }
 }
 
@@ -2607,6 +2588,42 @@ export function Chat(props: {
     }
     return false;
   }, [events, task.busy, task.turnStartedAt]);
+  const showLimitCard = task.pending === "limit" && task.status === "input";
+  const waitingRoom = !!task.placeWait && !task.busy;
+  const { activeNoticeIds, hasPrioritizeNotice } = useMemo(() => {
+    const out = new Set<string>();
+    let addedPrioritize = false;
+    if (task.busy || !events?.length) return { activeNoticeIds: out, hasPrioritizeNotice: false };
+    let sawTurn = false;
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i];
+      if (e.kind === "user" || e.kind === "assistant") {
+        sawTurn = true;
+        if (!waitingRoom || addedPrioritize) break;
+        continue;
+      }
+      if ((e.kind === "status" || e.kind === "error") && e.item?.type === "notice" && e.item.action) {
+        const k = e.item.action.key;
+        if (k === "prioritize") {
+          if (waitingRoom && !addedPrioritize) {
+            out.add(e.id);
+            addedPrioritize = true;
+          }
+          continue;
+        }
+        if (sawTurn) continue;
+        if (showLimitCard && (k === "switchAccount" || k === "signIn")) continue;
+        out.add(e.id);
+      }
+    }
+    return { activeNoticeIds: out, hasPrioritizeNotice: addedPrioritize };
+  }, [events, task.busy, showLimitCard, waitingRoom]);
+  const handleNoticeAction = (a: NoticeAction) => {
+    if (a.key === "retry" && a.arg) void props.onReply(a.arg, "continue");
+    else if (a.key === "switchAccount" || a.key === "signIn") props.onSwitchAccount();
+    else if (a.key === "move") props.onMoveTask?.();
+    else if (a.key === "prioritize") void api.startNow(task.id).catch((e: Error) => flashNote(e.message));
+  };
   // What runs now (streamed text, the Working line): at the end of the stream, so below an Explain's rows.
   const liveRows = (
     <>
@@ -2656,8 +2673,8 @@ export function Chat(props: {
         {!task.busy && task.status === "working" && (
           <div className="working">
             <span className={botStarting ? undefined : "td-shimmer-text"}>{task.placeWait ? tr("Waiting for room…") : botStarting ? tr("Preparing first steps…") : turnStarting ? tr("Starting…") : tr("Waiting for the orchestrator…")}</span>
-            {/* Start now right at the waiting line, as on the phones (their working line); the header chip may be out of view. */}
-            {task.placeWait && <StartNowButton taskId={task.id} inline />}
+            {/* Start now right at the waiting line when no Waiting for room notice already shows Prioritize above it. */}
+            {task.placeWait && !hasPrioritizeNotice && <StartNowButton taskId={task.id} inline />}
           </div>
         )}
     </>
@@ -2675,7 +2692,7 @@ export function Chat(props: {
     const filesEl = files?.length ? (
       <button /* design-lint: allow inline turn files summary row */
         type="button"
-        className="turn-files-line"
+        className="turn-files-line dev-only"
         onClick={() => props.onOpenChanges?.()}
         disabled={!props.onOpenChanges}
         title={files.join("\n")}
@@ -2705,26 +2722,6 @@ export function Chat(props: {
       body
     );
   };
-  const showLimitCard = task.pending === "limit" && task.status === "input";
-  const activeNoticeIds = useMemo(() => {
-    const out = new Set<string>();
-    if (task.busy || !events?.length) return out;
-    for (let i = events.length - 1; i >= 0; i--) {
-      const e = events[i];
-      if (e.kind === "user" || e.kind === "assistant") break;
-      if ((e.kind === "status" || e.kind === "error") && e.item?.type === "notice" && e.item.action) {
-        const k = e.item.action.key;
-        if (showLimitCard && (k === "switchAccount" || k === "signIn")) continue;
-        out.add(e.id);
-      }
-    }
-    return out;
-  }, [events, task.busy, showLimitCard]);
-  const handleNoticeAction = (a: NoticeAction) => {
-    if (a.key === "retry" && a.arg) void props.onReply(a.arg, "continue");
-    else if (a.key === "switchAccount" || a.key === "signIn") props.onSwitchAccount();
-    else if (a.key === "move") props.onMoveTask?.();
-  };
   /** `after`: a row that belongs under an agent text (its turn's "N files changed"), before the text's Archive button. */
   const renderItem = (it: ChatItem, after?: ReactNode): ReactNode => {
   if (it.type === "turn") return <TurnFold key={it.id} turn={it} taskId={task.id} setupSession={props.setupSession}>{(inner) => inner.map((x) => renderItem(x))}</TurnFold>;
@@ -2734,7 +2731,6 @@ export function Chat(props: {
         key={it.id}
         tools={it.tools}
         live={task.busy && it === lastItem}
-        onOpenDiff={props.onOpenDiff}
       />
     );
   const ev = it.ev;
@@ -2752,7 +2748,7 @@ export function Chat(props: {
       }
       if (origin?.kind === "agent") {
         const title = agentSenderTitle(ev.text, tr("another task"));
-        return <AgentSentRow key={ev.id} ev={ev} taskTitle={title} taskId={origin.taskId} onOpenTask={props.onOpenTask} />;
+        return <AgentSentRow key={ev.id} ev={ev} taskTitle={title} />;
       }
       if (ev.by === "system") return <NoteRow key={ev.id} ev={ev} />;
       const author = isMultiplayer() && ev.by === "person" ? authorOf(ev, task) : undefined;
@@ -2888,7 +2884,7 @@ export function Chat(props: {
       return ev.id === dock.done?.id ? null : <DoneCard key={ev.id} ev={ev} answer={dones[ev.id]} />;
     case "orchestrator":
       // A lone note from an older list; notes join the step groups (chatitems.ts).
-      return props.setupSession ? null : <ToolGroup key={ev.id} tools={[ev]} live={false} onOpenDiff={props.onOpenDiff} />;
+      return props.setupSession ? null : <ToolGroup key={ev.id} tools={[ev]} live={false} />;
     case "activity":
       return <ActivityRow key={ev.id} ev={ev} onOpenTask={props.onOpenTask ? stable.onOpenTask : undefined} taskId={task.id} events={events} />;
     case "compact":

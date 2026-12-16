@@ -62,6 +62,7 @@ fun noticeActionLabel(key: ActionKey): String? = when (key) {
     ActionKey.SWITCH_ACCOUNT -> tr("Switch account")
     ActionKey.SIGN_IN -> tr("Sign in")
     ActionKey.MOVE -> tr("Move task")
+    ActionKey.PRIORITIZE -> tr("Prioritize")
     ActionKey.UNKNOWN -> null
 }
 
@@ -137,26 +138,19 @@ fun AutomationRow(e: ChatEvent, jobName: String? = null, onOpenSchedule: (() -> 
     }
 }
 
-/** Agent-sent message: one folded line "From <task title>" + "Open task" action; tap opens full text. */
+/** Agent-sent message: one folded line "Received a message from <task title>"; tap opens full text. */
 @Composable
-fun AgentSentRow(e: ChatEvent, taskTitle: String, taskId: String? = null, onOpenTask: ((String) -> Unit)? = null) {
+fun AgentSentRow(e: ChatEvent, taskTitle: String) {
     val p = LocalPalette.current
     var open by rememberSaveable(e.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.weight(1f, fill = false).clickable { open = !open }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Filled.Person, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(14.dp))
-                Text(tr("From {title}", "title" to taskTitle), style = MaterialTheme.typography.bodyLarge, color = p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(16.dp).rotate(if (open) 90f else 0f))
-            }
-            if (!taskId.isNullOrEmpty() && onOpenTask != null) {
-                TextButton(onClick = { onOpenTask(taskId) }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
-                    Text(tr("Open task"), style = MaterialTheme.typography.labelSmall)
-                }
-            }
+        Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(Icons.Filled.Person, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(16.dp))
+            Text(tr("Received a message from {title}", "title" to taskTitle), style = MaterialTheme.typography.bodyLarge, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(16.dp).rotate(if (open) 90f else 0f))
         }
         if (open) {
-            Column(Modifier.padding(start = 20.dp)) {
+            Column(Modifier.padding(start = 22.dp)) {
                 Markdown(stripAgentPrefix(e.text.orEmpty()))
             }
         }
@@ -175,7 +169,9 @@ object AutomationSummary {
         val first = lines.firstOrNull() ?: return ""
         val m = header.find(first) ?: return first
         if (m.value.length == first.length && lines.size > 1) return lines[1]
-        val inner = m.groupValues[1].trim()
+        val rawInner = m.groupValues[1].trim()
+        val dot = rawInner.indexOf(". ")
+        val inner = if (dot > 0) rawInner.substring(0, dot + 1) else rawInner
         if (inner.isEmpty()) return first
         return inner.substring(0, 1).uppercase() + inner.substring(1)
     }

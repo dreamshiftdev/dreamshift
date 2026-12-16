@@ -573,7 +573,8 @@ const sentCommands = new Map<string, unknown>();
  *  Only Taskdesk's own messages need the event before them, so only those read the chat. */
 function liveHidden(taskId: string | undefined, ev: ItemEvent): boolean {
   const t = taskId ? getTask(taskId) : undefined;
-  const opts = { limitLogin: t?.pending === 'limit' && t.status === 'input' && !!t.limitLogin };
+  const limitBanner = t?.pending === 'limit' && t.status === 'input';
+  const opts = { limitLogin: limitBanner && !!t?.limitLogin, limitBanner };
   if (ev.kind === 'error') return hiddenRow(ev, null, opts);
   if (ev.kind === 'assistant') return hiddenRow(ev, null, opts);
   if (ev.kind !== 'status' && (ev.kind !== 'user' || ev.by !== 'system')) return false;

@@ -85,13 +85,14 @@ struct ActivityRow: View {
 
     var body: some View {
         let row = HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: Activities.symbol(Activities.icon(event))).font(.system(size: 11, weight: .medium))
-            Text(line).lineLimit(2).multilineTextAlignment(.center)
+            Image(systemName: Activities.symbol(Activities.icon(event))).font(.footnote)
+                .foregroundStyle(Palette.inkFaint)
+            Text(line)
+                .font(.body)
+                .foregroundStyle(Palette.inkFaint)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.body)
-        .foregroundStyle(Palette.inkFaint)
-        .padding(.horizontal, 10).padding(.vertical, 4)
-        .background(Palette.surfaceHover, in: Capsule())
         if let ref = event.ref {
             Button { Push.shared.openTask = ref.id } label: { row }.buttonStyle(.plain).accessibilityHint(tr("Opens {title}", ["title": ref.title]))
         } else {

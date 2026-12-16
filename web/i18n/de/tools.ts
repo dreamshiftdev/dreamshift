@@ -128,6 +128,7 @@ export const DE_TOOLS: Record<string, string> = {
   'Running {command}': 'Führt {command} aus',
   'Running a command': 'Führt einen Befehl aus',
   'Running {command} on the computer': 'Führt {command} auf dem Computer aus',
+  'Running a command on the computer': 'Führt einen Befehl auf dem Computer aus',
   'Reading {file}': 'Liest {file}',
   'Reading a file': 'Liest eine Datei',
   'Listing {path}': 'Listet {path} auf',

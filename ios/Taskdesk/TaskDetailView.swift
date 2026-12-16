@@ -119,8 +119,8 @@ struct TaskChat: View {
     /// Bumped by the line above the reply box: the chat scrolls to the card's top.
     @State private var cardJump = 0
     @State private var showRemindPicker = false
-    /// Files changed in a turn, shown in a sheet when the person taps "N files changed".
-    @State private var turnChangesSheet: [String]? = nil
+    /// Files changed in a turn, shown in a sheet when the person taps "N files changed" (developer view only).
+    @State private var turnChangesSheet: [String]?
     /// H on a keyboard: Later's times as a dialog.
     @State private var laterByKey = false
     /// The ⋯ menu's Model… (ModelPicker) and Rename (an alert with the title), as Android's chat menu.
@@ -316,24 +316,39 @@ struct TaskChat: View {
                                       reply: d.quotable.contains(e.id) ? { startQuote(e) } : nil,
                                       showQuote: { q in showQuoted(q, reply: e.id) },
                                       fork: forkAction(e), rewind: rewindAction(e),
-                                      canActNotice: !isWorking && activeNoticeIds.contains(e.id),
+                                      canActNotice: activeNoticeIds.contains(e.id),
                                       onNoticeAction: handleNoticeAction,
                                       openTask: openTask,
                                       jobNameOf: { jobId in jobName(for: jobId) },
                                       onOpenSchedule: task?.workflow != nil ? { showBot = true } : nil)
             .equatable()
-        case let .tools(list): ToolGroup(tools: list, live: isWorking && r.id == last)
+        case let .tools(list): ToolGroup(tools: list, live: isWorking && r.id == last, developer: store.developer)
         case .turn: EmptyView()
         }
     }
 
     private var activeNoticeIds: Set<String> {
-        guard !isWorking else { return [] }
+        let waitingRoom = task?.placeWait != nil && task?.busy != true
+        guard !isWorking || waitingRoom else { return [] }
         let showLimitCard = task?.pending == "limit" && task?.status == "input"
         var out: Set<String> = []
+        var sawTurn = false
+        var addedPrioritize = false
         for e in events.reversed() {
-            if e.kind == "user" || e.kind == "assistant" { break }
+            if e.kind == "user" || e.kind == "assistant" {
+                sawTurn = true
+                if !waitingRoom || addedPrioritize { break }
+                continue
+            }
             if (e.kind == "status" || e.kind == "error"), case .notice(let n) = e.item, let action = n.action {
+                if action.key == .prioritize {
+                    if waitingRoom && !addedPrioritize {
+                        out.insert(e.id)
+                        addedPrioritize = true
+                    }
+                    continue
+                }
+                if sawTurn || isWorking { continue }
                 if showLimitCard && (action.key == .switchAccount || action.key == .signIn) { continue }
                 out.insert(e.id)
             }
@@ -353,6 +368,8 @@ struct TaskChat: View {
             if let t = task, let target = store.places.first(where: { !$0.isAuto && $0.id != (t.place ?? "mac") }) {
                 move(to: target, t)
             }
+        case .prioritize:
+            Task { await store.run(taskId, "start-now") }
         case .unknown:
             break
         }
@@ -431,7 +448,7 @@ struct TaskChat: View {
                             }
                         default: chatRow(r, last: last)
                         }
-                        if let changed = model.d.turnFiles[r.id], !changed.isEmpty {
+                        if store.developer, let changed = model.d.turnFiles[r.id], !changed.isEmpty {
                             Button { turnChangesSheet = changed } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: "doc.badge.ellipsis").font(.system(size: 12))
@@ -779,7 +796,7 @@ struct TaskChat: View {
             RemindPicker { date in setReminder(date.timeIntervalSince1970 * 1000) }
                 .presentationDetents([.large])
         }
-        // "N files changed": sheet listing the files edited in that turn.
+        // "N files changed": sheet listing the files edited in that turn (developer view only).
         .sheet(isPresented: Binding(get: { turnChangesSheet != nil }, set: { if !$0 { turnChangesSheet = nil } })) {
             let changed = turnChangesSheet ?? []
             NavigationStack {
@@ -2319,7 +2336,7 @@ struct EventView: View {
                 case .automation:
                     AutomationRow(event: event, jobName: jobNameOf?(origin.jobId), onOpenSchedule: onOpenSchedule)
                 case .agent:
-                    AgentSentRow(event: event, taskTitle: OriginHelpers.senderTitle(in: event.text ?? "", fallback: tr("another task")), taskId: origin.taskId, onOpenTask: openTask)
+                    AgentSentRow(event: event, taskTitle: OriginHelpers.senderTitle(in: event.text ?? "", fallback: tr("another task")))
                 default:
                     NoteRow(event: event)
                 }

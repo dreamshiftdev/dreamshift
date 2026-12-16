@@ -640,9 +640,9 @@ export const DE_CHAT: Record<string, string> = {
   "Previous card": "Vorherige Karte",
   "Open diff": "Diff öffnen",
   "Move task": "Aufgabe verschieben",
+  "Prioritize": "Priorisieren",
   "Open schedule": "Zeitplan öffnen",
-  "From {title}": "Von {title}",
-  "Open task": "Aufgabe öffnen",
+  "Received a message from {title}": "Nachricht von {title} erhalten",
   "another task": "einer anderen Aufgabe",
   // Web parity actions (Camera, preview link copy, account relogin, voice outbox, remind picker, browser zoom)
   "Could not copy the link.": "Der Link ließ sich nicht kopieren.",

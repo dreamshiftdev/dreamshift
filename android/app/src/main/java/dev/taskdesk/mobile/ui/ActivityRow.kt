@@ -1,14 +1,11 @@
 package dev.taskdesk.mobile.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Close
@@ -26,9 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.Activities
@@ -71,8 +66,8 @@ private fun activityTime(at: Double): String {
     return t.format(DateTimeFormatter.ofPattern(pattern, I18n.locale))
 }
 
-/** What happened to a task, as one quiet pill in the middle (server/activity.ts): icon, text, the task it points to (a
- *  tap opens it), who did it and when. The text at the chat's body size (muted, like a step line), the time small. */
+/** What happened to a task, as one quiet line unified with NoteRow (server/activity.ts): icon, text, the task it points
+ *  to (a tap opens it), who did it and when. The text at the chat's body size (muted, like a step line), the time small. */
 @Composable
 fun ActivityRow(e: ChatEvent, openTask: ((String) -> Unit)? = null) {
     val p = LocalPalette.current
@@ -84,14 +79,12 @@ fun ActivityRow(e: ChatEvent, openTask: ((String) -> Unit)? = null) {
         withStyle(SpanStyle(color = p.inkFaint.copy(alpha = 0.75f), fontSize = MaterialTheme.typography.labelSmall.fontSize)) { append(" · " + activityTime(e.at)) }
     }
     val tap = if (ref != null && openTask != null) Modifier.clickable { openTask(ref.id) } else Modifier
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Row(
-            tap.background(p.surface, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(activityIcon(Activities.icon(e)), contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(14.dp))
-            Text(line, style = MaterialTheme.typography.bodyLarge, color = p.inkFaint, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-        }
+    Row(
+        tap.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(activityIcon(Activities.icon(e)), contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(16.dp))
+        Text(line, style = MaterialTheme.typography.bodyLarge, color = p.inkFaint)
     }
 }

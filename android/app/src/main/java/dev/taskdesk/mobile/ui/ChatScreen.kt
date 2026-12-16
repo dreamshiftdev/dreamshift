@@ -277,7 +277,7 @@ fun ChatScreen(
     val live = task != null && (task.busy || task.status == "working")
     val stepsMode = TurnFold.Mode.of(chatSteps) ?: TurnFold.Mode.FOLD
     val shown = remember(rows, toolRuns, stepsMode, live, task?.turnStartedAt) { TurnFold.shown(rows, toolRuns, stepsMode, live, task?.turnStartedAt) }
-    val turnFiles = remember(rows, toolRuns, shown, live, task?.turnStartedAt) { TurnFold.turnFiles(rows, toolRuns, shown, live, task?.turnStartedAt) }
+    val turnFiles = remember(rows, shown, live, task?.turnStartedAt) { TurnFold.turnFilesOf(rows, shown, live, task?.turnStartedAt) }
     var openTurns by remember(task?.id) { mutableStateOf(emptySet<String>()) }
     var loadedFolds by remember(task?.id) { mutableStateOf<Map<String, List<ChatEvent>>>(emptyMap()) }
     var loadingFolds by remember(task?.id) { mutableStateOf<Set<String>>(emptySet()) }
@@ -714,13 +714,28 @@ fun ChatScreen(
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
         val showLimitCard = task != null && !archived && task.status == "input" && task.pending == "limit" && onAccounts != null
-        val activeNoticeIds = remember(events, live, showLimitCard) {
-            if (live) emptySet() else buildSet {
+        val waitingRoom = task != null && !archived && task.placeWait != null && !task.busy
+        val activeNoticeIds = remember(events, live, waitingRoom, showLimitCard) {
+            if (live && !waitingRoom) emptySet() else buildSet {
+                var sawTurn = false
+                var addedPrioritize = false
                 for (ev in events.asReversed()) {
-                    if (ev.kind == "user" || ev.kind == "assistant") break
+                    if (ev.kind == "user" || ev.kind == "assistant") {
+                        sawTurn = true
+                        if (!waitingRoom || addedPrioritize) break
+                        continue
+                    }
                     val n = ev.item as? dev.taskdesk.mobile.gen.NoticeItem
                     val act = n?.action
                     if ((ev.kind == "status" || ev.kind == "error") && act != null) {
+                        if (act.key == dev.taskdesk.mobile.gen.ActionKey.PRIORITIZE) {
+                            if (waitingRoom && !addedPrioritize) {
+                                add(ev.id)
+                                addedPrioritize = true
+                            }
+                            continue
+                        }
+                        if (sawTurn || live) continue
                         if (showLimitCard && (act.key == dev.taskdesk.mobile.gen.ActionKey.SWITCH_ACCOUNT || act.key == dev.taskdesk.mobile.gen.ActionKey.SIGN_IN)) continue
                         add(ev.id)
                     }
@@ -736,6 +751,7 @@ fun ChatScreen(
                     val target = places.firstOrNull { !it.isAuto && it.id != (task?.place ?: "mac") }
                     if (target != null) actions.act("place", mapOf("place" to target.id)) {}
                 }
+                dev.taskdesk.mobile.gen.ActionKey.PRIORITIZE -> actions.startNow()
                 dev.taskdesk.mobile.gen.ActionKey.UNKNOWN -> {}
             }
         }
@@ -746,7 +762,7 @@ fun ChatScreen(
                 "done" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastDoneCard(e, doneAnswers[e.id]); MediaList(Media.of(e)) }
                 "stack" -> StackRow(e)
                 "activity" -> LinkCard.of(e)?.let { LinkCardRow(e, it) } ?: ActivityRow(e, openTask)
-                "tool", "command", "orchestrator" -> ToolGroup(toolRuns[e.id] ?: listOf(e), live = live && e.id == rows.lastOrNull()?.id)
+                "tool", "command", "orchestrator" -> ToolGroup(toolRuns[e.id] ?: listOf(e), live = live && e.id == rows.lastOrNull()?.id, developer = developer)
                 else -> EventRow(
                     e,
                     // Shared server: the name above a message someone else typed.
@@ -758,7 +774,7 @@ fun ChatScreen(
                         setQuote(Quote(Quotes.whoOf(e.kind, e.by, e.person, me, nameOf), Quotes.excerptOf(e.text.orEmpty())), e.id)
                         focusAsk++
                     }) else null,
-                    canActNotice = !live && !offline && activeNoticeIds.contains(e.id),
+                    canActNotice = !offline && activeNoticeIds.contains(e.id),
                     onNoticeAction = handleNoticeAction,
                     openTask = openTask,
                     jobNameOf = { jobId ->
@@ -850,23 +866,25 @@ fun ChatScreen(
                                 if (r.events.isNotEmpty()) r.events.forEach { eventRow(it) }
                                 else innerRows.forEach { ev ->
                                     val run = innerRuns[ev.id]
-                                    if (run != null) ToolGroup(run, live = false) else eventRow(ev)
+                                    if (run != null) ToolGroup(run, live = false, developer = developer) else eventRow(ev)
                                 }
                             }
                         }
                     }
-                    val changed = turnFiles[r.id]
-                    if (!changed.isNullOrEmpty()) {
-                        Row(
-                            Modifier.clickable { changesDialogFiles = changed }.padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                TurnFold.filesChangedLabel(changed.size, ToolGroups.appTr),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = p.inkFaint,
-                            )
+                    if (developer) {
+                        val changed = turnFiles[r.id]
+                        if (!changed.isNullOrEmpty()) {
+                            Row(
+                                Modifier.clickable { changesDialogFiles = changed }.padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    TurnFold.filesChangedLabel(changed.size, ToolGroups.appTr),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = p.inkFaint,
+                                )
+                            }
                         }
                     }
                 }
@@ -1066,7 +1084,7 @@ private fun EventRow(
         return
     }
     if (e.kind == "user" && origin?.kind == dev.taskdesk.mobile.gen.OriginKind.AGENT) {
-        AgentSentRow(e, taskTitle = agentSenderTitle(e.text.orEmpty(), tr("another task")), taskId = origin.taskId, onOpenTask = openTask)
+        AgentSentRow(e, taskTitle = agentSenderTitle(e.text.orEmpty(), tr("another task")))
         return
     }
     // Status lines, errors and Taskdesk's messages in the person's place: one note line (NoteRow.kt), like the web.

@@ -45,6 +45,7 @@ enum Notes {
         case .switchAccount: return tr("Switch account")
         case .signIn: return tr("Sign in")
         case .move: return tr("Move task")
+        case .prioritize: return tr("Prioritize")
         case .unknown: return nil
         }
     }
@@ -132,7 +133,12 @@ struct AutomationRow: View {
               let m = re.firstMatch(in: first, range: NSRange(location: 0, length: ns.length)) else { return first }
         if m.range.length == ns.length && lines.count > 1 { return lines[1] }
         guard let r = Range(m.range(at: 1), in: first) else { return first }
-        let inner = first[r].trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawInner = first[r].trimmingCharacters(in: .whitespacesAndNewlines)
+        let inner: String = if let dot = rawInner.range(of: ". "), dot.lowerBound > rawInner.startIndex {
+            String(rawInner[..<rawInner.index(after: dot.lowerBound)])
+        } else {
+            rawInner
+        }
         guard let c = inner.first else { return first }
         return c.uppercased() + inner.dropFirst()
     }
@@ -175,37 +181,27 @@ struct AutomationRow: View {
     }
 }
 
-/// Agent-sent message: one folded line "From <task title>" + "Open task" link; tap opens full text.
+/// Agent-sent message: one folded line "Received a message from <task title>"; tap opens full text.
 struct AgentSentRow: View {
     let event: ChatEvent
     let taskTitle: String
-    var taskId: String? = nil
-    var onOpenTask: ((String) -> Void)? = nil
     @State private var open = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Button { withAnimation(.snappy) { open.toggle() } } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "person.crop.circle.badge.checkmark").font(.footnote).foregroundStyle(Palette.inkFaint)
-                        Text(tr("From {title}", ["title": taskTitle])).font(.body).foregroundStyle(Palette.inkMuted).lineLimit(1)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Palette.inkFaint)
-                            .rotationEffect(.degrees(open ? 90 : 0))
-                    }
-                    .contentShape(Rectangle())
+            Button { withAnimation(.snappy) { open.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "person.crop.circle.badge.checkmark").font(.footnote).foregroundStyle(Palette.inkFaint)
+                    Text(tr("Received a message from {title}", ["title": taskTitle])).font(.body).foregroundStyle(Palette.inkFaint).lineLimit(1)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Palette.inkFaint)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.plain)
-                if let taskId, !taskId.isEmpty, let onOpenTask {
-                    Button(tr("Open task")) { onOpenTask(taskId) }
-                        .font(.caption.weight(.medium))
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Palette.info)
-                }
-                Spacer(minLength: 0)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             if open {
                 Markdown(text: OriginHelpers.stripAgentPrefix(event.text ?? "")).font(.body)
                     .padding(.leading, 20)

@@ -10,13 +10,19 @@
 
 const HEADER = /^\[Taskdesk(?: [^:\]\n]{1,40})?:\s*([^\]\n]*)\]/;
 
+/** When a bracketed preamble contains internal instructions after the first sentence, keep only that first sentence. */
+function firstSentence(s: string): string {
+  const i = s.indexOf('. ');
+  return i > 0 ? s.slice(0, i + 1) : s;
+}
+
 export function automationSummary(text: string): string {
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
   const first = lines[0] ?? '';
   const m = HEADER.exec(first);
   if (!m) return first;
   if (m[0].length === first.length && lines.length > 1) return lines[1];
-  const inner = m[1].trim();
+  const inner = firstSentence(m[1].trim());
   if (!inner) return first;
   return inner.charAt(0).toUpperCase() + inner.slice(1);
 }

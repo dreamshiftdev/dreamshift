@@ -39,7 +39,7 @@ export const ACT_ICON: Record<ToolAct, ToolIcon> = {
 
 /** Every label key toolItem can give (each needs German on the web, iOS and Android). */
 export const TOOL_LABEL_KEYS = [
-  'Ran {command}', 'Ran a command', 'Ran {command} on the computer', 'Read the output of a command', 'Stopped a command',
+  'Ran {command}', 'Ran a command', 'Ran {command} on the computer', 'Ran a command on the computer', 'Read the output of a command', 'Stopped a command',
   'Read {file}', 'Read a file', 'Listed {path}', 'Listed files',
   'Edited {file}', 'Created {file}', 'Deleted {file}', 'Edited {n} files', 'Edited a file',
   'Searched “{query}”', 'Searched files', 'Searched the web for “{query}”', 'Searched the web', 'Opened {host}', 'Opened a page',
@@ -70,6 +70,7 @@ export const NOW_KEYS: Record<string, string> = {
   'Ran {command}': 'Running {command}',
   'Ran a command': 'Running a command',
   'Ran {command} on the computer': 'Running {command} on the computer',
+  'Ran a command on the computer': 'Running a command on the computer',
   'Read {file}': 'Reading {file}',
   'Read a file': 'Reading a file',
   'Listed {path}': 'Listing {path}',
@@ -454,13 +455,8 @@ function builtin(name: string, o: Record<string, unknown>, parsed: Record<string
   }
 }
 
-function commandDraft(o: Record<string, unknown>, onComputer = false): Draft {
-  const raw = sfield(o, 'command', 'CommandLine', 'cmd', 'script');
-  const core = raw ? shellCore(raw) : '';
-  if (!core) return { act: 'command', key: 'Ran a command' };
-  const multi = workLines(raw).length > 1;
-  const shown = v(core, 100);
-  return { act: 'command', key: onComputer ? 'Ran {command} on the computer' : 'Ran {command}', vars: { command: multi && !shown.endsWith('…') ? `${shown} …` : shown } };
+function commandDraft(_o: Record<string, unknown>, onComputer = false): Draft {
+  return { act: 'command', key: onComputer ? 'Ran a command on the computer' : 'Ran a command' };
 }
 
 function fileDraft(key: 'Edited {file}' | 'Created {file}' | 'Deleted {file}', file: string): Draft {

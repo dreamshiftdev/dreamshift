@@ -855,6 +855,7 @@ export function App() {
   const [awakeFor, setAwakeFor] = useState({ awakeServer: true, awakeComputerUse: true });
   // Server mode (TASKDESK_MODE=server on Linux): no keep awake, no Electron menu.
   const [server, setServer] = useState(false);
+  const [setupLoaded, setSetupLoaded] = useState(false);
   // The server's own name (/api/setup `hub` on a server): the saved servers keep it (ServerSwitch.tsx).
   const [hubName, setHubName] = useState("");
   const servers = useServers(hubName);
@@ -879,6 +880,7 @@ export function App() {
       .then((s) => {
         setMode(s.mode, s.hub);
         setServer(s.mode === "server");
+        setSetupLoaded(true);
         setHubName(s.mode === "server" ? s.hub ?? "" : "");
         setCaps({ incognito: s.mode === "server", ...(s.incognito !== undefined ? { incognito: s.incognito } : {}), ...s.caps });
         setSrvCaps(getCaps());
@@ -2597,7 +2599,7 @@ export function App() {
     (t) => t.pending === "limit" && t.status === "input",
   );
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || !setupLoaded) return;
     const ids = new Set(limited.map((t) => t.id));
     const seen = limitSeen.current;
     limitSeen.current = ids;
@@ -2608,7 +2610,7 @@ export function App() {
     else if (server) flash(ids.size === 1 ? tr("A chat waits for a usage limit; Taskdesk moves it to an account with room · ⇧A accounts") : tr("{n} chats wait for a usage limit; Taskdesk moves them to an account with room · ⇧A accounts", { n: ids.size }));
     // Never over the welcome tour: it would replace the tour's page; the footer and Needs you still show the limit.
     else if (!tourRef.current && !firstStart.current) setAccounts(true);
-  }, [loaded, limited.map((t) => t.id).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loaded, setupLoaded, server, limited.map((t) => t.id).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A new UI build: never reload under the person's hands. It loads when the window is in the background, after
   // 15 seconds without input (a banner top right counts down; any input starts it again), or at once with ⇧U or a
@@ -7742,7 +7744,6 @@ export function App() {
       onTogglePanel={togglePanel}
       sidePanelOpen={!!panelOpen}
       onToggleSidePanel={toggleSidePanel}
-      onOpenDiff={devOn && !task.incognito && canDo(task, "terminal") ? (filePath) => { focusChangeFile(task.id, filePath); openTool(instanceOf(task.id, "changes")); } : undefined}
       onServerBrowser={server ? () => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }) : undefined}
       next={
         nextInput

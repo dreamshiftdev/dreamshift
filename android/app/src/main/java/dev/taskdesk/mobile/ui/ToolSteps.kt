@@ -74,7 +74,7 @@ fun toolIcon(icon: String?): ImageVector = when (icon) {
     else -> Icons.Filled.Build
 }
 
-/** Lines added and removed by an edit (or a group of steps). */
+/** Lines added and removed by an edit (or a group of steps), shown in developer view only. */
 @Composable
 private fun DiffStat(added: Int, removed: Int) {
     if (added > 0) Text("+$added", style = MaterialTheme.typography.labelSmall, color = LocalPalette.current.live)
@@ -97,7 +97,7 @@ private fun SubMeta(sub: StepSub) {
 
 /** One step: closed, its icon and label; tap to see its arguments, command and output. */
 @Composable
-fun ToolStepRow(e: ChatEvent, live: Boolean = false) {
+fun ToolStepRow(e: ChatEvent, live: Boolean = false, developer: Boolean = false) {
     val p = LocalPalette.current
     var open by rememberSaveable(e.id) { mutableStateOf(false) }
     val failed = ToolGroups.failed(e)
@@ -111,7 +111,7 @@ fun ToolStepRow(e: ChatEvent, live: Boolean = false) {
             Icon(if (e.kind == "orchestrator") Glyphs.Repeat else toolIcon(if (e.kind == "command") "terminal" else e.icon), contentDescription = null, tint = if (failed) p.danger else p.inkFaint, modifier = Modifier.size(14.dp))
             Text(text, style = MaterialTheme.typography.bodyLarge, color = p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             if (running) Dot(DotTone.ok, PartSize.sm, label = tr("Running"))
-            DiffStat(e.added ?: 0, e.removed ?: 0)
+            if (developer) DiffStat(e.added ?: 0, e.removed ?: 0)
             e.sub?.let { SubMeta(it) }
             if (failed) Dot(DotTone.bad, PartSize.sm, label = tr("A step failed"))
         }
@@ -172,18 +172,6 @@ private fun StepDetail(e: ChatEvent, running: Boolean, modifier: Modifier) {
             }
             val cmd = if (e.kind == "command") e.command else e.cmd
             if (!cmd.isNullOrEmpty()) Text("$ $cmd", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = p.ink, modifier = block)
-            val code = ToolGroups.exitCode(e)
-            if (code != null && code != 0) Text(tr("exit {code}", "code" to code), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = p.danger)
-            when (val diff = ToolGroups.inlineDiff(e)) {
-                is ToolGroups.InlineDiff.TooLarge -> Text(tr("Open on desktop to view the full diff"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
-                is ToolGroups.InlineDiff.Lines -> Column(Modifier.fillMaxWidth().background(p.surfaceStrong.copy(alpha = 0.4f), RoundedCornerShape(6.dp)).padding(4.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    for ((added, line) in diff.lines) {
-                        val tint = if (added) p.live else p.danger
-                        Text((if (added) "+ " else "− ") + line, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = tint, modifier = Modifier.fillMaxWidth().background(tint.copy(alpha = 0.08f)).padding(horizontal = 4.dp, vertical = 1.dp))
-                    }
-                }
-                null -> {}
-            }
             val summary = e.sub?.summary
             if (!summary.isNullOrEmpty()) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(tr("Subagent result"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
@@ -202,10 +190,12 @@ private fun StepDetail(e: ChatEvent, running: Boolean, modifier: Modifier) {
 /** Tool calls in a row as one quiet line; tap to see each step. One step shows as that step. While the agent works on
  *  the last step, the line shows that step's label with a calm live dot. */
 @Composable
-fun ToolGroup(tools: List<ChatEvent>, live: Boolean = false) {
-    if (tools.size == 1) return ToolStepRow(tools[0], live)
+fun ToolGroup(tools: List<ChatEvent>, live: Boolean = false, developer: Boolean = false) {
+    if (tools.size == 1) return ToolStepRow(tools[0], live, developer)
     val p = LocalPalette.current
     var open by rememberSaveable(tools.first().id) { mutableStateOf(false) }
+    val added = tools.sumOf { it.added ?: 0 }
+    val removed = tools.sumOf { it.removed ?: 0 }
     val last = tools.last()
     val working = live && ToolGroups.running(last)
     val lang = I18n.lang
@@ -219,11 +209,11 @@ fun ToolGroup(tools: List<ChatEvent>, live: Boolean = false) {
             Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(14.dp).rotate(chevron))
             Text(title, style = MaterialTheme.typography.bodyLarge, color = if (working) p.inkMuted else p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             if (working) Dot(DotTone.ok, PartSize.sm, label = tr("Running"))
-            DiffStat(tools.sumOf { it.added ?: 0 }, tools.sumOf { it.removed ?: 0 })
+            if (developer) DiffStat(added, removed)
             if (tools.any(ToolGroups::failed)) Dot(DotTone.bad, PartSize.sm, label = tr("A step failed"))
         }
         if (open) Column(Modifier.padding(start = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            tools.forEachIndexed { i, t -> ToolStepRow(t, live && i == tools.lastIndex) }
+            tools.forEachIndexed { i, t -> ToolStepRow(t, live && i == tools.lastIndex, developer) }
         }
     }
 }

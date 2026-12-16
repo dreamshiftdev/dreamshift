@@ -846,9 +846,10 @@ export async function retryPlaceWaits() {
   if (retrying) return;
   retrying = true;
   try {
+    const now = Date.now();
     const waiting = listTasks()
       .filter((t) => t.placeWait && t.status !== 'archived' && !running.has(t.id))
-      .sort((a, b) => a.placeWait!.since - b.placeWait!.since);
+      .sort((a, b) => (isPriority(a, now) ? 0 : 1) - (isPriority(b, now) ? 0 : 1) || a.placeWait!.since - b.placeWait!.since);
     let resumedAfterPressure = false;
     for (const t of waiting) {
       if (!t.placeWait) continue;
