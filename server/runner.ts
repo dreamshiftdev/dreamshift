@@ -1505,7 +1505,7 @@ const personName = (id: string) => getPerson(id)?.name ?? id;
  *  the agent reads it when its transcript is ready. Every message waits for the voice messages sent before it.
  *  `opts.hold`: the chat shows the message at once, the agent reads it after `hold` (a new task's folder or place
  *  choice); every later message waits for it too. The chat's order is always the order things were sent. */
-export async function send(taskId: string, text: string, mode: Mode, by: UserBy = 'person', askId?: string, opts: { person?: string | null; explain?: string; verbatim?: boolean; voice?: VoiceRef; hold?: Promise<unknown>; /** a person's act hands the task new work (a merge): the event moves on like their message */ handover?: boolean; /** a question on a card (cardqa.ts): the card shows it with its answer */ cardQ?: CardQRef; /** for the agent only, before the text (the chat shows the text alone): an Inbox chat's first message says which conversation it is about */ context?: string } = {}) {
+export async function send(taskId: string, text: string, mode: Mode, by: UserBy = 'person', askId?: string, opts: { person?: string | null; explain?: string; verbatim?: boolean; voice?: VoiceRef; hold?: Promise<unknown>; /** a person's act hands the task new work (a merge): the event moves on like their message */ handover?: boolean; /** only resumes a stopped turn (store.ts user event `resume`) */ resume?: boolean; /** a question on a card (cardqa.ts): the card shows it with its answer */ cardQ?: CardQRef; /** for the agent only, before the text (the chat shows the text alone): an Inbox chat's first message says which conversation it is about */ context?: string } = {}) {
   await untilRewound(taskId);
   let task = getTask(taskId);
   if (!task) return;
@@ -1521,7 +1521,7 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
     // Shown now, read by the agent after the transcript (and the voice messages before it).
     const from = by === 'person' && isMultiplayer() ? (opts.person ?? currentPerson()) : null;
     const typed = text;
-    const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.voice ? { voice: voiceMeta(opts.voice) } : {}), ...(opts.explain !== undefined ? { explain: true } : {}), ...(opts.cardQ ? { cardQ: opts.cardQ } : {}) });
+    const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.voice ? { voice: voiceMeta(opts.voice) } : {}), ...(opts.explain !== undefined ? { explain: true } : {}), ...(opts.cardQ ? { cardQ: opts.cardQ } : {}), ...(opts.resume ? { resume: true } : {}) });
     const was = { status: task.status, pending: task.pending };
     if (opts.voice && mode === 'continue' && !running.has(taskId) && task.status !== 'archived') updateTask(taskId, { status: 'working', pending: null });
     await gate.before;
@@ -1552,7 +1552,7 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
     return deliver(task, ev, text, opts.context ? `${opts.context}\n${forAgent}` : forAgent, mode, by, askId, from, opts);
   }
   const from = by === 'person' && isMultiplayer() ? (opts.person ?? currentPerson()) : null;
-  const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.explain !== undefined ? { explain: true } : {}), ...(opts.cardQ ? { cardQ: opts.cardQ } : {}), ...(opts.handover ? { handover: true } : {}) });
+  const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.explain !== undefined ? { explain: true } : {}), ...(opts.cardQ ? { cardQ: opts.cardQ } : {}), ...(opts.handover ? { handover: true } : {}), ...(opts.resume ? { resume: true } : {}) });
   if (opts.handover) updateTask(taskId, { autoTurns: 0 });
   return deliver(task, ev, text, opts.context ? `${opts.context}\n${text}` : text, mode, by, askId, from, opts);
 }
@@ -4589,7 +4589,7 @@ async function settleTurn(taskId: string, run: Run) {
     if (hit.next) {
       activity(taskId, 'account', `Account switched from ${hit.from} to ${hit.next}: ${problem!.reason}`);
       const text = 'The Claude account was switched after a problem with the account. Continue where you stopped.';
-      addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+      addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue', resume: true });
       goOn();
       await runTurn(task, text, 'continue', 'system');
       return;
@@ -4653,7 +4653,7 @@ async function settleTurn(taskId: string, run: Run) {
         const t = getTask(taskId);
         if (!t || t.status === 'archived' || running.has(taskId) || t.pending !== 'limit' || t.provider !== task.provider || transientTries.get(taskId) !== tries) return;
         updateTask(taskId, { limitResetsAt: null });
-        void send(taskId, `The ${getProvider(t.provider).name} request failed for a short time (in-flight credits). Continue where you stopped.`, 'continue', 'system');
+        void send(taskId, `The ${getProvider(t.provider).name} request failed for a short time (in-flight credits). Continue where you stopped.`, 'continue', 'system', undefined, { resume: true });
       }, secs * 1000).unref();
       return;
     }
@@ -4706,7 +4706,7 @@ async function settleTurn(taskId: string, run: Run) {
       if ((cur.provider || 'claude') !== from.id && cur.status !== 'archived') {
         const here = getProvider(cur.provider);
         const text = `${from.name} ran out of quota (${outcome.limit.text.replace(/\.?$/, '')}). This chat is back on ${here.name}. Continue where you stopped.`;
-        addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+        addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue', resume: true });
         goOn();
         await runTurn(cur, text, 'continue', 'system');
         return;
@@ -4722,7 +4722,7 @@ async function settleTurn(taskId: string, run: Run) {
         const text = outcome.limit.signedOut
           ? `${from.name} is signed out (${outcome.limit.text.replace(/\.?$/, '')}). Taskdesk moved this chat to ${to.name}. Continue where you stopped.`
           : `${from.name} ran out of quota (${outcome.limit.text.replace(/\.?$/, '')}). Taskdesk moved this chat to ${to.name}. Continue where you stopped.`;
-        addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+        addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue', resume: true });
         goOn();
         await runTurn(getTask(taskId) ?? cur, text, 'continue', 'system');
         return;
@@ -4810,7 +4810,7 @@ async function settleTurn(taskId: string, run: Run) {
       updateTask(taskId, { providerRetryAt, provider: to.id === 'claude' ? undefined : to.id, model, limitFrom: backOf({ ...task, providerRetryAt }, from, to, retryAt) });
       activity(taskId, 'provider', `Moved from ${from.name} to ${to.name} after a failed turn`);
       const text = `${from.name} could not finish the turn. Continue where you stopped and check which actions already completed.`;
-      addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+      addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue', resume: true });
       goOn();
       await runTurn(getTask(taskId)!, text, 'continue', 'system');
       return;
@@ -4841,7 +4841,7 @@ async function settleTurn(taskId: string, run: Run) {
         crashTimers.delete(taskId);
         const t = getTask(taskId);
         if (!t || t.status === 'archived' || running.has(taskId) || t.status !== 'working') return;
-        void send(taskId, images !== null ? `Continue where you stopped. This model takes ${most} per request: read pages as text (snapshots, page text) instead of screenshots, and take a screenshot only when you must see the page.` : lost ? 'Continue where you stopped.' : `The ${engine} process stopped unexpectedly. Check where you stopped and continue.`, 'continue', 'system');
+        void send(taskId, images !== null ? `Continue where you stopped. This model takes ${most} per request: read pages as text (snapshots, page text) instead of screenshots, and take a screenshot only when you must see the page.` : lost ? 'Continue where you stopped.' : `The ${engine} process stopped unexpectedly. Check where you stopped and continue.`, 'continue', 'system', undefined, { resume: true });
       }, secs * 1000);
       timer.unref();
       crashTimers.set(taskId, timer);
@@ -6605,7 +6605,7 @@ export function resumeAfterSignIn(p: Provider, person: string | null, usage?: { 
     if ((t.owner ?? null) !== person || (t.provider || 'claude') !== p.id || t.status !== 'input' || t.pending !== 'limit') continue;
     if (!(t.limitSignedOut || t.limitLogin) || running.has(t.id) || !fitsTask(p, t) || t.incognito) continue;
     updateTask(t.id, { limitSignedOut: null, googleVerificationAt: null, limitLogin: null, limitResetsAt: null });
-    void send(t.id, 'The account is signed in again. Continue where you stopped.', 'continue', 'system');
+    void send(t.id, 'The account is signed in again. Continue where you stopped.', 'continue', 'system', undefined, { resume: true });
   }
 }
 
@@ -6642,7 +6642,7 @@ export function resumeLimited(to: { provider: string; model: string }, move = fa
     updateTask(t.id, { limitResetsAt: null, ...(same ? {} : { provider: p.id, model, limitFrom: from }) });
     // No model was connected at all (#1361): no usage limit to name.
     const why = t.limitNoModel ? '' : ' after the usage limit';
-    void send(t.id, same && note ? note : same ? `The ${p.kind === 'claude' ? 'Claude account' : 'provider'} was switched${why}. Continue where you stopped.` : `${ownerName(t)} moved this chat to ${p.name}${why}. Continue where you stopped.`, 'continue', 'system');
+    void send(t.id, same && note ? note : same ? `The ${p.kind === 'claude' ? 'Claude account' : 'provider'} was switched${why}. Continue where you stopped.` : `${ownerName(t)} moved this chat to ${p.name}${why}. Continue where you stopped.`, 'continue', 'system', undefined, same && note ? {} : { resume: true });
     n++;
   }
   return n;
@@ -6686,7 +6686,7 @@ export function returnFromLimit(): number {
     // It waited for a limit on the other provider too: it goes on now.
     if (t.pending === 'limit') {
       updateTask(t.id, { limitResetsAt: null });
-      void send(t.id, `${back.name} has room again, so this chat is back on it. Continue where you stopped.`, 'continue', 'system');
+      void send(t.id, `${back.name} has room again, so this chat is back on it. Continue where you stopped.`, 'continue', 'system', undefined, { resume: true });
     }
     n++;
   }
@@ -6717,7 +6717,7 @@ export async function resumeOnFallback(): Promise<number> {
         providerLimits.clear(cur.owner ?? null, to.id);
         updateTask(cur.id, { limitResetsAt: null });
         activity(cur.id, 'account', `${to.name} is signed in again`);
-        void send(cur.id, `${to.name} is signed in again. Continue where you stopped.`, 'continue', 'system');
+        void send(cur.id, `${to.name} is signed in again. Continue where you stopped.`, 'continue', 'system', undefined, { resume: true });
         n++;
         continue;
       }
@@ -6727,7 +6727,7 @@ export async function resumeOnFallback(): Promise<number> {
       updateTask(cur.id, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
       if (!cur.brief) void summarize(cur.id);
       activity(cur.id, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${to.name} has room${back ? `; back to ${getProvider(back.provider).name} when it has room` : ''}`);
-      void send(cur.id, cur.limitFailed ? `${to.name} is ready. Continue where you stopped and check which actions already completed.` : `${cur.limitNoModel ? `${to.name} is connected now.` : `${to.name} has room while ${from.name} is at its usage limit.`} Taskdesk moved this chat to ${to.name}. Continue where you stopped.`, 'continue', 'system');
+      void send(cur.id, cur.limitFailed ? `${to.name} is ready. Continue where you stopped and check which actions already completed.` : `${cur.limitNoModel ? `${to.name} is connected now.` : `${to.name} has room while ${from.name} is at its usage limit.`} Taskdesk moved this chat to ${to.name}. Continue where you stopped.`, 'continue', 'system', undefined, { resume: true });
       n++;
     } finally {
       fallbackChecking.delete(t.id);
