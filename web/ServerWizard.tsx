@@ -391,14 +391,19 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
                 onPick={() => !o.disabled && setWhere(o.id)}
               />
             ))}
-            <TourChoice
-              on={copied === 'agent-top'}
-              k="3"
-              title={copied === 'agent-top' ? tr('Copied — paste into your AI agent') : tr('Copy prompt for my AI agent to help me with this')}
-              icon={copied === 'agent-top' ? <I.check /> : <I.copy />}
-              disabled={copyingAgent}
-              onPick={() => void copyAgentPrompt()}
-            />
+          </div>
+          <div className="wz-agent-box">
+            <span className="wz-agent-box-text">
+              <I.copy />
+              <span>
+                <b>{tr('Prefer to use your AI agent?')}</b>{' '}
+                {tr('Copy the prompt for your AI agent — we stay here until setup starts.')}
+              </span>
+            </span>
+            <Button size="sm" className="wz-agent-btn" busy={copyingAgent} onClick={() => void copyAgentPrompt()}>
+              {copied === 'agent-top' ? <I.check /> : <I.copy />}
+              {copied === 'agent-top' ? tr('Copied prompt') : tr('Copy prompt')}
+            </Button>
           </div>
           <DataFlow />
           {cloudOn && (
