@@ -294,6 +294,27 @@ export function rejectPermission(params: Record<string, unknown>) {
   return pick?.optionId ? { outcome: { outcome: 'selected', optionId: pick.optionId } } : { outcome: { outcome: 'cancelled' } };
 }
 
+const READ_ONLY_TOOLS = new Set(['read_file', 'Read', 'grep_search', 'grep', 'Grep', 'find_by_name', 'glob', 'Glob', 'list_dir', 'LS']);
+const READ_ONLY_KINDS = new Set(['read', 'search']);
+
+/** True when an ACP permission request is strictly a local read-only file/search tool (pure, tested). */
+export function isReadOnlyPermission(params: Record<string, unknown>): boolean {
+  const tc = (params.toolCall ?? {}) as Record<string, unknown>;
+  const name = str(tc.name) || str(((tc._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { name?: unknown } | undefined)?.name);
+  const kind = str(tc.kind);
+  if (/^mcp_/.test(name)) return false;
+  if (kind === 'execute' || kind === 'edit' || kind === 'delete' || kind === 'move' || kind === 'fetch') return false;
+  if (name === 'run_command' || name === 'write_file' || name === 'edit_file') return false;
+  return READ_ONLY_TOOLS.has(name) || READ_ONLY_KINDS.has(kind);
+}
+
+/** A read-only one-shot session's answer to a permission request: when `readFiles` is true, allow local file reads and
+ *  searches once (matching Claude's `tools: ['Read', 'Grep', 'Glob']` in oneShot); reject everything else (pure, tested). */
+export function readOnlyPermission(params: Record<string, unknown>, readFiles: boolean): { allowed: boolean; response: ReturnType<typeof allowOncePermission> } {
+  if (readFiles && isReadOnlyPermission(params)) return { allowed: true, response: allowOncePermission(params) };
+  return { allowed: false, response: rejectPermission(params) };
+}
+
 // ---- Updates → chat events ----
 
 /** What the runner does with an update (pure, tested): events to add or patch, the text so far, the context size. */
