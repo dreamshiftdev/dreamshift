@@ -33,13 +33,10 @@ function keepHeavy<T extends Synced>(loaded: T, live: T | undefined): T {
   return out ?? loaded;
 }
 
-/**
- * The list after a full load that was asked for at `askedAt`. The loaded list wins, except where a live message
- * came while the load ran: a task changed after it (newer `updatedAt`) keeps the live copy, and a task created after
- * `askedAt` that the load does not have yet stays. `withArchive: false` (the list without the archive, which comes in
- * pages): archived tasks the app has stay, unless the load has them.
- */
-export function mergeLoaded<T extends Synced>(live: T[], loaded: T[], askedAt: number, withArchive = true): T[] {
+/** The live list determines membership for IDs touched during this read, even after delete
+ *  and recreation. Browser request time and service creation time need not agree. An active-only
+ *  read leaves separately paged archive rows intact. */
+export function mergeLoaded<T extends Synced>(live: T[], loaded: T[], touched: ReadonlySet<string>, withArchive = true): T[] {
   const byId = new Map<string, T>();
   for (const t of live) if (!byId.has(t.id)) byId.set(t.id, t);
   const ids = new Set(loaded.map((t) => t.id));
@@ -47,7 +44,7 @@ export function mergeLoaded<T extends Synced>(live: T[], loaded: T[], askedAt: n
   const fresh: T[] = [];
   for (const t of live) {
     if (ids.has(t.id) || seen.has(t.id)) continue;
-    if (t.createdAt >= askedAt || (!withArchive && t.status === 'archived')) {
+    if (touched.has(t.id) || (!withArchive && t.status === 'archived')) {
       seen.add(t.id);
       fresh.push(t);
     }
@@ -57,6 +54,10 @@ export function mergeLoaded<T extends Synced>(live: T[], loaded: T[], askedAt: n
     if (seen.has(t.id)) continue;
     seen.add(t.id);
     const l = byId.get(t.id);
+    if (touched.has(t.id)) {
+      if (l) merged.push(l);
+      continue;
+    }
     merged.push(l && l.updatedAt > t.updatedAt ? l : keepHeavy(t, l));
   }
   return fresh.length ? [...fresh, ...merged] : merged;

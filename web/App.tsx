@@ -1045,7 +1045,7 @@ export function App() {
           // late boot response can never undo a live delete or overwrite a newer list.
           if (first) first.tasks.then((list) => {
             if (stopped || !Array.isArray(list)) return;
-            setTasks((live) => mergeLoaded(live, list, first.at, false));
+            setTasks((live) => mergeLoaded(live, list, new Set(), false));
             setLoaded(true);
           });
         })
@@ -2814,18 +2814,32 @@ export function App() {
     // again. A load that fails tries again until it works; only then does a message lost on the way stop mattering.
     let loadTry = 0;
     let loadRetry: ReturnType<typeof setTimeout> | null = null;
-    let loading = false;
-    const loadTasks = () => {
-      if (closed || loading) return;
+    let touched: Set<string> | null = null;
+    let loadAgain = false;
+    const loadTasks = (reconnect = false) => {
+      if (closed) return;
+      // A reconnect during a read needs a fresh snapshot after it settles.
+      if (touched) {
+        if (reconnect) loadAgain = true;
+        return;
+      }
       if (loadRetry) clearTimeout(loadRetry);
       loadRetry = null;
-      loading = true;
-      const askedAt = Date.now();
+      const changes = new Set(pendingTasksRef.current);
+      touched = changes;
+      const before = new Set(tasksRef.current.map((task) => task.id));
       api
         .tasks()
         .then((t) => {
           loadTry = 0;
-          setTasks((live) => mergeLoaded(live, t, askedAt, false));
+          if (closed || loadAgain) return;
+          touched = null;
+          setTasks((live) => {
+            // Also preserve locally started tasks whose first socket message has yet to arrive.
+            const keep = new Set(changes);
+            for (const task of live) if (!before.has(task.id)) keep.add(task.id);
+            return mergeLoaded(live, t, keep, false);
+          });
           setLoaded(true);
         })
         .catch(() => {
@@ -2833,7 +2847,11 @@ export function App() {
           loadRetry = setTimeout(loadTasks, loadRetryMs(loadTry++));
         })
         .finally(() => {
-          loading = false;
+          touched = null;
+          if (loadAgain) {
+            loadAgain = false;
+            loadTasks();
+          }
         });
     };
     const connect = () => {
@@ -2857,7 +2875,7 @@ export function App() {
         setConnected(true);
         window.dispatchEvent(new Event("taskdesk:connected"));
         api.system().then(setSys).catch(() => {});
-        loadTasks();
+        loadTasks(true);
         // Events may have come while offline: load the chats again, but keep showing the old ones meanwhile.
         // Also the open chat and chats whose load failed, which have no events yet (#1322). The open chat only while the
         // task list has it: the first connect comes before the list, whose arrival then loads it (chatload.ts).
@@ -2882,6 +2900,7 @@ export function App() {
           return;
         }
         if (msg.type === "task") {
+          touched?.add(msg.task.id);
           setTasks((list) => {
             const i = list.findIndex((t) => t.id === msg.task.id);
             if (i === -1) return [msg.task, ...list];
@@ -2891,6 +2910,7 @@ export function App() {
             return next;
           });
         } else if (msg.type === "task-deleted") {
+          touched?.add(msg.id);
           deltas.current.delete(msg.id);
           setTasks((list) => list.filter((t) => t.id !== msg.id));
         } else if (msg.type === "event") {
