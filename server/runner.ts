@@ -274,10 +274,11 @@ export function noteProviderStatus(person: string | null | undefined, st: Provid
   if (waiting) void resumeOnFallback();
 }
 
-/** "Check again" on a Codex or Antigravity account (like a Claude account's): forget its runtime limit and the last
- *  probe, so the next status check and turn decide afresh; tasks that wait for an account go on. */
-export function checkProviderAgain(person: string | null | undefined, id: string): void {
-  const who = person ?? null;
+/** "Check again" on a Codex, Antigravity or Grok Build account (like a Claude account's): forget its runtime limit and
+ *  the last probe, so the next status check and turn decide afresh; tasks that wait for an account go on. `source` is
+ *  the person whose sign-in the account is (a colleague's on a shared account, `status.limitOn ?? person`). */
+export function checkProviderAgain(source: string | null | undefined, id: string): void {
+  const who = source ?? null;
   providerLimits.clear(who, id);
   probeExhausted.clear(who, id);
   void resumeOnFallback();

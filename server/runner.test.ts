@@ -2150,3 +2150,49 @@ test('Google can list models throughout verification: wait for a successful prom
     removeProvider(p.id);
   }
 });
+
+test('shared limit: admin Check again clears a colleague\x27s limit; non-admin gets 403', async (t) => {
+  const { checkProviderAgain, providerLimitedUntil } = await import('./runner.ts');
+  const { invalidateProviderStatus } = await import('./providers.ts');
+  const { providerShares } = await import('./providersharing.ts');
+  const { getPerson, listPeople } = await import('./people.ts');
+  const { saveSettings } = await import('./settings.ts');
+  const { Router } = await import('./routes/router.ts');
+  const { Readable } = await import('node:stream');
+  codexFallback(t);
+  providerShares.observe('codex-fb', 'kim', 'kim@example.com');
+  const grant = providerShares.list('codex-fb', getPerson('sam')!, listPeople()).find((g) => g.source === 'kim')!;
+  saveSettings({ providerAccountOrder: { 'codex-fb': [grant.id] } }, 'sam');
+  invalidateProviderStatus('codex-fb');
+  t.after(() => {
+    checkProviderAgain('kim', 'codex-fb');
+    providerShares.forget('codex-fb');
+    saveSettings({ providerAccountOrder: {} }, 'sam');
+    invalidateProviderStatus('codex-fb');
+  });
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-fb', owner: 'sam' });
+  const prefix = path.join(log, unitForTask(task.id));
+  fs.writeFileSync(prefix + '.events', JSON.stringify({ type: 'turn.failed', error: { message: 'Your workspace is out of credits.' } }) + '\n');
+  fs.writeFileSync(prefix + '.failure', '');
+  await send(task.id, 'hello', 'wait');
+  assert.ok(providerLimitedUntil('kim', 'codex-fb'));
+  const router = new Router();
+  (await import('./routes/accounts.ts')).register(router);
+  const call = async (who: string, method: string, at: string, body?: unknown) => {
+    const req = Object.assign(Readable.from(body ? [JSON.stringify(body)] : []), { method, headers: {} });
+    let status = 0, text = '';
+    const res = { setHeader() {}, writeHead: (c: number) => { status = c; }, end: (d?: string) => { text = d ?? ''; } };
+    await router.handle({ person: who, actor: { kind: 'person', person: who } } as never, req as never, res as never, new URL('http://x/api/providers/codex-fb/' + at));
+    return { status, body: JSON.parse(text) };
+  };
+  // Admin clears colleague limit; non-admin cannot clear another colleague's shared limit.
+  const ok = await call('sam', 'POST', 'check', {});
+  assert.equal(ok.status, 200);
+  assert.equal(providerLimitedUntil('kim', 'codex-fb'), null);
+  providerShares.observe('codex-fb', 'sam', 'sam@example.com');
+  const samGrant = providerShares.list('codex-fb', getPerson('kim')!, listPeople()).find((g) => g.source === 'sam')!;
+  saveSettings({ providerAccountOrder: { 'codex-fb': [samGrant.id] } }, 'kim');
+  invalidateProviderStatus('codex-fb');
+  t.after(() => saveSettings({ providerAccountOrder: {} }, 'kim'));
+  assert.equal((await call('kim', 'POST', 'check', {})).status, 403);
+});
