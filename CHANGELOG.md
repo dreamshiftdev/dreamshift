@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- Nightly care no longer gets the warning meant for a forgotten monitor, which asked its agent to unschedule it, and its done report is no longer turned back because of its own schedule.
 - One account is In use across every provider. Use for new chats holds until that account hits its limit or you pick a preferred model, then your saved order applies again. The pick does not change that order.
 - Chats, setup and steps now use the same status symbols across the desktop and phone apps. A muted check means done, a key means approval and a live wave means working.
 
