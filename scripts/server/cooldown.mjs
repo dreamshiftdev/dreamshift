@@ -21,6 +21,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const DAY = 86_400_000;
+const SYSTEM_PREFERENCES = '/etc/apt/preferences.d';
+const OWN_PINS = '90-taskdesk-security-delay';
 export const DAYS = [1, 3, 7];
 
 /** `apt-get -s dist-upgrade` → [{pkg, from, to, origins: ['Ubuntu:24.04/noble-security', ...]}]. Pure. */
@@ -96,16 +98,24 @@ function argsOf(argv) {
 }
 
 function simulate() {
-  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cooldown-'));
+  const preferences = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cooldown-'));
+  fs.chmodSync(preferences, 0o755);
   try {
-    return execFileSync('apt-get', ['-s', '-o', `Dir::Etc::PreferencesParts=${empty}`, '-o', 'Debug::NoLocking=1', 'dist-upgrade'], {
+    const dir = fs.existsSync(SYSTEM_PREFERENCES) ? fs.readdirSync(SYSTEM_PREFERENCES, { withFileTypes: true }) : [];
+    for (const entry of dir) {
+      if (entry.name === OWN_PINS || !(entry.isFile() || entry.isSymbolicLink())) continue;
+      const source = path.join(SYSTEM_PREFERENCES, entry.name);
+      const target = path.join(preferences, entry.name);
+      fs.symlinkSync(source, target);
+    }
+    return execFileSync('apt-get', ['-s', '-o', `Dir::Etc::PreferencesParts=${preferences}`, '-o', 'Debug::NoLocking=1', 'dist-upgrade'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: 120_000,
       env: { ...process.env, LC_ALL: 'C' },
     });
   } finally {
-    fs.rmSync(empty, { recursive: true, force: true });
+    fs.rmSync(preferences, { recursive: true, force: true });
   }
 }
 

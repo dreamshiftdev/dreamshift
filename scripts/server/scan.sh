@@ -4,6 +4,7 @@
 #
 #   sudo ./scripts/server/scan.sh            # scan now (also when Server Security is off: you asked)
 #   sudo ./scripts/server/scan.sh --timer    # what the timer runs: nothing while Server Security is off
+#   sudo ./scripts/server/scan.sh --shadow   # use separate state and cached apt indexes, never apply settings
 #   sudo ./scripts/server/scan.sh --show     # a short summary of the last report
 #
 # What it looks at: Ubuntu's pending updates (security ones marked) and the running kernel; Trivy (pinned in trivy.sh, installed on
@@ -33,9 +34,10 @@ MODE=now
 for a in "$@"; do
   case "$a" in
     --timer) MODE=timer ;;
+    --shadow) MODE=shadow ;;
     --show) MODE=show ;;
     --data=*) DATA="${a#--data=}" ;;
-    *) die "unknown option $a (--timer, --show, --data=DIR)" ;;
+    *) die "unknown option $a (--timer, --shadow, --show, --data=DIR)" ;;
   esac
 done
 
@@ -52,28 +54,31 @@ if [ "$MODE" = show ]; then
 fi
 
 need_root
+if [ "$MODE" = shadow ]; then
+  [ -z "$DATA" ] || die "--shadow does not read the app's settings"
+  STATE_DIR="${TASKDESK_SECURITY_DIR:-/var/lib/taskdesk-security-shadow}"
+  CACHE="${TASKDESK_TRIVY_CACHE:-/var/cache/taskdesk-security-shadow/trivy}"
+  REPORT="$STATE_DIR/scan.json"
+  [ -n "${TASKDESK_TRIVY:-}" ] || die "--shadow requires TASKDESK_TRIVY to point to a scanner already installed"
+fi
 R=""
 err() { if [ -n "${R:-}" ]; then printf '%s\n' "$*" >>"$R/errors.txt"; else warn "$*"; fi; }
 
 # Off unless Server Security is on (settings.json in the service's data folder, written by the app; checked and
 # clamped by securitysettings.mjs, root never trusts it as is). The timer runs every hour either way; a person running
 # it by hand gets a scan.
-SEC_MODE=off SEC_DELAY_DAYS=3 SEC_REBOOT_WINDOW=04:00-06:00 SEC_PAUSED=0
+SEC_MODE=off SEC_REBOOT_WINDOW=03:00-05:00 SEC_PAUSED=0
 if [ -n "$DATA" ] && [ ! -L "$DATA/security" ]; then
   eval "$("$NODE" "$HERE/securitysettings.mjs" shell "$DATA/security/settings.json")"
 fi
-PINS=/etc/apt/preferences.d/90-taskdesk-security-delay
 UPDATES="$STATE_DIR/updates.json"
 
 # The safety delay for updates and the reboot window (docs/server-security.md, "Updates"). Off: no pins, updates as
 # harden.sh set them up (at once), reboots as they were.
 apply_settings() {
-  if [ "$SEC_MODE" = off ]; then
-    [ -f "$PINS" ] && "$NODE" "$HERE/cooldown.mjs" off --pins "$PINS" --out "$UPDATES" >/dev/null
-    return 0
-  fi
-  "$NODE" "$HERE/cooldown.mjs" apply --days "$SEC_DELAY_DAYS" --state "$STATE_DIR/first-seen.json" --pins "$PINS" --out "$UPDATES" >/dev/null \
-    || err "the safety delay for updates could not be worked out: updates go in as before"
+  [ -n "$DATA" ] || return 0
+  "$HERE/update-pins.sh" "$DATA" >/dev/null || err "the safety delay for updates could not be worked out"
+  [ "$SEC_MODE" = off ] && return 0
   # Reboots for updates only in the window and only when no chat works (auto-reboot.sh); none while paused.
   [ -x /usr/local/sbin/taskdesk-reboot-if-needed ] || "$HERE/auto-reboot.sh" >/dev/null 2>&1 || err "automatic reboots could not be set up (scripts/server/auto-reboot.sh)"
   local conf=/etc/taskdesk/reboot.env auto=1
@@ -83,6 +88,12 @@ apply_settings() {
   fi
 }
 
+
+install -d -m 0755 "$STATE_DIR"
+install -d -m 0700 "$CACHE"
+exec 8>"$STATE_DIR/scan.lock"
+flock -n 8 || { info "a scan is already running"; exit 0; }
+
 if [ "$MODE" = timer ] && [ "$SEC_MODE" = off ]; then
   apply_settings
   exit 0
@@ -91,10 +102,6 @@ fi
 # The pinned Trivy, installed on first use (and again when the pin in trivy.sh changes).
 if [ -z "${TASKDESK_TRIVY:-}" ]; then "$HERE/trivy.sh" >/dev/null || die "Trivy could not be installed (sudo $HERE/trivy.sh)"; fi
 [ -x "$TRIVY" ] || die "Trivy is missing ($TRIVY)"
-install -d -m 0755 "$STATE_DIR"
-install -d -m 0700 "$CACHE"
-exec 8>"$STATE_DIR/scan.lock"
-flock -n 8 || { info "a scan is already running"; exit 0; }
 
 RAW="$STATE_DIR/scan-raw"
 rm -rf "$RAW.new"
@@ -103,14 +110,23 @@ R="$RAW.new"
 export TRIVY_CACHE_DIR="$CACHE" TRIVY_QUIET=true TRIVY_NO_PROGRESS=true TRIVY_DISABLE_TELEMETRY=true
 
 # --- Ubuntu: updates, kernel, reboot ----------------------------------------------------------------------------
-"$HERE/apt-update.sh" >/dev/null 2>&1 || err "apt-get update failed: pending updates may be out of date"
-apply_settings
+if [ "$MODE" = shadow ]; then
+  "$NODE" "$HERE/cooldown.mjs" apply --days 3 --state "$STATE_DIR/first-seen.json" --pins "$STATE_DIR/shadow-pins" --out "$UPDATES" >/dev/null \
+    || err "the shadow update plan could not be worked out"
+else
+  "$HERE/apt-update.sh" >/dev/null 2>&1 || err "apt-get update failed: pending updates may be out of date"
+  apply_settings
+fi
 apt list --upgradable 2>/dev/null | tail -n +2 >"$R/apt-upgradable.txt"
 {
   echo "running=$(uname -r)"
   echo "newest=$(find /boot -maxdepth 1 -name 'vmlinuz-*' -printf '%f\n' 2>/dev/null | sed 's/^vmlinuz-//' | sort -V | tail -1)"
   [ -f /var/run/reboot-required ] && echo "reboot_required=1" || echo "reboot_required=0"
-  echo "reboot_pkgs=$(tr '\n' ' ' </var/run/reboot-required.pkgs 2>/dev/null)"
+  if [ -r /var/run/reboot-required.pkgs ]; then
+    printf 'reboot_pkgs=%s\n' "$(tr '\n' ' ' </var/run/reboot-required.pkgs)"
+  else
+    echo "reboot_pkgs="
+  fi
   echo "booted_at=$(uptime -s 2>/dev/null)"
 } >"$R/host.txt"
 

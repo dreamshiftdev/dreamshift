@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 export const MODES = ['off', 'basic', 'full'];
 export const DELAYS = [1, 3, 7];
-export const DEFAULTS = { mode: 'off', delayDays: 3, rebootWindow: '04:00-06:00', emergency: true, pausedUntil: 0 };
+export const DEFAULTS = { mode: 'off', delayDays: 3, rebootWindow: '03:00-05:00', emergency: true, pausedUntil: 0 };
 
 const hhmm = (s) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 
@@ -36,8 +36,16 @@ export function normalize(raw, now = Date.now()) {
 /** Reads the file without following a link; missing or broken = the defaults (off). */
 export function readSettings(file, now = Date.now()) {
   try {
-    if (fs.lstatSync(file).isSymbolicLink()) return normalize(null, now);
-    return normalize(JSON.parse(fs.readFileSync(file, 'utf8')), now);
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    try {
+      if (!fs.fstatSync(fd).isFile()) return normalize(null, now);
+      const bytes = Buffer.alloc(4097);
+      const size = fs.readSync(fd, bytes);
+      if (size === bytes.length) return normalize(null, now);
+      return normalize(JSON.parse(bytes.subarray(0, size).toString('utf8')), now);
+    } finally {
+      fs.closeSync(fd);
+    }
   } catch {
     return normalize(null, now);
   }

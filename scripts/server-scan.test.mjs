@@ -185,3 +185,12 @@ test('scan.sh: off while Server Security is off (timer), pinned Trivy with a che
   assert.match(t, /^SHA_ARM64=[0-9a-f]{64}$/m);
   assert.match(t, /sha256sum -c/);
 });
+
+test('shadow scans write the simulated pins under their own state directory', () => {
+  const sh = fs.readFileSync(new URL('./server/scan.sh', import.meta.url), 'utf8');
+  assert.match(sh, /--shadow\) MODE=shadow/);
+  assert.match(sh, /TASKDESK_SECURITY_DIR:-\/var\/lib\/taskdesk-security-shadow/);
+  const shadow = sh.split('# --- Ubuntu:')[1].split('else')[0];
+  assert.match(shadow, /--pins "\$STATE_DIR\/shadow-pins"/);
+  assert.doesNotMatch(shadow, /apply_settings|apt-update\.sh|auto-reboot\.sh/);
+});

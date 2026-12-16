@@ -54,7 +54,7 @@ test('pins hold each waiting package at its installed version', () => {
 
 test('settings: anything odd is the safe default; a pause ends within 7 days', () => {
   const now = 1_800_000_000_000;
-  assert.deepEqual(normalize(null, now), { mode: 'off', delayDays: 3, rebootWindow: '04:00-06:00', emergency: true, pausedUntil: 0 });
+  assert.deepEqual(normalize(null, now), { mode: 'off', delayDays: 3, rebootWindow: '03:00-05:00', emergency: true, pausedUntil: 0 });
   const s = normalize({ mode: 'full', delayDays: 7, rebootWindow: '23:30-01:00', emergency: false, pausedUntil: now + 30 * DAY, chosenBy: 'alice' }, now);
   assert.equal(s.mode, 'full');
   assert.equal(s.delayDays, 7);
@@ -64,7 +64,7 @@ test('settings: anything odd is the safe default; a pause ends within 7 days', (
   const bad = normalize({ mode: 'root', delayDays: 0, rebootWindow: '$(reboot)', emergency: 'yes', chosenBy: 'a b;c' }, now);
   assert.equal(bad.mode, 'off');
   assert.equal(bad.delayDays, 3);
-  assert.equal(bad.rebootWindow, '04:00-06:00');
+  assert.equal(bad.rebootWindow, '03:00-05:00');
   assert.equal(bad.emergency, true);
   assert.equal(bad.chosenBy, undefined);
 });
@@ -72,7 +72,11 @@ test('settings: anything odd is the safe default; a pause ends within 7 days', (
 test('scan.sh: the delay and the reboot window follow the settings; off removes the pins', () => {
   const sh = fs.readFileSync(new URL('./server/scan.sh', import.meta.url), 'utf8');
   assert.match(sh, /securitysettings\.mjs" shell/);
-  assert.match(sh, /cooldown\.mjs" off --pins/);
-  assert.match(sh, /cooldown\.mjs" apply --days "\$SEC_DELAY_DAYS"/);
+  const pins = fs.readFileSync(new URL('./server/update-pins.sh', import.meta.url), 'utf8');
+  const unit = fs.readFileSync(new URL('../deploy/taskdesk-security-apt.conf', import.meta.url), 'utf8');
+  assert.match(sh, /update-pins\.sh" "\$DATA"/);
+  assert.match(unit, /ExecStartPre=.*update-pins\.sh @DATA@/);
+  assert.match(pins, /cooldown\.mjs" off --pins/);
+  assert.match(pins, /cooldown\.mjs" apply --days "\$SEC_DELAY_DAYS"/);
   assert.match(sh, /REBOOT_AUTO=\$auto/);
 });

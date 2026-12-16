@@ -913,6 +913,9 @@ elif [ -n "${UPD_DIR:-}" ]; then
     || warn "could not start taskdesk-security.path: systemctl status taskdesk-security.path"
   # The app shows the state from the first look on.
   [ -f /var/lib/taskdesk-security/status.json ] || "$UPD_DIR/scripts/server/secure.sh" check >/dev/null 2>&1 || true
+  install -d -m 0755 /etc/systemd/system/apt-daily-upgrade.service.d
+  sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-security-apt.conf" >/etc/systemd/system/apt-daily-upgrade.service.d/90-taskdesk-security.conf
+  chmod 0644 /etc/systemd/system/apt-daily-upgrade.service.d/90-taskdesk-security.conf
   # Server Security's hourly scan (docs/server-security.md): installed always, it does nothing while the feature is off.
   for u in taskdesk-security-scan.service taskdesk-security-scan.timer; do
     sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/$u" >"/etc/systemd/system/$u"
