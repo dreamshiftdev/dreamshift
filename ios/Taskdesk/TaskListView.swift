@@ -469,6 +469,8 @@ struct TaskListView: View {
         } detail: {
             rightPage
                 .animation(.snappy, value: beside)
+                // Ours only (fullWidthButton): the system's own showed in the chat's bar only while the list was hidden.
+                .toolbar(removing: .sidebarToggle)
         }
         .navigationSplitViewStyle(.balanced)
         // After a decision that left a task (archive, reminder, a sent answer), with Undo where it can be taken back.
@@ -510,7 +512,13 @@ struct TaskListView: View {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { proxy.scrollTo(Self.tilesId, anchor: .bottom) }
                     }
                     .onChange(of: section) { _, s in
-                        guard s == .input, backToTiles else { return }
+                        // A tile page (Later, Scheduled, Archived) is the same list, so it kept Chats' scroll (the tiles are
+                        // at its end) and opened somewhere in the middle: it starts at its top, the newest first.
+                        if s != .input {
+                            if let top = topRow { DispatchQueue.main.async { proxy.scrollTo(top, anchor: .top) } }
+                            return
+                        }
+                        guard backToTiles else { return }
                         backToTiles = false
                         DispatchQueue.main.async { proxy.scrollTo(Self.tilesId, anchor: .bottom) }
                     }
@@ -557,11 +565,13 @@ struct TaskListView: View {
                                         .keyboardShortcut("[", modifiers: .command)
                                 }
                             }
-                            // Chat full width: a bar button on an iPad; on the open iPhone Duo an item of the chat's ⋯
-                            // menu, since the side strip holds every bar button and the tabs and has no room for one
-                            // more capsule (with a Live Activity in the strip they lay over the tab bar).
+                            // Chat full width / Show the list: always a bar button on two columns. On the open iPhone
+                            // Duo it joins the chat's Later · Archive capsule in the side strip (no capsule of its own:
+                            // with a Live Activity in the strip the capsules lay over the tab bar, #3506). It was an item
+                            // of ⋯ there, so the list's button came and went: only the system's own showed, and only
+                            // while the list was hidden.
                             if split && UIDevice.current.userInterfaceIdiom == .phone {
-                                ToolbarItemGroup(placement: .secondaryAction) { fullWidthButton }
+                                ToolbarItem(placement: .topBarTrailing) { fullWidthButton }
                             } else if split {
                                 ToolbarItem(placement: .topBarLeading) { fullWidthButton }
                             }
@@ -764,11 +774,12 @@ struct TaskListView: View {
         // Transition banner while the pairing is over Tailscale; remove with the Tailscale code (TAS-298).
         if let text = ServerInfo.tailscaleNotice(tailscale: store.pairing?.overTailscale == true) {
             TailscaleNote(text: text)
+                .id("list-top-note")
                 .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 6, trailing: 0))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
         }
-        if store.showsWho { whoseFilter }
+        if store.showsWho { whoseFilter.id("list-top-who") }
         if store.shadowing {
             // The list on screen is old and a new one is on its way (Store.shadowing): shadow rows in its place.
             ForEach(0 ..< 8, id: \.self) { i in
@@ -945,6 +956,22 @@ struct TaskListView: View {
 
     /// The tile row's id (the shots scroll to it).
     static let tilesId = "view-tiles"
+
+    /// The first row the list shows (what a tile page scrolls to when it opens), in the order of `rows`; nil while
+    /// there is none (shadow rows, an empty page).
+    private var topRow: String? {
+        if ServerInfo.tailscaleNotice(tailscale: store.pairing?.overTailscale == true) != nil { return "list-top-note" }
+        if store.showsWho { return "list-top-who" }
+        if store.shadowing { return nil }
+        if let t = offers.first { return t.id }
+        if let t = pins.first { return t.id }
+        if Projects.shows(store.projects) {
+            let folded = foldedProjects.split(separator: "|").map(String.init)
+            let first = Projects.sections(unpinned(store.list(section)), store.projects, folded: folded, showEmpty: false).first
+            return first.map { "project-\($0.projectId ?? "-")" }
+        }
+        return unpinned(store.list(section)).first?.id
+    }
 
     /// The page title of a tile page (and of Chats).
     private func pageTitle(_ s: Section4) -> String {
