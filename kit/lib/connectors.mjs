@@ -165,6 +165,7 @@ export async function addConnector(input, { name: wanted, account, email, client
   let c
   let help = {}
   let note
+  let accountEnv
   if (/^https?:\/\//.test(input)) {
     name = named(slug(new URL(input).hostname.replace(/^(mcp|api)\./, '').split('.')[0]))
     c = { source: 'url', type: 'http', url: input }
@@ -178,6 +179,7 @@ export async function addConnector(input, { name: wanted, account, email, client
       help = Object.fromEntries((found.secrets ?? []).map(s => [s.name, s.help]))
       note = found.note
       if (found.accountEnv) {
+        accountEnv = found.accountEnv
         // One login per instance, e.g. Google: USER_GOOGLE_EMAIL pins the instance to that address.
         if (label && !email) throw new Error(`${found.id} --account ${label} also needs --email <the address to log in with>`)
         if (email) c.env = { ...c.env, [found.accountEnv]: email }
@@ -250,6 +252,21 @@ export async function addConnector(input, { name: wanted, account, email, client
   // A level from the start (`protect move`: "Asks you"), so it is never registered for sessions in between.
   if (level && level !== 'free') c.level = level
   const connectors = loadConnectors()
+  if (email) {
+    const wantEmail = email.trim().toLowerCase()
+    const normUrl = u => (typeof u === 'string' ? u.trim().replace(/\/+$/, '').toLowerCase() : '')
+    const sameService = other =>
+      (c.recipe && other.recipe === c.recipe) ||
+      (c.registryName && other.registryName === c.registryName) ||
+      (c.url && other.url && normUrl(c.url) === normUrl(other.url))
+    for (const [otherName, other] of Object.entries(connectors)) {
+      if (otherName === name || !sameService(other)) continue
+      const existingEmail = (other.email || (accountEnv ? other.env?.[accountEnv] : '') || '').trim().toLowerCase()
+      if (existingEmail && existingEmail === wantEmail) {
+        throw new Error(`${email} is already added as "${otherName}".`)
+      }
+    }
+  }
   connectors[name] = c
   save(connectors)
   dropGatewayLogin(name, c.url)
