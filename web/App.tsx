@@ -7757,7 +7757,7 @@ export function App() {
       }
       onSwitchAccount={() => setAccounts(true)}
       onMoveTask={placesShown && !task.incognito && canDo(task, "place") ? () => setPlacesOpen(true) : undefined}
-      top={(() => {
+      top={() => {
         const b = task.bot || task.channel ? bots.find((x) => x.id === task.id) : undefined;
         const activeSched = !task.bot && !task.channel ? (task.workflow?.jobs ?? []).filter((j) => !j.paused) : [];
         const firstJob = activeSched[0];
@@ -7825,7 +7825,7 @@ export function App() {
             {tabs}
           </>
         ) : undefined;
-      })()}
+      }}
       parent={(() => {
         const by = task.createdBy;
         const id = by && by.kind !== "person" ? by.taskId : null;
