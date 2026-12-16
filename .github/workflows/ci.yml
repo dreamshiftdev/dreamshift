@@ -114,6 +114,8 @@ jobs:
       # read the mode). This job runs only the tests that can differ in server mode: those whose imports reach
       # server/mode.ts, that name the mode, or that start another process (scripts/mode-tests.mjs follows the imports).
       - run: pnpm test:server-mode
+      # The start test below serves the built web UI.
+      - run: pnpm build
       - name: Shell scripts
         # Every tracked *.sh, plus the shell scripts without the extension (a sh/bash shebang: deploy/taskdesk-as,
         # .githooks/pre-commit, …), so a new script is checked without editing this list. android/gradlew is generated.
