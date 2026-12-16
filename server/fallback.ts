@@ -5,6 +5,7 @@
 // themselves: only when the person picks them. A limited provider is skipped until its reset (or an hour).
 // Pure, tested in fallback.test.ts.
 import { agentSpec } from './acpagents.ts';
+import type { Engine } from './engines.ts';
 import type { Kind } from './providers.ts';
 
 /** How the next subscription is picked: the person's own order, or the one with the most room left. */
@@ -60,6 +61,35 @@ export function exhaustedUntil(windows: { pct: number; resetsAt?: number | null 
     .map((w) => w.resetsAt as number);
   if (!resets.length) return now + Math.min(60_000, maxMs);
   return Math.min(Math.min(...resets), now + maxMs);
+}
+
+/** A usage cap per window (whole percents; serveraccounts.ts UsageCap): Taskdesk uses an account only up to it. */
+export type WindowCap = { fiveHour?: number | null; sevenDay?: number | null };
+
+/** The window of a Codex or Antigravity account whose use is at or past its cap now (like a Claude account's
+ *  `overCap`): `5h` counts against `fiveHour`, `week` against `sevenDay`, the fullest model group of each. A window
+ *  whose reset passed is over. Null without a cap, usage or a window at its cap. */
+export function overWindowCap(windows: { window?: string; pct: number; resetsAt?: number | null }[] | null | undefined, cap: WindowCap | null | undefined, now = Date.now()): { window: 'fiveHour' | 'sevenDay'; pct: number; cap: number; resetsAt: number | null } | null {
+  if (!cap || !windows?.length) return null;
+  let hit: ReturnType<typeof overWindowCap> = null;
+  for (const [key, name] of [['fiveHour', '5h'], ['sevenDay', 'week']] as const) {
+    const c = cap[key];
+    if (!c) continue;
+    for (const w of windows) {
+      if (w.window !== name || w.pct < c || (typeof w.resetsAt === 'number' && w.resetsAt <= now)) continue;
+      const resetsAt = typeof w.resetsAt === 'number' ? w.resetsAt : null;
+      if (!hit || (resetsAt ?? Infinity) > (hit.resetsAt ?? Infinity)) hit = { window: key, pct: w.pct, cap: c, resetsAt };
+    }
+  }
+  return hit;
+}
+
+/** Until when an account at its cap is skipped (`exhaustedUntil` for a cap): its reset, at most `maxMs` ahead so a
+ *  changed cap or a fresh check counts soon. Null while it has room under its cap. */
+export function cappedUntil(windows: Parameters<typeof overWindowCap>[0], cap: WindowCap | null | undefined, now = Date.now(), maxMs = 3 * 60_000): number | null {
+  const hit = overWindowCap(windows, cap, now);
+  if (!hit) return null;
+  return Math.min(hit.resetsAt ?? now + 60_000, now + maxMs);
 }
 
 export type Candidate = { id: string; ready: boolean };
@@ -141,13 +171,31 @@ export function resetsIn(text: string): number | null {
   return Math.round(ms) || null;
 }
 
-/**
- * An agent engine (Antigravity, Codex) that says its quota is gone as the turn's last text instead of an error
- * ("⚠ Third-party quota reached. … Resets in 4h55m16s."). Only a short last text counts, not the agent's work.
- */
+/** A short text that says a quota or the credits are gone. The same words can be an agent's answer about something else
+ *  ("the bucket's quota exceeded its 5 GB"), so in a chat text only `limitNote` decides. */
 export function quotaText(text: string | undefined): boolean {
   const t = (text ?? '').trim();
   return t.length > 0 && t.length < 500 && /quota (reached|exceeded|exhausted)|out of (credits|quota)|upgrade your (subscription|plan) to increase|RESOURCE_EXHAUSTED/i.test(t);
+}
+
+/**
+ * How an agent's own limit shows in the chat when the turn ends without an error: never (`none`: it fails the turn),
+ * on a last line that starts with the agent's mark ("⚠ Third-party quota reached. …", "Error: 402 You have run out of
+ * credits."), or not known (`unmarked`: the whole last text counts).
+ */
+export type LimitMark = 'none' | 'unmarked' | '⚠ ' | 'Error: ';
+
+/** Antigravity and some ACP agents (acpagents.ts) say it in the chat; Codex and the own loop fail the turn. */
+export const limitMarkOf = (engine: Engine, agent?: string): LimitMark =>
+  engine === 'antigravity' ? '⚠ ' : engine === 'acp' ? (agentSpec(agent)?.limitMark ?? 'unmarked') : 'none';
+
+/** The agent's own words that its quota is gone, from the turn's last text. Null: the text is its answer. */
+export function limitNote(lastText: string | undefined, mark: LimitMark): string | null {
+  if (mark === 'none') return null;
+  const t = (lastText ?? '').trim();
+  if (mark === 'unmarked') return quotaText(t) ? t : null;
+  const line = t.slice(t.lastIndexOf('\n') + 1);
+  return line.startsWith(mark) && quotaText(line) ? line : null;
 }
 
 /**

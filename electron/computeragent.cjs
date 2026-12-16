@@ -26,7 +26,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn, execFile } = require('node:child_process');
+const { spawn, execFile, execFileSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { t: L } = require('./i18n.cjs');
 const { DEVICE_CAPS } = require('./devicekey.cjs');
@@ -222,6 +222,18 @@ function channelAnswer(channel, wanted) {
   return { ok: true, channel: now };
 }
 
+/** This computer's display name, as its own system shows it (CLAUDE.md "Rules": people only see this name): Linux's
+ *  pretty hostname; Windows has none besides its hostname (the server makes that readable, web/device.ts). */
+function labelHere(platform) {
+  if (platform !== 'linux') return undefined;
+  try {
+    const v = execFileSync('hostnamectl', ['--pretty'], { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\s+/g, ' ').trim().slice(0, 80);
+    return v || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Update now from the person's phone or the web (server/computerupdate.ts, the named action taskdesk.update): what this
  * app's own Update Now answered (electron/main.cjs updateNow), as the action's result. Started (the download runs, or
@@ -250,9 +262,9 @@ function updateFields(update) {
 }
 
 /** The hello: who this computer is and what it can do. */
-function helloOf({ platform = platformName(), host = os.hostname(), version = '', agent, home = os.homedir(), cua = false, device = null, claude, channel = null, chromePort = 0, update = null } = {}) {
+function helloOf({ platform = platformName(), host = os.hostname(), label = labelHere(platform), version = '', agent, home = os.homedir(), cua = false, device = null, claude, channel = null, chromePort = 0, update = null } = {}) {
   const ch = channel ? channelNow(channel) : null;
-  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), version, agent, caps: capsFor(platform, cua, !!device, !!channel, !!update), home, ...(ch ? { channel: ch } : {}), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), ...(claude ? { claude } : {}), ...chromePortOf(chromePort), ...updateFields(update) };
+  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), ...(label ? { label } : {}), version, agent, caps: capsFor(platform, cua, !!device, !!channel, !!update), home, ...(ch ? { channel: ch } : {}), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), ...(claude ? { claude } : {}), ...chromePortOf(chromePort), ...updateFields(update) };
 }
 
 /** The one process a computer without `spawn` (Windows) starts for the server: Cua Driver's MCP server, by the full
@@ -562,7 +574,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
       const general = capsFor(platform).includes('spawn');
       // Windows: only Cua Driver's MCP server, and only while the driver is here.
       const tool = general ? null : toolSpawn(m, cua());
-      if (!general && !tool) return send({ t: 'exit', id, code: null, error: 'This computer runs commands only, not task sessions.' });
+      if (!general && !tool) return send({ t: 'exit', id, code: null, error: 'This computer runs commands only, not chat sessions.' });
       const argv = Array.isArray(m.argv) ? m.argv.filter((a) => typeof a === 'string') : [];
       const script = typeof m.script === 'string' ? m.script : null;
       if (!script && !argv.length) return send({ t: 'exit', id, code: null, error: 'nothing to run' });
@@ -838,10 +850,10 @@ function confirmText({ task, command, kind, purpose }) {
     ? (/^claude\b/.test(command) ? L('A Taskdesk agent wants to start an agent chat on this computer.') : command === 'cua-driver mcp' ? L('A Taskdesk agent wants to use the apps on this computer in the background (Cua Driver) on this computer.') : L('A Taskdesk agent wants to run a step on this computer.'))
     : kind === 'action' ? L('A Taskdesk agent wants to use a file on this computer.') : L('A Taskdesk agent wants to run a command on this computer.'));
   const p = commandPreview(command);
-  const who = own ? L('You started this in Taskdesk.') : L('Task: {title}', { title: task.title || task.id || L('unknown') });
+  const who = own ? L('You started this in Taskdesk.') : L('Chat: {title}', { title: task.title || task.id || L('unknown') });
   return {
     message,
-    detail: `${who}\n\n${p.text}\n\n${L('A yes counts for this task for {hours} hours.', { hours: GRANT_MS / 3_600_000 })}`,
+    detail: `${who}\n\n${p.text}\n\n${L('A yes counts for this chat for {hours} hours.', { hours: GRANT_MS / 3_600_000 })}`,
     full: p.cut ? (command.length > 20_000 ? `${command.slice(0, 20_000)}…` : command) : null,
   };
 }

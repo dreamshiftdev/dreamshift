@@ -126,6 +126,8 @@ class MainActivity : ComponentActivity() {
                 // Notifications are asked once the phone is paired with a real Taskdesk, never before it or in the demo
                 // (it sends none): the same moment as on the iPhone (Store.swift start).
                 LaunchedEffect(pairing) { if (pairing?.isDemo == false) askForNotifications() }
+                // A computer waits to be linked again after its security switch: Your computer opens by itself.
+                LaunchedEffect(Unit) { store.vault.askRelink.collect { if (it) { store.vault.askRelink.value = false; store.setTab(Store.Tab.SETTINGS); subpage.value = "mac" } } }
                 val tasks by store.tasks.collectAsState()
                 val archiveMore by store.archiveMore.collectAsState()
                 val loaded by store.loaded.collectAsState()
@@ -276,7 +278,7 @@ class MainActivity : ComponentActivity() {
                         title = { Text(tr("Not started")) },
                         text = { Text(ns.why) },
                         // An open New task keeps the text being typed; the draft waits for the next one.
-                        confirmButton = { TextButton(onClick = { store.notStarted.value = null; if (!newTask) { store.loadNewTask(); newTaskProject = null; newTask = true } }) { Text(tr("Open New task")) } },
+                        confirmButton = { TextButton(onClick = { store.notStarted.value = null; if (!newTask) { store.loadNewTask(); newTaskProject = null; newTask = true } }) { Text(tr("Open New chat")) } },
                         dismissButton = { TextButton(onClick = { store.notStarted.value = null }) { Text(tr("Later")) } },
                     )
                 }
@@ -359,7 +361,7 @@ class MainActivity : ComponentActivity() {
                             // The rows as the list shows them: Pinned on top, then the segment's order.
                             val viewer = Viewer.of(listMe)
                             val shown = TeamRule.filter(listTasks, who, viewer).filter { it.id !in hiddenRows }
-                            val rows = dev.taskdesk.mobile.ui.listFor(shown, segment, workingChip = me?.workingChip == true, smartOrder = personal.smartOrder, botsOn = botsOn)
+                            val rows = dev.taskdesk.mobile.ui.listFor(shown, segment, workingChip = me?.workingChip == true, smartOrder = personal.smartOrder, botsOn = botsOn, viewer = viewer)
                             val ids = dev.taskdesk.mobile.ui.sectionsWithPins(rows, shown, segment, viewer.person ?: "").flatMap { it.rows }.map { it.second.id }.distinct()
                             PhoneKeys.step(ids, open, if (id == "tasks.next") 1 else -1)?.let { to ->
                                 newTask = false; store.setTab(Store.Tab.TASKS); store.open(to); true
@@ -467,8 +469,12 @@ class MainActivity : ComponentActivity() {
                         }
                         accountSwitch != null && pairing != null -> {
                             BackHandler { accountSwitch = null }
+                            // "login:<task>" / "limit:<task>" from a task's limit row, "settings" from Settings.
+                            val switchKind = accountSwitch!!.substringBefore(':')
+                            val switchTask = accountSwitch!!.substringAfter(':', "").ifEmpty { null }
                             dev.taskdesk.mobile.ui.AccountSwitchScreen(
-                                Api(pairing!!), login = when (accountSwitch) { "login" -> true; "limit" -> false; else -> null }, offline = offline,
+                                Api(pairing!!), login = when (switchKind) { "login" -> true; "limit" -> false; else -> null }, offline = offline,
+                                taskId = switchTask, taskProvider = switchTask?.let { t -> tasks.firstOrNull { it.id == t }?.provider },
                                 onSwitched = { store.refresh(); store.loadUsage() }, onBack = { accountSwitch = null },
                             )
                         }
@@ -556,7 +562,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                     nameOf = { pid -> PeopleRules.name(pid, people) },
                                     owner = tasks.firstOrNull { it.id == id }?.let { PeopleRules.teammate(it, Viewer.of(me), people) },
-                                    onAccounts = { login -> accountSwitch = if (login) "login" else "limit" },
+                                    onAccounts = { login -> accountSwitch = (if (login) "login" else "limit") + ":" + id },
                                     actions = TaskActions(
                                         later = { store.remind(id, it) },
                                         archive = { store.archive(id) },
@@ -775,7 +781,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         if (pairing != null) dev.taskdesk.mobile.ui.RecordingPill(
-                            title = { box -> if (box == RecordOwner.NEW_TASK) tr("New task") else tasks.firstOrNull { it.id == box }?.title?.ifBlank { null } ?: tr("Reply") },
+                            title = { box -> if (box == RecordOwner.NEW_TASK) tr("New chat") else tasks.firstOrNull { it.id == box }?.title?.ifBlank { null } ?: tr("Reply") },
                             modifier = if (banner == null) Modifier.statusBarsPadding() else Modifier,
                             onOpen = { box ->
                                 subpage.value = null; usageReport = false; liveUrl = null
@@ -811,6 +817,7 @@ class MainActivity : ComponentActivity() {
         stackUndo = { st, c -> store.stackUndo(id, st, c) },
         stackAsk = { st, c, text, i, done -> store.stackAsk(id, st, c, text, i, done) },
         stackClose = { st -> store.stackClose(id, st) },
+        tick = { card, on -> store.cardTick(id, card, on) },
     )
 
     /** Ctrl shortcuts reach the screen before any text field (Ctrl+Enter is the reply box's own, Composer.kt). A plain
@@ -1018,6 +1025,6 @@ private fun ToastBar(t: Store.Toast, modifier: Modifier, onNext: (String) -> Uni
     ) {
         Text(t.text, color = p.onInk, modifier = Modifier.weight(1f))
         t.undo?.let { u -> val ctx = androidx.compose.ui.platform.LocalContext.current; TextButton(onClick = { KeyHints.tapped(ctx, "undo"); u(); onDone() }) { Text(tr("Undo"), color = p.onInk) } }
-        t.next?.let { n -> TextButton(onClick = { onNext(n) }) { Text(tr("Next task"), color = p.onInk) } }
+        t.next?.let { n -> TextButton(onClick = { onNext(n) }) { Text(tr("Next chat"), color = p.onInk) } }
     }
 }

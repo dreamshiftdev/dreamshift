@@ -86,12 +86,12 @@ export function Onboarding({
   }, [firstRun]);
   const mac = canAllowMac();
   // What holds for this window (web/setupflow.ts Ctx). The server phase only in the desktop app on its own computer
-  // (not a server, not the private window). ⌘K › Welcome tour: the computer-use question and the three things only.
+  // (not a server). ⌘K › Welcome tour: the computer-use question and the three things only.
   // The tour from the menu needs nothing of the setup info: it starts at once, also while /api/setup is slow or fails.
   const ctx = useMemo<Ctx | null>(() => {
     if (!firstRun) return menuTourContext(mac, server);
     if (!setup) return null;
-    const app = !!setupApp()?.joinServer && !server && !setup.private;
+    const app = !!setupApp()?.joinServer && !server;
     return { app, onServer: server, canLocal: app, computer: server ? inElectron : mac, mac, bring: server || hasSessions !== false, keys: true };
   }, [setup, firstRun, server, mac, hasSessions]);
 
@@ -529,7 +529,7 @@ export function Onboarding({
           id={at}
           mascot={say}
           title={ready ? tr('Your AI account is connected') : tr('Connect your AI account')}
-          lede={ready ? tr('That is the one thing Taskdesk needs. Then an agent sets up the rest with you: your apps and the phone.') : tr('Your agents think with an AI subscription you already have. Sign in once; Taskdesk uses it for every task.')}
+          lede={ready ? tr('That is the one thing Taskdesk needs. Then an agent sets up the rest with you: your apps and the phone.') : tr('Your agents think with an AI subscription you already have. Sign in once; Taskdesk uses it for every chat.')}
           wide={!ready}
           foot={foot}
         >
@@ -558,7 +558,7 @@ export function Onboarding({
           id={at}
           mascot={say}
           title={tr('Bring your work from this computer')}
-          lede={bringBoth ? tr('Your Claude Code, Codex or Antigravity sessions become tasks here, and your connectors, keys, memory and rules come along, so agents work as they do on your computer. Logins are not copied.') : tr('Already working with Claude Code, Codex or Antigravity? Bring those sessions here: each becomes a task with its conversation. Nothing changes in the original apps.')}
+          lede={bringBoth ? tr('Your Claude Code, Codex or Antigravity sessions become chats here, and your connectors, keys, memory and rules come along, so agents work as they do on your computer. Logins are not copied.') : tr('Already working with Claude Code, Codex or Antigravity? Bring those sessions here: each becomes a chat with its conversation. Nothing changes in the original apps.')}
           foot={foot}
         >
           <ImportSessions tour bindKeys={bindSessionKeys} onFoot={onSessionFoot} onDone={bringBoth ? () => setSessionsDone(true) : next} onSkip={bringBoth ? () => setSessionsDone(true) : next} onBack={backFn} />
