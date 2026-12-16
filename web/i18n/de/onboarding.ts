@@ -1053,7 +1053,6 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Copy AI setup prompt": "KI-Einrichtungs-Prompt kopieren",
   "Copied prompt": "Prompt kopiert",
   "Copy a tailored prompt for Claude Code, Codex, or another AI agent to finish the rest of the setup for you": "Kopiere einen passenden Prompt für Claude Code, Codex oder einen anderen KI-Agenten, damit er den Rest der Einrichtung für dich übernimmt",
-  "Prompt copied. Paste it into your AI agent — this screen will update automatically once setup starts.": "Prompt kopiert. Füg ihn bei deinem KI-Agenten ein – diese Seite aktualisiert sich automatisch, sobald die Einrichtung startet.",
   "Only you own your data": "Nur dir gehören deine Daten",
   "Finishing setup…": "Einrichtung wird abgeschlossen…",
   "Setup step unavailable": "Einrichtungsschritt nicht verfügbar",

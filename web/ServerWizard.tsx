@@ -324,13 +324,12 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
       });
       await copyText(text);
       didCopy('agent-top');
-      say(tr('Prompt copied. Paste it into your AI agent — this screen will update automatically once setup starts.'));
     } catch (e: unknown) {
       say(String((e as Error)?.message || e));
     } finally {
       setCopyingAgent(false);
     }
-  }, [copyingAgent, model, app, at, where, ownChoice, host, other, who, tr]);
+  }, [copyingAgent, model, app, at, where, ownChoice, host, other, who]);
 
   // ---- the screen
   const backFoot = flow.history.length ? goBack : leave;
