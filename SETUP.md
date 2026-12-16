@@ -250,6 +250,9 @@ beta and stable release `vX.Y.Z…` and, under fixed names, on the release `desk
   the sign-in start (`~/.config/autostart/taskdesk.desktop`); both follow the file when you move it. It needs FUSE
   (`fuse3` or `libfuse2`, there on most desktops). Where the system forbids unprivileged user namespaces (Ubuntu 24.04+)
   it starts without Chromium's sandbox, since an AppImage cannot carry the setuid helper; the .deb/.rpm keep it.
+  Its files exist only while it runs: Claude Code's hooks, status line and connectors and the `taskdesk` command go
+  through `~/.local/share/taskdesk/service`, which the app points at itself on every start, and do nothing while it is
+  closed.
 - **apt** (Debian, Ubuntu; amd64 and arm64), from our signed repository:
 
   ```bash

@@ -339,49 +339,120 @@ test('linkService leaves a folder at that path alone', (t) => {
   assert.equal(fs.readFileSync(path.join(link, 'mine'), 'utf8'), 'x');
 });
 
-test('namesMount finds connectors an older build registered from a mount, and nothing else', () => {
-  const old = '/tmp/.mount_TaskdeX1y2Z3/taskdesk/resources/service';
-  const json = (s) => JSON.stringify({ mcpServers: { x: s } });
-  assert.equal(L.namesMount(json({ type: 'stdio', command: `${old}/runtime/bin/node`, args: [`${old}/kit/bin/taskdesk`, 'run', 'x'] })), true);
-  assert.equal(L.namesMount(json({ type: 'http', url: 'https://x/mcp', headersHelper: `'${old}/runtime/bin/node' '${old}/kit/bin/taskdesk' headers x` })), true);
-  const link = L.serviceLink('/home/alice');
-  assert.equal(L.namesMount(json({ type: 'stdio', command: `${link}/runtime/bin/node`, args: [`${link}/kit/bin/taskdesk`, 'run', 'x'] })), false);
-  assert.equal(L.namesMount(json({ type: 'stdio', command: '/tmp/.mount_OtherAbc/usr/bin/tool', args: [] })), false, 'another program’s AppImage');
-  for (const t of ['', 'not json', 'null', '{}', '{"mcpServers":null}', '{"mcpServers":{"x":null}}']) assert.equal(L.namesMount(t), false, t);
+test('linkService replaces a temp link a crashed start left behind', { skip: process.platform === 'win32' }, (t) => {
+  const { home, mount } = appImageHome(t);
+  const link = L.serviceLink(home);
+  const root = mount('TaskdeAAAAAA');
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  fs.symlinkSync(root, `${link}.7.tmp`);
+  assert.equal(L.linkService({ home, root, pid: 7 }), true);
+  assert.deepEqual(fs.readdirSync(path.dirname(link)), ['service']);
 });
 
-test('start from an AppImage links the service first and registers connectors of an old mount again, once', { skip: process.platform === 'win32' }, async (t) => {
+/** What a build from before the stable link wrote into a home, with `root` as the service's folder. */
+function writtenBy(root) {
+  const node = `${root}/runtime/bin/node`;
+  const bin = `${root}/kit/bin/taskdesk`;
+  const own = { type: 'command', command: 'node /tmp/.mount_TaskdeOLD123/taskdesk/resources/service/kit/hooks/mine.mjs' };
+  return {
+    claudeJson: {
+      mcpServers: {
+        local: { type: 'stdio', command: node, args: [bin, 'run', 'local'], env: { KEEP: node } },
+        web: { type: 'http', url: 'https://example.com/mcp', headersHelper: `TASKDESK_KIT_HOME='/home/a b' '${node}' '${bin}' headers web` },
+        other: { type: 'stdio', command: '/tmp/.mount_OtherAbc/usr/bin/tool', args: ['--x'] },
+        broken: null,
+      },
+      projects: { '/src': { note: bin } },
+    },
+    settings: {
+      hooks: { Stop: [{ hooks: [{ type: 'command', command: `'${node}' '${root}/kit/hooks/status-reminder.mjs'`, timeout: 15 }, own] }], Odd: null },
+      statusLine: { type: 'command', command: `'${node}' '${bin}' statusline`, refreshInterval: 60 },
+    },
+    claudeMd: `# Mine\n@${root}/kit/profiles/team/CLAUDE.md\nsee ${root}/kit/README.md\n`,
+    skill: `${root}/kit/coordinator/skills/subagents`,
+    bin,
+  };
+}
+const OLD = '/tmp/.mount_TaskdeOLD123/taskdesk/resources/service';
+
+function oldHome(t) {
   const { home, mount } = appImageHome(t);
-  const claudeJson = path.join(home, '.claude.json');
-  const register = (root) => fs.writeFileSync(claudeJson, JSON.stringify({ mcpServers: { x: { type: 'stdio', command: `${root}/runtime/bin/node`, args: [`${root}/kit/bin/taskdesk`, 'run', 'x'] } } }));
+  const at = (p) => path.join(home, p);
+  const w = writtenBy(OLD);
+  for (const d of ['.claude/skills', '.local/bin']) fs.mkdirSync(at(d), { recursive: true });
+  fs.writeFileSync(at('.claude.json'), JSON.stringify(w.claudeJson), { mode: 0o600 });
+  fs.writeFileSync(at('.claude/settings.json'), JSON.stringify(w.settings), { mode: 0o644 });
+  fs.writeFileSync(at('.claude/CLAUDE.md'), w.claudeMd);
+  fs.symlinkSync(w.skill, at('.claude/skills/subagents'));
+  fs.symlinkSync('/home/a/mine', at('.claude/skills/mine'));
+  fs.symlinkSync(w.bin, at('.local/bin/taskdesk'));
+  const json = (p) => JSON.parse(fs.readFileSync(at(p), 'utf8'));
+  return { home, mount, at, json };
+}
+
+test('repairMounts moves everything an older build wrote to the link, and nothing else', { skip: process.platform === 'win32' }, (t) => {
+  const { home, at, json } = oldHome(t);
+  const link = L.serviceLink(home);
+  const changed = L.repairMounts({ home });
+  assert.deepEqual(changed, ['.claude.json', '.claude/settings.json', '.claude/CLAUDE.md', '.claude/skills/subagents', '.local/bin/taskdesk']);
+
+  const want = writtenBy(link);
+  // Not a launcher path: an env value, another project's data and plain text stay as they were.
+  want.claudeJson.mcpServers.local.env.KEEP = `${OLD}/runtime/bin/node`;
+  want.claudeJson.projects['/src'].note = `${OLD}/kit/bin/taskdesk`;
+  assert.deepEqual(json('.claude.json'), want.claudeJson);
+  assert.deepEqual(json('.claude/settings.json'), want.settings);
+  assert.equal(fs.readFileSync(at('.claude/CLAUDE.md'), 'utf8'), `# Mine\n@${link}/kit/profiles/team/CLAUDE.md\nsee ${OLD}/kit/README.md\n`);
+  assert.equal(fs.readlinkSync(at('.claude/skills/subagents')), want.skill);
+  assert.equal(fs.readlinkSync(at('.claude/skills/mine')), '/home/a/mine');
+  assert.equal(fs.readlinkSync(at('.local/bin/taskdesk')), want.bin);
+  assert.equal(fs.statSync(at('.claude.json')).mode & 0o777, 0o600);
+  assert.deepEqual(L.repairMounts({ home }), [], 'nothing left to do at the next start');
+});
+
+test('repairMounts leaves a file alone that is missing, not JSON or being saved, and repairs the rest', { skip: process.platform === 'win32' }, (t) => {
+  const { home, at } = oldHome(t);
+  fs.writeFileSync(at('.claude/settings.json'), '{');
+  fs.rmSync(at('.claude/CLAUDE.md'));
+  fs.mkdirSync(at('.claude.json.lock'));
+  const before = fs.readFileSync(at('.claude.json'), 'utf8');
+  assert.deepEqual(L.repairMounts({ home }), ['.claude/skills/subagents', '.local/bin/taskdesk']);
+  assert.equal(fs.readFileSync(at('.claude.json'), 'utf8'), before);
+  assert.equal(fs.readFileSync(at('.claude/settings.json'), 'utf8'), '{');
+  assert.deepEqual(fs.readdirSync(home).filter((f) => f.endsWith('.tmp')), []);
+  fs.rmdirSync(at('.claude.json.lock'));
+  assert.deepEqual(L.repairMounts({ home }), ['.claude.json'], 'the next start repairs it');
+  assert.deepEqual(L.repairMounts({ home: path.join(home, 'nobody') }), []);
+});
+
+test('repairMounts keeps a settings file that is a link (dotfiles) a link', { skip: process.platform === 'win32' }, (t) => {
+  const { home, at } = oldHome(t);
+  fs.renameSync(at('.claude/settings.json'), at('dotfiles.json'));
+  fs.symlinkSync(at('dotfiles.json'), at('.claude/settings.json'));
+  assert.ok(L.repairMounts({ home }).includes('.claude/settings.json'));
+  assert.ok(fs.lstatSync(at('.claude/settings.json')).isSymbolicLink());
+  assert.ok(!fs.readFileSync(at('dotfiles.json'), 'utf8').includes(`'${OLD}`));
+});
+
+test('start from an AppImage links the service and repairs old paths before the service runs', { skip: process.platform === 'win32' }, async (t) => {
+  const { home, mount, json } = oldHome(t);
   const launch = async (root, appImage = true) => {
-    const applied = [];
-    let linkedAtSpawn = null;
+    let seen = null;
     const spawn = () => {
-      linkedAtSpawn = fs.existsSync(L.serviceLink(home)) && fs.realpathSync(L.serviceLink(home));
+      seen = { linked: fs.existsSync(L.serviceLink(home)) && fs.realpathSync(L.serviceLink(home)), command: json('.claude.json').mcpServers.local.command };
       return Object.assign(new EventEmitter(), { pid: 1, kill: () => {} });
     };
     const b = { root, node: path.join(root, 'runtime/bin/node'), bin: path.join(root, 'bin'), index: path.join(root, 'server/index.ts') };
-    L.start({ bundle: b, url: 'http://127.0.0.1:5391', version: '1.2.3', home, platform: 'linux', appImage, env: {}, deps: { spawn, execFile: (cmd, args) => applied.push([cmd, ...args]), log: () => {}, fetchOk: async () => false } });
+    L.start({ bundle: b, url: 'http://127.0.0.1:5391', version: '1.2.3', home, platform: 'linux', appImage, env: {}, deps: { spawn, execFile: () => assert.fail('starts nothing else'), log: () => {}, fetchOk: async () => false } });
     await new Promise((res) => setImmediate(res));
-    return { applied, linkedAtSpawn };
+    return seen;
   };
-
-  register('/tmp/.mount_TaskdeOLD123/taskdesk/resources/service');
-  const one = mount('TaskdeAAAAAA');
-  const first = await launch(one);
-  assert.equal(first.linkedAtSpawn, one);
-  assert.deepEqual(first.applied, [[`${one}/runtime/bin/node`, `${one}/kit/bin/taskdesk`, 'apply']]);
-
-  register(L.serviceLink(home));
-  const two = mount('TaskdeBBBBBB');
-  const second = await launch(two);
-  assert.equal(second.linkedAtSpawn, two);
-  assert.deepEqual(second.applied, [], 'the stable path needs no new registration');
+  const stable = `${L.serviceLink(home)}/runtime/bin/node`;
 
   // A .deb, .rpm or plain folder has lasting paths of its own.
-  fs.rmSync(L.serviceLink(home));
-  const deb = await launch(two, false);
-  assert.equal(deb.linkedAtSpawn, false);
-  assert.deepEqual(deb.applied, []);
+  const one = mount('TaskdeAAAAAA');
+  assert.deepEqual(await launch(one, false), { linked: false, command: `${OLD}/runtime/bin/node` });
+  assert.deepEqual(await launch(one), { linked: one, command: stable });
+  const two = mount('TaskdeBBBBBB');
+  assert.deepEqual(await launch(two), { linked: two, command: stable });
 });

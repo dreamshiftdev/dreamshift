@@ -1,6 +1,6 @@
 // The paths the kit writes into Claude Code's settings when it runs from the Linux AppImage (#3937): never the mount
 // (/tmp/.mount_…, a new one on every start), always the app's stable link (electron/localservice.cjs `linkService`).
-// Two starts are played with the real kit: copied into a fake mount, run by a Node inside it, with a fake `claude`.
+// Two starts are played with the real kit: copied into a fake mount, run by a Node linked into it, with a fake `claude`.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -35,8 +35,7 @@ function fakeHome(t) {
     const root = path.join(home, `.mount_${name}`, 'taskdesk', 'resources', 'service')
     fs.cpSync(KIT, path.join(root, 'kit'), { recursive: true, filter: f => f !== path.join(KIT, 'test') })
     fs.mkdirSync(path.join(root, 'runtime', 'bin'), { recursive: true })
-    fs.copyFileSync(process.execPath, path.join(root, 'runtime', 'bin', 'node'))
-    fs.chmodSync(path.join(root, 'runtime', 'bin', 'node'), 0o755)
+    fs.symlinkSync(process.execPath, path.join(root, 'runtime', 'bin', 'node'))
     return root
   }
   const env = { HOME: home, PATH: `${path.join(home, 'bin')}:/usr/bin:/bin`, TASKDESK_KIT_SECRETS: 'file' }
@@ -71,7 +70,7 @@ test('a kit the link does not lead to keeps its own path', { skip }, t => {
   const other = mount('checkout')
   apply(other)
   assert.equal(registered().args[0], path.join(other, 'kit', 'bin', 'taskdesk'))
-  fs.rmSync(serviceLink(home))
+  fs.unlinkSync(serviceLink(home))
   fs.symlinkSync(path.join(home, 'gone'), serviceLink(home))
   apply(other)
   assert.equal(registered().args[0], path.join(other, 'kit', 'bin', 'taskdesk'), 'a link that leads nowhere')
