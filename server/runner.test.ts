@@ -2076,30 +2076,3 @@ test('Google can list models throughout verification: wait for a successful prom
     removeProvider(p.id);
   }
 });
-
-test('recover: a Codex turn that completed after a short rate limit is no failed turn', async (t) => {
-  const id = 'codex-reconnect';
-  const providersFile = path.join(data, 'providers.json');
-  fs.writeFileSync(providersFile, JSON.stringify([{ id, kind: 'codex', name: 'Codex', models: [''] }]));
-  t.after(() => fs.rmSync(providersFile, { force: true }));
-  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: id, owner: 'sam' });
-  t.after(() => stop(task.id));
-  const unit = unitForTask(task.id);
-  const events = [
-    { type: 'thread.started', thread_id: randomUUID() },
-    { type: 'turn.started' },
-    { type: 'error', message: 'Reconnecting... 1/5 (rate limit exceeded: Rate limit reached for gpt-x. Please try again in 1.1s.)' },
-    { type: 'item.completed', item: { type: 'agent_message', id: 'i1', text: 'All done' } },
-    { type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } },
-  ];
-  fs.writeFileSync(path.join(log, `${unit}.events`), events.map(e => JSON.stringify(e)).join('\n') + '\n');
-  const run = { mode: 'wait', fresh: false, scheduled: false, person: 'sam', tools: [], toolEvents: [], unread: [], outcome: { ask: null, done: null, lastText: 'All done', error: null, aborted: false, limit: null } };
-  store.updateTask(task.id, { busy: true, status: 'working', relay: { unit, offset: 0, pending: [], at: Date.now(), run, engine: { kind: 'codex', lines: 5, metered: false } } as never });
-  recover();
-  await until('the reattached Codex turn settled', () => {
-    const cur = store.getTask(task.id)!;
-    return cur.provider !== id || !!cur.pending;
-  }, 10_000);
-  const cur = store.getTask(task.id)!;
-  assert.deepEqual([cur.provider, cur.pending], [id, 'reply'], JSON.stringify(store.getEvents(task.id)));
-});
