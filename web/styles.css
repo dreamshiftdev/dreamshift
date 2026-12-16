@@ -2555,8 +2555,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-drophint.on { display: block; }
 /* Two content widths for the whole app (:root): --w-read for text (chat), --w-page for pages with lists, cards and tables. Both centered. */
 .is-list { max-width: var(--w-page); margin: 0 auto; }
-/* The title bar and the group chips line up with the centered list (not while the detail pane takes the right side). */
-.issues-pg.centered:not(.with-detail) .is-top, .issues-pg.centered:not(.with-detail) .is-filters { padding-left: max(18px, calc((100% - var(--w-page)) / 2)); padding-right: max(18px, calc((100% - var(--w-page)) / 2)); }
 .is-sec { margin-bottom: 8px; }
 .is-sec-head { display: flex; align-items: center; gap: 4px; width: 100%; height: 34px; padding: 0 6px 0 8px; border-radius: var(--radius-sm); background: var(--surface-hover); color: var(--ink); position: sticky; top: 0; z-index: 2; }
 .is-sec-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: 600; text-align: left; cursor: pointer; }
