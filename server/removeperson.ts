@@ -6,6 +6,7 @@
 //      more, and their open app windows close (people.ts dropPerson, index.ts);
 //   2. stops their working tasks and pauses their scheduled jobs (a task of a person who is not in people.json cannot
 //      run anyway; paused, the jobs stay as they were and show why nothing ran);
+//      They also leave other people's Bots, and a handover to them ends (releaseChats);
 //   3. deletes their phone token (its streams end) and takes their devices off the Taskdesk network;
 //   4. leaves the root part as a request (addperson.ts writeRequest, kind "remove"): scripts/remove-person.sh stops and
 //      disables their connector gateway, takes their Linux user off the wrapper's lists (no task can run as them),
@@ -19,6 +20,9 @@ import { dropMobileToken } from './mobile.ts';
 import { dropPerson, getPerson } from './people.ts';
 import { listTasks, updateTask } from './store.ts';
 import { stop } from './runner.ts';
+import { withoutPeople } from './bots.ts';
+import { syncOfferCard } from './handover.ts';
+import { dropStaleGrants } from './vaultmcp.ts';
 
 export type RemoveResult =
   | { ok: true; id: string; name: string; rid?: string; stopped: number; paused: number; devices: number; note?: string }
@@ -26,6 +30,22 @@ export type RemoveResult =
 
 /** A root run that never ended (the machine restarted under it) does not block for ever. */
 const RUN_STALE_MS = 30 * 60_000;
+
+/** Takes people who are gone off everyone's Bots (a Bot with no manager asks its owner) and ends the handovers to them,
+ *  also an accepted one that waits for its turn to end: the chat stays with its owner. */
+function releaseChats(gone: (id: string) => boolean): void {
+  for (const t of listTasks()) {
+    if (t.bot && [t.bot.manager, ...(t.bot.team ?? [])].some((p) => p && gone(p))) {
+      const bot = withoutPeople(t.bot, gone);
+      dropStaleGrants({ ...t, bot });
+      updateTask(t.id, { bot });
+    }
+    if (t.ownerOffer && gone(t.ownerOffer.to)) {
+      updateTask(t.id, { ownerOffer: null });
+      syncOfferCard(t.id);
+    }
+  }
+}
 
 export async function removePerson(id: string, now = Date.now()): Promise<RemoveResult> {
   const person = getPerson(id);
@@ -53,6 +73,7 @@ export async function removePerson(id: string, now = Date.now()): Promise<Remove
       updateTask(t.id, { workflow: { ...t.workflow, jobs: jobs.map((j) => (j.paused ? j : { ...j, paused: now })) } });
     }
   }
+  releaseChats((p) => p === id);
 
   // 3. Their phone and their network devices.
   const notes: string[] = [];

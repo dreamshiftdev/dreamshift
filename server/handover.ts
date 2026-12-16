@@ -11,7 +11,7 @@ import { listPlaces } from './places.ts';
 import { MAC_PLACE } from './macplace.ts';
 import { activity, byOf } from './activity.ts';
 import { isPlacing, isRunning } from './runner.ts';
-import { botTitle } from './bots.ts';
+import { botTitle, withoutPeople } from './bots.ts';
 import { notifyPersonTask } from './push.ts';
 import { endTaskApprovals } from './taskapprovals.ts';
 import { moveCardTodos } from './issues.ts';
@@ -131,14 +131,7 @@ function moveBot(task: Task, from: string, to: string, ctx: Ctx | null): { owner
   const cwd = moveTask(task, from, to, ctx);
   // Bot side: the new owner leaves its team, the old owner leaves it, a manager of theirs is the new owner.
   const now = getTask(task.id)!;
-  const team = (now.bot!.team ?? []).filter((p) => p !== to && p !== from);
-  const bot = { ...now.bot!, ...(team.length ? { team } : {}) };
-  if (!team.length) {
-    delete bot.team;
-    delete bot.notify;
-  }
-  if (bot.manager === to || bot.manager === from || (bot.manager && !team.includes(bot.manager))) delete bot.manager;
-  updateTask(task.id, { bot });
+  updateTask(task.id, { bot: withoutPeople(now.bot!, (p) => p === to || p === from) });
   syncOfferCard(task.id);
   // The open tasks the Bot started for the old owner go along, and the tasks those started; one that works now moves when its turn ends.
   const children = new Map<string, Task[]>();

@@ -80,6 +80,19 @@ export function automaticFace(topic: string, existing: string[]) {
 
 export { slugOf };
 
+/** The Bot once these people left it: its manager is the owner again when theirs left, and with nobody else on the team
+ *  there is nobody else to ask. */
+export function withoutPeople(b: Bot, gone: (id: string) => boolean): Bot {
+  const team = (b.team ?? []).filter((p) => !gone(p));
+  const bot: Bot = { ...b, team };
+  if (!team.length) {
+    delete bot.team;
+    delete bot.notify;
+  }
+  if (bot.manager && !team.includes(bot.manager)) delete bot.manager;
+  return bot;
+}
+
 /** Whether an agent's change would raise a Bot's budget. A new Bot starts with no budget. */
 export function raisesBudget(prev: Pick<Bot, 'budget'> | null | undefined, next: Pick<Bot, 'budget'>): boolean {
   return next.budget > (prev?.budget ?? 0);
