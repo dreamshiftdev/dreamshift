@@ -4,7 +4,7 @@
 // approved it). Subscriptions default to auto, everything paid per use or local to ask; both can be changed per account.
 // When the provider a task runs on is out of quota (or signed out), the task walks down the order to the next auto
 // provider with room (or the one with the most room left, the person's choice) and stops at the first provider that
-// needs approval; after the approval it goes on in the same order. A limited provider is skipped until its reset
+// needs approval. Every switch walks from the top, so a provider higher up comes first again once it has room. A limited provider is skipped until its reset
 // (or an hour). Pure, tested in fallback.test.ts.
 import { agentSpec } from './acpagents.ts';
 import type { Kind } from './providers.ts';
@@ -37,19 +37,28 @@ export const switchModeOf = (id: string, subscription: boolean, fb: Pick<Fallbac
 
 /**
  * The automatic walk down the person's order (providers equal, only the order and each one's mode count): `ordered` are
- * the usable candidates (ready, not limited, fit the task) in the person's order. The task goes on the first one if
- * it is `auto`; when the first is `ask`, Taskdesk stops there and the person approves it (limit banner), so nothing
- * further down is taken behind it. A task that left an `ask` provider (`from`, approved by the person) goes on in the
- * same order from there, wrapping round to the top; one that left an auto provider starts at the top again.
- * Candidates that are not `usable` (not ready, limited, wrong place) are skipped. Returns the auto providers Taskdesk may pick from now (in walk order) and the provider it stopped at, if any.
+ * every provider in the person's order, `usable` the ones that can take the task now (ready, not limited, fit the task,
+ * not the one it leaves). Every switch walks from the top, so a provider higher up always comes first again once it has
+ * room. The task goes to the first usable one if it is `auto`; when the first usable one is `ask`, Taskdesk stops there
+ * and the person approves it (limit banner), so nothing further down is taken behind it.
+ * Returns the auto providers Taskdesk may pick from now (in order) and the provider it stopped at, if any.
  */
-export function walkOrder<T extends { id: string; mode: SwitchMode; usable: boolean }>(ordered: T[], from: { id: string; mode: SwitchMode } | null): { auto: T[]; stoppedAt: T | null } {
-  let list = ordered;
-  const at = from && from.mode === 'ask' ? ordered.findIndex((c) => c.id === from.id) : -1;
-  if (at >= 0) list = [...ordered.slice(at + 1), ...ordered.slice(0, at)];
-  const usable = list.filter((c) => c.usable);
+export function walkOrder<T extends { id: string; mode: SwitchMode; usable: boolean }>(ordered: T[]): { auto: T[]; stoppedAt: T | null } {
+  const usable = ordered.filter((c) => c.usable);
   const stop = usable.findIndex((c) => c.mode === 'ask');
   return stop < 0 ? { auto: usable, stoppedAt: null } : { auto: usable.slice(0, stop), stoppedAt: usable[stop]! };
+}
+
+/**
+ * Where a task that moved because of a limit goes now (returnFromLimit): the highest provider above the one it is on
+ * (`current`) that may take it (`fits`: auto, fits the task, has room; the provider it started on, `back`, counts like
+ * an auto one), so a provider higher in the order always comes first again. Else `back` itself when it has room, wherever
+ * it stands. Null: it stays.
+ */
+export function moveUpTarget(order: string[], current: string, back: string, fits: (id: string) => boolean): string | null {
+  const here = order.indexOf(current);
+  const above = here < 0 ? order : order.slice(0, here);
+  return above.find(fits) ?? (fits(back) ? back : null);
 }
 
 /**

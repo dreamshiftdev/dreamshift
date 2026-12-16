@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LimitBook, byRoom, cappedUntil, exhaustedUntil, overWindowCap, fallbackOf, firstLive, isSubscription, orderSubscriptions, pickFallback, quotaText, rankFallbacks, resetsIn, roomOf, sameKindFirst, signedOutError, switchModeOf, tierModels, walkOrder } from './fallback.ts';
+import { LimitBook, byRoom, cappedUntil, exhaustedUntil, overWindowCap, fallbackOf, firstLive, isSubscription, orderSubscriptions, pickFallback, quotaText, rankFallbacks, resetsIn, roomOf, sameKindFirst, signedOutError, switchModeOf, tierModels, moveUpTarget, walkOrder } from './fallback.ts';
 
 const c = (id: string, ready = true) => ({ id, ready });
 const none = () => false;
@@ -102,27 +102,39 @@ test('switchModeOf: subscriptions auto and everything else ask first by default;
 test('walkOrder: down the one order through the auto providers, stop at the first usable one that asks first', () => {
   const c = (id: string, mode: 'auto' | 'ask', usable = true) => ({ id, mode, usable });
   const order = [c('a', 'auto'), c('b', 'auto', false), c('c', 'ask'), c('d', 'auto')];
-  const r = walkOrder(order, { id: 'a', mode: 'auto' });
+  const r = walkOrder(order);
   assert.deepEqual(r.auto.map((x) => x.id), ['a']);
   assert.equal(r.stoppedAt?.id, 'c');
   // An ask provider that is not usable (limited, not ready) is skipped, not a stop.
-  assert.deepEqual(walkOrder([c('a', 'auto'), c('c', 'ask', false), c('d', 'auto')], null).auto.map((x) => x.id), ['a', 'd']);
+  assert.deepEqual(walkOrder([c('a', 'auto'), c('c', 'ask', false), c('d', 'auto')]).auto.map((x) => x.id), ['a', 'd']);
   // Nothing asks: every usable one, in order.
-  const none = walkOrder([c('a', 'auto'), c('b', 'auto')], null);
+  const none = walkOrder([c('a', 'auto'), c('b', 'auto')]);
   assert.deepEqual(none.auto.map((x) => x.id), ['a', 'b']);
   assert.equal(none.stoppedAt, null);
   // The first usable one asks: nothing is taken behind it.
-  const first = walkOrder([c('x', 'ask'), c('y', 'auto')], null);
+  const first = walkOrder([c('x', 'ask'), c('y', 'auto')]);
   assert.deepEqual(first.auto, []);
   assert.equal(first.stoppedAt?.id, 'x');
 });
 
-test('walkOrder: a task the person moved onto an ask provider goes on below it in the same order, then wraps to the top', () => {
+test('walkOrder: every switch starts at the top, so a higher provider with room comes first again', () => {
   const c = (id: string, mode: 'auto' | 'ask', usable = true) => ({ id, mode, usable });
-  const order = [c('a', 'auto'), c('b', 'ask', false), c('c', 'auto'), c('d', 'auto')];
-  // b (approved, now limited) hands on to c, d, then a; a limited auto provider starts at the top again.
-  assert.deepEqual(walkOrder(order, { id: 'b', mode: 'ask' }).auto.map((x) => x.id), ['c', 'd', 'a']);
-  assert.deepEqual(walkOrder(order, { id: 'd', mode: 'auto' }).auto.map((x) => x.id), ['a', 'c', 'd']);
+  // On d (in the middle), a has room again: back to a, not further down.
+  assert.deepEqual(walkOrder([c('a', 'auto'), c('b', 'ask', false), c('c', 'auto'), c('d', 'auto', false), c('e', 'auto')]).auto.map((x) => x.id), ['a', 'c', 'e']);
+  // An approved ask provider that runs out: from the top again, past it to the next auto one below.
+  assert.deepEqual(walkOrder([c('a', 'auto', false), c('b', 'ask', false), c('c', 'auto')]).auto.map((x) => x.id), ['c']);
+});
+
+test('moveUpTarget: up to the highest provider with room above the current one, else back where it started', () => {
+  const order = ['a', 'b', 'c', 'd'];
+  // On c after a ran out: b has room again, a not yet: up to b (a stays the way back for later).
+  assert.equal(moveUpTarget(order, 'c', 'a', (id) => id === 'b'), 'b');
+  // a has room again: straight to a, the top.
+  assert.equal(moveUpTarget(order, 'c', 'a', (id) => id === 'a' || id === 'b'), 'a');
+  // Nothing above has room, d (below) does: it stays, never further down.
+  assert.equal(moveUpTarget(order, 'c', 'a', (id) => id === 'd'), null);
+  // The provider it started on below the current one (a chat the person put on d): back there once it has room.
+  assert.equal(moveUpTarget(order, 'a', 'd', (id) => id === 'd'), 'd');
 });
 
 test('roomOf and byRoom: most room left first, unknown last, passed windows ignored', () => {

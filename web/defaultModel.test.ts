@@ -181,7 +181,7 @@ test('fallbacks on another place skip server-only and local providers (#1551)', 
 });
 
 
-test('limitOffers: every provider with room, in the person\'s one order; below the current one when it asks first', () => {
+test('limitOffers: every provider with room, in the person\'s one order, always from the top', () => {
   const now = 1_000_000;
   const providers = [
     { id: 'claude', kind: 'claude' as const, name: 'Claude', ready: true, status: 'Claude account' },
@@ -193,13 +193,11 @@ test('limitOffers: every provider with room, in the person\'s one order; below t
   ];
   // OpenRouter second in the person's order: it is the first offer (where the walk stopped), free ones no longer push it out.
   const order = ['claude', 'openrouter', 'codex', 'antigravity'];
-  assert.deepEqual(limitOffers(providers, 'claude', order, {}, now).map((p) => p.id), ['openrouter', 'codex', 'antigravity', 'ollama']);
-  // On OpenRouter (approved, asks first): below it in the order, then from the top.
-  assert.deepEqual(limitOffers(providers, 'openrouter', order, { openrouter: 'ask' }, now).map((p) => p.id), ['codex', 'antigravity', 'ollama']);
-  // On an auto provider the order starts at the top.
-  assert.deepEqual(limitOffers(providers, 'antigravity', order, { antigravity: 'auto' }, now).map((p) => p.id), ['openrouter', 'codex', 'ollama']);
+  assert.deepEqual(limitOffers(providers, 'claude', order, now).map((p) => p.id), ['openrouter', 'codex', 'antigravity', 'ollama']);
+  // On a provider in the middle: still from the top, itself left out.
+  assert.deepEqual(limitOffers(providers, 'codex', order, now).map((p) => p.id), ['openrouter', 'antigravity', 'ollama']);
   // An older server without an order: the old rule (free ones only while there are some).
-  assert.deepEqual(limitOffers(providers, 'claude', undefined, undefined, now).map((p) => p.id), ['codex', 'antigravity', 'ollama']);
+  assert.deepEqual(limitOffers(providers, 'claude', undefined, now).map((p) => p.id), ['codex', 'antigravity', 'ollama']);
   assert.equal(isCreditOffer(providers[3]!), true);
   assert.equal(isCreditOffer(providers[1]!), false);
 });

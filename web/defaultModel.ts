@@ -1,5 +1,5 @@
 // Pure helpers for the default model cache and NewSession's model resolution (tested in defaultModel.test.ts).
-import type { Model, ProviderKind, ProviderStatus, SwitchMode } from './api.ts';
+import type { Model, ProviderKind, ProviderStatus } from './api.ts';
 import { t } from './i18n.ts';
 import { agentIdOf, providerOf } from './provideraccount.ts';
 
@@ -144,20 +144,16 @@ export function creditFallbacks(providers: FallbackProvider[], current: string |
  * The buttons of the limit banner, the person's approval to go on elsewhere: every ready provider other than Claude and
  * `current` that still has room (subscriptions and API keys alike), in the person's one order (`order`, GET
  * /api/providers `subscriptions`), so the first button is the provider where the server's walk stopped (server/fallback.ts
- * `walkOrder`). A task on a provider that asks first goes on below it in the same order, then from the top, as the server
- * does. Providers the order does not name follow, in the old ranking (free ones first, then credit-based ones). Without
+ * `walkOrder`; every switch starts at the top, so higher providers come first). Providers the order does not name follow, in the old ranking (free ones first, then credit-based ones). Without
  * an order (an older server) the old rule: free ones, else credit-based ones.
  */
-export function limitOffers(providers: FallbackProvider[], current: string | undefined, order: string[] | undefined, modes: Record<string, SwitchMode> | undefined, now = Date.now(), away = false): FallbackProvider[] {
+export function limitOffers(providers: FallbackProvider[], current: string | undefined, order: string[] | undefined, now = Date.now(), away = false): FallbackProvider[] {
   const free = freeFallbacks(providers, current, now, away);
   if (!order?.length) return free.length ? free : creditFallbacks(providers, current, now, away);
   const cur = agentIdOf(current, providers);
   const credit = providers.filter((p) => p.id !== cur && p.ready && !providerExhausted(p, now) && isCreditProvider(p) && (!away || runsElsewhere(p)));
   const all = [...free, ...credit.filter((p) => !free.includes(p))];
-  // The walk starts at the top; below the current provider when the person approved it (it asks first).
-  let ranked = order;
-  const at = cur && modes?.[cur] === 'ask' ? order.indexOf(cur) : -1;
-  if (at >= 0) ranked = [...order.slice(at + 1), ...order.slice(0, at)];
+  const ranked = order;
   const pos = (p: FallbackProvider) => {
     const i = ranked.indexOf(p.id);
     return i < 0 ? ranked.length + all.indexOf(p) : i;

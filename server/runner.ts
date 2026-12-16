@@ -103,7 +103,7 @@ import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoning
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, accountOf, baseIdOf, orderedAccountsOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
 import { blocksReloginProvider, codexReloginTargets, reloginRunner, requestCodexRelogin } from './relogin.ts';
-import { LimitBook, byRoom, walkOrder, cappedUntil, exhaustedUntil, quotaText, resetsIn, roomOf, sameKindFirst, signedOutError } from './fallback.ts';
+import { LimitBook, byRoom, moveUpTarget, walkOrder, cappedUntil, exhaustedUntil, quotaText, resetsIn, roomOf, sameKindFirst, signedOutError } from './fallback.ts';
 import { autoSwitchOf, looksReady, providersInOrder, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
   type ChatEvent,
@@ -309,14 +309,10 @@ async function pickSubscription(task: Task, except: string | null, retrySignedOu
     if (!fitsTask(p, task)) return false;
     return p.kind === 'claude' ? claudeReadyFor(person) : looksReady(p, person);
   };
-  // One order for every provider (subscription or API key). The walk goes down it through the providers set to `auto` and
-  // stops at the first usable one set to `ask`: that one needs the person's approval (the limit banner offers it), so
-  // nothing below it is taken behind their back. A task the person moved onto an `ask` provider goes on from there.
-  const fromP = except ? getProvider(except) : null;
-  const walk = walkOrder(
-    providersInOrder(person).map((p) => ({ p, id: p.id, usable: ok(p), mode: autoSwitchOf(p, person) ? ('auto' as const) : ('ask' as const) })),
-    fromP ? { id: fromP.id, mode: autoSwitchOf(fromP, person) ? 'auto' : 'ask' } : null,
-  );
+  // One order for every provider (subscription or API key). Every switch walks it from the top through the providers set
+  // to `auto` and stops at the first usable one set to `ask`: that one needs the person's approval (the limit banner
+  // offers it first), so nothing below it is taken behind their back.
+  const walk = walkOrder(providersInOrder(person).map((p) => ({ p, id: p.id, usable: ok(p), mode: autoSwitchOf(p, person) ? ('auto' as const) : ('ask' as const) })));
   let subs = walk.auto.map((c) => c.p);
   if (!subs.length) return null;
   const status = new Map<string, Promise<Awaited<ReturnType<typeof providerStatus>> | null>>();
@@ -6683,16 +6679,27 @@ export function returnFromLimit(): number {
     // itself: it stays on the fallback and keeps limitFrom, so it goes back once it runs where that provider does (#1682).
     if (!fitsPlace(back, t) || skips(t, back.id)) continue;
     // This computer goes back to Claude after the reset it was told (`until`, set by automatic and hand moves alike); an old move without it stays.
-    const room = back.kind === 'claude' ? (isServer() ? claudeReadyFor(owner) : !!(t.limitFrom.until && Date.now() >= t.limitFrom.until)) : !providerLimits.limited(accountSource(back, owner), back.id) && looksReady(back, owner);
-    if (!room) continue;
+    const until = t.limitFrom.until;
+    const roomOn = (p: Provider) => p.kind === 'claude' ? (isServer() ? claudeReadyFor(owner) : p.id === back.id && !!(until && Date.now() >= until)) : !providerLimits.limited(accountSource(p, owner), p.id) && !probeExhausted.limited(accountSource(p, owner), p.id) && looksReady(p, owner);
+    // Higher in the person's order comes first: the highest auto provider above the one the task is on now that has room
+    // again (its own first provider, or one between). Else the provider it started on, wherever it stands: the task goes
+    // back to where it came from once that has room (e.g. a chat the person put on Codex).
+    const order = providersInOrder(owner);
+    const fits = (id: string) => {
+      const p = order.find((x) => x.id === id) ?? (id === back.id ? back : null);
+      return !!p && (p.id === back.id || (autoSwitchOf(p, owner) && fitsPlace(p, t) && !skips(t, p.id) && !blocksReloginProvider(t, p))) && roomOn(p);
+    };
+    const toId = moveUpTarget(order.map((p) => p.id), t.provider || 'claude', back.id, fits);
+    const to = toId ? (order.find((p) => p.id === toId) ?? back) : null;
+    if (!to) continue;
     // updateTask can change `t` in place: read the model before limitFrom is cleared.
-    const model = fitModel(back, t.limitFrom.model);
-    updateTask(t.id, { provider: back.id === 'claude' ? undefined : back.id, model, limitFrom: null });
-    activity(t.id, 'provider', `Back on ${back.name}${model ? ` (${model})` : ''}: it has room again`);
+    const model = to.id === back.id ? fitModel(back, t.limitFrom.model) : fitModel(to, '');
+    updateTask(t.id, { provider: to.id === 'claude' ? undefined : to.id, model, limitFrom: to.id === back.id ? null : t.limitFrom });
+    activity(t.id, 'provider', `${to.id === back.id ? 'Back on' : 'Moved up to'} ${to.name}${model ? ` (${model})` : ''}: it has room again`);
     // It waited for a limit on the other provider too: it goes on now.
     if (t.pending === 'limit') {
       updateTask(t.id, { limitResetsAt: null });
-      void send(t.id, `${back.name} has room again, so this chat is back on it. Continue where you stopped.`, 'continue', 'system');
+      void send(t.id, `${to.name} has room again, so this chat is on it now. Continue where you stopped.`, 'continue', 'system');
     }
     n++;
   }
