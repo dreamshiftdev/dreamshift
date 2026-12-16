@@ -224,6 +224,7 @@ export function setupAgentPrompt(model: SetupModel, ctx: AgentPromptContext): st
       return p?.prompt ? p.prompt : createNewServerPrompt();
     }
     case 'host-key':
+    case 'host-plan':
     case 'manual': {
       const p = providerOf(ctx.companyId);
       return p?.prompt ? p.prompt : createNewServerPrompt();

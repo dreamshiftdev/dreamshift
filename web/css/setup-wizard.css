@@ -127,3 +127,5 @@
 }
 @keyframes df-down { from { top: 0; opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { top: calc(100% - 6px); opacity: 0; } }
 @keyframes df-up { from { top: calc(100% - 6px); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { top: 0; opacity: 0; } }
+.tour-card > * { min-width: 0; max-width: 100%; }
+.tour-card pre { max-width: 100%; overflow-x: auto; }
