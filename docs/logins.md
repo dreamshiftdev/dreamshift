@@ -559,11 +559,13 @@ it, also not one that runs as the same person (an agent with a shell there):
   needed, since the old key's copies would be lost; the step shows only when there are such vaults), then the new
   bound key (`key --rebind`, `setUpComputer(replace)`, Touch ID), then the phone pairs again (it seals its vaults to
   the key the pairing covers). For that last step the dialog sends the phone a notification by itself
-  (`POST /api/passwords/switch-phone`, `notifyVault` with `grant: relink-<computer>`, "Send again" repeats it); its tap
-  opens Your computer and starts linking at once, so the person only compares the code and clicks Trust on the
-  computer, then confirms on the phone. Without the tap the phone apps ask by themselves: `relink` in GET /api/vault
-  (`relinkOf` in sitelogins.ts: a bound key no phone signed yet) opens Your computer at the app's start (at most every
-  10 minutes) with one "Link again" block on top. The dialog follows the pairing and says when it is done. Settings › Passwords and keys › Your devices › Computers ›
+  (`POST /api/passwords/switch-phone`, `notifyVault` with `grant: relink-<computer>`, "Send again" repeats it).
+  The phone learns of a pending switch through `relink` in GET /api/vault (`relinkOf` in sitelogins.ts).
+  On iPhone the approval poll opens Your computer with "Link again" at the top even if the app is already open
+  and no notification arrives. An approval on screen goes first. Closing the page leaves it in Settings until
+  the next visit at least 10 minutes later. Tapping the notification opens the page too. Linking starts when the
+  person taps "Link again". On Android a notification tap starts linking directly. Compare the code on both
+  devices before clicking Trust on the computer, then confirm on the phone. The dialog follows the pairing and says when it is done. Settings › Passwords and keys › Your devices › Computers ›
   Bind key (C; on the web only) opens the same dialog. The phone apps only say it on Your devices (`switchKey`: "needs a
   one-time security switch; open Taskdesk on it"), with no button: the switch needs Touch ID on that computer.
 - Left open: the dialog's text comes from whoever starts the helper, so an agent could show a request that reads

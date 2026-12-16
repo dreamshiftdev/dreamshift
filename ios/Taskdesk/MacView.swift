@@ -32,9 +32,6 @@ struct MacView: View {
     /// The computer whose Forget waits for the confirmation (then Face ID).
     @State private var forgetting: MacPage.Paired?
 
-    /// "Link <computer> again" from its notification: linking starts at once once the page has loaded (Push.relinkNow).
-    @ObservedObject private var push = Push.shared
-
     /// The Command history (the `log` of GET /api/mac).
     @State private var log: [MacLogEntry] = []
     private typealias M = SettingsTree.Mac
@@ -49,7 +46,11 @@ struct MacView: View {
             if let error {
                 Section { Text(error).foregroundStyle(.red).font(.subheadline) }
             }
-            if let r = logins?.relink, let g = guardState { relinkSection(r, g) }
+            if let r = logins?.relink, let g = guardState {
+                relinkSection(r, g).onAppear {
+                    if let pairing = store.pairing { ApprovalCenter.shared.displayedRelink(r, on: pairing) }
+                }
+            }
             computerSection
             if let m = mac, m.paired != nil || guardState != nil { securitySection(m) }
             if let g = guardState {
@@ -630,12 +631,6 @@ struct MacView: View {
             // Paired, but the Mac's logins key is not added yet (Face ID was cancelled, or the app opened for it): ask
             // once per visit, with Face ID only.
             myKey = MacGuardKey.existingPublicKey()
-            // Opened from "Link <computer> again": linking starts at once (the computer then shows the code).
-            if push.relinkNow, busy == nil, logins?.relink != nil, let g = guardState, g.connected {
-                push.relinkNow = false
-                Task { await pairMac(g) }
-                return
-            }
             if !triedAdd, busy == nil, confirmLogins == nil, let g = guardState, pairedHere(g), let k = MacGuardKey.pairedLoginsKey, g.loginsMac != k, logins?.macToAdd != nil {
                 triedAdd = true
                 Task { await addMacLogins(k) }

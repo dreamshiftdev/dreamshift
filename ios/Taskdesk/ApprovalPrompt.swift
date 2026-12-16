@@ -31,6 +31,7 @@ final class ApprovalCenter: ObservableObject {
     /// way during a server switch (also there and back) never shows.
     private var source: Pairing?
     private var round = 0
+    private var relink = RelinkPrompt()
 
     var shown: [PendingApproval] { items.filter { !later.contains($0.id) } }
 
@@ -55,6 +56,7 @@ final class ApprovalCenter: ObservableObject {
         }
         #endif
         guard poll == nil else { return }
+        relink.beginVisit()
         poll = Timer.publish(every: 6, on: .main, in: .common).autoconnect().sink { [weak self] _ in Task { @MainActor in await self?.refresh() } }
         Task { await refresh() }
     }
@@ -66,6 +68,7 @@ final class ApprovalCenter: ObservableObject {
     /// Another server became current (Store.connect), or the last one went: nothing of the old server's requests stays.
     func reset() {
         round += 1
+        relink = RelinkPrompt()
         source = nil
         vaultEtag = nil
         loadedAt = nil
@@ -93,7 +96,8 @@ final class ApprovalCenter: ObservableObject {
         guard Self.fits(asked: pairing, round: asked, current: Pairing.load(), now: round) else { return }
         loadedAt = Date()
         vaultEtag = r.etag
-        if r.notModified { return }
+        // A popup can have closed or been put off since the last read, even when the answer is unchanged.
+        if r.notModified { showRelinkIfNeeded(); return }
         let data = r.data
         if vault != data { vault = data }
         let page = try? JSONDecoder().decode(VaultPage.self, from: data)
@@ -118,7 +122,34 @@ final class ApprovalCenter: ObservableObject {
         // A request on screen keeps its object while the person looks at it (only its decided state ends it).
         items = list
         source = pairing
+        relink.computer = logins?.relink.map { $0.mac ?? $0.host }
         update()
+        showRelinkIfNeeded()
+    }
+
+    private func showRelinkIfNeeded() {
+        guard poll != nil, relink.computer != nil, shown.isEmpty, result == nil else { return }
+        // Never dismiss a draft or compete with another sheet. A later poll can try again.
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+        guard let root = scene?.keyWindow?.rootViewController else { return }
+        if relink.shouldOpen(available: root.presentedViewController == nil) { Push.shared.openMac = true }
+    }
+
+    /// The person can also have opened the page by hand or from a notification before the next poll.
+    func displayedRelink(_ request: LoginRelink, on pairing: Pairing) {
+        guard pairing == Pairing.load() else { return }
+        relink.displayed(request.mac ?? request.host)
+    }
+
+    /// A push can bring the next poll forward. Only a pending request on this server can open the page.
+    /// A different server still needs its banner so the person can choose to switch.
+    func refreshRelink(sid: String?) async -> Bool {
+        guard poll != nil, let current = Pairing.load(), sid == nil || sid == current.id else { return false }
+        let asked = round
+        await refresh()
+        return poll != nil && Self.fits(asked: current, round: asked, current: Pairing.load(), now: round)
+            && relink.computer != nil
     }
 
     /// May an answer read from `asked` in `round` show? Only while that server is still current and no reset ran since.
