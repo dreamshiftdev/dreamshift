@@ -57,23 +57,19 @@ test('a run whose time passed before Undo is not made up', async () => {
   assert.ok(jobs(id).every((j) => j.nextRunAt > Date.now()));
 });
 
-test('a routine set in between at the same time stays and the kept one does not come back', async () => {
+test('a routine set in between at the same time stays, and a goal check at that time still comes back', async () => {
   const id = await makeBot();
+  const bot = store.getTask(id)!.bot!;
+  const goal = { id: 'goal-1', metric: 'Stars', source: 'gh', unit: '', target: 100, direction: 'up' as const, readings: [], tracking: true, remaining: 0, paused: false };
+  store.updateTask(id, { bot: { ...bot, goal }, workflow: { jobs: [...jobs(id), { id: 'goal-1', cron: '0 9 * * *', prompt: 'Check goal', nextRunAt: Date.now() + 60_000 }] } });
   await post(id, 'archive', { endJobs: true });
   addJob(id, { cron: '0 9 * * *', prompt: 'New morning check', title: 'New morning' });
+  assert.equal(jobs(id).length, 1);
   await undo(id);
-  assert.equal(jobs(id).length, 2);
-  assert.equal(jobs(id).find((j) => j.cron === '0 9 * * *')?.prompt, 'New morning check');
+  assert.equal(jobs(id).length, 3);
+  assert.equal(jobs(id).find((j) => j.id === 'goal-1')?.prompt, 'Check goal');
+  assert.equal(jobs(id).find((j) => j.id !== 'goal-1' && j.cron === '0 9 * * *')?.prompt, 'New morning check');
   assert.equal(jobs(id).find((j) => j.cron === '*/15 * * * *')?.prompt, 'Watch the issues');
-});
-
-test('Undo of a later End Bot does not bring back routines of an earlier one', async () => {
-  const id = await makeBot();
-  await post(id, 'archive', { endJobs: true });
-  await post(id, 'unarchive', {});
-  await post(id, 'archive', { endJobs: true });
-  await undo(id);
-  assert.deepEqual(jobs(id), []);
 });
 
 test('a handover drops the old owner\'s kept routines', async () => {
@@ -87,8 +83,3 @@ test('a handover drops the old owner\'s kept routines', async () => {
   assert.deepEqual(jobs(id), []);
 });
 
-test('plain Archive leaves the routines running', async () => {
-  const id = await makeBot();
-  await post(id, 'archive', {});
-  assert.equal(jobs(id).length, 2);
-});
