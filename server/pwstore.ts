@@ -412,9 +412,13 @@ export function putItem(person: string, slug: unknown, input: ItemInput & { id?:
 /** At most 10 versions, newest first. Values an agent set drop out first (oldest first), so any number of agent
  *  changes never push out a value the person set, nor the original. Pure, for tests. */
 export function trimHistory<T extends { agent?: true }>(all: T[], max = 10): T[] {
+  if (max <= 0) return [];
   const out = [...all];
-  for (let i = out.length - 1; out.length > max && i >= 0; i--) if (out[i].agent) out.splice(i, 1);
-  return out.slice(0, max);
+  // Agent-set values drop out first (oldest first), never the original (the oldest entry, at the end).
+  for (let i = out.length - 1; out.length > max && i >= 0; i--) if (i < out.length - 1 && out[i].agent) out.splice(i, 1);
+  if (out.length <= max) return out;
+  // Only the person's own values remain: keep the newest max-1 and the original.
+  return [...out.slice(0, max - 1), out[out.length - 1]];
 }
 
 function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unknown }, source: string | undefined, now: number, newIdGiven?: string, own = false): StoredItem {
@@ -510,7 +514,10 @@ export function putSealedItem(person: string, slug: unknown, input: { id?: unkno
   const known = typeof input.id === 'string' && v.items.some((i) => i.id === input.id);
   const it = applyItem(person, v, { kind: input.kind, title: input.title, urls: input.urls, folder: input.folder, ...(known ? { id: input.id } : {}) }, undefined, now, typeof input.id === 'string' && !known ? input.id : undefined);
   const changes = Object.keys(fields).length > 0;
-  if (known && changes && Object.keys(it.fields).length) it.history = [{ at: now, fields: { ...it.fields } }, ...(it.history ?? [])].slice(0, 10);
+  if (known && changes && Object.keys(it.fields).length) {
+    it.history = trimHistory([{ at: now, fields: { ...it.fields }, ...(it.agentSet ? { agent: true as const } : {}) }, ...(it.history ?? [])]);
+  }
+  if (changes) delete it.agentSet;
   for (const [f, s] of Object.entries(fields)) {
     if (s === null) delete it.fields[f as Field];
     else it.fields[f as Field] = s as Sealed;
