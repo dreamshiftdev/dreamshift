@@ -116,6 +116,21 @@ test('Disconnect forgets the token and who may write', () => {
   assert.throws(() => tg.telegramLink(null), /token first/);
 });
 
+test('Disconnect drops open link codes, so an old code links nobody on the next bot', async () => {
+  const before = await tg.setToken(null, TOKEN);
+  assert.equal(before.state, 'connected');
+  const link = tg.telegramLink(null);
+  assert.match(link.code!, /^TD-[0-9A-F]{8}$/);
+  tg.telegramUnlink(null);
+  const again = await tg.setToken(null, TOKEN);
+  assert.equal(again.state, 'connected');
+  queue.push(msg(4004, `/start ${link.code}`));
+  await new Promise((r) => setTimeout(r, 400));
+  const after = tg.telegramStatus(null);
+  assert.deepEqual(after.allow, []);
+  assert.equal(after.linked, false);
+});
+
 test('Telegram HTML: formatting kept, everything else escaped', () => {
   assert.equal(tg.toTelegram('**bold** and `a<b>` & [site](https://example.com)'), '<b>bold</b> and <code>a&lt;b&gt;</code> &amp; <a href="https://example.com">site</a>');
   assert.equal(tg.toTelegram('```js\nif (a < b) {}\n```'), '<pre>if (a &lt; b) {}</pre>');
