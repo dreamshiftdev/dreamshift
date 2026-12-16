@@ -177,6 +177,7 @@ enum InterfaceActions {
         "todos.board",
         "todos.display",
         "todos.done-window",
+        "todos.agent-todos",
         "todos.properties",
         "todos.add",
         "todos.add-here",
