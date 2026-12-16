@@ -69,7 +69,7 @@ const SETTINGS_EVENT = "taskdesk:settings";
 
 export function StatusIcon({ s, size = 14 }: { s: IssueStatus; size?: number }) {
   const tr = useT();
-  const c = { backlog: "var(--ink-disabled)", todo: "var(--ink-muted)", progress: "var(--st-progress)", review: "var(--st-review)", done: "var(--st-done)", canceled: "var(--ink-disabled)" }[s];
+  const c = { backlog: "var(--ink-faint)", todo: "var(--ink-muted)", progress: "var(--st-progress)", review: "var(--st-review)", done: "var(--st-done)", canceled: "var(--ink-faint)" }[s];
   return (
     <svg className="is-st" width={size} height={size} viewBox="0 0 14 14" aria-label={tr(STATUS_NAMES[s])} role="img">
       {s === "backlog" && <circle cx="7" cy="7" r="5.5" fill="none" stroke={c} strokeWidth="1.5" strokeDasharray="2.2 2" />}
@@ -171,7 +171,7 @@ export function PriorityIcon({ p }: { p: number }) {
     return (
       <svg className="is-prio urgent" width="14" height="14" viewBox="0 0 14 14" role="img" aria-label={tr("Urgent")}>
         <rect x="1" y="1" width="12" height="12" rx="3" fill="var(--danger)" />
-        <path d="M7 3.8v4M7 10v.2" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M7 3.8v4M7 10v.2" stroke="var(--surface)" strokeWidth="1.6" strokeLinecap="round" />
       </svg>
     );
   if (!p)
@@ -1013,22 +1013,27 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           setOpen(i.id);
         }}
       >
-        {shows("priority") && <PriorityIcon p={i.priority} />}
-        {shows("status") && <IconButton
-          size="sm"
-          className="is-st-btn"
-          label={tr("Next status")}
-          tip={tr("Next status · S")}
-          onClick={(e) => {
-            e.stopPropagation();
-            void edit(i, { status: STATUS_ORDER[(STATUS_ORDER.indexOf(i.status) + 1) % 5] });
-          }}
-        >
-          <StatusIcon s={i.status} />
-        </IconButton>}
+        {shows("status") && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton size="sm" className="is-st-btn" label={tr("Status") + " · " + tr(STATUS_NAMES[i.status])} tip={tr("Status")} onClick={(e) => e.stopPropagation()}>
+                <StatusIcon s={i.status} />
+              </IconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" onClick={(e) => e.stopPropagation()}>
+              {STATUS_ORDER.map((s) => (
+                <DropdownMenuItem key={s} onSelect={() => { if (i.status !== s) void edit(i, { status: s }); }}>
+                  <StatusIcon s={s} /> {tr(STATUS_NAMES[s])}
+                  {i.status === s && <I.check />}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <span className="is-row-title">{i.text}</span>
         {i.assignee === "agent" && t && i.status !== "done" && <AgentState task={t} />}
         <span className="is-row-meta">
+          {i.priority > 0 && shows("priority") && <PriorityIcon p={i.priority} />}
           {shows("labels") && i.labels.map((l) => (
             <Lbl key={l} name={l} labels={data?.labels} />
           ))}
