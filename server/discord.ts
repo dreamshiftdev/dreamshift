@@ -402,6 +402,7 @@ async function onMessage(person: string | null, token: string, msg: Message) {
   }
   if (handled.has(msg.id)) return;
   handled.add(msg.id);
+  if (handled.size > 2000) handled.delete(handled.values().next().value!);
   // Before the message runs: after a crash in the middle it does not run a second time.
   keepPlace(person, msg.author.id, msg.channel_id, msg.id);
   if (cfg.chatId !== msg.channel_id) files.write(person, { chatId: msg.channel_id });
