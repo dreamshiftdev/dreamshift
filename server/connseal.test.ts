@@ -420,6 +420,17 @@ test('a device linked later opens it; a removed one does not; with none left it 
   await approveOn('bea', sl.getLoginGrant(g.linked!)!, 'phone');
   assert.equal(v.getGrant(g.id)!.state, 'active');
   v.end('bea', g.id);
+  // A healthy seal reports signed in; a failed "Sign in again" (googlesignin.ts) shows on the row until one succeeds.
+  const healthy = { connectors: [{ name: 'notion', kind: 'login', state: 'ok' as const, signedIn: true, level: 'approval' as const, sealed: true }] } as unknown as Parameters<typeof L.withSeal>[0];
+  assert.equal(cs.sealOf('bea', 'notion'), 'sealed');
+  assert.equal(L.summarize(L.withSeal(healthy, 'bea'), []).connectors[0].state, 'ok');
+  L.noteSignin('bea', 'notion', 'Google did not finish the sign-in in time. Try again.');
+  const failedRow = L.summarize(L.withSeal(healthy, 'bea'), []).connectors[0];
+  assert.equal(failedRow.state, 'needs-login');
+  assert.equal(failedRow.error, `${L.SIGNIN_FAILED}Google did not finish the sign-in in time. Try again.`);
+  assert.equal(failedRow.sealed, true, 'its seal still works');
+  L.noteSignin('bea', 'notion', null);
+  assert.equal(L.summarize(L.withSeal(healthy, 'bea'), []).connectors[0].state, 'ok');
   // The computer is removed: its copies go, the phone still opens it.
   sl.removeMacKey('bea');
   assert.deepEqual(cs.keepsOn('bea', cs.credItem('bea', 'notion')!.vault), ['phone']);
