@@ -2,6 +2,7 @@
 // Each skeleton reuses the exact container and row CSS classes of its screen so spacing, columns, borders and
 // responsive breakpoints stay in sync automatically whenever the UI changes. Keep `design/skeletons.json` updated.
 import { Card } from "./ui/parts.tsx";
+import { sidebarRowClass } from "./ui/classes.ts";
 import { SetRowsSkeleton, Skeleton, SkeletonRows } from "./components/ui/skeleton.tsx";
 import { t } from "./i18n.ts";
 
@@ -42,7 +43,7 @@ export function SidebarTasksSkeleton({ rows = 6, label }: { rows?: number; label
   );
 }
 
-/** Sidebar bottom drawers (Later, Scheduled, Archived) while loading: reuses `.side-drawers` / `.side-drawer-head`. */
+/** Sidebar bottom drawers (Later, Scheduled, Archived) while loading: reuses `.side-drawers` / `sidebarRowClass({ size: "sm" })`. */
 export function SidebarDrawersSkeleton({ botsMode = false }: { botsMode?: boolean }) {
   const count = botsMode ? 1 : 3;
   const widths = ["sk-w-2", "sk-w-3", "sk-w-2"] as const;
@@ -50,8 +51,8 @@ export function SidebarDrawersSkeleton({ botsMode = false }: { botsMode?: boolea
     <div className="side-drawers" aria-hidden="true">
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="side-drawer">
-          <div className="side-drawer-head td-skel">
-            <span className="side-drawer-label">
+          <div className={sidebarRowClass({ size: "sm" }, "td-skel")}>
+            <span className="side-row-label">
               <Skeleton className={`sk-title ${widths[i % widths.length]}`} />
             </span>
             <Skeleton className="sk-drawer-n" />

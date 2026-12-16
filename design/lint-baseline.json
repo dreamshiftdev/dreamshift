@@ -33,7 +33,7 @@
     "inline-style": 1
   },
   "web/App.tsx": {
-    "button-raw": 10,
+    "button-raw": 7,
     "svg-inline": 1
   },
   "web/Artifact.tsx": {
@@ -50,7 +50,7 @@
     "svg-inline": 2
   },
   "web/Bots.tsx": {
-    "button-raw": 4
+    "button-raw": 3
   },
   "web/Browser.tsx": {
     "button-raw": 1,
@@ -141,7 +141,7 @@
     "color-raw": 2
   },
   "web/Todos.tsx": {
-    "button-raw": 4
+    "button-raw": 3
   },
   "web/VoiceSettings.tsx": {
     "control-raw": 1
@@ -215,10 +215,10 @@
     "color-raw": 132,
     "css-unset": 6,
     "font-size-raw": 23,
-    "radius-raw": 118,
+    "radius-raw": 116,
     "selector-dup": 10,
     "selector-slow": 3,
-    "styles-rule": 2450,
-    "z-index-raw": 27
+    "styles-rule": 2418,
+    "z-index-raw": 26
   }
 }

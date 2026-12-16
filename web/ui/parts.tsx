@@ -16,7 +16,7 @@ import { cn } from "../lib/utils.ts";
 import { useT } from "../i18n.ts";
 import { ariaKeys } from "../keys.ts";
 import { keyName, keyParts } from "./keycap.ts";
-import { badgeClass, buttonClass, cardClass, chipClass, countClass, dotClass, emptyClass, iconRowClass, menuClass, noticeRole, progressClass, progressValue, iconButtonClass, noticeClass, statusMarkClass, type BadgeTone, type CountTone, type DotTone, type IconSize, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone, type StatusMarkSize, type StatusState } from "./classes.ts";
+import { badgeClass, buttonClass, cardClass, chipClass, countClass, dotClass, emptyClass, iconRowClass, menuClass, noticeRole, progressClass, progressValue, iconButtonClass, noticeClass, sidebarRowClass, statusMarkClass, type BadgeTone, type CountTone, type DotTone, type IconSize, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone, type SidebarRowSize, type StatusMarkSize, type StatusState } from "./classes.ts";
 
 type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { className?: string; ref?: Ref<HTMLButtonElement> };
 
@@ -264,6 +264,70 @@ export function Kbd({ children, className, hint }: { children: ReactNode; classN
  *  with its text (a click on the text toggles it). `onCheckedChange` gets the new state. */
 export function Switch({ className, ...rest }: ComponentProps<typeof UiSwitch>) {
   return <UiSwitch className={cn("switch", className)} {...rest} />;
+}
+
+/** A full-width navigation or section-head row in the sidebar (Inbox, To-dos, Bots, and `size="sm"` with `open` for
+ *  the folded Later/Scheduled/Archived drawers). `icon` sits in a 16 px column so labels line up; `trailing` holds
+ *  counts at the right edge; `actions` are hover/focus-revealed `<IconButton size="sm">` controls that cover the
+ *  trailing count without shifting the row (kept as siblings of the `<button>`, never nested inside it). */
+export function SidebarRow({
+  icon,
+  size = "md",
+  selected = false,
+  open,
+  kbd,
+  tip,
+  trailing,
+  actions,
+  className,
+  wrapClassName,
+  type = "button",
+  children,
+  ...rest
+}: NativeButton & {
+  icon?: ReactNode;
+  size?: SidebarRowSize;
+  selected?: boolean;
+  /** Folded/expanded state of a drawer row: sets `aria-expanded` and renders a rotating chevron at the end. */
+  open?: boolean;
+  /** Shortcut announced via `aria-keyshortcuts` (shown in `tip`). */
+  kbd?: string;
+  tip?: string;
+  trailing?: ReactNode;
+  actions?: ReactNode;
+  wrapClassName?: string;
+}) {
+  const btn = (
+    <button
+      type={type}
+      className={sidebarRowClass({ size, selected, open }, className)}
+      aria-current={selected ? "page" : undefined}
+      aria-expanded={open}
+      aria-keyshortcuts={ariaKeys(kbd)}
+      data-tip={tip}
+      {...rest}
+    >
+      {icon && (
+        <span className="side-row-icon" aria-hidden="true">
+          {icon}
+        </span>
+      )}
+      <span className="side-row-label">{children}</span>
+      {trailing != null && trailing !== false && <span className="side-row-end">{trailing}</span>}
+      {open !== undefined && (
+        <span className="side-row-chev" aria-hidden="true">
+          <I.chevron />
+        </span>
+      )}
+    </button>
+  );
+  if (!actions) return btn;
+  return (
+    <div className={cn("side-row-wrap", wrapClassName)}>
+      {btn}
+      <span className="side-row-acts">{actions}</span>
+    </div>
+  );
 }
 
 export type IconName = keyof typeof I;

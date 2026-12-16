@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { inOverlay } from "./typing.ts";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, Card, CloseX, Chip, Count, Dialog, Dot, Empty, Icon, IconButton, IconRow, Kbd, Notice, Progress, Segmented, Select, SetRowsSkeleton, Shimmer, Skeleton, SkeletonRows, StatusMark, Switch, type IconName } from "./ui.tsx";
+import { Badge, Button, Card, CloseX, Chip, Count, Dialog, Dot, Empty, Icon, IconButton, IconRow, Kbd, Notice, Progress, Segmented, Select, SetRowsSkeleton, Shimmer, SidebarRow, Skeleton, SkeletonRows, StatusMark, Switch, type IconName } from "./ui.tsx";
 import { ChatSkeleton, IssuesSkeleton } from "./skeletons.tsx";
 import { Card as UiCard, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "./components/ui/card.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
@@ -61,6 +61,53 @@ function SegDemo() {
       <Segmented label={tr("Automatic choice prefers")} value={a} onChange={setA} options={[{ value: "economy", label: tr("Economy") }, { value: "balanced", label: tr("Balanced") }, { value: "quality", label: tr("Quality") }]} />
       <Segmented tabs label={tr("Bot work")} value={b} onChange={setB} options={[{ value: "backlog", label: tr("Backlog"), count: 4 }, { value: "doing", label: tr("Now"), count: 1 }, { value: "done", label: tr("Done"), count: 12 }]} />
     </>
+  );
+}
+
+function SidebarRowDemo() {
+  const tr = useT();
+  const [sel, setSel] = useState<"inbox" | "todos" | "bots">("todos");
+  const [open, setOpen] = useState(true);
+  return (
+    <div className="dg-side">
+      <SidebarRow icon={<I.tray />} selected={sel === "inbox"} onClick={() => setSel("inbox")} trailing={<Count tone="strong">7</Count>}>
+        {tr("Inbox")}
+      </SidebarRow>
+      <SidebarRow
+        icon={<I.check />}
+        selected={sel === "todos"}
+        onClick={() => setSel("todos")}
+        trailing={<Count>4</Count>}
+        actions={
+          <IconButton size="sm" label={tr("New to-do")}>
+            <I.plus />
+          </IconButton>
+        }
+      >
+        {tr("To-dos")}
+      </SidebarRow>
+      <SidebarRow
+        icon={<I.orchestrator />}
+        selected={sel === "bots"}
+        onClick={() => setSel("bots")}
+        trailing={<Count>3</Count>}
+        actions={
+          <>
+            <IconButton size="sm" label={tr("Fold Bots")}>
+              <I.chevron />
+            </IconButton>
+            <IconButton size="sm" label={tr("Hire a Bot")}>
+              <I.plus />
+            </IconButton>
+          </>
+        }
+      >
+        {tr("Bots")}
+      </SidebarRow>
+      <SidebarRow size="sm" open={open} onClick={() => setOpen((o) => !o)} trailing={<span className="side-drawer-n">2</span>}>
+        {tr("Later")}
+      </SidebarRow>
+    </div>
   );
 }
 
@@ -515,6 +562,9 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           <SegDemo />
           <ChipDemo />
         </div>
+      </Section>
+      <Section id="sidebar" title={tr("Sidebar rows")} note={tr("<SidebarRow>: full-width navigation and section-head rows with aligned 16 px icons, trailing counts and optional hover actions.")}>
+        <SidebarRowDemo />
       </Section>
       <Section id="card" title={tr("Cards")} note={tr("<Card>: a surface for a block of content, or with onClick a whole card that is a choice (hover lift, focus ring). sm for tiles; selected for the picked one of a set.")}>
         <div className="dg-cards">

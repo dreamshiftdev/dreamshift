@@ -151,7 +151,7 @@ import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { archivedBots, botsBehind } from "./botlist.ts";
 import type { BuildExtra } from "./HireBot.tsx";
-import { Badge, Button, CloseX, Dot, Empty, IconButton, Notice, Segmented, SetRowsSkeleton, Kbd } from "./ui.tsx";
+import { Badge, Button, CloseX, Count, Dot, Empty, IconButton, Notice, Segmented, SetRowsSkeleton, SidebarRow, Kbd } from "./ui.tsx";
 import { ChatSkeleton, SidebarDrawersSkeleton, SidebarTasksSkeleton } from "./skeletons.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { FolderHead, MAX_FOLDER_DEPTH } from "./BotFolders.tsx";
@@ -8349,19 +8349,19 @@ export function App() {
           />
         )}
         <div className={`side-actions${phone ? "" : " compact"}`}>
-          <button
-            type="button"
-            className={`side-item ${creating ? "sel" : ""}`}
-            onClick={() => setCreating(true)}
-            data-tip={`${tr("New chat")} · C`}
-            aria-label={tr("New chat")}
-            data-hint="new"
-            aria-keyshortcuts={ariaKeys("C")}
-          >
-            <I.plus />
-            <span>{tr("New chat")}</span>
-            <Kbd hint>C</Kbd>
-          </button>
+          {!phone && (
+            <Button
+              variant="primary"
+              size="sm"
+              className={`side-new${creating ? " sel" : ""}`}
+              icon={<I.plus />}
+              onClick={() => setCreating(true)}
+              tip={`${tr("New chat")} · C`}
+              aria-label={tr("New chat")}
+              data-hint="new"
+              aria-keyshortcuts={ariaKeys("C")}
+            />
+          )}
           {/* A click anywhere on the row (the icon, the key) puts the cursor in the field, as the old <label> did. */}
           <div className={`side-item search ${query ? "on" : ""}`} onMouseDown={(e) => e.target === e.currentTarget || !(e.target as Element).closest("button, input") ? (e.preventDefault(), searchRef.current?.focus()) : undefined}>
             <I.search />
@@ -8400,35 +8400,47 @@ export function App() {
             const row: SideRow = t.id === "workflows" ? "scheduled" : "later";
             if (!phone && !sideShown(row)) return null;
             const Icon = I[t.icon];
+            const needs = t.id === "workflows" ? rows.filter((r) => needsYouShown(r)).length : 0;
             return (
-              <button
+              <SidebarRow
                 key={t.id}
-                type="button"
-                className={`side-item ${(phone ? tab === t.id : route.page === VIEW_PAGE[t.id]) && !creating ? "sel" : ""}`}
+                icon={<Icon />}
+                selected={(phone ? tab === t.id : route.page === VIEW_PAGE[t.id]) && !creating}
                 onClick={() => {
                   setCreating(false);
                   switchTab(t.id);
                 }}
-                data-tip={`${tr(TAB_NAME[t.id])} · G ${t.key} · ⌘${i + 1}`}
+                tip={`${tr(TAB_NAME[t.id])} · G ${t.key} · ⌘${i + 1}`}
+                kbd={`G ${t.key}`}
+                trailing={
+                  rows.length > 0 && (
+                    <>
+                      <Count>{rows.length}</Count>
+                      {needs > 0 && (
+                        <Count tone="strong" tip={tr("Scheduled chats that need you")}>
+                          {needs}
+                        </Count>
+                      )}
+                    </>
+                  )
+                }
               >
-                <Icon />
-                <span>{tr(TAB_NAME[t.id])}</span>
-                {rows.length > 0 && (
-                  <span className="count">{rows.length}</span>
-                )}
-                {t.id === "workflows" && rows.some((r) => needsYouShown(r)) && (
-                  <span className="count strong" title={tr("Scheduled chats that need you")}>
-                    {rows.filter((r) => needsYouShown(r)).length}
-                  </span>
-                )}
-              </button>
+                {tr(TAB_NAME[t.id])}
+              </SidebarRow>
             );
           })}
-          {inboxOn && <button type="button" className={`side-item${inboxPage && !creating ? " sel" : ""}`} onClick={showInbox} data-tip={tr("Inbox: mail and chats · G M")}>
-            <I.tray />
-            <span>{tr("Inbox")}</span>
-            {!!inbox && inboxNeeds(inbox.threads, now) > 0 && <span className="count strong">{inboxNeeds(inbox.threads, now)}</span>}
-          </button>}
+          {inboxOn && (
+            <SidebarRow
+              icon={<I.tray />}
+              selected={inboxPage && !creating}
+              onClick={showInbox}
+              tip={tr("Inbox: mail and chats · G M")}
+              kbd="G M"
+              trailing={!!inbox && inboxNeeds(inbox.threads, now) > 0 && <Count tone="strong">{inboxNeeds(inbox.threads, now)}</Count>}
+            >
+              {tr("Inbox")}
+            </SidebarRow>
+          )}
           {(phone || sideShown("todos")) && <YourTodos
             {...todoProps}
             mode={phone && phoneTab === "todos" ? "list" : "side"}
@@ -8887,22 +8899,22 @@ export function App() {
                 const open = drawers.includes(g.id);
                 return (
                   <div key={g.id} className={`side-drawer${open ? " open" : ""}`}>
-                    {/* design-lint: allow a sidebar folder/drawer head toggle, styled like the sidebar rows (css/sidebar-sections.css) */}
-                    <button
-                      type="button"
-                      className="side-drawer-head"
-                      aria-expanded={open}
+                    <SidebarRow
+                      size="sm"
+                      open={open}
                       onClick={() => toggleDrawer(g.id)}
-                      data-tip={g.keys ? `${tr(g.label)} · ${g.keys}` : tr(g.label)}
+                      tip={g.keys ? `${tr(g.label)} · ${g.keys}` : tr(g.label)}
+                      kbd={g.keys}
+                      trailing={
+                        g.thin ? (
+                          <span className="side-drawer-n">{g.count ?? g.rows.length}</span>
+                        ) : (
+                          g.rows.length > 0 && <span className="side-drawer-n">{g.rows.length}</span>
+                        )
+                      }
                     >
-                      <span className="side-drawer-chev"><I.chevron /></span>
-                      <span className="side-drawer-label">{tr(g.label)}</span>
-                      {g.thin ? (
-                        <span className="side-drawer-n">{g.count ?? g.rows.length}</span>
-                      ) : (
-                        g.rows.length > 0 && <span className="side-drawer-n">{g.rows.length}</span>
-                      )}
-                    </button>
+                      {tr(g.label)}
+                    </SidebarRow>
                     <div className="side-drawer-body" aria-hidden={!open}>
                       <div className="side-drawer-inner">
                         <div className="side-drawer-list">

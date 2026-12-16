@@ -1477,7 +1477,6 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 
 /* Your to-dos in the sidebar. */
 .todos-side { display: flex; flex-direction: column; }
-.todos-head .count { flex: none; }
 .todos-list { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; padding: 0 0 4px 6px; }
 .todo-row { display: flex; align-items: flex-start; gap: 4px; border-radius: var(--radius-sm); }
 .todo-row:hover { background: var(--sidebar-hover); }
@@ -1497,11 +1496,6 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 @media (hover: none) { .todo-row-act { opacity: 1; } }
 .todo-row-agent { font-size: var(--fs-2xs); color: var(--info); white-space: nowrap; }
 /* To-dos: due dates, groups, the editor (web/Todos.tsx). */
-.todos-head-row { display: flex; align-items: center; }
-.todos-head-row .todos-head { flex: 1; min-width: 0; }
-.todos-head-row:hover .todos-add, .todos-add:focus-visible { opacity: 1; }
-.todos-add:hover { background: var(--sidebar-hover); }
-.todos-add svg { width: 14px; height: 14px; }
 .todos-head .count.overdue { background: #dc2626; color: #fff; }
 /* The To-dos page (#/todos): the same rows, roomier, no height cap; the toolbar holds the groups and New to-do. */
 .todos-bar { display: flex; align-items: flex-start; gap: 8px; }
@@ -2021,12 +2015,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 @media (max-width: 640px) { .tm-grid { grid-template-columns: 1fr; } }
 
 /* Bots (web/Bots.tsx): sidebar section, All Bots board, stat tiles, Hire and settings dialogs. */
-.bots-head.sel { background: var(--sidebar-sel); }
-.bots-head-btn > span:not(.count) { flex: 1; }
-.bots-head:hover .bots-fold, .bots-side.folded .bots-fold, .bots-fold:focus-visible { opacity: 1; }
-.bots-fold:hover { background: var(--surface); color: var(--ink); }
-.bots-fold svg { color: inherit; }
-.bots-hire:hover { background: var(--surface); color: var(--ink); opacity: 1; box-shadow: 0 0 0 1px var(--line); }
 .bot-row:hover { background: var(--sidebar-hover); }
 .bot-row.sel { background: var(--sidebar-sel); }
 .bot-row.slim { align-items: center; padding: 4px 10px 4px 12px; }
@@ -2116,35 +2104,10 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .side-actions.compact > .side-item.search:focus-within { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 25%, transparent); }
 .side-actions.compact > .side-item.search kbd { display: none; }
 .side-actions.compact > .side-item.search:focus-within kbd { display: inline-grid; }
-.side-actions.compact > .side-item:first-child { order: 2; flex: none; width: 32px; height: 32px; padding: 0; justify-content: center; border: 1px solid transparent; background: var(--action); color: var(--on-action); }
-.side-actions.compact > .side-item:first-child svg { color: var(--on-action); }
-.side-actions.compact > .side-item:first-child:hover { opacity: 0.88; background: var(--action); }
-.side-actions.compact > .side-item:first-child.sel { box-shadow: 0 0 0 2px var(--sidebar), 0 0 0 4px var(--ring); }
-.side-actions.compact > .side-item:first-child > span, .side-actions.compact > .side-item:first-child > kbd { display: none; }
-.side-actions.compact > .side-item:not(.search):not(:first-child) { height: 30px; font-size: var(--fs-sm); }
 
-/* Bots: one folded group line; the hire button only on hover */
-.bots-head { padding: 0; gap: 0; height: 30px; }
-.bots-head-btn { flex: 1; display: flex; align-items: center; padding: 0 10px; border: 0; background: none; text-align: left; border-radius: var(--radius-sm); height: 30px; font-size: var(--fs-sm); color: var(--ink-muted); gap: 8px; }
-.bots-head:hover .bots-hire, .bots-hire:focus-visible { opacity: 1; }
+/* Bots: one folded group line (web/css/sidebar-row.css styles its head row) */
 .bots-side:not(.folded) { border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .bot-row { display: flex; align-items: flex-start; gap: 9px; border: 0; border-radius: var(--radius-sm); background: none; text-align: left; color: var(--ink); width: 100%; padding: 5px 8px; }
-
-/* Sidebar rows (Later, Workflows, To-dos, Bots): one look, and the counts in one column at the right edge. A row's own
-   buttons (fold, new to-do, hire) take no room: they cover the count only while the row is hovered. */
-.side-actions.compact .todos-head, .bots-head-btn { height: 30px; font-size: var(--fs-sm); color: var(--ink); gap: 10px; }
-.bots-head-btn svg { color: var(--ink-muted); width: 14px; height: 14px; }
-.todos-head-row, .bots-head { position: relative; }
-.todos-add { flex: none; width: 26px; height: 26px; margin: 0; color: var(--ink-faint); opacity: 0; transition: opacity .12s; position: absolute; right: 2px; top: 50%; transform: translateY(-50%); }
-.bots-fold { width: 24px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--ink-faint); transition: opacity .12s; position: absolute; right: 30px; top: 50%; transform: translateY(-50%); opacity: 0; }
-.bots-hire { width: 28px; height: 28px; margin-right: 2px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--ink-muted); opacity: 0; transition: opacity .12s; position: absolute; right: 2px; top: 50%; transform: translateY(-50%); margin: 0; }
-.bots-side.folded .bots-fold { opacity: 0; }
-.bots-head:hover .bots-fold, .bots-fold:focus-visible { opacity: 1; }
-.todos-head-row:hover .count, .bots-head:hover .count { visibility: hidden; }
-/* Also while the button is shown by keyboard focus (⇧N, Tab), not only on hover: else the count shows through it. */
-.todos-head-row:has(.todos-add:focus-visible) .count, .bots-head:has(.bots-fold:focus-visible, .bots-hire:focus-visible) .count { visibility: hidden; }
-/* Above the hovered row button (a hovered tooltip owner is lifted to z-index 80). */
-.bots-head .bots-fold, .bots-head .bots-hire, .todos-head-row .todos-add { z-index: 81; }
 /* Bots follow the rows above at the same 4 px step (the action block ends with 8 px). */
 .side-actions.compact + .bots-side { margin-top: -4px; }
 

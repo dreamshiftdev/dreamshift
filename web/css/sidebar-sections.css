@@ -7,7 +7,7 @@
 /* Every drawer head stays in view however long the open list is: closed drawers and heads never shrink, the open
    drawer's own list scrolls, so Later's list never pushes Scheduled and Archived out under the notices below. */
 .side-drawers > .side-drawer { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
-.side-drawers > .side-drawer > .side-drawer-head { flex: none; }
+.side-drawers > .side-drawer > .side-row { flex: none; }
 .side-drawers > .side-drawer:not(.open) { flex: none; }
 /* A flex body, not the grid 0fr/1fr fold below: a grid row does not shrink to the room left. The fold animates its
    height instead (interpolate-size; a browser without it opens the drawer at once). */
@@ -15,16 +15,8 @@
 .side-drawers > .side-drawer.open > .side-drawer-body { height: auto; }
 .side-drawers > .side-drawer > .side-drawer-body > .side-drawer-inner { flex: 0 1 auto; min-height: 0; }
 .side-drawers > .side-drawer.open > .side-drawer-body > .side-drawer-inner { overflow-y: auto; overscroll-behavior: contain; }
-.side-drawer-head { position: relative; width: 100%; display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); text-align: left; font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-.side-drawer-head:hover { background: var(--sidebar-hover); color: var(--ink); }
-.side-drawer-head:focus, .side-drawer-head:focus-visible { outline: none; box-shadow: none; }
-.side-drawer-head:focus-visible { background: var(--sidebar-hover); }
-.side-drawer-head svg { flex: none; color: var(--ink-faint); }
-.side-drawer-label { flex: 1; }
 .side-drawer-chev { order: 10; margin-left: 2px; display: inline-grid; place-items: center; width: 12px; transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .side-drawer-chev svg { width: 11px; height: 11px; }
-.side-drawer.open .side-drawer-chev { transform: rotate(90deg); }
-.side-drawer.open .side-drawer-head { color: var(--ink); font-weight: 600; }
 .side-drawer-body { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.16s ease; pointer-events: none; }
 .side-drawer.open .side-drawer-body, .side-bot-group.open > .side-drawer-body { grid-template-rows: 1fr; opacity: 1; pointer-events: auto; }
 .side-bot-group { margin-top: 6px; }
@@ -103,5 +95,5 @@
 .bots-group-head .folder-acts, .bots-unit-headrow .folder-acts { top: calc(50% - 3px); }
 .side-actions.compact .side-item { padding: 0 8px; }
 /* Inbox and To-dos above Search and New task. */
-.side-actions.compact > .side-item.search, .side-actions.compact > .side-item:first-child { margin-top: 6px; }
+.side-actions.compact > .side-item.search, .side-actions.compact > .side-new { margin-top: 6px; }
 

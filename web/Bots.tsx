@@ -11,7 +11,7 @@ import { api, type BotStats, type Task } from "./api.ts";
 import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
 import { Avatar } from "./Team.tsx";
-import { Badge, Button, Card, Chip, Dot, IconButton, InfoTip, Progress, Segmented, Select } from "./ui.tsx";
+import { Badge, Button, Card, Chip, Count, Dot, IconButton, InfoTip, Progress, Segmented, Select, SidebarRow } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { Label } from "./components/ui/label.tsx";
@@ -183,21 +183,36 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
   };
   return (
     <div className={`bots-side${open ? "" : " folded"}`} data-testid="bots-side">
-      <div className={`side-item bots-head ${board ? "sel" : ""}`}>
-        <button type="button" className="bots-head-btn" onClick={onBoard} data-tip={tr("All Bots · G B")}>
-          <I.orchestrator />
-          <span>{tr("Bots")}</span>
-          {needing > 0 ? <span className="count strong" title={tr("Bots that need you")}>{needing}</span> : bots.length > 0 && <span className="count">{bots.length}</span>}
-        </button>
-        <IconButton size="sm" className="bots-fold" onClick={fold} aria-expanded={open} label={open ? tr("Fold Bots") : tr("Show the Bots")} tip={open ? tr("Fold") : tr("Show the Bots")}>
-          <span className={`chev${open ? " down" : ""}`}>
-            <I.chevron />
-          </span>
-        </IconButton>
-        <IconButton size="sm" className="bots-hire" onClick={onHire} tip={tr("Hire a Bot · ⇧N")} label={tr("Hire a Bot")}>
-          <I.plus />
-        </IconButton>
-      </div>
+      <SidebarRow
+        icon={<I.orchestrator />}
+        selected={board}
+        onClick={onBoard}
+        tip={tr("All Bots · G B")}
+        kbd="G B"
+        trailing={
+          needing > 0 ? (
+            <Count tone="strong" tip={tr("Bots that need you")}>
+              {needing}
+            </Count>
+          ) : (
+            bots.length > 0 && <Count>{bots.length}</Count>
+          )
+        }
+        actions={
+          <>
+            <IconButton size="sm" onClick={fold} aria-expanded={open} label={open ? tr("Fold Bots") : tr("Show the Bots")} tip={open ? tr("Fold") : tr("Show the Bots")}>
+              <span className={`chev${open ? " down" : ""}`}>
+                <I.chevron />
+              </span>
+            </IconButton>
+            <IconButton size="sm" onClick={onHire} tip={tr("Hire a Bot · ⇧N")} label={tr("Hire a Bot")}>
+              <I.plus />
+            </IconButton>
+          </>
+        }
+      >
+        {tr("Bots")}
+      </SidebarRow>
       {open &&
         sideGroups(bots).map((g) => (
           <Fragment key={g.name || "all"}>

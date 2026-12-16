@@ -101,8 +101,9 @@ test('TSX: a <button> with a class of its own is button-raw (also over several l
     'const f = <div className="mrow field-error">{error}</div>',
     'const g = <p className="notice danger">x</p>',
     'const h = <p className="field-errors-list">x</p>',
+    'const j = <div className="side-row sel">x</div>',
   ].join('\n')
-  assert.deepEqual(rules('web/x.tsx', tsx), ['button-raw', 'button-raw', 'btn-class', 'part-class', 'part-class', 'part-class'])
+  assert.deepEqual(rules('web/x.tsx', tsx), ['button-raw', 'button-raw', 'btn-class', 'part-class', 'part-class', 'part-class', 'part-class'])
   assert.deepEqual(rules('web/ui/parts.tsx', tsx), [])
 })
 
