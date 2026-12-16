@@ -32,6 +32,7 @@ export function register(router: Router) {
       // Which exit a site goes through (browsernet.ts), and moving a site to one: e.g. "careful" (careful.ts).
       if (method === 'GET' && parts[2] === 'routes' && parts.length === 3) return json(res, 200, browserRoutes(ctx));
       if (method === 'POST' && parts[2] === 'routes' && parts.length === 3) {
+        if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin of this server changes the site routes.' });
         const body = await readBody(req);
         const exit = typeof body.exit === 'string' && body.exit && body.exit !== 'default' ? body.exit.toLowerCase() : null;
         try {
