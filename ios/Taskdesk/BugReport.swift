@@ -217,8 +217,12 @@ struct BugReportSheet: View {
         !busy && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || request.task != nil || request.offer != nil)
     }
 
+    /// `-demoBugReport 1` (screenshots, scripts/ios-shots.sh SHOTS_ONLY=bugreport): no keyboard, scrolled to the buttons.
+    private static var demo: Bool { UserDefaults.standard.bool(forKey: "demoBugReport") }
+
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             Form {
                 Section {
                     Picker(tr("Kind"), selection: $kind) {
@@ -291,12 +295,11 @@ struct BugReportSheet: View {
                             .font(.body.weight(.semibold))
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Palette.ink)
-                    .controlSize(.large)
+                    .buttonStyle(InkButtonStyle(large: true))
                     .disabled(!canSend)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                    .id("send")
                     Button { Task { await send() } } label: {
                         Text(tr("Report it (via Email)")).frame(maxWidth: .infinity)
                     }
@@ -324,6 +327,12 @@ struct BugReportSheet: View {
             }
             .navigationTitle(request.offer != nil ? tr("Report this error") : tr("Report a bug"))
             .navigationBarTitleDisplayMode(.inline)
+            .task {
+                guard Self.demo else { return }
+                try? await Task.sleep(for: .seconds(2))
+                proxy.scrollTo("send", anchor: .center)
+            }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -345,7 +354,7 @@ struct BugReportSheet: View {
             repo = page.repo
             github = page.github
         }
-        guard let id = request.offer else { textFocused = true; return }
+        guard let id = request.offer else { textFocused = !Self.demo; return }
         guard let data = try? await api.send("/api/bug-reports/\(id)", timeout: 10),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let report = obj["report"] as? [String: Any] else { return }

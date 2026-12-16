@@ -13,7 +13,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -333,10 +333,36 @@ const macOs = (cfg: Cfg) => (cfg.type as string | undefined) === 'mac' && (!cfg.
 
 type Req = { jsonrpc: '2.0'; id: string | number; method: string; params?: Record<string, unknown> };
 
+/** One request on the shared connection. A 404 for its session means the server forgot it (restart, expiry) and did not
+ *  handle the request, so it is sent once more on a new connection. The old one closes after its last call: closing it
+ *  earlier would fail the calls still waiting on it, which get their own 404. */
+async function request(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: string, m: Req, signal?: AbortSignal, again = false) {
+  if (signal?.aborted) throw signal.reason ?? new Error('Cancelled');
+  const client = await upstream(key, cacheKey, name, cfg, cwd);
+  if (signal?.aborted) throw signal.reason ?? new Error('Cancelled');
+  const running = ups.get(key);
+  if (running) running.busy++;
+  try {
+    return await client.request({ method: m.method, params: m.params } as never, ResultSchema, { signal, timeout: CALL_TIMEOUT, resetTimeoutOnProgress: true });
+  } catch (e) {
+    const lost = e instanceof StreamableHTTPError && e.code === 404 && !!client.transport?.sessionId;
+    if (!lost || again) throw e;
+    // Another call may have opened the new connection already: that one stays.
+    if (running && ups.get(key) === running) {
+      if (running.timer) clearTimeout(running.timer);
+      ups.delete(key);
+    }
+  } finally {
+    if (running) {
+      running.busy--;
+      running.last = Date.now();
+      if (!running.busy && ups.get(key) !== running) void client.close().catch(() => {});
+    }
+  }
+  return request(key, cacheKey, name, cfg, cwd, m, signal, true);
+}
+
 async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: string, m: Req, signal?: AbortSignal): Promise<{ result?: unknown; error?: { code: number; message: string; data?: unknown } }> {
-  const throwIfAborted = () => {
-    if (signal?.aborted) throw signal.reason ?? new Error('Cancelled');
-  };
   const cached = loadCache()[cacheKey];
   if (m.method === 'ping') return { result: {} };
   if (m.method === 'initialize') {
@@ -357,20 +383,7 @@ async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd
   }
   const isList = m.method.endsWith('/list') && !m.params?.cursor;
   if (isList && fresh(cached) && cached!.lists[m.method]) return { result: cached!.lists[m.method] };
-  throwIfAborted();
-  const client = await upstream(key, cacheKey, name, cfg, cwd);
-  throwIfAborted();
-  const running = ups.get(key);
-  if (running) running.busy++;
-  let result;
-  try {
-    result = await client.request({ method: m.method, params: m.params } as never, ResultSchema, { signal, timeout: CALL_TIMEOUT, resetTimeoutOnProgress: true });
-  } finally {
-    if (running) {
-      running.busy--;
-      running.last = Date.now();
-    }
-  }
+  const result = await request(key, cacheKey, name, cfg, cwd, m, signal);
   if (isList) {
     const entry = currentEntry(cacheKey);
     // The same list again (the common case) changes nothing on disk: no rewrite of the whole file.

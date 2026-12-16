@@ -33,7 +33,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/story-dark.gif">
-  <img src="assets/readme/story.gif" alt="Taskdesk in action: you hand over a task and close your laptop, it keeps running on your server, signs in with your password manager after you approve on your phone, asks one question as a card, and reports when it is done.">
+  <img src="assets/readme/story.gif" alt="Taskdesk in action: you start a chat and close your laptop, it keeps running on your server, signs in with your password manager after you approve on your phone, asks one question as a card, and reports when it is done.">
 </picture>
 
 Agents in a terminal stop all the time ("should I continue?"), need you to watch them and end when you close the
@@ -144,7 +144,7 @@ manager who gets their questions, and a usage page that shows where the limits g
 
 **Is it safe?** Agents run with bypass permissions: they can change files and run commands as their user without
 asking. Run Taskdesk on a machine and with accounts you trust it with. On a server, the app is reachable only over its private
-network (the built-in Taskdesk network or your tailnet), every person's agents run as their own Linux user, secrets for logins, cards and protected mail need
+network (the built-in Taskdesk network), every person's agents run as their own Linux user, secrets for logins, cards and protected mail need
 your approval per use, and production dashboards are wiped from the browser after each turn. Details:
 [docs/security-model.md](docs/security-model.md).
 
@@ -192,3 +192,5 @@ Taskdesk is not affiliated with Anthropic or OpenAI. It uses the Claude Agent SD
 Also from the Taskdesk team: [Linedesk](https://github.com/linedesk/linedesk), the open-source AI receptionist.
 
 <sub>Psst, you made it to the end. If Taskdesk saved you some time, <a href="https://github.com/taskdeskdev/taskdesk">a star on GitHub</a> helps others find it.</sub>
+
+<a href="https://www.opensourcealternatives.to"><img src="https://www.opensourcealternatives.to/badge-osa.svg" width="216" height="16" alt="As seen on Open Source Alternatives"></a>

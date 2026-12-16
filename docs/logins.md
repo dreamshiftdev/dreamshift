@@ -178,7 +178,7 @@ through the home IP, Always, and a Report to Taskdesk tickbox ([hard-sites.md](h
   approves the revision it showed (`rev`): an item that joined since is refused until the person looks again; once
   approved, nothing joins. At most 4 requests per chat in 10 minutes that the person did not approve (open, denied, failed): approved ones never count, so a scheduled chat that asks again on every run is not locked out after a yes. A site with no known item asks for one vault
   at a time.
-- Approve: Face ID, the phone opens the sealed token(s) and sends them over the phone listener (Tailscale + the
+- Approve: Face ID, the phone opens the sealed token(s) and sends them over the phone listener (the Taskdesk network + the
   person's bearer token). A token must hash to the one of the vault's setup (`tokenHash`). Taskdesk fetches exactly the request's item(s) with them (one `item get` each; a site with
   no known item first lists the vault's titles and URLs once) and drops the token right away. Only those items'
   secrets (username, password, TOTP secret) stay in the service's memory, for 2 hours (`minutes` per person,
@@ -559,11 +559,13 @@ it, also not one that runs as the same person (an agent with a shell there):
   needed, since the old key's copies would be lost; the step shows only when there are such vaults), then the new
   bound key (`key --rebind`, `setUpComputer(replace)`, Touch ID), then the phone pairs again (it seals its vaults to
   the key the pairing covers). For that last step the dialog sends the phone a notification by itself
-  (`POST /api/passwords/switch-phone`, `notifyVault` with `grant: relink-<computer>`, "Send again" repeats it); its tap
-  opens Your computer and starts linking at once, so the person only compares the code and clicks Trust on the
-  computer, then confirms on the phone. Without the tap the phone apps ask by themselves: `relink` in GET /api/vault
-  (`relinkOf` in sitelogins.ts: a bound key no phone signed yet) opens Your computer at the app's start (at most every
-  10 minutes) with one "Link again" block on top. The dialog follows the pairing and says when it is done. Settings › Passwords and keys › Your devices › Computers ›
+  (`POST /api/passwords/switch-phone`, `notifyVault` with `grant: relink-<computer>`, "Send again" repeats it).
+  The phone learns of a pending switch through `relink` in GET /api/vault (`relinkOf` in sitelogins.ts).
+  On iPhone the approval poll opens Your computer with "Link again" at the top even if the app is already open
+  and no notification arrives. An approval on screen goes first. Closing the page leaves it in Settings until
+  the next visit at least 10 minutes later. Tapping the notification opens the page too. Linking starts when the
+  person taps "Link again". On Android a notification tap starts linking directly. Compare the code on both
+  devices before clicking Trust on the computer, then confirm on the phone. The dialog follows the pairing and says when it is done. Settings › Passwords and keys › Your devices › Computers ›
   Bind key (C; on the web only) opens the same dialog. The phone apps only say it on Your devices (`switchKey`: "needs a
   one-time security switch; open Taskdesk on it"), with no button: the switch needs Touch ID on that computer.
 - Left open: the dialog's text comes from whoever starts the helper, so an agent could show a request that reads
@@ -929,7 +931,7 @@ for one vault (Developer → Service accounts → New, the vault with "Read item
 then in Taskdesk open Settings › Passwords and keys, type the vault's name and paste the token into the hidden field. Taskdesk
 checks that the token reads that vault (its list is the index), stores it like the setup script does (service-only
 file), and never shows it again. The same rule as step 4 below: the token goes to the server in the clear over the
-Tailscale HTTPS connection. On-request and item vaults (and payment cards) still need the phone or the Mac, below:
+Taskdesk network's encrypted connection. On-request and item vaults (and payment cards) still need the phone or the Mac, below:
 their tokens never reach the server in the clear.
 
 1. On the server (done by `install-server.sh`): `sudo ./scripts/install-op.sh` puts the pinned 1Password CLI into
@@ -951,7 +953,7 @@ their tokens never reach the server in the clear.
 
    1Password asks for Touch ID. For each vault the script lists the items (titles and URLs), makes a read-only
    service account (`op service-account create … --vault "<vault>:read_items" --raw`), and sends the token straight to
-   the server: in the clear over the Tailscale HTTPS connection for the free vault, sealed to the iPhone key for the
+   the server: in the clear over the Taskdesk network's encrypted connection for the free vault, sealed to the iPhone key for the
    others. The token is never printed. `--dry-run` only checks. If the account address is ambiguous (several
    accounts on my.1password.eu), use the account ID from `op account list`. Run it yourself in the Mac's Terminal
    (not through an agent).

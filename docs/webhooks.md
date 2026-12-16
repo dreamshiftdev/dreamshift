@@ -77,9 +77,8 @@ These services post their own JSON, without a `text` field. Paste the webhook UR
   - A valid token that exceeds 10 requests per minute receives **`429 Too Many Requests`** with a `Retry-After` header.
 - **Other responses:** `201 Created` when a new chat starts (`{"ok": true, "taskId": "...", "created": true}`), `200 OK` when a message is sent to an existing chat (`created: false`), `403 Forbidden` when `taskId` is sent to a webhook with replies turned off (or a disallowed `Host`), and `405 Method Not Allowed` for non-`POST` methods.
 
-## Reaching Taskdesk from outside (Tailscale Funnel or reverse proxy)
+## Reaching Taskdesk from outside (reverse proxy)
 
 Taskdesk does not expose webhooks publicly on its own. External services can reach `/webhook/` only where you expose it:
 
-- **Tailscale Funnel:** expose only the `/webhook` path so the rest of Taskdesk stays private on your tailnet. Because Funnel strips `Tailscale-User-Login`, `/webhook` authenticates solely with the per-person webhook token while still checking the `Host` header against Taskdesk's allowed hosts.
-- **Reverse proxy (Caddy, nginx, etc.):** forward `POST /webhook` and `POST /webhook/*` to Taskdesk, preserving a `Host` (or `X-Forwarded-Host` on the unix socket) that Taskdesk recognizes in its allowed public hosts.
+- **Reverse proxy (Caddy, nginx, etc.):** forward only `POST /webhook` and `POST /webhook/*` to Taskdesk, preserving a `Host` (or `X-Forwarded-Host` on the unix socket) that Taskdesk recognizes in its allowed public hosts. The rest of Taskdesk stays on the Taskdesk network; `/webhook` authenticates solely with the per-person webhook token.
