@@ -60,7 +60,8 @@ const stackCard = (o: object) => ({ id: 'ui-1', question: 'Ship it?', options: [
 
 test('a stack card shares the pictures it shows, not a path it only names', () => {
   const t = bobTask();
-  const [before, after, context, link, note] = ['before.png', 'after.png', 'context.png', 'link.png', 'note.png'].map(file);
+  // The name of the first picture starts with the name of another file.
+  const [before, after, context, link, note] = ['context.png-before.png', 'after.png', 'context.png', 'link.png', 'note.png'].map(file);
   const card = {
     context: `Replaces ${context}`,
     links: [{ label: 'Draft', url: `https://example.com${link}` }],

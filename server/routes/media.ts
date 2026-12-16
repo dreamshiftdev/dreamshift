@@ -243,13 +243,13 @@ export function mediaSpans(s: string): string[] {
   return out;
 }
 
-/** An event's text that names files, whose it is and from when. */
-type Said = { by: string | null; at: number; text: string };
+/** What of an event names files, whose it is and from when: a text with paths in it, or the paths themselves. */
+type Said = { by: string | null; at: number } & ({ text: string } | { files: string[] });
 
 /** The pictures of the agent's answers on a card. The answer sits in the card's event, so it has a time of its own;
  *  without one it counts as new, so it never unlocks a file without an owner. */
 const answersOf = (qa: CardQuestion[] | undefined, by: string | null): Said[] =>
-  (qa ?? []).map((q) => ({ by, at: q.aAt ?? Infinity, text: JSON.stringify(q.media ?? []) }));
+  (qa ?? []).map((q) => ({ by, at: q.aAt ?? Infinity, files: q.media ?? [] }));
 
 /** What of an event counts as a mention, and whose: only what its author wrote. A person's message (its writer), the
  *  agent's text and its cards' text, media and links (the task's owner: their agent); of a decision stack and of the
@@ -268,10 +268,16 @@ function mentionsOf(ev: ChatEvent, owner: string | undefined): Said[] {
     case 'done':
       return [{ by, at, text: JSON.stringify([ev.summary, ev.media ?? [], ev.links.map((l) => l.url)]) }, ...answersOf(ev.qa, by)];
     case 'stack':
-      return ev.cards.flatMap((c) => [{ by, at, text: JSON.stringify(c.media ?? []) }, ...answersOf(c.qa, by)]);
+      return ev.cards.flatMap((c) => [{ by, at, files: c.media ?? [] }, ...answersOf(c.qa, by)]);
     default:
       return [];
   }
+}
+
+/** The paths a text may name. A match may start at an earlier "/" of the text ("I/O, see /a/b.png"): every "/" in it may
+ *  start the path. */
+function* pathsIn(text: string): Generator<string> {
+  for (const span of mediaSpans(JSON.stringify(text))) for (let k = 0; k >= 0; k = span.indexOf('/', k + 1)) yield span.slice(k);
 }
 
 function indexOf(taskId: string): Map<string, Mention[]> {
@@ -281,23 +287,19 @@ function indexOf(taskId: string): Map<string, Mention[]> {
   let c = mentions.get(taskId);
   if (!c || c.patches !== patches || c.n > evs.length) c = { n: 0, patches, refs: new Map() };
   for (const said of evs.slice(c.n).flatMap((ev) => mentionsOf(ev, owner))) {
-    for (const span of mediaSpans(JSON.stringify(said.text))) {
-      // A match may start at an earlier "/" of the text ("I/O, see /a/b.png"): every "/" in it may start the path.
-      for (let k = 0; k >= 0; k = span.indexOf('/', k + 1)) {
-        const key = span.slice(k);
-        if (key.length > 4096) continue;
-        // Also under its real path (a home reached through a link, "..") when the file is there: lookups use that.
-        let real: string | undefined;
-        try {
-          real = fs.realpathSync(key);
-        } catch {
-          /* no such file */
-        }
-        for (const ref of real && real !== key ? [key, real] : [key]) {
-          const list = c.refs.get(ref) ?? [];
-          list.push({ by: said.by, at: said.at });
-          c.refs.set(ref, list);
-        }
+    for (const key of 'files' in said ? said.files : pathsIn(said.text)) {
+      if (key.length > 4096) continue;
+      // Also under its real path (a home reached through a link, "..") when the file is there: lookups use that.
+      let real: string | undefined;
+      try {
+        real = fs.realpathSync(key);
+      } catch {
+        /* no such file */
+      }
+      for (const ref of real && real !== key ? [key, real] : [key]) {
+        const list = c.refs.get(ref) ?? [];
+        list.push({ by: said.by, at: said.at });
+        c.refs.set(ref, list);
       }
     }
   }
