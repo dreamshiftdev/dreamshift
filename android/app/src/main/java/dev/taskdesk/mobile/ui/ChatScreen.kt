@@ -439,7 +439,7 @@ fun ChatScreen(
                                 if (!archived) RemindTimes.presets().forEach { pr ->
                                     DropdownMenuItem(text = { Text(tr("Remind me: {when}", "when" to tr(pr.label))) }, onClick = { menu = false; if (!menuByKey) dev.taskdesk.mobile.KeyHints.tapped(ctx, "later"); actions.later(pr.at) })
                                 }
-                                if (!archived) DropdownMenuItem(text = { Text(tr("Remind me: At…")) }, onClick = { menu = false; remindAt = true })
+                                if (!archived) DropdownMenuItem(text = { Text(tr("Remind me later…")) }, onClick = { menu = false; remindAt = true })
                                 if ((task.remindAt ?: 0.0) > System.currentTimeMillis()) DropdownMenuItem(
                                     text = { Text(tr("Unremind")) },
                                     onClick = { menu = false; actions.act("unremind", emptyMap()) {} },
@@ -458,7 +458,7 @@ fun ChatScreen(
                                 }
                                 if (ChatMenu.stops(task)) DropdownMenuItem(text = { Text(tr("Stop")) }, onClick = { menu = false; actions.stop() })
                                 else if (task.pending in setOf("stopped", "error", "limit")) DropdownMenuItem(text = { Text(tr("Resume")) }, onClick = { menu = false; actions.resume() })
-                                if (task.isBot && botSheet != null) DropdownMenuItem(text = { Text(tr("Bot")) }, onClick = { menu = false; working = true })
+                                if (task.isBot && botSheet != null) DropdownMenuItem(text = { Text(tr("Bot settings")) }, onClick = { menu = false; working = true })
                                 DropdownMenuItem(text = { Text(tr("Rename")) }, onClick = { menu = false; renaming = true })
                                 // Compact the session now (Claude Code's /compact), only while the agent is idle.
                                 if (developer && ChatMenu.compacts(task)) DropdownMenuItem(

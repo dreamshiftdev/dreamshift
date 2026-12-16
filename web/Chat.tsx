@@ -2890,7 +2890,7 @@ export function Chat(props: {
           <HeadMenu
             items={[
               ...(props.next ? [{ icon: I.forward, label: tr("Next chat · {n} more need you", { n: props.next.left }), keys: props.next.keys, run: props.next.run }] : []),
-              ...(task.status !== "archived" ? [{ icon: I.clock, label: tr("Later…"), keys: "H", run: props.onRemindCustom, off: !canDo(task, "remind") }] : []),
+              ...(task.status !== "archived" ? [{ icon: I.clock, label: tr("Remind me later…"), keys: "H", run: props.onRemindCustom, off: !canDo(task, "remind") }] : []),
               {
                 icon: task.status === "archived" ? I.unarchive : I.archive,
                 label: task.status === "archived" ? tr("Unarchive") : tr(archiveKey(task)),

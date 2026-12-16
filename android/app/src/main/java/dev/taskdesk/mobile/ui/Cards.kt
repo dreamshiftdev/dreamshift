@@ -103,7 +103,7 @@ fun FoldedOpenCard(text: String, onOpen: () -> Unit) {
 
 /** The raised card of the Mac app (Theme.swift raisedCard) with its head. */
 @Composable
-fun RaisedCard(title: String, strong: Boolean, modifier: Modifier = Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, content: @Composable () -> Unit) {
+fun RaisedCard(title: String, strong: Boolean, modifier: Modifier = Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, trailing: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     Column(
         modifier.fillMaxWidth().background(p.surface, RoundedCornerShape(12.dp))
@@ -114,7 +114,8 @@ fun RaisedCard(title: String, strong: Boolean, modifier: Modifier = Modifier, ic
             if (icon != null) Box(Modifier.size(22.dp).background(p.bubble, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
                 Icon(icon, null, tint = p.inkMuted, modifier = Modifier.size(14.dp))
             }
-            Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (strong) p.ink else p.inkMuted)
+            Text(title, modifier = if (trailing != null) Modifier.weight(1f) else Modifier, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (strong) p.ink else p.inkMuted)
+            trailing?.invoke()
         }
         content()
     }

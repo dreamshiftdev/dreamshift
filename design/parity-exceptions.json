@@ -75,7 +75,8 @@
       "linkedGrant",
       "Use {sites}?"
     ],
-    "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.connector"
+    "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.connector",
+    "review": "Chat dismissal and retry change how requests are handled. Unlinked grants still use the phone vault. Sealed credentials still offer computer approval."
   },
   "interface.approval.sms": {
     "on": [
@@ -104,7 +105,8 @@
       "MacGuard",
       "Pending.Mac"
     ],
-    "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.mac"
+    "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.mac",
+    "review": "The chat card now includes guard requests. Denying one needs no signature. Approving still requires the paired signing key."
   },
   "interface.approval.ask-phone": {
     "on": [

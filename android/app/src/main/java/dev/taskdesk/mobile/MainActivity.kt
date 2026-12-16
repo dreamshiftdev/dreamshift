@@ -603,7 +603,9 @@ class MainActivity : ComponentActivity() {
                                     setupAction = pairing?.takeUnless { it.isDemo }?.let { pr -> { SetupChecklistButton(Api(pr), id) } },
                                     approvals = {
                                         val mine = store.vault.pending(vaultPage).filter { it.taskId == id }
-                                        dev.taskdesk.mobile.ui.ApprovalsCard(mine, onShow = store.vault::show)
+                                        val busy by store.vault.busy.collectAsState()
+                                        dev.taskdesk.mobile.ui.ApprovalsCard(mine, onShow = store.vault::show,
+                                            denyFromCard = store.vault::deny, busy = busy)
                                     },
                                 )
                             }
