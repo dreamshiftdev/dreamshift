@@ -1,7 +1,7 @@
 // The setup progress' "Copy the problem for my coding agent" (the wizard's S5, web/ServerWizard.tsx): the problem as a
 // prompt for a coding agent, in English like every prompt. electron/setupprompt.cjs keeps a copy of these builders;
 // web/setupprompt.test.ts runs both on the same views, so change them together (#1333).
-import type { SetupModel, SetupView } from './setupapp.ts';
+import type { CreateView, SetupModel, SetupView } from './setupapp.ts';
 import type { ScreenId } from './setupflow.ts';
 
 /** For a coding agent: the failed step and the server's log, to find out what went wrong. */
@@ -236,4 +236,76 @@ export function setupAgentPrompt(model: SetupModel, ctx: AgentPromptContext): st
     default:
       return model.prompt || createNewServerPrompt();
   }
+}
+
+/**
+ * S5 ("Setting up your server") troubleshooting prompt for "Not working? Give this prompt to your AI agent to help".
+ * Works in every progress state: waiting for first signal, running/stuck, failed step, or blocked firewall ports.
+ */
+export function troubleshootProgressPrompt(model: SetupModel | null, v: SetupView | undefined, create: CreateView | null): string {
+  const specific = helpPrompt(v);
+  const line = (model?.line || '').trim();
+  const cloud = (model?.cloud || '').trim();
+  const serverInfo = [
+    v?.server?.ip || model?.made?.ip,
+    v?.server?.meshHost,
+    v?.server?.provider !== 'other' ? v?.server?.providerName : '',
+    model?.made?.providerName && !v?.server?.providerName ? model.made.providerName : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const activeStep = v?.steps?.find((s) => s.status === 'failed' || s.status === 'running');
+  const statusLine =
+    !v || v.phase === 'waiting'
+      ? 'Current status: waiting for the first signal from the server (the install has not reported in yet).'
+      : v.phase === 'failed'
+        ? `Current status: setup failed${activeStep ? ` at "${activeStep.label}"` : ''}${activeStep?.text ? ` (${activeStep.text})` : ''}.`
+        : `Current status: ${v.phase}${activeStep ? ` — on step "${activeStep.label}"` : ''}.`;
+
+  const parts: string[] = [
+    'My Taskdesk (https://taskdesk.dev) server setup is stuck or not working. Help me diagnose what went wrong and finish setting it up and connecting the Taskdesk desktop app.',
+    '',
+    statusLine,
+    serverInfo ? `Known server details: ${serverInfo} (Ubuntu 24.04).` : '',
+    create?.error ? `Hosting provider error: ${create.error}` : '',
+    v?.error ? `Desktop app message: ${v.error}` : '',
+    v?.checks?.tcp || v?.checks?.udp
+      ? `Port checks from my computer: 443/tcp ${v.checks.tcp === 'ok' ? 'open' : v.checks.tcp === 'fail' ? 'closed' : 'not checked'}, 3478/udp ${v.checks.udp === 'ok' ? 'open' : v.checks.udp === 'fail' ? 'closed' : 'not checked'}.`
+      : '',
+    v?.fix ? `Firewall hint for ${v.fix.name}: open ${v.fix.ports}. ${v.fix.text}` : '',
+    '',
+    'First, ask me anything you need to know before acting (only what you cannot already see):',
+    '- If you do not already know my server or SSH host: ask me whether I already created/have a server (and its IP / SSH host / hosting provider) or if you should create one for me.',
+    '- Ask me how I started the setup (cloud-config, one-line SSH command, or API key) and whether I saw any error on the server or in the hosting console.',
+    '',
+    'Then diagnose and fix it:',
+    '1. If I already have a server, connect over SSH (check my SSH config first) and inspect:',
+    '   - `command -v taskdesk-join` and `systemctl status taskdesk --no-pager` (is Taskdesk already installed/running?)',
+    '   - `cloud-init status --long` and `tail -n 80 /var/log/cloud-init-output.log` (if created with cloud-config)',
+    '   - `tail -n 80 /var/log/taskdesk-bootstrap.log` (bootstrap/install log)',
+    '   - OS & specs (`cat /etc/os-release`, `nproc`, `free -h`, `ip -4 addr show scope global`) — needs Ubuntu 24.04, 4 CPUs, 8 GB RAM, public IPv4.',
+    '2. If Taskdesk is ALREADY installed and running (do NOT reinstall):',
+    `   - ${OPEN_JOIN_STEPS[0]}`,
+    `   - ${OPEN_JOIN_STEPS[1]}`,
+    ...OPEN_JOIN_STEPS.slice(2).map((l) => `     ${l}`),
+    `3. If firewall ports are blocked, open ${PORTS} inbound from anywhere in the provider's cloud firewall / security group (use my existing CLI login or tell me where to click; never ask me to paste an API token into the chat).`,
+    '4. If the install never started or failed mid-way: fix the root cause and run "The install command" below as root, unchanged, in the background (`nohup bash -c \'<command>\' >/dev/null 2>&1 &`) and verify progress in `/var/log/taskdesk-bootstrap.log`. Re-running https://taskdesk.dev/install.sh resumes where it stopped.',
+    '5. If no server exists yet, help me create an Ubuntu 24.04 server (4 CPUs, 8 GB RAM, public IPv4) using my existing cloud CLI login (confirm plan and monthly price before creating anything billable) with "The user data (cloud-config)" below unchanged.',
+    '',
+    'Important rules:',
+    '- Never ask me to paste an API token into the chat, and never print one. Never post setup tokens or invite links anywhere public.',
+    `- ${AUTO_WATCH_NOTE}`,
+  ];
+
+  if (specific && v?.log?.length) {
+    parts.push('', 'What the server logged so far:', '```', ...v.log, '```');
+  }
+  if (line) {
+    parts.push('', 'The install command (run as root on an Ubuntu 24.04 server, unchanged):', '```', line, '```');
+  }
+  if (cloud) {
+    parts.push('', 'The user data (for creating a new server, cloud-config, unchanged):', '```', cloud, '```');
+  }
+  parts.push('');
+  return parts.filter((l, i) => l !== '' || parts[i - 1] !== '').join('\n');
 }

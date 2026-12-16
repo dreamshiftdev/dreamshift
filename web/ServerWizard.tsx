@@ -15,7 +15,7 @@ import { WizardScreen, footKey, type Foot } from './SetupShell.tsx';
 import { serverText, useT, useTN } from './i18n.ts';
 import { pastedJoin } from './joinpaste.ts';
 import { ProviderLogo } from './providerlogos.tsx';
-import { helpPrompt, setupAgentPrompt } from './setupprompt.ts';
+import { helpPrompt, setupAgentPrompt, troubleshootProgressPrompt } from './setupprompt.ts';
 import { isTyping } from './typing.ts';
 import { RENT, KEY_SETUP, company, recommendedHost, inEurope, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
 import { setupApp, type CreateView, type SetupModel, type SetupProvider } from './setupapp.ts';
@@ -870,38 +870,29 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
               </span>
             </div>
           )}
-          <ul className="tour-checks tw-watch">
-            {(rented || made || createFailed) && (
-              <li className={`tour-check tw-${createFailed ? 'failed' : made || create?.step === 'done' ? 'done' : 'running'}`}>
-                <span className="tour-check-mark">{createFailed ? <StatusMark state="error" size={20} /> : made || create?.step === 'done' ? <StatusMark state="ok" size={20} /> : <StatusMark state="working" size={20} />}</span>
-                <span className="tour-check-text">
-                  <b>{made || create?.step === 'done' ? tr('Server rented at {company}', { company: made?.providerName || create?.providerName || companyName }) : tr('Renting the server at {company}', { company: create?.providerName || companyName })}</b>
-                  {!made && create?.busy && <span>{serverText(create.busy)}</span>}
-                  {made && <span>{[made.name, made.ip, made.price && tr('{price} a month', { price: made.price })].filter(Boolean).join(' · ')}</span>}
-                </span>
-              </li>
-            )}
-            {steps.map((s) => (
-              <li key={s.id} className={`tour-check tw-${s.status}`}>
-                <span className="tour-check-mark">{s.status === 'running' ? <StatusMark state="working" size={20} /> : <StatusMark state={s.status === 'done' ? 'ok' : s.status === 'failed' ? 'error' : 'todo'} size={20} />}</span>
-                <span className="tour-check-text">
-                  <b>{serverText(s.label)}</b>
-                  {s.id === 'start' && v?.server.ip ? <span>{[v.server.ip, v.server.provider !== 'other' ? v.server.providerName : ''].filter(Boolean).join(' · ')}</span> : s.text && s.status !== 'pending' && <span>{serverText(s.text)}</span>}
-                </span>
-              </li>
-            ))}
-            {!steps.length && !rented && !made && !createFailed && (
-              <li className="tour-check tw-running">
-                <span className="tour-check-mark">
-                  <StatusMark state="working" size={20} />
-                </span>
-                <span className="tour-check-text">
-                  <b>{tr('Waiting for your server')}</b>
-                  <span>{tr('It reports here a minute or two after it started.')}</span>
-                </span>
-              </li>
-            )}
-          </ul>
+          {(rented || made || createFailed || steps.length > 0) && (
+            <ul className="tour-checks tw-watch">
+              {(rented || made || createFailed) && (
+                <li className={`tour-check tw-${createFailed ? 'failed' : made || create?.step === 'done' ? 'done' : 'running'}`}>
+                  <span className="tour-check-mark">{createFailed ? <StatusMark state="error" size={20} /> : made || create?.step === 'done' ? <StatusMark state="ok" size={20} /> : <StatusMark state="working" size={20} />}</span>
+                  <span className="tour-check-text">
+                    <b>{made || create?.step === 'done' ? tr('Server rented at {company}', { company: made?.providerName || create?.providerName || companyName }) : tr('Renting the server at {company}', { company: create?.providerName || companyName })}</b>
+                    {!made && create?.busy && <span>{serverText(create.busy)}</span>}
+                    {made && <span>{[made.name, made.ip, made.price && tr('{price} a month', { price: made.price })].filter(Boolean).join(' · ')}</span>}
+                  </span>
+                </li>
+              )}
+              {steps.map((s) => (
+                <li key={s.id} className={`tour-check tw-${s.status}`}>
+                  <span className="tour-check-mark">{s.status === 'running' ? <StatusMark state="working" size={20} /> : <StatusMark state={s.status === 'done' ? 'ok' : s.status === 'failed' ? 'error' : 'todo'} size={20} />}</span>
+                  <span className="tour-check-text">
+                    <b>{serverText(s.label)}</b>
+                    {s.id === 'start' && v?.server.ip ? <span>{[v.server.ip, v.server.provider !== 'other' ? v.server.providerName : ''].filter(Boolean).join(' · ')}</span> : s.text && s.status !== 'pending' && <span>{serverText(s.text)}</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
           {createFailed && create?.error && (
             <div className="tw-box bad">
               <span className="tw-box-err">{serverText(create.error)}</span>
@@ -959,6 +950,45 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
             </div>
           )}
           {showLog && v && v.log.length > 0 && v.phase !== 'failed' && <pre className="ti-log">{v.log.join('\n')}</pre>}
+          {!canConnect && !model?.joining && v?.phase !== 'ready' && (
+            <div className="wz-agent-box">
+              <span className="wz-agent-box-text">
+                <I.copy />
+                <span>
+                  <b>{tr('Not working?')}</b>{' '}
+                  {tr('Give this prompt to your AI agent to help troubleshoot and finish setup.')}
+                </span>
+              </span>
+              <Button
+                size="sm"
+                className="wz-agent-btn"
+                busy={copyingAgent}
+                onClick={() => {
+                  if (copyingAgent) return;
+                  setCopyingAgent(true);
+                  void (async () => {
+                    try {
+                      let m = model;
+                      if (!m?.active && app?.serverSetupStart) {
+                        resumed.current = true;
+                        m = await app.serverSetupStart();
+                        setModel(m);
+                      }
+                      await copyText(troubleshootProgressPrompt(m, m?.view ?? v, create));
+                      didCopy('troubleshoot');
+                    } catch (e: unknown) {
+                      say(String((e as Error)?.message || e));
+                    } finally {
+                      setCopyingAgent(false);
+                    }
+                  })();
+                }}
+              >
+                {copied === 'troubleshoot' ? <I.check /> : <I.copy />}
+                {copied === 'troubleshoot' ? tr('Copied prompt') : tr('Copy prompt')}
+              </Button>
+            </div>
+          )}
           {model?.joining && <p className="tour-note"><Shimmer>{tr('Connecting… The desktop app asks once, then opens your server.')}</Shimmer></p>}
         </>
       ),

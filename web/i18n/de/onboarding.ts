@@ -827,6 +827,8 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Sign in to your server (SSH, or the browser console of your hosting company) and run this as root. It installs Taskdesk; you watch the progress here.": "Melde dich auf deinem Server an (SSH oder die Browser-Konsole deines Hosting-Anbieters) und führe das als root aus. Es installiert Taskdesk; den Fortschritt siehst du hier.",
   "I ran the command": "Ich habe den Befehl ausgeführt",
   "Copy the command (C)": "Befehl kopieren (C)",
+  "Not working?": "Klappt etwas nicht?",
+  "Give this prompt to your AI agent to help troubleshoot and finish setup.": "Gib diesen Prompt deinem KI-Agenten, damit er das Problem löst und die Einrichtung abschließt.",
   "Listening for your server…": "Warte auf deinen Server…",
   "This screen updates automatically once your server starts the install.": "Diese Seite aktualisiert sich automatisch, sobald dein Server die Installation startet.",
   "Waiting for the first signal from your server…": "Warte auf das erste Signal von deinem Server…",

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { failurePrompt, fixPrompt, helpPrompt, setupAgentPrompt } from './setupprompt.ts';
+import { failurePrompt, fixPrompt, helpPrompt, setupAgentPrompt, troubleshootProgressPrompt } from './setupprompt.ts';
 import type { SetupModel, SetupView } from './setupapp.ts';
 
 const require = createRequire(import.meta.url);
@@ -70,4 +70,21 @@ test('setupAgentPrompt on S1 (where) does not infer server choice from radio sel
   assert.equal(setupAgentPrompt(model, { screen: 'host', where: 'rent', ownChoice: 'install', host: 'hetzner', other: 'lightsail' }), 'HETZNER_PROMPT');
   assert.match(setupAgentPrompt(model, { screen: 'own-server', where: 'existing', ownChoice: 'install', host: 'hetzner', other: 'lightsail' }), /check whether Taskdesk is already installed/);
   assert.match(setupAgentPrompt(model, { screen: 'invite', where: 'existing', ownChoice: 'invite', host: 'hetzner', other: 'lightsail' }), /sudo taskdesk-join/);
+});
+
+test('troubleshootProgressPrompt includes status, questions, diagnostic steps, and real token', () => {
+  const model: SetupModel = {
+    active: true,
+    saved: true,
+    line: 'curl -fsSL https://taskdesk.dev/install.sh | TASKDESK_CLAIM=tok999 bash',
+    cloud: '#cloud-config\nruncmd:\n  - echo tok999',
+  };
+  const pWait = troubleshootProgressPrompt(model, undefined, null);
+  assert.match(pWait, /waiting for the first signal/i);
+  assert.match(pWait, /First, ask me anything you need to know/);
+  assert.match(pWait, /TASKDESK_CLAIM=tok999/);
+  assert.match(pWait, /sudo taskdesk-join/);
+  const pFail = troubleshootProgressPrompt(model, views['a failed step with its log'], null);
+  assert.match(pFail, /setup failed at "Install \(10 to 15 minutes\)"/);
+  assert.match(pFail, /E: Unable to locate package libfoo1/);
 });
