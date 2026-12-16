@@ -43,10 +43,33 @@ type Ev = { id: string; at?: number; kind?: string };
  * did not change stay the same objects, and an empty delta gives back the same list, so the chat's row cache keeps
  * every row it can (web/chatrows.ts).
  */
-export function applyDelta<E extends Ev>(list: E[], delta: { events: E[]; removed: string[] }, start?: number): E[] {
+export function applyDelta<E extends Ev>(
+  list: E[], delta: { events: E[]; removed: string[]; version?: string }, start?: number,
+  pending?: { initial: E[]; live: Map<string, string> },
+): E[] {
   if (!delta.events.length && !delta.removed.length) return list;
   const gone = new Set(delta.removed);
   const byId = new Map(delta.events.map((e) => [e.id, e]));
+  // Keep the socket's newer edits (including hides), but still insert missed events in server
+  // order before anything appended live. A page loaded meanwhile stays at the front.
+  const appended: E[] = [];
+  if (pending?.live.size) {
+    const current = new Map(list.map((e) => [e.id, e]));
+    const known = new Set(pending.initial.map((e) => e.id));
+    for (const [id, rev] of pending.live) {
+      if (!newerVersion(rev, delta.version)) continue;
+      gone.delete(id);
+      const event = current.get(id);
+      if (!event) byId.delete(id);
+      else if (byId.has(id)) byId.set(id, event);
+    }
+    for (const e of list) {
+      if (!known.has(e.id) && pending.live.has(e.id) && !gone.has(e.id)) {
+        if (!byId.has(e.id)) appended.push(e);
+        gone.add(e.id);
+      }
+    }
+  }
   const out: E[] = [];
   for (const e of list) {
     if (gone.has(e.id)) continue;
@@ -56,8 +79,8 @@ export function applyDelta<E extends Ev>(list: E[], delta: { events: E[]; remove
   }
   // A chat loaded only from `start` on (a page, chatload's `start`): a change to an event before it is not in the list
   // and must not land at its end.
-  for (const e of delta.events) if (byId.has(e.id) && !(start !== undefined && (e.at ?? Infinity) < start)) out.push(e);
-  return out;
+  for (const e of delta.events) if (byId.has(e.id) && !(start !== undefined && (e.at ?? Infinity) < start)) out.push(byId.get(e.id)!);
+  return appended.length ? out.concat(appended) : out;
 }
 
 /** Where a chat loaded only in part starts: the time of `from` (the oldest event of its own run, eventsPage), the

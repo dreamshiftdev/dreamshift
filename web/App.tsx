@@ -525,6 +525,9 @@ export function App() {
   evErrorsRef.current = evErrors;
   // Each loaded chat's version (server/store.ts eventsVersion), from its load and its live events: a reconnect asks only
   // for what changed since (syncChat) instead of loading every chat again.
+  // Keep the last complete cursor across overlapping reconnects. Only the current request
+  // may settle a chat. Switching tabs keeps its cached chat and its own independent read.
+  const deltas = useRef(new Map<string, { base: string; initial: ChatEvent[]; live: Map<string, string> }>());
   const versionsRef = useRef(new Map<string, string>());
   const openTeammateTask = useRef((_id: string) => {});
   const syncChatRef = useRef<(id: string) => void>(() => {});
@@ -540,6 +543,7 @@ export function App() {
       return;
     }
     if (!again && hasChat(id)) return;
+    deltas.current.delete(id);
     q.busy.add(id);
     if (ahead) q.ahead.add(id);
     if (first) q.queue.unshift(id);
@@ -556,6 +560,7 @@ export function App() {
         const tail = ahead && next !== selectedRef.current;
         api.eventsTail(next, tail ? CHAT_TAIL : CHAT_PAGE, { folded: stepsModeRef.current === "fold" })
           .then(({ events: evs, older, version, from }) => {
+            deltas.current.delete(next);
             if (tail && older > 0) partialRef.current.add(next);
             else partialRef.current.delete(next);
             setOlder(next, { older, from });
@@ -607,16 +612,24 @@ export function App() {
   // without a version (a service from before versions) or one the service no longer knows (it restarted) loads again.
   const syncChat = useCallback((id: string) => {
     const reload = () => loadEvents(id, id === selectedRef.current, true, partialRef.current.has(id));
-    const version = versionsRef.current.get(id);
-    if (!version) return reload();
-    api.eventsSince(id, version)
+    const previous = deltas.current.get(id);
+    const base = previous?.base ?? versionsRef.current.get(id);
+    const initial = previous?.initial ?? storedChat(id);
+    if (!base || !initial) return reload();
+    const request = { base, initial, live: previous?.live ?? new Map<string, string>() };
+    deltas.current.set(id, request);
+    const current = () => deltas.current.get(id) === request && hasChat(id);
+    api.eventsSince(id, base)
       .then((d) => {
-        if (!("events" in d)) return reload();
-        updateChat(id, (list) => (list ? applyDelta(list, d, partStart(id)) : list));
-        if (newerVersion(d.version, versionsRef.current.get(id))) versionsRef.current.set(id, d.version!);
+        if (!current()) return;
+        const live = versionsRef.current.get(id);
+        if (!("events" in d) || !d.version || live?.split(".")[0] !== d.version.split(".")[0]) return reload();
+        updateChat(id, (list) => (list ? applyDelta(list, d, partStart(id), request) : list));
+        if (newerVersion(d.version, live)) versionsRef.current.set(id, d.version);
         chatLoadedRef.current(id);
       })
-      .catch(reload);
+      .catch(() => { if (current()) reload(); })
+      .finally(() => { if (deltas.current.get(id) === request) deltas.current.delete(id); });
   }, [loadEvents]);
   syncChatRef.current = syncChat;
   // The next older page of a chat loaded in part (scrolling up, "Show earlier"); `all`: every page (a jump to a quote
@@ -2878,6 +2891,7 @@ export function App() {
             return next;
           });
         } else if (msg.type === "task-deleted") {
+          deltas.current.delete(msg.id);
           setTasks((list) => list.filter((t) => t.id !== msg.id));
         } else if (msg.type === "event") {
           const owner = tasksRef.current.find((t) => t.id === msg.taskId);
@@ -2887,6 +2901,7 @@ export function App() {
           }
           // Into the loaded chat (rewound or cancelled: out of it, and out of the number keys). Only what shows that chat
           // draws again (web/eventstore.ts).
+          if (typeof msg.rev === "string") deltas.current.get(msg.taskId)?.live.set(msg.event.id, msg.rev);
           liveEvent(msg.taskId, msg.event);
           // The chat's version moves with its live events (server/store.ts eventsVersion), for the next reconnect's delta.
           if (typeof msg.rev === "string" && hasChat(msg.taskId) && newerVersion(msg.rev, versionsRef.current.get(msg.taskId))) versionsRef.current.set(msg.taskId, msg.rev);
@@ -3045,6 +3060,7 @@ export function App() {
       if (retry) clearTimeout(retry);
       if (loadRetry) clearTimeout(loadRetry);
       clearInterval(watchdog);
+      deltas.current.clear();
       clearInterval(resync);
       window.removeEventListener("online", online);
       window.removeEventListener("offline", offline);

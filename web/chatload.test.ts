@@ -95,3 +95,26 @@ test('chats looked at longest ago are cut first, shown ones never', () => {
   assert.deepEqual(chatsToTrim(chats, new Set(['c']), 10000, 60), ['b', 'a']);
   assert.deepEqual(chatsToTrim(chats, new Set(), 100000, 60), []);
 });
+
+test('a late delta fills the gap before live additions without reverting edits or restoring hidden events', () => {
+  const initial = [ev('edit', 1), ev('hide', 2)];
+  const edited = { ...initial[0], text: 'live' };
+  const last = ev('last', 4);
+  const missed = ev('missed', 3);
+  const delta = { version: 'a.2', events: [...initial, missed], removed: [] };
+  const live = new Map([['edit', 'a.3'], ['hide', 'a.4'], ['last', 'a.5']]);
+  const result = applyDelta([edited, last], delta, undefined, { initial, live });
+  assert.deepEqual(result, [edited, missed, last]);
+  assert.equal(newerVersion(delta.version, 'a.5'), false);
+  assert.deepEqual(applyDelta([edited], { ...delta, events: [], removed: ['edit'] }, undefined, { initial, live }), [edited]);
+  assert.deepEqual(applyDelta([edited], { ...delta, version: 'a.6', events: [], removed: ['edit'] }, undefined, { initial, live }), []);
+});
+
+test('reconciliation keeps a partial boundary and includes a live addition already present in the delta once', () => {
+  const initial = [ev('first', 10)];
+  const added = ev('added', 30);
+  const later = { ...added, text: 'edited' };
+  const events = [ev('outside', 1), ev('gap', 20), added];
+  const pending = { initial, live: new Map([['added', 'a.4']]) };
+  assert.deepEqual(applyDelta([...initial, later], { events, removed: [], version: 'a.3' }, 10, pending), [...initial, events[1], later]);
+});
