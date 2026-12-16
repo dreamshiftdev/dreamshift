@@ -2041,7 +2041,7 @@ function menu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-if (!app.requestSingleInstanceLock()) app.quit();
+if (!app.requestSingleInstanceLock()) app.exit(0);
 // Linux: Electron picks a keyring by the desktop's name only, so on Hyprland, Sway, i3, an unset desktop and others it
 // would keep the device key without one. Before the app is ready (the switch is read once), the app asks D-Bus which
 // keyring answers and names it (devicekey.cjs pickPasswordStore; none: the key goes into a file only this user reads).
