@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-proxykey-'));
-Object.assign(process.env, { HOME: dir, TASKDESK_DATA: dir, TASKDESK_KIT_HOME: dir, TASKDESK_KIT_SECRETS: 'file' });
+Object.assign(process.env, { HOME: dir, TASKDESK_DATA: dir, TASKDESK_SECRETS_DIR: path.join(dir, 'secrets'), TASKDESK_KIT_HOME: dir, TASKDESK_KIT_SECRETS: 'file' });
 const { proxyServer, closeProxies } = await import('./mcpproxy.ts');
 const { findSecret, putSecret } = await import('./secrets.ts');
 const { openSecretValue } = await import('./pwstore.ts');
