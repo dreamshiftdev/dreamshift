@@ -330,6 +330,12 @@ export function focusDm(shown: ShownMessage[], all = false): FoldItem[] {
 /** A Slack conversation that is a whole DM or group DM (its `ext` is the channel alone), not one sub-thread. */
 export const isSlackDm = (channel: string | undefined, ext: string) => channel === "slack" && !String(ext).includes(":");
 
+/** The mail a reply or forward answers: the one named (`msg`), else the newest from someone else, else the newest. To and
+ *  Cc come from it, and the page sends its id, so both name the same message. Pure, tested. */
+export function answeredMessage<M extends InboxMessage>(messages: M[], msg?: string): M | undefined {
+  return messages.find((m) => m.id === msg) ?? [...messages].reverse().find((m) => !m.fromMe) ?? messages.at(-1);
+}
+
 /** The message a reply in a Slack DM answers: the one named (`msg`: the one the page showed at Send), else the newest
  *  top-level message from the other side (the one the DM view shows open and marks, `focusDm`), else the newest
  *  top-level message. A reply in one of the DM's sub-threads is not a target by itself: the Send would land in that

@@ -21,6 +21,7 @@ import { Label } from "./components/ui/label.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { ago, Md } from "./md.tsx";
 import {
+  answeredMessage,
   avatarHue,
   channelBadge,
   channelLogo,
@@ -1527,14 +1528,13 @@ export function InboxThreadPane(props: {
     const name = quote(t.subject || who(t));
     // Fixed at Send: the message the page shows as answered. The server cannot choose it when the reply goes out, since a
     // newer one may be there by then (docs/inbox.md).
-    const of = isSlackDm(source?.channel, t.ext) ? slackDmTarget(full?.messages ?? t.messages, compose.msg) : undefined;
-    const snapshot = { compose: of ? { ...compose, msg: of.id } : compose, text: draft, fwdText, remind, broadcast };
+    const ms = threadOrder(full?.messages ?? t.messages);
+    const of = isSlackDm(source?.channel, t.ext) ? slackDmTarget(ms, compose.msg) : answeredMessage(ms, compose.msg);
+    const snapshot = { compose: { ...compose, msg: of?.id }, text: draft, fwdText, remind, broadcast };
     if (compose.mode === "forward") {
       const to = (compose.to ?? "").trim();
       if (!to.includes("@")) return flash(tr("Name who to forward it to.")), toBox.current?.focus();
-      // The message forwarded (as shown in the compose) and its attachments the person kept.
-      const ms = threadOrder(full?.messages ?? t.messages);
-      const of = (compose.msg && ms.find((m) => m.id === compose.msg)) || [...ms].reverse().find((m) => !m.fromMe) || ms.at(-1);
+      // The forwarded message's attachments the person kept.
       const files = (of && mail?.get(of.id)?.files ? mail.get(of.id)!.files : []).map((_, i) => i).filter((i) => !compose.drop?.includes(i));
       const body = { text: fwdText, mode: "forward" as const, msg: of?.id, to, cc: compose.cc, files };
       const rem = remind;
@@ -1551,7 +1551,7 @@ export function InboxThreadPane(props: {
     const text = draft.trim();
     if (!text) return flash(tr("Nothing to send: write a reply or ask the agent for a draft."));
     if (isMail && compose.edited && !compose.to?.trim()) return flash(tr("Name who it goes to.")), toBox.current?.focus();
-    const how = isMail ? { mode: compose.mode, msg: compose.msg, ...(compose.edited ? { to: compose.to, cc: compose.cc } : {}) } : isSlack ? { msg: of?.id, ...(broadcast ? { broadcast: true } : {}) } : {};
+    const how = isMail ? { mode: compose.mode, msg: of?.id, ...(compose.edited ? { to: compose.to, cc: compose.cc } : {}) } : isSlack ? { msg: of?.id, ...(broadcast ? { broadcast: true } : {}) } : {};
     // Slack: "@Name" of a known person goes out as a real mention, &, < and > escaped as Slack wants.
     const people = [...Object.entries(slack?.people ?? {}).map(([id, p]) => ({ id, name: p.name, full: p.full })), ...slackMembers.current];
     const body = { text: isSlack ? toSlackText(text, people) : text, ...how };
@@ -1936,7 +1936,7 @@ export function InboxThreadPane(props: {
   };
   // The compose's recipients: what the person typed, else the answered message's sender, its Reply-To when it has one
   // (Reply), or everyone (Reply all).
-  const answered = (compose.msg && shown.find((m) => m.id === compose.msg)) || [...shown].reverse().find((m) => !m.fromMe) || shown.at(-1);
+  const answered = answeredMessage(shown, compose.msg);
   const worked = answered && compose.mode !== "forward" ? replyRecipients(mailMsg(answered)?.from || answered.from, mailMsg(answered)?.to ?? answered.to, mailMsg(answered)?.cc, me, compose.mode === "all", mailMsg(answered)?.replyTo) : { to: "", cc: "" };
   const cTo = compose.edited || compose.mode === "forward" ? (compose.to ?? "") : worked.to;
   const cCc = compose.edited || compose.mode === "forward" ? (compose.cc ?? "") : worked.cc;
