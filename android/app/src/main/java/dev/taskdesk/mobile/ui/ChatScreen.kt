@@ -3,8 +3,12 @@ package dev.taskdesk.mobile.ui
 import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.PreviewSeen
 import dev.taskdesk.mobile.PreviewTap
+import dev.taskdesk.mobile.LinkCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -93,6 +97,7 @@ import dev.taskdesk.mobile.Media
 import dev.taskdesk.mobile.Picks
 import dev.taskdesk.mobile.PlanRules
 import dev.taskdesk.mobile.ToolGroups
+import dev.taskdesk.mobile.TurnFold
 import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.RemindTimes
 import dev.taskdesk.mobile.View
@@ -101,7 +106,7 @@ import dev.taskdesk.mobile.Priority
 import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.api.TaskItem
 
-/** The rows the phone shows; empty rows stay out. Orchestrator notes show as one short step line (OrchestratorRow). */
+/** The rows the phone shows; empty rows stay out. Orchestrator notes join the step groups (ToolGroups.runs). */
 fun shownEvents(events: List<ChatEvent>): List<ChatEvent> =
     events.filter { e ->
         when (e.kind) {
@@ -110,8 +115,8 @@ fun shownEvents(events: List<ChatEvent>): List<ChatEvent> =
             "user" -> (!e.text.isNullOrBlank() || e.voice != null) && (e.cardQ == null || e.queued == true)
             "assistant" -> !e.text.isNullOrBlank()
             "orchestrator" -> true
-            // The step list's own tool calls: the steps line above the reply box shows them (Steps.kt).
-            "tool" -> e.name !in PlanRules.TOOLS
+            // The step list's own tool calls and tool loading (`quiet`): the steps line above the reply box shows the list.
+            "tool" -> e.quiet != true
             else -> true
         }
     }
@@ -174,6 +179,8 @@ fun ChatScreen(
     openBrowser: (() -> Unit)? = null,
     /** Opens a page of the preview (the task's `previews`): beside the chat or full screen (MainActivity). */
     openPreview: ((TaskItem.PreviewRef) -> Unit)? = null,
+    /** Opens another task (an activity row's link: the task a split made, the one it merged into). */
+    openTask: ((String) -> Unit)? = null,
     /** For the Previews list's dev servers (GET/POST /api/tasks/:id/devservers); null: no Dev servers section. */
     previewApi: dev.taskdesk.mobile.api.Api? = null,
     /** Who this phone acts as (a person id): a reply to their own message quotes "my message". */
@@ -216,6 +223,8 @@ fun ChatScreen(
     setupAction: (@Composable () -> Unit)? = null,
     /** The open task's id, also before its row is loaded: the reply box's recording belongs to it (Recordings). */
     boxId: String = task?.id.orEmpty(),
+    /** The person's "Steps in the chat" in effect (Me.chatSteps: fold, all or hide; null from an older server: fold). */
+    chatSteps: String? = null,
     tabs: List<TaskItem>,
     own: Boolean,
     fullContext: Boolean,
@@ -243,7 +252,18 @@ fun ChatScreen(
     val toolRuns = remember(rowsAll) { ToolGroups.runs(rowsAll) }
     val rows = remember(rowsAll, toolRuns) { ToolGroups.collapse(rowsAll, toolRuns) }
     val archiveUnder = if (task == null) null else Cards.replyArchive(events, dock, task.busy, task.status)
-    val steps = remember(events) { PlanRules.ofChat(events) }
+    // The person's "Steps in the chat" (TurnFold.kt, web/turnfold.ts): finished turns fold into one line "Worked for
+    // 2m 3s", or steps leave the chat. A turn that still runs never folds.
+    val live = task != null && (task.busy || task.status == "working")
+    val stepsMode = TurnFold.Mode.of(chatSteps) ?: TurnFold.Mode.FOLD
+    val shown = remember(rows, toolRuns, stepsMode, live, task?.turnStartedAt) { TurnFold.shown(rows, toolRuns, stepsMode, live, task?.turnStartedAt) }
+    val turnFiles = remember(rows, toolRuns, shown, live, task?.turnStartedAt) { TurnFold.turnFiles(rows, toolRuns, shown, live, task?.turnStartedAt) }
+    var openTurns by remember(task?.id) { mutableStateOf(emptySet<String>()) }
+    var loadedFolds by remember(task?.id) { mutableStateOf<Map<String, List<ChatEvent>>>(emptyMap()) }
+    var loadingFolds by remember(task?.id) { mutableStateOf<Set<String>>(emptySet()) }
+    var changesDialogFiles by remember(task?.id) { mutableStateOf<List<String>?>(null) }
+    // The agent's step list as the server keeps it (Task.plan).
+    val steps = task?.plan
     // One scroll state per chat, never kept from another task or an earlier visit: a chat always opens at its bottom.
     val list = remember(task?.id) { LazyListState() }
     // The draft and its quote are kept per task on this phone (Drafts.kt): leaving the task or the app keeps them.
@@ -371,7 +391,12 @@ fun ChatScreen(
         val at = rows.indexOfFirst { it.id == id }.takeIf { it >= 0 }
             ?: Quotes.sourceOf(rows.filter { it.kind == "user" || it.kind == "assistant" }, q, reply)?.let { src -> rows.indexOfFirst { it.id == src.id } }
             ?: -1
-        if (at >= 0) scope.launch { list.animateScrollToItem(at) }
+        val target = rows.getOrNull(at)?.id ?: return
+        // Its place in what the chat shows (a message inside a folded turn: that turn's, opened). The rows above the
+        // messages (the Bot's tiles, the loading look) come first.
+        val i = shown.indexOfFirst { it.id == target || (it is TurnFold.Shown.Turn && it.events.any { e -> e.id == target }) }
+        (shown.getOrNull(i) as? TurnFold.Shown.Turn)?.let { openTurns = openTurns + it.id }
+        if (i >= 0) scope.launch { list.animateScrollToItem(i) }
     }
     // The agent's newest page until it is opened on this phone (PreviewSeen, kept per task; #1413): the Preview button
     // has a dot and an "Open preview" row sits right above the reply box, also when the person comes to the chat later.
@@ -423,7 +448,7 @@ fun ChatScreen(
     val openCards = remember(cards, chatLinks) {
         CardActions({ c, i -> dev.taskdesk.mobile.KeyHints.tapped(ctx, "option"); cards.pick(c, i) }, cards.explain, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, { dev.taskdesk.mobile.KeyHints.tapped(ctx, "archive"); cards.archive() }, { url -> if (PreviewTap.of(url, task?.effectiveLocalBrowserPages.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo, cards.stackAsk, cards.stackClose, cards.tick, cards.openApproval)
     }
-    val total = rows.size + (if (dock.card != null) 1 else 0)
+    val total = shown.size + (if (dock.card != null) 1 else 0)
     // The chat holds still while the person reads (ChatScroll.kt, web/chatscroll.ts): only at the very bottom does it
     // follow new rows. Dragging away from the bottom stops following; reaching the bottom again starts it. `leftAt`:
     // how many rows there were when the person left, so the pill counts what came in since.
@@ -483,7 +508,7 @@ fun ChatScreen(
                                 when {
                                     // Waiting for room (server/placement.ts): the web's chip (its reason is in the chat's status row).
                                     waiting != null -> tr("Waiting for room")
-                                    v == View.WORKING -> task.now?.text ?: tr("Working")
+                                    v == View.WORKING -> task.now?.shown() ?: tr("Working")
                                     // A teammate's task: whose it is.
                                     else -> owner?.let { tr("{name}'s chat · {folder}", "name" to it.name, "folder" to task.folderName) } ?: task.folderName
                                 },
@@ -631,6 +656,96 @@ fun ChatScreen(
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
+        val showLimitCard = task != null && !archived && task.status == "input" && task.pending == "limit" && onAccounts != null
+        val activeNoticeIds = remember(events, live, showLimitCard) {
+            if (live) emptySet() else buildSet {
+                for (ev in events.asReversed()) {
+                    if (ev.kind == "user" || ev.kind == "assistant") break
+                    val n = ev.item as? dev.taskdesk.mobile.gen.NoticeItem
+                    val act = n?.action
+                    if ((ev.kind == "status" || ev.kind == "error") && act != null) {
+                        if (showLimitCard && (act.key == dev.taskdesk.mobile.gen.ActionKey.SWITCH_ACCOUNT || act.key == dev.taskdesk.mobile.gen.ActionKey.SIGN_IN)) continue
+                        add(ev.id)
+                    }
+                }
+            }
+        }
+        val handleNoticeAction: (dev.taskdesk.mobile.gen.Action) -> Unit = { a ->
+            when (a.key) {
+                dev.taskdesk.mobile.gen.ActionKey.RETRY -> if (!a.arg.isNullOrEmpty()) reply.send(a.arg, null, emptyList(), null) {}
+                dev.taskdesk.mobile.gen.ActionKey.SWITCH_ACCOUNT -> onAccounts?.invoke(false)
+                dev.taskdesk.mobile.gen.ActionKey.SIGN_IN -> onAccounts?.invoke(true)
+                dev.taskdesk.mobile.gen.ActionKey.MOVE -> {
+                    val target = places.firstOrNull { !it.isAuto && it.id != (task?.place ?: "mac") }
+                    if (target != null) actions.act("place", mapOf("place" to target.id)) {}
+                }
+                dev.taskdesk.mobile.gen.ActionKey.UNKNOWN -> {}
+            }
+        }
+        // One row of the chat (a row inside a folded turn too).
+        val eventRow: @Composable (ChatEvent) -> Unit = { e ->
+            when (e.kind) {
+                "ask" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastAskCard(e, answers[e.id]); MediaList(Media.of(e)) }
+                "done" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastDoneCard(e, doneAnswers[e.id]); MediaList(Media.of(e)) }
+                "stack" -> StackRow(e)
+                "activity" -> LinkCard.of(e)?.let { LinkCardRow(e, it) } ?: ActivityRow(e, openTask)
+                "tool", "command", "orchestrator" -> ToolGroup(toolRuns[e.id] ?: listOf(e), live = live && e.id == rows.lastOrNull()?.id)
+                else -> EventRow(
+                    e,
+                    // Shared server: the name above a message someone else typed.
+                    author = if (e.kind == "user" && e.by == "person" && e.person != null && me != null && e.person != me) nameOf(e.person) else null,
+                    onFork = if (editable && task.incognito != true && ChatHistory.message(e)) ({ branch(e.id) }) else null,
+                    onRewind = if (editable && ChatHistory.checkpoint(task, e)) ({ rewind = e }) else null,
+                    onQuote = { q -> showQuoted(q, reply = e.id) },
+                    onReply = if (task != null && !archived && !offline && Quotes.quotable(e, picks)) ({
+                        setQuote(Quote(Quotes.whoOf(e.kind, e.by, e.person, me, nameOf), Quotes.excerptOf(e.text.orEmpty())), e.id)
+                        focusAsk++
+                    }) else null,
+                    canActNotice = !live && !offline && activeNoticeIds.contains(e.id),
+                    onNoticeAction = handleNoticeAction,
+                    openTask = openTask,
+                    jobNameOf = { jobId ->
+                        when {
+                            jobId.isNullOrEmpty() -> null
+                            jobId == "inbox" -> tr("Inbox")
+                            jobId == "setup" -> tr("Setup")
+                            else -> task?.workflow?.jobs?.firstOrNull { it.id == jobId }?.prompt?.lineSequence()?.firstOrNull()?.trim()?.take(48)
+                        }
+                    },
+                    onOpenSchedule = if (task?.workflow != null && botSheet != null) ({ working = true }) else null,
+                )
+            }
+            // A voice message on the service: Cancel while it transcribes, Transcribe again once it failed, was
+            // cancelled or heard nothing (POST voice-cancel / voice-retry {event}; VoiceRules.kt, as on the web; #1254).
+            val voiceAction = e.voice?.let { VoiceRules.look(it).action }
+            if (e.kind == "user" && voiceAction != null && task != null && !archived && !e.id.startsWith("local-")) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                VoiceActionBar(
+                    cancel = voiceAction == VoiceRules.Action.CANCEL,
+                    busy = e.id in voiceBusy,
+                    enabled = !offline,
+                    onClick = {
+                        voiceBusy = voiceBusy + e.id
+                        actions.act(if (voiceAction == VoiceRules.Action.CANCEL) "voice-cancel" else "voice-retry", mapOf("event" to e.id)) { voiceBusy = voiceBusy - e.id }
+                    },
+                )
+            }
+            // A message the agent has not read yet: Send now or take it back (POST send-now / cancel-queued).
+            if (e.kind == "user" && e.queued == true && task != null && !archived && !e.id.startsWith("local-")) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                QueuedBar(
+                    sendingNow = e.id in sendingNow,
+                    enabled = !offline,
+                    onSendNow = {
+                        sendingNow = sendingNow + e.id
+                        actions.act("send-now", mapOf("eventId" to e.id)) { ok -> if (!ok) sendingNow = sendingNow - e.id }
+                    },
+                    onCancel = {
+                        cancelled = cancelled + e.id
+                        actions.act("cancel-queued", mapOf("eventId" to e.id)) { ok -> if (!ok) cancelled = cancelled - e.id }
+                    },
+                )
+            }
+            if (e.id == archiveUnder) TextButton(onClick = actions.archive) { Text(tr("Archive##verb")) }
+        }
         LazyColumn(
             // A wide window (the chat full width, a tablet): a readable line length in the middle (iOS `Readable.width`).
             Modifier.weight(1f).fillMaxWidth().wrapContentWidth().widthIn(max = dev.taskdesk.mobile.Wide.READABLE.dp).fillMaxWidth(),
@@ -646,60 +761,79 @@ fun ChatScreen(
                 }
                 dev.taskdesk.mobile.ChatLoad.State.CONTENT -> Unit
             }
-            items(rows, key = { it.id }) { e ->
-                when (e.kind) {
-                    "ask" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastAskCard(e, answers[e.id]); MediaList(Media.of(e)) }
-                    "done" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastDoneCard(e, doneAnswers[e.id]); MediaList(Media.of(e)) }
-                    "stack" -> StackRow(e)
-                    "tool", "command" -> ToolGroup(toolRuns[e.id] ?: listOf(e), live = task != null && (task.busy || task.status == "working") && e.id == rows.lastOrNull()?.id)
-                    else -> EventRow(
-                        e,
-                        // Shared server: the name above a message someone else typed.
-                        author = if (e.kind == "user" && e.by == "person" && e.person != null && me != null && e.person != me) nameOf(e.person) else null,
-                        onFork = if (editable && task.incognito != true && ChatHistory.message(e)) ({ branch(e.id) }) else null,
-                        onRewind = if (editable && ChatHistory.checkpoint(task, e)) ({ rewind = e }) else null,
-                        onQuote = { q -> showQuoted(q, reply = e.id) },
-                        onReply = if (task != null && !archived && !offline && Quotes.quotable(e, picks)) ({
-                            setQuote(Quote(Quotes.whoOf(e.kind, e.by, e.person, me, nameOf), Quotes.excerptOf(e.text.orEmpty())), e.id)
-                            focusAsk++
-                        }) else null,
-                    )
+            items(shown, key = { it.id }) { r ->
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (r) {
+                        is TurnFold.Shown.One -> eventRow(r.e)
+                        is TurnFold.Shown.Turn -> {
+                            val fid = r.foldId
+                            val innerEvents = if (r.events.isNotEmpty()) r.events else fid?.let { loadedFolds[it] }.orEmpty()
+                            val innerRuns = remember(innerEvents) { ToolGroups.runs(innerEvents) }
+                            val innerRows = remember(innerEvents, innerRuns) { ToolGroups.collapse(innerEvents, innerRuns) }
+                            val isLoading = fid != null && fid in loadingFolds
+                            TurnFoldLine(
+                                TurnFold.label(r.ms, r.stopped, ToolGroups.appTr),
+                                open = r.id in openTurns,
+                                loading = isLoading,
+                                onToggle = {
+                                    val opening = r.id !in openTurns
+                                    openTurns = if (opening) openTurns + r.id else openTurns - r.id
+                                    if (opening && r.events.isEmpty() && fid != null && fid !in loadedFolds && fid !in loadingFolds && previewApi != null && task != null) {
+                                        loadingFolds = loadingFolds + fid
+                                        scope.launch {
+                                            val fetched = runCatching { previewApi.foldEvents(task.id, fid) }.getOrDefault(emptyList())
+                                            loadedFolds = loadedFolds + (fid to fetched)
+                                            loadingFolds = loadingFolds - fid
+                                        }
+                                    }
+                                },
+                            ) {
+                                if (r.events.isNotEmpty()) r.events.forEach { eventRow(it) }
+                                else innerRows.forEach { ev ->
+                                    val run = innerRuns[ev.id]
+                                    if (run != null) ToolGroup(run, live = false) else eventRow(ev)
+                                }
+                            }
+                        }
+                    }
+                    val changed = turnFiles[r.id]
+                    if (!changed.isNullOrEmpty()) {
+                        Row(
+                            Modifier.clickable { changesDialogFiles = changed }.padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                TurnFold.filesChangedLabel(changed.size, ToolGroups.appTr),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = p.inkFaint,
+                            )
+                        }
+                    }
                 }
-                // A voice message on the service: Cancel while it transcribes, Transcribe again once it failed, was
-                // cancelled or heard nothing (POST voice-cancel / voice-retry {event}; VoiceRules.kt, as on the web; #1254).
-                val voiceAction = e.voice?.let { VoiceRules.look(it).action }
-                if (e.kind == "user" && voiceAction != null && task != null && !archived && !e.id.startsWith("local-")) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                    VoiceActionBar(
-                        cancel = voiceAction == VoiceRules.Action.CANCEL,
-                        busy = e.id in voiceBusy,
-                        enabled = !offline,
-                        onClick = {
-                            voiceBusy = voiceBusy + e.id
-                            actions.act(if (voiceAction == VoiceRules.Action.CANCEL) "voice-cancel" else "voice-retry", mapOf("event" to e.id)) { voiceBusy = voiceBusy - e.id }
-                        },
-                    )
-                }
-                // A message the agent has not read yet: Send now or take it back (POST send-now / cancel-queued).
-                if (e.kind == "user" && e.queued == true && task != null && !archived && !e.id.startsWith("local-")) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                    QueuedBar(
-                        sendingNow = e.id in sendingNow,
-                        enabled = !offline,
-                        onSendNow = {
-                            sendingNow = sendingNow + e.id
-                            actions.act("send-now", mapOf("eventId" to e.id)) { ok -> if (!ok) sendingNow = sendingNow - e.id }
-                        },
-                        onCancel = {
-                            cancelled = cancelled + e.id
-                            actions.act("cancel-queued", mapOf("eventId" to e.id)) { ok -> if (!ok) cancelled = cancelled - e.id }
-                        },
-                    )
-                }
-                if (e.id == archiveUnder) TextButton(onClick = actions.archive) { Text(tr("Archive##verb")) }
             }
             // The agent works (or a reply is on its way to it): the Working line, as on the web and the iPhone, so a sent
             // message never looks unanswered while the agent thinks.
             if (task != null && !archived && (sending || task.busy || task.status == "working")) {
-                item(key = "working") { WorkingLine(task, enabled = !offline, onStop = actions.stop, onStartNow = actions.startNow) }
+                item(key = "working") {
+                    val thinkingNow = remember(events, task) {
+                        if (!task.busy) false else {
+                            val since = task.turnStartedAt ?: 0.0
+                            var found = false
+                            for (ev in events.asReversed()) {
+                                if (ev.at < since) break
+                                if (ev.kind == "tool") {
+                                    val r = ev.item as? dev.taskdesk.mobile.gen.ReasoningItem
+                                    found = if (r != null) r.status == dev.taskdesk.mobile.gen.ItemStatus.RUNNING else (ev.act == "think" && ev.running == true)
+                                    break
+                                }
+                                if (ev.kind == "assistant") break
+                            }
+                            found
+                        }
+                    }
+                    WorkingLine(task, enabled = !offline, onStop = actions.stop, onStartNow = actions.startNow, thinking = thinkingNow)
+                }
             }
             // The agent stopped (the person's Stop, or an error it could not get past after its own tries): the web's
             // "The agent stopped · Resume" line; Resume lets it go on where it was (POST /api/tasks/:id/resume).
@@ -754,6 +888,25 @@ fun ChatScreen(
     if (picking && task != null) {
         ModelSheet(currentOf(task), models, providers, favorites, onToggleFavorite, onDismiss = { picking = false }, traits = task.traits, onTraits = actions.traits, loaded = modelsLoaded) { prov, m -> picking = false; actions.model(prov, m) }
     }
+    if (changesDialogFiles != null) {
+        val changedList = changesDialogFiles.orEmpty()
+        AlertDialog(
+            onDismissRequest = { changesDialogFiles = null },
+            title = { Text(TurnFold.filesChangedLabel(changedList.size, ToolGroups.appTr)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    changedList.forEach { path ->
+                        Text(
+                            path,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                            color = p.ink,
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { changesDialogFiles = null }) { Text(tr("Done")) } },
+        )
+    }
     if (renaming && task != null) {
         var title by rememberSaveable(task.id) { mutableStateOf(task.title) }
         AlertDialog(
@@ -806,8 +959,31 @@ private fun ReplyMenu(text: String, onReply: (() -> Unit)?, onFork: (() -> Unit)
 }
 
 @Composable
-private fun EventRow(e: ChatEvent, author: String? = null, onQuote: (Quote) -> Unit = {}, onReply: (() -> Unit)? = null, onFork: (() -> Unit)? = null, onRewind: (() -> Unit)? = null) {
+private fun EventRow(
+    e: ChatEvent,
+    author: String? = null,
+    onQuote: (Quote) -> Unit = {},
+    onReply: (() -> Unit)? = null,
+    onFork: (() -> Unit)? = null,
+    onRewind: (() -> Unit)? = null,
+    canActNotice: Boolean = false,
+    onNoticeAction: ((dev.taskdesk.mobile.gen.Action) -> Unit)? = null,
+    openTask: ((String) -> Unit)? = null,
+    jobNameOf: (String?) -> String? = { null },
+    onOpenSchedule: (() -> Unit)? = null,
+) {
     val p = LocalPalette.current
+    val origin = (e.item as? dev.taskdesk.mobile.gen.UserMessageItem)?.origin
+    if (e.kind == "user" && origin?.kind == dev.taskdesk.mobile.gen.OriginKind.AUTOMATION) {
+        AutomationRow(e, jobName = jobNameOf(origin.jobId), onOpenSchedule = onOpenSchedule)
+        return
+    }
+    if (e.kind == "user" && origin?.kind == dev.taskdesk.mobile.gen.OriginKind.AGENT) {
+        AgentSentRow(e, taskTitle = agentSenderTitle(e.text.orEmpty(), tr("another task")), taskId = origin.taskId, onOpenTask = openTask)
+        return
+    }
+    // Status lines, errors and Taskdesk's messages in the person's place: one note line (NoteRow.kt), like the web.
+    if (dev.taskdesk.mobile.Notes.isNote(e)) { NoteRow(e, canAct = canActNotice, onAction = onNoticeAction); return }
     when (e.kind) {
         // A teammate's message (author set) sits on the left with its name on top; mine stay on the right (web/Chat.tsx).
         "user" -> Box(Modifier.fillMaxWidth(), contentAlignment = if (author == null) Alignment.CenterEnd else Alignment.CenterStart) {
@@ -850,13 +1026,31 @@ private fun EventRow(e: ChatEvent, author: String? = null, onQuote: (Quote) -> U
             MediaList(Media.of(e))
         }
         "tool" -> ToolGroup(listOf(e))
-        "error" -> Text(e.text.orEmpty(), color = p.danger, style = MaterialTheme.typography.bodyMedium)
         "command" -> Text("$ " + (e.label ?: e.command.orEmpty()) + (e.exitCode?.let { " · " + tr("exit {code}", "code" to it) } ?: ""), style = MaterialTheme.typography.bodyLarge, color = p.inkFaint)
-        "slash" -> Markdown(e.text.orEmpty(), Modifier.fillMaxWidth())
-        "orchestrator" -> OrchestratorRow(e)
+        "orchestrator" -> ToolGroup(listOf(e))
+        "compact" -> CompactRow(e)
+        // A page the agent opened or a visual it made: a card with Open (LinkCard.kt), else the activity row.
+        "activity" -> LinkCard.of(e)?.let { LinkCardRow(e, it) } ?: ActivityRow(e)
+        "slash" -> SlashOutput(e)
         else -> {
             val text = e.text ?: e.summary ?: return
             Text(text, style = MaterialTheme.typography.labelMedium, color = p.inkFaint, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** A slash command's printed result (server/slashout.ts): the command's name on top, then its whole output in
+ *  monospace; a line wider than the chat scrolls sideways (the web's `.slash-out`). */
+@Composable
+private fun SlashOutput(e: ChatEvent) {
+    val p = LocalPalette.current
+    Column(
+        Modifier.fillMaxWidth().border(1.dp, p.line, RoundedCornerShape(10.dp)).background(p.surface, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        e.name?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, color = p.inkMuted) }
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            Text(e.text.orEmpty(), style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, color = p.ink, softWrap = false, modifier = Modifier.horizontalScroll(rememberScrollState()))
         }
     }
 }

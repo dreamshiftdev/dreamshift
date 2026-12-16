@@ -60,7 +60,7 @@ import { archiveKey } from "./view.ts";
 import { DOCK_KEY, FoldedOpenCard, OpenCards } from "./Dock.tsx";
 import { closeAnswered } from "./approval.ts";
 import { ChatFind } from "./ChatFind.tsx";
-import { planOfList, showPlan } from "./plan.ts";
+import { showPlan } from "./plan.ts";
 import { StepStrip } from "./Steps.tsx";
 import { ModelTrigger } from "./ModelPicker.tsx";
 import { OPEN_FIND } from "./find.ts";
@@ -76,8 +76,13 @@ import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, excerptOfEvent, sour
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
 const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, action) ? tip : onlyText(task, action));
 
-import { toItems, type Ev, type Item } from "./chatitems.ts";
+import { foldItems, toItems, turnFilesOf, type ChatItem, type Ev, type Item } from "./chatitems.ts";
+import { filesChangedLabel, foldLabel, type ChatSteps } from "./turnfold.ts";
 import { ToolGroup } from "./ToolSteps.tsx";
+import type { Action as NoticeAction } from "../shared/contracts/chatitem.gen.ts";
+import { noteText, partText, type NoteIcon } from "./noteitem.ts";
+import { activityItem, type ActIcon } from "./activityitem.ts";
+import { stepNote } from "./stepnote.ts";
 import { FIRST_PAINT, MORE, countFor, firstId, grownInFront, liveCount, moreCount, openCount, rowOf, wantsMore } from "./chatwindow.ts";
 import { useOlder } from "./eventstore.ts";
 import { cachedRows, newRowCache, type RowCache } from "./chatrows.ts";
@@ -91,7 +96,7 @@ function explainText(text: string): string {
   return m ? translate(getLang(), "Explain “{text}”", { text: m[1] }) : translate(getLang(), "Explain");
 }
 
-const itemKey = (it: Item) => (it.type === "tools" ? it.id : it.ev.id);
+const itemKey = (it: ChatItem) => (it.type === "event" ? it.ev.id : it.id);
 /** Kinds of rows an older copy may stand in for (cachedRows): they show only their own event. */
 const REUSABLE = new Set(["assistant", "user", "status", "activity", "compact", "slash", "error", "orchestrator"]);
 
@@ -121,12 +126,10 @@ export function cardRuns(
 function CompactRow({ ev }: { ev: Ev<"compact"> }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
-  const sizes = (
-    <span className="trow-sum">
-      {ev.after === undefined ? tr("{n} tokens", { n: kTok(ev.before) }) : tr("{before} → {after} tokens", { before: kTok(ev.before), after: kTok(ev.after) })}
-    </span>
-  );
-  const name = <span className="trow-name">{ev.trigger === "manual" ? tr("Compacted") : tr("Auto-compacted")}</span>;
+  // The server's item (web/stepnote.ts); an event it sent before it had one gets it here.
+  const it = ev.labelKey ? ev : { ...ev, ...stepNote(ev) };
+  const sizes = it.sizeKey ? <span className="trow-sum">{tr(it.sizeKey, it.sizeVars)}</span> : null;
+  const name = <span className="trow-name">{tr(it.labelKey ?? "Auto-compacted", it.labelVars)}</span>;
   if (!ev.summary) return <div className="trow compact"><div className="trow-line">{name}{sizes}</div></div>;
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="trow compact">
@@ -947,31 +950,31 @@ export function RemindTag({ at, bare }: { at: string; bare?: boolean }) {
   return bare ? body : <span className="step-kind kind-remind">{body}</span>;
 }
 
-/** The icon of an activity row (server/activity.ts). */
-const ACT_ICON: Record<Ev<"activity">["act"], () => ReactNode> = {
-  page: I.globe,
-  widget: I.artifact,
+/** The icon of each name the server gives an activity row (web/activityitem.ts ActIcon). */
+const ACT_ICON: Record<ActIcon, () => ReactNode> = {
+  globe: I.globe,
+  visual: I.artifact,
   split: I.split,
   kept: I.keep,
   merge: I.merge,
   closed: I.closeCard,
   account: I.account,
-  provider: I.cpu,
-  place: I.server,
-  schedule: I.repeat,
-  unschedule: I.repeat,
-  remind: I.bell,
-  unremind: I.bellOff,
-  reminded: I.bell,
+  model: I.cpu,
+  server: I.server,
+  repeat: I.repeat,
+  bell: I.bell,
+  bellOff: I.bellOff,
   archive: I.archive,
   unarchive: I.unarchive,
-  reply: I.message,
+  message: I.message,
   stop: I.stop,
-  resume: I.play,
-  rename: I.pencil,
-  access: I.lock,
-  report: I.bug,
-  clipboard: I.copy,
+  play: I.play,
+  pencil: I.pencil,
+  lock: I.lock,
+  bug: I.bug,
+  copy: I.copy,
+  import: I.download,
+  clock: I.clock,
   priority: () => <span aria-hidden="true" style={{ color: "var(--prio)" }}>⚡</span>,
 };
 
@@ -1051,13 +1054,18 @@ function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; o
   }, [ev.text, ev.ref?.title, ev.who]);
   if (ev.act === "page" && ev.url) return <PageCard ev={ev} />;
   if (ev.act === "widget" && ev.html) return <WidgetCard id={ev.id} taskId={taskId} title={ev.title ?? tr("Visual")} html={ev.html} folded={ev.folded} aspect={ev.aspect} at={ev.at} versions={widgetVersions(events ?? [], ev.title ?? "Visual")} url={ev.url} />;
-  const Icon = ACT_ICON[ev.act] ?? I.clock;
-  const full = [serverText(ev.text), ev.who ? serverText(ev.who) : "", ev.ref ? serverText(ev.ref.title) : ""].filter(Boolean).join(" ");
+  // The server's item (web/activityitem.ts); an event it sent before it had one gets it here.
+  const it = ev.icon ? ev : { ...ev, ...activityItem(ev) };
+  const Icon = it.icon && Object.hasOwn(ACT_ICON, it.icon) ? ACT_ICON[it.icon] : I.clock;
+  const t = (k: string, v?: Record<string, string>) => tr(k, v);
+  const text = it.labelKey ? partText({ key: it.labelKey, vars: it.labelVars, subs: it.labelSubs }, t) : serverText(ev.text);
+  const who = it.whoKey ? tr(it.whoKey, it.whoVars) : ev.who && serverText(ev.who);
+  const full = [text, who || "", ev.ref ? serverText(ev.ref.title) : ""].filter(Boolean).join(" ");
   return (
     <div className="act-row" data-act={ev.act}>
       <span className="act-ico"><Icon /></span>
       <span className="act-text" ref={textRef} data-tip={clipped ? full : undefined}>
-        {serverText(ev.text)}
+        {text}
         {ev.ref && (
           <>
             {" "}
@@ -1066,7 +1074,7 @@ function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; o
             </UiButton>
           </>
         )}
-        {ev.who && <span className="act-who"> {serverText(ev.who)}</span>}
+        {who && <span className="act-who"> {who}</span>}
       </span>
       <time className="act-time" dateTime={new Date(ev.at).toISOString()} title={new Date(ev.at).toLocaleString(uiLocale())}>
         {actTime(ev.at)}
@@ -1075,35 +1083,153 @@ function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; o
   );
 }
 
-function OrchestratorNote({ ev }: { ev: Ev<"orchestrator"> }) {
+/** A finished turn as one line, "Worked for 2m 3s" (web/turnfold.ts): its steps and the texts before its answer,
+ *  shown again on a click. When `turn.foldId` is set (loaded via `?folded=1`), the hidden steps are fetched on demand. */
+function TurnFold({ turn, taskId, setupSession, children }: { turn: Extract<ChatItem, { type: "turn" }>; taskId: string; setupSession?: boolean; children: (items: Item[]) => ReactNode }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
-  // One short muted step line; the reason and the text only when opened.
-  const label =
-    ev.action === "continue"
-      ? tr("Orchestrator: went on")
-      : ev.action === "answer"
-        ? tr("Orchestrator answered for you")
-        : tr("Orchestrator: needs you");
-  const more = !!(ev.reason || ev.text);
+  const [loaded, setLoaded] = useState<Item[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const onOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (next && turn.foldId && !turn.items.length && loaded === null && !loading) {
+      setLoading(true);
+      void api.eventsFold(taskId, turn.foldId).then(
+        (evs) => { setLoaded(toItems(evs, { setupSession })); setLoading(false); },
+        () => { setLoaded([]); setLoading(false); },
+      );
+    }
+  };
+  const inner = turn.items.length ? turn.items : (loaded ?? []);
   return (
-    <Collapsible open={open} onOpenChange={setOpen} disabled={!more} className={`orch ${ev.action}`}>
-      <CollapsibleTrigger className="orch-line">
-        <I.orchestrator />
-        <span className="orch-label">{label}</span>
-        {more && (
-          <span className={`chev ${open ? "down" : ""}`}>
-            <I.chevron />
-          </span>
-        )}
+    <Collapsible open={open} onOpenChange={onOpenChange} className={`tgroup turn-fold ${open ? "open" : ""}`}>
+      <CollapsibleTrigger className="tgroup-line">
+        <span>{foldLabel(turn, tr)}</span>
+        <span className="chev">
+          <I.chevron />
+        </span>
       </CollapsibleTrigger>
-      {more && (
-        <CollapsibleContent className="orch-open">
-          {ev.reason && <span className="orch-reason">{serverText(ev.reason)}</span>}
-          {ev.text && <Md text={ev.text} />}
-        </CollapsibleContent>
-      )}
+      <CollapsibleContent className="tgroup-body turn-fold-body">
+        {open && (loading ? <div className="tstep-running td-shimmer-text">{tr("Loading…")}</div> : children(inner))}
+      </CollapsibleContent>
     </Collapsible>
+  );
+}
+
+const NOTE_ICON: Record<NoteIcon, () => ReactNode> = {
+  info: I.info, retry: I.refresh, warn: I.warn, danger: I.warn, computer: I.laptop, folder: I.folder, rewind: I.rewind, lock: I.lock, clock: I.clock, fork: I.fork, plug: I.plug,
+};
+
+const AGENT_NOTE_RE = /^\[A note from the agent of the task "([^"]+)"[^\]]*\]\n?/;
+
+function agentSenderTitle(text: string, fallback: string): string {
+  const m = AGENT_NOTE_RE.exec(text);
+  return m?.[1] || fallback;
+}
+
+function AutomationRow({ ev, jobName, onOpenSchedule }: { ev: Ev<"user">; jobName?: string; onOpenSchedule?: () => void }) {
+  const tr = useT();
+  const [open, setOpen] = useState(false);
+  const firstLine = ev.text.split("\n").find((l) => l.trim())?.trim() || ev.text;
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="origin-auto" data-ev={ev.id}>
+      <div className="origin-auto-head">
+        <span className="origin-auto-badge">{tr("Automation")}</span>
+        {jobName && <span>{jobName}</span>}
+        {onOpenSchedule && (
+          <UiButton type="button" variant="link" size="sm" className="origin-link" onClick={onOpenSchedule}>
+            {tr("Open schedule")}
+          </UiButton>
+        )}
+      </div>
+      <CollapsibleTrigger className="origin-auto-trigger">
+        <span className="origin-auto-sum">{firstLine}</span>
+        <span className="chev"><I.chevron /></span>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="origin-auto-body">
+        <Md text={ev.text} />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function AgentSentRow({ ev, taskTitle, taskId, onOpenTask }: { ev: Ev<"user">; taskTitle: string; taskId?: string; onOpenTask?: (id: string) => boolean | void }) {
+  const tr = useT();
+  const [open, setOpen] = useState(false);
+  const body = ev.text.replace(AGENT_NOTE_RE, "").trim() || ev.text;
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="origin-agent" data-ev={ev.id}>
+      <div className="origin-agent-bar">
+        <CollapsibleTrigger className="origin-agent-trigger">
+          <span className="tstep-ico" aria-hidden><I.bot /></span>
+          <span>{tr("From {title}", { title: taskTitle })}</span>
+          <span className="chev"><I.chevron /></span>
+        </CollapsibleTrigger>
+        {taskId && onOpenTask && (
+          <UiButton type="button" variant="link" size="sm" onClick={() => onOpenTask(taskId)}>
+            {tr("Open task")}
+          </UiButton>
+        )}
+      </div>
+      <CollapsibleContent className="origin-agent-body">
+        <Md text={body} />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function noticeActionLabel(key: NoticeAction["key"], tr: ReturnType<typeof useT>): string {
+  switch (key) {
+    case "retry": return tr("Send again");
+    case "switchAccount": return tr("Switch account");
+    case "signIn": return tr("Sign in");
+    case "move": return tr("Move task");
+  }
+}
+
+/** Taskdesk's own line in the chat (web/noteitem.ts): a status line, an error, or the message Taskdesk sent the agent
+ *  in the person's place (only its first line). One line at body size with its icon; a warning and an error in their
+ *  color. Its text from the server's key in the person's language; a text without a key as it came. */
+function NoteRow({ ev, canAct = false, onAction }: { ev: Ev<"status"> | Ev<"error"> | Ev<"user">; canAct?: boolean; onAction?: (a: NoticeAction) => void }) {
+  const tr = useT();
+  const [acted, setActed] = useState(false);
+  const fallback = ev.kind === "user" ? { icon: "retry" as const, tone: "info" as const } : ev.kind === "error" ? { icon: "danger" as const, tone: "danger" as const } : { icon: "info" as const, tone: "info" as const };
+  const tone = ev.tone ?? fallback.tone;
+  const Icon = NOTE_ICON[ev.icon ?? fallback.icon] ?? I.info;
+  const text = ev.labelKey ? noteText(ev, (k, v) => tr(k, v)) : serverText(ev.text);
+  const action = ev.item?.type === "notice" ? ev.item.action : undefined;
+  const showAction = !!(action && canAct && !acted && onAction);
+  return (
+    <div className={`note-row ${tone}${showAction ? " has-action" : ""}`} role={tone === "danger" ? "alert" : undefined} data-ev={ev.id}>
+      {showAction && action && onAction ? (
+        <>
+          <span className="note-main">
+            <span className="note-ico" aria-hidden>
+              <Icon />
+            </span>
+            <span className="note-text">{ev.kind === "user" ? text.split("\n")[0] : text}</span>
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            className="note-action"
+            onClick={() => {
+              setActed(true);
+              onAction(action);
+            }}
+          >
+            {noticeActionLabel(action.key, tr)}
+          </Button>
+        </>
+      ) : (
+        <>
+          <span className="note-ico" aria-hidden>
+            <Icon />
+          </span>
+          <span className="note-text">{ev.kind === "user" ? text.split("\n")[0] : text}</span>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -1464,6 +1590,7 @@ type RowActions = {
   discardVoice: (eventId: string) => void;
   onArchive: () => void;
   onOpenTask?: (id: string) => boolean | void;
+  onOpenDiff?: (path: string) => void;
 };
 
 /** Only show rejected accounts this person can actually sign in again. The server checks ownership too. */
@@ -1495,6 +1622,8 @@ export function Chat(props: {
   /** Loads the next older page of a chat loaded in part (App.tsx loadOlder); `all`: every page. */
   onOlder?: (all?: boolean) => Promise<void>;
   setupSession?: boolean;
+  /** "Steps in the chat" (web/turnfold.ts): fold finished turns, show all steps or hide steps. */
+  stepsMode?: ChatSteps;
   info: GitInfo | null;
   panelOpen: boolean;
   composerRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -1541,6 +1670,8 @@ export function Chat(props: {
   onRemind: (until: number | null, from?: RemindFrom) => void;
   onRemindCustom: () => void;
   onShell: () => void;
+  /** Opens the Changes tab when the person clicks a turn's "N files changed" line. */
+  onOpenChanges?: () => void;
   /** The side panel offers the terminal (developer view): the ⋯ menu then leaves it out. */
   shellInPanel?: boolean;
   onTogglePanel: () => void;
@@ -1558,6 +1689,8 @@ export function Chat(props: {
   closedPreview?: { label: string; url: string };
   onReopenPreview?: () => void;
   onOpenTask?: (id: string) => boolean | void;
+  onOpenDiff?: (path: string) => void;
+  onMoveTask?: () => void;
   /** Shown right under the header: a Bot's stat tiles (web/Bots.tsx). */
   top?: ReactNode;
   /** A side chat in the side panel's Side chat tab (App.tsx): no header (the tab strip above names it), its own reply
@@ -1658,7 +1791,12 @@ export function Chat(props: {
 
 
   // One stream: every event shows in the chat where it happened, also the person's questions and the agent's answers.
-  const items = useMemo(() => toItems(events ?? []), [events]);
+  // A setup session shows every step; else the person's "Steps in the chat" (a finished turn folds, or no steps).
+  const stepsMode: ChatSteps = props.setupSession ? "all" : (props.stepsMode ?? "fold");
+  const liveTurn = task.busy || task.status === "working";
+  const rawItems = useMemo(() => toItems(events ?? [], { setupSession: props.setupSession }), [events, props.setupSession]);
+  const items = useMemo(() => foldItems(rawItems, { mode: stepsMode, live: liveTurn, liveSince: task.turnStartedAt }), [rawItems, stepsMode, liveTurn, task.turnStartedAt]);
+  const turnFiles = useMemo(() => turnFilesOf(rawItems, items, { live: liveTurn, liveSince: task.turnStartedAt }), [rawItems, items, liveTurn, task.turnStartedAt]);
   // The "New" divider (web/newmark.ts): fixed at what was new when the chat opened; the time is saved on leaving.
   const [seenAtOpen] = useState(() => readSeen(task.id));
   const markKey = useMemo(() => {
@@ -1963,7 +2101,8 @@ export function Chat(props: {
     () => [...(events ?? [])].reverse().find((e) => e.kind === "done")?.id,
     [events],
   );
-  const steps = useMemo(() => planOfList(events ?? []), [events]);
+  // The step list as the server keeps it (Task.plan, server/store.ts syncPlan).
+  const steps = task.plan ?? null;
   // The agent's steps as a tab on top of the reply box (open or folded; Steps.tsx).
   const strip = task.busy && showPlan(steps) ? <StepStrip key={task.id} plan={steps} /> : null;
 
@@ -2436,6 +2575,21 @@ export function Chat(props: {
     writeOpen.current = focused.id;
     onWrite();
   }, [focused, onWrite]);
+  const thinkingRunning = useMemo(() => {
+    if (!task.busy || !events?.length) return false;
+    const since = task.turnStartedAt ?? 0;
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i];
+      if (e.at < since) break;
+      if (e.kind === "tool") {
+        if (e.item?.type === "reasoning") return e.item.status === "running";
+        if (e.act === "think" && e.result === undefined) return true;
+        return false;
+      }
+      if (e.kind === "assistant") return false;
+    }
+    return false;
+  }, [events, task.busy, task.turnStartedAt]);
   // What runs now (streamed text, the Working line): at the end of the stream, so below an Explain's rows.
   const liveRows = (
     <>
@@ -2445,7 +2599,9 @@ export function Chat(props: {
           <div className="working">
             <span>
               {task.status === "working"
-                ? (() => {
+                ? thinkingRunning
+                  ? <span className="work-text td-shimmer-text">{tr("Thinking")}</span>
+                  : (() => {
                     const w = workingText(`${task.id}:${task.turnStartedAt ?? 0}`, Math.max(0, now - (task.turnStartedAt ?? now)), nowLine(task)?.text);
                     return (
                       <span key={w.slot} className={`work-text td-shimmer-text${w.info ? " info" : ""}`} title={w.info ? w.text : undefined}>
@@ -2492,24 +2648,72 @@ export function Chat(props: {
     editQueued, cancelQueued, jumpToQuote, react, scrollToEvent, sendNow, startQuote, fork,
     onCommand: props.onCommand, onRetryUnsent: props.onRetryUnsent, discardVoice: (id) => props.onDiscardUnsent?.(id), onArchive: props.onArchive, onOpenTask: props.onOpenTask,
   };
-  const withMark = (it: Item): ReactNode =>
-    !props.setupSession && itemKey(it) === markKey ? (
-      <Fragment key={`new-${itemKey(it)}`}>
+  const withMark = (it: ChatItem): ReactNode => {
+    const key = itemKey(it);
+    const files = turnFiles.get(key);
+    const filesEl = files?.length ? (
+      <button /* design-lint: allow inline turn files summary row */
+        type="button"
+        className="turn-files-line"
+        onClick={() => props.onOpenChanges?.()}
+        disabled={!props.onOpenChanges}
+        title={files.join("\n")}
+      >
+        <I.branch />
+        <span>{filesChangedLabel(files.length, tr)}</span>
+      </button>
+    ) : null;
+    const body = !filesEl ? (
+      renderItem(it)
+    ) : it.type === "event" && it.ev.kind === "assistant" ? (
+      renderItem(it, filesEl)
+    ) : (
+      <Fragment key={key}>
+        {renderItem(it)}
+        {filesEl}
+      </Fragment>
+    );
+    return !props.setupSession && key === markKey ? (
+      <Fragment key={`new-${key}`}>
         <div className="new-mark" role="separator" aria-label={tr("New since you last looked")}>
           <span>{tr("New")}</span>
         </div>
-        {renderItem(it)}
+        {body}
       </Fragment>
     ) : (
-      renderItem(it)
+      body
     );
-  const renderItem = (it: Item): ReactNode => {
+  };
+  const showLimitCard = task.pending === "limit" && task.status === "input";
+  const activeNoticeIds = useMemo(() => {
+    const out = new Set<string>();
+    if (task.busy || !events?.length) return out;
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i];
+      if (e.kind === "user" || e.kind === "assistant") break;
+      if ((e.kind === "status" || e.kind === "error") && e.item?.type === "notice" && e.item.action) {
+        const k = e.item.action.key;
+        if (showLimitCard && (k === "switchAccount" || k === "signIn")) continue;
+        out.add(e.id);
+      }
+    }
+    return out;
+  }, [events, task.busy, showLimitCard]);
+  const handleNoticeAction = (a: NoticeAction) => {
+    if (a.key === "retry" && a.arg) void props.onReply(a.arg, "continue");
+    else if (a.key === "switchAccount" || a.key === "signIn") props.onSwitchAccount();
+    else if (a.key === "move") props.onMoveTask?.();
+  };
+  /** `after`: a row that belongs under an agent text (its turn's "N files changed"), before the text's Archive button. */
+  const renderItem = (it: ChatItem, after?: ReactNode): ReactNode => {
+  if (it.type === "turn") return <TurnFold key={it.id} turn={it} taskId={task.id} setupSession={props.setupSession}>{(inner) => inner.map((x) => renderItem(x))}</TurnFold>;
   if (it.type === "tools")
     return (
       <ToolGroup
         key={it.id}
         tools={it.tools}
         live={task.busy && it === lastItem}
+        onOpenDiff={props.onOpenDiff}
       />
     );
   const ev = it.ev;
@@ -2519,12 +2723,17 @@ export function Chat(props: {
       // A question on a card (server/cardqa.ts): the card shows it with its answer (CardQA.tsx).
       if (ev.cardQ && !ev.queued) return null;
       if (props.setupSession && ev.by === "system" && ev.text.startsWith("Setup with ")) return null;
-      if (ev.by === "system")
-        return (
-          <div key={ev.id} className="sysline">
-            ↻ {ev.text.split("\n")[0]}
-          </div>
-        );
+      const origin = ev.item?.type === "user_message" ? ev.item.origin : undefined;
+      if (origin?.kind === "automation") {
+        const job = origin.jobId ? task.workflow?.jobs.find((j) => j.id === origin.jobId) : undefined;
+        const jobName = job?.prompt?.split("\n")[0]?.slice(0, 48) || (origin.jobId === "inbox" ? tr("Inbox") : origin.jobId === "setup" ? tr("Setup") : undefined);
+        return <AutomationRow key={ev.id} ev={ev} jobName={jobName} onOpenSchedule={task.workflow ? props.onTogglePanel : undefined} />;
+      }
+      if (origin?.kind === "agent") {
+        const title = agentSenderTitle(ev.text, tr("another task"));
+        return <AgentSentRow key={ev.id} ev={ev} taskTitle={title} taskId={origin.taskId} onOpenTask={props.onOpenTask} />;
+      }
+      if (ev.by === "system") return <NoteRow key={ev.id} ev={ev} />;
       const author = isMultiplayer() && ev.by === "person" ? authorOf(ev, task) : undefined;
       // A teammate's message sits on the left: a class on the row, not `:has()` over every row (styles.css).
       const other = !!author && author !== myId();
@@ -2614,6 +2823,7 @@ export function Chat(props: {
           <AgentCites ev={ev} events={events ?? []} onJump={(id) => stable.scrollToEvent(id) || flashNote(tr("That message is no longer in this chat"))} />
           <Md text={splitCite(ev.text).body} className="msg-agent" onRun={runBlock ? stable.runBlock : undefined} />
           <ArtifactCards items={artifactsIn([], ev.text)} />
+          {after}
           {ev.id === replyArchiveId && (
             <Button size="sm" className="reply-archive" data-hint="archive" onClick={stable.onArchive} tip={task.workflow?.jobs.length ? tr("Send this chat back to Scheduled; its runs go on · E") : tr("Archive this chat · E")} icon={<I.archive />} kbd="E">
               {tr(archiveKey(task))}
@@ -2645,17 +2855,14 @@ export function Chat(props: {
     case "done":
       return ev.id === dock.done?.id ? null : <DoneCard key={ev.id} ev={ev} answer={dones[ev.id]} />;
     case "orchestrator":
-      return props.setupSession ? null : <OrchestratorNote key={ev.id} ev={ev} />;
+      // A lone note from an older list; notes join the step groups (chatitems.ts).
+      return props.setupSession ? null : <ToolGroup key={ev.id} tools={[ev]} live={false} onOpenDiff={props.onOpenDiff} />;
     case "activity":
       return <ActivityRow key={ev.id} ev={ev} onOpenTask={props.onOpenTask ? stable.onOpenTask : undefined} taskId={task.id} events={events} />;
     case "compact":
       return <CompactRow key={ev.id} ev={ev} />;
     case "status":
-      return (
-        <div key={ev.id} className="sysline">
-          {serverText(ev.text)}
-        </div>
-      );
+      return <NoteRow key={ev.id} ev={ev} canAct={activeNoticeIds.has(ev.id)} onAction={handleNoticeAction} />;
     case "slash":
       // A slash command's printed result (server/slashout.ts), like Claude Code's output under the prompt.
       return (
@@ -2665,11 +2872,7 @@ export function Chat(props: {
         </div>
       );
     case "error":
-      return (
-        <div key={ev.id} className="note danger">
-          {serverText(ev.text)}
-        </div>
-      );
+      return <NoteRow key={ev.id} ev={ev} canAct={activeNoticeIds.has(ev.id)} onAction={handleNoticeAction} />;
     default:
       return null;
   }
@@ -2686,7 +2889,7 @@ export function Chat(props: {
     () =>
       cachedRows(rowCache.current, shown, withMark, {
         slow: [task.id, markKey, props.setupSession, canReact, replyArchiveId, dock.done?.id, tr, !!runBlock, !!props.onOpenTask],
-        keep: (it) => it.type === "tools" || (REUSABLE.has(it.ev.kind) && !(it.ev as { queued?: boolean }).queued && !(it.ev as { local?: boolean }).local && !replies[it.ev.id] && !byMsg.has(it.ev.id)),
+        keep: (it) => it.type !== "event" || (REUSABLE.has(it.ev.kind) && !(it.ev as { queued?: boolean }).queued && !(it.ev as { local?: boolean }).local && !replies[it.ev.id] && !byMsg.has(it.ev.id)),
         // A row reads whether its own message was a pick and whether it can be quoted: part of its stamp, so a new
         // message redraws only the rows whose state changed (a joined key of all ids threw the whole cache away).
         stamp: (it) => (it.type === "event" ? `${it.ev.kind === "assistant" ? ago(it.ev.at) : ""}|${picks.has(it.ev.id) ? 1 : 0}${quoteIds.has(it.ev.id) ? 1 : 0}` : ""),

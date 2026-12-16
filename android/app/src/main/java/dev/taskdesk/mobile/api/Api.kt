@@ -272,7 +272,11 @@ class Api(private val pairing: Pairing) {
     /** Export as Markdown: the chat as the server renders it (GET /api/tasks/:id/export.md, web/exportmd.ts). */
     suspend fun exportMarkdown(id: String): String = send("/api/tasks/$id/export.md")
 
-    suspend fun events(id: String): List<ChatEvent> = json.decodeFromString(ListSerializer(ChatEvent.serializer()), send("/api/tasks/$id/events"))
+    suspend fun events(id: String, folded: Boolean = false): List<ChatEvent> =
+        json.decodeFromString(ListSerializer(ChatEvent.serializer()), send("/api/tasks/$id/events" + if (folded) "?folded=1" else ""))
+    /** The hidden events of one server-folded finished turn (loaded on demand when the user expands the fold). */
+    suspend fun foldEvents(id: String, fold: String): List<ChatEvent> =
+        json.decodeFromString(ListSerializer(ChatEvent.serializer()), send("/api/tasks/$id/events?fold=" + enc(fold)))
     suspend fun me(): Me = json.decodeFromString(Me.serializer(), send("/api/me"))
 
     suspend fun folders(): List<Folder> = json.decodeFromString(ListSerializer(Folder.serializer()), send("/api/folders"))
@@ -418,6 +422,8 @@ class Api(private val pairing: Pairing) {
     suspend fun clipboardPending(): Clip? = json.decodeFromString(ClipOne.serializer(), send("/api/clipboard")).clip
     suspend fun clipboard(id: String): Clip? = json.decodeFromString(ClipOne.serializer(), send("/api/clipboard/" + java.net.URLEncoder.encode(id, "UTF-8"))).clip
     suspend fun clipboardCopied(id: String) { send("/api/clipboard/" + java.net.URLEncoder.encode(id, "UTF-8") + "/copied", "POST", mapOf("on" to "android")) }
+    /** "Steps in the chat", the person's own setting (settings.ts); null: back to the default. Answers the mode in effect. */
+    suspend fun setChatSteps(mode: String?): String = json.decodeFromString(ChatStepsAnswer.serializer(), send("/api/settings/chat-steps", "POST", mapOf("mode" to mode))).effective
     suspend fun setVoice(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/voice", "POST", mapOf("on" to on))).on
     /** The UI language, the person's own setting on the server (settings.ts), the same one the web uses. */
     /** Settings › Profile › Your name (POST /api/settings/name {name}): what agents call the person; the saved name back. */
@@ -591,4 +597,5 @@ internal fun encode(v: Any?): JsonElement = when (v) {
     else -> JsonPrimitive(v.toString())
 }
 
+@kotlinx.serialization.Serializable internal data class ChatStepsAnswer(val effective: String = "fold")
 @kotlinx.serialization.Serializable internal data class FavoritesPage(val favorites: List<dev.taskdesk.mobile.ModelRows.Pick> = emptyList())

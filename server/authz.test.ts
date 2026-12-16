@@ -405,7 +405,7 @@ describe('service: multiplayer', () => {
     // incognito: whether this server can run incognito tasks (the test wrapper has no box).
     const { people, caps: annCaps, ...ann } = (await as('ann@example.com', 'GET', '/api/me')).json();
     // `tailscale`: a real Tailscale login over serve's socket gets the banner of the release before it goes (TAS-298).
-    assert.deepEqual(ann, { tailscale: true, person: 'ann', name: 'Ann', admin: true, multiplayer: true, addsAccounts: true, incognito: false, workingChip: false, voice: true, language: 'en', namesInAppLanguage: false });
+    assert.deepEqual(ann, { tailscale: true, person: 'ann', name: 'Ann', admin: true, multiplayer: true, addsAccounts: true, incognito: false, workingChip: false, voice: true, language: 'en', namesInAppLanguage: false, chatSteps: 'fold', chatStepsSet: null });
     // What is set up here (caps.ts), per person: the admin flag is theirs.
     assert.equal(annCaps.multiplayer, true);
     assert.equal(annCaps.admin, true);
@@ -413,7 +413,7 @@ describe('service: multiplayer', () => {
     assert.deepEqual(people.map((p: Record<string, unknown>) => Object.keys(p).filter((k) => k !== 'color').sort()), [['admin', 'id', 'name'], ['admin', 'id', 'name']]);
     assert.deepEqual(people.map((p: { id: string }) => p.id).sort(), ['ann', 'bob']);
     const { people: _p, caps: bobCaps, ...bob } = (await as('BOB@example.com', 'GET', '/api/me')).json();
-    assert.deepEqual(bob, { tailscale: true, person: 'bob', name: 'Bob', admin: false, multiplayer: true, addsAccounts: true, incognito: false, workingChip: false, voice: true, language: 'en', namesInAppLanguage: false });
+    assert.deepEqual(bob, { tailscale: true, person: 'bob', name: 'Bob', admin: false, multiplayer: true, addsAccounts: true, incognito: false, workingChip: false, voice: true, language: 'en', namesInAppLanguage: false, chatSteps: 'fold', chatStepsSet: null });
     assert.equal(bobCaps.admin, false);
   });
 
@@ -497,6 +497,10 @@ describe('service: multiplayer', () => {
     const msg = events.find((e: { kind: string; text?: string }) => e.kind === 'user' && e.text === 'Looks good');
     assert.equal(msg.by, 'person');
     assert.equal(msg.person, 'ann');
+    // Served with its typed item next to the older fields (shared/items/chatitem.ts), in every form of the route.
+    assert.deepEqual([msg.item?.type, msg.item?.origin], ['user_message', { kind: 'person', person: 'ann' }]);
+    const page = (await as('bob@example.com', 'GET', '/api/tasks/bobt/events?limit=50')).json() as { events: { id: string; item?: { id: string } }[] };
+    assert.ok(page.events.length && page.events.every((e) => e.item?.id === e.id));
   });
 
   test('only who may change a task runs a command like /compact in it; a path is no command', async () => {
@@ -798,7 +802,7 @@ describe('service: single-user stays as before', () => {
   test('TCP works, /api/me says single-user, every action allowed', async () => {
     const h = { host: '127.0.0.1', 'x-taskdesk': '1' };
     const { caps, name, ...me } = (await req({ port: svc.port }, 'GET', '/api/me', h)).json();
-    assert.deepEqual(me, { person: null, multiplayer: false, addsAccounts: true, workingChip: false, voice: true, language: 'en', namesInAppLanguage: false });
+    assert.deepEqual(me, { person: null, multiplayer: false, addsAccounts: true, workingChip: false, voice: true, language: 'en', namesInAppLanguage: false, chatSteps: 'fold', chatStepsSet: null });
     assert.equal(typeof name, 'string', 'the sidebar names the single person too');
     assert.equal(caps.admin, true);
     assert.equal(caps.multiplayer, false);

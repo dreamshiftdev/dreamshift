@@ -15,7 +15,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { slashList } from '../web/slash.ts';
 import { isPlanTool } from '../web/plan.ts';
-import { cut, toolArgs, toolItem } from '../web/toolitem.ts';
+import { THINK_PHONE_MAX } from './thinking.ts';
+import { cut, isThinking, QUIET_TOOLS, toolArgs, toolItem } from '../web/toolitem.ts';
 import { DATA_DIR, eventsVersion, getEvents, getTask, isHiddenTask, listTasks, ownerOnlyTask, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
 import { fixedBotShown } from './fixedbots.ts';
 import { archivePage, archiveQuery, listOf, slimTask } from './tasklist.ts';
@@ -51,6 +52,7 @@ import { approveSms, denySms, smsView } from './smscode.ts';
 import { approveOnPhone, forgetOnMac } from './itemsonmac.ts';
 import { computerPlatform, macGuardShown, macHasCap, macStatus, resolveMac } from './macchannel.ts';
 import { approveMacGrant, denyMacGrant, endMacGrant, macGrantsOf, pairBegin, pairMac, unpairMac, unpairQueued } from './macguard.ts';
+import { foldEventsForWire, foldSliceForWire, itemOptsOf, withItems, type WithItemsOptions } from '../shared/items/chatitem.ts';
 
 type Handler = (req: http.IncomingMessage, res: http.ServerResponse, url: URL, ctx: Ctx) => unknown;
 type ApiHandler = (ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL) => unknown;
@@ -322,28 +324,48 @@ function json(res: http.ServerResponse, status: number, body: unknown) {
 
 /** Chat events for the phone: tool calls without their (large) input and output. Each keeps the item model (act,
  *  label, icon, source; web/toolitem.ts) and, for the opened step, its arguments as short `kv` lines ({k, v, d, label}: nested values indented, a step list's steps as labels), its command
- *  (`cmd`) and the start of its output (`result`); `running` while it has no result yet. The step list's tools keep
- *  their input (small) as `args`, so the phone apps build the same steps (web/plan.ts, web/plan.cases.json). */
-export function slimEvents(list: ChatEvent[]) {
+ *  (`cmd`) and the start of its output (`result`); `running` while it has no result yet; `quiet` for the plan's
+ *  bookkeeping and tool loading, which no app shows as a step. The phone apps show the step list from Task.plan; the
+ *  step list's tools still keep their input (small) as `args` for older phone apps, which build the steps themselves
+ *  (web/plan.ts; until 2027-06-30, then `args` goes). */
+export function slimEvents(list: ChatEvent[], opts: WithItemsOptions = {}) {
   // Rewound events (`hidden`) are gone from the conversation: the web hides them too.
-  return list.filter((e) => !(e as { hidden?: boolean }).hidden).map((e) => {
-    if (e.kind !== 'tool') return e;
-    const item = e.labelKey ? e : { ...e, ...toolItem(e) };
-    const slim = {
-      id: e.id, at: e.at, kind: e.kind, name: e.name, summary: e.summary, isError: e.isError,
-      act: item.act, label: item.label, labelKey: item.labelKey, labelVars: item.labelVars, labelSub: item.labelSub, icon: item.icon, source: item.source,
-      ...(e.added ? { added: e.added } : {}), ...(e.removed ? { removed: e.removed } : {}),
-      ...(e.result === undefined ? { running: true } : {}),
-    };
-    if (isPlanTool(e.name)) return { ...slim, args: e.input.slice(0, 4000), ...(typeof e.result === 'string' ? { result: e.result.slice(0, 300) } : {}) };
-    const a = toolArgs(e);
-    return {
-      ...slim,
-      kv: a.args.slice(0, KV_MAX).map((r) => ({ ...r, v: cut(r.v, KV_VALUE_MAX) })),
-      ...(a.command ? { cmd: cut(a.command, 1000) } : {}),
-      ...(typeof e.result === 'string' ? { result: cut(e.result, RESULT_MAX) } : {}),
-    };
+  const visible = list.filter((e) => !(e as { hidden?: boolean }).hidden);
+  // The typed item (shared/items/chatitem.ts) next to the older fields, made from the whole event with `requestStatus`
+  // and `keep` computed across the list; outputs as short as the phone's result.
+  const enriched = withItems(visible, { ...opts, outputMax: RESULT_MAX });
+  return enriched.map((e) => {
+    const slim = slimEvent(e);
+    return e.item ? { ...slim, item: e.item } : slim;
   });
+}
+/** What a phone gets of one event: a tool's step without its whole input and output. */
+function slimEvent(e: ChatEvent) {
+  // A visual (the agent's widget, up to 200 KB of HTML): the phone apps show its card and open its page in the
+  // preview (`url`, web/linkcard.ts), so the HTML stays on the server.
+  if (e.kind === 'activity' && e.act === 'widget' && 'html' in e) {
+    const { html: _html, ...rest } = e as typeof e & { html?: string };
+    return rest;
+  }
+  if (e.kind !== 'tool') return e;
+  const item = e.labelKey ? e : { ...e, ...toolItem(e) };
+  const slim = {
+    id: e.id, at: e.at, kind: e.kind, name: e.name, summary: e.summary, isError: e.isError,
+    act: item.act, label: item.label, labelKey: item.labelKey, labelVars: item.labelVars, labelSub: item.labelSub, icon: item.icon, source: item.source,
+    ...(item.quiet || QUIET_TOOLS.has(e.name) ? { quiet: true } : {}),
+    ...(e.added ? { added: e.added } : {}), ...(e.removed ? { removed: e.removed } : {}),
+    ...(e.result === undefined || e.sub?.status === 'running' ? { running: true } : {}),
+    // A subagent's step: its progress (web/stepsub.ts), the summary already cut.
+    ...(e.sub ? { sub: e.sub } : {}),
+  };
+  if (isPlanTool(e.name)) return { ...slim, args: e.input.slice(0, 4000), ...(typeof e.result === 'string' ? { result: e.result.slice(0, 300) } : {}) };
+  const a = toolArgs(e);
+  return {
+    ...slim,
+    kv: a.args.slice(0, KV_MAX).map((r) => ({ ...r, v: cut(r.v, KV_VALUE_MAX) })),
+    ...(a.command ? { cmd: cut(a.command, 1000) } : {}),
+    ...(typeof e.result === 'string' ? { result: cut(e.result, isThinking(e) ? THINK_PHONE_MAX : RESULT_MAX) } : {}),
+  };
 }
 /** What a phone gets of an opened step: at most this many arguments, each cut, and the start of the output. */
 const KV_MAX = 30;
@@ -488,7 +510,7 @@ export function allowed(method: string, parts: string[]): boolean {
   // The list's filter menu: one list or by projects (only the sort, never the projects).
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'sidebar-sort') return method === 'POST';
   // The phone can write specific personal settings through their dedicated routes.
-  if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone' || parts[2] === 'name' || parts[2] === 'names-in-app-language')) return method === 'POST';
+  if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'chat-steps' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone' || parts[2] === 'name' || parts[2] === 'names-in-app-language')) return method === 'POST';
   // Settings › Sessions: the person's own switches and default folder (routes/settings.ts), one lean route.
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'personal') return method === 'GET' || method === 'POST';
   // Settings › Voice (routes/speech.ts), as on the web: the status (engines, models, cloud services, clean-up models),
@@ -917,9 +939,18 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
           const task = getTask(parts[2]);
           // Same rule as the web's events route: the WhatsApp chat is its owner's alone (authz.ts `can`).
           if (!task || !can(ctx, task, 'read')) return json(res, 404, { error: 'No such chat' });
+          const opts = itemOptsOf(task);
+          const fold = url.searchParams.get('fold');
+          const folded = url.searchParams.get('folded') === '1';
+          const stateTag = `${task.busy ? 1 : 0}.${task.status}`;
+          const tag = `mev.${eventsVersion(task.id)}.${task.owner ?? ''}.${stateTag}.${folded ? 'f' : ''}.${fold ?? ''}`;
           // gzipped with an ETag of the chat's version: the open chat polls every 2.5 s and mostly gets a 304, which
           // costs nothing (the body is built only when the chat changed).
-          return void jsonVersioned(req, res, `mev.${eventsVersion(task.id)}.${task.owner ?? ''}`, () => slimEvents(getEvents(task.id)));
+          if (fold) return void jsonVersioned(req, res, tag, () => foldSliceForWire(slimEvents(getEvents(task.id), opts), fold, opts));
+          return void jsonVersioned(req, res, tag, () => {
+            const slim = slimEvents(getEvents(task.id), opts);
+            return folded ? foldEventsForWire(slim, opts) : slim;
+          });
         }
         // The push stream (mobilestream.ts): Server-Sent Events that say when the list or a chat changed, so the app
         // loads them then instead of polling; only about tasks this person may read.

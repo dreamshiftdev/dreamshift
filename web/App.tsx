@@ -73,7 +73,7 @@ import { archiveKey, botAway, fixedBotListed, needsYou, needsYouShown, quietAway
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane } from "./TerminalLazy.tsx";
 import type { TermSpec } from "./Terminal.tsx";
-import { ChangesView, FilesView, dropFiles, openFilesOf, openInFiles, useOpenFiles } from "./SidePane.tsx";
+import { ChangesView, FilesView, dropFiles, focusChangeFile, openFilesOf, openInFiles, useOpenFiles } from "./SidePane.tsx";
 import { LocalBrowserList } from "./LocalBrowserList.tsx";
 import { localBrowserKind, localBrowserName, localBrowserTabName, mergeSeen, pageToOpen } from "./localbrowser.ts";
 import { OPEN_FILE_EVENT, chatPath, type OpenFileDetail } from "./filetree.ts";
@@ -151,8 +151,9 @@ import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { archivedBots, botsBehind } from "./botlist.ts";
 import type { BuildExtra } from "./HireBot.tsx";
-import { Badge, Button, CloseX, Count, Dot, Empty, IconButton, Notice, Segmented, SetRowsSkeleton, SidebarRow, Kbd } from "./ui.tsx";
+import { Badge, Button, CloseX, Count, Dot, Empty, IconButton, Notice, Segmented, Select, SetRowsSkeleton, SidebarRow, Kbd } from "./ui.tsx";
 import { ChatSkeleton, SidebarDrawersSkeleton, SidebarTasksSkeleton } from "./skeletons.tsx";
+import { CHAT_STEPS, chatStepsMode, chatStepsOf, type ChatSteps } from "./turnfold.ts";
 import { Input } from "./components/ui/input.tsx";
 import { FolderHead, MAX_FOLDER_DEPTH } from "./BotFolders.tsx";
 import { builderPrompt } from "./botdir.ts";
@@ -522,7 +523,7 @@ export function App() {
         const ahead = q.ahead.has(next);
         q.ahead.delete(next);
         const tail = ahead && next !== selectedRef.current;
-        api.eventsTail(next, tail ? CHAT_TAIL : CHAT_PAGE)
+        api.eventsTail(next, tail ? CHAT_TAIL : CHAT_PAGE, { folded: stepsModeRef.current === "fold" })
           .then(({ events: evs, older, version, from }) => {
             if (tail && older > 0) partialRef.current.add(next);
             else partialRef.current.delete(next);
@@ -597,7 +598,7 @@ export function App() {
     if (!o?.from) return Promise.resolve();
     const from = o.from;
     const atRequest = storedChat(id);
-    const p = api.eventsBefore(id, from, CHAT_PAGE)
+    const p = api.eventsBefore(id, from, CHAT_PAGE, { folded: stepsModeRef.current === "fold" })
       .then((page) => {
         if (olderOf(id)?.from !== from) return;
         const live = versionsRef.current.get(id);
@@ -910,6 +911,8 @@ export function App() {
   // Side products as modules (features.ts, Settings › Optional features): off until in use, or as the person set them.
   const [featureSet, setFeatureSet] = useState<FeatureSettings>({});
   const [featuresLoaded, setFeaturesLoaded] = useState(false);
+  // "Steps in the chat" (web/turnfold.ts): the person's own choice (null: by the Developer switch).
+  const [chatStepsSet, setChatStepsSet] = useState<ChatSteps | null>(null);
   // A task of the person ran in a git folder (settings `gitSeen`): Developer shows by itself.
   const [gitSeen, setGitSeen] = useState(false);
   const [pwCount, setPwCount] = useState(0);
@@ -934,6 +937,18 @@ export function App() {
   const passwordsOn = server && featOn("passwords");
   // Developer (features.ts): folders, branches, the terminal, changes, places and model details. Off for everyday use.
   const devOn = featOn("developer");
+  const stepsMode = chatStepsMode(chatStepsSet, featureSet.developer);
+  const stepsModeRef = useRef<ChatSteps>(stepsMode);
+  stepsModeRef.current = stepsMode;
+  const setChatSteps = (m: ChatSteps) => {
+    const was = chatStepsSet;
+    setChatStepsSet(m);
+    stepsModeRef.current = m;
+    if (m === "all" && selectedRef.current && (storedChat(selectedRef.current) ?? []).some((e) => e.kind === "fold")) {
+      loadEvents(selectedRef.current, true, true);
+    }
+    api.saveSettings({ chatSteps: m }).catch((e: Error) => (setChatStepsSet(was), flash(e.message)));
+  };
   useEffect(() => {
     document.documentElement.dataset.dev = devOn ? "1" : "0";
   }, [devOn]);
@@ -1142,6 +1157,7 @@ export function App() {
         setNamesInAppLang(!!s.namesInAppLanguage);
         setFeatureSet(s.features ?? {});
         setFeaturesLoaded(true);
+        setChatStepsSet(chatStepsOf(s.chatSteps));
         setGitSeen(s.gitSeen === true);
         setFullContext(s.fullContext === true);
         setBringToFront(s.bringToFront === true);
@@ -6160,6 +6176,14 @@ export function App() {
         hint: liveLine(a, tr, (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })),
         run: () => void endLive(a).then(() => flash(tr("Ended."))).catch((e) => flash((e as Error).message)),
       })),
+      // "Steps in the chat" (Settings › App): one command per mode, the one in effect marked.
+      ...CHAT_STEPS.map((c) => ({
+        id: `chat-steps-${c.id}`,
+        label: tr("Steps in the chat: {mode}", { mode: tr(c.label) }),
+        group: "Taskdesk",
+        hint: c.id === stepsMode ? tr("On") : undefined,
+        run: () => setChatSteps(c.id),
+      })),
     ];
     // Groups stay English above (they order the list); the palette shows them in the person's language.
     return c.filter((x) => x.when !== false).map((x) => ({ ...x, group: tr(x.group) }));
@@ -6251,6 +6275,7 @@ export function App() {
     phone,
     lang,
     changeLanguage,
+    stepsMode,
   ]);
   const runCmd = useCallback(
     (id: string) => {
@@ -7122,6 +7147,11 @@ export function App() {
               <SetSwitch label={tr("Show Bots")} tip={tr("Bots: chats with a schedule that wake up on their own; off hides them for you, your Bots keep waking up")} on={showBots} onChange={toggleShowBots} />
               {mp && <SetSwitch label={tr("Only my chats")} keys="⇧O" tip={tr("Hides the Mine / Everyone switch; your own setting")} on={onlyMine} onChange={toggleOnlyMine} />}
             </SetGroup>
+            <SetGroup title={tr("In the chat")}>
+              <SetRow label={tr("Steps in the chat")} tip={tr("How much of the agent's work the chat shows: a finished turn as one line, every step, or only messages and cards")}>
+                <Select ariaLabel={tr("Steps in the chat")} value={stepsMode} onChange={(v) => setChatSteps(v as ChatSteps)} options={CHAT_STEPS.map((c) => ({ value: c.id, label: tr(c.label) }))} />
+              </SetRow>
+            </SetGroup>
             <SetGroup title={tr("Needs you")}>
               <SetSwitch label={tr("Sort by urgency")} tip={tr("Quietly puts the most important chats in Needs you at the top")} on={smartOrder} onChange={(on: boolean) => { record(tr(on ? "{name} on" : "{name} off", { name: tr("Sort by urgency") }), () => (setSmartOrder(!on), api.saveSettings({ smartOrder: !on }))); setSmartOrder(on); void api.saveSettings({ smartOrder: on }); }} />
               <SetSwitch label={tr("Open the next chat after a decision")} tip={tr("After Archive, a merge or a reminder the chat in Needs you that waits longest opens at once; a chat that goes on stays open; this device")} on={autoNext} onChange={toggleAutoNext} />
@@ -7574,6 +7604,7 @@ export function App() {
   };
   const chatEl = task ? (
     <Chat
+      stepsMode={stepsMode}
       key={task.id}
       task={task}
       setupSession={setupTaskOpen}
@@ -7616,11 +7647,13 @@ export function App() {
       }
       }
       onShell={() => openShell()}
+      onOpenChanges={!task.incognito && !denied(task, "terminal") ? () => openTool(instanceOf(task.id, "changes")) : undefined}
       shellInPanel={devOn}
       onExport={() => void exportMarkdown(task)}
       onTogglePanel={togglePanel}
       sidePanelOpen={!!panelOpen}
       onToggleSidePanel={toggleSidePanel}
+      onOpenDiff={devOn && !task.incognito && !denied(task, "terminal") ? (filePath) => { focusChangeFile(task.id, filePath); openTool(instanceOf(task.id, "changes")); } : undefined}
       closedPreview={closedPreview}
       onReopenPreview={togglePreview}
       onServerBrowser={server ? () => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }) : undefined}
@@ -7634,6 +7667,7 @@ export function App() {
           : undefined
       }
       onSwitchAccount={() => setAccounts(true)}
+      onMoveTask={placesShown && !task.incognito && !(!isMine(task) && denied(task, "place")) ? () => setPlacesOpen(true) : undefined}
       top={(() => {
         const b = task.bot || task.channel ? bots.find((x) => x.id === task.id) : undefined;
         const activeSched = !task.bot && !task.channel ? (task.workflow?.jobs ?? []).filter((j) => !j.paused) : [];
@@ -7706,6 +7740,7 @@ export function App() {
   // person works in it (chatowner.ts). Mounted only while the tab shows.
   const sideChatEl = sideChat && mainTask ? (
     <Chat
+      stepsMode={stepsMode}
       key={sideChat.id}
       embedded
       task={sideChat}
@@ -7734,6 +7769,7 @@ export function App() {
       onPick={(r, askId, note) => pick(r, askId, note, sideChat)}
       onRemind={(until, from) => void setReminder(until, from, sideChat)}
       onRemindCustom={() => flash(tr("Pick a time in the main chat (H) or on the card's remind options."))}
+      onOpenChanges={!mainTask.incognito && !denied(mainTask, "terminal") ? () => openTool(instanceOf(mainTask.id, "changes")) : undefined}
       onNextMany={(idx, note) => void pickNextMany(idx, note, sideChat)}
       onExplain={(cardId, index, text) => {
         void api.explain(sideChat.id, cardId, index, text).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
@@ -7748,6 +7784,7 @@ export function App() {
       onExport={() => void exportMarkdown(sideChat)}
       onTogglePanel={togglePanel}
       onSwitchAccount={() => setAccounts(true)}
+      onMoveTask={placesShown && !sideChat.incognito && !(!isMine(sideChat) && denied(sideChat, "place")) ? () => setPlacesOpen(true) : undefined}
       onOpenTask={openLinkedTask}
     />
   ) : null;

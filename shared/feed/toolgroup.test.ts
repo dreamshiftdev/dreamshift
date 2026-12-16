@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { groupKind, groupPhrases, groupText, stepLabel, KIND_WORDS, MORE_KEY, SOURCE_KEY, type GroupStep } from './toolgroup.ts';
-import { translate } from './i18n.ts';
+import { translate } from '../../web/i18n.ts';
 
 const en = (key: string, vars?: Record<string, string | number>) => translate('en', key, vars);
 const de = (key: string, vars?: Record<string, string | number>) => translate('de', key, vars);
@@ -15,7 +15,7 @@ test('every case of toolgroup.cases.json', () => {
 
 test('German keeps its nouns and has every phrase', () => {
   const steps: GroupStep[] = [{ act: 'read', labelKey: 'Read {file}' }, { act: 'read', labelKey: 'Read {file}' }, { act: 'command', labelKey: 'Ran {command}' }, { act: 'agent' }];
-  assert.equal(groupText(steps, de, 'de'), '2 Dateien gelesen, Befehl ausgeführt und 1 weitere');
+  assert.equal(groupText(steps, de, 'de'), '2 Dateien gelesen, Befehl ausgeführt und 1 mehr');
   for (const [one, many] of Object.values(KIND_WORDS)) {
     assert.notEqual(de(one), one, one);
     assert.notEqual(de(many, { n: 2 }), many.replace('{n}', '2'), many);

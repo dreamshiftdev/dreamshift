@@ -10,6 +10,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AccountBox
@@ -35,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,7 +57,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import dev.taskdesk.mobile.I18n
+import dev.taskdesk.mobile.StepSub
 import dev.taskdesk.mobile.ToolGroups
 import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.tr
@@ -86,21 +95,69 @@ private fun Modifier.live(on: Boolean): Modifier {
     return this.alpha(a)
 }
 
+/** A subagent's progress after its step's label; its time goes on each second while it runs. */
+@Composable
+private fun SubMeta(sub: StepSub) {
+    var now by remember { mutableStateOf(System.currentTimeMillis().toDouble()) }
+    if (sub.status == "running") LaunchedEffect(sub) {
+        while (true) {
+            delay(1000)
+            now = System.currentTimeMillis().toDouble()
+        }
+    }
+    val text = StepSub.meta(sub, now) { k, v -> tr(k, *v.toList().toTypedArray()) }
+    if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.labelSmall, color = LocalPalette.current.inkFaint, maxLines = 1, softWrap = false)
+}
+
 /** One step: closed, its icon and label; tap to see its arguments, command and output. */
 @Composable
 fun ToolStepRow(e: ChatEvent, live: Boolean = false) {
     val p = LocalPalette.current
     var open by rememberSaveable(e.id) { mutableStateOf(false) }
     val failed = ToolGroups.failed(e)
-    val text = if (e.kind == "command") (if (e.where == "mac") tr("On the computer") else tr("You ran")) + ": " + ToolGroups.label(e) else ToolGroups.label(e)
+    // The server's label (web/stepnote.ts, "You ran: …"); an older server's command by who ran it and its label.
+    val text = if (e.kind == "command" && e.labelKey == null) (if (e.where == "mac") tr("On the computer") else tr("You ran")) + ": " + ToolGroups.label(e) else ToolGroups.label(e)
+    // An orchestrator note without a reason or text has nothing to open.
+    val opens = e.kind != "orchestrator" || !e.reason.isNullOrBlank() || !e.text.isNullOrBlank()
     Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(toolIcon(if (e.kind == "command") "terminal" else e.icon), contentDescription = null, tint = if (failed) p.danger else p.inkFaint, modifier = Modifier.size(14.dp))
+        Row(Modifier.fillMaxWidth().then(if (opens) Modifier.clickable { open = !open } else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(if (e.kind == "orchestrator") Glyphs.Repeat else toolIcon(if (e.kind == "command") "terminal" else e.icon), contentDescription = null, tint = if (failed) p.danger else p.inkFaint, modifier = Modifier.size(14.dp))
             Text(text, style = MaterialTheme.typography.bodyLarge, color = p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).live(live && ToolGroups.running(e)))
             DiffStat(e.added ?: 0, e.removed ?: 0)
+            e.sub?.let { SubMeta(it) }
             if (failed) Dot(DotTone.bad, PartSize.sm, label = tr("A step failed"))
         }
-        if (open) StepDetail(e, Modifier.padding(start = 20.dp))
+        if (open && e.kind == "orchestrator") OrchestratorDetail(e, Modifier.padding(start = 20.dp))
+        else if (open) StepDetail(e, Modifier.padding(start = 20.dp))
+    }
+}
+
+/** A compaction of the session (web Chat.tsx CompactRow, iOS CompactRow): one muted line with its name and sizes
+ *  (web/stepnote.ts, set by the server); a tap shows the summary the agent keeps from now on (a first version of the
+ *  row has none yet: then it does not open). */
+@Composable
+fun CompactRow(e: ChatEvent) {
+    val p = LocalPalette.current
+    var open by rememberSaveable(e.id) { mutableStateOf(false) }
+    val summary = e.summary?.trim().orEmpty()
+    Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.then(if (summary.isNotEmpty()) Modifier.clickable(onClickLabel = tr("Show the summary the agent keeps")) { open = !open } else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(Glyphs.Compact, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(14.dp))
+            Text(ToolGroups.label(e).ifEmpty { tr("Auto-compacted") }, style = MaterialTheme.typography.bodyLarge, color = p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            ToolGroups.sizeText(e)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = p.inkFaint, maxLines = 1) }
+            if (summary.isNotEmpty()) Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(16.dp).rotate(if (open) 90f else 0f))
+        }
+        if (open && summary.isNotEmpty()) Box(Modifier.padding(start = 20.dp).fillMaxWidth().background(p.bubble, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) { Markdown(summary) }
+    }
+}
+
+/** An opened orchestrator note: why it acted, and what it wrote to the agent. */
+@Composable
+private fun OrchestratorDetail(e: ChatEvent, modifier: Modifier) {
+    val p = LocalPalette.current
+    Column(modifier.fillMaxWidth().background(p.bubble, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        e.reason?.trim()?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = p.inkMuted) }
+        e.text?.trim()?.takeIf { it.isNotEmpty() }?.let { Markdown(it) }
     }
 }
 
@@ -108,6 +165,16 @@ fun ToolStepRow(e: ChatEvent, live: Boolean = false) {
 @Composable
 private fun StepDetail(e: ChatEvent, modifier: Modifier) {
     val p = LocalPalette.current
+    if (e.act == "think") {
+        // The agent's thinking: its text as written, no arguments (web/toolitem.ts THINKING_TOOL).
+        SelectionContainer(modifier) {
+            Row(Modifier.height(IntrinsicSize.Min)) {
+                Box(Modifier.width(2.dp).fillMaxHeight().background(p.line))
+                Text(e.result?.takeIf { it.isNotEmpty() } ?: tr("(no output)"), style = MaterialTheme.typography.bodyMedium, color = p.inkMuted, modifier = Modifier.padding(start = 8.dp))
+            }
+        }
+        return
+    }
     val block = Modifier.fillMaxWidth().background(p.surfaceStrong.copy(alpha = 0.6f), RoundedCornerShape(6.dp)).padding(8.dp)
     SelectionContainer(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -117,6 +184,23 @@ private fun StepDetail(e: ChatEvent, modifier: Modifier) {
             }
             val cmd = if (e.kind == "command") e.command else e.cmd
             if (!cmd.isNullOrEmpty()) Text("$ $cmd", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = p.ink, modifier = block)
+            val code = ToolGroups.exitCode(e)
+            if (code != null && code != 0) Text(tr("exit {code}", "code" to code), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = p.danger)
+            when (val diff = ToolGroups.inlineDiff(e)) {
+                is ToolGroups.InlineDiff.TooLarge -> Text(tr("Open on desktop to view the full diff"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+                is ToolGroups.InlineDiff.Lines -> Column(Modifier.fillMaxWidth().background(p.surfaceStrong.copy(alpha = 0.4f), RoundedCornerShape(6.dp)).padding(4.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    for ((added, line) in diff.lines) {
+                        val tint = if (added) p.live else p.danger
+                        Text((if (added) "+ " else "− ") + line, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = tint, modifier = Modifier.fillMaxWidth().background(tint.copy(alpha = 0.08f)).padding(horizontal = 4.dp, vertical = 1.dp))
+                    }
+                }
+                null -> {}
+            }
+            val summary = e.sub?.summary
+            if (!summary.isNullOrEmpty()) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(tr("Subagent result"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+                Text(summary, style = MaterialTheme.typography.labelSmall, color = p.inkMuted)
+            }
             if (ToolGroups.running(e)) Text(tr("Running…"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
             else {
                 val out = (if (e.kind == "command") e.output else e.result)?.takeIf { it.isNotEmpty() } ?: tr("(no output)")
@@ -150,6 +234,27 @@ fun ToolGroup(tools: List<ChatEvent>, live: Boolean = false) {
         }
         if (open) Column(Modifier.padding(start = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             tools.forEachIndexed { i, t -> ToolStepRow(t, live && i == tools.lastIndex) }
+        }
+    }
+}
+
+/** A finished turn's line in the chat (TurnFold.kt): "Worked for 2m 3s" at body size, muted, like a step group; a tap
+ *  shows what it holds (steps and texts) right below it. */
+@Composable
+fun TurnFoldLine(label: String, open: Boolean, loading: Boolean = false, onToggle: () -> Unit, content: @Composable () -> Unit) {
+    val p = LocalPalette.current
+    val chevron by androidx.compose.animation.core.animateFloatAsState(if (open) 90f else 0f, label = "chevron")
+    Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onToggle).semantics { contentDescription = label },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(14.dp).rotate(chevron))
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (open) Column(Modifier.padding(start = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (loading) ShimmerText(tr("Loading…"), style = MaterialTheme.typography.labelSmall)
+            else content()
         }
     }
 }

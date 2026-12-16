@@ -102,6 +102,8 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var doneTodos: [DoneTodo]?
     /// While the agent works: what it does right now (server/now.ts), e.g. "Running the tests", step 4 of 6.
     var now: NowLine?
+    /// The agent's step list in work order (server/store.ts syncPlan; nil: none, or an older server).
+    var plan: [PlanItem]?
     /// A priority task (server: `priority`, ms epoch): pinned on top of its list, an amber ⚡, its cards push as
     /// time-sensitive. `until`: when it ends by itself, nil = until the person turns it off.
     var priority: Priority?
@@ -151,10 +153,20 @@ struct TaskItem: Codable, Identifiable, Equatable {
     struct PlaceWait: Codable, Equatable { var since: Double; var reason: String }
     struct OpenTodo: Codable, Equatable { var i: Int; var text: String; var due: String?; var remind: [Int]?; var group: String?; var agentTask: String? }
     struct DoneTodo: Codable, Equatable { var i: Int; var text: String; var at: Double }
+    /// `text` in English; a step's line also has its label `key` with `vars` (+ `sub`), shown in the app's language.
     struct NowLine: Codable, Equatable {
         var text: String; var step: Int?; var of: Int?
-        /// "step 4 of 6", nil without a plan.
-        var stepText: String? { if let step, let of, of > 0 { return "step \(step) of \(of)" }; return nil }
+        var key: String?; var vars: [String: String]?; var sub: ChatEvent.LabelPart?
+        /// "Step 4 of 6", nil without a plan.
+        var stepText: String? { if let step, let of, of > 0 { return tr("Step {n} of {of}", ["n": step, "of": of]) }; return nil }
+        /// The line in the app's language (web api.ts nowText): a step's key with its vars, else the text (a plan
+        /// step's words are the agent's own).
+        func shown(_ t: (String, [String: Any]) -> String = { tr($0, $1) }) -> String {
+            guard let key else { return text }
+            var v: [String: Any] = vars ?? [:]
+            if let sub { v["sub"] = t(sub.key, sub.vars ?? [:]) }
+            return t(key, v)
+        }
     }
 
     struct RemindThen: Codable, Equatable { var reply: String; var askId: String? }
@@ -528,6 +540,8 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var label: String?
     var command: String?
     var exitCode: Int?
+    /// A command run from a card: "mac" when it ran on the person's computer (the group line says so, as on the web).
+    var `where`: String?
     /// Multiplayer: who typed a message (a person id).
     var person: String?
     /// A reply sent while the agent works that it has not read yet ("Queued": Send now or Cancel).
@@ -552,13 +566,19 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var act: String?
     var ref: TaskRef?
     var who: String?
+    /// An activity row's "by Alice" (web/activityitem.ts): its key and vars, set by the server.
+    var whoKey: String?
+    var whoVars: [String: String]?
+    /// A page the agent opened (act "page") or a visual it made (act "widget", its title in `title` below): its
+    /// address, a visual's page in the task's preview (`/preview/…`) (LinkCard.swift).
+    var url: String?
     /// A compaction of the session (kind "compact", server/runner.ts): the summary the agent keeps from now on, the
     /// size before and after it, and whether the person asked for it ("manual") or Claude Code compacted by itself.
     var before: Int?
     var after: Int?
     var trigger: String?
     /// The step list's tools (TaskCreate, TaskUpdate, TodoWrite) keep their input and result (server/mobile.ts
-    /// slimEvents), so the phone builds the same steps as the web (Plan.swift).
+    /// slimEvents) for older apps; this one shows Task.plan.
     var args: String?
     var result: String?
     /// Tool events: the one item model the server sets (web/toolitem.ts): `act` (above, shared with activity rows),
@@ -571,12 +591,39 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var labelSub: LabelPart?
     var icon: String?
     var source: ToolSource?
+    /// Status lines, errors and Taskdesk's messages in the person's place (web/noteitem.ts; NoteRow.swift): `labelKey`
+    /// + `labelVars` above, `labelSubs` vars that are lines of their own (translated first), `icon` above and `tone`
+    /// (info, retry, warn, danger: a warning and an error never fold).
+    var labelSubs: [String: NotePart]?
+    var tone: String?
+    /// A compaction's sizes (web/stepnote.ts): "{before} → {after} tokens" with its vars, set by the server.
+    var sizeKey: String?
+    var sizeVars: [String: String]?
+    /// A command the person ran from a card: its output, and `where` "mac" when it ran on the computer (with who
+    /// approved it).
+    var output: String?
+    var `where`: String?
+    var approvedBy: String?
     var kv: [ArgRow]?
     var cmd: String?
     var running: Bool?
     var added: Int?
     var removed: Int?
+    /// A subagent's step: its progress (StepSub.swift, web/stepsub.ts).
+    var sub: StepSub?
+    /// The step list's bookkeeping and tool loading (web/toolitem.ts QUIET_TOOLS): no step in the chat.
+    var quiet: Bool?
+    /// A server-folded finished turn placeholder (GET /api/tasks/:id/events?folded=1): loads on demand via `?fold=<foldId>`.
+    var foldId: String?
+    var ms: Double?
+    var stopped: Bool?
+    var count: Int?
+    var from: String?
+    var to: String?
+    var files: [String]?
     struct LabelPart: Codable, Equatable { var key: String; var vars: [String: String]? }
+    /// A part of a note (web/noteitem.ts NotePart): its key, vars and subs.
+    struct NotePart: Codable, Equatable { var key: String; var vars: [String: String]? = nil; var subs: [String: NotePart]? = nil }
     struct ToolSource: Codable, Equatable { var name: String }
     /// One line of an opened step (web/toolitem.ts ArgRow): `d` its depth, `label` a sub-step's label (with `sub`).
     struct ArgRow: Codable, Equatable {
@@ -586,7 +633,8 @@ struct ChatEvent: Codable, Identifiable, Equatable {
         var label: RowLabel?
         struct RowLabel: Codable, Equatable { var key: String; var vars: [String: String]?; var sub: LabelPart? }
     }
-    /// A decision stack (kind "stack", server/stack.ts; Stack.swift): its title and cards. `closed` says why it closed.
+    /// A decision stack (kind "stack", server/stack.ts; Stack.swift): its title and cards (a visual's title too,
+    /// LinkCard.swift). `closed` says why it closed.
     var title: String?
     var cards: [StackCard]?
     struct TaskRef: Codable, Equatable { var id: String; var title: String }
@@ -640,6 +688,11 @@ struct ChatEvent: Codable, Identifiable, Equatable {
             placeholder = try? decoder.container(keyedBy: CodingKeys.self).decodeIfPresent(String.self, forKey: .placeholder)
         }
     }
+
+    /// The event as a typed item (shared/contracts/chatitem.schema.json, Gen/ChatItem.swift), sent next to the older
+    /// fields. Decoded only for now: the views still read the older fields. A broken or unknown item reads as
+    /// `.unknown` and never fails the chat.
+    var item: ChatItem?
 
     var date: Date { Date(timeIntervalSince1970: at / 1000) }
 }
@@ -854,6 +907,8 @@ struct Me: Codable, Equatable {
     var addsAccounts: Bool? // the app adds Claude accounts and provider keys here (a single computer or a shared server); nil from an older server: shared server only
     var incognito: Bool? // this server can run incognito tasks: New task shows the switch
     var workingChip: Bool // the person's "Working as its own chip" in the task list
+    var chatSteps: String? // "Steps in the chat" in effect: fold, all or hide (web/turnfold.ts); nil from an older server: fold
+    var chatStepsSet: String? // the person's own choice; nil: the default (Hide steps while Developer tools are off)
     var voice: Bool? // the person's voice input switch (the mic); nil from an older server: on
     var language: String? // the person's UI language, "en" or "de" (web/i18n.ts, I18n.swift); nil from an older server
     var namesInAppLanguage: Bool? // new tasks are named in the app's language (the web's Settings › Sessions › New tasks); nil: the server does not send it yet, the switch stays hidden
@@ -1444,13 +1499,20 @@ struct API {
         if let before, let q = before.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) { path += "?before=\(q)" }
         return try JSONDecoder().decode(ArchivePage.self, from: await send(path, timeout: 15))
     }
-    func events(_ id: String) async throws -> [ChatEvent] { try JSONDecoder().decode([ChatEvent].self, from: await send("/api/tasks/\(id)/events")) }
+    func events(_ id: String, folded: Bool = false) async throws -> [ChatEvent] {
+        try JSONDecoder().decode([ChatEvent].self, from: await send("/api/tasks/\(id)/events\(folded ? "?folded=1" : "")"))
+    }
     /// The chat's poll: `etag` is the chat the view has; nil `events` means it did not change (a 304 without a body, the
     /// usual answer while nothing happens), so the phone neither downloads nor decodes the whole chat every 2.5 s.
-    func events(_ id: String, etag: String?) async throws -> (events: [ChatEvent]?, etag: String?) {
-        let r = try await exchange("/api/tasks/\(id)/events", ifNoneMatch: etag)
+    func events(_ id: String, etag: String?, folded: Bool = false) async throws -> (events: [ChatEvent]?, etag: String?) {
+        let r = try await exchange("/api/tasks/\(id)/events\(folded ? "?folded=1" : "")", ifNoneMatch: etag)
         if r.notModified { return (nil, r.etag ?? etag) }
         return (try Perf.interval("chat decode") { try JSONDecoder().decode([ChatEvent].self, from: r.data) }, r.etag)
+    }
+    /// The hidden events of one server-folded finished turn (loaded on demand when the user expands the fold).
+    func foldEvents(_ id: String, fold: String) async throws -> [ChatEvent] {
+        let q = fold.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? fold
+        return try JSONDecoder().decode([ChatEvent].self, from: await send("/api/tasks/\(id)/events?fold=\(q)"))
     }
     /// The person's projects and which chat is in which (Projects.swift). Older servers answer 404: then nil.
     func projects() async throws -> ProjectsInfo? {
@@ -1705,6 +1767,14 @@ struct API {
     func setWorkingChip(on: Bool) async throws -> Bool {
         let r = try JSONDecoder().decode(MacAuto.self, from: await send("/api/settings/working-chip", method: "POST", body: ["on": on], timeout: 15))
         return r.on
+    }
+    /// "Steps in the chat", the person's own setting on the server (settings.ts); nil: back to the default. Answers the
+    /// mode in effect.
+    func setChatSteps(_ mode: String?) async throws -> String {
+        struct R: Decodable { var effective: String }
+        let v: Any = mode.map { $0 as Any } ?? NSNull()
+        let r = try JSONDecoder().decode(R.self, from: await send("/api/settings/chat-steps", method: "POST", body: ["mode": v], timeout: 15))
+        return r.effective
     }
     /// Voice input (the mic here, ⌃⌥R and hold fn on the Mac), the person's own setting on the server (settings.ts).
     func setVoice(on: Bool) async throws -> Bool {

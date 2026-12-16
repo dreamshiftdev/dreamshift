@@ -1,7 +1,7 @@
 import XCTest
 @testable import Taskdesk
 
-/// The chat's steps (ToolSteps.swift): every case of web/toolgroup.cases.json (the same cases web/toolgroup.test.ts and
+/// The chat's steps (ToolSteps.swift): every case of shared/feed/toolgroup.cases.json (the same cases shared/feed/toolgroup.test.ts and
 /// Android's ToolGroupsTest run), the labels in the app's language, and tool events as the phone listener sends them.
 final class ToolStepsTests: XCTestCase {
     struct Cases: Decodable { var cases: [Case] }
@@ -28,7 +28,7 @@ final class ToolStepsTests: XCTestCase {
     struct ArgCases: Decodable { var cases: [ArgCase] }
     struct ArgCase: Decodable { var name: String; var rows: [ChatEvent.ArgRow]; var en: [String] }
 
-    /// web/toolargs.cases.json: the lines of an opened step from the rows the server sends.
+    /// shared/items/toolargs.cases.json: the lines of an opened step from the rows the server sends.
     func testArgLines() throws {
         let url = try XCTUnwrap(Bundle(for: ToolStepsTests.self).url(forResource: "toolargs.cases", withExtension: "json"))
         let cases = try JSONDecoder().decode(ArgCases.self, from: Data(contentsOf: url)).cases
@@ -43,7 +43,7 @@ final class ToolStepsTests: XCTestCase {
         let german = L10n.loadGerman(bundle: Bundle(for: L10n.self))
         let de: (String, [String: Any]) -> String = { translate(.de, $0, $1, german: german) }
         let steps = [ToolSteps.Step(act: "read", labelKey: "Read {file}"), ToolSteps.Step(act: "read", labelKey: "Read {file}"), ToolSteps.Step(act: "command", labelKey: "Ran {command}"), ToolSteps.Step(act: "agent")]
-        XCTAssertEqual(ToolSteps.text(steps, lang: .de, translate: de), "2 Dateien gelesen, Befehl ausgeführt und 1 weitere")
+        XCTAssertEqual(ToolSteps.text(steps, lang: .de, translate: de), "2 Dateien gelesen, Befehl ausgeführt und 1 mehr")
     }
 
     /// Tool events as server/mobile.ts slimEvents sends them: the item model, short args, the command and the output.
