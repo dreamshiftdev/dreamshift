@@ -45,7 +45,7 @@ import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
 import { useModels } from "./Models.tsx";
 import { providerOf } from "./provideraccount.ts";
-import { creditBalance, creditFallbacks, freeFallbacks } from "./defaultModel.ts";
+import { creditBalance, isCreditOffer, limitOffers } from "./defaultModel.ts";
 import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
 import { HANDOVER_EVENT, handoverShown, proposalShown } from "./takeover.ts";
@@ -1566,16 +1566,17 @@ export function Chat(props: {
     return () => window.removeEventListener(HANDOVER_EVENT, on);
   }, []);
   const actions = useContext(TaskActions);
-  const { providers } = useModels();
+  const { providers, order: providerOrder, modes: providerModes } = useModels();
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
   useEffect(() => {
     setSwitchingTo(null);
   }, [task.id, task.pending, task.provider]);
   const canSwitchModel = task.pending === "limit" && task.status === "input" && !task.incognito && !task.limitLogin && canDo(task, "model");
   const awayPlace = !!task.place && task.place !== "mac";
-  const freeOffers = useMemo(() => (canSwitchModel ? freeFallbacks(providers, task.provider, undefined, awayPlace) : []), [canSwitchModel, providers, task.provider, awayPlace]);
-  const creditOffers = useMemo(() => (canSwitchModel ? creditFallbacks(providers, task.provider, undefined, awayPlace) : []), [canSwitchModel, providers, task.provider, awayPlace]);
-  const fallbackOffers = freeOffers.length > 0 ? freeOffers : creditOffers;
+  // The approval to go on elsewhere: every provider with room, in the person's one order (the first is where Taskdesk stopped).
+  const fallbackOffers = useMemo(() => (canSwitchModel ? limitOffers(providers, task.provider, providerOrder, providerModes, undefined, awayPlace) : []), [canSwitchModel, providers, task.provider, providerOrder, providerModes, awayPlace]);
+  // Only paid-per-use offers left: the banner says so.
+  const creditOffers = fallbackOffers.length > 0 && fallbackOffers.every(isCreditOffer) ? fallbackOffers : [];
   const currentProviderName = useMemo(
     () => providerOf(task.provider, providers)?.name ?? (task.provider || "Claude"),
     [providers, task.provider],
@@ -3007,7 +3008,7 @@ export function Chat(props: {
               </span>
               <div className="limit-banner-acts">
                 {fallbackOffers.map((p, i) => {
-                  const bal = creditOffers.length > 0 ? creditBalance(p.status) : null;
+                  const bal = isCreditOffer(p) ? creditBalance(p.status) : null;
                   return (
                     <Button
                       key={p.id}

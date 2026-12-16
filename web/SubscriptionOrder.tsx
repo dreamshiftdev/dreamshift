@@ -11,6 +11,7 @@ import {
 } from "react";
 import { api, logoKey, type Fallback, type ProviderStatus, type SwitchMode } from "./api.ts";
 import { Logo } from "./Logo.tsx";
+import { refreshModels } from "./Models.tsx";
 import { I } from "./icons.tsx";
 import { RowMenu } from "./RowMenu.tsx";
 import { moveInOrder } from "./team.ts";
@@ -111,7 +112,7 @@ export function useSubscriptionOrder({ providers, claudeReady, rev, claudeRoom, 
       ),
     );
     api.saveSettings({ fallback: next }).then(
-      () => (onSaved(`${what}.`), load()),
+      () => (onSaved(`${what}.`), load(), void refreshModels()),
       (e) => (setFb(was), setSubs(wasSubs), onError(e)),
     );
   };
@@ -139,7 +140,7 @@ export function useSubscriptionOrder({ providers, claudeReady, rev, claudeRoom, 
     setFb(next);
     record(what, () => (setModes(was), setFb(wasFb), api.saveSettings({ fallback: { modes: wasFb.modes ?? {} } }).then(load)));
     api.saveSettings({ fallback: { modes: next.modes } }).then(
-      () => (onSaved(`${what}.`), load()),
+      () => (onSaved(`${what}.`), load(), void refreshModels()),
       (e) => (setModes(was), setFb(wasFb), onError(e)),
     );
   };
