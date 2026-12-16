@@ -56,7 +56,7 @@ import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { joinSaid, type Dictated } from "./voicetext.ts";
 import { I } from "./icons.tsx";
 import { ROW_WORD_TEXT, rowKind, rowMark, rowMarkText, rowWord } from "./rowstatus.ts";
-import { BotFace, followBotPointer, startBotRowHover, stopBotPointer, stopBotRowHover } from "./BotFace.tsx";
+import { BotFace, followBotPointer, startBotRowHover, stopBotPointer, stopBotRowHover, type BotAlert } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
 import { agoText } from "./ago.ts";
 import { splitIssueKey } from "./issuekey.ts";
@@ -8215,7 +8215,13 @@ export function App() {
           {isCurrentChat && <span className="srow-selection" aria-hidden="true" />}
           {t.bot ? (
             <span className="srow-face" aria-hidden="true">
-              <BotFace state={expression(t)} face={face || "🤖"} size={32} rowHover />
+              <BotFace
+                state={expression(t)}
+                alert={(mark === "question" || mark === "error" || mark === "limit" || mark === "passkey" ? mark : null) as BotAlert}
+                face={face || "🤖"}
+                size={28}
+                rowHover
+              />
             </span>
           ) : offeredToMe(t, myId()) ? <span className="srow-offer-mark" aria-hidden="true"><I.handover /></span> : <StatusMark className="row-mark" state={mark} label={markText} title={markText} />}
           <span className="srow-text">
@@ -8246,7 +8252,6 @@ export function App() {
             </span>
           )}
           {((t.bot && anyTimerRow) || (t.busy && t.turnStartedAt && !t.placeWait)) && <span className="srow-col srow-tm">{t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}</span>}
-          {t.bot && (mark === "question" || mark === "error" || mark === "limit" || mark === "passkey") && <StatusMark className="row-mark" state={mark} label={markText} title={markText} />}
           {t.channel === "inbox" && inboxSourceOf.get(t.id) && (
             <span className="srow-col srow-chan">
               <InboxBadge channel={inboxSourceOf.get(t.id)!.channel} connector={inboxSourceOf.get(t.id)!.connector} account={inboxSourceOf.get(t.id)!.account} small />
@@ -8571,7 +8576,7 @@ export function App() {
                       onPointerCancel: stopBotPointer,
                       label: (
                         <>
-                          <BotFace face="g:smile" size={19} rowHover />
+                          <BotFace face="g:smile" size={21} mascot rowHover />
                           {tr("Bots")}
                         </>
                       ),
@@ -8918,6 +8923,19 @@ export function App() {
               <I.plus />
               <span>{tr("New Bot")}</span>
             </Button>
+            <Button
+              variant="ghost"
+              size={phone ? "md" : "sm"}
+              className="side-bots-btn side-bots-folder-btn"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                setNewBotFolderAt({ x: r.left, y: r.top });
+              }}
+              aria-label={tr("New folder")}
+              tip={tr("New folder")}
+            >
+              <I.folderPlus />
+            </Button>
           </div>
         )}
         {!loaded && (botsMode || !phone) && <SidebarDrawersSkeleton botsMode={botsMode} />}
@@ -9093,7 +9111,7 @@ export function App() {
                 onPointerCancel={stopBotPointer}
               >
                 <span className="pt-icon">
-                  <BotFace face="g:smile" size={19} rowHover />
+                  <BotFace face="g:smile" size={21} mascot rowHover />
                   {loaded && botsNeedCount > 0 && <span className="pt-badge">{botsNeedCount}</span>}
                 </span>
                 {tr("Bots")}

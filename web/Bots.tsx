@@ -20,7 +20,7 @@ import { Label } from "./components/ui/label.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { Page } from "./Page.tsx";
 import { FolderHead, MAX_FOLDER_DEPTH } from "./BotFolders.tsx";
-import { BotFace, FacePicker, faceText } from "./BotFace.tsx";
+import { botAlertOf, BotFace, FacePicker, faceText } from "./BotFace.tsx";
 import { agoText } from "./ago.ts";
 import { getMe, isMultiplayer, myId, personName } from "./team.ts";
 
@@ -166,7 +166,7 @@ function BotLine({ b, sub, pill, gear, onOpen, onSettings, query }: { b: BotStat
   return (
     <div className={`bot-line${b.needsYou ? " needs" : ""}`}>
       <Button variant="ghost" className="bot-line-open" onClick={onOpen}>
-        <span className="bot-face"><BotFace state={expression(b)} face={b.bot.face} /></span>
+        <span className="bot-face"><BotFace state={expression(b)} alert={botAlertOf(b)} face={b.bot.face} /></span>
         <span className="bot-line-name">
           <b><Highlight text={b.bot.name} query={query} /></b>
           {sub && <span className="bot-sub">{sub}</span>}

@@ -4,7 +4,7 @@ import { expression } from "./botface.ts";
 import { ariaKeys } from "./keys.ts";
 import { botTitleText } from "./botface.ts";
 import { ChatGraph, useChatGraph } from "./BotGoal.tsx";
-import { BotFace, followBotPointer, stopBotPointer } from "./BotFace.tsx";
+import { botAlertOf, BotFace, followBotPointer, stopBotPointer } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { dropRef, goneRefs, imageRef, insertRef, refParts, splitAttachments } from "./imagerefs.ts";
 import { DictationState, HoldBar, useDictationBox, useHoldMark, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceRetryKey } from "./Voice.tsx";
@@ -2989,7 +2989,7 @@ export function Chat(props: {
             aria-expanded={props.botDetailsExpanded}
             aria-controls={props.botDetailsExpanded ? `bot-details-${task.id}` : undefined}
             tip={tr("Bot details")}>
-            <span className="title-face title-bot"><BotFace size={30} state={expression(task)} face={titleBot.face} rowHover /></span>
+            <span className="title-face title-bot"><BotFace size={30} state={expression(task)} alert={botAlertOf(task)} face={titleBot.face} rowHover /></span>
             <span className="bot-title-name">{titleBot.name}</span>
             <I.chevronDown />
           </Button>
@@ -3022,7 +3022,7 @@ export function Chat(props: {
             >
               {task.channel === "whatsapp" && <span className="title-face"><BotFace face="g:smile:green" /></span>}
               {task.channel === "inbox" && task.title === "Inbox manager" && <span className="title-face"><BotFace face="g:inbox:blue" /></span>}
-              {!task.channel && task.bot && <span className="title-face title-bot"><BotFace size={34} state={expression(task)} face={task.bot.face} /></span>}
+              {!task.channel && task.bot && <span className="title-face title-bot"><BotFace size={34} state={expression(task)} alert={botAlertOf(task)} face={task.bot.face} /></span>}
               {task.channel === "whatsapp" ? tr("Personal Assistant") : task.channel === "inbox" && task.title === "Inbox manager" ? tr("Inbox manager") : botTitleText(serverText(task.title), task.bot)}
             </Button>
           )}
