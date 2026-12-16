@@ -283,7 +283,7 @@ function GoalDetailView({
   const trackingOn = isGoalTrackingActive(task, goal);
   const job = goalJobOf(task, goal);
   const shownInChat = !chatGraph.hidden && chatGraph.goal?.id === goal.id;
-  const canShowInChat = valid.length > 1 && !task.channel;
+  const canShowInChat = goal.readings.length > 0 && !task.channel;
 
   const act = async (action: string, extra?: Record<string, unknown>) => {
     setBusy(true);
