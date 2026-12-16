@@ -15,6 +15,7 @@ paths:
   - "server/loophooks.ts"
   - "server/loophooks.test.ts"
   - "server/agentloop.test.ts"
+  - "server/agentloop-stream.test.ts"
   - "server/unsentloop.test.ts"
   - "web/vendors.ts"
   - "server/modelready.ts"
@@ -44,6 +45,8 @@ Provider account cards show the email returned by Codex account/read or stored b
 On shared servers each ready non-Claude provider account has an immutable source person and an independently assignable owner. Administrators set the owner and team grants in Models. A new or replaced identity starts private. Other members see only explicitly granted accounts and can use them for status, model listing, and task runs: for Antigravity and Codex, `deploy/taskdesk-as --shared-from <src>` copies only the source person's auth token into a private folder of the running member (written as that member via `setpriv`, never as root) while the task process still runs strictly as the member; for key-based providers, `readSharedKeyFor` resolves an explicitly granted member's key. Revoking a grant drops cached models immediately and stops shared execution.
 
 To resolve an account without starting a task, call POST /api/providers/:id/select-account with an optional account ID in pin. The service uses this member’s saved /account-order, then eligible owned and shared accounts. It checks grants again after the live provider and limit check. It returns account metadata or null.
+
+The loop treats a clean SSE EOF without either a finish reason or `[DONE]` as an interrupted response (#3855): `complete` retries it before any partial output or tool call is saved or executed. `server/agentloop-stream.test.ts` exercises recovery, exhausted retries and both completion markers.
 
 The loop command runner checks for Stop before spawning (including after the first Grep probe). Bash and Grep treat a signal exit as a failed tool call and keep partial output. Tests in `server/agentloop.test.ts`. A restart before a loop turn wrote its session file (it waited for `loopWindow`) left the model without the person's message: after the start that message goes to the model, not the restart note (`unsentLoopMessage` in `server/runner.ts`; test in `server/unsentloop.test.ts`).
 
