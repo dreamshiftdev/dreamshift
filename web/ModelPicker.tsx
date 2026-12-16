@@ -6,16 +6,18 @@
 // on this device (like T3's sticky options) and go with the next pick of that model. Pure rules in modelpicker.ts.
 import { ariaKeys } from './keys.ts';
 import { useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes } from 'react';
-import { api, logoKey, type Model, type ProviderStatus, type Task } from './api.ts';
+import { api, logoKey, type Model, type ProviderStatus, type RouteMode, type Task } from './api.ts';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
 import { Logo } from './Logo.tsx';
-import { barOptions, claudeOptions, columnOptions, currentValue, nextTraits, reasoningOf, triggerDetail, validTraits, type OptionDescriptor, type Traits } from './modeloptions.ts';
-import { FAV, favKey, foldAccounts, foldPicks, initialTab, kindTags, readRecents, rowsFor, saveRecent, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
+import { barOptions, claudeOptions, columnOptions, currentValue, levelLabel, nextTraits, reasoningOf, triggerDetail, validTraits, type OptionDescriptor, type Traits } from './modeloptions.ts';
+import { providerRank } from './vendors.ts';
+import { FAV, favKey, foldAccounts, foldPicks, forPlace, initialTab, kindTags, readRecents, routeModeOption, rowsFor, ROUTE_MODE_ID, ROUTE_MODE_INFO, saveRecent, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
 import { AUTO_PICK, isAutoPick, useModels, type Pick } from './Models.tsx';
-import { Badge, Chip, Segmented, Kbd } from './ui.tsx';
+import { Badge, Chip, Highlight, SearchEmpty, SearchField, Segmented, Kbd } from './ui.tsx';
+import { ModelPickerSkeleton } from './skeletons.tsx';
+import { accountLabel, accountOf, agentIdOf, providerOf } from './provideraccount.ts';
 import { Button as UiButton } from './components/ui/button.tsx';
-import { Input } from './components/ui/input.tsx';
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from './components/ui/popover.tsx';
 
 export const OPEN_MODEL_PICKER = 'taskdesk:model-picker';
@@ -39,6 +41,16 @@ const Flow = () => (
     <rect x="13" y="13" width="8" height="8" rx="2" />
   </svg>
 );
+/** The person's Automatic mode (Settings › AI providers): what an Automatic task without its own mode runs in. */
+let modeCache: RouteMode | null = null;
+function usePersonRouteMode(): RouteMode {
+  const [mode, setMode] = useState<RouteMode>(modeCache ?? 'balanced');
+  useEffect(() => {
+    api.settings().then((s) => setMode((modeCache = s.routeMode ?? 'balanced')), () => {});
+  }, []);
+  return mode;
+}
+
 /** The person's favourite models (Settings: `favorites`, the same on every device). */
 let favCache: Fav[] | null = null;
 const favSubs = new Set<() => void>();
@@ -70,9 +82,10 @@ function useFavorites(): [Fav[], (f: Fav) => void] {
 /** The options of a model: what the service says, else Claude's own table. */
 export function optionsOf(models: Model[], providers: ProviderStatus[], p: Pick): OptionDescriptor[] {
   if (isAutoPick(p)) return [];
-  const m = models.find((x) => x.provider === p.provider && x.id === p.model);
+  const prov = providerOf(p.provider, providers);
+  const m = models.find((x) => x.provider === (prov?.id ?? p.provider) && x.id === p.model);
   if (m?.options) return m.options;
-  const kind = providers.find((x) => x.id === p.provider)?.kind ?? (p.provider === 'claude' || !p.provider ? 'claude' : undefined);
+  const kind = prov?.kind ?? (p.provider === 'claude' || !p.provider ? 'claude' : undefined);
   return kind === 'claude' ? claudeOptions(p.model) : [];
 }
 
@@ -83,18 +96,21 @@ const OPEN_KEY = isMac ? OPEN_KEY_MAC : 'Ctrl+Shift+M'; // i18n-ignore: key name
 
 export function ModelPicker({
   models,
-  providers,
-  current,
+  providers: allProviders,
+  current: given,
   onPick,
   onClose,
   only,
   incognito,
+  place,
   auto,
   className = 'pick right',
   docked,
   traits,
   onTraits,
   focusEffort,
+  autoMode,
+  onAutoMode,
 }: {
   models: Model[];
   providers: ProviderStatus[];
@@ -105,6 +121,8 @@ export function ModelPicker({
   only?: string;
   /** An incognito task: only providers whose engine has an incognito box (caps.incognito), and no Automatic. */
   incognito?: boolean;
+  /** The task's place: a provider whose agent cannot run there shows as not ready, with the reason (forPlace). */
+  place?: string;
   /** Offer "Automatic" first (New task, New tasks use). */
   auto?: boolean;
   className?: string;
@@ -114,14 +132,26 @@ export function ModelPicker({
   onTraits?: (t: Traits) => void;
   /** Open with the focus on the Reasoning column (⌘⇧E). */
   focusEffort?: boolean;
+  /** Automatic's mode for this one task (Task.route.mode; none: the person's setting). With onAutoMode, the right
+   *  column shows Economy, Balanced and Quality while Automatic is picked. */
+  autoMode?: RouteMode;
+  onAutoMode?: (m: RouteMode, was: RouteMode) => void;
 }) {
   const tr = useT();
+  const { loaded: modelsLoaded } = useModels();
+  const providers = useMemo(() => forPlace(allProviders, place), [allProviders, place]);
+  // A task on one of an agent's accounts (`codex-3`) picks within its agent (provideraccount.ts); picking the agent keeps the account.
+  const agentId = isAutoPick(given) ? given.provider : agentIdOf(given.provider, providers);
+  const current = useMemo(() => (agentId === given.provider ? given : { ...given, provider: agentId }), [given, agentId]);
   const [allFavs, toggleFav] = useFavorites();
   const [q, setQ] = useState('');
   const [allRecents] = useState(readRecents);
   // Several accounts of one service (Codex, Antigravity, an ACP agent) show as one provider, like Claude's accounts.
   const visible = useMemo(() => providers.filter((p) => (!only || p.id === only) && (!incognito || (p.caps ? p.caps.incognito : p.id === 'claude')) && (p.ready || p.id === current.provider || models.some((m) => m.provider === p.id))), [providers, only, incognito, current.provider, models]);
-  const { shown: shownProviders, repOf, count } = useMemo(() => foldAccounts(visible, current.provider), [visible, current.provider]);
+  const folded = useMemo(() => foldAccounts(visible, current.provider), [visible, current.provider]);
+  const { repOf, count } = folded;
+  // The rail and Favorites go in the same order as Settings: Claude, OpenAI, Google, Grok, then the rest (vendors.ts; the sort is stable).
+  const shownProviders = useMemo(() => [...folded.shown].sort((a, b) => providerRank(a) - providerRank(b)), [folded.shown]);
   const favs = useMemo(() => foldPicks(allFavs, repOf), [allFavs, repOf]);
   const recents = useMemo(() => foldPicks(allRecents, repOf), [allRecents, repOf]);
   const [tab, setTab] = useState<string>(() => initialTab({ providers: shownProviders, favs, recents, current, only, auto }));
@@ -132,7 +162,8 @@ export function ModelPicker({
   const column = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLDivElement>(null);
 
-  const rows = useMemo(() => rowsFor({ models, providers: shownProviders, favs, recents, tab, q, open, auto: !!auto && !only && !incognito, current }), [models, shownProviders, favs, recents, tab, q, open, auto, only, incognito, current]);
+  const automaticLabel = tr('Automatic');
+  const rows = useMemo(() => rowsFor({ models, providers: shownProviders, favs, recents, tab, q, open, auto: !!auto && !only && !incognito, automaticLabel, current }), [models, shownProviders, favs, recents, tab, q, open, auto, only, incognito, automaticLabel, current]);
   const tags = useMemo(() => kindTags(shownProviders), [shownProviders]);
   const pickable = rows.filter((r): r is Extract<PickRow, { kind: 'model' }> => r.kind === 'model');
   const name = (id: string) => (shownProviders.find((p) => p.id === id) ?? providers.find((p) => p.id === id))?.name ?? id;
@@ -192,9 +223,15 @@ export function ModelPicker({
 
   const toggleMore = (provider: string) => setOpen((s) => { const n = new Set(s); if (n.has(provider)) n.delete(provider); else n.add(provider); return n; });
 
-  const opts = optionsOf(models, providers, current);
-  const shownTraits = validTraits(opts, traits);
+  const personMode = usePersonRouteMode();
+  const autoCol = isAutoPick(current) && !!onAutoMode;
+  const opts = autoCol ? [routeModeOption(personMode)] : optionsOf(models, providers, current);
+  const shownTraits = autoCol ? { [ROUTE_MODE_ID]: autoMode ?? personMode } : validTraits(opts, traits);
   const setTrait = (id: string, v: string | boolean) => {
+    if (autoCol) {
+      if (id === ROUTE_MODE_ID && typeof v === 'string') onAutoMode?.(v as RouteMode, autoMode ?? personMode);
+      return;
+    }
     const next = nextTraits(opts, shownTraits, id, v);
     saveSticky(current, next);
     onTraits?.(next);
@@ -232,16 +269,12 @@ export function ModelPicker({
       )}
       <div className="mp-main">
         <div className="mp-listcol">
-          <div className="mp-search">
-            <span className="mp-search-icon"><I.search /></span>
-            <Input
-              bare
+            <SearchField
+              className="mp-search"
               ref={input}
-              placeholder={tabProvider && tabProvider.kind !== 'claude' ? tr('Search models, or type a model id') : tr('Search models...')}
+              placeholder={tabProvider && tabProvider.kind !== 'claude' ? tr('Search models, or type a model id') : tr('Search models')}
               value={q}
-              spellCheck={false}
-              aria-label={tr('Search models')}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={setQ}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing) return;
                 if (e.key === 'ArrowDown') setActive((a) => Math.min(rows.length - 1, a + 1));
@@ -250,8 +283,7 @@ export function ModelPicker({
                   const r = rows[active];
                   if (r?.kind === 'model') pick(r);
                   else if (r?.kind === 'more') toggleMore(r.provider);
-                } else if (e.key === 'Escape') onClose();
-                else if ((e.key === 'ArrowLeft' && !q) || (e.key === 'Tab' && e.shiftKey)) {
+                } else if ((e.key === 'ArrowLeft' && !q) || (e.key === 'Tab' && e.shiftKey)) {
                   const b = rail.current?.querySelector<HTMLButtonElement>('.mp-rail-btn.sel') ?? rail.current?.querySelector<HTMLButtonElement>('.mp-rail-btn');
                   if (!b) return;
                   b.focus();
@@ -265,9 +297,11 @@ export function ModelPicker({
                 e.nativeEvent.stopImmediatePropagation();
               }}
             />
-          </div>
           <div className="mp-list" ref={list} role="listbox">
-            {rows.length === 0 && <div className="mp-empty">{tab === FAV && !q ? tr('No favorites yet') : tr('No models found')}</div>}
+            {rows.length === 0 && !modelsLoaded && <ModelPickerSkeleton rows={5} label={tr('Loading…')} />}
+            {rows.length === 0 && modelsLoaded && (q.trim()
+              ? <SearchEmpty query={q} things={tr('models')} onClear={() => setQ('')} />
+              : <div className="mp-empty">{tab === FAV ? tr('No favorites yet') : tr('No models found')}</div>)}
             {rows.map((r, i) => {
               if (r.kind === 'more')
                 return (
@@ -282,11 +316,11 @@ export function ModelPicker({
                 <div key={`${r.typed ? 't' : ''}${r.provider}/${r.id}`} className={`mp-row${i === active ? ' on' : ''}`} role="option" aria-selected={sel}
                   onMouseEnter={() => setActive(i)} onClick={() => pick(r)} aria-keyshortcuts={ariaKeys(num <= 9 && `⌘${num}`)}>
                   <span className="mp-row-icon">{r.provider === 'auto' ? <I.repeat /> : <Logo kind={kindOf(r.provider)} size={16} />}</span>
-                  <span className="mp-row-name" title={r.label}>{r.provider === 'auto' ? tr(r.label) : r.label}</span>
+                  <span className="mp-row-name" title={r.label}><Highlight text={r.provider === 'auto' ? tr(r.label) : r.label} query={q} /></span>
                   {r.isDefault && <span className="mp-row-sub">{tab === FAV && !q ? tr('Recommended') : tr('Default')}</span>}
                   {r.recent && tab === FAV && !q && !r.isDefault && <span className="mp-row-sub">{tr('Last used')}</span>}
                   {sel && <span className="mp-row-check"><I.check /></span>}
-                  {(q || tab === FAV) && r.provider !== 'auto' && !r.typed && <span className="mp-row-sub">{name(r.provider)}</span>}
+                  {(q || tab === FAV) && r.provider !== 'auto' && !r.typed && <span className="mp-row-sub"><Highlight text={name(r.provider)} query={q} /></span>}
                   <span className="mp-row-end">
                     {r.provider !== 'auto' && !r.typed && (
                       <Btn className={`mp-star${fav ? ' fav' : ''}`} aria-label={fav ? tr('Remove from favorites') : tr('Add to favorites')} data-tip={fav ? tr('Remove from favorites') : tr('Add to favorites')}
@@ -351,7 +385,7 @@ function EffortColumn({ refEl, options, traits, modelLabel, onSet, onBack }: { r
       .map((o) => (
         <Btn key={o.id} className={`mp-level${o.id === v ? ' sel' : ''}`} data-tip={o.description} onClick={() => onSet(d.id, o.id)}>
           <span>{tr(o.label)}</span>
-          {o.isDefault && <Badge size="sm" className="mp-level-rec">{tr('Recommended')}</Badge>}
+          {o.isDefault && <Badge size="sm" className="mp-level-rec">{d.id === ROUTE_MODE_ID ? tr('Default') : tr('Recommended')}</Badge>}
           {o.id === v && <span className="mp-level-check"><I.check /></span>}
         </Btn>
       ));
@@ -421,16 +455,26 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
   // button. A virtual anchor: Radix measures it each time it places the popup.
   const btn = useRef<HTMLButtonElement>(null);
   const frame = useRef({ getBoundingClientRect: () => (btn.current?.closest('.composer') ?? btn.current)?.getBoundingClientRect() ?? new DOMRect() });
-  const current: Pick = task.route && !task.provider ? AUTO_PICK : { provider: task.provider || 'claude', model: task.model };
-  const real: Pick = { provider: task.provider || 'claude', model: task.model };
+  const current: Pick = task.route ? AUTO_PICK : { provider: task.provider || 'claude', model: task.model };
+  // A task on one of an agent's accounts (`codex-3`) shows as its agent; the account's email is in the tooltip.
+  const real: Pick = { provider: agentIdOf(task.provider, providers), model: task.model };
+  const account = accountOf(task.provider, providers);
   const opts = optionsOf(models, providers, real);
-  const detail = triggerDetail(opts, task.traits);
+  const reasoning = reasoningOf(opts);
+  const effectiveTraits = task.route?.effort && reasoning && task.traits?.[reasoning.id] === undefined ? { ...task.traits, [reasoning.id]: task.route.effort } : task.traits;
+  // An Automatic task with its own mode shows the mode ("Quality") alongside the routed model's reasoning level.
+  const ownMode = task.route?.mode;
+  // While Automatic is still picking ("Automatic · picking…") there is no model yet, so no level either: it shows once
+  // the pick is made.
+  const picking = task.route?.pick === 'pending';
+  const effortDetail = picking ? '' : (triggerDetail(opts, effectiveTraits) || (task.route?.effort ? levelLabel(task.route.effort) : ''));
+  const detail = [ownMode ? ROUTE_MODE_INFO[ownMode].label : '', effortDetail].filter(Boolean).join(' · ');
   const detailParts = detail?.split(' · ') ?? [];
   const iconOnlyDetails = new Set(['Fast', 'Ultracode']);
   const visibleDetail = detailParts.filter((w) => !iconOnlyDetails.has(w)).map((w) => tr(w)).join(' · ');
   const iconDetail = detailParts.filter((w) => iconOnlyDetails.has(w)).map((w) => tr(w)).join(' · ');
-  // The model's own name (T3: the icon says the provider); Automatic keeps its "· Auto".
-  const shortName = task.route && !task.provider ? taskLabel(task) : (models.find((m) => m.provider === real.provider && m.id === real.model)?.label ?? taskLabel(task));
+  // The model's own name (the icon says the provider); Automatic keeps its "· Auto".
+  const shortName = task.route ? taskLabel(task) : (models.find((m) => m.provider === real.provider && m.id === real.model)?.label ?? taskLabel(task));
 
   const triggerLabel = [shortName, visibleDetail, iconDetail].filter(Boolean).join(' ');
 
@@ -456,7 +500,7 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
         <PopoverAnchor virtualRef={frame} />
         <PopoverTrigger asChild>
         <Btn ref={btn} className={`mp-trigger${open ? ' open' : ''}`} aria-label={triggerLabel}
-          data-tip={`${taskLabel(task)}${detail ? ` · ${tr(detail)}` : ''} · ${OPEN_KEY}`}>
+          data-tip={`${taskLabel(task)}${account ? ` · ${accountLabel(account)}` : ''}${detail ? ` · ${tr(detail)}` : ''} · ${OPEN_KEY}`}>
           <Logo kind={providerKind(task.provider) ?? (task.provider || 'claude')} size={16} />
           <span className="mp-trigger-name">{shortName}</span>{' '}
           {detail && (
@@ -474,14 +518,17 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
               docked
               auto={!task.incognito}
               incognito={task.incognito}
+              place={task.place}
               focusEffort={open === 'effort'}
               models={models}
               providers={providers}
               current={current}
               traits={task.traits}
+              autoMode={task.route?.mode}
+              onAutoMode={(m, was) => void api.setRouteMode(task.id, m, was).catch(() => {})}
               onClose={() => setOpen(false)}
               onPick={(p, t) => {
-                if (p.provider !== current.provider || p.model !== current.model) void api.setModel(task.id, p.provider, p.model).catch(() => {});
+                if (p.provider !== (isAutoPick(current) ? current.provider : real.provider) || p.model !== current.model) void api.setModel(task.id, p.provider, p.model).catch(() => {});
                 if (isAutoPick(p)) return;
                 if (t && JSON.stringify(t) !== JSON.stringify(task.traits ?? {})) void api.setTraits(task.id, t, task.traits ?? {}).catch(() => {});
               }}

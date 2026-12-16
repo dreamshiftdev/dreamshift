@@ -163,6 +163,9 @@ test('providers: the Android app gets its own redirects', () => {
 
 test('call summary for the phone: tool and its first arguments, no account noise', () => {
   assert.equal(callSummary('search_drive_files', { user_google_email: 'x@y', query: 'Steuer 2025', page_size: 10 }), 'search_drive_files (query: Steuer 2025, page_size: 10)');
+  // Short enough for a Touch ID sheet: a list says how many, a long value is cut.
+  assert.equal(callSummary('batch_modify_gmail_message_labels', { thread_ids: ['a', 'b', 'c', 'd'], remove_label_ids: ['INBOX'] }), 'batch_modify_gmail_message_labels (thread_ids: 4 items, remove_label_ids: ["INBOX"])');
+  assert.equal(callSummary('send', { body: 'x'.repeat(80) }), `send (body: ${'x'.repeat(39)}…)`);
 });
 
 test('calls from before connectors come out in the new form (tool, ok/error)', async () => {
@@ -361,4 +364,22 @@ test('"Asks you" for a kit connector: a restart ends its accesses, open requests
   assert.deepEqual(again.kitAccountsOf('alice').map((a: { connector: string }) => a.connector), ['linear', 'notion']);
   again.approve('alice', open.id, undefined, undefined);
   assert.equal(again.getGrant(open.id)?.state, 'active');
+});
+
+test('an old request approved after 200 newer ones stays live, and can be ended', () => {
+  const a = fresh();
+  const ask = (taskId: string) => v.request({ person: 'alice', taskId, taskTitle: 'x', account: a, reason: 'read one mail' });
+  const old = ask('t-old');
+  for (let i = 0; i < 210; i++) v.deny('alice', ask(`t${i}`).id);
+  v.approve('alice', old.id, TOKEN, 3600);
+  assert.equal(v.activeGrant('t-old', a.id, 'read')?.id, old.id);
+  assert.equal(v.accessOf(old.id)?.token, TOKEN);
+  // The phone lists it, so the person can end it; of the others only the last 20.
+  assert.equal(v.grantsOf('alice').filter((g) => g.state === 'active')[0]?.id, old.id);
+  assert.equal(v.grantsOf('alice').length, 21);
+  assert.equal(v.endTaskGrants('t-old'), 1);
+  assert.equal(v.accessOf(old.id), null);
+  // Ended, it is as old as it is: the next save drops it.
+  ask('t-new');
+  assert.equal(v.getGrant(old.id), undefined);
 });

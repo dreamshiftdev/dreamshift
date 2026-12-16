@@ -84,6 +84,8 @@ echo "start $*" >> "$L/calls"
 user=$1 mode=$2 unit=$3; shift 3
 while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
 [ "$1" = -- ] && shift
+# A script as the person (the code snapshot before a turn, gitsnap.ts): plain bash.
+[ "$mode" = pty ] && exec bash "$@"
 FAKE_LOG=$L exec '${process.execPath}' '${fakeAgent}'
 `,
   { mode: 0o755 },
@@ -194,6 +196,42 @@ for (const fresh of [false, true]) {
   });
 }
 
+// The shutdown saves each task as still working: a Stop around that moment must win (#3399). In a process of its own, as
+// a drain cannot be taken back.
+test('Stop while the service shuts down ends the agent for good', () => {
+  execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import fs from 'node:fs';
+    import { send, stop, drain } from './runner.ts';
+    import { unitForTask } from './runas.ts';
+    import * as store from './store.ts';
+    import { until } from './testuntil.ts';
+    const held = ${JSON.stringify(path.join(log, 'held'))};
+    const working = async () => {
+      const t = store.createTask({ prompt: 'p', cwd: ${JSON.stringify(work)}, model: '', provider: 'kiro', owner: 'sam' });
+      void send(t.id, 'hold until restart', 'continue', 'person', undefined, { person: 'sam' });
+      await until('the prompt', () => fs.existsSync(held), 20_000);
+      fs.rmSync(held);
+      return t.id;
+    };
+    const [deleted, before, after] = [await working(), await working(), await working()];
+    await send(after, 'and also this', 'continue', 'person', undefined, { person: 'sam' });
+    stop(deleted);
+    store.deleteTask(deleted);
+    stop(before);
+    await drain(5000);
+    stop(after);
+    for (const id of [before, after]) {
+      const { busy, status, pending, relay, queue } = store.getTask(id);
+      const rows = store.getEvents(id).filter((e) => e.text === 'Stopped').length;
+      assert.deepEqual({ busy, status, pending, relay, queue, rows }, { busy: false, status: 'input', pending: 'stopped', relay: null, queue: [], rows: 1 });
+    }
+    assert.ok(store.getEvents(after).find((e) => e.text === 'and also this').queued);
+    await until('the unit stops', () => fs.readFileSync(${JSON.stringify(path.join(log, 'calls'))}, 'utf8').includes('stop ' + unitForTask(after)));
+    process.exit(0);
+  `], { cwd: import.meta.dirname, timeout: 60_000 });
+});
+
 test('recover: an ACP agent whose relay is gone resumes its session instead', async () => {
   fs.writeFileSync(path.join(log, 'gone'), '');
   fs.rmSync(path.join(log, 'prompts'), { force: true });
@@ -204,4 +242,46 @@ test('recover: an ACP agent whose relay is gone resumes its session instead', as
   const prompts = fs.readFileSync(path.join(log, 'prompts'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { sessionId: string; text: string });
   assert.ok(prompts.some((p) => p.sessionId === 'kiro-1' && /restarted while you were working/.test(p.text)), JSON.stringify(prompts));
   assert.deepEqual(store.getEvents(t.id).filter((e) => e.kind === 'error'), []);
+});
+
+// A message sent while the agent works waits for the next turn (this agent reads messages only between turns). A
+// restart in between must not leave it "Queued" for good once the agent has read it.
+test('recover: a message queued before the restart is no longer Queued once the agent reads it', async () => {
+  fs.rmSync(path.join(log, 'gone'), { force: true });
+  fs.rmSync(path.join(log, 'prompts'), { force: true });
+  const t = newTask();
+  store.flushTasks();
+  const held = path.join(log, 'held');
+  const out = path.join(log, 'message.json');
+  // Each life of the service is a process of its own.
+  const service = (script: string) => execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs';
+    import { send, drain, recover } from './runner.ts';
+    import * as store from './store.ts';
+    import { until } from './testuntil.ts';
+    const id = ${JSON.stringify(t.id)};
+    const prompts = ${JSON.stringify(path.join(log, 'prompts'))};
+    const message = () => store.getEvents(id).find((e) => e.kind === 'user' && e.text === 'and also this');
+    ${script}
+    store.flushTasks();
+    process.exit(0);
+  `], { cwd: import.meta.dirname, timeout: 30_000 });
+  service(`
+    void send(id, 'hold until restart', 'continue', 'person', undefined, { person: 'sam' });
+    await until('the first prompt', () => fs.existsSync(${JSON.stringify(held)}), 20_000);
+    await send(id, 'and also this', 'continue', 'person', undefined, { person: 'sam' });
+    if (!message().queued) throw new Error('the message is not queued');
+    if ((await drain(5000)).detached !== 1) throw new Error('did not detach');
+  `);
+  try {
+    service(`
+      recover();
+      await until('the agent reads it', () => fs.existsSync(prompts) && fs.readFileSync(prompts, 'utf8').includes('and also this'), 20_000);
+      await until('the turns end', () => !store.getTask(id).busy, 20_000);
+      fs.writeFileSync(${JSON.stringify(out)}, JSON.stringify(message()));
+    `);
+    assert.ok(!JSON.parse(fs.readFileSync(out, 'utf8')).queued, 'it no longer shows Queued');
+  } finally {
+    fs.rmSync(held, { force: true });
+  }
 });

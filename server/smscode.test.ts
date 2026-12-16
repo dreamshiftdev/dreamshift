@@ -164,6 +164,9 @@ test('at most a few requests per task in 10 minutes, and at most MAX_OPEN_PER_TA
 test('a fill that typed nothing keeps the code for the next call', async () => {
   const out = await flow.smsCode(ctx, { reason: 'Sign in to TK' }, deps());
   sms.approveSms('alice', out.waiting!, { code: CODE });
+  // Kept, not sent again: no second "sent from the phone" row or message to the agent (tools.ts).
+  const changes: string[] = [];
+  sms.onSmsChange((_r, change) => changes.push(change));
   const none = { ...deps(), fill: async (_p: string, _t: string, req: FillRequest) => {
     fills.push(req);
     return { ok: false, host: 'login.tk.de', filled: [], fields: { username: false, password: false, otp: false }, submitted: false, error: 'nofields' as const };
@@ -172,6 +175,7 @@ test('a fill that typed nothing keeps the code for the next call', async () => {
   assert.ok(miss.isError);
   assert.match(miss.text, /still waits/);
   assert.equal(sms.smsView('alice')[0].state, 'approved');
+  assert.deepEqual(changes, ['used', 'returned']);
   const hit = await flow.smsCode(ctx, {}, deps());
   assert.ok(!hit.isError, hit.text);
   assert.equal(fills.at(-1)!.otp, CODE);
@@ -185,4 +189,17 @@ test('a returned code still ends at its time limit', () => {
   assert.equal(sms.takeCode(req.id), CODE);
   assert.equal(sms.returnCode(req.id, CODE, t0 + sms.CODE_MS + 1), false);
   assert.equal(sms.smsView('alice')[0].state, 'used');
+});
+
+test('a task that ends while a fill runs does not get its code back', async () => {
+  await flow.smsCode(ctx, { reason: 'Sign in to TK' }, deps());
+  const [req] = sms.smsView('alice');
+  sms.approveSms('alice', req.id, { code: CODE });
+  // The task is handed over (or archived) while the fill looks for a field, and the fill finds none.
+  const ends = { ...deps(), fill: async () => (sms.endTaskSms('t1'), { ok: false, filled: [], fields: { username: false, password: false, otp: false }, submitted: false }) };
+  const out = await flow.smsCode(ctx, {}, ends as never);
+  assert.ok(out.isError);
+  assert.match(out.text, /used up/);
+  assert.equal(sms.approvedSms('t1', 'tk.de'), undefined);
+  assert.deepEqual(sms.heldCodes(), []);
 });

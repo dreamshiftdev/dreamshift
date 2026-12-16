@@ -54,12 +54,12 @@ function runKit(person: KitPerson, args: string[], opts: RunOpts = {}): Promise<
       clearTimeout(timer);
       opts.signal?.removeEventListener('abort', stop);
     };
-    child.stdout!.on('data', (d: Buffer) => {
-      if (stdout.length < MAX_OUT) stdout += d.toString();
-      opts.onStdout?.(d.toString());
+    child.stdout!.setEncoding('utf8').on('data', (d: string) => {
+      if (stdout.length < MAX_OUT) stdout += d;
+      opts.onStdout?.(d);
     });
-    child.stderr!.on('data', (d: Buffer) => {
-      if (stderr.length < 64 * 1024) stderr += d.toString();
+    child.stderr!.setEncoding('utf8').on('data', (d: string) => {
+      if (stderr.length < 64 * 1024) stderr += d;
     });
     child.on('error', (e) => {
       cleanup();
@@ -154,6 +154,8 @@ export type GatewayStatus = {
     level?: 'never' | 'approval';
     /** A Google account whose sign-in the kit keeps here: Taskdesk can sign it in again (googlesignin.ts). */
     loginable?: boolean;
+    /** A Microsoft account whose sign-in the kit keeps here: Taskdesk signs it in with a device code (msdevice.ts). */
+    codeLogin?: boolean;
     /** When it was last signed in through the browser, and for how many days at most (kit/lib/signin.mjs). */
     signedInAt?: string;
     maxAgeDays?: number;
@@ -161,10 +163,14 @@ export type GatewayStatus = {
     sealed?: boolean;
     /** A sign-in in the clear at "Asks you": Taskdesk seals it next (connseal.ts sealWaiting). */
     clear?: boolean;
+    /** Its names before a rename while sealed, newest last: Taskdesk moves the seal to this name (connseal.ts). */
+    was?: string[];
     /** Set by Taskdesk (logins.ts withSeal): sealed to devices of which none is linked now. */
     locked?: boolean;
     /** Set by Taskdesk (logins.ts withSeal): its unseal to "Fills at once" waits for an approval on a device. */
     unsealing?: boolean;
+    /** Set by Taskdesk (logins.ts withSeal): its last "Sign in again" failed while its old seal still works. */
+    signinFailed?: { error: string; at: string };
   }[];
 };
 /** A stored key (never its value): its service (Keychain style; `taskdesk` for connector keys), when it was stored, its last check. */
@@ -210,6 +216,9 @@ export async function gatewayStatus(person: KitPerson): Promise<GatewayStatus> {
       ...(c.loginable === true ? { loginable: true } : {}),
       ...(str(c.signedInAt) ? { signedInAt: str(c.signedInAt) } : {}),
       ...(typeof c.maxAgeDays === 'number' && c.maxAgeDays > 0 ? { maxAgeDays: c.maxAgeDays } : {}),
+      ...(c.sealed === true ? { sealed: true } : {}),
+      ...(c.clear === true ? { clear: true } : {}),
+      ...(Array.isArray(c.was) ? { was: c.was.filter((n): n is string => typeof n === 'string' && CONNECTOR_NAME.test(n)).slice(-5) } : {}),
     })),
   };
 }
@@ -335,9 +344,12 @@ export async function deleteKey(person: KitPerson, name: string): Promise<void> 
 }
 
 /** Starts a connector sign-in for the gateway. Returns the address to send the browser to. */
-export async function loginStart(person: KitPerson, name: string, redirect: string): Promise<{ url: string; expiresAt?: string }> {
+export async function loginStart(person: KitPerson, name: string, redirect: string, clientId?: string): Promise<{ url: string; expiresAt?: string }> {
   if (!CONNECTOR_NAME.test(name)) throw new KitError('No such connector.', null);
-  const j = (await kitJson(person, ['gateway', 'login', name, '--start', '--redirect', redirect])) as { url?: unknown; expiresAt?: unknown };
+  const args = ['gateway', 'login', name, '--start', '--redirect', redirect];
+  // The server's own client metadata document (CIMD), when it serves one at this address (signinreturn.ts).
+  if (clientId) args.push('--client-id', clientId);
+  const j = (await kitJson(person, args)) as { url?: unknown; expiresAt?: unknown };
   const url = str(j?.url);
   if (!url || !/^https:\/\//.test(url)) throw new KitError('taskdesk did not return a sign-in address.', null);
   rememberSignin(url, person.id, name);

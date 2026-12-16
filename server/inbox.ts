@@ -1,3 +1,7 @@
+// EXPERIMENTAL BETA — NOT READY TO USE:
+// The Inbox is an experimental beta feature and is NOT ready for general use. It is hidden by default for new users
+// and gated behind an explicit opt-in setting in Settings › App › Advanced (web/features.ts).
+//
 // The Inbox (docs/inbox.md): every message other people send the person, from every channel they connect, in one list,
 // worked with an agent per conversation. Taskdesk reads the channels itself, in code (server/inboxsync.ts with the kit's
 // lib/inboxsync.mjs: Gmail and Slack through the person's own connectors, every 2 minutes, no agent, no model call) and
@@ -18,9 +22,9 @@ import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast } from './store.ts';
 import { setAside } from './setaside.ts';
 import { AUTO_DEFAULT, cleanLevel, cleanState, keptThreads, lastOther, MAX_MESSAGES, MAX_THREADS, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
+import { searchParticipants } from '../web/inboxsearch.ts';
 
 export type { InboxData, InboxMessage, InboxSource, InboxThread } from '../web/inbox-rules.ts';
-import { cleanSplits, type InboxSplit } from '../web/inboxsplits.ts';
 
 const fileOf = (person: string | null) => (person ? path.join(DATA_DIR, 'people', person, 'inbox.json') : path.join(DATA_DIR, 'inbox.json'));
 const cache = new Map<string, InboxData>();
@@ -38,7 +42,7 @@ export function readInbox(person: string | null): InboxData {
   let data: InboxData = { v: 2, sources: [], threads: [], auto: { ...AUTO_DEFAULT } };
   try {
     const raw = JSON.parse(fs.readFileSync(fileOf(person), 'utf8')) as Partial<InboxData>;
-    data = { v: raw.v, agent: typeof raw.agent === 'string' ? raw.agent : undefined, ...(typeof raw.manager === 'string' ? { manager: raw.manager } : {}), ...(Array.isArray(raw.managerBatch) ? { managerBatch: raw.managerBatch.filter((x): x is string => typeof x === 'string') } : {}), ...(typeof raw.rules === 'string' && raw.rules.trim() ? { rules: raw.rules } : {}), sources: Array.isArray(raw.sources) ? raw.sources : [], threads: Array.isArray(raw.threads) ? raw.threads : [], auto: raw.auto && typeof raw.auto === 'object' ? raw.auto : { on: true }, ...(Array.isArray(raw.splits) && raw.splits.length ? { splits: raw.splits } : {}) };
+    data = { v: raw.v, agent: typeof raw.agent === 'string' ? raw.agent : undefined, ...(typeof raw.manager === 'string' ? { manager: raw.manager } : {}), ...(Array.isArray(raw.managerBatch) ? { managerBatch: raw.managerBatch.filter((x): x is string => typeof x === 'string') } : {}), ...(typeof raw.rules === 'string' && raw.rules.trim() ? { rules: raw.rules } : {}), sources: Array.isArray(raw.sources) ? raw.sources : [], threads: Array.isArray(raw.threads) ? raw.threads : [], auto: raw.auto && typeof raw.auto === 'object' ? raw.auto : { on: true } };
     // From before the Inbox manager: a conversation that already had its own agent or a draft counts as looked at
     // (its messages so far), so turning the manager on does not work through all of them again. Once.
     if (data.v !== 2) {
@@ -64,6 +68,9 @@ function save(person: string | null, data: InboxData) {
 }
 
 const str = (v: unknown, max = 400): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+/** A subject or a name: one line. An encoded mail header can carry a line break, and agents read these inside
+ *  Taskdesk's own messages (roundLine, inboxThreadNote), where a second line would read as Taskdesk's. */
+const line = (v: unknown, max: number) => str(typeof v === 'string' ? v.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ') : v, max);
 const num = (v: unknown): number | undefined => {
   if (typeof v === 'number' && Number.isFinite(v)) return v < 1e12 ? v * 1000 : v; // seconds (Slack, Telegram) or ms
   if (typeof v === 'string' && v.trim()) {
@@ -127,18 +134,6 @@ export function setRules(person: string | null, text: unknown): string {
   data.rules = v || undefined;
   save(person, data);
   return v;
-}
-
-// ---- Split inbox ----
-
-/** The person's own split tabs (web/inboxsplits.ts): checked by `cleanSplits`; null or [] goes back to the defaults. */
-export function setSplits(person: string | null, v: unknown): InboxSplit[] | null {
-  const data = readInbox(person);
-  const next = v === null || (Array.isArray(v) && !v.length) ? null : cleanSplits(v);
-  if (next) data.splits = next;
-  else delete data.splits;
-  save(person, data);
-  return next;
 }
 
 // ---- One session per conversation ----
@@ -309,7 +304,7 @@ function cleanMessage(m: Record<string, unknown>, i: number): InboxMessage | nul
   if (!text.trim() && !Array.isArray(m.files)) return null;
   return {
     id: str(m.id, 200) ?? `m${at}-${i}`,
-    from: str(m.from, 200) ?? 'Unknown',
+    from: line(m.from, 200) ?? 'Unknown',
     fromMe: m.fromMe === true,
     at,
     text,
@@ -340,16 +335,17 @@ export function upsertThread(person: string | null, body: Record<string, unknown
   const ext = str(body.ext, 400);
   if (!ext) throw new Error('ext is missing (the channel\'s own id of the conversation)');
   let t = data.threads.find((x) => x.source === source.id && x.ext === ext);
+  checkDraft(t, body.draft);
   const now = Date.now();
   if (!t) {
     t = { id: randomUUID().slice(0, 10), source: source.id, ext, people: [], messages: [], state: 'needs', updatedAt: now, unread: true };
     data.threads.push(t);
   }
-  if (body.subject !== undefined) t.subject = str(body.subject, 300);
-  if (body.title !== undefined) t.subject = str(body.title, 300);
+  if (body.subject !== undefined) t.subject = line(body.subject, 300);
+  if (body.title !== undefined) t.subject = line(body.title, 300);
   if (body.url !== undefined) t.url = str(body.url, 1000);
   if (body.summary !== undefined) t.summary = str(body.summary, 300);
-  if (Array.isArray(body.people)) t.people = body.people.filter((p): p is string => typeof p === 'string').map((p) => p.slice(0, 200)).slice(0, 30);
+  if (Array.isArray(body.people)) t.people = body.people.map((p) => line(p, 200)).filter((p): p is string => !!p).slice(0, 30);
   const known = new Set(t.messages.map((m) => m.id));
   if (Array.isArray(body.messages)) {
     const byId = new Map(t.messages.map((m) => [m.id, m]));
@@ -390,24 +386,43 @@ function settleStaleSend(t: InboxThread, now = Date.now()) {
   }
 }
 
+/** Throws when `draft` may not be set on `t`. Called before a write changes anything, so a refused write leaves the
+ *  thread as it was. A draft being sent is never changed (the send records the text it sent). */
+function checkDraft(t: InboxThread | undefined, draft: unknown) {
+  if (draft === undefined) return;
+  const sending = !!t?.draft && sendingNow(t.draft);
+  if (draft === null || draft === '') {
+    if (sending) throw new Error('It is being sent right now');
+    return;
+  }
+  const d = typeof draft === 'string' ? { text: draft } : (draft as Record<string, unknown>);
+  if (typeof d?.text !== 'string' || !d.text.slice(0, 20000).trim()) throw new Error('draft text is empty');
+  if (sending) throw new Error('It is being sent right now');
+}
+
 function setDraftOn(t: InboxThread, draft: unknown, by: 'agent' | 'person') {
+  checkDraft(t, draft);
   settleStaleSend(t);
   if (draft === null || draft === '') {
-    if (t.draft && sendingNow(t.draft)) throw new Error('It is being sent right now');
     t.draft = undefined;
     if (t.state === 'draft') t.state = 'needs';
     return;
   }
   const d = typeof draft === 'string' ? { text: draft } : (draft as Record<string, unknown>);
-  const text = typeof d?.text === 'string' ? d.text.slice(0, 20000) : '';
-  if (!text.trim()) throw new Error('draft text is empty');
-  // A draft being sent is never changed (the send records the text it sent). A draft the person edited is never
-  // overwritten by the agent's next sync, unless the agent says `replace`.
-  if (t.draft && sendingNow(t.draft)) throw new Error('It is being sent right now');
+  const text = (d.text as string).slice(0, 20000);
+  // A draft the person edited is never overwritten by the agent's next sync, unless the agent says `replace`.
   if (by === 'agent' && t.draft?.by === 'person' && t.draft.state === 'ready' && d.replace !== true) return;
   t.draft = { text, at: Date.now(), by, state: 'ready', note: str(d.note, 300), to: str(d.to, 400) ?? t.draft?.to };
   if (t.state === 'needs' || t.state === 'done') t.state = 'draft';
 }
+
+/** The list leaves out all but the newest message of each thread (a thread opens with GET /api/inbox/threads/:id). */
+export const briefThread = (t: InboxThread) => ({
+  ...t,
+  messages: t.messages.slice(-1),
+  count: t.messages.length,
+  searchParticipants: t.messages.length > 1 ? searchParticipants(t.messages) : undefined,
+});
 
 export function findThread(person: string | null, id: string): InboxThread | undefined {
   return readInbox(person).threads.find((t) => t.id === id);
@@ -417,6 +432,7 @@ export function updateThread(person: string | null, id: string, body: Record<str
   const data = readInbox(person);
   const t = data.threads.find((x) => x.id === id);
   if (!t) throw new Error('No such thread');
+  checkDraft(t, body.draft);
   if (body.state !== undefined) t.state = cleanState(body.state);
   if (body.summary !== undefined) t.summary = str(body.summary, 300);
   if (body.unread !== undefined) t.unread = body.unread === true;

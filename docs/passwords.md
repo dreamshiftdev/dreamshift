@@ -25,10 +25,10 @@ vault's token (`tdv_…`). The level decides where that token is:
 | Level | Where the key is | Agents |
 | --- | --- | --- |
 | Fills at once (`free`) | the service-only store (`tokenstore.ts`), like a free 1Password vault | fill at once |
-| Asks you (`approval`) | only sealed to the person's devices (phone, computer) for `release`, like an on-request vault | after the person's approval on a device (Face ID, Touch ID, Windows Hello, the desktop app's confirmation), for that task and site |
+| Asks you (`approval`) | only sealed to the person's devices (phone, computer) for `release`, like an on-request vault | after the person's approval on a device (Face ID, Touch ID, Windows Hello, the desktop app's confirmation), for that chat and site |
 | Never for agents (`never`) | only sealed to the person's devices for `keep` | never; agents can still save new logins into it |
 
-The same sealing keeps a connector's sign-in at "Asks you" (Connectors, `server/connseal.ts`): an item of the person's vault that asks, opened by one of their devices per task (docs/security-model.md).
+The same sealing keeps a connector's sign-in at "Asks you" (Connectors, `server/connseal.ts`): an item of the person's vault that asks, opened by one of their devices per chat (docs/security-model.md).
 
 Each device also gets a `keep` copy of every vault's key (`StoredVault.keep` for the phone, `keepMac` for the
 computer), so it can read all of its person's vaults itself. A vault that asks or never fills needs at least one
@@ -95,7 +95,7 @@ versions; the oldest always stays, so many changes in a row never push out the o
 - `login_change` on a Taskdesk vault runs at once, without an approval: create (with `generate: true` a strong
   password is made on the server), edit (history kept; never the website or the title of a saved login, so an agent
   cannot send a password to another site, and never an empty field), delete (to the archive), move (only out of a free vault and
-  never into a less protected one). The task shows an activity row for each change.
+  never into a less protected one). The chat shows an activity row for each change.
 - Through the `api` tool an agent may make the person's first vault (`POST /api/passwords/vault`, only while there is
   none; the setup agent does it at the level the person picked on its card, and turns the Passwords feature on
   first), add items, import a file (only adds: an
@@ -145,6 +145,22 @@ A new item's id comes from the phone (it is part of every field's AAD). Up a lev
 vault's key, so the phone hands the token it opened over for that one change. A new phone key reseals the free vaults'
 keep copies (`resealForPhone`); the other vaults stay readable only on the phone that had them.
 
+A vault's page on the phone (iPhone and Android alike) has what the web's has: Rename and Delete vault (the web's own
+`POST /api/passwords/rename|delete-vault`, which the phone listener allows for the person's own vaults), and the
+vault's Archive (n): archived items with Restore (`/api/vault/passwords/restore`) and Delete for good
+(`/api/vault/passwords/delete` with `archive: false`). Delete vault and Delete for good cannot be undone: each asks
+once more, then for Face ID (Android: fingerprint, face or the screen lock) before it goes.
+
+Items on the phone are the web's too: Add item makes a Login, a Card or a Note; a card's number, name, expiry, security
+code and billing ZIP are one sealed `card` field (the JSON of `cleanCard`, sealed on the phone; `last4` and `exp` go
+along in the clear for the list); a note is its notes; a passkey changes only its title, notes and folder (never its
+key or site). Every item has a folder, shown in the list and found by the search. Move to… is done on the phone: the
+item's vault is open, every field is sealed again to the target vault for a new item id, the new item goes in through
+`/api/vault/passwords/item` and the old one to its vault's archive (as the web's move); into or out of a protected
+vault it asks for Face ID (Android: fingerprint, face or the screen lock) first. Move to a protected vault… is the web's
+guided split: `GET /api/passwords/<slug>/suggestions` (only the suggestions; the phone listener does not allow the
+item list) and `POST /api/passwords/move-many`, offered on a free vault's page and right after an import into one.
+
 AutoFill (`ios/TaskdeskAutoFill`): the app saves the vaults as last seen (sealed fields only) and its Secure Enclave
 key's blob (usable only on that phone, only after Face ID) into a Keychain group it shares with the extension
 (`TASKDESK_PW_GROUP`), and after each unlock tells iOS the logins (site, username, `vault/item`) for the QuickType bar. The same usernames
@@ -173,8 +189,9 @@ same `GET /api/vault/passwords` and changes the level with the same `POST /api/v
   never fills the old one). Unpairing deletes the copy.
 - Filling other apps: an `AutofillService` and, from Android 14, a Credential Manager `CredentialProviderService`.
   Suggestions come from the cache without opening anything and are locked; picking one opens the fill screen, which
-  asks for the approval and only then opens the vault. A page's address counts only from a known browser (any other
-  app could name any site in its views); an app fits only a login that names it as `androidapp://<package>`.
+  asks for the approval and only then opens the vault. A page's address counts only from a known browser signed
+  with its own key (the privileged browsers list passkeys use; any other app could name any site in its views, or take
+  a browser's package name); an app fits only a login that names it as `androidapp://<package>`.
   Everything else is the person's own pick from the list, which names the app. Same host rule as `login_fill`: the
   same host, a subdomain, then the same registrable domain. A lone email field (a contact form) offers nothing. All
   levels fill (they are the person's own devices; "never" is about agents). New logins can be saved from other
@@ -209,9 +226,9 @@ Where a login belongs: a page's address only from a known browser (Android) or t
 
 While the server cannot be reached the sealed save waits on the phone (Android: the no-backup folder; iPhone: the
 Keychain group shared with the extension) and goes with the next refresh; a save the server refuses is dropped. The
-iPhone extension sends at once itself when the phone reaches the server over Tailscale (the app shares its address
-and pairing token in that Keychain group, this device only); a server on the Taskdesk network is reached only through
-the app's node, so there the app sends it when it opens. The new login fills at once on the iPhone (it joins the
+Taskdesk network is reached only through the app's node, so the app sends it when it opens (a phone still paired over
+Tailscale: the iPhone extension sends at once itself, with the address and pairing token the app shares in that
+Keychain group, this device only). The new login fills at once on the iPhone (it joins the
 vaults as last seen and iOS's QuickType list). Tests: `server/pwstore.test.ts`, Android `PasswordsTest`, iOS
 `PasswordVaultTests`.
 

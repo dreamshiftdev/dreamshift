@@ -64,6 +64,12 @@ test('connect, link with a code, then only the linked account is let in', async 
   assert.equal(st.state, 'connected');
   assert.equal(st.bot, 'test_bot');
   assert.equal(st.linked, false, 'a bot nobody may write to is not linked yet');
+  // The command menu: once for everyone, once with the German texts for a German Telegram app.
+  const menus = calls.filter((c) => c.method === 'setMyCommands').map((c) => [c.body.language_code ?? '', (c.body.commands as { description: string }[]).map((m) => m.description)]);
+  assert.deepEqual(menus, [
+    ['', ['Start a fresh chat', 'Stop what the agent does', 'What I can do']],
+    ['de', ['Einen neuen Chat starten', 'Stoppen, was der Agent tut', 'Was ich kann']],
+  ]);
 
   // A stranger, and a stranger with a wrong code: ignored, nothing sent.
   queue.push(msg(7, 'hello'), msg(7, 'TD-00000000'));
@@ -89,6 +95,14 @@ test('connect, link with a code, then only the linked account is let in', async 
   assert.deepEqual(tg.telegramStatus(null).allow, ['1001']);
 });
 
+test('a file over 20 MB is said so, and its caption still counts', async () => {
+  const big = msg(1001, '');
+  Object.assign(big.message, { text: undefined, caption: '/new', document: { file_id: 'f', file_name: 'big.bin', file_size: 30_000_000 } });
+  queue.push(big);
+  const sent = (re: RegExp) => calls.some((c) => c.method === 'sendMessage' && re.test(String(c.body.text)));
+  await until('both replies sent', () => sent(/up to 20 MB/) && sent(/fresh chat/), 3000);
+});
+
 test('the allowlist takes numeric ids only', () => {
   assert.throws(() => tg.setTelegramAllow(null, ['@ada']), /numbers/);
   assert.deepEqual(tg.setTelegramAllow(null, ['1001', '3003', '3003']).allow, ['1001', '3003']);
@@ -100,6 +114,13 @@ test('Disconnect forgets the token and who may write', () => {
   assert.deepEqual(st.allow, []);
   assert.equal(st.linked, false);
   assert.throws(() => tg.telegramLink(null), /token first/);
+});
+
+test('a second person on the same server cannot connect the same Telegram bot', async () => {
+  await tg.setToken('alice', TOKEN);
+  await assert.rejects(tg.setToken('bob', TOKEN), /connected this Telegram bot already/);
+  assert.equal(tg.telegramStatus('bob').bot, null);
+  tg.telegramUnlink('alice');
 });
 
 test('Telegram HTML: formatting kept, everything else escaped', () => {

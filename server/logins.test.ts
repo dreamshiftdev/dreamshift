@@ -162,6 +162,9 @@ test('levels: a phone sign-in asks you (or is off), every other connector fills 
   assert.deepEqual(by, { 'google-home': 'never', 'microsoft-home': 'approval', bank: 'never', code: 'never' });
   // Off needs nobody; the phone-held one still in use waits for its sign-in again on the server.
   assert.deepEqual(s.broken.map((b) => [b.id, b.reason]), [['connector:microsoft-home', 'Sign in again on the server']]);
+  // Microsoft signs in again with a code (every app shows it), Google on its page.
+  const how = Object.fromEntries(s.connectors.map((c) => [c.name, [c.canLogin, c.codeLogin ?? false]]));
+  assert.deepEqual(how, { 'google-home': [true, false], 'microsoft-home': [false, true], bank: [true, false], code: [false, false] });
 });
 
 test('summarize: a Google account the kit keeps is broken when signed out, with "Sign in again" and its end', () => {
@@ -191,6 +194,42 @@ test('summarize: a Google account the kit keeps is broken when signed out, with 
       ['connector:google-new', 'Not signed in'],
       ['connector:google-phone', 'Sign in again on the server'],
       ['connector:google-work', 'Sign-in ended (7 days)'],
+    ],
+  );
+});
+
+test('summarize: an open Microsoft 365 connector uses codeLogin and reports needs-login when signed out', () => {
+  const s = L.summarize(
+    {
+      person: 'alice',
+      port: 7391,
+      connectors: [
+        { name: 'ms365-new', kind: 'local', email: 'a@outlook.example', codeLogin: true, signedIn: false },
+        { name: 'ms365-ok', kind: 'local', email: 'b@outlook.example', codeLogin: true, signedIn: true },
+        { name: 'ms365-locked', kind: 'local', email: 'c@outlook.example', codeLogin: true, signedIn: true, locked: true },
+        { name: 'ms365-noemail', kind: 'local', codeLogin: true, signedIn: false },
+      ],
+    },
+    [],
+  );
+  const by = Object.fromEntries(s.connectors.map((c) => [c.name, c]));
+  assert.equal(by['ms365-new'].state, 'needs-login');
+  assert.equal(by['ms365-new'].codeLogin, true);
+  assert.equal(by['ms365-new'].canLogin, false);
+  assert.equal(by['ms365-new'].group, 'account');
+  assert.equal(by['ms365-ok'].state, 'ok');
+  assert.equal(by['ms365-ok'].codeLogin, true);
+  assert.equal(by['ms365-ok'].canLogin, false);
+  assert.equal(by['ms365-locked'].state, 'needs-login');
+  assert.equal(by['ms365-locked'].codeLogin, true);
+  assert.equal(by['ms365-locked'].canLogin, false, 'locked ms365 still signs in with a device code, never the Google flow');
+  assert.equal(by['ms365-noemail'].group, 'account');
+  assert.deepEqual(
+    s.broken.map((b) => [b.id, b.reason]),
+    [
+      ['connector:ms365-locked', 'Sign in again: no linked device opens its sign-in'],
+      ['connector:ms365-new', 'Not signed in'],
+      ['connector:ms365-noemail', 'Not signed in'],
     ],
   );
 });

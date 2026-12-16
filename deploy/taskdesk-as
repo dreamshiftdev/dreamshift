@@ -35,8 +35,8 @@
 # unit    ^td-[a-z0-9-]{1,60}$, the unit becomes <unit>.service
 # --cwd   working directory, the person's home or below it (default: home); incognito: /home/user or below it
 # --env   extra environment, keys ANTHROPIC_MODEL, CLAUDE_CODE_*, TASKDESK_*, MAX_THINKING_TOKENS,
-#         CLAUDE_AGENT_SDK_VERSION, CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, FORCE_COLOR, NO_COLOR, and TERM, COLUMNS, LINES for
-#         terminals. HOME USER LOGNAME SHELL PATH TMPDIR LANG TERM XDG_RUNTIME_DIR DOCKER_HOST are set here.
+#         CLAUDE_AGENT_SDK_VERSION, CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, FORCE_COLOR, NO_COLOR, TZ (a time zone name,
+#         valid_tz), and TERM, COLUMNS, LINES for terminals. HOME USER LOGNAME SHELL PATH TMPDIR LANG TERM XDG_RUNTIME_DIR DOCKER_HOST are set here.
 # --tmp   the task's own /tmp and /var/tmp (^task-[a-z0-9-]{1,55}$, the task's unit name without td-): sandboxed units
 #         get /var/lib/taskdesk-tmp/<person>/<key>/{tmp,var-tmp} bound there instead of PrivateTmp, so files in /tmp
 #         stay from one turn (unit) of the task to the next (issue #1141), and no other person or task sees them. Without
@@ -86,10 +86,33 @@ usage() {
 # A sign-in file of a person, read as that person (never by root through a path they control: a link swapped in after
 # the checks would let root read any file), at most 1 MB, within 10 s (a FIFO there must not hold the wrapper).
 read_as_owner() { timeout 10 setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs -- head -c 1048576 -- "$3"; }
+# $1 home, $2 path under it, $3 owner uid. True when that file is a regular file of that user and no parent is a link.
+auth_owned() {
+  [ ! -L "$1" ] || return 1
+  local path="$1" rest="$2" part
+  # Reject anything outside a relative path of these characters (a glob, a space, `..`, an absolute path).
+  [[ $rest == /* || $rest == *..* || $rest == *' '* || $rest == *[^A-Za-z0-9._/-]* ]] && return 1
+  while [ -n "$rest" ]; do
+    part=${rest%%/*}
+    [[ $part == '' || $part == . || $part == .. ]] && return 1
+    path="$path/$part"
+    [ ! -L "$path" ] || return 1
+    if [ "$rest" = "$part" ]; then
+      [ -f "$path" ] && [ "$(stat -c %u -- "$path")" = "$3" ]
+      return
+    fi
+    [ -d "$path" ] || return 1
+    rest=${rest#*/}
+  done
+  return 1
+}
 valid_unit() { [[ $1 =~ ^td-[a-z0-9-]{1,60}$ ]]; }
 valid_dev_unit() { [[ $1 =~ ^td-dev-[a-z0-9-]{1,53}$ ]]; }
 valid_box() { [[ $1 =~ ^[a-z0-9][a-z0-9-]{0,59}$ ]]; }
 valid_tmp() { [[ $1 =~ ^task-[a-z0-9-]{1,55}$ ]]; }
+# TZ: a zone name only ("America/Los_Angeles", "UTC"; #2864). No '.', so no '..'; no leading ':' or '/', so TZ never
+# names a file (glibc reads ":path" and "/path" as a zone file, and this runs as root).
+valid_tz() { [[ ${#1} -le 64 && $1 =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]]; }
 valid_person() { [[ $1 =~ ^td-[a-z][a-z0-9-]{0,30}$ ]]; }
 # Task /tmp folders (--tmp). Root-owned down to the key, so a person can neither list them nor put a link in the place
 # of their own folders (systemd binds the source as root: a link there could bind another person's files). Only the
@@ -229,7 +252,8 @@ IFS=: read -r _ _ uid gid _ home _ <<<"$pw"
 # agent, agent_dir and real (the checked file).
 mode_exe() {
   case "$1" in
-    claude) exe=$home/.local/bin/claude ;;
+    # The person's own Claude Code (people added before it was shared), else the server's one (scripts/install-claude.sh).
+    claude) if [ -e "$home/.local/bin/claude" ] || [ -L "$home/.local/bin/claude" ]; then exe=$home/.local/bin/claude; else exe=/usr/local/bin/claude; fi ;;
     agy)    exe=/usr/local/bin/agy ;;
     codex)  exe=/usr/local/bin/codex ;;
     kit)    exe=/opt/taskdesk/kit/bin/taskdesk ;;
@@ -261,6 +285,16 @@ mode_exe() {
     acp-pi-acp)    agent_env=(-E PI_SKIP_VERSION_CHECK=1); agent_path=$AGENTS/pi-acp/path: ;;
     acp-grok-build) agent_env=(-E GROK_DISABLE_AUTOUPDATER=1) ;;
   esac
+  if [ "$1" = claude ] && [ "$exe" = /usr/local/bin/claude ]; then
+    # The shared one: root-owned in its install folder (no person may put another program there), and its updater off
+    # (a deploy moves it, with the lockfile).
+    real=$(readlink -f -- "$exe") || die "claude: cannot resolve $exe"
+    cdir=${real%/*}
+    [[ $cdir == /usr/local/lib/taskdesk-claude/* && $cdir != /usr/local/lib/taskdesk-claude/*/* ]] || die "claude: $real is not a Claude Code install"
+    bad=$(find /usr/local/lib/taskdesk-claude "$cdir" "$real" -maxdepth 0 \( -perm /022 -o ! -user 0 \) -print -quit) || die "claude: cannot check $cdir"
+    [ -z "$bad" ] || die "claude: $bad must be root-owned and not writable by group or others"
+    agent_env=(-E DISABLE_AUTOUPDATER=1)
+  fi
   if [[ $1 == acp-* ]]; then
     # The file (after links) and its agent folder belong to root and nobody else may write them: a person must not be
     # able to put another program in the place of an agent that other people's tasks start.
@@ -325,6 +359,9 @@ while [ $# -gt 0 ]; do
         CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY|GH_TOKEN|CODEX_API_KEY|TASKDESK_MCP_TOKEN) die "--env $k: secrets go through --secrets (stdin), never argv" ;;
         TERM) [[ $v =~ ^[A-Za-z0-9.+_-]{1,40}$ ]] || die "--env TERM: invalid value"; term=$v ;;
         COLUMNS|LINES) [[ $v =~ ^[0-9]{1,4}$ ]] || die "--env $k: invalid value"; envs+=(-E "$k=$v") ;;
+        TZ) valid_tz "$v" || die "--env TZ: not a time zone name"; envs+=(-E "TZ=$v") ;;
+        # The heavy-job slots of a Codex or ACP agent turn (server/heavy.ts): only the kit's own root-owned file.
+        BASH_ENV) [ "$v" = /opt/taskdesk/kit/bin/heavy-env ] || die "--env BASH_ENV: only /opt/taskdesk/kit/bin/heavy-env"; envs+=(-E "BASH_ENV=$v") ;;
         *)
           [[ $k =~ ^(ANTHROPIC_MODEL|CLAUDE_CODE_[A-Z_]+|TASKDESK_[A-Z_]+|MAX_THINKING_TOKENS|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|FORCE_COLOR|NO_COLOR)$ ]] || die "--env key not allowed: $k"
           envs+=(-E "$k=$v") ;;
@@ -347,7 +384,7 @@ while [ $# -gt 0 ]; do
     --shared-from)
       [ $# -ge 2 ] || usage
       shared_from=$2; shift 2
-      case "$mode" in codex|agy) ;; *) die "--shared-from is for the modes codex and agy" ;; esac
+      case "$mode" in codex|agy|acp-*) ;; *) die "--shared-from is for the modes codex, agy and acp-*" ;; esac
       valid_person "$shared_from" && grep -qxF -- "$shared_from" "$ALLOW" || die "shared-from person not allowed: $shared_from"
       ;;
     --relay)
@@ -437,10 +474,15 @@ if [ "$incognito" = 1 ]; then
   buid=$(cat "$b/uid")
   [[ $buid =~ ^[0-9]+$ ]] && [ "$buid" -ge "$BOX_UID_MIN" ] && [ "$buid" -le "$BOX_UID_MAX" ] || die "box $box has a bad uid"
   if [ "$mode" = incognito ] && [ "$engine" = claude ]; then
-  # The person's Claude Code version, as a copy root owns. Older copies go once two newer ones are there.
-  [ -x "$home/.local/bin/claude" ] || die "incognito: $home/.local/bin/claude is not installed for $person"
-  real=$(readlink -f "$home/.local/bin/claude")
+  # The person's Claude Code version (their own, else the server's), as a copy root owns. Older copies go once two
+  # newer ones are there.
+  own=$home/.local/bin/claude
+  { [ -e "$own" ] || [ -L "$own" ]; } || own=/usr/local/bin/claude
+  [ -x "$own" ] || die "incognito: Claude Code is not installed for $person"
+  real=$(readlink -f "$own")
   ver=$(basename "$real")
+  # The server's one is <hash>/claude: the folder names the version.
+  [ "$ver" = claude ] && ver=$(basename "$(dirname "$real")")
   [[ $ver =~ ^[A-Za-z0-9._-]{1,40}$ ]] || ver=current
   bin=$BOXES/bin/claude-$ver
   if [ ! -x "$bin" ] || [ "$(stat -c %s "$bin")" != "$(stat -c %s "$real")" ]; then
@@ -646,6 +688,35 @@ if [ -n "$shared_from" ] && [ "$mode" = codex ]; then
 elif [ -n "$account" ] && { [ "$mode" = codex ] || { [ "$mode" = pty ] && [[ $account != antigravity-* ]]; }; }; then
   run+=(-E "CODEX_HOME=$home/.codex-accounts/$account")
 fi
+# ACP shared sign-in: the same private home, but only the files named in server/acpagents.ts (`authFiles`).
+# A mode with no line here has no known sign-in file; copying anything else could take the wrong secret.
+if [[ $mode == acp-* ]] && [ -n "$shared_from" ]; then
+  src_pw=$(getent passwd "$shared_from") || die "no such user: $shared_from"
+  IFS=: read -r _ _ src_uid _ _ src_home _ <<<"$src_pw"
+  [ "$src_uid" -ge 1000 ] && [ "$src_uid" -lt 60000 ] || die "refusing uid $src_uid for $shared_from"
+  auth_files=()
+  case "$mode" in
+    acp-opencode)   auth_files=(".local/share/opencode/auth.json") ;;
+    acp-gemini)     auth_files=(".gemini/oauth_creds.json") ;;
+    acp-grok-build) auth_files=(".grok/auth.json") ;;
+    acp-qwen-code)  auth_files=(".qwen/oauth_creds.json") ;;
+    *) die "no shared auth file for $mode" ;;
+  esac
+  [ "${#auth_files[@]}" -gt 0 ] || die "no shared auth file for $mode"
+  install -d -m 0711 -o root -g root "$ACCOUNTS" "$ACCOUNTS/$person"
+  agy_home=$ACCOUNTS/$person/shared-$shared_from
+  [ -e "$agy_home" ] || [ -L "$agy_home" ] || install -d -m 0700 -o "$person" -g "$(id -g "$person")" "$agy_home"
+  [ -d "$agy_home" ] && [ ! -L "$agy_home" ] && [ "$(stat -c %u -- "$agy_home")" = "$uid" ] || die "$agy_home must be the person's own folder"
+  src_gid=$(id -g "$src_uid")
+  for rel in "${auth_files[@]}"; do
+    auth_owned "$src_home" "$rel" "$src_uid" || die "shared auth missing or invalid for $shared_from"
+    read_as_owner "$src_uid" "$src_gid" "$src_home/$rel" | setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- \
+      /bin/sh -c 'umask 077; dir=$(dirname -- "$1/$2"); mkdir -p -- "$dir" && cat > "$1/$2.tmp" && mv -f -- "$1/$2.tmp" "$1/$2"' \
+      _ "$agy_home" "$rel" || die "could not copy the shared sign-in of $shared_from"
+  done
+  [ "$sandbox" = 1 ] && run+=(-p "ReadWritePaths=$agy_home")
+  run+=(-E "TASKDESK_REAL_HOME=$home" -E "HOME=$agy_home")
+fi
 
 child=("$exe")
 { [ "$mode" = pty ] || [ "$mode" = dev ]; } && child+=(-l)
@@ -656,9 +727,9 @@ if [ -n "$account" ] && { [ "$mode" = codex ] || { [ "$mode" = pty ] && [[ $acco
   child=(/bin/sh -c '/bin/mkdir -p -m 0700 -- "$CODEX_HOME" && exec "$@"' codex-home "${child[@]}")
 fi
 # The agent's tools keep the person's git, GitHub, SSH and npm settings: links into the real home, made by the
-# person's own process inside the account's home (never by root).
+# person's own process inside the private home (never by root). Antigravity and an ACP shared sign-in both use it.
 # shellcheck disable=SC2016  # expanded inside the unit, not here
-if [ "$mode" = agy ] && [ -n "$agy_home" ]; then
+if { [ "$mode" = agy ] || [[ $mode == acp-* ]]; } && [ -n "$agy_home" ]; then
   child=(/bin/sh -c 'for f in .gitconfig .git-credentials .ssh .npmrc .netrc .docker .config/gh .config/git; do
       [ -e "$TASKDESK_REAL_HOME/$f" ] && [ ! -e "$HOME/$f" ] && [ ! -L "$HOME/$f" ] && { /bin/mkdir -p -m 0700 -- "$(dirname -- "$HOME/$f")"; /bin/ln -s -- "$TASKDESK_REAL_HOME/$f" "$HOME/$f"; }
     done; exec "$@"' agy-home "${child[@]}")

@@ -13,16 +13,18 @@ export const faceText = (face: string) => (/^g:/.test(face) ? '' : face);
 /** "<face> <name>", or just the name for a glyph face: a Bot's own task title. */
 export const botTitle = (b: { face: string; name: string }) => [faceText(b.face), b.name].filter(Boolean).join(' ');
 
-export const LEVELS = ['Watch and tell', 'Propose (PRs, drafts)', 'Merge on green', 'Deploy'] as const;
+export const LEVELS = ['Observe only', 'Draft & ask', 'Act safely', 'Full autonomy'] as const;
 export type Level = 0 | 1 | 2 | 3;
 
 export type Bot = {
+  goal?: import('./botgoal.ts').Goal;
+  moreGoals?: import('./botgoal.ts').Goal[];
   name: string;
   /** An emoji, or a drawn glyph "g:<glyph>:<color>" (web/BotFace.tsx). */
   face: string;
   /** One or two sentences: the outcome it owns. bot.md in its folder holds the whole job. */
   job: string;
-  /** USD per month of real company spend the Bot may decide on (domains, mailboxes, tools); not its Claude use.
+  /** USD per month of real company spend the Bot may decide on (domains, mailboxes, tools); not its AI use.
    *  0 = every payment is a card first. Each payment still needs the person's approval (card_fill). */
   budget: number;
   /** What it spent: one row per payment, recorded by its agent (POST /api/tasks/:id/bot {"spend": {...}}). */
@@ -49,11 +51,36 @@ export type Bot = {
 
 export type Spend = { at: number; usd: number; what: string };
 
-const FACES = ['g:ghost:blue', 'g:bolt:orange', 'g:flask:purple', 'g:planet:teal', 'g:bulb:yellow', 'g:owl:green', 'g:atom:pink', 'g:star:red', 'g:cloud:blue', 'g:brush:teal'];
+const themes: [RegExp, string, string][] = [
+  [/\b(health|doctor|medical|patient\w*|clinic\w*|fitness|arzt|gesundheit)\b/i, 'doctor', 'red'],
+  [/\b(financ\w*|bank\w*|invoices?|accounting|budget\w*|spend\w*|revenue|expenses?|payroll|rechnungen)\b/i, 'banker', 'yellow'],
+  [/\b(ci|code|github|prs?|software|developer|tests?|builds?|bugs?|repositories|pull requests?)\b/i, 'developer', 'teal'],
+  [/\b(infrastructure|servers?|uptime|devops|deploy\w*|construction)\b/i, 'builder', 'blue'],
+  [/\b(growth|garden\w*|plants?|sales|leads?|marketing|conversion)\b/i, 'gardener', 'green'],
+  [/\b(mail|emails?|inbox|messages?)\b/i, 'inbox', 'orange'],
+  [/\b(calendar|meetings?|appointments?|schedule|termine)\b/i, 'calendar', 'purple'],
+  [/\b(design|art|graphics?)\b/i, 'palette', 'pink'],
+  [/\b(research|science|experiments?)\b/i, 'flask', 'teal'],
+  [/\b(support|tickets?)\b/i, 'ticket', 'orange'],
+];
+
+export function automaticFace(topic: string, existing: string[]) {
+  const match = themes.find(([pattern]) => pattern.test(topic));
+  const glyph = match?.[1] ?? 'checklist';
+  const colors = new Set([match?.[2] ?? 'purple', 'blue', 'green', 'orange', 'red', 'teal', 'yellow', 'purple', 'pink']);
+  const used = existing.map(face => {
+    const [, icon, color, theme] = face.split(':');
+    return color || themes.find(([, key]) => key === (theme || icon))?.[2] || 'purple';
+  });
+  const count = (color: string) => used.filter(c => c === color).length;
+  const color = [...colors].sort((a, b) => count(a) - count(b))[0];
+  return ['doctor', 'banker', 'developer', 'builder', 'gardener'].includes(glyph)
+    ? `g:smile:${color}:${glyph}` : `g:${glyph}:${color}`;
+}
+
 export { slugOf };
 
-/** Whether an agent's change would raise a Bot's budget. Agents may change every other field of a Bot (also their
- *  own), also its level; a new Bot starts with no budget. */
+/** Whether an agent's change would raise a Bot's budget. A new Bot starts with no budget. */
 export function raisesBudget(prev: Pick<Bot, 'budget'> | null | undefined, next: Pick<Bot, 'budget'>): boolean {
   return next.budget > (prev?.budget ?? 0);
 }
@@ -62,7 +89,7 @@ export function raisesBudget(prev: Pick<Bot, 'budget'> | null | undefined, next:
  * A Bot from a request body: new (`prev` absent: name and job are needed) or changed (only the fields given). Returns
  * an error text for bad input. `metric` is the agent's status line; `off: true` is handled by the caller.
  */
-export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefined, taskId: string, now = Date.now()): Bot | { error: string } {
+export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefined, taskId: string, now = Date.now(), existingFaces: string[] = []): Bot | { error: string } {
   const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : undefined);
   const name = str(body.name, 40) ?? prev?.name;
   if (!name) return { error: 'Give the Bot a name.' };
@@ -80,7 +107,7 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
     if (![0, 1, 2, 3].includes(l)) return { error: 'The level is 0 (watch and tell), 1 (propose), 2 (merge on green) or 3 (deploy).' };
     level = l as Level;
   }
-  const face = str(body.face, 40) || prev?.face || FACES[[...taskId].reduce((a, c) => a + c.charCodeAt(0), 0) % FACES.length];
+  const face = str(body.face, 40) || prev?.face || automaticFace(name + " " + job, existingFaces);
   const dir = prev?.dir ?? botDirOf(name, taskId);
   const metricText = str(body.metric, 120);
   const metric = metricText !== undefined ? (metricText ? { text: metricText, at: now } : null) : (prev?.metric ?? null);
@@ -118,7 +145,7 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
     if (body.notify !== 'manager' && body.notify !== 'team') return { error: 'notify is "manager" (only the manager is asked) or "team" (everyone on the team).' };
     notify = body.notify;
   }
-  return { name, face, job, budget, level, dir, since: prev?.since ?? now, metric, spends, ...(company ? { company } : {}), ...(unit ? { unit } : {}), ...(team.length ? { team } : {}), ...(manager ? { manager } : {}), ...(notify === 'team' ? { notify } : {}) };
+  return { ...(prev?.goal ? { goal: prev.goal, moreGoals: prev.moreGoals } : {}), name, face, job, budget, level, dir, since: prev?.since ?? now, metric, spends, ...(company ? { company } : {}), ...(unit ? { unit } : {}), ...(team.length ? { team } : {}), ...(manager ? { manager } : {}), ...(notify === 'team' ? { notify } : {}) };
 }
 
 /** A team path, cleaned: levels split at "/", "›" or ">", trimmed, empty ones dropped, at most 3 levels of 30
@@ -163,7 +190,7 @@ export function familyOf(taskId: string, tasks: Pick<Task, 'id' | 'parentTaskId'
   return ids;
 }
 
-/** Dollars of Claude use of the Bot and its workers in `rows` (list-price equivalent): shown, never capped. */
+/** Dollars of AI use of the Bot and its workers in `rows` (list-price equivalent): shown, never capped. */
 export function spentOf(ids: Set<string>, rows: UsageRow[]): number {
   let c = 0;
   for (const r of rows) if (r.task && ids.has(r.task)) c += costOf(r);
@@ -193,7 +220,7 @@ export type BotStats = {
   spent: number;
   budget: number;
   budgetState: BudgetState;
-  /** Claude use of the Bot and its workers this week (list-price equivalent, Settings › AI cost); information only. */
+  /** AI use of the Bot and its workers this week (list-price equivalent, Settings › AI cost); information only. */
   aiCost: number;
   /** All its routines: checks, runs started and runs that ended quiet (WorkflowJob.tally). */
   tally?: { checks: number; runs: number; quiet: number };
@@ -204,6 +231,7 @@ export type BotStats = {
   needsYou: boolean;
   /** Stopped on something only the person fixes (error, limit, a paused job): since when. */
   stuck: { why: string; since: number } | null;
+  pending?: Task['pending'];
   working: boolean;
   status: Task['status'];
   /** Set on the fixed Bots of Taskdesk: the personal assistant (`whatsapp`: the chat task of channels.ts, run from a
@@ -313,6 +341,7 @@ export function statsOf(t: Task, events: ChatEvent[], aiCost: number, now = Date
     nextWake: next.length ? Math.min(...next) : null,
     needsYou: !!t.asking || t.pending === 'ask',
     stuck,
+    pending: t.pending,
     working: t.busy,
     status: t.status,
   };
@@ -337,7 +366,7 @@ Your job: ${b.job}${companyLine(b.company)}${unitNote}
 
 1. Read your folder ${b.dir}: bot.md (your full job, rules and how to report), memory.md (what you learned), threads.md (your detail notes on open work), and the last 40 lines of journal.md. When the folder or bot.md is missing, make it: write bot.md from your job above (outcome, what good looks like, what you never do, how you report) and tell ${n} on a card that it is ready to read.
 2. Call \`mcp__taskdesk__run_input\`: what woke you (the gate's output), your company budget left this month, cards still open for ${n}, and your work list.
-3. Work toward the outcome. Your level is ${b.level} (${LEVELS[b.level]}): ${levelRule(b.level)} Standing approvals of ${n} in bot.md (e.g. an email text ${n} approved once) count as approved; follow them exactly. Anything else above your level: one ask_user card with your recommendation first. Big or parallel work you may split over several wake-ups: keep its details in threads.md. ${workRule(t.id, n)} Money: your budget is for real company spend (domains, mailboxes, tools), not your Claude use. A payment within what is left this month you may start (card_fill still asks ${n} on the phone); above it, a card first. Record every payment at once: POST /api/tasks/${t.id}/bot {"spend": {"usd": <dollars>, "what": "<what, from whom>"}}.
+3. Work toward the outcome. Your level is ${b.level} (${LEVELS[b.level]}): ${levelRule(b.level)} Standing approvals of ${n} in bot.md (e.g. an email text ${n} approved once) count as approved; follow them exactly. Anything else above your level: one ask_user card with your recommendation first. Big or parallel work you may split over several wake-ups: keep its details in threads.md. ${workRule(t.id, n)} Money: your budget is for real company spend (domains, mailboxes, tools), not your AI use. A payment within what is left this month you may start (card_fill still asks ${n} on the phone); above it, a card first. Record every payment at once: POST /api/tasks/${t.id}/bot {"spend": {"usd": <dollars>, "what": "<what, from whom>"}}.
 4. Before you end: add one line to journal.md (\`YYYY-MM-DD HH:MM · what you did · result\`), update threads.md and your work list, put real lessons (corrections from ${n}, facts you had to find out) into memory.md (short, no logs; keep it under about 3 KB: merge and drop old lines), and set your status line with the \`api\` tool: POST /api/tasks/${t.id}/bot {"metric": "<state of your outcome in a few words>"}.
 Cards (ask_user) and report_done land in the Bot's thread; ${n}'s answer to your card comes back to this session.${connectors ? ` Connectors in this wake-up: ${connectors.length ? connectors.join(', ') : 'none'} (plus Taskdesk's tools); when you need another one, call \`schedule\` again with the same cron and prompt and add it to \`connectors\`.` : ''}${teamNote}]\n\n`;
 }
@@ -348,7 +377,7 @@ export const workRule = (id: string, n: string) =>
 
 /** The Bot's own chat (not a wake-up): who it is and its work list. Stable per Bot, so the prompt cache holds. */
 export const botChatNote = (t: Pick<Task, 'id'> & { bot: Pick<Bot, 'name' | 'dir'> }, n: string) =>
-  `\n\n# You are a Bot\nThis task is the Bot "${t.bot.name}": its chat with ${n} and its team, and its wake-ups. Your folder is ${t.bot.dir} (bot.md, memory.md, threads.md, journal.md). ${workRule(t.id, n)}`;
+  `\n\n# You are a Bot\nThis chat is the Bot "${t.bot.name}": its chat with ${n} and its team, and its wake-ups. Your folder is ${t.bot.dir} (bot.md, memory.md, threads.md, journal.md). ${workRule(t.id, n)}`;
 
 /** Where the Bot works: its company (`bot.company`), so it keeps to that company's repos, accounts, inboxes and name.
  *  "Personal" means the person's own life and work across their companies. */

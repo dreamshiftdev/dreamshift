@@ -1,7 +1,9 @@
 // GET /api/bots: the person's Bots (bots.ts, docs/bots.md) with their stats: spent this week, shipped, last and next
 // wake-up, needs you, stuck. Multiplayer: everyone's Bots for an admin, else the person's own.
+import { TEMPLATES } from '../../web/bottemplates.ts';
+import { hireBrief } from '../hirebrief.ts';
 import type { Router } from './router.ts';
-import { json, jsonCachedBy, route } from './router.ts';
+import { json, jsonCachedBy, readBody, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
 import { getEvents, getTask, listTasks, tasksVersion } from '../store.ts';
 import { readConfig, summary } from '../whatsapp.ts';
@@ -17,8 +19,17 @@ import { personZone } from '../cronzone.ts';
 import type { UsageRow } from '../usagelog.ts';
 
 export function register(router: Router) {
-  router.add((ctx, req, res, url) => {
+  router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
+    // Hire a Bot on a phone. Preparing the first message has no side effects. As on the web,
+    // the client starts the chat through POST /api/tasks with its own idempotency key.
+    if (parts[1] === 'bots' && parts.length === 3 && parts[2] === 'templates' && method === 'GET')
+      return json(res, 200, botsShown(ctx.person) ? TEMPLATES : []);
+    if (parts[1] === 'bots' && parts.length === 3 && parts[2] === 'brief' && method === 'POST') {
+      if (!botsShown(ctx.person)) return json(res, 403, { error: 'Bots are off.' });
+      const result = hireBrief(await readBody(req));
+      return json(res, 'error' in result ? 400 : 200, result);
+    }
     if (parts[1] !== 'bots' || parts.length !== 2 || method !== 'GET') return false;
     // Behind the feature flag (botsOn): without it, no Bots.
     if (!botsShown(ctx.person)) return json(res, 200, []);
@@ -38,8 +49,11 @@ function botsFor(person: string | null, everyone: boolean): BotStats[] {
   const now = Date.now();
   const pa = assistantOf(person);
   const im = managerOf(person);
-  // Each Bot's week starts on Monday 00:00 where its owner is: two days more are read, so every zone's Monday is in.
-  const rows = mine.length || pa || im ? loadRows(weekStart(now) - 2 * 86_400_000, now) : [];
+  // Each Bot's week starts on Monday 00:00 where its owner is: the rows are read from the earliest of those Mondays.
+  // (Two days before the server's Monday were not enough: on a Sunday evening in Los Angeles a UTC server is already
+  // in its Monday, and the owner's week began six days before that.)
+  const owners = new Set([...mine.map((t) => t.owner), ...(pa ? [getTask(pa.task.id)?.owner] : []), ...(im ? [getTask(im.task.id)?.owner] : [])]);
+  const rows = owners.size ? loadRows(Math.min(...[...owners].map((o) => weekStart(now, personZone(o)))), now) : [];
   const weekOf = (owner: string | null | undefined): UsageRow[] => {
     const since = weekStart(now, personZone(owner));
     return rows.filter((r) => r.t >= since);

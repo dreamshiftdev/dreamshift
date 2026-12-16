@@ -8,8 +8,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { I } from "./icons.tsx";
 import { Md } from "./md.tsx";
 import { useT } from "./i18n.ts";
-import { baseName, crumbs, humanSize, isMarkdown, joinPath, splitDiff, statusWord, type FileDiff } from "./sidepane.ts";
-import { Button, CloseX, IconButton, Segmented, SkeletonRows } from "./ui.tsx";
+import { baseName, crumbs, humanSize, isMarkdown, joinPath, splitDiff, statusWord, withLineEnds, type FileDiff } from "./sidepane.ts";
+import { Button, CloseX, IconButton, Segmented, Shimmer } from "./ui.tsx";
+import { ChangesSkeleton, FileCodeSkeleton } from "./skeletons.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 
 // The Files tab keeps its folder per task while it is open (a breadcrumb in a file tab can set it).
@@ -18,6 +19,20 @@ const dirListeners = new Set<() => void>();
 export function setDir(taskId: string, path: string) {
   dirs.set(taskId, path);
   dirListeners.forEach((f) => f());
+}
+
+// Focus a specific file in the Changes tab (from an opened edit step's "Open diff" button).
+const focusedChanges = new Map<string, { path: string; seq: number }>();
+const changeFocusListeners = new Set<() => void>();
+let changeFocusSeq = 0;
+export function focusChangeFile(taskId: string, filePath: string) {
+  focusedChanges.set(taskId, { path: filePath, seq: ++changeFocusSeq });
+  changeFocusListeners.forEach((f) => f());
+}
+function matchChangePath(gitPath: string, target: string): boolean {
+  if (!target) return false;
+  const norm = target.replace(/\\/g, "/");
+  return norm === gitPath || norm.endsWith("/" + gitPath);
 }
 
 function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
@@ -67,8 +82,30 @@ export function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId]);
   const [folded, setFolded] = useState<Set<string>>(new Set());
+  const [focus, setFocus] = useState(() => focusedChanges.get(taskId));
+  const sectionRefs = useRef(new Map<string, HTMLElement>());
+  useEffect(() => {
+    const on = () => setFocus(focusedChanges.get(taskId));
+    changeFocusListeners.add(on);
+    on();
+    return () => {
+      changeFocusListeners.delete(on);
+    };
+  }, [taskId]);
+  useEffect(() => {
+    if (!focus || !data?.files.length) return;
+    const hit = data.files.find((f) => matchChangePath(f.path, focus.path));
+    if (!hit) return;
+    setFolded((s) => {
+      if (!s.has(hit.path)) return s;
+      const n = new Set(s);
+      n.delete(hit.path);
+      return n;
+    });
+    requestAnimationFrame(() => sectionRefs.current.get(hit.path)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }, [focus, data]);
   if (error) return <p className="sp-note">{error}</p>;
-  if (!data) return <SkeletonRows rows={4} className="sp-note" label={tr("Loading…")} />;
+  if (!data) return <ChangesSkeleton label={tr("Loading…")} />;
   if (!data.repo) return <p className="sp-note muted">{tr("This folder is not a git repository.")}</p>;
   if (!data.files.length) return <p className="sp-note muted">{tr("No changes. The working tree matches the last commit.")}</p>;
   const diffs = new Map<string, FileDiff>(splitDiff(data.diff).map((d) => [d.path, d]));
@@ -90,8 +127,16 @@ export function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path:
       {data.files.map((f) => {
         const d = diffs.get(f.path);
         const shut = folded.has(f.path);
+        const isFocused = !!focus && matchChangePath(f.path, focus.path);
         return (
-          <section key={f.path} className="sp-diff">
+          <section
+            key={f.path}
+            ref={(el) => {
+              if (el) sectionRefs.current.set(f.path, el);
+              else sectionRefs.current.delete(f.path);
+            }}
+            className={`sp-diff${isFocused ? " sp-diff-focus" : ""}`}
+          >
             <header>
               <IconButton
                 size="sm"
@@ -287,7 +332,7 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
   );
   const tree = (dir: string, depth: number): ReactNode => {
     const l = kids.get(dir);
-    if (!l) return <li className="fv-wait">{tr("Loading…")}</li>;
+    if (!l) return <li className="fv-wait"><Shimmer>{tr("Loading…")}</Shimmer></li>;
     if ("error" in l) return <li className="fv-wait err">{l.error}</li>;
     if (!l.entries.length && depth === 0) return <li className="fv-wait">{tr("This folder is empty.")}</li>;
     return (
@@ -316,7 +361,7 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
 
   let body: ReactNode;
   if (query.kind === "text") {
-    if (!hits || hits.q !== text) body = <li className="fv-wait">{tr("Searching…")}</li>;
+    if (!hits || hits.q !== text) body = <li className="fv-wait"><Shimmer>{tr("Searching…")}</Shimmer></li>;
     else if ("error" in hits) body = <li className="fv-wait err">{hits.error}</li>;
     else if (!hits.hits.length) body = <li className="fv-wait">{tr("No file holds this text.")}</li>;
     else
@@ -345,7 +390,7 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
         </>
       );
   } else if (query.kind === "name" || view === "list") {
-    if (!all) body = <li className="fv-wait">{tr("Loading…")}</li>;
+    if (!all) body = <li className="fv-wait"><Shimmer>{tr("Loading…")}</Shimmer></li>;
     else if ("error" in all) body = <li className="fv-wait err">{all.error}</li>;
     else {
       const paths = query.kind === "name" ? filterPaths(all.paths, query.words) : all.paths.slice(0, 2000);
@@ -505,7 +550,7 @@ export function FileView({ taskId, folder, path, line, onFolder }: { taskId: str
 
   const edit = (v: string) => {
     setText(v);
-    pending.current = v;
+    pending.current = withLineEnds(v, file?.text ?? "");
     setSave("idle");
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), 700);
@@ -553,7 +598,7 @@ export function FileView({ taskId, folder, path, line, onFolder }: { taskId: str
       </div>
       {save === "error" && <p className="sp-note">{saveError || tr("The file could not be saved.")}</p>}
       {error && <p className="sp-note">{error}</p>}
-      {!error && !file && <SkeletonRows rows={8} meta={false} className="sp-note" label={tr("Loading…")} />}
+      {!error && !file && <FileCodeSkeleton label={tr("Loading…")} />}
       {file?.binary && <p className="sp-note muted">{tr("{name} is a binary file ({size}).", { name: baseName(path), size: humanSize(file.size) })}</p>}
       {file?.tooBig && !file.binary && <p className="sp-note muted">{tr("{name} is too big to show here ({size}).", { name: baseName(path), size: humanSize(file.size) })}</p>}
       {text != null && mode === "view" && <Md className="sp-md" text={text} />}

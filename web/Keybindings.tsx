@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "./api.ts";
 import { keycaps } from "./dialogs.tsx";
+import { matches } from "./search.ts";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { keyText } from "./keys.ts";
@@ -28,8 +29,7 @@ import {
   type Step,
 } from "./keymap.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
-import { Button, IconButton } from "./ui.tsx";
-import { Input } from "./components/ui/input.tsx";
+import { Button, IconButton, SearchField, SearchEmpty, Highlight } from "./ui.tsx";
 import { record } from "./undo.ts";
 import { here, linkTarget } from "./mode.ts";
 
@@ -66,11 +66,9 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
   // A few labels name a place ("Open a link in {where}"): filled in here.
   const label = (a: KeyAction) =>
     tr(a.label, a.params ? Object.fromEntries(Object.entries(a.params).map(([k, v]) => [k, tr(v === "linkTarget" ? linkTarget() : here())])) : undefined);
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hit = (a: KeyAction) => {
     const keys = keysOf(a, map).join(" ");
-    const hay = `${a.label} ${label(a)} ${a.note ?? ""} ${a.note ? tr(a.note) : ""} ${tr(a.group)} ${keys} ${keyText(keys)} ${a.fixed ?? ""}`.toLowerCase();
-    return words.every((w) => hay.includes(w));
+    return matches([label(a), a.label, a.note, a.note && tr(a.note), tr(a.group), keys, keyText(keys), a.fixed], q);
   };
   const rows = useMemo(() => KEYMAP.filter((a) => shown(a) && hit(a)), [map, q, shown]); // eslint-disable-line react-hooks/exhaustive-deps
   const changed = Object.keys(map).length;
@@ -131,7 +129,11 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
       }
       done(a, seqText([s]));
     });
-    return () => recordingKeys(null);
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      recordingKeys(null);
+    };
   }, [rec]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => stop(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -161,7 +163,7 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
     return (
       <span className="kb-cell">
         {mine && (
-          <IconButton size="xs" label={tr("Back to {keys}", { keys: keyText(keysLabel(a.keys)) })} tip={tr("Back to {keys}", { keys: keyText(keysLabel(a.keys)) })} onClick={() => void apply(a, null)}>
+          <IconButton size="sm" label={tr("Back to {keys}", { keys: keyText(keysLabel(a.keys)) })} tip={tr("Back to {keys}", { keys: keyText(keysLabel(a.keys)) })} onClick={() => void apply(a, null)}>
             <I.rewind />
           </IconButton>
         )}
@@ -169,11 +171,11 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
           size="sm"
           variant="outline"
           className={`kb-key${recording ? " kb-rec" : ""}${mine ? " kb-mine" : ""}`}
-          aria-label={tr("Change the key for {name}", { name: label(a) })}
           tip={recording ? tr("Press the new key · esc cancels · ⌫ no key") : tr("Change the key")}
           onClick={() => (recording ? stop() : (setAsk(null), setFirst(null), setRec(a.id)))}
         >
           {recording ? (first ? <>{keycaps(seqText([first]))} …</> : tr("Press keys…")) : keys.length ? keycaps(keysLabel(keys)) : <span className="muted">{tr("No key")}</span>}
+          <span className="sr-only">{tr("Change the key for {name}", { name: label(a) })}</span>
         </Button>
       </span>
     );
@@ -181,7 +183,7 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
 
   return (
     <>
-      <SetTitle title={tr("Keybindings")} info={tr("Click a key to change it. Your keys apply on every computer and browser you use Taskdesk on. Agents can change them for you too: ask in any task.")}>
+      <SetTitle title={tr("Keybindings")} info={tr("Click a key to change it. Your keys apply on every computer and browser you use Taskdesk on. Agents can change them for you too: ask in any chat.")}>
         {changed > 0 && (
           <Button size="sm" variant="outline" onClick={() => void resetAll()}>
             {tr("Reset all")}
@@ -189,8 +191,8 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
         )}
       </SetTitle>
       {hints && <SetGroup>{hints}</SetGroup>}
-      <Input className="kb-filter" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Search keys")} aria-label={tr("Search keys")} spellCheck={false} />
-      {rows.length === 0 && <p className="dialog-lede">{tr("No key matches “{q}”.", { q })}</p>}
+      <SearchField size="sm" className="kb-filter" value={q} onChange={setQ} placeholder={tr("Search keys")} />
+      {rows.length === 0 && q.trim() && <SearchEmpty query={q} things={tr("keys")} onClear={() => setQ("")} />}
       {KEY_GROUPS.map((g) => {
         const list = rows.filter((a) => a.group === g);
         if (!list.length) return null;
@@ -201,7 +203,7 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
                 <SetRow
                   label={
                     <>
-                      {label(a)}
+                      <Highlight text={label(a)} query={q} />
                       {a.note && <span className="muted kb-note"> · {tr(a.note)}</span>}
                     </>
                   }

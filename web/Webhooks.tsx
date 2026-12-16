@@ -5,7 +5,7 @@ import { api, type WebhookItem } from "./api.ts";
 import { useT } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
 import { Input } from "./components/ui/input.tsx";
-import { Badge, Button, InfoTip, Notice } from "./ui.tsx";
+import { Badge, Button, InfoTip, Notice, SkeletonRows } from "./ui.tsx";
 
 function curlExample(url: string): string {
   return `curl -X POST '${url}' -H 'Content-Type: application/json' -d '{"title":"CI failed","text":"Build #42 failed on main"}'`;
@@ -144,7 +144,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
             )}
           </>
         }
-        note={tr("Start a task from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Taskdesk (a reverse proxy with a public name).")}
+        note={tr("Start a chat from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Taskdesk (a reverse proxy with a public name).")}
         actions={
           !adding && (
             <Button size="sm" onClick={() => setAdding(true)}>
@@ -154,7 +154,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
         }
       >
         {loading ? (
-          <SetRow label={tr("Loading…")}>{null}</SetRow>
+          <SkeletonRows variant="settings" rows={2} label={tr("Loading…")} trailing="badge" />
         ) : loadError ? (
           <Notice
             tone="danger"
@@ -181,7 +181,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
                 variant="outline"
                 size="sm"
                 disabled={updating === item.id}
-                tip={tr("Toggle whether this webhook may reply to existing tasks via taskId")}
+                tip={tr("Toggle whether this webhook may reply to existing chats via taskId")}
                 onClick={() => void toggleReply(item)}
               >
                 {item.allowReply ? tr("Replies: on") : tr("Replies: off")}
@@ -203,7 +203,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
         }
         note={tr("POST JSON with text (required), plus optional title, cwd, taskId, and source. Limited to 10 requests per minute per valid token and 64 KiB per payload; text is marked as untrusted input for the agent.")}
       >
-        <SetRow label={tr("Name")} sub={tr("Shown on tasks started by this webhook")}>
+        <SetRow label={tr("Name")} sub={tr("Shown on chats started by this webhook")}>
           <Input
             className="set-input"
             type="text"
@@ -233,8 +233,8 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
           />
         </SetRow>
         <SetSwitch
-          label={tr("May reply to existing tasks")}
-          tip={tr("Off by default. When on, a delivery that names a link one of your open tasks made (its pull request, its deploy) goes into that task instead of starting one.")}
+          label={tr("May reply to existing chats")}
+          tip={tr("Off by default. When on, a delivery that names a link one of your open chats made (its pull request, its deploy) goes into that chat instead of starting one.")}
           on={allowReply}
           onChange={setAllowReply}
         />

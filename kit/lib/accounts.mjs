@@ -154,9 +154,10 @@ export async function refreshLogin(creds, { now = Date.now(), fetchImpl = fetch 
 /**
  * Renews every saved login that is not the terminal's live one and whose access token ends within
  * RENEW_BEFORE. Returns [{ email, ok, until?, err? }] for the ones it tried; skips the round when locked.
+ * `only`: just that account (the service renews one saved login when it needs its usage, server/accounts.ts).
  * `io` replaces the Keychain and the network in tests.
  */
-export async function renewSaved({ now = Date.now(), force = false, io = {} } = {}) {
+export async function renewSaved({ now = Date.now(), force = false, only = null, io = {} } = {}) {
   const read = io.read ?? readSlot
   const write = io.write ?? ((email, v) => keychainWrite(SAVED, email, JSON.stringify(v)))
   const liveCreds = io.live ?? (() => live()?.claudeAiOauth)
@@ -165,6 +166,7 @@ export async function renewSaved({ now = Date.now(), force = false, io = {} } = 
   try {
     const idx = loadIndex()
     for (const { email } of idx.accounts) {
+      if (only && email !== only) continue
       // The active account's slot may hold an older refresh token than the live login (Claude Code rotated
       // it); renewing that one could revoke the live login. It is saved fresh when you leave it.
       if (email === idx.active) continue
@@ -363,7 +365,8 @@ async function useUnlocked(query, { force = false } = {}) {
   keychainWrite(LIVE, user(), JSON.stringify(updated))
   const check = live()
   if (!check?.claudeAiOauth || Object.keys(check.mcpOAuth ?? {}).length !== Object.keys(blob?.mcpOAuth ?? {}).length) {
-    keychainWrite(LIVE, user(), raw)
+    if (raw === null) keychainDelete(LIVE, user())
+    else keychainWrite(LIVE, user(), raw)
     throw new Error('Switch could not be verified; the previous login was put back.')
   }
   if (leaving) blockFromUsage(leaving) // keep a full window of the account we leave

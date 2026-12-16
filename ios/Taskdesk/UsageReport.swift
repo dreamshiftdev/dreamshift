@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// Settings › AI cost of the web (web/Usage.tsx) on the phone: what you pay (plans + pay per use), by provider, and the
-/// work per day (stacked by provider), per person (admins on a shared server) and per task, from GET /api/usage (read only; admins
-/// see everyone, others their own tasks). The split comes from the server (server/usagelog.ts `costSplit`). Picking a
-/// Claude account's plan stays on the web. The pure parts (`UsageReport`) are tested in UsageReportTests.swift.
+/// work per day (stacked by provider), per person (admins on a shared server: who worked when, tokens per day) and per task, from GET /api/usage (read only; admins
+/// see everyone, others their own tasks). The split comes from the server (server/usagelog.ts `costSplit`). By provider
+/// has the web's Pick plan for a Claude account whose plan Anthropic does not say (POST /api/usage/plan; admins, or the
+/// single person outside a shared server), and a task of Per task opens it. The pure parts (`UsageReport`) are tested in UsageReportTests.swift.
 struct UsageSummary: Codable {
     struct Total: Codable { var cost: Double; var paid: Double; var perUse: Double?; var subscriptions: Double?; var calls: Double; var tokens: Double? }
     struct Fee: Codable, Identifiable {
@@ -21,11 +22,20 @@ struct UsageSummary: Codable {
         var inPeriod: Double
     }
     /// `stale`: the list is older than 3 days (every refresh failed); its last prices still count, with a note.
-    struct PlanList: Codable { var source: String; var fetched: Double?; var error: String?; var stale: Bool? }
+    struct PlanList: Codable {
+        /// One plan of the vendor's price list (server/fees.ts): what Pick plan offers.
+        struct Plan: Codable, Identifiable { var id: String; var name: String; var monthly: Double }
+        var source: String; var fetched: Double?; var error: String?; var stale: Bool?; var list: [Plan]?
+    }
     /// One provider (server/usagelog.ts `ProviderCost`): `paidAs` subscription, perUse, mixed or local.
     struct Provider: Codable, Identifiable { var kind: String; var label: String; var paidAs: String; var cost: Double; var share: Double; var calls: Double?; var value: Double?; var id: String { kind } }
-    struct Day: Codable, Identifiable { var day: String; var cost: Double; var byProvider: [String: Double]; var id: String { day } }
-    struct Share: Codable, Identifiable { var id: String; var label: String; var person: String?; var cost: Double; var share: Double }
+    /// `byPerson`: the same work per person; `tokensByPerson`: each person's tokens that day (servers before 2026-12-14
+    /// send neither: then Per person keeps the share rows).
+    struct Day: Codable, Identifiable { var day: String; var cost: Double; var byProvider: [String: Double]; var byPerson: [String: Double]?; var tokensByPerson: [String: Double]?; var id: String { day } }
+    /// `tokens`: a person's tokens in the period (perPerson only).
+    struct Share: Codable, Identifiable { var id: String; var label: String; var person: String?; var cost: Double; var share: Double; var tokens: Double? }
+
+    struct Breakdown: Codable { var perDay: [Day]; var perPerson: [Share]; var perTask: [Share] }
 
     var days: Int
     var scope: String?
@@ -39,6 +49,29 @@ struct UsageSummary: Codable {
     var perPerson: [Share]?
     var perTask: [Share]?
     var otherAgents: [String]?
+    var actual: Breakdown?
+    var plansPending: Bool?
+
+    func showing(actual showActual: Bool) -> Self {
+        guard let actual else { return self }
+        var copy = self
+        if showActual {
+            copy.perDay = actual.perDay
+            copy.perPerson = actual.perPerson
+            copy.perTask = actual.perTask
+        } else {
+            copy.providers = providers?.map { p in
+                var row = p
+                row.cost = p.value ?? 0
+                row.share = total.cost > 0 ? row.cost / total.cost : 0
+                return row
+            }.sorted {
+                if ($0.paidAs == "local") != ($1.paidAs == "local") { return $1.paidAs == "local" }
+                return $0.cost > $1.cost
+            }
+        }
+        return copy
+    }
 }
 
 /// The page's words and numbers, the same rules as web/Usage.tsx.
@@ -77,6 +110,16 @@ enum UsageReport {
         kind == "claude" && (s.fees ?? []).contains { ($0.vendor ?? "claude") == "claude" && $0.plan == nil } && s.plans?["claude"]?.error == nil
     }
 
+    /// The Claude accounts whose plan the person may pick here (web Usage.tsx `editable`): only where they may set plans
+    /// and the price list reads, and not those whose plan Anthropic says.
+    static func editable(_ s: UsageSummary) -> [UsageSummary.Fee] {
+        guard s.feesEditable == true, s.plans?["claude"]?.error == nil else { return [] }
+        return (s.fees ?? []).filter { ($0.vendor ?? "claude") == "claude" && $0.source != "api" }
+    }
+
+    /// A task of Per task that opens: a real task id (the demo's and the outside rows have a colon).
+    static func opens(_ t: UsageSummary.Share) -> Bool { !t.id.contains(":") }
+
     /// What may be wrong with the plan prices (web `planNotes`): a vendor's page that can't be read, an old price list,
     /// Claude accounts without a known plan. Empty when all is well: then the page shows no note.
     static func planNotes(_ s: UsageSummary) -> [String] {
@@ -92,8 +135,8 @@ enum UsageReport {
         }
         if planUnknown(s, kind: "claude") {
             notes.append(s.feesEditable == true
-                ? tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it in Settings › AI cost on the web.")
-                : tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it on the web."))
+                ? tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it for each, so the page knows what you pay.")
+                : tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it here."))
         }
         return notes
     }
@@ -107,6 +150,84 @@ enum UsageReport {
     /// Per person only for an admin with several people (as on the web).
     static func people(_ s: UsageSummary) -> [UsageSummary.Share] {
         s.scope == "all" && (s.perPerson ?? []).count > 1 ? s.perPerson ?? [] : []
+    }
+
+    /// Per person as who worked when (a row of days per person) when the server sends tokens per person and day;
+    /// older servers send none and keep the share rows (as on the web).
+    static func whoWhen(_ s: UsageSummary) -> Bool {
+        !people(s).isEmpty && (s.perDay ?? []).contains { $0.tokensByPerson != nil }
+    }
+
+    /// Tokens short, like the web's compact numbers: 950, 1.2K, 12K, 3.4M, 1.2B (one decimal below 10 of a unit).
+    static func tokens(_ n: Double) -> String {
+        let units: [(Double, String)] = [(1e3, "K"), (1e6, "M"), (1e9, "B")]
+        guard n >= 999.5 else { return String(Int(n.rounded())) }
+        var i = units.lastIndex { n >= $0.0 } ?? 0
+        // 999,960 is "1M", not "1000K".
+        if i < units.count - 1, (n / units[i].0).rounded() >= 1000 { i += 1 }
+        let v = n / units[i].0
+        let one = (v * 10).rounded() / 10
+        if one < 10 && one != one.rounded() {
+            return String(format: "%.1f", one).replacingOccurrences(of: ".", with: L10n.shared.locale.decimalSeparator ?? ".") + units[i].1
+        }
+        return String(Int(v.rounded())) + units[i].1
+    }
+
+    /// The biggest day of any one person: one scale for everyone, so rows compare by eye.
+    static func tokenMax(_ s: UsageSummary) -> Double {
+        let m = (s.perDay ?? []).flatMap { ($0.tokensByPerson ?? [:]).values }.max() ?? 0
+        return m > 0 ? m : 1
+    }
+
+    /// How strong a day's cell is (0…1): a square root keeps small days visible next to a big one, a day with any use
+    /// is at least 18 %, an empty day 0 (a faint square).
+    static func level(_ n: Double, max: Double) -> Double { n > 0 ? 0.18 + 0.82 * (min(n, max) / max).squareRoot() : 0 }
+
+    /// The days a person used any tokens.
+    static func activeDays(_ s: UsageSummary, _ id: String) -> Int { (s.perDay ?? []).filter { ($0.tokensByPerson?[id] ?? 0) > 0 }.count }
+
+    /// A person's colour: theirs from people.json, else the web's calm colour for the id (web/team.ts `personColor`).
+    static let personPalette = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#14b8a6", "#ef4444"]
+    static func personHex(_ id: String, own: String?) -> String {
+        if let own, own.hasPrefix("#"), own.count == 7, UInt32(own.dropFirst(), radix: 16) != nil { return own }
+        var h: UInt32 = 0
+        for u in id.utf16 { h = h &* 31 &+ UInt32(u) }
+        return personPalette[Int(h % UInt32(personPalette.count))]
+    }
+
+    /// "Mon 14 Dec" in the app's language (a cell's read-out).
+    static func dayName(_ d: String) -> String {
+        let f = DateFormatter()
+        f.locale = L10n.shared.locale
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.setLocalizedDateFormatFromTemplate("EEEdMMM")
+        let p = DateFormatter()
+        p.dateFormat = "yyyy-MM-dd"
+        p.timeZone = TimeZone(identifier: "UTC")
+        p.locale = Locale(identifier: "en_US_POSIX")
+        return p.date(from: d).map { f.string(from: $0) } ?? d
+    }
+
+    /// One cell read out (the web's tip): "Mon 14 Dec · Alice: 12K tokens · $3.20 at API prices", or "…: nothing".
+    static func cellText(_ d: UsageSummary.Day, _ p: UsageSummary.Share, listPrice: Bool = true) -> String {
+        let n = d.tokensByPerson?[p.id] ?? 0
+        return n > 0
+            ? tr(listPrice ? "{day} · {person}: {tokens} tokens · {cost} at API prices" : "{day} · {person}: {tokens} tokens · {cost}", ["day": dayName(d.day), "person": p.label, "tokens": tokens(n), "cost": money(d.byPerson?[p.id] ?? 0)])
+            : tr("{day} · {person}: nothing", ["day": dayName(d.day), "person": p.label])
+    }
+
+    /// A person's row read out (the web's tip on the total).
+    static func personText(_ s: UsageSummary, _ p: UsageSummary.Share, listPrice: Bool = true) -> String {
+        tr(listPrice ? "{tokens} tokens on {n} of {days} days · {cost} at API prices, {share} of the work" : "{tokens} tokens on {n} of {days} days · {cost}, {share} of the cost", ["tokens": Int((p.tokens ?? 0).rounded()).formatted(.number.locale(L10n.shared.locale)), "n": activeDays(s, p.id), "days": (s.perDay ?? []).count, "cost": money(p.cost), "share": pct(p.share)])
+    }
+
+    /// Today as the ledger's day (UTC), outlined in the strip.
+    static func today(_ now: Date = Date()) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.locale = Locale(identifier: "en_US_POSIX")
+        return f.string(from: now)
     }
 
     /// The day's split, read out for VoiceOver (the web's hover tip): "Dec 10: $3.69 · Claude $3.18 · …".
@@ -136,7 +257,10 @@ struct UsageReportView: View {
     @State private var month = UsageReport.monthOf()
     @State private var summary: UsageSummary?
     @State private var error: String?
-    @State private var valueOpen = false
+    @State private var actual = true
+    @State private var loading = true
+    @State private var retry = 0
+    @State private var loadID = UUID()
     @State private var allTasks = false
     private typealias U = SettingsTree.Usage
 
@@ -150,20 +274,28 @@ struct UsageReportView: View {
                 }
                 .pickerStyle(.segmented)
                 if days == 0 { monthStepper }
-                if let error {
-                    Label(error, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(Palette.danger)
+                if summary?.actual != nil {
+                    Picker(tr("Cost basis"), selection: $actual) {
+                        Text(tr("Actual cost")).tag(true)
+                        Text(tr("List price")).tag(false)
+                    }
+                    .pickerStyle(.segmented)
                 }
-                if let s = summary {
-                    content(s)
-                } else if error == nil {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+                if let error {
+                    Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Palette.danger)
+                    Button(tr("Retry")) { retry += 1 }
+                }
+                if loading {
+                    usageReportSkeleton
+                } else if let s = summary {
+                    content(s.showing(actual: actual))
                 }
             }
             .padding(16)
         }
         .background(Palette.bg)
         .refreshable { await load() }
-        .task(id: "\(days)|\(month)") { await load() }
+        .task(id: "\(days)|\(month)|\(retry)") { await load() }
         .navigationTitle(tr(SettingsTree.entry("usage").key))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -190,44 +322,102 @@ struct UsageReportView: View {
         return d.formatted(Date.FormatStyle().month(.wide).year().locale(L10n.shared.locale))
     }
 
-    @ViewBuilder private func content(_ s: UsageSummary) -> some View {
-        let notes = UsageReport.planNotes(s)
-        // The blocks in the spec's order (SettingsTree.Usage, web/settings.cases.json): What you pay, By provider,
-        // Per day, Per person, Per task.
-        ReportGroup(title: tr(U.whatYouPay), note: notes.isEmpty ? nil : notes.joined(separator: " ")) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(UsageReport.money(s.total.paid)).font(.largeTitle.weight(.bold).monospacedDigit()).foregroundStyle(Palette.ink)
-                Text(tr("Plans {plans} + pay per use {perUse}", ["plans": UsageReport.money(s.total.subscriptions ?? 0), "perUse": UsageReport.money(s.total.perUse ?? s.total.paid)]))
-                    .font(.subheadline.monospacedDigit()).foregroundStyle(Palette.ink)
-                DisclosureGroup(isExpanded: $valueOpen) {
-                    Text(tr("At pay-per-token API prices this work would cost {cost}.", ["cost": UsageReport.money(s.total.cost)]))
-                        .font(.subheadline).foregroundStyle(Palette.ink).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
-                } label: {
-                    Text(tr("Value at API prices")).font(.subheadline).foregroundStyle(Palette.inkMuted)
+    /// Layout-coupled loading skeleton for UsageReport: What you pay total + By provider rows + Per day bar chart.
+    private var usageReportSkeleton: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ReportGroup(title: actual ? tr(U.whatYouPay) : tr("Value at API prices")) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Skeleton(width: 140, height: 34, radius: 8)
+                    Skeleton(width: 210, height: 13, radius: 4)
                 }
-                .tint(Palette.inkMuted)
+            }
+            ReportGroup(title: tr(U.byProvider)) {
+                VStack(spacing: 14) {
+                    ForEach(0..<3, id: \.self) { i in
+                        HStack(spacing: 12) {
+                            Skeleton(width: 28, height: 28, radius: 8)
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Skeleton(width: i == 1 ? 86 : 112, height: 13)
+                                    Spacer()
+                                    Skeleton(width: 52, height: 13)
+                                }
+                                Skeleton(height: 6, radius: 3)
+                            }
+                        }
+                    }
+                }
+            }
+            ReportGroup(title: tr(U.perDay)) {
+                SkeletonBarChart(height: 120)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(tr("Loading…")))
+    }
+
+    @ViewBuilder private func content(_ s: UsageSummary) -> some View {
+        let notes = actual && s.plansPending != true ? UsageReport.planNotes(s) : []
+        ReportGroup(title: actual ? tr(U.whatYouPay) : tr("Value at API prices"), note: notes.isEmpty ? nil : notes.joined(separator: " ")) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(UsageReport.money(actual ? s.total.paid : s.total.cost))
+                    .font(.largeTitle.weight(.bold).monospacedDigit()).foregroundStyle(Palette.ink)
+                if actual {
+                    Text(tr("Plans {plans} + pay per use {perUse}", ["plans": UsageReport.money(s.total.subscriptions ?? 0), "perUse": UsageReport.money(s.total.perUse ?? s.total.paid)]))
+                        .font(.subheadline.monospacedDigit()).foregroundStyle(Palette.ink)
+                    if s.actual == nil {
+                        Text(tr("At pay-per-token API prices this work would cost {cost}.", ["cost": UsageReport.money(s.total.cost)]))
+                            .font(.subheadline).foregroundStyle(Palette.inkMuted)
+                    }
+                    if s.plansPending == true && error == nil {
+                        Text(tr("Updating subscription costs…")).font(.footnote).foregroundStyle(Palette.inkMuted)
+                    }
+                }
             }
         }
         if let providers = s.providers, !providers.isEmpty {
             ReportGroup(title: tr(U.byProvider)) {
-                ForEach(providers) { p in ProviderRow(p: p, unknown: UsageReport.planUnknown(s, kind: p.kind)) }
+                ForEach(providers) { p in
+                    ProviderRow(p: p, unknown: actual && s.plansPending != true && UsageReport.planUnknown(s, kind: p.kind))
+                    if p.kind == "claude" {
+                        ForEach(UsageReport.editable(s)) { f in PlanPick(fee: f, plans: s.plans?["claude"]?.list ?? []) { await load() } }
+                    }
+                }
             }
         }
-        // Per day, Per person and Per task show the work in one measure (plan calls at API prices, pay per use as paid):
-        // a plan's fee is the same every day and would say nothing about the day.
-        if let days = s.perDay, days.reduce(0, { $0 + $1.cost }) > 0 {
-            ReportGroup(title: tr(U.perDay), tip: tr("Plans count at API prices here, so each day shows how much was done; pay per use counts as paid.")) { DayChart(s: s, days: days) }
+        if let days = s.perDay, days.contains(where: { $0.cost > 0 }) {
+            let tip = actual && s.actual != nil
+                ? tr("Subscription fees are allocated by recorded usage. Fees without matching usage appear as unassigned.")
+                : tr("Plans count at API prices here, so each day shows how much was done; pay per use counts as paid.")
+            ReportGroup(title: tr(U.perDay), tip: tip) { DayChart(s: s, days: days) }
         }
         let people = UsageReport.people(s)
         if !people.isEmpty {
-            ReportGroup(title: tr(U.perPerson)) {
-                ForEach(people) { p in ShareRow(name: p.label, share: p.share, cost: p.cost) }
+            if UsageReport.whoWhen(s) {
+                // The strip's costs follow Actual cost / List price (a server without `actual` sends list prices only).
+                let listPrice = !(actual && s.actual != nil)
+                ReportGroup(title: tr(U.perPerson), tip: listPrice ? tr("Who worked when: the darker a day, the more tokens. On the right each person's tokens and their work at API prices.") : tr("Who worked when: the darker a day, the more tokens. On the right each person's tokens and their cost.")) {
+                    PeopleDays(s: s, people: people, listPrice: listPrice)
+                }
+            } else {
+                ReportGroup(title: tr(U.perPerson)) {
+                    ForEach(people) { p in ShareRow(name: p.label, share: p.share, cost: p.cost) }
+                }
             }
         }
         let tasks = UsageReport.tasks(s, all: allTasks)
         if !tasks.isEmpty {
             ReportGroup(title: tr(U.perTask)) {
-                ForEach(tasks) { t in ShareRow(name: t.label, share: t.share, cost: t.cost) }
+                ForEach(tasks) { t in
+                    let name = t.id == "k:unassigned-plan" ? tr("Unassigned subscriptions") : t.label
+                    if UsageReport.opens(t) {
+                        // A tapped task opens (Settings closes), as on the web and Android.
+                        Button { Push.shared.openTask = t.id } label: { ShareRow(name: name, share: t.share, cost: t.cost) }
+                            .buttonStyle(.plain)
+                    } else {
+                        ShareRow(name: name, share: t.share, cost: t.cost)
+                    }
+                }
                 if UsageReport.tasks(s, all: true).count > UsageReport.tasksFirst {
                     Button(allTasks ? tr("Show less") : tr("Show more")) { withAnimation(.snappy) { allTasks.toggle() } }
                         .font(.subheadline).tint(Palette.inkMuted)
@@ -245,11 +435,29 @@ struct UsageReportView: View {
 
     private func load() async {
         guard let api = store.api else { return }
+        let request = UUID()
+        loadID = request
+        let selectedDays = days
+        let selectedMonth = days == 0 ? month : nil
+        loading = true
+        error = nil
+        summary = nil
         do {
-            let s = days == 0 ? try await api.usage(month: month) : try await api.usage(days: days)
-            withAnimation(.snappy) { summary = s; error = nil }
+            let first = try await api.usage(days: selectedDays, month: selectedMonth)
+            try Task.checkCancellation()
+            guard request == loadID else { return }
+            withAnimation(.snappy) { summary = first; loading = false }
+            if first.plansPending == true {
+                let complete = try await api.usage(days: selectedDays, month: selectedMonth, waitPlans: true)
+                try Task.checkCancellation()
+                guard request == loadID else { return }
+                summary = complete
+                if complete.plansPending == true { error = tr("Subscription costs are still unavailable.") }
+            }
         } catch {
-            self.error = error.localizedDescription
+            if Task.isCancelled || request != loadID { return }
+            loading = false
+            self.error = summary == nil ? tr("Could not load the usage.") : tr("Subscription costs are still unavailable.")
         }
     }
 }
@@ -301,7 +509,7 @@ private struct ProviderRow: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(p.label).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
-                    Badge(text: UsageReport.paidAs(p), kind: "")
+                    Badge(UsageReport.paidAs(p))
                     Spacer(minLength: 4)
                     if unknown { Image(systemName: "exclamationmark.triangle").font(.caption).foregroundStyle(Palette.warn).accessibilityLabel(tr("Plan unknown")) }
                     Text(UsageReport.cost(p)).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Palette.ink)
@@ -310,7 +518,51 @@ private struct ProviderRow: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityValue(tr("{share} of what you pay", ["share": UsageReport.pct(p.share)]))
+        .accessibilityValue(tr("{share} of the total", ["share": UsageReport.pct(p.share)]))
+    }
+}
+
+/// By provider › Pick plan: a Claude account's plan, picked by hand where Anthropic does not say it (web `PlanPick`).
+private struct PlanPick: View {
+    @EnvironmentObject var store: Store
+    let fee: UsageSummary.Fee
+    let plans: [UsageSummary.PlanList.Plan]
+    let saved: () async -> Void
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Text(fee.label).font(.subheadline).foregroundStyle(Palette.inkMuted).lineLimit(1)
+                Spacer(minLength: 4)
+                Menu {
+                    if fee.plan != nil { Button(tr("Unknown")) { Task { await pick(nil) } } }
+                    ForEach(plans) { p in
+                        Button(tr("{name} · {cost} a month", ["name": p.name, "cost": UsageReport.money(p.monthly)])) { Task { await pick(p.id) } }
+                    }
+                } label: {
+                    Text(fee.planName ?? fee.plan ?? tr("Pick plan")).font(.subheadline.weight(.medium))
+                }
+                .disabled(plans.isEmpty)
+            }
+            if let error { Text(error).font(.caption).foregroundStyle(Palette.danger) }
+            else if fee.plan != nil, let at = fee.setAt {
+                Text(tr("Set by hand on {date}. Anthropic doesn't say which plan this account has, so it may have changed since (an upgrade or downgrade).", ["date": UsageReport.dateText(at)]))
+                    .font(.caption).foregroundStyle(Palette.inkFaint).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.leading, 38)
+    }
+
+    private func pick(_ plan: String?) async {
+        guard let api = store.api else { return }
+        do {
+            try await api.setUsagePlan(account: fee.id, plan: plan)
+            error = nil
+            await saved()
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 }
 
@@ -360,5 +612,69 @@ private struct DayChart: View {
                 .accessibilityLabel(UsageReport.dayText(d, s))
             }
         }
+    }
+}
+
+/// Who worked when (web `PeopleDays`): per person a line with their picture, name, tokens and work, and under it a cell
+/// per day of the period in the person's colour, the stronger the more tokens that day (one scale for everyone, so rows
+/// compare by eye; today outlined); the day numbers at the bottom. The phone is too narrow for the web's name column
+/// beside 30 cells, so the cells get the full width. Each cell reads out its day for VoiceOver.
+private struct PeopleDays: View {
+    @EnvironmentObject var store: Store
+    let s: UsageSummary
+    let people: [UsageSummary.Share]
+    /// Costs at API prices (List price), else as paid (Actual cost).
+    var listPrice = true
+    var body: some View {
+        let days = s.perDay ?? []
+        let max = UsageReport.tokenMax(s)
+        let gap: CGFloat = days.count > 14 ? 2 : 3
+        let today = UsageReport.today()
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(people) { p in
+                let own = store.people[p.id]
+                let hex = p.id == "unknown" ? nil : UsageReport.personHex(p.id, own: own?.color)
+                let color = Color(personHex: hex) ?? Palette.inkMuted
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        PersonAvatar(person: PersonItem(id: p.id, name: p.label, color: hex, avatar: own?.avatar), size: 20)
+                        Text(p.label).font(.subheadline).foregroundStyle(Palette.ink).lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text(UsageReport.tokens(p.tokens ?? 0)).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Palette.ink)
+                        Text(UsageReport.money(p.cost)).font(.caption.monospacedDigit()).foregroundStyle(Palette.inkFaint)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(p.label)
+                    .accessibilityValue(UsageReport.personText(s, p, listPrice: listPrice))
+                    HStack(spacing: gap) {
+                        ForEach(days) { d in
+                            let n = d.tokensByPerson?[p.id] ?? 0
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .fill(n > 0 ? color.opacity(UsageReport.level(n, max: max)) : Palette.surfaceStrong)
+                                .overlay {
+                                    if d.day == today { RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.inkFaint, lineWidth: 1) }
+                                }
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 16)
+                                .accessibilityElement()
+                                .accessibilityLabel(UsageReport.cellText(d, p, listPrice: listPrice))
+                        }
+                    }
+                }
+            }
+            // The day numbers, as under Per day (a few when the month is dense).
+            HStack(spacing: gap) {
+                ForEach(Array(days.enumerated()), id: \.element.id) { i, d in
+                    let n = Int(d.day.suffix(2)) ?? 0
+                    Text(days.count <= 14 || n == 1 || n % 7 == 1 || i == days.count - 1 ? "\(n)" : " ")
+                        .font(.system(size: 9).monospacedDigit()).foregroundStyle(Palette.inkFaint).lineLimit(1).fixedSize()
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.top, -4)
+            .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(tr("Tokens per person and day"))
     }
 }

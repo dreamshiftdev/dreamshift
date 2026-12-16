@@ -27,6 +27,18 @@ class TaskdeskMessaging : FirebaseMessagingService() {
         val saved = dev.taskdesk.mobile.SavedServers.list(this)
         val entry = sid?.let { s -> saved.firstOrNull { it.id == s } }
         if (sid != null && entry == null && saved.isNotEmpty()) return
+        // Silent background pushes for sealed connector approvals held in memory on this phone (MintHolder).
+        d["mintForget"]?.takeIf { it.isNotEmpty() }?.let { id ->
+            dev.taskdesk.mobile.vault.MintHolder.forget(id)
+            return
+        }
+        d["mintRemint"]?.takeIf { it.isNotEmpty() }?.let { id ->
+            val pairing = (if (sid != null) dev.taskdesk.mobile.SavedServers.pairing(this, sid) else null) ?: dev.taskdesk.mobile.Pairing.load(this)
+            if (pairing != null) {
+                kotlinx.coroutines.runBlocking { dev.taskdesk.mobile.vault.MintHolder.remint(id, dev.taskdesk.mobile.api.Api(pairing)) }
+            }
+            return
+        }
         val nm = NotificationManagerCompat.from(this)
         // A retraction clears only that server's notifications.
         d["clear"]?.split(',')?.filter { it.isNotBlank() }?.forEach { nm.cancel(Push.tag(sid, it), 1) }
@@ -37,14 +49,17 @@ class TaskdeskMessaging : FirebaseMessagingService() {
             .putExtra(MainActivity.EXTRA_TASK, taskId)
             .putExtra(MainActivity.EXTRA_OPEN, d["open"])
             .putExtra(MainActivity.EXTRA_GRANT, d["grant"])
+            .putExtra(MainActivity.EXTRA_CLIP, d["clip"])
             .putExtra(MainActivity.EXTRA_SID, sid)
-        val tag = Push.tag(sid, taskId ?: d["open"] ?: "taskdesk")
+        // Each clip its own notification (clipboard_set, server/clipboard.ts), so a newer one does not replace it.
+        val tag = Push.tag(sid, taskId ?: d["clip"]?.let { "clip-$it" } ?: d["open"] ?: "taskdesk")
         val pi = PendingIntent.getActivity(this, tag.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         // A priority task's card (push.ts `priority: "true"`): its own high-importance channel, shown as heads-up.
         val priority = taskId != null && d["priority"] == "true"
         val channel = when {
-            priority -> TaskdeskApp.CHANNEL_PRIORITY
-            taskId != null -> TaskdeskApp.CHANNEL_TASKS
+            // A task's channels play this phone's Needs you sound (NeedsYouSound).
+            priority -> NeedsYouSound.channel(this, TaskdeskApp.CHANNEL_PRIORITY)
+            taskId != null -> NeedsYouSound.channel(this, TaskdeskApp.CHANNEL_TASKS)
             else -> TaskdeskApp.CHANNEL_OTHER
         }
         val b = NotificationCompat.Builder(this, channel)
@@ -92,6 +107,8 @@ class TaskdeskMessaging : FirebaseMessagingService() {
             b.addAction(0, dev.taskdesk.mobile.tr("Remind in 1 hour"), action(NotificationActions.REMIND) {})
             if (d["category"] == "td-done") b.addAction(0, dev.taskdesk.mobile.tr("Archive##verb"), action(NotificationActions.ARCHIVE) {})
         }
+        // clipboard_set: Copy opens the app on the clip, which puts its text into the clipboard (MainActivity).
+        if (d["open"] == "clipboard" && d["clip"] != null) b.addAction(0, dev.taskdesk.mobile.tr("Copy"), pi)
         val n = b.build()
         runCatching { nm.notify(tag, 1, n) } // SecurityException when notifications are not allowed: nothing to show
     }

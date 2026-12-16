@@ -36,6 +36,19 @@ test('mask: secrets, emails, phones, IPs, homes, tailnet hosts and known words',
   assert.equal(br.mask('http://192.0.2.7:80/x', []), 'http://[ip]:80/x');
 });
 
+test('mask: Windows and WSL home folders', () => {
+  assert.equal(br.mask(String.raw`at C:\Users\td-alice\AppData\Local\x.js:12`, []), String.raw`at ~\AppData\Local\x.js:12`);
+  assert.equal(br.mask(String.raw`d:\users\td-alice\repo`, []), String.raw`~\repo`);
+  assert.equal(br.mask('C:/Users/td-alice/x.js', []), '~/x.js');
+  assert.equal(br.mask(String.raw`{"path":"C:\\Users\\td-alice\\repo"}`, []), String.raw`{"path":"~\\repo"}`);
+  assert.equal(br.mask(String.raw`C:\Documents and Settings\td-alice\x`, []), String.raw`~\x`);
+  assert.equal(br.mask(String.raw`\\wsl.localhost\Ubuntu\home\td-alice\repo`, []), String.raw`~\repo`);
+  assert.equal(br.mask(String.raw`\\wsl$\Ubuntu\home\td-alice\repo`, []), String.raw`~\repo`);
+  // Other Windows paths stay readable.
+  assert.equal(br.mask(String.raw`C:\Program Files\Taskdesk\x.exe`, []), String.raw`C:\Program Files\Taskdesk\x.exe`);
+  assert.equal(br.mask('C:\\Users\\ ', []), 'C:\\Users\\ ');
+});
+
 test('mask: URL passwords, prefixed secret names, Bearer/Basic auth, and quoted values', () => {
   // private-scan: allow fake test values for the masking
   assert.equal(br.mask('postgres://app:hunter2xyz@localhost:5432/app', []), 'postgres://app:[secret]@localhost:5432/app');
@@ -46,6 +59,42 @@ test('mask: URL passwords, prefixed secret names, Bearer/Basic auth, and quoted 
   assert.equal(br.mask('Basic dXNlcjpwYXNz', []), 'Basic [secret]');
   assert.equal(br.mask('password: "correct horse battery staple"', []), 'password: "[secret]"');
   assert.equal(br.mask("password: 'correct horse battery staple'", []), "password: '[secret]'");
+});
+
+test('mask: secret flags with a space before the value, and curl -u (#2260)', () => {
+  // private-scan: allow fake test values for the masking
+  assert.equal(br.mask('mysql -u app --password hunter2xyz -e "select 1"', []), 'mysql -u app --password [secret] -e "select 1"');
+  assert.equal(br.mask('gh auth login --with-token abc12345', []), 'gh auth login --with-token [secret]');
+  const pw = ['s3cr3t', 'Pass99'].join(''); // made at run time: a literal trips the secret scan
+  assert.equal(br.mask(`curl -fsS -u deploy:${pw} https://ci.example.com/api`, []), 'curl -fsS -u deploy:[secret] https://ci.example.com/api');
+  for (const keep of ['--max-tokens 4096', '--password --verbose', 'docker run -u 1000:1000 img']) assert.equal(br.mask(keep, []), keep, keep);
+});
+
+test('mask: prefixed secret flags, keytool, gh secret set, .netrc and *_PWD (reported privately)', () => {
+  // private-scan: allow fake test values for the masking
+  const v = ['hu', 'nter', '2xyz'].join(''); // made at run time: a literal trips the secret scan
+  for (const flag of ['--admin-password', '--master-user-password', '--db-password', '--registry-password', '--session-token', '--github-token', '--client-secret', '--api-key']) {
+    assert.equal(br.mask(`tool ${flag} ${v} --next`, []), `tool ${flag} [secret] --next`, flag);
+    assert.equal(br.mask(`tool ${flag} "${v} two"`, []), `tool ${flag} "[secret]"`, flag);
+  }
+  for (const flag of ['-storepass', '-keypass', '-srcstorepass', '-deststorepass']) assert.equal(br.mask(`keytool -importkeystore ${flag} ${v} -v`, []), `keytool -importkeystore ${flag} [secret] -v`, flag);
+  assert.equal(br.mask(`gh secret set DEPLOY_KEY --body ${v} --repo o/r`, []), 'gh secret set DEPLOY_KEY --body [secret] --repo o/r');
+  assert.equal(br.mask(`gh secret set DEPLOY_KEY -b "${v}"`, []), 'gh secret set DEPLOY_KEY -b "[secret]"');
+  assert.equal(br.mask(`machine git.example.com login bob password ${v}`, []), 'machine git.example.com login bob password [secret]');
+  assert.equal(br.mask(`machine git.example.com\n  login bob\n  password ${v}\n`, []), 'machine git.example.com\n  login bob\n  password [secret]\n');
+  assert.equal(br.mask(`MYSQL_PWD=${v} mysql -u app`, []), 'MYSQL_PWD=[secret] mysql -u app');
+  for (const keep of ['--max-tokens 5', '--token-count 5', '--tokens 5', '--admin-password --verbose', 'PWD=/srv/app OLDPWD=/srv']) assert.equal(br.mask(keep, []), keep, keep);
+});
+
+test('mask before cut: a secret at the cut keeps no part of it', () => {
+  // private-scan: allow fake test values for the masking
+  const token = ['Zq', '7w', 'Xk', '9p', 'Lm', '3v'].join('');
+  const head = 'Authorization: Bearer ';
+  const summary = `${'x'.repeat(500 - head.length - 4)}${head}${token}`; // the 500-char cut falls 4 chars into the token
+  const r = br.buildReport({ person: null, text: summary, summary, include: { system: false, errors: false, steps: false, screenshot: false } });
+  assert.ok(!r.summary?.includes(token.slice(0, 4)), r.summary?.slice(-40));
+  const evs = [{ id: '1', at: 0, kind: 'status', text: `${'y'.repeat(300 - head.length - 4)}${head}${token}` }] as never;
+  assert.ok(!br.trailOf(evs, 40, (s) => br.mask(s, [])).join('\n').includes(token.slice(0, 4)));
 });
 
 test('trailOf: no chat text, failures and errors kept, repeats folded', () => {
@@ -163,7 +212,7 @@ test('githubReportPrompt: the repo, the guide, the masked report, a card before 
   assert.match(p, /taskdesk github login/);
   assert.match(p, /before you post/);
   assert.doesNotMatch(p, /git commit -s/);
-  assert.match(p, /Do not merge/);
+  assert.match(p, /Do not fork, edit code, or open a pull request/);
   assert.match(githubReportPrompt({ n: 'A', repo: 'r/r', kind: 'idea', note: '', report: '{}' }), /feature request/);
   assert.equal(br.reportRepo({}), 'taskdeskdev/taskdesk');
   assert.equal(br.reportRepo({ TASKDESK_REPORT_REPO: 'me/fork' }), 'me/fork');
@@ -189,14 +238,29 @@ test('POST /api/settings/bug-offers reaches the reports route and toggles bugOff
   assert.equal(byAgent.status, 403);
 });
 
-test('githubReportPrompt: the person\'s "issue only" wins over the fix step; no check-back card after it', async () => {
+test('githubReportPrompt: reports stop at the issue or comment', async () => {
   const { githubReportPrompt } = await import('./prompts.ts');
   for (const p of [
     githubReportPrompt({ n: 'Alice', repo: 'r/r', kind: 'bug', note: '', report: '{}' }),
     githubReportPrompt({ n: 'Alice', repo: 'r/r', kind: 'bug', note: '', report: '{}', approved: { title: 'T', body: 'B' } }),
   ]) {
-    assert.match(p, /Skip this step when Alice's memory or rules say issue only/);
+    assert.doesNotMatch(p, /gh repo fork|git worktree|Fixes #/);
     assert.match(p, /no card asking whether to check back on it later/);
-    assert.match(p, /Do not merge/);
+    assert.match(p, /Do not fork, edit code, or open a pull request/);
   }
+});
+
+test('issueOf: the report as a GitHub issue, and the prefilled new-issue address stays short', () => {
+  const r = { kind: 'bug', text: 'The card did not close.\nSecond line.', summary: 'TypeError: x', app: { version: '0.5.0', commit: 'abc', mode: 'server' }, system: { os: 'linux', release: '6.8', arch: 'x64', node: 'v22' }, client: { platform: 'web' }, task: { steps: ['10:00 message', '10:01 tool Bash'], error: 'boom' }, errors: { service: ['line 1'] } };
+  const i = br.issueOf(r);
+  assert.equal(i.title, 'The card did not close.');
+  for (const part of ['### What happened', 'Second line.', '### Error', 'TypeError: x', '- Taskdesk 0.5.0 (abc), server', '- linux 6.8 x64, Node v22', '- Client: web', '10:01 tool Bash', 'Last error: boom', '### Error lines', 'line 1'])
+    assert.ok(i.body.includes(part), part);
+  assert.equal(br.issueOf({ kind: 'idea', text: '' , summary: '' }).title, 'Idea');
+  const url = br.prefilledIssueUrl('taskdeskdev/taskdesk', i);
+  assert.ok(url.startsWith('https://github.com/taskdeskdev/taskdesk/issues/new?title=The%20card%20did%20not%20close.&body='));
+  assert.equal(new URL(url).searchParams.get('body'), i.body);
+  const long = br.prefilledIssueUrl('r/r', { title: 't', body: 'x'.repeat(20000) });
+  assert.ok(long.length <= 7000 + 200, 'cut to fit');
+  assert.match(decodeURIComponent(long), /cut: the rest did not fit/);
 });

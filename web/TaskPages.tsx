@@ -5,16 +5,19 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, type Task, type WorkflowJob } from "./api.ts";
 import { Page } from "./Page.tsx";
-import { I, RowMark } from "./icons.tsx";
+import { I } from "./icons.tsx";
 import { serverText, useT, whenAt } from "./i18n.ts";
 import { ago } from "./md.tsx";
 import { PickPopover, RepeatPicker } from "./Repeat.tsx";
-import { cronWords, fromCron, toCron, type Tr } from "./repeat.ts";
-import { rowMark, rowMarkLabel } from "./rowstatus.ts";
+import { cronText } from "./cron.ts";
+import { fromCron, toCron, type Tr } from "./repeat.ts";
+import { rowMark, rowMarkText } from "./rowstatus.ts";
 import { needsYou, needsYouShown, viewOf } from "./view.ts";
+import { useConfirm } from "./ConfirmDialog.tsx";
+import { moveScheduledSelection, resolveScheduledSelection, type ScheduledSelection } from "./scheduledselection.ts";
 import { isTyping } from "./typing.ts";
 import { undoable } from "./undo.ts";
-import { Badge, Button, Empty, IconButton } from "./ui.tsx";
+import { Badge, Button, Empty, IconButton, StatusMark } from "./ui.tsx";
 
 /** A short name for a job: its title, else its prompt up to the first "run." or sentence end (like the panel's). */
 export function jobName(j: WorkflowJob) {
@@ -33,12 +36,20 @@ type Common = {
   onBack: () => void;
 };
 
+/** A row's StatusMark (rule `rowMark` in web/rowstatus.ts), named for screen readers and on hover. */
+function RowState({ t, now }: { t: Task; now: number }) {
+  const tr = useT();
+  const mark = rowMark(t, viewOf(t, now), needsYou(t));
+  const label = tr(rowMarkText(t, mark));
+  return <StatusMark className="row-mark" state={mark} label={label} title={label} />;
+}
+
 function Row({ t, now, where, owner, onOpen, pill, meta, when, action }: Omit<Common, "onBack"> & { t: Task; pill?: ReactNode; meta?: ReactNode; when: ReactNode; action?: ReactNode }) {
   const who = owner(t);
   return (
     <div className="tp-row">
       <button type="button" className="tp-main" onClick={() => onOpen(t)}>
-        <RowMark mark={rowMark(t, viewOf(t, now), needsYou(t))} label={rowMarkLabel(t, rowMark(t, viewOf(t, now), needsYou(t)))} />
+        <RowState t={t} now={now} />
         <span className="tp-text">
           <span className="tp-title">{t.bot?.name?.trim() || serverText(t.title)}</span>
           <span className="tp-meta">
@@ -60,9 +71,9 @@ export function LaterPage({ tasks, onBackNow, ...c }: Common & { tasks: Task[]; 
   const tr = useT();
   const rows = [...tasks].sort((a, b) => (a.remindAt ?? Infinity) - (b.remindAt ?? Infinity));
   return (
-    <Page title={tr("Later")} lede={tr("Tasks you put away until a time. Each one comes back to Needs you by itself.")} onBack={c.onBack} back={false} className="tp-pg">
+    <Page title={tr("Later")} lede={tr("Chats with a reminder. Each one comes back to Needs you by itself at its time.")} onBack={c.onBack} back={false} className="tp-pg">
       {rows.length === 0 ? (
-        <Empty>{tr("Nothing for later. Press H on a task to hide it until a time.")}</Empty>
+        <Empty>{tr("Nothing for later. Press H on a chat to be reminded at a time.")}</Empty>
       ) : (
         <div className="tp-list">
           {rows.map((t) => (
@@ -115,11 +126,16 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
   const rows: JobRow[] = tasks
     .flatMap((t) => (t.workflow?.jobs ?? []).map((j) => ({ t, j })))
     .sort((a, b) => rank(a.t, a.j) - rank(b.t, b.j) || a.j.nextRunAt - b.j.nextRunAt);
-  const [sel, setSel] = useState(0);
+  const [sel, setSel] = useState<ScheduledSelection>({ key: null, index: 0 });
   const [editing, setEditing] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<string | null>(null);
+  const [confirmUi, ask] = useConfirm();
   const key = (r: JobRow) => `${r.t.id}:${r.j.id}`;
-  const cur = rows[Math.min(sel, rows.length - 1)];
+  const keys = rows.map(key);
+  const selection = resolveScheduledSelection(keys, sel);
+  // Record the latest visible position and make a deletion fallback the new selection.
+  if (selection !== sel) setSel(selection);
+  if (editing !== null && !keys.includes(editing)) setEditing(null);
+  const cur = rows[selection.index];
   const fail = (e: unknown) => flash((e as Error).message);
   const act = (r: JobRow | undefined, a: ScheduledAct) => {
     if (!r) return;
@@ -128,18 +144,18 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
     else if (a === "pause")
       void (r.j.paused ? api.resumeJob(r.t.id, r.j.id) : api.pauseJob(r.t.id, r.j.id)).then(() => flash(tr(r.j.paused ? "Resumed: {name}" : "Paused: {name}", { name })), fail);
     else if (a === "edit") setEditing(key(r));
-    else if (confirm !== key(r)) setConfirm(key(r));
-    else {
-      setConfirm(null);
-      void api.unscheduleJob(r.t.id, r.j.id).then(() => flash(tr("Deleted: {name}", { name })), fail);
-    }
+    else
+      void ask({ title: tr("Delete the schedule {name}?", { name }), body: tr("The chat stays; it no longer runs on this schedule."), action: tr("Delete") }).then(
+        (yes) => void (yes && api.unscheduleJob(r.t.id, r.j.id).then(() => flash(tr("Deleted: {name}", { name })), fail)),
+      );
   };
-  const ref = useRef({ rows, cur, act, editing, open: c.onOpen });
-  ref.current = { rows, cur, act, editing, open: c.onOpen };
+  const ref = useRef({ keys, cur, act, editing, open: c.onOpen });
+  ref.current = { keys, cur, act, editing, open: c.onOpen };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const r = ref.current;
-      if (r.editing || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || !r.rows.length) return;
+      const { cur } = r;
+      if (r.editing || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || !cur) return;
       if (isTyping(e)) return;
       if (document.querySelector(".scrim, .palette")) return;
       const k = e.key.toLowerCase();
@@ -148,14 +164,14 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
         e.stopImmediatePropagation();
         f();
       };
-      if (k === "j" || e.key === "ArrowDown") go(() => setSel((i) => Math.min(r.rows.length - 1, i + 1)));
-      else if (k === "k" || e.key === "ArrowUp") go(() => setSel((i) => Math.max(0, i - 1)));
-      else if (e.key === "Enter" && r.cur && !(document.activeElement instanceof HTMLButtonElement)) go(() => r.open(r.cur!.t));
+      if (k === "j" || e.key === "ArrowDown") go(() => setSel((s) => moveScheduledSelection(r.keys, s, 1)));
+      else if (k === "k" || e.key === "ArrowUp") go(() => setSel((s) => moveScheduledSelection(r.keys, s, -1)));
+      else if (e.key === "Enter" && !(document.activeElement instanceof HTMLButtonElement)) go(() => r.open(cur.t));
       else if (e.shiftKey) return;
-      else if (k === "r") go(() => r.act(r.cur, "run"));
-      else if (k === "p") go(() => r.act(r.cur, "pause"));
-      else if (k === "s") go(() => r.act(r.cur, "edit"));
-      else if (e.key === "Backspace" || e.key === "Delete") go(() => r.act(r.cur, "delete"));
+      else if (k === "r") go(() => r.act(cur, "run"));
+      else if (k === "p") go(() => r.act(cur, "pause"));
+      else if (k === "s") go(() => r.act(cur, "edit"));
+      else if (e.key === "Backspace" || e.key === "Delete") go(() => r.act(cur, "delete"));
     };
     const onAct = (e: Event) => ref.current.act(ref.current.cur, (e as CustomEvent<ScheduledAct>).detail);
     window.addEventListener("keydown", onKey, true);
@@ -165,39 +181,35 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
       window.removeEventListener(SCHEDULED_ACT, onAct);
     };
   }, []);
-  useEffect(() => {
-    if (!confirm) return;
-    const t = setTimeout(() => setConfirm(null), 4000);
-    return () => clearTimeout(t);
-  }, [confirm]);
   return (
-    <Page title={tr("Scheduled")} lede={tr("Tasks that run again on a schedule. Each row is one schedule.")} onBack={c.onBack} back={false} className="tp-pg sch-pg">
+    <Page title={tr("Scheduled")} lede={tr("Chats that run again on a schedule. Each row is one schedule.")} onBack={c.onBack} back={false} className="tp-pg sch-pg">
+      {confirmUi}
       <div className="sch-top">
-        <Button variant="primary" size="sm" onClick={onNew} tip={tr("A new task with Repeat on · ⇧⌘E on New task")}>
+        <Button variant="primary" size="sm" onClick={onNew} tip={tr("A new chat with Repeat on · ⇧⌘E on New chat")}>
           <I.plus />
-          <span>{tr("New scheduled task")}</span>
+          <span>{tr("New scheduled chat")}</span>
         </Button>
       </div>
       {rows.length === 0 ? (
-        <Empty>{tr("Nothing scheduled. Start a task with Repeat on, or ask a task to do something again and again.")}</Empty>
+        <Empty>{tr("Nothing scheduled. Start a chat with Repeat on, or ask a chat to do something again and again.")}</Empty>
       ) : (
         <div className="tp-list" role="list">
           {rows.map((r, i) => {
             const { t, j } = r;
-            const k = key(r);
-            const on = !!cur && key(cur) === k;
+            const k = keys[i];
+            const on = selection.key === k;
             const name = jobName(j);
             const taskName = t.bot?.name?.trim() || serverText(t.title);
             const who = c.owner(t);
             return (
-              <div key={k} role="listitem" className={`tp-row sch-row${on ? " sel" : ""}${j.paused ? " paused" : ""}`} onMouseDown={() => setSel(i)}>
-                <button type="button" className="tp-main" onClick={() => c.onOpen(t)} data-tip={tr("Open its task · ↵")}>
-                  <RowMark mark={rowMark(t, viewOf(t, c.now), needsYou(t))} label={rowMarkLabel(t, rowMark(t, viewOf(t, c.now), needsYou(t)))} />
+              <div key={k} role="listitem" className={`tp-row sch-row${on ? " sel" : ""}${j.paused ? " paused" : ""}`} onMouseDown={() => setSel({ key: k, index: i })}>
+                <button type="button" className="tp-main" onClick={() => c.onOpen(t)} data-tip={tr("Open its chat · ↵")}>
+                  <RowState t={t} now={c.now} />
                   <span className="tp-text">
                     <span className="tp-title">{name}</span>
                     <span className="tp-meta">
                       {running(t) ? <Badge tone="ok" size="sm">{tr("Running")}</Badge> : needsYouShown(t) ? <Badge tone="now" size="sm">{tr("Needs you")}</Badge> : j.paused ? <Badge tone="bad" size="sm">{tr("Paused")}</Badge> : null}
-                      <span className="sch-when">{cronWords(j.cron, tr)}</span>
+                      <span className="sch-when">{cronText(j.cron)}</span>
                       {taskName !== name && <span className="tp-where">{taskName}</span>}
                       {who && <span>{who}</span>}
                       <span className="tp-where">{c.where(t)}</span>
@@ -237,12 +249,12 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
                       onDone={(rp) => {
                         setEditing(null);
                         const cron = toCron(rp);
-                        if (cron && cron !== j.cron) void undoable(tr("Changed the schedule of {name}", { name }), () => api.cronJob(t.id, j.id, cron), () => api.cronJob(t.id, j.id, j.cron, j.tz ?? null)).then(() => flash(tr("{name}: {when}", { name, when: cronWords(cron, tr) })), fail);
+                        if (cron && cron !== j.cron) void undoable(tr("Changed the schedule of {name}", { name }), () => api.cronJob(t.id, j.id, cron), () => api.cronJob(t.id, j.id, j.cron, j.tz ?? null)).then(() => flash(tr("{name}: {when}", { name, when: cronText(cron) })), fail);
                       }}
                     />
                   </PickPopover>
-                  <IconButton size="sm" className={confirm === k ? "sch-confirm" : undefined} onClick={() => act(r, "delete")} tip={confirm === k ? tr("Click again to delete · ⌫") : tr("Delete this schedule · ⌫")} label={tr("Delete")}>
-                    {confirm === k ? <span className="sch-confirm-text">{tr("Delete?")}</span> : <I.trash />}
+                  <IconButton size="sm" onClick={() => act(r, "delete")} tip={tr("Delete this schedule · ⌫")} label={tr("Delete")}>
+                    <I.trash />
                   </IconButton>
                 </span>
               </div>

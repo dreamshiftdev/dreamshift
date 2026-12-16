@@ -6,31 +6,32 @@
 import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Link } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Button, Dot, Empty, IconButton, Select, Kbd } from "./ui.tsx";
+import { Button, Dot, Empty, IconButton, Select, Shimmer, Kbd } from "./ui.tsx";
 import { Omnibox } from "./Omnibox.tsx";
-import { matches, recordVisit, type HistEntry } from "./omnibox.ts";
+import { addressOrSearch, looksLikeUrl, matches, recordVisit, searchUrl, type HistEntry } from "./omnibox.ts";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
-import { linkTarget } from "./mode.ts";
-import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
+import { isServerMode, linkTarget } from "./mode.ts";
+import { openExternal, openLink, PREVIEW_OK, previewNavKey, safeHref } from "./links.ts";
 import { previewUrlHere } from "./netlinks.ts";
 import { readWidgetMsg } from "./widget.ts";
 import { canCapture, FrameHost, framePlace, frameShot, frameSrc, frameViewShot, isFilePreview, isWidgetPreview, shownAddress } from "./framehost.ts";
 import { attachShot, flashNote, shotName } from "./shot.ts";
 import { AreaSelect, type Rect } from "./AreaSelect.tsx";
 import { pickScript, type Picked } from "./picker.ts";
+import { quietInPage } from "./quiet.ts";
 import { isTyping } from "./typing.ts";
 import { t, useT, useTN } from "./i18n.ts";
-import { previewAddress, previewFailure, restartAsk } from "./previews.ts";
+import { localBrowserAddress, localBrowserFailure, restartAsk } from "./localbrowser.ts";
 import { devFixAsk, devServerFor, logTail, type DevServer } from "./devservers.ts";
 
 /** A picked element for a task's reply box (Chat listens): `{ taskId, pick, file }`, `file` its screenshot or null. */
 export const PICKED_EVENT = "taskdesk:picked";
-/** P, ⌘K "Pick an element in the preview": the shown preview starts or stops picking. */
+/** P, ⌘K "Pick an element in the local browser": the shown preview starts or stops picking. */
 export const ELEMENT_PICK = "taskdesk:element-pick";
-/** ⇧⌘S, ⌘K "Screenshot of the preview": the shown preview takes a screenshot. */
+/** ⇧⌘S, ⌘K "Screenshot of the local browser": the shown preview takes a screenshot. */
 export const PREVIEW_SHOT = "taskdesk:preview-shot";
-/** ⌥⇧R, ⌘K "Restart the preview's dev server": the shown preview restarts the dev server its page belongs to. */
+/** ⌥⇧R, ⌘K "Restart the local browser's dev server": the shown preview restarts the dev server its page belongs to. */
 export const DEV_RESTART = "taskdesk:dev-restart";
 /** The key of DEV_RESTART: ⌥⇧R (by key code: ⌥ changes the letter on a Mac). */
 export const isDevRestartKey = (e: { altKey: boolean; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; code: string }) => e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === "KeyR";
@@ -117,9 +118,24 @@ const sharePage = (url: string) => !inElectron && typeof location !== "undefined
  *  this computer like the page itself, and it is an origin of its own, so it frames safely. */
 const SHARE_LOCAL = /^http:\/\/[a-f0-9]{12,32}\.share\.localhost(:\d+)?(\/|$)/;
 const inFrame = (url: string) => isFilePreview(url) || sharePage(url) || (!inElectron && (TAILNET.test(url) || SHARE_LOCAL.test(url)));
-/** A task's files (/preview/…) show in every client, tailnet pages in a browser too; the rest only in the desktop
- *  app's webview (links.ts `PREVIEW_OK`). */
-export const canPreview = (url: string) => inFrame(url) || (inElectron && PREVIEW_OK.test(url));
+/** The desktop app shows any http(s) site in a session of its own (electron/main.cjs WEB_PARTITION); an older app
+ *  refuses them, so only one that says it can. */
+const webInApp = inElectron && typeof window !== "undefined" && (typeof (window as Window & { taskdeskApp?: { localBrowser?: unknown; webPreview?: unknown } }).taskdeskApp?.localBrowser === "function" || typeof (window as Window & { taskdeskApp?: { webPreview?: unknown } }).taskdeskApp?.webPreview === "function");
+/** Another site (not one of the pages above, not Taskdesk's own). */
+const outsideSite = (url: string) => {
+  if (!/^https?:\/\//i.test(url) || PREVIEW_OK.test(url) || inFrame(url)) return false;
+  try {
+    return typeof location === "undefined" || new URL(url).origin !== location.origin;
+  } catch {
+    return false;
+  }
+};
+/** In a browser another https site shows in a sandboxed <iframe> when it allows frames (server/framecheck.ts asks it). */
+export const outsideFramed = (url: string) => !inElectron && /^https:\/\//i.test(url) && outsideSite(url);
+/** A task's files (/preview/…) show in every client, tailnet pages in a browser too; claude.ai and this computer's
+ *  pages in the desktop app's webview (links.ts `PREVIEW_OK`); any other site in the desktop app's own web session,
+ *  and in a browser when the site allows frames. */
+export const canPreview = (url: string) => inFrame(url) || (inElectron && (PREVIEW_OK.test(url) || (webInApp && outsideSite(url)))) || outsideFramed(url);
 
 const shortId = (url: string) =>
   url.replace(/[?#].*$/, "").split("/").filter(Boolean).pop() ?? "";
@@ -138,7 +154,8 @@ export function artifactsIn(links: Link[], ...texts: (string | undefined)[]): Li
   return [...out.values()];
 }
 
-export type Preview = Link;
+/** `rev`: the page's version (server/store.ts TaskPreview): when it grows, the pane loads the page again. */
+export type Preview = Link & { rev?: number };
 
 /** Opens the preview pane (App listens). Outside the desktop app the artifact opens in a new browser tab. */
 export function viewArtifact(l: Link) {
@@ -193,7 +210,7 @@ export function ArtifactCards({ items }: { items: Link[] }) {
   );
 }
 
-/** ⌘K "Preview: full screen" toggles the open preview through this event. */
+/** ⌘K "Local browser: full screen" toggles the open preview through this event. */
 export const PREVIEW_FULL = "taskdesk:preview-full";
 
 type WebviewEl = HTMLElement & {
@@ -208,7 +225,18 @@ type WebviewEl = HTMLElement & {
   executeJavaScript: (code: string, userGesture?: boolean) => Promise<unknown>;
   capturePage: (rect?: { x: number; y: number; width: number; height: number }) => Promise<{ toDataURL: () => string; isEmpty: () => boolean }>;
   focus: () => void;
+  setAudioMuted: (muted: boolean) => void;
 };
+
+/** A hidden pane's webview makes no sound: muted (also Web Audio), its playing media paused, and back on when shown. */
+function quietWebview(wv: WebviewEl, on: boolean) {
+  try {
+    wv.setAudioMuted(on);
+  } catch {
+    // not attached yet: dom-ready runs this again
+  }
+  wv.executeJavaScript(`(${quietInPage.toString()})(${on})`).catch(() => {});
+}
 
 /** The screenshot of a picked element: what is in view of it, with a little room around, as a PNG file. */
 async function shotOf(wv: WebviewEl, p: Picked, n: number): Promise<File | null> {
@@ -233,19 +261,39 @@ async function shotOf(wv: WebviewEl, p: Picked, n: number): Promise<File | null>
 
 
 /** `onFail`: whether the page failed to load (App forgets such a preview on close, so no chip points to a dead page). */
-export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, onList }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void; taskId: string; /** Shows the task's list of pages and dev servers (PreviewList.tsx). */ onList?: () => void }) {
+export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, onList, onWhere }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void; taskId: string; /** Shows the task's list of pages and dev servers (PreviewList.tsx). */ onList?: () => void; /** The address the desktop app's webview moved to (a link, the address bar), so the tab is named by it. */ onWhere?: (url: string) => void }) {
   // A share link (taskdesk://netshare/<id>, web/netlinks.ts) shows at this client's own address for it.
   const preview = useMemo(() => ({ ...given, url: previewUrlHere(given.url, location.origin) }), [given]);
   const tr = useT();
   const tn = useTN();
   const ref = useRef<WebviewEl | null>(null);
-  const [title, setTitle] = useState(preview.label || t(isArtifact(preview.url) ? "Claude artifact" : "Preview"));
+  const [title, setTitle] = useState(preview.label || t(isArtifact(preview.url) ? "Claude artifact" : "Local browser"));
   const shown = canPreview(preview.url);
   // A task's files: an <iframe> that talks with the page's own script (framehost.ts), not a webview.
-  const framed = inFrame(preview.url);
+  const outside = outsideFramed(preview.url);
+  const framed = inFrame(preview.url) || outside;
+  // Another site in a browser: shown only once the site said it allows frames; else the server browser shows it
+  // (server mode, in the panel next to the chat) or the person opens it in their own browser.
+  const [frameOk, setFrameOk] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!outside) return;
+    let live = true;
+    setFrameOk(null);
+    api.frameCheck(preview.url).then(
+      (r) => live && setFrameOk(r.ok),
+      () => live && setFrameOk(false),
+    );
+    return () => {
+      live = false;
+    };
+  }, [outside, preview.url]);
+  useEffect(() => {
+    if (outside && frameOk === false) setLoading(false);
+    if (outside && frameOk === false && isServerMode()) window.dispatchEvent(new CustomEvent("taskdesk:browser", { detail: preview.url }));
+  }, [outside, frameOk, preview.url]);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [frameUrl, setFrameUrl] = useState("");
-  const [frameKey, setFrameKey] = useState(0);
+  const [frameLoad, setFrameLoad] = useState<{ key: number; source?: string; src?: string }>({ key: 0 });
   // The frame's own history (a sandboxed frame's history is not readable from here): the pages it showed, and where
   // Back and Forward stand in it. `jump` is the page a Back or Forward is loading, so its arrival is no new step.
   const hist = useRef<{ list: string[]; at: number; jump: string | null }>({ list: [], at: -1, jump: null });
@@ -260,18 +308,25 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   const [nav, setNav] = useState({ back: false, forward: false, away: false });
   // The address bar (like a browser's): the page's address, or what the person types until ↵ or Esc.
   const [here, setHere] = useState("");
+  const onWhereRef = useRef(onWhere);
+  onWhereRef.current = onWhere;
+  useEffect(() => {
+    onWhereRef.current?.(here);
+  }, [here]);
   // The page did not load (its server is down, a wrong port): say so instead of a blank pane.
   const [failed, setFailed] = useState("");
   // Electron throws when reload() runs before the webview emitted dom-ready. Each new webview (a new address) starts
   // not ready; a Reload before then waits (only one) and runs at dom-ready, and the Reload button is off until then.
   const [ready, setReady] = useState(false);
   const pending = useRef(false);
+  // Hidden (another task is open): its page makes no sound (web/quiet.ts). A ref, so a page that loads later hears it.
+  const hiddenRef = useRef(!!hidden);
+  hiddenRef.current = !!hidden;
   const reload = () => {
     if (framed) {
-      // The sandboxed page is another origin: load its address again (the iframe anew when it is the start page).
-      const f = frameRef.current;
-      if (f && frameUrl && frameUrl !== new URL(frameSrc(preview.url), location.href).href) f.src = frameUrl;
-      else setFrameKey((k) => k + 1);
+      setLoading(true);
+      // Mount a new frame at the current address. Setting its src to the same URL with a fragment can skip loading.
+      setFrameLoad(({ key }) => ({ key: key + 1, source: preview.url, src: frameUrl || frameSrc(preview.url) }));
       return;
     }
     const wv = ref.current;
@@ -286,6 +341,23 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       pending.current = true;
     }
   };
+
+  // A newer version of the same page (the agent opened it again, or its file changed: server/previewwatch.ts): load
+  // the agent's page again at once, no click. The address is the same, so nothing else would load it. A new address
+  // mounts a new frame by itself. A pane without a rev yet (kept from before) starts at the time it loaded: a rev is a
+  // file's time or an open's time, so a later one is a newer version.
+  const seenRev = useRef({ url: given.url, rev: given.rev ?? Date.now() });
+  useEffect(() => {
+    const was = seenRev.current;
+    if (given.rev === undefined) return;
+    seenRev.current = { url: given.url, rev: given.rev };
+    if (was.url !== given.url || given.rev <= was.rev) return;
+    if (framed) {
+      setLoading(true);
+      setFrameLoad(({ key }) => ({ key: key + 1, source: preview.url, src: frameSrc(preview.url) }));
+    } else reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [given.url, given.rev]);
 
   // The element picker (picker.ts): P or the pointer button; a click in the page puts the element into the reply box.
   // Each run has its number: a page that navigates away mid-pick never answers, and a late answer of an old run is dropped.
@@ -377,6 +449,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
         const u = framePlace(preview.url, said);
         if (!u) return;
         setTalks(true);
+        if (hiddenRef.current) h.quiet(true);
         rememberPreview(u, t);
         if (t) setTitle(t.slice(0, 200));
         const hs = hist.current;
@@ -491,6 +564,15 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [picking]);
+  // Hidden: the page's sound pauses; shown again, it plays on. A page not ready yet hears it when it is (above).
+  const quietWas = useRef(false);
+  useEffect(() => {
+    const on = !!hidden;
+    if (on === quietWas.current) return;
+    quietWas.current = on;
+    if (framed) host.current?.quiet(on);
+    else if (ref.current && ready) quietWebview(ref.current, on);
+  }, [hidden, framed, ready]);
   // Hidden (another task) or another page: the pick ends.
   useEffect(() => {
     if (hidden) pickRef.current.stopPick();
@@ -503,15 +585,18 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     const same = lastUrl.current === preview.url;
     lastUrl.current = preview.url;
     if (same && framed && talks) return;
-    setTitle(preview.label || t(isArtifact(preview.url) ? "Claude artifact" : "Preview"));
+    setTitle(preview.label || t(isArtifact(preview.url) ? "Claude artifact" : "Local browser"));
     if (!same) setLoading(canPreview(preview.url));
   }, [preview.url, preview.label]);
 
   useEffect(() => {
     setReady(false);
+    setFailed("");
+    setHere("");
     pending.current = false;
     if (framed) {
       setFrameUrl("");
+      setFrameLoad((load) => load.src ? { key: load.key } : load);
       hist.current = { list: [], at: -1, jump: null };
       return;
     }
@@ -519,6 +604,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     if (!wv) return;
     const onReady = () => {
       setReady(true);
+      if (hiddenRef.current) quietWebview(wv, true);
       if (!pending.current) return;
       pending.current = false;
       try {
@@ -533,9 +619,10 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       setSignIn(login);
       if (t && !login && !/^claude( artifact)?$/i.test(t.trim())) setTitle(t.replace(/\s*[|–-]\s*Claude$/, ""));
     };
+    // A load keeps the "not running" screen of a failed one until a page arrives (did-navigate below): a retry (back
+    // on the tab, online again, Reload) that fails again must not flash the loading state between two dead screens.
     const onStart = () => {
       setLoading(true);
-      setFailed("");
       // A new page: a running pick is gone with the old one.
       if (run.current) {
         run.current = 0;
@@ -569,7 +656,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     // of a blank white pane.
     const onNavigate = (e: Event) => {
       const code = (e as Event & { httpResponseCode?: number }).httpResponseCode;
-      if (code === 502 || code === 503 || code === 504) setFailed(`HTTP_${code}`);
+      setFailed(code === 502 || code === 503 || code === 504 ? `HTTP_${code}` : "");
       sync();
     };
     wv.addEventListener("dom-ready", onReady);
@@ -592,13 +679,18 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
 
   const go = (to: "back" | "forward" | "start") => {
     if (framed) {
-      if (to === "start") return setFrameKey((k) => k + 1);
+      if (to === "start") {
+        setLoading(true);
+        setFrameLoad(({ key }) => ({ key: key + 1 }));
+        return;
+      }
       const hs = hist.current;
       const at = hs.at + (to === "back" ? -1 : 1);
       const f = frameRef.current;
       if (!f || at < 0 || at >= hs.list.length) return;
       hs.at = at;
       hs.jump = hs.list[at];
+      setLoading(true);
       f.src = hs.list[at];
       return;
     }
@@ -706,24 +798,39 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     return () => window.removeEventListener("keydown", onKey);
   }, [hidden, shown]);
 
-  /** ↵ in the address bar: a task's file page opens in the pane (a path is read in the preview's folder); a web page
+  /** ↵ in the address bar: a task's file page opens in the pane (a path is read in the local browser's folder); a web page
    *  opens in the desktop app's webview, else in the person's browser (a sandboxed frame cannot show other sites). */
   const openAddress = (text: string) => {
     const want = text.trim();
     if (!want) return;
+    // Words (not an address or a file path): a Google search, as in a browser's address bar.
+    if (!looksLikeUrl(want) && (/\s/.test(want) || !/[./]/.test(want))) {
+      const q = searchUrl(want);
+      if (framed) openExternal(q);
+      else {
+        try {
+          void ref.current?.loadURL(q).catch(() => {});
+        } catch {
+          // not attached yet
+        }
+      }
+      return;
+    }
     if (framed) {
       const start = new URL(frameSrc(preview.url), location.href);
       const scope = /^\/preview\/[\w-]+\//.exec(start.pathname)?.[0] ?? "/";
       const inside = /^[a-z]+:\/\//i.test(want) ? want : new URL(want.replace(/^\/+/, ""), new URL(scope, start)).href;
       const u = framePlace(preview.url, inside);
       if (u && frameRef.current) {
+        const current = frameUrl || start.href;
+        if (u.split("#")[0] !== current.split("#")[0]) setLoading(true);
         frameRef.current.src = u;
         return;
       }
-      if (/^https?:\/\//i.test(want)) window.open(want, "_blank");
+      if (/^https?:\/\//i.test(want)) openExternal(want);
       return;
     }
-    const url = /^[a-z]+:\/\//i.test(want) ? want : /^(localhost|127\.|\[::1\])/.test(want) ? `http://${want}` : `https://${want}`;
+    const url = addressOrSearch(want);
     if (!/^https?:\/\//i.test(url)) return;
     try {
       void ref.current?.loadURL(url).catch(() => {});
@@ -739,6 +846,15 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       return preview.url;
     }
   };
+  const copyPreviewLink = async () => {
+    try {
+      // Share the portable link rather than the address of this client's mesh proxy.
+      await navigator.clipboard.writeText(given.url.startsWith("taskdesk://netshare/") ? given.url : current());
+      flashNote(tr("Link copied"));
+    } catch {
+      flashNote(tr("Could not copy the link."));
+    }
+  };
 
   // A widget page (the agent's `widget` tool): its title instead of the address bar and no back/forward (one page).
   const widgetPage = isWidgetPreview(preview.url);
@@ -746,7 +862,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     <aside className={`preview${full ? " full" : ""}`} hidden={hidden}>
       <div className="preview-head">
         {onList ? (
-          <IconButton size="sm" onClick={onList} tip={tr("All pages and dev servers of this task")} label={tr("All pages and dev servers of this task")}>
+          <IconButton size="sm" onClick={onList} tip={tr("All pages and dev servers of this chat")} label={tr("All pages and dev servers of this chat")}>
             <I.listView />
           </IconButton>
         ) : (
@@ -760,12 +876,13 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
             value={framed ? frameUrl || new URL(frameSrc(preview.url), location.href).href : here || preview.url}
             show={(u) => shownAddress(u, preview.url)}
             title={title}
-            placeholder={tr("Type an address")}
+            placeholder={tr("Search Google or type an address")}
             history={(q) => {
               // A task's files: only pages under this preview's folder; else only pages that are no task's files.
               const scope = framed ? new URL(/^\/preview\/[\w-]+\//.exec(new URL(frameSrc(preview.url), location.href).pathname)?.[0] ?? "/", location.href).href : null;
               return matches(previewHistory().filter((e) => (scope ? e.url.startsWith(scope) : !isFilePreview(e.url))), q, Date.now());
             }}
+            searchLabel={(q) => tr("Search Google for “{q}”", { q })}
             onGo={(text) => openAddress(text)}
             onForget={forgetPreview}
           />
@@ -774,7 +891,6 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
             {widgetPage ? preview.label || title : title}
           </span>
         )}
-        {loading && <span className="art-loading td-shimmer" role="status" aria-label={tr("Loading")} />}
         {!widgetPage && (<>
         <IconButton disabled={!nav.back} onClick={() => go("back")} tip={tr("Back · ⌘[ or ⌘←")} label={tr("Back")}>
           <I.back />
@@ -830,12 +946,15 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
             <I.server />
           </IconButton>
         )}
+        <IconButton tip={tr("Copy link")} label={tr("Copy link")} onClick={() => void copyPreviewLink()}>
+          <I.copy />
+        </IconButton>
         <IconButton disabled={!ready} onClick={() => reload()} tip={tr("Reload")} label={tr("Reload")}>
           <I.reload />
         </IconButton>
         <IconButton
           
-          onClick={() => window.open(current(), "_blank")}
+          onClick={() => openExternal(current())}
           tip={tr("Open in your browser")} label={tr("Open in your browser")}
         >
           <I.external />
@@ -879,8 +998,8 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       )}
       {shown && dead && (() => {
         // The page did not load (or its configured dev server is stopped): an empty state in the pane's place.
-        const why = failed ? previewFailure(preview.url, failed) : "stopped";
-        const where = previewAddress(preview.url);
+        const why = failed ? localBrowserFailure(preview.url, failed) : "stopped";
+        const where = localBrowserAddress(preview.url);
         return (
           <Empty
             page
@@ -918,14 +1037,14 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
                   </div>
                 )}
                 <Button variant="ghost" size="sm" onClick={onClose}>
-                  {tr("Close preview")}
+                  {tr("Close local browser")}
                 </Button>
               </>
             }
           >
             {!dev && (
               <>
-                {why === "stopped" && tr("Nothing answers at its address any more. The task that started it may have stopped it when it was done.")}
+                {why === "stopped" && tr("Nothing answers at its address any more. The chat that started it may have stopped it when it was done.")}
                 {why === "local" && tr("Is its server still running?")}
               </>
             )}
@@ -938,21 +1057,29 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
           </Empty>
         );
       })()}
-      {!shown && (
+      {(!shown || (outside && frameOk === false)) && (
         <div className="preview-note">
           {tr("This page can't be shown here.")}{" "}
-          <Button variant="primary" size="sm" onClick={() => window.open(preview.url, "_blank")}>
-            {tr("Open in your browser")}
-          </Button>
+          {outside && isServerMode() && (
+            <Button variant="ghost" size="sm" onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:browser", { detail: preview.url }))}>
+              {tr("Open in the server browser")}
+            </Button>
+          )}
+          {safeHref(preview.url) && (
+            <Button variant="primary" size="sm" onClick={() => openExternal(preview.url)}>
+              {tr("Open in your browser")}
+            </Button>
+          )}
         </div>
       )}
-      {shown && framed && (
+      {shown && framed && (!outside || frameOk) && (
         <iframe
           ref={frameRef}
-          key={`${preview.url}#${frameKey}`}
-          src={frameSrc(preview.url)}
-          className="preview-view preview-frame"
+          key={`${preview.url}#${frameLoad.key}`}
+          src={frameLoad.source === preview.url ? frameLoad.src : frameSrc(preview.url)}
+          className={`preview-view preview-frame${loading ? " is-loading" : ""}`}
           title={title}
+          sandbox={outside ? "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" : undefined}
           allow="clipboard-write; fullscreen"
           onLoad={() => {
             // A page with the script says so right after this (its own load); anything else stays without picking.
@@ -968,17 +1095,22 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
         ref,
         key: preview.url,
         src: preview.url,
-        partition: "persist:claude",
+        partition: PREVIEW_OK.test(preview.url) ? "persist:claude" : "persist:web",
         allowpopups: "true",
         className: dead ? "preview-view is-dead" : "preview-view",
       })}
+      {shown && loading && !dead && (
+        <div className="preview-loading">
+          <div className="preview-loading-label"><Shimmer aria-label={tr("Loading")}>{tr("Loading…")}</Shimmer></div>
+        </div>
+      )}
       {flashKey > 0 && <div key={flashKey} className="shot-flash" onAnimationEnd={() => setFlashKey(0)} />}
       {marking && <AreaSelect target={(framed ? frameRef.current : ref.current) as HTMLElement | null} onDone={(r) => void takeShot(r)} onCancel={() => setMarking(false)} />}
     </aside>
   );
 }
 
-/** The comment field at a pick in the preview: a dashed frame on what was picked and a field below it (above when
+/** The comment field at a pick in the local browser: a dashed frame on what was picked and a field below it (above when
  *  there is no room). ↵ adds the pick with the comment (empty is fine), esc or a click outside drops it. */
 function PickComment({ pick, view, onDone }: { pick: Picked; view: HTMLElement | null; onDone: (note: string | null) => void }) {
   const tr = useT();
@@ -1036,7 +1168,7 @@ function PickComment({ pick, view, onDone }: { pick: Picked; view: HTMLElement |
 
 /** The preview's address bar history, on this device (pages the preview showed, newest first). */
 const PREVIEW_HISTORY = "previewHistory";
-function previewHistory(): HistEntry[] {
+export function previewHistory(): HistEntry[] {
   try {
     const list = JSON.parse(localStorage.getItem(PREVIEW_HISTORY) ?? "[]");
     return Array.isArray(list) ? (list as HistEntry[]) : [];
@@ -1061,6 +1193,6 @@ function rememberPreview(url: string, title: string) {
   }
   savePreviewHistory(recordVisit(list, url, title, Date.now()));
 }
-function forgetPreview(url: string) {
+export function forgetPreview(url: string) {
   savePreviewHistory(previewHistory().filter((e) => e.url !== url));
 }

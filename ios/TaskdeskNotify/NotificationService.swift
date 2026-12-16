@@ -12,7 +12,7 @@ final class NotificationService: UNNotificationServiceExtension {
         guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return contentHandler(request.content) }
         handler = contentHandler
         self.content = content
-        if let e = content.userInfo["e"] as? String, let key = PushSeal.key(), let payload = PushSeal.open(e, key: key) {
+        if let e = content.userInfo["e"] as? String, let payload = PushSeal.openSaved(e) {
             PushSeal.apply(payload, to: content)
         }
         // `sid`, the thread and (with several servers) the server's count `badge`: top-level on a direct push, inside the
@@ -28,6 +28,8 @@ final class NotificationService: UNNotificationServiceExtension {
             if let b = (content.userInfo["badge"] as? Int) ?? content.badge?.intValue { content.badge = NSNumber(value: PushBadges.set(sid, b)) }
             if let task = content.userInfo["taskId"] as? String { content.threadIdentifier = PushBadges.thread(sid: sid, taskId: task) }
         }
+        // The phone's own "Sound when a chat needs you" (PushSound.swift): Taskdesk's sound, the system's or none.
+        PushSound.apply(to: content)
         contentHandler(content)
         handler = nil
     }
