@@ -895,6 +895,9 @@ data class ChatEvent(
     val removable: Boolean = false,
 )
 
+/** What changed in the list since the one the app has (GET /api/tasks?delta=1, server/routes/router.ts jsonListBy). */
+@Serializable data class ListDelta(val changed: List<TaskItem> = emptyList(), val gone: List<String> = emptyList())
+
 /** One page of the archive (GET /api/tasks/archive, server/tasklist.ts): newest first; `next` null at the end. */
 @Serializable data class ArchivePage(val tasks: List<TaskItem> = emptyList(), val next: String? = null)
 @Serializable data class VoiceUpload(val id: String = "", val seconds: Double = 0.0)
