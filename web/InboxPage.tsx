@@ -7,6 +7,7 @@
 // puts its chat on the right). Taskdesk reads the channels itself (server/inboxsync.ts), no agent fills the list. Keys: J/K move, ↵ opens, E archive, H later, / search (inboxsearch.ts), Esc back; in a thread ↵ sends the draft,
 // R replies to the sender, ↵ replies to all, F forwards (like Superhuman), U marks it unread, A asks the agent about
 // the thread, J/K the next and previous thread. Mail shows as it looks (MailBody.tsx). The rules are in inbox-rules.ts.
+import { failureLabel, failureText } from "./sendstatus.ts";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { api, type InboxAuto, type InboxRemoteHit, type InboxSearchResult, type ProviderStatus } from "./api.ts";
 import { I } from "./icons.tsx";
@@ -192,7 +193,7 @@ const Tag = ({ tone = "neutral", children }: { tone?: BadgeTone; children: React
 function rowTag(t: InboxThread, view: string, tr: (k: string) => string) {
   if (t.researching && !t.draft) return <Tag>{tr("Researching")}</Tag>;
   if (t.draft?.state === "sending") return <Tag tone="outline">{tr("Sending…")}</Tag>;
-  if (t.draft?.state === "failed") return <Tag tone="bad">{tr("Not sent")}</Tag>;
+  if (t.draft?.state === "failed") return <Tag tone="bad">{failureLabel(t.draft)}</Tag>;
   if (t.waits && !t.draft && view !== "inbox") return <Tag tone="warn">{tr("Needs you")}</Tag>;
   if (view === "inbox") return t.draft && t.state !== "draft" ? <Tag tone="outline">{tr("Draft ready")}</Tag> : null;
   const tag = STATE_TAG[t.state];
@@ -1545,7 +1546,7 @@ export function InboxThreadPane(props: {
       setRemind(null);
       if (at) flash(tr("Scheduled for {when}", { when: whenAt(at) }), { undo: true });
       sendTimed({ kind: "reply", thread: t.id, scope: `reply:${t.id}`, body, sendAt: at, remind: rem, what: tr("Forwarded {name}", { name }), snapshot }).catch(
-        (e: Error) => flash(e.message),
+        (e: Error) => flash(failureText(e)),
       );
       return;
     }
@@ -1565,7 +1566,7 @@ export function InboxThreadPane(props: {
     hideThread(t);
     if (at) flash(tr("Scheduled for {when}", { when: whenAt(at) }), { undo: true });
     sendTimed({ kind: "reply", thread: t.id, scope: `reply:${t.id}`, body, sendAt: at, remind: rem, what: tr("Sent {name}", { name }), snapshot }).catch(
-      (e: Error) => (unhideThread(t.id), flash(tr("Not sent: {error}", { error: e.message }))),
+      (e: Error) => (unhideThread(t.id), flash(failureText(e))),
     );
     goNext();
   }, [t, draft, flash, tr, compose, fwdText, isMail, full, mail, source?.channel, isSlack, broadcast, slack, remind, goNext]);
@@ -2093,7 +2094,7 @@ export function InboxThreadPane(props: {
                 {source?.styleState === "ready" ? ` · ${tr("your {channel} style", { channel: source.label || channelName(source.channel) })}` : ""}
               </span>
             )}
-            {t.draft?.state === "failed" && <span className="ib-err">{tr("Not sent: {error}", { error: t.draft.error ?? "" })}</span>}
+            {t.draft?.state === "failed" && <span className="ib-err">{failureText(t.draft)}</span>}
           </div>
           {isMail ? (
             <div className="ib-compose">

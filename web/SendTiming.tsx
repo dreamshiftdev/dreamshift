@@ -3,6 +3,7 @@
 // "Sending… Undo (Z)" toast with its countdown, the Send later picker (⌘⇧↵), the "Remind me" control (⇧H, ⌘⇧H while
 // typing), a conversation's "Scheduled for …" line, the Scheduled view and the undo window's row in Settings.
 // The rules are pure in sendlater.ts. Styles: css/inbox-send.css.
+import { failureLabel, failureText } from "./sendstatus.ts";
 import { ariaKeys } from "./keys.ts";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -153,7 +154,7 @@ export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string;
     if (step) history.drop(step);
     dismiss(key);
     if (!wasCancelled) giveBackEntry(entry);
-    if (isNetworkError(e)) throw Object.assign(new Error(t("No answer from Taskdesk. Send again: it will not go out twice.")), { network: true });
+    if (isNetworkError(e)) throw Object.assign(new Error(failureText({ network: true })), { network: true });
     if (o.scope) endAttempt(o.scope);
     throw e;
   }
@@ -257,7 +258,7 @@ export function SendingToast({ onOpen }: { onOpen: (thread: string) => void }) {
           <I.check /> {tr("Sent")}
         </span>
       ) : state === "failed" ? (
-        <span className="snd-text snd-err">{tr("Not sent: {error}", { error: item?.error ?? "" })}</span>
+        <span className="snd-text snd-err">{failureText(item ?? {})}</span>
       ) : (
         <>
           <span className="snd-text">{left > 0 ? tr("Sending in {n} s…", { n: left }) : tr("Sending…")}</span>
@@ -521,9 +522,9 @@ export function ScheduledView({ sources, threads, onOpen, flash, badge }: { sour
               {badge(s)}
               <span className="ib-who">{to || (s ? channelName(s.channel) : "")}</span>
               <span className="ib-line">
-                {it.state === "failed" ? <Badge size="sm" tone="bad" className="ib-tag">{tr("Not sent")}</Badge> : <Badge size="sm" tone="outline" className="ib-tag">{tr("Scheduled")}</Badge>}
+                {it.state === "failed" ? <Badge size="sm" tone="bad" className="ib-tag">{failureLabel(it)}</Badge> : <Badge size="sm" tone="outline" className="ib-tag">{tr("Scheduled")}</Badge>}
                 <span className="ib-subj">{subject}</span>
-                <span className="ib-pv">— {it.state === "failed" ? it.error : (it.body.text ?? "").replace(/\s+/g, " ").slice(0, 160)}</span>
+                <span className="ib-pv">— {it.state === "failed" ? (it.unsure ? failureText(it) : it.error) : (it.body.text ?? "").replace(/\s+/g, " ").slice(0, 160)}</span>
               </span>
               <span className="ib-time">{whenAt(it.sendAt)}</span>
               {it.state === "waiting" && (

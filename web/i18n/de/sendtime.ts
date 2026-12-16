@@ -1,6 +1,8 @@
 // German for send timing in the Inbox (web/SendTiming.tsx, docs/inbox.md "Send timing"): Undo send, Send later,
 // "Remind me if no reply". Keys are the English source strings.
 export const DE_SENDTIME: Record<string, string> = {
+  'Delivery unconfirmed': 'Zustellung unbestätigt',
+  'Delivery unconfirmed. Check the conversation before sending again.': 'Zustellung unbestätigt. Prüfe den Verlauf, bevor du erneut sendest.',
   'No reply yet': 'Noch keine Antwort',
   '{key} send later': '{key} später senden',
   '{key} send': '{key} senden',
