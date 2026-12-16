@@ -1250,7 +1250,7 @@ internal fun AccountCard(a: AccountUsage, onUse: (() -> Unit)? = null, onRelogin
                 UsageBar(tr("Week"), a.usage?.sevenDay?.pct, a.usage?.sevenDay?.resetsAt)
             }
         }
-        AccountFooter(tasks = a.tasks?.size ?: 0, usableAgain = state.usableAgain, checked = SettingsRules.checkedAgo(a.checkedAt ?: a.usage?.at))
+        AccountFooter(tasks = a.tasks?.size, usableAgain = state.usableAgain, checked = SettingsRules.checkedAgo(a.usage?.at ?: a.checkedAt))
         below()
     }
 }

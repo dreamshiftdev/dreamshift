@@ -50,6 +50,13 @@ struct TaskListView: View {
     /// Where the person was is opened again once per launch (LastOpen), not each time this view comes back.
     private static var reopenTried = false
     @State private var section: Section4 = .input
+    @State private var archiveCounts: ArchiveCounts?
+    @State private var readingArchive = false
+    private var archiveCount: Int? {
+        guard store.me != nil, !store.offline else { return nil }
+        if store.pairing?.isDemo == true { return store.archived.count }
+        return store.multiplayer && store.who != .all ? archiveCounts?.mine : archiveCounts?.total
+    }
     /// Back from a tile page (Later, Scheduled, Archived) to Chats: Chats comes back scrolled to the tiles at its end,
     /// where the person left it, instead of at its top (the tile pages share Chats' list, so its place is lost).
     @State private var backToTiles = false
@@ -923,18 +930,33 @@ struct TaskListView: View {
                     viewTile(.workflows, icon: "calendar", count: store.workflows.count, dot: store.workflows.contains(where: \.needsYou))
                     Divider().frame(height: 40)
                 }
-                viewTile(.archived, icon: "archivebox", count: max(store.archiveTotal ?? 0, store.archived.count))
+                viewTile(.archived, icon: "archivebox", count: archiveCount, loading: readingArchive && archiveCount == nil)
             }
             .listRowInsets(EdgeInsets())
             .listRowBackground(Palette.surface)
             .listRowSeparator(.hidden)
-            // The archive's first page (and with it its count) loads once Chats shows.
-            .task { await store.loadArchive(first: true) }
+            // Read the tile separately from the paged list, including after an archive, undo, or server switch.
+            .task(id: ArchiveCountKey(pairing: store.pairing, ids: store.archived.map(\.id), offline: store.offline)) {
+                archiveCounts = nil
+                readingArchive = false
+                guard !store.offline, let api = store.api, store.pairing?.isDemo != true else { return }
+                readingArchive = true
+                let result = try? await api.archiveCounts()
+                guard !Task.isCancelled else { return }
+                archiveCounts = result
+                readingArchive = false
+            }
         }
         .id(Self.tilesId)
     }
 
-    private func viewTile(_ s: Section4, icon: String, count: Int, dot: Bool = false) -> some View {
+    private struct ArchiveCountKey: Equatable {
+        var pairing: Pairing?
+        var ids: [String]
+        var offline: Bool
+    }
+
+    private func viewTile(_ s: Section4, icon: String, count: Int?, dot: Bool = false, loading: Bool = false) -> some View {
         let name = pageTitle(s)
         return Button {
             Haptics.selection()
@@ -950,15 +972,19 @@ struct TaskListView: View {
                 }
                 // The count sits under the name, so a big number never crowds the label. At 0 it hides but keeps
                 // its line, so the three tiles stay aligned.
-                Text("\(count)").font(.footnote.monospacedDigit()).foregroundStyle(Palette.inkFaint)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                    .opacity(count > 0 ? 1 : 0)
+                if loading {
+                    Skeleton(width: 24, height: 12)
+                } else {
+                    Text(count.map { String($0) } ?? " ").font(.footnote.monospacedDigit()).foregroundStyle(Palette.inkFaint)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .opacity((count ?? 0) > 0 ? 1 : 0)
+                }
             }
             .frame(maxWidth: .infinity, minHeight: 84)
             .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
-        .accessibilityLabel(count > 0 ? tr("{name}, {n}", ["name": name, "n": count]) : name)
+        .accessibilityLabel((count ?? 0) > 0 ? tr("{name}, {n}", ["name": name, "n": count ?? 0]) : name)
         .accessibilityHint(dot ? tr("needs you") : "")
     }
 

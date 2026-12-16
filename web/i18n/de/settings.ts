@@ -511,6 +511,8 @@ export const DE_SETTINGS: Record<string, string> = {
   "Code": "Code",
   "Finish adding the account": "Konto fertig hinzufügen",
   "Checking…": "Wird geprüft…",
+  "Unknown": "Unbekannt",
+  "The server's update state can't be read right now.": "Der Update-Stand des Servers lässt sich gerade nicht lesen.",
   "Finish": "Fertigstellen",
   "Checking the code…": "Code wird geprüft…",
   "The sign-in did not finish.": "Die Anmeldung wurde nicht abgeschlossen.",

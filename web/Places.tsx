@@ -31,19 +31,15 @@ export function placeSub(p: Place): string {
   return parts.join(' · ');
 }
 
-/** The last list, so a screen that opens again (New task) shows its place pill at once, then refreshes. */
-let lastPlaces: Place[] | null = null;
 export function usePlaces(open = true) {
-  const [places, setPlacesState] = useState<Place[] | null>(lastPlaces);
-  const setPlaces = (next: Place[] | null | ((l: Place[] | null) => Place[] | null)) =>
-    setPlacesState((l) => (lastPlaces = typeof next === 'function' ? next(l) : next));
+  const [places, setPlaces] = useState<Place[] | null>(null);
   const load = (fresh = false) =>
     api
       .places(fresh)
       .then(setPlaces)
-      .catch(() => setPlacesState((p) => p ?? []));
+      .catch(() => setPlaces((p) => p ?? []));
   useEffect(() => {
-    if (open) void load();
+    if (open) void load(true);
   }, [open]);
   return { places, reload: load, setPlaces };
 }

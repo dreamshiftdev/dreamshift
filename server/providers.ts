@@ -1758,13 +1758,15 @@ export function providerStatus(p: Provider, person?: string | null, opts?: { cac
     if (raw.ready && current) {
       if (raw.usage?.length) {
         lastGoodUsage.set(usageKey, { at: now, usage: raw.usage });
+        status = { ...raw, checkedAt: now };
       } else if (cacheable) {
-        const kept = fallbackUsage(raw.usage, lastGoodUsage.get(usageKey), now);
-        if (kept?.length) status = { ...raw, usage: kept };
+        const previous = lastGoodUsage.get(usageKey);
+        const kept = fallbackUsage(raw.usage, previous, now);
+        if (previous && kept?.length) status = { ...raw, usage: kept, checkedAt: previous.at };
       }
     }
     const finalStatus = takesCap(p)
-      ? { ...status, cap: getSettings(status.sharedFrom ?? person).providerCaps?.[p.id], checkedAt: now }
+      ? { ...status, cap: getSettings(status.sharedFrom ?? person).providerCaps?.[p.id], checkedAt: status.checkedAt ?? now }
       : status;
     // Only cache ready results: a transient failure or sign-out must allow immediate retry and sign-in polling.
     if (current) {
@@ -1817,7 +1819,7 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
       ...base,
       ...(sharedFrom ? { sharedFrom, limitOn: sharedFrom } : {}),
       ready: true,
-      status: typeof left === 'number' ? `Key works · $${left.toFixed(2)} left` : `Key works · $${(j.data?.usage ?? 0).toFixed(2)} used`,
+      status: typeof left === 'number' ? `Key works · $${left.toFixed(2)} left` : typeof j.data?.usage === 'number' ? `Key works · $${j.data.usage.toFixed(2)} used` : 'Key works',
       ...(usage.length ? { usage } : {}),
     };
   };
