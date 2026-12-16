@@ -36,7 +36,7 @@ import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { useConfirm } from "./ConfirmDialog.tsx";
-import { uiLocale, useT } from "./i18n.ts";
+import { t, uiLocale, useT } from "./i18n.ts";
 import { I } from "./icons.tsx";
 import { toggleAllJobs, toggleJob } from "./jobs.tsx";
 import { ago } from "./md.tsx";
@@ -180,13 +180,13 @@ function useKeyGoalIds(taskId: string, allGoals: Goal[]) {
       const set = new Set(keyIds);
       if (set.has(id)) {
         if (set.size <= 1) {
-          flash("Keep at least one goal on overview");
+          flash(t("Keep at least one goal on overview"));
           return;
         }
         set.delete(id);
       } else {
         if (set.size >= 4) {
-          flash("Up to 4 goals on overview");
+          flash(t("Up to 4 goals on overview"));
           return;
         }
         set.add(id);

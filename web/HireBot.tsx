@@ -47,70 +47,70 @@ type Preset = {
 const PRESET_LIST: Preset[] = [
   {
     id: "chief",
-    label: "Chief of Staff",
-    name: "Chief",
+    label: "Chief of Staff", // i18n-ignore: translated at render
+    name: "Chief", // i18n-ignore: a name
     face: "g:bell:yellow",
     job: "Prepare my morning brief, keep track of open follow-ups and deadlines, and flag anything urgent.",
   },
   {
     id: "bugs",
-    label: "Bug Fixer",
-    name: "Patch",
+    label: "Bug Fixer", // i18n-ignore: translated at render
+    name: "Patch", // i18n-ignore: a name
     face: "g:smile:teal:developer",
     job: "Watch Sentry and logs for new production errors, find the root cause, and open a fix PR with a test.",
     tpl: TEMPLATES.find((t) => t.id === "bugs"),
   },
   {
     id: "release",
-    label: "CI & Releases",
-    name: "Bolt",
+    label: "CI & Releases", // i18n-ignore: translated at render
+    name: "Bolt", // i18n-ignore: a name
     face: "g:smile:blue:builder",
     job: "Keep main green, speed up slow or flaky CI builds, and write release notes when changes ship.",
     tpl: TEMPLATES.find((t) => t.id === "release"),
   },
   {
     id: "cost",
-    label: "Cost Cutter",
-    name: "Ledger",
+    label: "Cost Cutter", // i18n-ignore: translated at render
+    name: "Ledger", // i18n-ignore: a name
     face: "g:smile:yellow:banker",
     job: "Audit cloud, SaaS, and recurring bills every week, find unused spend, and propose savings.",
     tpl: TEMPLATES.find((t) => t.id === "finance"),
   },
   {
     id: "research",
-    label: "Researcher",
-    name: "Scout",
+    label: "Researcher", // i18n-ignore: translated at render
+    name: "Scout", // i18n-ignore: a name
     face: "g:flask:teal",
     job: "Track competitors, industry news, and product launches, and send concise sourced briefs.",
   },
   {
     id: "growth",
-    label: "Growth",
-    name: "Sprout",
+    label: "Growth", // i18n-ignore: translated at render
+    name: "Sprout", // i18n-ignore: a name
     face: "g:smile:green:gardener",
     job: "Run small weekly growth experiments, measure sign-ups and conversion, and double down on what works.",
     tpl: TEMPLATES.find((t) => t.id === "growth"),
   },
   {
     id: "inbound",
-    label: "Inbox",
-    name: "Relay",
+    label: "Inbox", // i18n-ignore: translated at render
+    name: "Relay", // i18n-ignore: a name
     face: "g:inbox:orange",
     job: "Triage incoming support and sales emails, draft clear replies, and escalate urgent threads.",
     tpl: TEMPLATES.find((t) => t.id === "inbound"),
   },
   {
     id: "security",
-    label: "Security",
-    name: "Sentinel",
+    label: "Security", // i18n-ignore: translated at render
+    name: "Sentinel", // i18n-ignore: a name
     face: "g:owl:orange",
     job: "Keep dependencies up to date, watch security alerts and expiring certs, and flag risky changes.",
     tpl: TEMPLATES.find((t) => t.id === "security"),
   },
   {
     id: "health",
-    label: "Health & Habits",
-    name: "Pulse",
+    label: "Health & Habits", // i18n-ignore: translated at render
+    name: "Pulse", // i18n-ignore: a name
     face: "g:smile:red:doctor",
     job: "Track my weekly workouts, sleep, and personal routines, and send short check-ins and trends.",
   },
@@ -157,15 +157,15 @@ function faceAccentCss(face: string): string {
 
 function guessLook(text: string): { name: string; face: string } {
   const s = text.toLowerCase();
-  if (/\b(health|doctor|medical|clinic|fitness|workout|sleep|habit|arzt)\b/.test(s)) return { name: "Pulse", face: "g:smile:red:doctor" };
-  if (/\b(financ|bank|invoice|budget|spend|revenue|account|cost|bill|cloud)\b/.test(s)) return { name: "Ledger", face: "g:smile:yellow:banker" };
-  if (/\b(ci|code|github|pr|bug|test|build|repo|deploy|sentry)\b/.test(s)) return { name: "Patch", face: "g:smile:teal:developer" };
-  if (/\b(server|infra|uptime|devops|release)\b/.test(s)) return { name: "Bolt", face: "g:smile:blue:builder" };
-  if (/\b(growth|sales|lead|marketing|seo|conversion|garden)\b/.test(s)) return { name: "Sprout", face: "g:smile:green:gardener" };
-  if (/\b(mail|email|inbox|support|ticket|reply|triage)\b/.test(s)) return { name: "Relay", face: "g:inbox:orange" };
-  if (/\b(research|competitor|news|brief|scout|market|analys)\b/.test(s)) return { name: "Scout", face: "g:flask:teal" };
-  if (/\b(security|dependenc|vuln|cert|audit)\b/.test(s)) return { name: "Sentinel", face: "g:owl:orange" };
-  if (/\b(design|art|brand|ui|figma)\b/.test(s)) return { name: "Canvas", face: "g:palette:pink" };
+  if (/\b(health|doctor|medical|clinic|fitness|workout|sleep|habit|arzt)\b/.test(s)) return { name: "Pulse", face: "g:smile:red:doctor" }; // i18n-ignore: a name
+  if (/\b(financ|bank|invoice|budget|spend|revenue|account|cost|bill|cloud)\b/.test(s)) return { name: "Ledger", face: "g:smile:yellow:banker" }; // i18n-ignore: a name
+  if (/\b(ci|code|github|pr|bug|test|build|repo|deploy|sentry)\b/.test(s)) return { name: "Patch", face: "g:smile:teal:developer" }; // i18n-ignore: a name
+  if (/\b(server|infra|uptime|devops|release)\b/.test(s)) return { name: "Bolt", face: "g:smile:blue:builder" }; // i18n-ignore: a name
+  if (/\b(growth|sales|lead|marketing|seo|conversion|garden)\b/.test(s)) return { name: "Sprout", face: "g:smile:green:gardener" }; // i18n-ignore: a name
+  if (/\b(mail|email|inbox|support|ticket|reply|triage)\b/.test(s)) return { name: "Relay", face: "g:inbox:orange" }; // i18n-ignore: a name
+  if (/\b(research|competitor|news|brief|scout|market|analys)\b/.test(s)) return { name: "Scout", face: "g:flask:teal" }; // i18n-ignore: a name
+  if (/\b(security|dependenc|vuln|cert|audit)\b/.test(s)) return { name: "Sentinel", face: "g:owl:orange" }; // i18n-ignore: a name
+  if (/\b(design|art|brand|ui|figma)\b/.test(s)) return { name: "Canvas", face: "g:palette:pink" }; // i18n-ignore: a name
   return { name: "", face: "g:smile:purple:rim" };
 }
 
