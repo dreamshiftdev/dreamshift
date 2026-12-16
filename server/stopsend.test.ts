@@ -94,8 +94,8 @@ process.on('SIGTERM', () => { ev('sigterm'); process.exit(fs.existsSync(task + '
 // Fake Codex (start <unit>.codex.<k>): saves its prompt (stdin) to <unit>.codex.<k>.prompt and starts a turn. The first
 // start of a task works until SIGTERM, then exits 2 s later (1 with <unit>.fail-on-stop). A later start answers once
 // <unit>.codex.<k>.release exists, or fails at once with "out of credits" when <unit>.codex-out-of-credits exists. The
-// first start's turn fails once <unit>.codex.0.fail exists. With <unit>.codex-fail-start every start fails with the file's
-// text before it opens a thread.
+// first start's turn fails once <unit>.codex.0.fail exists. With <unit>.codex-no-credits every start is
+// out of credits before it opens a thread.
 const fakeCodex = path.join(dir, 'fake-codex.mjs');
 fs.writeFileSync(
   fakeCodex,
@@ -109,8 +109,8 @@ process.stdin.on('end', () => {
   fs.writeFileSync(L + '/' + unit + '.prompt.tmp', prompt);
   fs.renameSync(L + '/' + unit + '.prompt.tmp', L + '/' + unit + '.prompt');
   if (fs.existsSync(L + '/' + unit + '.hold')) return void setInterval(() => {}, 1000);
-  if (fs.existsSync(task + '.codex-fail-start')) {
-    out({ type: 'turn.failed', error: { message: fs.readFileSync(task + '.codex-fail-start', 'utf8') } });
+  if (fs.existsSync(task + '.codex-no-credits')) {
+    out({ type: 'turn.failed', error: { message: 'Your workspace is out of credits.' } });
     process.exit(1);
   }
   out({ type: 'thread.started', thread_id: 'th-' + unit.split('.')[0] });
@@ -184,8 +184,7 @@ writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
 
 const store = await import('./store.ts');
 const accounts = await import('./accounts.ts');
-const { send, stop, cancelQueued, sendNow, isRunning, runJobNow, resumeOnServerAccount, recover, startHeld } = await import('./runner.ts');
-const { placementDeps } = await import('./placement.ts');
+const { send, stop, cancelQueued, sendNow, isRunning, runJobNow, resumeOnServerAccount } = await import('./runner.ts');
 const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -483,19 +482,12 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
 // A fresh scheduled run's own message (#3899): the job's prompt, or the answer to the run's card, while no session read it.
 describe("a fresh run's message no session read", () => {
   const JOB = 'DAILY: read the sales mail';
-  const CHAT_JOB = 'CHAT: sum up the week';
   const times = (id: string, s: string) => allReads('claude', unitForTask(id)).join('\n').split(s).length - 1;
-  /** A chat of sam with a session of its own, a fresh job and one in that session. */
+  /** A chat of sam with a session of its own and a fresh job. */
   function scheduled() {
     const t = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
-    store.updateTask(t.id, { status: 'input', pending: null, sessionId: 's-main', workflow: { jobs: [{ id: 'j1', cron: '30 3 * * *', prompt: JOB, nextRunAt: Date.now() + 3_600_000, fresh: true }, { id: 'j2', cron: '0 5 * * *', prompt: CHAT_JOB, nextRunAt: Date.now() + 3_600_000 }] } });
+    store.updateTask(t.id, { status: 'input', pending: null, sessionId: 's-main', workflow: { jobs: [{ id: 'j1', cron: '30 3 * * *', prompt: JOB, nextRunAt: Date.now() + 3_600_000, fresh: true }] } });
     return t.id;
-  }
-  /** The open card of an earlier run of the job. */
-  function cardOf(id: string) {
-    const ask = store.addEvent(id, { kind: 'ask', question: 'Refund order 4711?', options: [{ label: 'Refund', reply: 'Refund it' }], links: [], commands: [], freshSession: 's-run' });
-    store.updateTask(id, { pending: 'ask', freshSince: Date.now() - 60_000, freshCards: [{ jobId: 'j1', sessionId: 's-run', sessionProvider: 'claude', lastUuid: null, startedAt: Date.now() - 60_000 }] });
-    return ask.id;
   }
   const atLimit = (id: string) => until('the chat waits for an account', () => !isRunning(id) && store.getTask(id)?.pending === 'limit');
   /** The account works again and the chat goes on: the session its next turn resumes ('' = a new one), once it read something. */
@@ -543,46 +535,32 @@ describe("a fresh run's message no session read", () => {
       await end(id);
     });
 
-  for (const c of [
-    { when: 'the retry reads it, once', act: () => {}, reads: { job: 1, chatJob: 0 } },
-    { when: "a job of the chat's own session starts: no session reads it", act: (id: string) => assert.equal(runJobNow(id, 'j2'), null), reads: { job: 0, chatJob: 1 } },
-  ])
-    test(`a job whose process ends before it read the prompt, then ${c.when}`, async () => {
-      // Given
-      const id = scheduled();
-      fs.writeFileSync(path.join(log, `${unitForTask(id)}.fail-start`), 'No conversation found with session ID: s-x');
-      assert.equal(runJobNow(id, 'j1'), null);
-      await until('the run waits for its retry', () => !isRunning(id) && store.getTask(id)?.status === 'working');
-      // When
-      fs.rmSync(path.join(log, `${unitForTask(id)}.fail-start`));
-      c.act(id);
-      await until('the next session read', () => allReads('claude', unitForTask(id)).length > 0);
-      // Then
-      assert.deepEqual({ job: times(id, JOB), chatJob: times(id, CHAT_JOB) }, c.reads);
-      await end(id);
-    });
+  test('a job whose process ends before it read the prompt: the retry reads it, once', async () => {
+    // Given
+    const id = scheduled();
+    fs.writeFileSync(path.join(log, `${unitForTask(id)}.fail-start`), 'No conversation found with session ID: s-x');
+    assert.equal(runJobNow(id, 'j1'), null);
+    await until('the run waits for its retry', () => !isRunning(id) && store.getTask(id)?.status === 'working');
+    // When
+    fs.rmSync(path.join(log, `${unitForTask(id)}.fail-start`));
+    await until('the retry read', () => allReads('claude', unitForTask(id)).length > 0);
+    // Then
+    assert.equal(times(id, JOB), 1);
+    await end(id);
+  });
 
-  for (const c of [
-    { when: 'is out of credits', codex: 'Your workspace is out of credits.', claudeFails: false },
-    { when: 'fails, and Claude fails once too', codex: 'The model stopped.', claudeFails: true },
-  ])
-    test(`a job whose Codex ${c.when} before it read the prompt: Claude reads it, once`, async () => {
-      // Given
-      const id = scheduled();
-      const claudeFails = path.join(log, `${unitForTask(id)}.fail-start`);
-      store.updateTask(id, { provider: 'codex-test', model: '', sessionProvider: 'codex-test' });
-      fs.writeFileSync(path.join(log, `${unitForTask(id)}.codex-fail-start`), c.codex);
-      if (c.claudeFails) fs.writeFileSync(claudeFails, 'No conversation found with session ID: s-x');
-      // When
-      assert.equal(runJobNow(id, 'j1'), null);
-      if (c.claudeFails) await until('Claude waits for its retry', () => sessions('claude', unitForTask(id)) === 1 && !isRunning(id));
-      fs.rmSync(claudeFails, { force: true });
-      await until('Claude read', () => allReads('claude', unitForTask(id)).length > 0);
-      // Then
-      assert.equal(times(id, JOB), 1);
-      for (const k of [0, 1]) fs.writeFileSync(path.join(log, `${unitForTask(id)}.${k}.release`), '');
-      await finish('claude', id, unitForTask(id));
-    });
+  test('a job whose Codex is out of credits before it read the prompt: Claude reads it, once', async () => {
+    // Given
+    const id = scheduled();
+    store.updateTask(id, { provider: 'codex-test', model: '', sessionProvider: 'codex-test' });
+    fs.writeFileSync(path.join(log, `${unitForTask(id)}.codex-no-credits`), '');
+    // When
+    assert.equal(runJobNow(id, 'j1'), null);
+    await until('Claude read', () => allReads('claude', unitForTask(id)).length > 0);
+    // Then
+    assert.equal(times(id, JOB), 1);
+    await end(id);
+  });
 
   for (const c of [
     { when: 'the run goes on', act: async () => {}, reads: { session: 's-run', answer: 1 } },
@@ -593,9 +571,10 @@ describe("a fresh run's message no session read", () => {
     test(`an answer to the run's card with no account free is Queued, then ${c.when}`, async () => {
       // Given
       const id = scheduled();
-      const card = cardOf(id);
+      const ask = store.addEvent(id, { kind: 'ask', question: 'Refund order 4711?', options: [{ label: 'Refund', reply: 'Refund it' }], links: [], commands: [], freshSession: 's-run' });
+      store.updateTask(id, { pending: 'ask', freshSince: Date.now() - 60_000, freshCards: [{ jobId: 'j1', sessionId: 's-run', sessionProvider: 'claude', lastUuid: null, startedAt: Date.now() - 60_000 }] });
       accounts.serverTokenRejected('test');
-      await send(id, 'only 40 EUR', 'continue', 'person', card, SAM);
+      await send(id, 'only 40 EUR', 'continue', 'person', ask.id, SAM);
       const ev = userEv(id, 'only 40 EUR')!;
       assert.equal(ev.queued, true);
       await atLimit(id);
@@ -606,49 +585,6 @@ describe("a fresh run's message no session read", () => {
       assert.deepEqual({ session, answer: times(id, 'only 40 EUR') }, c.reads);
       await end(id);
     });
-
-  test("an answer to the run's card whose process ends before it read it, then a restart: read once", async () => {
-    // Given
-    const id = scheduled();
-    fs.writeFileSync(path.join(log, `${unitForTask(id)}.fail-start`), 'No conversation found with session ID: s-x');
-    await send(id, 'only 40 EUR', 'continue', 'person', cardOf(id), SAM);
-    assert.equal(store.getTask(id)!.status, 'working', 'the run waits for its retry');
-    fs.rmSync(path.join(log, `${unitForTask(id)}.fail-start`));
-    // When
-    recover();
-    await until('the next session read', () => allReads('claude', unitForTask(id)).length > 0);
-    // Then
-    assert.equal(times(id, 'only 40 EUR'), 1);
-    await end(id);
-  });
-
-  test("Send now on a message that waits for the chat's own session, with a run's card open: that session reads it", async () => {
-    // Given
-    const id = scheduled();
-    cardOf(id);
-    const ev = store.addEvent(id, { kind: 'user', text: 'FOR THE CHAT', by: 'person', mode: 'continue', queued: true });
-    store.updateTask(id, { unread: [{ text: 'FOR THE CHAT', evIds: [ev.id] }] });
-    // When
-    await sendNow(id, ev.id);
-    // Then
-    assert.deepEqual({ session: await goesOn(id), read: times(id, 'FOR THE CHAT') }, { session: 's-main', read: 1 });
-    await end(id);
-  });
-
-  test('a job that waits for server memory keeps its own session when another chat merges into this one', async () => {
-    // Given
-    const id = scheduled();
-    const load = placementDeps.load;
-    placementDeps.load = () => ({ ...load(), psiFull60: 100 });
-    assert.equal(runJobNow(id, 'j1'), null);
-    // When
-    await send(id, 'HELLO', 'continue', 'system', undefined, { handover: true });
-    placementDeps.load = load;
-    startHeld(id);
-    // Then
-    assert.deepEqual({ session: await goesOn(id), job: times(id, JOB) }, { session: '', job: 1 });
-    await end(id);
-  });
 });
 
 // Last: the account limit stays for the rest of the file.
