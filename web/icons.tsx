@@ -12,6 +12,23 @@ function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
 }
 
 export const I = {
+  // A computer's platform (Settings › Your computer, Passwords and keys › Devices): the Apple mark, Windows' four panes, a screen for Linux.
+  apple: () => (
+    <Svg>
+      <path fill="currentColor" stroke="none" d="M16.4 12.6c0-2.4 2-3.5 2-3.6-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9-.7 0-1.9-.9-3.1-.8-1.6 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7c1.3 0 2.1-1.1 2.8-2.3.9-1.3 1.3-2.6 1.3-2.6s-2.4-1-2.4-3.7zM14.2 5.6c.6-.8 1.1-1.9 1-3-.9 0-2.1.6-2.7 1.4-.6.7-1.1 1.8-1 2.8 1 .1 2.1-.5 2.7-1.2z" />
+    </Svg>
+  ),
+  windows: () => (
+    <Svg>
+      <path d="M3 5.5 10.5 4.4v7.1H3zM13.5 4 21 3v8.5h-7.5zM3 12.5h7.5v7.1L3 18.5zM13.5 12.5H21V21l-7.5-1z" />
+    </Svg>
+  ),
+  monitor: () => (
+    <Svg>
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20h8M12 16v4" />
+    </Svg>
+  ),
   // Keycap glyphs (<Kbd>, web/ui/parts.tsx): the Mac's modifier and named keys, drawn to sit next to a letter.
   keyShift: () => (
     <Svg size={12}>
@@ -628,23 +645,6 @@ export const I = {
     <Svg size={12}>
       <rect x="4" y="5" width="16" height="11" rx="1.5" />
       <path d="M2 19h20" />
-    </Svg>
-  ),
-  // A paired computer's platform (Settings › Your computer): the Apple mark, Windows' four panes, Linux's penguin.
-  apple: () => (
-    <Svg>
-      <path fill="currentColor" stroke="none" d="M16.4 12.6c0-2.4 2-3.5 2-3.6-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9-.7 0-1.9-.9-3.1-.8-1.6 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7c1.3 0 2.1-1.1 2.8-2.3.9-1.3 1.3-2.6 1.3-2.6s-2.4-1-2.4-3.7zM14.2 5.6c.6-.8 1.1-1.9 1-3-.9 0-2.1.6-2.7 1.4-.6.7-1.1 1.8-1 2.8 1 .1 2.1-.5 2.7-1.2z" />
-    </Svg>
-  ),
-  windows: () => (
-    <Svg>
-      <path d="M3 5.5 10.5 4.4v7.1H3zM13.5 4 21 3v8.5h-7.5zM3 12.5h7.5v7.1L3 18.5zM13.5 12.5H21V21l-7.5-1z" />
-    </Svg>
-  ),
-  linux: () => (
-    <Svg>
-      <path d="M12 3a3.5 3.5 0 0 0-3.5 3.5c0 1.5-.5 2.5-1.5 4-1.2 1.8-2 3.5-2 5.5 0 1.5.7 2.5 2 3h10c1.3-.5 2-1.5 2-3 0-2-.8-3.7-2-5.5-1-1.5-1.5-2.5-1.5-4A3.5 3.5 0 0 0 12 3z" />
-      <path d="M9.5 15a2.5 3 0 1 0 5 0 2.5 3 0 1 0-5 0M10.5 7h.01M13.5 7h.01M5 21h4M15 21h4" />
     </Svg>
   ),
   // Free memory of a machine (Places: the memory column).

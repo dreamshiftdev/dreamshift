@@ -25,7 +25,7 @@ import { SetGroup, SetRow } from "./Settings.tsx";
 import { LiveAccesses } from "./LiveAccess.tsx";
 
 /** A paired computer's platform as an icon before its name, its word in the tooltip (translated at render). */
-const PLATFORM_ICON: Record<"mac" | "windows" | "linux", ReactNode> = { mac: <I.apple />, windows: <I.windows />, linux: <I.linux /> };
+const PLATFORM_ICON: Record<"mac" | "windows" | "linux", ReactNode> = { mac: <I.apple />, windows: <I.windows />, linux: <I.monitor /> };
 const PLATFORM_TEXT: Record<"mac" | "windows" | "linux", string> = { mac: "Mac", windows: "Windows PC", linux: "Linux computer" };
 
 type Ev<K extends ChatEvent["kind"]> = Extract<ChatEvent, { kind: K }>;
