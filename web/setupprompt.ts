@@ -164,15 +164,61 @@ export function setupAgentPrompt(model: SetupModel, ctx: AgentPromptContext): st
       '',
     ].join('\n');
 
+  const undecidedStartPrompt = () =>
+    [
+      'Set up Taskdesk (https://taskdesk.dev) on a Linux server for me and connect the Taskdesk desktop app on my computer to it.',
+      '',
+      'First step (required):',
+      '- I have NOT decided yet whether I want to set up a new server or use a server I already have. Do NOT assume either option and do NOT create a server or SSH into anything yet.',
+      '- Start by asking me: "Do you already have a Linux server you want to use, or should I set up a new one for you?"',
+      '',
+      'Once I answer, follow the matching path:',
+      '',
+      'A) If I already have a Linux server:',
+      '- Connect to my server over SSH (check my SSH config first; ask me for its address or SSH host if you do not know it) and check whether Taskdesk is already installed on it (for example `command -v taskdesk-join`).',
+      '- If Taskdesk is ALREADY installed on it (do NOT reinstall):',
+      `  - ${OPEN_JOIN_STEPS[0]}`,
+      `  - ${OPEN_JOIN_STEPS[1]}`,
+      ...OPEN_JOIN_STEPS.slice(2).map((l) => `    ${l}`),
+      '  - Never post the invite link anywhere public. You are done once the invite link has been handed to the Taskdesk desktop app on my computer.',
+      '- If Taskdesk is NOT installed yet:',
+      `  - Verify Ubuntu 24.04, ${SIZE} or more, and a public IPv4 address (fresh or dedicated to Taskdesk: the install adds Docker, a firewall and automatic updates).`,
+      `  - Open ${PORTS} inbound from anywhere in any cloud firewall in front of the server.`,
+      '  - Run "The install command" below as root, unchanged, in the background (`nohup bash -c \'<command>\' >/dev/null 2>&1 &`) and verify it started in `/var/log/taskdesk-bootstrap.log` instead of blocking on SSH.',
+      '',
+      'B) If I want a new Linux server:',
+      '- Ask me which hosting provider to use if I do not already have a CLI logged in (suggest Hetzner in Europe, or DigitalOcean / Vultr / Akamai elsewhere).',
+      `- Create an Ubuntu 24.04 server with ${SIZE} (or the nearest plan above it), a public IPv4 address, and a region near me.`,
+      '- Pass "The user data (cloud-config)" below exactly as it is as the server\'s user data / cloud-init. Do not change it.',
+      `- Open ${PORTS} inbound from anywhere in any cloud firewall in front of the server.`,
+      '- Use my existing CLI login. If it is not installed or signed in, tell me what to run. Never ask me to paste an API token into the chat, and never print one.',
+      '- Before you create anything that costs money, tell me the plan and its monthly price and wait for my OK.',
+      '',
+      'Important rules for either path:',
+      '- The install command and the user data carry a one-time setup token: do not change them and never post them anywhere public.',
+      `- ${AUTO_WATCH_NOTE}`,
+      '',
+      'The install command (only for an existing server without Taskdesk, run as root):',
+      '```',
+      line,
+      '```',
+      '',
+      'The user data (only for a new server, cloud-config):',
+      '```',
+      cloud,
+      '```',
+      '',
+    ].join('\n');
+
   switch (ctx.screen) {
     case 'invite':
       return connectExistingPrompt();
     case 'command':
       return installOnExistingPrompt();
     case 'own-server':
-      return ctx.ownChoice === 'invite' ? connectExistingPrompt() : installOnExistingPrompt();
+      return existingServerCheckPrompt();
     case 'where':
-      return ctx.where === 'existing' ? existingServerCheckPrompt() : createNewServerPrompt();
+      return undecidedStartPrompt();
     case 'host': {
       const p = ctx.host !== 'other' ? providerOf(ctx.host) : undefined;
       return p?.prompt ? p.prompt : createNewServerPrompt();
