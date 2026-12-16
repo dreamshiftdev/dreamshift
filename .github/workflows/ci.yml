@@ -115,7 +115,14 @@ jobs:
         run: |
           if [ "$BASE" = 0000000000000000000000000000000000000000 ]; then BASE=""; fi
           node scripts/parity.mjs "$BASE"
-      - run: pnpm design:check
+      - name: Design check
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          if [ "$BASE" = 0000000000000000000000000000000000000000 ]; then BASE=""; fi
+          if [ -n "$BASE" ]; then git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BASE" || true; fi
+          node scripts/tokens.mjs --check
+          node scripts/design-lint.mjs ${BASE:+--base "$BASE"}
       - run: pnpm typecheck
       # A pull request runs the tests its change can affect (scripts/affected-tests.mjs follows the imports and the
       # files a test names; package.json, the lockfile, the test setup and this file select every test). The merge

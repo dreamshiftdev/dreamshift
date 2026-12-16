@@ -44,9 +44,10 @@ export function modeTests(tests, { read = (f) => readFileSync(f, 'utf8'), exists
   return tests.filter((t) => reaches(t) || /TASKDESK_MODE|mode\.ts|child_process/.test(read(t)))
 }
 
-/** Tests that launch a real Chrome/Chromium or Xvfb display: run 2 at a time after the rest so they never starve each
- * other for CPU while non-browser tests use the whole 8-vCPU runner. */
+/** Tests that launch a real Chrome/Chromium or Xvfb display: spaced apart in large suites (so at most 1-2 run at once
+ *  without a sequential end-of-suite barrier) and capped at concurrency 2 when run in a small browser-heavy batch. */
 export const isBrowserTest = (file, read = (f) => readFileSync(f, 'utf8')) =>
+  !/(?:^|[/\\])mode-tests\.test\.mjs$/.test(file) &&
   /\bServerBrowser\b|\bfindChrome\s*\(\s*\)|\bspawn\s*\(\s*['"]Xvfb['"]/.test(read(file))
 
 export function splitBrowserTests(files, { read = (f) => readFileSync(f, 'utf8'), root = ROOT } = {}) {
@@ -61,29 +62,57 @@ export function splitBrowserTests(files, { read = (f) => readFileSync(f, 'utf8')
   return { main, browser }
 }
 
+/** Space browser tests evenly across the first ~75% of a single run, with the first (heaviest) browser test at index 0
+ *  so it never trails at the end and consecutive Chrome/Xvfb tests do not launch back-to-back. */
+export function orderTestFiles(main, browser) {
+  if (!browser.length) return [...main]
+  if (!main.length) return [...browser]
+  const stride = Math.max(1, Math.floor((main.length * 0.75) / browser.length))
+  const out = []
+  let mi = 0
+  for (let bi = 0; bi < browser.length; bi++) {
+    out.push(browser[bi])
+    const end = Math.min(main.length, mi + stride)
+    while (mi < end) out.push(main[mi++])
+  }
+  while (mi < main.length) out.push(main[mi++])
+  return out
+}
+
 export function testConcurrency(cpus = availableParallelism(), env = process.env) {
   const forced = Number(env.TASKDESK_TEST_CONCURRENCY)
   if (Number.isInteger(forced) && forced >= 1) return forced
   return Math.min(7, Math.max(4, cpus - 1))
 }
 
+/** Plan test batches: interleave browser tests into one pass when enough non-browser files separate them in time
+ *  (no sequential barrier on full runs), and keep a dedicated concurrency-2 browser batch for small browser-heavy PRs. */
+export function planTestBatches(files, { read, root = ROOT, cpus, env } = {}) {
+  if (!files.length) return []
+  const mainConc = testConcurrency(cpus, env)
+  const browserConc = Math.min(2, mainConc)
+  const { main, browser } = splitBrowserTests(files, { ...(read ? { read } : {}), root })
+  if (!browser.length) return [{ files: main, concurrency: mainConc }]
+  if (!main.length) return [{ files: browser, concurrency: browserConc }]
+  if (browser.length === 1 || main.length >= browser.length * 16) {
+    return [{ files: orderTestFiles(main, browser), concurrency: mainConc }]
+  }
+  return [
+    { files: main, concurrency: mainConc },
+    { files: browser, concurrency: browserConc },
+  ]
+}
+
 export function runTestFiles(files, { root = ROOT } = {}) {
-  if (!files.length) return 0
-  const { main, browser } = splitBrowserTests(files, { root })
-  const runBatch = (batch, concurrency) => {
-    if (!batch.length) return 0
+  for (const batch of planTestBatches(files, { root })) {
     const r = spawnSync(
       process.execPath,
-      ['--import', './server/testenv.ts', '--test', `--test-concurrency=${concurrency}`, '--test-timeout=120000', '--test-force-exit', ...batch],
+      ['--import', './server/testenv.ts', '--test', `--test-concurrency=${batch.concurrency}`, '--test-timeout=120000', '--test-force-exit', ...batch.files],
       { cwd: root, stdio: 'inherit', env: { ...process.env, TASKDESK_KIT_SECRETS: 'file' } },
     )
-    return r.status ?? 1
+    if ((r.status ?? 1) !== 0) return r.status ?? 1
   }
-  const mainConc = testConcurrency()
-  const browserConc = Math.min(2, mainConc)
-  const first = runBatch(main, mainConc)
-  if (first !== 0) return first
-  return runBatch(browser, browserConc)
+  return 0
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
