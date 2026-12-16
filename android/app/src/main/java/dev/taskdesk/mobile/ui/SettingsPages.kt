@@ -176,7 +176,6 @@ internal fun NotificationsPage(demo: Boolean, onBack: () -> Unit) {
 internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, actions: SettingsActions, onBack: () -> Unit) {
     val b = SettingsTree.Behavior
     val personal = rememberPersonalSettings(actions)
-    val scope = rememberCoroutineScope()
     SettingsPage(tr(SettingsTree.section("behavior").key), onBack) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item { NoteRow(personal.note) }
@@ -185,15 +184,6 @@ internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, actions:
             item { PersonalSwitch(personal, "bots", true, tr(b.SHOW_BOTS), tr("Bots: chats with a schedule that wake up on their own; off hides them for you, your Bots keep waking up"), offline) }
             // A shared server only (the web's): hides the Mine / Everyone switch.
             if (me?.multiplayer == true) item { PersonalSwitch(personal, "onlyMine", false, tr(b.ONLY_MINE), tr("Hides the Mine / Everyone switch; your own setting"), offline) }
-
-            // To-dos › To-do style (the web's Settings › Chats); an older server does not send it.
-            personal.text("todoStyle")?.let { style ->
-                item { Head(tr(b.TODOS)) }
-                item { Text(tr(b.TODO_STYLE), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
-                item { RadioRow(tr("Simple"), style != "advanced") { if (!offline && personal.ready) scope.launch { personal.put("todoStyle", "simple") } } }
-                item { RadioRow(tr("Advanced"), style == "advanced") { if (!offline && personal.ready) scope.launch { personal.put("todoStyle", "advanced") } } }
-                item { SetFoot(tr("Simple: a plain checklist by due date. Advanced: like Linear, with a board, status, priority and tags. Your own setting, on all your devices")) }
-            }
 
             item { Head(tr(b.NEEDS_YOU)) }
             item { PersonalSwitch(personal, "smartOrder", false, tr(b.SORT_URGENCY), tr("Quietly puts the most important chats in Needs you at the top"), offline, undo = b.SORT_URGENCY) }

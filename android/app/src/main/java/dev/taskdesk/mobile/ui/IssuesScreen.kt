@@ -107,7 +107,7 @@ class IssueActions(
     val add: (Map<String, Any?>) -> Unit,
     val openTask: (String) -> Unit,
     val refresh: () -> Unit,
-    /** Simple checklist or advanced (`todoStyle`, the person's own setting, the same as Settings › Chats › To-dos). */
+    /** Simple checklist or advanced (`todoStyle`, the person's own setting, the same as Settings › To-dos). */
     val setStyle: (String) -> Unit = {},
     /** "Let an agent do it": a new task does the to-do (`note`: changed notes along with it) and opens. */
     val handOff: (Issue, String?) -> Unit = { _, _ -> },
@@ -132,6 +132,8 @@ fun IssuesScreen(
     actions: IssueActions,
     /** The to-do being handed to an agent right now (its id). */
     handing: String? = null,
+    /** How long done ones stay (Settings › To-dos › Show done ones, PersonalPrefs.doneWindowMs). */
+    doneMs: Double = IssueRules.RECENT_MS,
 ) {
     val p = LocalPalette.current
     // Several people on this server: Mine · Everyone shows (web/issues.ts whoShown).
@@ -235,7 +237,7 @@ fun IssuesScreen(
                 }
                 val open = shown.filter { !IssueRules.closed(it) || it.id in justDone }.map { if (it.id in justDone) it.copy(status = "todo") else it }
                 val secs = IssueRules.dueSections(open)
-                val done = shown.filter { IssueRules.closed(it) && it.id !in justDone && IssueRules.recentDone(it) }.sortedWith(IssueRules.byDone)
+                val done = shown.filter { IssueRules.closed(it) && it.id !in justDone && IssueRules.recentDone(it, windowMs = doneMs) }.sortedWith(IssueRules.byDone)
                 val others = IssueRules.othersShown(shown, list.me)
                 val simpleRow: @Composable (Issue) -> Unit = { i ->
                     Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).border(0.5.dp, p.line, RoundedCornerShape(12.dp))) {
@@ -275,7 +277,7 @@ fun IssuesScreen(
                 LazyColumn(Modifier.fillMaxSize()) {
                     order.forEach { l ->
                         val all = IssueRules.lane(shown, l, view.order, view.desc)
-                        val items = if (l == IssueRules.Lane.DONE && !showOlder) all.filter { IssueRules.recentDone(it) } else all
+                        val items = if (l == IssueRules.Lane.DONE && !showOlder) all.filter { IssueRules.recentDone(it, windowMs = doneMs) } else all
                         if (all.isEmpty() && l != IssueRules.Lane.PEOPLE) return@forEach
                         val done = l == IssueRules.Lane.DONE
                         item("h-${l.name}") {
@@ -295,7 +297,7 @@ fun IssuesScreen(
                             if (done && all.size > items.size) item("older") {
                                 TextButton(onClick = { showOlder = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tr("Show {n} older", "n" to all.size - items.size), color = p.inkMuted) }
                             }
-                            if (done && showOlder && all.any { !IssueRules.recentDone(it) }) item("recent") {
+                            if (done && showOlder && all.any { !IssueRules.recentDone(it, windowMs = doneMs) }) item("recent") {
                                 TextButton(onClick = { showOlder = false }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tr("Only the last 14 days"), color = p.inkMuted) }
                             }
                         }
@@ -305,7 +307,7 @@ fun IssuesScreen(
             } else {
                 // The list: one section per group; under Status, Done and Won't do fold below. Done ones for 14 days.
                 val byStatus = view.groupBy == IssueRules.GroupBy.STATUS
-                val sections = IssueRules.groupIssues(shown.filter { IssueRules.recentEnough(it) }, view.groupBy, ctx, IssueRules.doneLast(cmp))
+                val sections = IssueRules.groupIssues(shown.filter { IssueRules.recentEnough(it, windowMs = doneMs) }, view.groupBy, ctx, IssueRules.doneLast(cmp))
                 LazyColumn(Modifier.fillMaxSize()) {
                     if (shown.none { !IssueRules.closed(it) }) item("empty") {
                         Empty(if (query.isNotBlank()) tr("No to-do matches.") else if (team && view.who == IssueRules.Who.MINE) tr("Nothing for you to do.") else tr("Nothing to do."))

@@ -659,4 +659,7 @@ export const DE_TODOS: Record<string, string> = {
   "{n} statuses changed": "{n} Status geändert",
   "{n} open to-do": "{n} offenes To-do",
   "{n} open to-dos": "{n} offene To-dos",
+  "With your own Linear API key": "Mit deinem eigenen Linear-API-Key",
+  "With your GitHub login": "Mit deinem GitHub-Login",
+  "Jira, Asana, Trello, ClickUp, Notion": "Jira, Asana, Trello, ClickUp, Notion",
 };
