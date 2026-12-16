@@ -47,7 +47,7 @@
     "svg-inline": 2
   },
   "web/Bots.tsx": {
-    "button-raw": 3
+    "button-raw": 1
   },
   "web/Browser.tsx": {
     "button-raw": 1,
@@ -69,15 +69,12 @@
   "web/FolderRef.tsx": {
     "button-raw": 1
   },
-  "web/HireBot.tsx": {
-    "button-raw": 3
-  },
   "web/InboxPage.tsx": {
     "button-raw": 2
   },
   "web/Issues.tsx": {
     "button-raw": 2,
-    "svg-inline": 4
+    "svg-inline": 1
   },
   "web/Lightbox.tsx": {
     "button-raw": 1
@@ -123,7 +120,7 @@
     "part-class": 1
   },
   "web/Snippets.tsx": {
-    "control-raw": 6
+    "control-raw": 5
   },
   "web/SoundPick.tsx": {
     "control-raw": 1
@@ -140,14 +137,8 @@
   "web/Todos.tsx": {
     "button-raw": 3
   },
-  "web/VoiceSettings.tsx": {
-    "control-raw": 1
-  },
   "web/Widget.tsx": {
     "color-raw": 8
-  },
-  "web/WorkList.tsx": {
-    "button-raw": 1
   },
   "web/css/agent-cites.css": {
     "radius-raw": 1
@@ -212,10 +203,10 @@
     "color-raw": 119,
     "css-unset": 6,
     "font-size-raw": 20,
-    "radius-raw": 106,
+    "radius-raw": 105,
     "selector-dup": 9,
     "selector-slow": 3,
-    "styles-rule": 2361,
+    "styles-rule": 2341,
     "z-index-raw": 26
   }
 }

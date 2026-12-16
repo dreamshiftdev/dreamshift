@@ -847,6 +847,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "{n} sites": "{n} Websites",
   "Remove {site}": "{site} entfernen",
   "Find a site": "Website finden",
+  "sites": "Websites",
   "Search {n} sites": "{n} Websites durchsuchen",
   "No site matches “{q}”": "Keine Website passt zu „{q}“",
   "Pair your phone: chats, cards and approvals on the go": "Handy koppeln: Chats, Karten und Freigaben unterwegs",

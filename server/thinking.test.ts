@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './store.ts';
-import { THINK_MAX, capThought, thinkingEvent } from './thinking.ts';
+import { THINK_MAX, capThought, liveThought, runningThought, thinkingEvent } from './thinking.ts';
 import { THINKING_TOOL, toolArgs, toolItem } from '../web/toolitem.ts';
 
 const store = await import('./store.ts');
@@ -10,6 +10,17 @@ const { Updates } = await import('./antigravity.ts');
 const { thoughtText } = await import('./agentloop.ts');
 const { trailOf } = await import('./bugreport.ts');
 const { slimEvents } = await import('./mobile.ts');
+
+test('a thought that still runs is not a chat row; a finished one is', () => {
+  assert.equal(liveThought(runningThought()), true);
+  assert.equal(liveThought({ ...runningThought(), item: { type: 'reasoning', status: 'running' }, result: 'partial' }), true);
+  assert.equal(liveThought({ kind: 'tool', name: 'Thinking', act: 'think', running: true }), true, 'the phone says running while there is no result');
+  const done = thinkingEvent('Looked it up.', 3000)!;
+  assert.equal(liveThought(done), false);
+  assert.equal(liveThought(thinkingEvent('Ok.')!), false, 'a short finished thought stays');
+  assert.equal(liveThought({ ...runningThought(), status: 'interrupted' }), false);
+  assert.equal(liveThought({ kind: 'tool', name: 'Read', act: 'read', running: true }), false);
+});
 
 test('a thought is a step: "Thought for 3s" or "Thought", its text only opened, cut at the cap', () => {
   const ev = thinkingEvent('  Check the tests first.\n', 3200)!;

@@ -59,7 +59,7 @@ test("no legacy hand-rolled shimmer classes remain in web styles or components",
   }
 });
 
-test("Issues.tsx never displays a fake 0 open count before data loads", () => {
+test("Issues.tsx shows no open count in the header", () => {
   const src = read("web/Issues.tsx");
-  assert.ok(src.includes("is-count-skel"), "web/Issues.tsx must show a skeleton for the open count while data is null");
+  assert.equal(src.includes("is-count"), false, "the To-dos header has no open count");
 });
