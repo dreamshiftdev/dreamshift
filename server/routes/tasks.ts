@@ -731,6 +731,23 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     if (say) void send(task.id, say, 'continue', 'system');
     return { status: 200, body: { ok: true } };
   }
+  if (p.kind === 'security-action') {
+    // A Server Security step only the person takes (securityguard.ts PERSON_ONLY_ACTIONS): an admin's own click.
+    if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };
+    if (choice !== 'security-action-yes') {
+      patchEvent(task.id, card.id, { answered: true });
+      void send(task.id, `${userName()} said not now to: ${card.question} Do not ask again unless they bring it up.`, 'continue', 'system');
+      return { status: 200, body: { ok: true } };
+    }
+    const { actionRequest, guardInstalled, requestAction } = await import('../securityguard.ts');
+    if (!guardInstalled()) return { status: 409, body: { error: 'Server Security is not set up on this server yet. It comes with the next update.' } };
+    const r = actionRequest({ action: p.action, args: p.args, reason: p.reason });
+    if (typeof r === 'string') return { status: 400, body: { error: r } };
+    const id = requestAction(r, 'person', ctx.person ?? null);
+    patchEvent(task.id, card.id, { answered: true });
+    void send(task.id, `${userName()} approved: ${card.question} Root checks it now; \`GET /api/server-security/action/${id}\` gives the result. Report it in one line.`, 'continue', 'system');
+    return { status: 200, body: { ok: true, id } };
+  }
   if (p.kind === 'dictation') {
     // Installing local speech to text as root: an admin's own click, never an agent.
     if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };

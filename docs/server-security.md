@@ -96,6 +96,22 @@ Never, from anyone through the broker: opening the firewall beyond undoing its o
 
 Who asked (`by`) is set by the service from the caller. On a server with several people the agents run as their own Linux users and cannot write requests themselves. On a single-user server they share the service's user ([security-model.md](security-model.md)): there the root checks above are what holds.
 
+## The bot
+
+With "Taskdesk takes care of it" (mode `full`) Taskdesk makes one Bot, **Server Security**, owned by the admin who chose it. It runs on a cheap model and is never on a schedule: every few minutes the service compares the last scan with what the bot already saw, and wakes it only when there is something new that matters: a new `act` finding, a port newly open to the internet, new scan errors, or a scan older than 3 hours (once). Nothing new, no model call. Its instructions are `bot.md` in its folder; you can change them like any Bot's.
+
+It works only through the API, as any admin's agent could:
+
+| Call | What |
+| --- | --- |
+| `GET /api/server-security` | the hardening, and `guard`: settings, the last scan in short (act and watch findings), updates that wait, the last actions, the bot |
+| `GET /api/server-security/findings` | every finding |
+| `POST /api/server-security/action` `{action, args, reason}` | a request for the broker; from an agent it counts as the bot's (its narrower rules) |
+| `GET /api/server-security/action/<id>` | root's answer: done or refused, why, how to undo |
+| `POST /api/server-security/settings` `{mode, delayDays, rebootWindow, emergency, pauseHours}` | the person's own click only |
+
+`open-port` and `start-container` asked by an agent put a card up instead; the person's click sends them as the person's.
+
 ## What leaves the server
 
 The scan downloads Trivy's vulnerability database (mirror.gcr.io, once a day), the KEV list (cisa.gov, once a day) and Trivy itself once (github.com). Nothing about the server is sent anywhere. See [security-model.md](security-model.md).

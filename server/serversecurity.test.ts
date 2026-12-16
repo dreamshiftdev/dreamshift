@@ -53,7 +53,9 @@ test('securityRequest and securityDone', () => {
 });
 
 test('the route: admins only, never without the root side, the request is one word in the data folder', async () => {
-  assert.deepEqual((await callApi(ctx('ann'), 'GET', '/api/server-security')).body, { installed: false });
+  const first = (await callApi(ctx('ann'), 'GET', '/api/server-security')).body as { installed: boolean; guard: { settings: { mode: string } } };
+  assert.equal(first.installed, false);
+  assert.equal(first.guard.settings.mode, 'off', 'Server Security is off until the person turns it on');
   assert.equal((await callApi(ctx('ann'), 'POST', '/api/server-security', { action: 'apply' })).status, 409, 'not installed: nothing to start it');
   fs.writeFileSync(STATUS, JSON.stringify({ state: 'done', action: 'check', network: 'mesh', firewall: false }));
   assert.equal((await callApi(ctx('bob'), 'POST', '/api/server-security', { action: 'apply' })).status, 403);

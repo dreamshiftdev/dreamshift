@@ -96,6 +96,7 @@ import * as passwordRoutes from './routes/passwords.ts';
 import * as todosRoutes from './routes/todos.ts';
 import * as soundRoutes from './routes/sounds.ts';
 import * as inboxRoutes from './routes/inbox.ts';
+import { guardTick } from './securityguard.ts';
 import * as inboxSendRoutes from './routes/inboxsend.ts';
 import * as snippetRoutes from './routes/snippets.ts';
 import * as issuesRoutes from './routes/issues.ts';
@@ -797,6 +798,12 @@ server.listen(PORT, '127.0.0.1', () => {
   // Older tasks' PR links for the search (Task.prs, web/prs.ts), once, in the background.
   setTimeout(() => void indexPrs().catch((e) => console.error('[prs] index failed', e)), 30_000);
   inboxRoutes.startInboxTimer();
+  // Server Security's bot wakes only when the hourly scan found something new (securityguard.ts guardTick).
+  if (isServer() && !DEMO) {
+    const tick = () => void guardTick((id, text) => sendToTask(id, text, 'continue', 'system', undefined, { origin: { kind: 'automation', jobId: 'server-security' } })).catch((e) => console.error(`[server-security] ${(e as Error).message}`));
+    setTimeout(tick, 120_000).unref();
+    setInterval(tick, 5 * 60_000).unref();
+  }
   // Model prices for Settings › AI cost, fetched again every 12 hours (prices.ts).
   startPrices(DATA_DIR);
   startPlanPrices(DATA_DIR);
