@@ -92,6 +92,14 @@ import { isPriority, priorityFirst, rankFirst, priorityLeft, PRIORITY_CHOICES } 
 import { isPinned, pinsAfter, pinSections, PINNED_HEAD, REST_HEAD, withPins } from "./pins.ts";
 // Whose pins the sidebar shows (web/pins.ts): mine; '' in single-user mode.
 const pinWho = () => myId() ?? "";
+// While the sidebar glides in or out (⌘B): its content keeps the open width (css/sidebar-toggle.css). A class on the
+// body, not on .app, whose className React sets on every render.
+let sideGlideTimer: ReturnType<typeof setTimeout> | undefined;
+const sideGlide = () => {
+  document.body.classList.add("side-anim");
+  clearTimeout(sideGlideTimer);
+  sideGlideTimer = setTimeout(() => document.body.classList.remove("side-anim"), 320);
+};
 import { forLists, linkTarget, mainOf, readSidePicks, shownSide, sideChatCounts, sideChatsOf, sideRedirect, stepChat, stepSide } from "./sidechats.ts";
 import { giveSideInput, setSideRoot, sideOwns } from "./chatowner.ts";
 import { SideTabs } from "./SideTabs.tsx";
@@ -1354,7 +1362,10 @@ export function App() {
   const [myTodoCount, setMyTodoCount] = useState<number | null>(null);
   // The sidebar: ⌘B or the button top left hides it, like Claude's; the choice is kept per device.
   const [sideOff, setSideOff] = useState(() => store.get("sideOff") === "1");
-  const toggleSide = useCallback(() => setSideOff((v) => { store.set("sideOff", v ? "0" : "1"); return !v; }), []);
+  const toggleSide = useCallback(() => {
+    sideGlide();
+    setSideOff((v) => { store.set("sideOff", v ? "0" : "1"); return !v; });
+  }, []);
   // Artifact previews next to the chat: one per task, kept when the person switches to another task and back,
   // and kept over a reload. Other tasks' panes stay mounted (hidden), so scroll and page state survive.
   // Closing one keeps its address (`closed`), so V or ⌘K "Local browser" opens it again;
