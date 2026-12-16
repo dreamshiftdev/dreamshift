@@ -251,7 +251,7 @@ class Api(private val pairing: Pairing) {
         val text = sendRaw("/api/tasks?archived=none" + (if (delta) "&delta=1" else ""), "GET", null, ifNoneMatch = etag, seen = seen)
         if (seen["status"] == "304") return null to (seen["etag"] ?: etag)
         return withContext(Dispatchers.Default) {
-            if (delta && since != null && text.startsWith("{")) dev.taskdesk.mobile.TaskListMerge.applying(json.decodeFromString(ListDelta.serializer(), text), since)
+            if (delta && since != null && text.startsWith("{\"changed\"")) dev.taskdesk.mobile.TaskListMerge.applying(json.decodeFromString(ListDelta.serializer(), text), since)
             else json.decodeFromString(ListSerializer(TaskItem.serializer()), text)
         } to seen["etag"]
     }

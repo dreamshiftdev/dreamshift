@@ -760,8 +760,10 @@ class Store(app: Application) : AndroidViewModel(app) {
             // Another server became current meanwhile: this answer is not for it.
             if (pairing.value != p) return
             reportTimeZone(p, api)
-            listEtag = etag
             if (got != null) {
+                // The ETag and the list it names, together and only from a 200: a 304 that comes after a newer answer
+                // (loads overlap here) must not pair an old ETag with the newer list, or a later delta misses a task.
+                listEtag = etag
                 listed = got
                 // Once the server lists a task this phone started, it is no longer starting.
                 got.forEach { starting.remove(it.id) }

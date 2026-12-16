@@ -663,8 +663,9 @@ final class Store: ObservableObject {
             let got = try await api.tasks(etag: server.isEmpty ? nil : listEtag, since: listed)
             // Another server became current while this list loaded (Servers.swift): it is not the list on screen.
             guard pairing == api.pairing else { return false }
-            listEtag = got.etag
             if let list = got.tasks {
+                // The ETag and the list it names, together and only from a 200 (as on Android, where loads overlap).
+                listEtag = got.etag
                 listed = list
                 server = Store.mergeLoaded(server, list)
                 if let p = pairing, !p.isDemo { ListCache.save(list, for: p.label, me: me); touchedAt = Date() }

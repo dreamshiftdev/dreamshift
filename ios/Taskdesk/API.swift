@@ -41,8 +41,19 @@ struct ArchiveCounts: Decodable {
 
 /// What changed in the list since the one the app has (GET /api/tasks?delta=1, server/routes/router.ts jsonListBy).
 struct ListDelta: Decodable {
-    let changed: [TaskItem]
-    let gone: [String]
+    var changed: [TaskItem] = []
+    var gone: [String] = []
+    /// The server's answer starts with this (`{"changed":`): any other object is not a delta.
+    static let prefix = Data(#"{"changed""#.utf8)
+}
+
+extension ListDelta {
+    init(from decoder: Decoder) throws {
+        enum K: String, CodingKey { case changed, gone }
+        let c = try decoder.container(keyedBy: K.self)
+        changed = try c.decodeIfPresent([TaskItem].self, forKey: .changed) ?? []
+        gone = try c.decodeIfPresent([String].self, forKey: .gone) ?? []
+    }
 }
 
 /// A page of the archive (GET /api/tasks/archive).
@@ -1714,7 +1725,7 @@ struct API {
         let r = try await exchange("/api/tasks?archived=none&for=phone\(delta ? "&delta=1" : "")", timeout: 10, ifNoneMatch: etag)
         if r.notModified { return (nil, r.etag ?? etag) }
         return (try Perf.interval("list decode") {
-            if delta, let have, r.data.first == UInt8(ascii: "{") {
+            if delta, let have, r.data.starts(with: ListDelta.prefix) {
                 return Store.applying(try JSONDecoder().decode(ListDelta.self, from: r.data), to: have)
             }
             return try JSONDecoder().decode([TaskItem].self, from: r.data)

@@ -189,6 +189,9 @@ export function jsonCachedBy(req: http.IncomingMessage, res: http.ServerResponse
 const snapshots = new Map<string, Map<string, Map<string, string>>>();
 /** How many versions of one list a client can be behind and still get only the changes (every agent step is one). */
 export const DELTA_VERSIONS = 64;
+/** The most ids kept in all snapshots together (~100 B each): past it the oldest versions of the fullest lists go. */
+export const DELTA_ENTRIES = 200_000;
+let snapshotEntries = 0;
 /** The current text of each item of a `jsonListBy` list, by key (to send the changed ones). */
 const items = new Map<string, { etag: string; ids: string[]; parts: string[]; hashes: string[] }>();
 const itemHash = (text: string) => crypto.createHash('sha1').update(text).digest('base64url').slice(0, 16);
@@ -211,25 +214,42 @@ export function jsonListBy(req: http.IncomingMessage, res: http.ServerResponse, 
     const list = make();
     const parts = list.map((t) => toWire(t));
     const ids = list.map((t) => t.id);
-    const hashes = parts.map(itemHash);
+    // An item that did not change keeps its hash string, so the versions kept share it.
+    const prev = items.get(key);
+    const prevAt = new Map(prev?.ids.map((id, i) => [id, i]));
+    const hashes = parts.map((text, i) => {
+      const j = prevAt.get(ids[i]);
+      return j !== undefined && prev!.parts[j] === text ? prev!.hashes[j] : itemHash(text);
+    });
     body = { ...cachedText(`[${parts.join(',')}]`), version, at: now };
     bodies.set(key, body);
-    if (items.size >= 500) (items.clear(), snapshots.clear());
+    if (items.size >= 500) (items.clear(), snapshots.clear(), (snapshotEntries = 0));
     items.set(key, { etag: body.etag, ids, parts, hashes });
     let seen = snapshots.get(key);
     if (!seen) snapshots.set(key, (seen = new Map()));
     const tag = bareTag(body.etag);
-    seen.delete(tag); // a list that came back to an earlier text is the newest again
+    const drop = (m: Map<string, Map<string, string>>, t: string) => {
+      snapshotEntries -= m.get(t)?.size ?? 0;
+      m.delete(t);
+    };
+    drop(seen, tag); // a list that came back to an earlier text is the newest again
     seen.set(tag, new Map(ids.map((id, i) => [id, hashes[i]])));
-    for (const old of seen.keys()) {
-      if (seen.size <= DELTA_VERSIONS) break;
-      seen.delete(old);
+    snapshotEntries += ids.length;
+    while (seen.size > DELTA_VERSIONS) drop(seen, seen.keys().next().value!);
+    // Over the budget (many people, long lists): the oldest version of the list that keeps the most, until under.
+    while (snapshotEntries > DELTA_ENTRIES) {
+      let most: Map<string, Map<string, string>> | undefined;
+      for (const m of snapshots.values()) if (m.size > 1 && (!most || m.size > most.size)) most = m;
+      if (!most) break;
+      drop(most, most.keys().next().value!);
     }
   }
   const asked = String(req.headers['if-none-match'] ?? '').trim();
   const had = delta && asked && !asked.includes(',') && bareTag(asked) !== bareTag(body.etag) ? snapshots.get(key)?.get(bareTag(asked)) : undefined;
   const cur = items.get(key);
-  if (!had || !cur || cur.etag !== body.etag) return sendCached(req, res, body);
+  // With `delta` the same URL answers a delta or the whole list for the same ETag: a cache must keep neither.
+  const cache = delta ? 'private, no-store' : undefined;
+  if (!had || !cur || cur.etag !== body.etag) return sendCached(req, res, body, undefined, cache);
   const changed: string[] = [];
   const here = new Set<string>();
   cur.ids.forEach((id, i) => {
@@ -238,9 +258,8 @@ export function jsonListBy(req: http.IncomingMessage, res: http.ServerResponse, 
   });
   const gone = [...had.keys()].filter((id) => !here.has(id));
   // A delta bigger than half the list saves little: the whole list (the client handles both).
-  if (changed.length * 2 > cur.ids.length + 1) return sendCached(req, res, body);
-  // no-store: a cache keeps it under the whole list's ETag, and would answer a later 304 with these few items.
-  return sendCached(req, res, { text: `{"changed":[${changed.join(',')}],"gone":${JSON.stringify(gone)}}`, etag: body.etag }, undefined, 'private, no-store');
+  if (changed.length * 2 > cur.ids.length + 1) return sendCached(req, res, body, undefined, cache);
+  return sendCached(req, res, { text: `{"changed":[${changed.join(',')}],"gone":${JSON.stringify(gone)}}`, etag: body.etag }, undefined, cache);
 }
 
 const BODY_LIMIT = 1024 * 1024;

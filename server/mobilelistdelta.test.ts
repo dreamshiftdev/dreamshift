@@ -43,16 +43,22 @@ test('the phone list: only what changed since the ETag the phone sends, the whol
     store.updateTask(b.id, { title: 'Renamed' });
     store.updateTask(a.id, { status: 'archived', archivedAt: Date.now() }); // shown a while longer: changed, not gone
     store.deleteTask(c.id);
+    const added = store.createTask({ prompt: 'four', cwd: dir, model: '' });
+    store.updateTask(added.id, { status: 'input' });
     const d = await get('&delta=1', first.etag);
     assert.equal(d.status, 200);
     const delta = d.body as { changed: Item[]; gone: string[] };
-    assert.deepEqual(new Set(delta.changed.map((t) => `${t.id}:${t.title}:${t.status}`)), new Set([`${a.id}:${a.title}:archived`, `${b.id}:Renamed:input`]));
+    assert.deepEqual(new Set(delta.changed.map((t) => `${t.id}:${t.title}:${t.status}`)), new Set([`${a.id}:${a.title}:archived`, `${b.id}:Renamed:input`, `${added.id}:${added.title}:input`]));
     assert.deepEqual(delta.gone, [c.id]);
 
     const whole = await get('');
     assert.equal(d.etag, whole.etag);
-    const applied = have.filter((t) => !delta.gone.includes(t.id)).map((t) => delta.changed.find((x) => x.id === t.id) ?? t);
-    assert.deepEqual(applied, whole.body, 'the phone list with the changes is the list the server sends now');
+    // The apps' rule (iPhone Store.applying, Android TaskListMerge.applying): changed ones in place, new ones first,
+    // gone ones out. The screens sort the list, so it is the server's list as a set of tasks.
+    const kept = have.filter((t) => !delta.gone.includes(t.id)).map((t) => delta.changed.find((x) => x.id === t.id) ?? t);
+    const applied = [...delta.changed.filter((x) => !have.some((t) => t.id === x.id)), ...kept];
+    const byId = (l: Item[]) => [...l].sort((x, y) => x.id.localeCompare(y.id));
+    assert.deepEqual(byId(applied), byId(whole.body as Item[]), 'the phone list with the changes is the list the server sends now');
   } finally {
     server.close();
   }

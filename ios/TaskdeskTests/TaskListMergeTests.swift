@@ -26,6 +26,10 @@ final class TaskListMergeTests: XCTestCase {
         let out = Store.applying(d, to: have)
         XCTAssertEqual(out.map { "\($0.id):\($0.status)" }, ["new:working", "a:input", "b:input"])
         XCTAssertEqual(Store.applying(ListDelta(changed: [], gone: []), to: have).map(\.id), ["a", "b", "c"])
+        // A field left out is empty, as on Android.
+        XCTAssertEqual(try JSONDecoder().decode(ListDelta.self, from: Data(#"{"changed":[]}"#.utf8)).gone, [])
+        XCTAssertTrue(Data(#"{"changed":[],"gone":[]}"#.utf8).starts(with: ListDelta.prefix))
+        XCTAssertFalse(Data(#"{"error":"x"}"#.utf8).starts(with: ListDelta.prefix))
     }
 
     func testArchivePageDecodes() throws {

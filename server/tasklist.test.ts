@@ -235,6 +235,9 @@ test('jsonListBy: with `delta` and the ETag of a recent version, only the change
     const d = await get('/?delta=1', { 'if-none-match': tag1 });
     assert.equal(d.status, 200);
     assert.equal(d.headers['cache-control'], 'private, no-store');
+    const old = await get('/', { 'if-none-match': tag1 });
+    assert.equal((old.json as unknown[]).length, 49, 'an older app (no `delta`) with an old ETag: the whole list');
+    assert.equal(old.headers['cache-control'], 'private, no-cache');
     assert.deepEqual(d.json, { changed: [task('new'), { ...task('t7'), title: 'renamed' }], gone: ['t0', 't49'] });
     const whole = await get('/');
     assert.equal(d.headers.etag, whole.headers.etag, 'the delta carries the ETag of the whole list now');
@@ -254,7 +257,7 @@ test('jsonListBy: with `delta` and the ETag of a recent version, only the change
       await get('/');
     }
     assert.equal((await get('/?delta=1', { 'if-none-match': tag1 })).json instanceof Array, true);
-    assert.ok(builds >= DELTA_VERSIONS);
+    assert.equal(builds, 3 + DELTA_VERSIONS + 1, 'one build per version (1, 2, 3 and the loop)');
   } finally {
     srv.close();
   }
