@@ -724,7 +724,7 @@ export function HireBot({
                       <div className="bento-dv">
                         <div className="bento-tile bento-static bento-row-tile">
                           <span
-                            className="bento-person-av"
+                            className="bento-person"
                             style={{ background: personColor(me) }}
                             aria-hidden="true"
                           >
@@ -747,7 +747,7 @@ export function HireBot({
                                 return (
                                   <div key={p.id} className="bento-li">
                                     <span
-                                      className="bento-person-av"
+                                      className="bento-person"
                                       style={{ background: personColor(p.id) }}
                                       aria-hidden="true"
                                     >
