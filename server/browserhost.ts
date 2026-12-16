@@ -362,7 +362,14 @@ export function startHost(sockPath = hostSocket()) {
         return void sock.end();
       }
       if (req.op === 'proxy') {
-        const config = (req as { config?: ProxyConfig }).config;
+        const config = (req as { config?: ProxyConfig | null }).config;
+        if (config === null) {
+          const closed = proxy?.open().length ?? 0;
+          proxy?.close();
+          proxy = null;
+          reply({ ok: true, closed });
+          return void sock.end();
+        }
         if (!config || typeof config !== 'object') {
           reply({ ok: false, error: 'bad proxy config' });
           return void sock.end();

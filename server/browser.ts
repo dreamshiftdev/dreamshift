@@ -3141,9 +3141,10 @@ export async function applyBrowserNetwork(): Promise<boolean> {
   const before = localProxyPort();
   try {
     const r = await applyProxyConfig();
-    // The first exit of this server (a home IP set up on a server without any): the running Chromes started without
-    // the local proxy, so they start again once with it (their tabs come back, browsertabs.ts).
-    if (r && before === null) for (const p of profiles.values()) void p.browser.restartChrome();
+    // The first exit of this server (a home IP set up on a server without any), or the last one gone: running Chromes
+    // started with the other network flags, so they start again once with the local proxy (or without it; their tabs
+    // come back, browsertabs.ts).
+    if ((r && before === null) || (!r && before !== null)) for (const p of profiles.values()) void p.browser.restartChrome();
     return r !== null;
   } catch (e) {
     console.error(`[browser] local proxy: ${(e as Error).message}`);
@@ -3155,6 +3156,15 @@ export async function applyBrowserNetwork(): Promise<boolean> {
 async function applyProxyConfig(): Promise<{ port: number; closed: number } | null> {
   const config = proxyConfig();
   if (!config) {
+    // No exits: clear the old routes, close their connections and stop the proxy (running Chromes start again without
+    // it in applyBrowserNetwork).
+    if (localProxyHost) {
+      const r = await hostCall(localProxyHost, { op: 'proxy', config: null });
+      if (!r.ok) throw new Error(String(r.error ?? 'the browser host did not stop its local proxy'));
+    } else if (ownProxy) {
+      ownProxy.close();
+      ownProxy = null;
+    }
     setLocalProxyPort(null);
     return null;
   }

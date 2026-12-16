@@ -351,6 +351,12 @@ test('the browser host runs the proxy: "proxy" op, same port on every call, new 
     const r = await viaConnect(a.port as number, 'shop.test:443');
     assert.match(r.status, / 200 /);
     r.sock.destroy();
+    const off = await call({ op: 'proxy', config: null });
+    assert.equal(off.ok, true);
+    assert.equal(host.proxy(), null, 'the host stops its proxy and frees the port');
+    const back = await call({ op: 'proxy', config: config() });
+    assert.equal(back.ok, true);
+    assert.equal(typeof back.port, 'number');
   } finally {
     host.proxy()?.close();
     host.server.close();
