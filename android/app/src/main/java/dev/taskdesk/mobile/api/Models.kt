@@ -503,7 +503,10 @@ data class ChatEvent(
     @Serializable data class AccountGrant(val id: String = "", val source: String = "", val owner: String = "", val sharedWith: List<String> = emptyList(), val email: String? = null)
     @Serializable data class Window(val group: String = "", val window: String = "", val pct: Double = 0.0, val resetsAt: Double? = null)
 }
-@Serializable data class ProvidersPage(val providers: List<ProviderUsage> = emptyList())
+/** GET /api/providers. [inUse]: the one account across every agent that new tasks take (web/inuse.ts, worked out by
+ *  the server), read by Api.providersPage from the raw answer, since JSON null (none) and a missing field (a server
+ *  from before it) differ there (InUseState.of). */
+@Serializable data class ProvidersPage(val providers: List<ProviderUsage> = emptyList(), @kotlinx.serialization.Transient val inUse: dev.taskdesk.mobile.InUseState = dev.taskdesk.mobile.InUseState.UNKNOWN)
 
 @Serializable data class CatalogEntry(
     val kind: String = "",

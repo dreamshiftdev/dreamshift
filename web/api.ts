@@ -1,3 +1,4 @@
+import type { InUse } from './inuse.ts';
 import type { DoneWindow, TodoStyle } from './issues.ts';
 import type { ToolItem } from './toolitem.ts';
 import type { Reaction } from './reactions.ts';
@@ -842,8 +843,10 @@ const rawApi = {
   removePlace: (id: string) => call('POST', `/api/places/${id}/remove`, {}),
   defaultPlace: (place: string) => call('POST', '/api/places/default', { place }),
   setPlace: (taskId: string, place: string) => call('POST', `/api/tasks/${taskId}/place`, { place }),
-  providers: () => call<{ providers: ProviderStatus[]; use: Use; subscriptions?: string[]; fallback?: Fallback; switchModes?: Record<string, SwitchMode> }>('GET', '/api/providers'),
-  providersFast: () => call<{ providers: ProviderStub[]; use: Use; routeMode?: RouteMode; subscriptions?: string[]; fallback?: Fallback; switchModes?: Record<string, SwitchMode> }>('GET', '/api/providers?fast=1'),
+  providers: () => call<{ providers: ProviderStatus[]; preferredAccount?: InUse | null; use: Use; subscriptions?: string[]; fallback?: Fallback; switchModes?: Record<string, SwitchMode>; /** the one account new tasks take (inuse.ts); missing on an older server */ inUse?: InUse | null }>('GET', '/api/providers'),
+  /** "Use for new chats": temporary pick across all providers until its limit, keeping both saved orders intact. */
+  useForNew: (agent: string, account: string) => call<{ ok: boolean; use: Use; resumed: number }>('POST', '/api/providers/in-use', { agent, account }),
+  providersFast: () => call<{ providers: ProviderStub[]; preferredAccount?: InUse | null; use: Use; routeMode?: RouteMode; subscriptions?: string[]; fallback?: Fallback; switchModes?: Record<string, SwitchMode> }>('GET', '/api/providers?fast=1'),
   providerStatus: (id: string) => call<ProviderStatus>('GET', `/api/providers/${encodeURIComponent(id)}/status`),
   providerCatalog: () => call<ProviderCatalog>('GET', '/api/providers/catalog'),
   addProvider: (body: { kind: ProviderKind; email?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; agent?: string }) => call<ProviderStatus>('POST', '/api/providers', body),

@@ -196,6 +196,7 @@ class MainActivity : ComponentActivity() {
                 val updating by store.updating.collectAsState()
                 val accounts by store.accounts.collectAsState()
                 val providers by store.providers.collectAsState()
+                val inUse by store.inUse.collectAsState()
                 val favorites by store.favorites.collectAsState()
                 val usageRefreshing by store.usageRefreshing.collectAsState()
                 val usageLoaded by store.usageLoaded.collectAsState()
@@ -756,6 +757,7 @@ class MainActivity : ComponentActivity() {
                                         pairing = pairing,
                                         computerOnline = macPage?.online,
                                         usageLoaded = usageLoaded,
+                                        inUse = inUse,
                                     )
                                 }
                             }

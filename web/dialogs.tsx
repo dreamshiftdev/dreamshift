@@ -8,8 +8,8 @@ import { ProviderWizard } from './ProviderWizard.tsx';
 import { mergeProvider } from './providerwizard.ts';
 import { I } from './icons.tsx';
 import { Badge, Button, Empty, InfoTip, Notice, Progress, Shimmer, Skeleton, Kbd } from './ui.tsx';
-import { api, logoKey, signsIn, type Account, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type Task, type Use, type UsageWindow } from './api.ts';
-import { record, recordCant } from './undo.ts';
+import { api, logoKey, signsIn, type Account, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type SwitchMode, type Task, type Use, type UsageWindow } from './api.ts';
+import { record } from './undo.ts';
 import { ModelPicker } from './ModelPicker.tsx';
 import { AUTO_PICK, isAutoPick, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
 import { amAdmin, isMultiplayer } from './team.ts';
@@ -28,7 +28,9 @@ import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
 import { serverText, uiLocale, t, useT, whenAt } from './i18n.ts';
 import { useConfirm } from './ConfirmDialog.tsx';
 import { inOverlay } from './typing.ts';
-import { accountLabel, agentIdOf, firstInOrder, statusLoader } from './provideraccount.ts';
+import { accountLabel, agentIdOf, capHit, statusLoader } from './provideraccount.ts';
+import { inUseFromStatuses, rowInUse, type InUse } from './inuse.ts';
+import { roomOf } from './suborder.ts';
 import { ProviderAccounts, addAccountLabel, showsAccounts } from './ProviderAccounts.tsx';
 
 const inElectron = navigator.userAgent.includes('Electron');
@@ -212,8 +214,10 @@ export function AccountSwitch({
   const [stubs, setStubs] = useState<ProviderStub[] | null>(null);
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [loadedIds, setLoadedIds] = useState<Set<string>>(() => new Set());
+  const [preferred, setPreferred] = useState<InUse | null>();
   const [fastSubs, setFastSubs] = useState<string[] | undefined>(undefined);
   const [fastFallback, setFastFallback] = useState<Fallback | undefined>(undefined);
+  const [fastModes, setFastModes] = useState<Record<string, SwitchMode>>({});
   const [providersLoading, setProvidersLoading] = useState(true);
   const loadSeq = useRef(0);
   const [use, setUse] = useState<Use>(null);
@@ -276,8 +280,10 @@ export function AccountSwitch({
         if (seq !== loadSeq.current) return;
         setStubs(fast.providers);
         setUse(fast.use);
+        setPreferred(fast.preferredAccount);
         setFastSubs(fast.subscriptions ?? []);
         setFastFallback(fast.fallback);
+        if (fast.switchModes) setFastModes(fast.switchModes);
         const validIds = new Set(fast.providers.map((p) => p.id));
         setProviders((prev) => prev.filter((p) => validIds.has(p.id)));
         const claudeStub = fast.providers.find((p) => p.id === 'claude');
@@ -321,8 +327,10 @@ export function AccountSwitch({
             setProviders(r.providers);
             setLoadedIds(new Set(r.providers.map((p) => p.id)));
             setCheckingIds([]);
+            setPreferred(r.preferredAccount);
             setFastSubs(r.subscriptions ?? []);
             setFastFallback(r.fallback);
+            if (r.switchModes) setFastModes(r.switchModes);
             setUse(r.use);
           })
           .catch((e) => {
@@ -355,30 +363,46 @@ export function AccountSwitch({
   }, [loadProviders]);
   useEffect(load, [load]);
 
-  // The active Claude account is clickable while another provider is the default: it makes Claude the default again.
-  // Switching to another Claude account keeps the default provider.
-  const acctUsable = (a: Account) => !a.expired && (!a.active || !!use);
+  // "In use": the one account across every agent that new tasks take (inuse.ts, the server's rule), worked out once
+  // every status is in; while one is still loading the last answer stays.
+  const lastInUse = useRef<InUse | null | undefined>(undefined);
+  if (!providersLoading && accounts && (stubs ?? []).every((x) => loadedIds.has(x.id))) {
+    const now = accounts.find((a) => a.active)?.usage;
+    const claudeRoom = now ? roomOf([now.fiveHour, now.sevenDay].filter((w): w is NonNullable<typeof w> => !!w)) : null;
+    lastInUse.current = inUseFromStatuses(providers, use && !isAutoPick(use) ? use : null, fastSubs ?? [], fastFallback?.by ?? 'order', claudeRoom, Date.now(), preferred, { ...fastModes, ...(fastFallback?.modes ?? {}) });
+  }
+  const inUseNow = lastInUse.current ?? null;
+  const claudeInUse = (a: Account) => rowInUse(inUseNow, { claude: true, active: !!a.active }, !!a.active && !(use && !isAutoPick(use) && agentIdOf(use.provider, providers) !== 'claude'));
+  // Every Claude account but the one in use is clickable: "Use for new chats".
+  const acctUsable = (a: Account) => !a.expired && !a.limitedUntil && !claudeInUse(a);
 
-  // Instant: the dialog closes at once; the result (or the error) is flashed when the switch is done.
+  // A single-user install switches its active Claude login before recording the temporary pick.
+  const useForNew = (agent: string, account: string, name: string, first: (() => Promise<unknown>) | undefined, undoFirst: (() => Promise<unknown>) | undefined) => {
+    const wasUse = use;
+    record(tr('New chats use {name}', { name }), async () => {
+      await undoFirst?.();
+      if (preferred) await api.useForNew(preferred.agent, preferred.account);
+      else if (wasUse && !isAutoPick(wasUse)) await api.use(wasUse.provider, wasUse.model);
+      else await api.use('auto', 'auto');
+      void refreshModels();
+      loadProviders();
+    });
+    onSwitched(tr('Switching to {email}…', { email: name }));
+    onClose();
+    (first ? first() : Promise.resolve())
+      .then(() => api.useForNew(agent, account))
+      .then((r) => (setPreferred({ agent, account }), setUse(r.use), load(), void refreshModels(), onSwitched(`${tr('New chats use {name}.', { name })}${r.resumed ? ` ${tr(r.resumed > 1 ? '{n} chats go on.' : '{n} chat goes on.', { n: r.resumed })}` : ''}`)))
+      .catch((e) => (load(), void refreshModels(), onSwitched(tr('Could not switch: {error}', { error: (e as Error).message }))));
+  };
   const pickAccount = (a: Account) => {
     if (busy) return;
     if (a.expired && !server) return a.token ? undefined : signIn(a.email, false);
     if (!acctUsable(a)) return;
-    if (a.active) setCachedUse(AUTO_PICK);
-    // Z switches back: to the account that was active, or to the provider that was the default.
     const was = accounts?.find((x) => x.active && x.email !== a.email);
-    const wasUse = use;
-    if (a.active ? wasUse : was)
-      record(a.active ? tr('New chats back on Automatic') : tr('Switched to {email}', { email: a.email }), () =>
-        a.active && wasUse ? api.use(wasUse.provider, wasUse.model) : was ? api.switchAccount(was.email, chrome && !server) : undefined,
-      );
-    else recordCant(a.active ? tr('New chats back on Automatic') : tr('Switched to {email}', { email: a.email }), tr('The account before it is not known here; switch with ⇧A.'));
-    const req = a.active ? api.use('auto', 'auto').then((r) => ({ message: tr('New chats run on Automatic again ({email}).', { email: a.email }), resumed: r.resumed })) : api.switchAccount(a.email, chrome && !server);
-    onSwitched(a.active ? tr('Switching new chats back to Automatic…') : tr('Switching to {email}…', { email: a.email }));
-    onClose();
-    req
-      .then((r) => (void refreshModels(), onSwitched(r.resumed ? `${r.message} ${tr(r.resumed > 1 ? '{n} chats go on.' : '{n} chat goes on.', { n: r.resumed })}` : r.message)))
-      .catch((e) => (void refreshModels(), onSwitched(tr('Could not switch: {error}', { error: (e as Error).message }))));
+    useForNew('claude', a.email, a.email, isMultiplayer() || a.active ? undefined : () => api.switchAccount(a.email, chrome && !server), !isMultiplayer() && was ? () => api.switchAccount(was.email, chrome && !server) : undefined);
+  };
+  const useAgentAccount = (p: ProviderStatus, a: ProviderStatus) => {
+    useForNew(p.id, a.id, accountLabel(a), undefined, undefined);
   };
 
   /** A terminal for a key or a sign-in: opens at once where the app can (onStartTerminal), else when the call answers. */
@@ -504,8 +528,7 @@ export function AccountSwitch({
     if (!r) return;
     if (r.type === 'acct') pickAccount(r.a);
     else if (r.type === 'pacct') {
-      const ids = (r.p.accounts ?? [r.p]).map((a) => a.id);
-      if (ids[0] !== r.a.id) saveAccountOrder(r.p, firstInOrder(ids, ids, r.a.id));
+      if (r.a.ready && !providerLimit(r.a) && !capHit(r.a) && !rowInUse(inUseNow, { id: r.a.id }, false)) useAgentAccount(r.p, r.a);
     } else pickProvider(r.p);
   };
 
@@ -570,8 +593,6 @@ export function AccountSwitch({
   let n = 0;
   const num = () => ++n;
   const admin = amAdmin();
-  // New tasks are pinned to another agent's model (not Automatic): this agent's account in use reads "Signed in".
-  const pinnedElsewhere = (agent: string) => !!use && !isAutoPick(use) && agentIdOf(use.provider, providers) !== agent;
   /** A card's status badge (T3 Code's provider cards: every card says whether it works). */
   const accountBadge = (a: Account) =>
     a.expired ? (
@@ -580,8 +601,8 @@ export function AccountSwitch({
       <Badge tone="bad">
         {tr('Limited')} · {resetText(a.limitedUntil)}
       </Badge>
-    ) : a.active ? (
-      <Badge tone={pinnedElsewhere('claude') ? undefined : 'now'}>{pinnedElsewhere('claude') ? tr('Signed in') : tr('In use')}</Badge>
+    ) : claudeInUse(a) ? (
+      <Badge tone="now">{tr('In use')}</Badge>
     ) : (
       <Badge tone="ok">{tr('Ready')}</Badge>
     );
@@ -606,12 +627,13 @@ export function AccountSwitch({
           : a.token
             ? [{ label: tr('Remove'), keys: '⌫', danger: true, confirm: accountNote(a), run: () => removeAccountNow(a) }]
             : [{ label: tr('Sign in again'), keys: 'S', run: () => signIn(a.email, false) }];
+        if (acctUsable(a)) items.unshift({ label: tr('Use for new chats'), run: () => pickAccount(a) });
         return (
           <ProviderCard
             key={a.email}
             num={i}
             on={i === active}
-            current={a.active}
+            current={claudeInUse(a)}
             disabled={!(acctUsable(a) || (a.expired && !server && !a.token)) || !!busy}
             onHover={() => setActive(i)}
             onPick={() => pickAccount(a)}
@@ -620,6 +642,7 @@ export function AccountSwitch({
             badges={
               <>
                 {accountBadge(a)}
+                {claudeInUse(a) && (a.expired || a.limitedUntil) && <Badge tone="now">{tr('In use')}</Badge>}
                 {busy === a.email && <Badge><Shimmer>{tr('Switching…')}</Shimmer></Badge>}
               </>
             }
@@ -729,7 +752,8 @@ export function AccountSwitch({
                   <Fragment key={p.id}>
                     <ProviderAccounts
                       provider={p}
-                      idle={pinnedElsewhere(p.id)}
+                      inUse={inUseNow}
+                      onUse={(a) => useAgentAccount(p, a)}
                       checking={checkingIds}
                       canRemove={admin}
                       items={() => [
@@ -751,7 +775,7 @@ export function AccountSwitch({
                 );
               }
               const i = num() - 1;
-              const isUse = use?.provider === p.id;
+              const isUse = rowInUse(inUseNow, { id: p.id }, use?.provider === p.id);
               const wins = p.ready ? providerWins(p.usage) : [];
               const limit = p.ready ? providerLimit(p) : null;
               const kindLabel = KIND_INFO.find((k) => k.kind === p.kind)?.label;
@@ -761,6 +785,7 @@ export function AccountSwitch({
               // One provider per agent: its accounts are rows of their own under it (ProviderAccounts).
               const items: Item[] = [
                 ...(!p.emailReported ? [{ label: tr('Account email'), run: () => setEmailFor(p.id) }] : []),
+                ...(p.ready && !limit && !isUse ? [{ label: tr('Use for new chats'), run: () => useAgentAccount(p, p) }] : []),
                 ...(p.ready ? [{ label: tr('Choose a model'), keys: '↵', run: () => pickProvider(p) }] : []),
                 ...(p.loginCommand ? [{ label: p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), keys: 'S', run: () => terminal(p, 'login') }] : []),
                 ...(accountKinds.includes(p.kind) ? [{ label: tr('Add account'), keys: 'U', run: () => setAdding(p.kind) }] : []),
@@ -781,8 +806,8 @@ export function AccountSwitch({
                   name={p.name}
                   badges={
                     <>
-                      {!p.ready && checkingIds.includes(p.id) ? <Badge><Shimmer>{tr('Checking…')}</Shimmer></Badge> : !p.ready ? <Badge tone="bad">{tr('Not ready')}</Badge> : limit ? <Badge tone="bad">{tr('Limited')}{limit.resetsAt ? ` · ${resetText(limit.resetsAt)}` : ''}</Badge> : <Badge tone="ok">{tr('Ready')}</Badge>}
-                      {isUse && <Badge tone="now">{tr('New chats')} · {modelName(models, providers, use!).split(' · ')[0]}</Badge>}
+                      {!p.ready && checkingIds.includes(p.id) ? <Badge><Shimmer>{tr('Checking…')}</Shimmer></Badge> : !p.ready ? <Badge tone="bad">{tr('Not ready')}</Badge> : limit ? <Badge tone="bad">{tr('Limited')}{limit.resetsAt ? ` · ${resetText(limit.resetsAt)}` : ''}</Badge> : isUse ? <Badge tone="now">{tr('In use')}</Badge> : <Badge tone="ok">{tr('Ready')}</Badge>}
+                      {isUse && (!p.ready || limit) && <Badge tone="now">{tr('In use')}</Badge>}
                       {busy === p.id && <Badge>{tr('Switching…')}</Badge>}
                     </>
                   }

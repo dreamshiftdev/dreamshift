@@ -222,15 +222,17 @@ object ProviderMenu {
      *  `accountRows`): Move up, Move down and Use first (with more than one account), Account email, Sign in / Sign in
      *  again, then what the agent's card had (Add account, Edit, Replace / Enter key), Sharing, Use … first (a shared
      *  server's grants), Remove. There is no card of the agent: every account carries the agent's items. */
-    fun accountItems(a: ProviderUsage, pos: Int, agent: ProviderUsage, viewer: AccountMenu.Viewer, adds: Boolean = false, personName: (String) -> String): List<Item> {
+    fun accountItems(a: ProviderUsage, pos: Int, agent: ProviderUsage, viewer: AccountMenu.Viewer, adds: Boolean = false, inUse: Boolean? = null, personName: (String) -> String): List<Item> {
         val count = agent.accountRows.size
         val base = items(a, emptyList(), viewer, order = agent.accountOrder, adds = adds, personName = personName)
         val out = mutableListOf<Item>()
         if (count > 1) {
             out += Item.MoveUp(disabled = pos == 0)
             out += Item.MoveDown(disabled = pos == count - 1)
-            if (pos > 0) out += Item.UseFirst
+            if (inUse == null && pos > 0) out += Item.UseFirst
         }
+        // "Use for new chats" on every ready account but the one in use, like the web (web/inuse.ts).
+        if (inUse == false && a.ready && SettingsRules.limit(a) == null && SettingsRules.capHit(a) == null) out += Item.UseFirst
         out += base.filterIsInstance<Item.Email>()
         out += base.filterIsInstance<Item.SignIn>()
         out += base.filter { it == Item.AddAccount || it == Item.Edit }
@@ -263,9 +265,13 @@ object ProviderMenu {
         viewer: AccountMenu.Viewer,
         order: List<String>? = null,
         adds: Boolean = false,
+        /** A provider card without account rows: whether it is the one new tasks take (null: not known). */
+        inUse: Boolean? = null,
         personName: (String) -> String,
     ): List<Item> {
         val out = mutableListOf<Item>()
+        // "Use for new chats" on a ready card that is not in use, like the web.
+        if (inUse == false && p.ready && SettingsRules.limit(p) == null && SettingsRules.capHit(p) == null) out += Item.UseFirst
         val grants = p.accountGrants.orEmpty()
         if (viewer.admin && grants.isNotEmpty()) out += Item.Sharing
         val pos = vendorSubs.indexOf(p.id)
@@ -309,7 +315,7 @@ object ProviderMenu {
         Item.Edit -> tr("Edit")
         is Item.Key -> if (item.replace) tr("Replace key") else tr("Enter key")
         Item.Remove -> tr("Remove")
-        Item.UseFirst -> tr("Use first")
+        Item.UseFirst -> tr("Use for new chats")
         Item.AddAccount -> tr("Add account")
         Item.CheckAgain -> tr("Check again")
         is Item.Cap -> if (item.cap.isEmpty()) tr("Usage cap") else tr("Usage cap ({cap})", "cap" to item.cap)

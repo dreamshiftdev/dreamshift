@@ -30,6 +30,7 @@ import {
   addAccountCodeLocal,
   addAccountCancelLocal,
   removeAccountLocal,
+  selectedClaude,
   useAccountFirst,
   listAccounts,
   switchAccount,
@@ -37,6 +38,9 @@ import {
   chromeAccount,
   connections,
   hasKit,
+  claudeRoomFor,
+  accountReadyFor,
+  serverAccountReady,
 } from '../accounts.ts';
 import { listTasks } from '../store.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
@@ -44,6 +48,7 @@ import type http from 'node:http';
 /** Anthropic's installer for Claude Code (into ~/.local/bin), the command scripts/install.sh names. */
 export const CLAUDE_INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash';
 import { providerLimit } from '../../web/vendors.ts';
+import { inUseFromStatuses, type InUse } from '../../web/inuse.ts';
 import { mayUse, normalizeCap } from '../serveraccounts.ts';
 import { overWindowCap } from '../fallback.ts';
 import { providerShares } from '../providersharing.ts';
@@ -51,7 +56,7 @@ import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { dropModels, setLocalKey, storeKeyFor } from '../providers.ts';
 import { openTerminal, terminalOutput, writeTerminal } from '../terminal.ts';
 import { PASTE_CODE, providerSignInOf } from '../providersignin.ts';
-import { autoStart, defaultProvider, invalidateClaudeLogin, subscriptionsFor, subscriptionsShown, switchModes } from '../modelready.ts';
+import { autoStart, autoSwitchOf, defaultProvider, invalidateClaudeLogin, subscriptionOf, subscriptionsFor, subscriptionsShown, switchModes } from '../modelready.ts';
 import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
 import { MAC_PLACE, macAgentProblem } from '../macplace.ts';
@@ -111,8 +116,19 @@ const withLimit = (st: ProviderStatus, person: string | null | undefined): Provi
   const notThere = isServer() ? macAgentProblem(st, person ?? null) : null;
   const runningTasks = takesCap(st) ? listTasks().filter((t) => t.status === 'working' && t.provider === st.id && (!mp() || t.owner === person)).length : undefined;
   const { limitOn: _limitOn, limitHits: _limitHits, ...pub } = st;
+  // Claude can be signed in with every account limited. Only an eligible login can take the next task.
+  if (!DEMO && st.kind === 'claude' && isServer() && !(mp() ? person && accountReadyFor(person) : serverAccountReady())) Object.assign(pub, { canTakeNew: false });
   return { ...pub, runningTasks, ...(notThere ? { places: { [MAC_PLACE]: notThere } } : {}), ...(viewer ? { accountGrants: providerShares.list(st.id, viewer, listPeople()), accountOrder: getSettings(viewer.id).providerAccountOrder?.[st.id] ?? [] } : {}), ...(email ? { email, emailReported: !!st.email } : {}), ...(limitedUntil ? { limitedUntil } : {}) };
 };
+
+/** "In use" for the person (web/inuse.ts): the one account the next new task takes. */
+export async function inUseFor(providers: ProviderStatus[], person: string | null | undefined): Promise<InUse | null> {
+  const who = person ?? null;
+  const s = getSettings(who);
+  const claudeRoom = s.fallback.by === 'room' ? await Promise.race([claudeRoomFor(who).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 5000))]) : null;
+  const modes = { ...switchModes(who), ...(s.fallback.modes ?? {}) };
+  return inUseFromStatuses(providers, s.use, subscriptionsShown(who).map((p) => p.id), s.fallback.by, claudeRoom, Date.now(), getSettings(who).preferredAccount, modes);
+}
 
 /**
  * One provider per agent (providers.ts shownProviders): a provider with further accounts carries them as `accounts`
@@ -372,13 +388,18 @@ export function register(router: Router) {
             subscriptions: subscriptionsShown(ctx.person).map((p) => p.id),
             fallback: getSettings(ctx.person).fallback,
             switchModes: switchModes(ctx.person),
+            preferredAccount: getSettings(ctx.person).preferredAccount,
           });
+        const providers = foldAccounts(await Promise.all(listProviders().map((p) => providerStatus(p, ctx.person).then((st) => withLimit(st, ctx.person)))), ctx.person);
         return json(res, 200, {
-          providers: foldAccounts(await Promise.all(listProviders().map((p) => providerStatus(p, ctx.person).then((st) => withLimit(st, ctx.person)))), ctx.person),
+          providers,
+          // The one account across every agent that the next new task takes (web/inuse.ts): every screen shows only this.
+          inUse: await inUseFor(providers, ctx.person),
           use: shownUse(getSettings().use),
           subscriptions: subscriptionsShown(ctx.person).map((p) => p.id),
           fallback: getSettings(ctx.person).fallback,
           switchModes: switchModes(ctx.person),
+          preferredAccount: getSettings(ctx.person).preferredAccount,
         });
       }
       if (method === 'POST') {
@@ -414,6 +435,24 @@ export function register(router: Router) {
       const p = listProviders().find((x) => x.id === parts[2]);
       if (!p) return json(res, 404, { error: 'No such provider' });
       return json(res, 200, withLimit(await providerStatus(p, ctx.person), ctx.person));
+    }
+    // A one-off priority takes precedence over Automatic until that account runs out. Keep both saved orders intact.
+    if (parts[1] === 'providers' && parts[2] === 'in-use' && parts.length === 3 && method === 'POST') {
+      if (isMultiplayer() && !ctx.person) return json(res, 403, { error: 'Only a signed-in person can change this.' });
+      const body = await readBody(req);
+      const agent = baseIdOf(String(body.agent ?? ''));
+      if (!listProviders().some((x) => x.id === agent)) return json(res, 400, { error: `No provider "${agent}".` });
+      const person = ctx.person ?? null;
+      const id = String(body.account ?? agent);
+      const account = agent === 'claude' && mp() ? selectedClaude(ctx, id) : agent === 'claude' ? agent : id;
+      const p = accountsOf(agent).find((a) => a.id === (agent === 'claude' ? agent : account));
+      if (!p) return json(res, 400, { error: 'Unknown account.' });
+      const sub = subscriptionOf(p, person) || autoSwitchOf(p, person);
+      const model = sub ? (agent === 'claude' ? 'opus' : '') : await modelFor(p, undefined);
+      if (model === null) return json(res, 400, { error: `Pick a model for ${p.name} first.` });
+      const start = { provider: p.id, model };
+      saveSettings({ use: sub ? null : start, preferredAccount: { agent, account } }, person);
+      return json(res, 200, { ok: true, use: shownUse(getSettings(person).use), resumed: asPerson(ctx.person, () => resumeLimited(start, body.move !== false)) });
     }
     // The add-provider wizard's list: every kind and ACP agent, whether its CLI is here, and for an admin the exact
     // install command (the pinned scripts; the app never installs as root itself). `canEdit`: may add any provider.

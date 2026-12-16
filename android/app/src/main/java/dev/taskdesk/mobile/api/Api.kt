@@ -324,7 +324,12 @@ class Api(private val pairing: Pairing) {
     suspend fun favorites(): List<dev.taskdesk.mobile.ModelRows.Pick> = json.decodeFromString(FavoritesPage.serializer(), send("/api/settings/favorites")).favorites
     suspend fun setFavorites(list: List<dev.taskdesk.mobile.ModelRows.Pick>) { send("/api/settings/favorites", "POST", mapOf("favorites" to list.map { mapOf("provider" to it.provider, "model" to it.model) })) }
     /** Slow client: the server may ask each provider for its limits first (the iPhone waits 35 s too). */
-    suspend fun providers(): List<ProviderUsage> = json.decodeFromString(ProvidersPage.serializer(), sendRaw("/api/providers", "GET", null, slow = true)).providers
+    suspend fun providers(): List<ProviderUsage> = providersPage().providers
+    suspend fun providersPage(): ProvidersPage {
+        val raw = sendRaw("/api/providers", "GET", null, slow = true)
+        val page = json.decodeFromString(ProvidersPage.serializer(), raw)
+        return page.copy(inUse = dev.taskdesk.mobile.InUseState.of(json.parseToJsonElement(raw)))
+    }
     /** `refresh`: the server asks Claude for every account's numbers now instead of showing the last ones (Refresh). */
     suspend fun accounts(refresh: Boolean = false): List<AccountUsage> =
         json.decodeFromString(ListSerializer(AccountUsage.serializer()), sendRaw(if (refresh) "/api/accounts?refresh=1" else "/api/accounts", "GET", null, slow = refresh))

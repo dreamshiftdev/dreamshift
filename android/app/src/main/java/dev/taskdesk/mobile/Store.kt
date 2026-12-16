@@ -107,6 +107,8 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** A connector's sign-in page sent the browser back (taskdesk://logins): the Connectors page shows how it went. */
     val loginReturn = MutableStateFlow<LoginReturn?>(null)
     val providers = MutableStateFlow<List<ProviderUsage>>(emptyList())
+    /** The one account new tasks take (GET /api/providers `inUse`, InUseState). */
+    val inUse = MutableStateFlow(InUseState.UNKNOWN)
     /** The model picker's favourites (GET /api/settings/favorites, the same list on every device). */
     val favorites = MutableStateFlow<List<ModelRows.Pick>>(emptyList())
     /** What New task opens with: a share sent to New task ("Share to…"), or a new task that did not start. */
@@ -804,7 +806,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val a = launch { runCatching { Api(p).accounts(refresh) }.onSuccess { accounts.value = it }.onFailure { if (refresh) toast.value = Toast(tr("Could not check the accounts: {error}", "error" to it.message)) } }
-                runCatching { providers.value = Api(p).providers() }
+                runCatching { Api(p).providersPage() }.onSuccess { page -> providers.value = page.providers; inUse.value = page.inUse }
                 a.join()
             } finally {
                 usageLoaded.value = true

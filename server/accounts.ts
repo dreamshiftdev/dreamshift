@@ -6,6 +6,7 @@
 // /etc/taskdesk/env; each new Claude session gets the active one (serveraccounts.ts picks it and switches at a limit).
 // Multiplayer (server mode with people.json): the accounts are in a registry with owners (serveraccounts.ts), their
 // tokens in the token store (tokenstore.ts); loginFor(person, task) picks one per turn. See the end of this file.
+import { getSettings, saveSettings } from './settings.ts';
 import { actingPerson, can } from './authz.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -910,7 +911,7 @@ export async function loginFor(person: string | null, task?: { accountPin?: stri
   }
   if (!person || !getPerson(person)) return null;
   const r = registry();
-  const a = pickForPerson(r, person, accountOrderOf(person), task?.accountPin, (id) => {
+  const a = pickForPerson(r, person, accountOrderOf(person), task?.accountPin ?? preferredClaude(person), (id) => {
     const x = r.accounts.find((y) => y.id === id);
     return !!x && !!tokenOf(x);
   });
@@ -963,11 +964,29 @@ export function sharedLogin(): { accountId: string; secrets: Record<string, stri
   return null;
 }
 
+export function selectedClaude(ctx: Ctx, key: string): string {
+  const a = accountByKey(key);
+  if (!mayUse(a, me(ctx).id)) throw new Forbidden('This account is unavailable.');
+  return a.id;
+}
+
+function preferredClaude(person: string): string | undefined {
+  const pref = getSettings(person).preferredAccount;
+  if (pref?.agent !== 'claude') return;
+  const r = registry();
+  const picked = pickForPerson(r, person, [], pref.account, (id) => {
+    const a = r.accounts.find((x) => x.id === id);
+    return !!a && !!tokenOf(a);
+  });
+  if (picked?.id === pref.account) return pref.account;
+  saveSettings({ preferredAccount: null }, person);
+}
+
 /** The account loginFor would pick now for this person (no token). */
 function accountFor(person: string | null): RegAccount | null {
   if (!person) return null;
   const r = registry();
-  return pickForPerson(r, person, accountOrderOf(person), null, (id) => {
+  return pickForPerson(r, person, accountOrderOf(person), preferredClaude(person), (id) => {
     const x = r.accounts.find((y) => y.id === id);
     return !!x && !!tokenOf(x);
   });

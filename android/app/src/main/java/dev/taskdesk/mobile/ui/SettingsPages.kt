@@ -2,6 +2,7 @@ package dev.taskdesk.mobile.ui
 
 import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.AccountMenu
+import dev.taskdesk.mobile.InUseState
 import dev.taskdesk.mobile.ProviderMenu
 import dev.taskdesk.mobile.ProviderModels
 import dev.taskdesk.mobile.ModelRows
@@ -45,6 +46,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -331,7 +333,7 @@ private fun RadioRow(title: String, selected: Boolean, onClick: () -> Unit) {
  *  `accountRow`, AccountMenu), and each vendor's title folds its section on this device. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List<ProviderUsage>, offline: Boolean, refreshing: Boolean, actions: SettingsActions, onBack: () -> Unit, loaded: Boolean = true) {
+internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List<ProviderUsage>, offline: Boolean, refreshing: Boolean, actions: SettingsActions, onBack: () -> Unit, loaded: Boolean = true, inUse: InUseState = InUseState.UNKNOWN) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
@@ -402,9 +404,17 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
             tr("{name} removed.", "name" to a.title)
         }
     }
-    fun accountMenu(a: AccountUsage, pos: Int): List<MenuEntry> = AccountMenu.items(a, viewer, shown, all).mapNotNull { item ->
+    fun useClaudeForNew(a: AccountUsage) {
+        act { c ->
+            if (!viewer.multiplayer && a.active != true) c("/api/accounts/switch", "POST", mapOf("email" to a.email))
+            c("/api/providers/in-use", "POST", mapOf("agent" to "claude", "account" to AccountMenu.idOf(a)))
+            tr("New chats use {name}.", "name" to a.title)
+        }
+    }
+    fun accountMenu(a: AccountUsage, pos: Int): List<MenuEntry> = AccountMenu.items(a, viewer, shown, all, inUse = inUse.claude(a.active == true)).mapNotNull { item ->
         val id = AccountMenu.idOf(a)
         when (item) {
+            AccountMenu.Item.USE_FOR_NEW -> MenuEntry(tr("Use for new chats"), pickAccount = true) { useClaudeForNew(a) }
             AccountMenu.Item.MOVE_UP -> MenuEntry(tr("Move up"), enabled = !AccountMenu.moveDisabled(item, pos, shown.size)) { reorder(a, -1) }
             AccountMenu.Item.MOVE_DOWN -> MenuEntry(tr("Move down"), enabled = !AccountMenu.moveDisabled(item, pos, shown.size)) { reorder(a, 1) }
             AccountMenu.Item.CHECK_AGAIN -> MenuEntry(tr("Check again")) { act { c -> c("/api/accounts/${encPath(id)}/check", "POST", emptyMap()); null } }
@@ -462,6 +472,12 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
         subs = order
         act { c -> c("/api/settings/personal", "POST", mapOf("fallback" to mapOf("order" to order))); null }
     }
+    fun useForNew(agent: ProviderUsage, account: String, name: String) {
+        act { c ->
+            c("/api/providers/in-use", "POST", mapOf("agent" to agent.id, "account" to account))
+            tr("New chats use {name}.", "name" to name)
+        }
+    }
     // Use first: the account (or a shared server's grant of it) goes first in its agent's order.
     fun useFirst(agent: ProviderUsage, first: String) {
         val order = ProviderMenu.useFirstOrder(agent, first, viewer.me)
@@ -494,8 +510,8 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
         val vendorSubs = if (agent == null) vendorSubsOf(pr) else emptyList()
         val adds = actions.addAccount != null && api != null
         val list = when {
-            agent != null -> ProviderMenu.accountItems(pr, pos, agent, viewer, adds) { id -> AccountMenu.nameOf(id, people) }
-            else -> ProviderMenu.items(pr, vendorSubs, viewer, adds = adds) { id -> AccountMenu.nameOf(id, people) }
+            agent != null -> ProviderMenu.accountItems(pr, pos, agent, viewer, adds, inUse = inUse.row(pr.id)) { id -> AccountMenu.nameOf(id, people) }
+            else -> ProviderMenu.items(pr, vendorSubs, viewer, adds = adds, inUse = inUse.row(pr.id)) { id -> AccountMenu.nameOf(id, people) }
         }
         return list.mapNotNull { item ->
             when (item) {
@@ -517,7 +533,9 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
                         act { c -> c("/api/providers/${encPath(pr.id)}/account-order", "POST", mapOf("order" to order)); null }
                     }
                 }
-                ProviderMenu.Item.UseFirst -> agent?.let { a -> MenuEntry(ProviderMenu.label(item)) { useFirst(a, pr.id) } }
+                ProviderMenu.Item.UseFirst -> MenuEntry(ProviderMenu.label(item), pickAccount = true) {
+                    if (inUse.known) useForNew(agent ?: pr, pr.id, pr.email?.takeIf { it.isNotEmpty() } ?: pr.name) else agent?.let { a -> useFirst(a, pr.id) }
+                }
                 ProviderMenu.Item.AddAccount -> MenuEntry(ProviderMenu.label(item)) { addAccount(agent ?: pr) }
                 is ProviderMenu.Item.SignIn -> api?.let { MenuEntry(ProviderMenu.label(item)) { toggleForm(pr.id, "signin") } }
                 // The agent's own settings: its form opens under its first account row.
@@ -632,7 +650,7 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
                             is SettingsRules.UsageSection.Claude -> {
                                 itemsIndexed(section.accounts, key = { _, it -> "a-" + AccountMenu.idOf(it) }) { pos, a ->
                                     val menu = if (offline) emptyList() else accountMenu(a, pos)
-                                    AccountCard(a, menu = menu.takeIf { it.isNotEmpty() }?.let { m -> { CardMenu(m) } }, below = { accountForm(a) })
+                                    AccountCard(a, onPick = menu.find { it.pickAccount }?.run, inUse = inUse.claude(a.active == true), menu = menu.takeIf { it.isNotEmpty() }?.let { m -> { CardMenu(m) } }, below = { accountForm(a) })
                                 }
                                 actions.switchAccount?.takeIf { section.accounts.size > 1 }?.let { a ->
                                     item(key = "switch") {
@@ -656,16 +674,21 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
                                 section.vendor.providers.forEach { pr ->
                                     if (!pr.showsAccounts) item(key = "p-" + pr.id) {
                                         val menu = if (!offline && call != null) providerMenu(pr) else emptyList()
-                                        ProviderCard(pr, menu = menu.takeIf { it.isNotEmpty() }?.let { m -> { CardMenu(m) } }, below = { providerForm(pr) })
+                                        ProviderCard(pr, onPick = menu.find { it.pickAccount }?.run, menu = menu.takeIf { it.isNotEmpty() }?.let { m -> { CardMenu(m) } }, below = { providerForm(pr) }, inUse = inUse.row(pr.id) == true)
                                     } else {
                                         // Codex, Antigravity: no card of the agent, one row per account in my order, drawn
-                                        // like a Claude account's. A tap on one that is not first puts it first.
-                                        val inUse = SettingsRules.inUseId(pr)
+                                        // like a Claude account's. A tap on one that is not in use makes it the one new tasks take.
+                                        val old = SettingsRules.inUseId(pr)
                                         itemsIndexed(pr.accountRows, key = { _, a -> "pa-" + pr.id + "-" + a.id }) { pos, a ->
                                             val menu = if (!offline && call != null) providerMenu(a, agent = pr, pos = pos) else emptyList()
+                                            val rowIn = inUse.row(a.id) ?: (a.id == old)
+                                            val pick: (() -> Unit)? = when {
+                                                offline || call == null -> null
+                                                inUse.known -> menu.find { it.pickAccount }?.run
+                                                else -> if (pos > 0) ({ useFirst(pr, a.id) }) else null
+                                            }
                                             ProviderCard(a, menu = menu.takeIf { it.isNotEmpty() }?.let { m -> { CardMenu(m) } },
-                                                account = AccountRow(ModelRows.logoKey(ModelRows.Provider(pr.id, pr.name, pr.kind, pr.ready, pr.agent)), a.id == inUse,
-                                                    onPick = if (pos > 0 && !offline && call != null) ({ useFirst(pr, a.id) }) else null),
+                                                account = AccountRow(ModelRows.logoKey(ModelRows.Provider(pr.id, pr.name, pr.kind, pr.ready, pr.agent)), rowIn, onPick = pick),
                                                 below = { providerForm(a, agent = pr, pos = pos) })
                                         }
                                     }
@@ -933,7 +956,7 @@ private data class CapReply(val cap: AccountUsage.Cap? = null, val resumed: Int 
 private fun encPath(s: String): String = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
 /** One item of a card's ⋯ menu. */
-private class MenuEntry(val label: String, val enabled: Boolean = true, val danger: Boolean = false, val run: () -> Unit)
+private class MenuEntry(val label: String, val enabled: Boolean = true, val danger: Boolean = false, val pickAccount: Boolean = false, val run: () -> Unit)
 
 /** A card's ⋯ menu (the web's RowMenu): its items in order, Remove in the danger colour. */
 @Composable
@@ -1198,10 +1221,10 @@ private fun Badge(text: String, bad: Boolean, strong: Boolean = false) {
  * account switch of a task's limit row puts its buttons here (none on the Usage page).
  */
 @Composable
-internal fun AccountCard(a: AccountUsage, onUse: (() -> Unit)? = null, onRelogin: (() -> Unit)? = null, menu: (@Composable () -> Unit)? = null, below: @Composable () -> Unit = {}) {
+internal fun AccountCard(a: AccountUsage, onUse: (() -> Unit)? = null, onRelogin: (() -> Unit)? = null, menu: (@Composable () -> Unit)? = null, below: @Composable () -> Unit = {}, inUse: Boolean? = null, onPick: (() -> Unit)? = null) {
     val p = LocalPalette.current
-    val state = SettingsRules.rowState(a)
-    UsageCardBox {
+    val state = SettingsRules.rowState(a, inUse = inUse)
+    UsageCardBox(onPick?.let { Modifier.clickable(onClick = it) } ?: Modifier) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1212,6 +1235,8 @@ internal fun AccountCard(a: AccountUsage, onUse: (() -> Unit)? = null, onRelogin
                 AccountMenu.sub(a).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
             }
             SettingsRules.rowBadge(state)?.let { b -> Badge(b.text, b.bad, strong = b.strong) }
+            // In use but out of room right now: new tasks still start here and wait (web/inuse.ts).
+            if (inUse == true && state != SettingsRules.RowState.InUse) { Spacer(Modifier.width(6.dp)); Badge(tr("In use"), bad = false, strong = true) }
             menu?.invoke()
         }
         SettingsRules.accountProblem(a)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
@@ -1261,12 +1286,15 @@ internal fun ProviderCard(
     /** An account row: titled by its email (else its name), its plan below, the agent's logo, In use. */
     account: AccountRow? = null,
     below: @Composable () -> Unit = {},
+    /** A card without account rows (an API key, a local model) that new tasks take. */
+    inUse: Boolean = false,
+    onPick: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val groups = if (pr.ready) SettingsRules.groups(pr) else emptyList()
     val limit = if (pr.ready) SettingsRules.limit(pr) else null
     val title = pr.email?.takeIf { account != null && it.isNotEmpty() } ?: pr.name.ifBlank { pr.id }
-    UsageCardBox(account?.onPick?.let { Modifier.clickable(onClick = it) } ?: Modifier) {
+    UsageCardBox((account?.onPick ?: onPick)?.let { Modifier.clickable(onClick = it) } ?: Modifier) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 if (account != null) {
@@ -1285,7 +1313,14 @@ internal fun ProviderCard(
             if (account != null) {
                 val b = SettingsRules.accountRowBadge(pr, account.inUse)
                 Badge(b.text, b.bad, strong = b.strong)
-            } else Badge(if (!pr.ready) tr("Not ready") else if (limit != null) tr("Limited") else tr("Ready"), bad = !pr.ready || limit != null)
+                // In use but out of room right now: new tasks still start here and wait (web/inuse.ts).
+                if (account.inUse && SettingsRules.rowState(pr, true) != SettingsRules.RowState.InUse) { Spacer(Modifier.width(6.dp)); Badge(tr("In use"), bad = false, strong = true) }
+            } else if (pr.ready && limit == null && inUse) {
+                Badge(tr("In use"), bad = false, strong = true)
+            } else {
+                Badge(if (!pr.ready) tr("Not ready") else if (limit != null) tr("Limited") else tr("Ready"), bad = !pr.ready || limit != null)
+                if (inUse) { Spacer(Modifier.width(6.dp)); Badge(tr("In use"), bad = false, strong = true) }
+            }
             menu?.invoke()
         }
         if (account == null) limit?.resetsAt?.let { Text(tr("Usable again {when}", "when" to RemindTimes.text(it.toLong())), style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }

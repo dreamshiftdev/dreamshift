@@ -756,6 +756,24 @@ test('a signed-out Codex account resumes itself after signing in again', async (
   assert.equal(store.getEvents(task.id).filter((e) => e.kind === 'error').length, 0);
 });
 
+test('a manual account choice ("Use for new chats") ends at its limit and preserves saved fallback order and approval modes (#3824, #3865)', async (t) => {
+  const { getSettings, saveSettings } = await import('./settings.ts');
+  const { noteProviderStatus } = await import('./runner.ts');
+  codexFallback(t);
+  const previous = getSettings('kim');
+  const fallback = { by: 'order' as const, order: ['claude', 'openrouter', 'codex-fb'], modes: { openrouter: 'ask' as const, 'codex-fb': 'auto' as const } };
+  saveSettings({ fallback, preferredAccount: { agent: 'codex-fb', account: 'codex-fb' } }, 'kim');
+  t.after(() => {
+    saveSettings({ fallback: previous.fallback, preferredAccount: previous.preferredAccount ?? null }, 'kim');
+  });
+  noteProviderStatus('kim', { id: 'codex-fb', kind: 'codex', name: 'Codex', models: [''], ready: true, usage: [{ pct: 40, resetsAt: Date.now() + 60_000 }] });
+  assert.deepEqual(getSettings('kim').preferredAccount, { agent: 'codex-fb', account: 'codex-fb' });
+  // Exhausting the manually selected account clears preferredAccount while leaving fallback order and approval modes intact.
+  noteProviderStatus('kim', { id: 'codex-fb', kind: 'codex', name: 'Codex', models: [''], ready: true, usage: [{ pct: 100, resetsAt: Date.now() + 60_000 }] });
+  assert.equal(getSettings('kim').preferredAccount, null);
+  assert.deepEqual(getSettings('kim').fallback, fallback);
+});
+
 test('the failed-turn wait never runs the failed provider by itself (#2867)', async (t) => {
   const { resumeOnFallback, resumeOnServerAccount } = await import('./runner.ts');
   // Given: five minutes after the failed turn, Codex still out.

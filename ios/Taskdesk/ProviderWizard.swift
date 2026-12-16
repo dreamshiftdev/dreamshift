@@ -317,7 +317,7 @@ enum ProviderMenu {
     /// agent's `accountRows`): Move up, Move down and Use first (with more than one account), Account email, Sign in /
     /// Sign in again, then what the agent's card had (Add account, Edit, Replace / Enter key), Sharing, Use … first (a
     /// shared server's grants), Remove. There is no card of the agent: every account carries the agent's items.
-    static func accountItems(_ a: ProviderUsage, pos: Int, agent: ProviderUsage, viewer v: AccountMenu.Viewer, personName: (String) -> String, adds: Bool = false) -> [Item] {
+    static func accountItems(_ a: ProviderUsage, pos: Int, agent: ProviderUsage, viewer v: AccountMenu.Viewer, personName: (String) -> String, adds: Bool = false, inUse: Bool? = nil) -> [Item] {
         let count = agent.accountRows.count
         let base = items(a, vendorSubs: [], viewer: v, personName: personName, order: agent.accountOrder, adds: adds)
         func pick(_ f: (Item) -> Bool) -> [Item] { base.filter(f) }
@@ -325,8 +325,10 @@ enum ProviderMenu {
         if count > 1 {
             out.append(.moveUp(disabled: pos == 0))
             out.append(.moveDown(disabled: pos == count - 1))
-            if pos > 0 { out.append(.useFirst) }
+            if inUse == nil && pos > 0 { out.append(.useFirst) }
         }
+        // "Use for new chats" on every ready account but the one in use, like the web (web/inuse.ts).
+        if let inUse, a.ready, a.limit() == nil, a.capHit() == nil, !inUse { out.append(.useFirst) }
         out += pick { if case .email = $0 { return true }; return false }
         out += pick { if case .signIn = $0 { return true }; return false }
         out += pick { $0 == .addAccount || $0 == .edit }
@@ -363,9 +365,11 @@ enum ProviderMenu {
         viewer v: AccountMenu.Viewer,
         personName: (String) -> String,
         order: [String]? = nil,
-        adds: Bool = false
+        adds: Bool = false,
+        inUse: Bool? = nil
     ) -> [Item] {
         var out: [Item] = []
+        if inUse == false && p.ready && p.limit() == nil && p.capHit() == nil { out.append(.useFirst) }
         let grants = p.accountGrants ?? []
         if v.admin && !grants.isEmpty { out.append(.sharing) }
         if let pos = vendorSubs.firstIndex(of: p.id), vendorSubs.count > 1 {
@@ -411,7 +415,7 @@ enum ProviderMenu {
         case .edit: return tr("Edit")
         case .key(let replace): return replace ? tr("Replace key") : tr("Enter key")
         case .remove: return tr("Remove")
-        case .useFirst: return tr("Use first")
+        case .useFirst: return tr("Use for new chats")
         case .addAccount: return tr("Add account")
         case .checkAgain: return tr("Check again")
         case .cap(let c): return c.isEmpty ? tr("Usage cap") : tr("Usage cap ({cap})", ["cap": c])
