@@ -8557,7 +8557,6 @@ export function App() {
                     <>
                       <I.message />
                       {tr("Chats")}
-                      {loaded && byTab.input.length > 0 && <span className="count strong">{byTab.input.length}</span>}
                     </>
                   ),
                 },
