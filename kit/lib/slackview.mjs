@@ -36,20 +36,23 @@ export function channelInfo(c, fallbackId) {
   return { id: c.id, kind: c.is_private || c.is_group ? 'private' : 'channel', name: c.name ?? c.id }
 }
 
+/** The attachment text shown in the view: Slack uses fallback only when text is absent. */
+const attachmentBody = a => a.text || a.fallback || ''
+
 /** The user ids a message names: its author, mentions in the text and attachments, and who reacted (pure). */
 export function userIds(m) {
   const ids = new Set()
   if (m.user) ids.add(m.user)
   for (const x of String(m.text ?? '').matchAll(/<@([UW][A-Z0-9]+)/g)) ids.add(x[1])
   for (const r of m.reactions ?? []) for (const u of r.users ?? []) ids.add(u)
-  for (const a of m.attachments ?? []) for (const x of String(`${a.pretext ?? ''} ${a.title ?? ''} ${a.text ?? ''}`).matchAll(/<@([UW][A-Z0-9]+)/g)) ids.add(x[1])
+  for (const a of m.attachments ?? []) for (const x of String(`${a.pretext ?? ''} ${a.title ?? ''} ${attachmentBody(a)}`).matchAll(/<@([UW][A-Z0-9]+)/g)) ids.add(x[1])
   return ids
 }
 
 /** The :shortcodes: a message uses, in its text and its reactions (pure; skin tones dropped). */
 export function emojiNames(m) {
   const out = new Set()
-  const text = [m.text, ...(m.attachments ?? []).map(a => `${a.pretext ?? ''} ${a.title ?? ''} ${a.text ?? ''}`)].join(' ')
+  const text = [m.text, ...(m.attachments ?? []).map(a => `${a.pretext ?? ''} ${a.title ?? ''} ${attachmentBody(a)}`)].join(' ')
   for (const x of String(text).matchAll(/:([a-z0-9_+'-]{1,100}):/gi)) out.add(x[1].toLowerCase())
   for (const r of m.reactions ?? []) out.add(String(r.name).split('::')[0])
   for (const n of [...out]) if (n.startsWith('skin-tone-')) out.delete(n)
@@ -107,7 +110,7 @@ export function viewMessage(m, me, teamUrl, channel) {
         ...(a.pretext ? { pretext: String(a.pretext).slice(0, 2000) } : {}),
         ...(a.title ? { title: String(a.title).slice(0, 500) } : {}),
         ...(a.title_link && /^https?:/i.test(a.title_link) ? { link: a.title_link } : {}),
-        ...(a.text || a.fallback ? { text: String(a.text || a.fallback).slice(0, 4000) } : {}),
+        ...(attachmentBody(a) ? { text: String(attachmentBody(a)).slice(0, 4000) } : {}),
         ...(a.footer ? { footer: String(a.footer).slice(0, 300) } : {}),
       })),
     reactions: (m.reactions ?? []).slice(0, 50).map(r => ({ name: String(r.name), count: Number(r.count) || (r.users ?? []).length, users: (r.users ?? []).slice(0, 50), mine: (r.users ?? []).includes(me) })),
@@ -305,3 +308,4 @@ export async function slackView(a, { fetcher = fetch, dir = CONFIG_DIR, now = Da
     return { ok: false, error: String(e.message ?? e).slice(0, 300) }
   }
 }
+
