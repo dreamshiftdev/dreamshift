@@ -496,6 +496,9 @@ export function restoreIssue(person: string | null, ref: string | { id?: unknown
   const back: Issue = { ...issue, group: g && seesGroup(me, g) ? g.id : null, updatedAt: Date.now() };
   if (!back.group) delete back.group;
   if (f.issues.some((x) => x.key === back.key)) back.key = nextKey(f, back.group);
+  // Opened again on the card meanwhile: that to-do has its own issue now, which this person may not even see.
+  const c = back.card;
+  if (c && f.issues.some((x) => x.card?.task === c.task && x.card.event === c.event && x.card.i === c.i)) delete back.card;
   f.issues.push(back);
   save(f);
   pushToCard(back);

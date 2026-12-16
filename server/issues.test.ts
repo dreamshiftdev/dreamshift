@@ -354,6 +354,21 @@ test("a teammate's tick, edit and delete of a done card's to-do stay, and the ow
   assert.deepEqual(todos.map((t) => [t.text, t.due, t.done]), [['Packed', '2099-05-01', true], ['Pay', undefined, true], ['Print', undefined, true]]);
 });
 
+test("a teammate's Undo leaves a to-do the owner opened again on the card alone", () => {
+  const task = store.createTask({ prompt: 'Trip', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const card = store.addEvent(task.id, { kind: 'done', summary: 'Trip booked', links: [], todos: [{ text: 'Pack' }] });
+  issues.syncCardTodos(task.id);
+  const pack = issues.issueOfCard(task.id, 0)!;
+  issues.updateIssue(ann, pack.id, { assignee: 'bob' });
+  issues.removeIssue('bob', pack.id);
+  store.patchEvent(task.id, card.id, { todos: [{ text: 'Pack for two' }] });
+  issues.syncCardTodos(task.id);
+
+  assert.equal(issues.restoreIssue('bob', pack.id).text, 'Pack');
+  issues.syncCardTodos(task.id);
+  assert.equal(issues.issueOfCard(task.id, 0)!.text, 'Pack for two');
+});
+
 test('an unreadable card history keeps the existing board items', () => {
   issues.watchTasks();
   const task = store.createTask({ prompt: 'Trip', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
