@@ -61,7 +61,7 @@ How: each hourly run asks apt what a full upgrade would install without Taskdesk
 
 **Reboots** happen only inside the reboot window (Settings, 04:00–06:00 by default), only when no chat works and nobody is logged in (`scripts/server/auto-reboot.sh`, set up by the first run). None while Server Security is paused.
 
-**Emergency:** a fix for a vulnerability in the CISA KEV list that the internet reaches does not wait (the broker, below).
+**Emergency:** a fix for a vulnerability in the CISA KEV list that the internet reaches does not wait ([the broker](#the-broker)).
 
 ## Settings
 
@@ -74,6 +74,27 @@ How: each hourly run asks apt what a full upgrade would install without Taskdesk
 | `rebootWindow` | `HH:MM-HH:MM`, server time, may wrap past midnight | `04:00-06:00` |
 | `emergency` | act at once on a known exploited vulnerability the internet reaches | `true` |
 | `pausedUntil` | ms; no reboots and no actions until then, at most 7 days | none |
+
+## The broker
+
+The only way the Server Security bot, or the app, changes anything. The service leaves one request per file in `<data>/security/requests/`. `taskdesk-security-broker.path` then starts `scripts/server/broker.mjs` as root, which checks each request against a fixed list, the settings and **its own** fresh scan, never against what the request claims. Every request, done or refused, goes into `/var/lib/taskdesk-security/actions.jsonl` with who asked, the reason and how to undo it.
+
+| Action | The bot may | The person may | Root checks |
+| --- | --- | --- | --- |
+| `upgrade` a package | yes | yes | installed, offered by the server's own sources, past the delay; within the delay only in an emergency |
+| `rescan` | yes | yes | none |
+| `restart-service` | yes | yes | only Taskdesk's own units |
+| `ignore` a finding (30 days) | yes | yes | in the last scan, a reason, never a KEV finding |
+| `reboot` | only for a known exploited kernel (in 10 min) | when a reboot is pending (in 1 min) | a reboot is pending; else the window does it |
+| `close-port` | only in an emergency | yes | open to the internet; never SSH (22) or the Taskdesk network's ports |
+| `stop-container` | only in an emergency | yes | running; system or rootless Docker |
+| `open-port`, `start-container`, `unignore` | no (except `unignore`) | yes | undo the broker's own steps |
+
+**Emergency** means: root finds, in a scan of the last 3 hours, a finding in the CISA KEV list that the internet reaches, and the action fixes exactly that (an upgrade of that package, the port it listens on, the container of that image). Emergency on/off is a setting (on by default). Off, paused or base layer only: the bot can do nothing but ask for a new scan.
+
+Never, from anyone through the broker: opening the firewall beyond undoing its own block, anything about SSH (that stays in the hardening's own flow with its lock-out guard), removing software, adding a package source.
+
+Who asked (`by`) is set by the service from the caller. On a server with several people the agents run as their own Linux users and cannot write requests themselves. On a single-user server they share the service's user ([security-model.md](security-model.md)): there the root checks above are what holds.
 
 ## What leaves the server
 

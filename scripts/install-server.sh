@@ -921,7 +921,9 @@ elif [ -n "${UPD_DIR:-}" ]; then
   sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-security-apt.conf" >/etc/systemd/system/apt-daily-upgrade.service.d/90-taskdesk-security.conf
   chmod 0644 /etc/systemd/system/apt-daily-upgrade.service.d/90-taskdesk-security.conf
   # Server Security's hourly scan (docs/server-security.md): installed always, it does nothing while the feature is off.
-  for u in taskdesk-security-scan.service taskdesk-security-scan.timer; do
+  # Its broker: the only way the Server Security bot or the app changes something (requests checked as root).
+  user_dir 0750 "$DATA/security/requests"
+  for u in taskdesk-security-scan.service taskdesk-security-scan.timer taskdesk-security-broker.service taskdesk-security-broker.path; do
     sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/$u" >"/etc/systemd/system/$u"
     chmod 0644 "/etc/systemd/system/$u"
   done
@@ -929,6 +931,8 @@ elif [ -n "${UPD_DIR:-}" ]; then
   systemctl enable --now taskdesk-security-scan.timer >/dev/null 2>&1 \
     && ok "Server Security scan every hour (only while it is on in the app)" \
     || warn "could not start taskdesk-security-scan.timer: systemctl status taskdesk-security-scan.timer"
+  systemctl enable --now taskdesk-security-broker.path >/dev/null 2>&1 \
+    || warn "could not start taskdesk-security-broker.path: systemctl status taskdesk-security-broker.path"
 else
   info "no root-owned deploy checkout: the app cannot start the hardening; run sudo $ROOT/scripts/server/secure.sh apply by hand"
 fi
