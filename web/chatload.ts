@@ -8,19 +8,22 @@ export function chatLoadError(taskId: string, message: string): string {
 /**
  * The chats to load again when the connection is back: the loaded ones (events may have come while offline), the
  * open one and the ones whose load failed (they have no events yet, so they are not among the loaded). Each once.
+ * Tasks still being created (`pending`) stay out so a reconnect never fires a 404 before POST /api/tasks finishes.
  */
-export function reloadOnReconnect(loaded: string[], open: string | null | undefined, failed: string[]): string[] {
-  return [...new Set([...(open ? [open] : []), ...loaded, ...failed])];
+export function reloadOnReconnect(loaded: string[], open: string | null | undefined, failed: string[], pending?: ReadonlySet<string>): string[] {
+  const all = [...new Set([...(open ? [open] : []), ...loaded, ...failed])];
+  return pending?.size ? all.filter((id) => !pending.has(id)) : all;
 }
 
 /**
- * The open task's chat to load (App.tsx: ahead, and again at a connect), only while the task list has the task. The
- * open task is saved for the next start, and it can be gone by then (deleted on another device): its load only
- * answers "No such task", six tries each time and again on later changes of the task list, with a false "did not
- * load" line in the error log and in the bug reports. A task the list does not have shows no chat anyway.
+ * The open task's chat to load (App.tsx: ahead, and again at a connect), only while the task list has the task and it
+ * is not still being created (`pending`). The open task is saved for the next start, and it can be gone by then
+ * (deleted on another device): its load only answers "No such task", six tries each time and again on later changes of
+ * the task list, with a false "did not load" line in the error log and in the bug reports. A task the list does not
+ * have shows no chat anyway.
  */
-export function openChatToLoad(open: string | null | undefined, inList: (id: string) => boolean): string | null {
-  return open && inList(open) ? open : null;
+export function openChatToLoad(open: string | null | undefined, inList: (id: string) => boolean, pending?: ReadonlySet<string>): string | null {
+  return open && !pending?.has(open) && inList(open) ? open : null;
 }
 
 /** Whether chat version `a` (store.ts eventsVersion: `<process>.<rev>`) is newer than `b`. Versions of another process
@@ -66,12 +69,21 @@ export function startOf(list: readonly Ev[], from: string | undefined): number |
 
 /** A chat with an older page put in front (`from`: where the chat's own run started). The open cards a page brought
  *  along before its run stay in front when the new page does not have them (they are older still). */
-export function prependPage<E extends Ev>(list: E[], from: string | undefined, page: readonly E[]): E[] {
+export function prependPage<E extends Ev>(list: E[], from: string | undefined, page: readonly E[], atRequest: readonly E[] = list): E[] {
   if (!page.length) return list;
   const at = from ? list.findIndex((e) => e.id === from) : 0;
   const cut = at < 0 ? 0 : at;
-  const have = new Set(page.map((e) => e.id));
-  return [...list.slice(0, cut).filter((e) => !have.has(e.id)), ...page, ...list.slice(cut).filter((e) => !have.has(e.id))];
+  const rows = new Map(page.map((e) => [e.id, e]));
+  if (atRequest !== list) {
+    // Keep the page's order, but use any edits or removals received while it was loading.
+    const before = new Map(atRequest.map((e) => [e.id, e]));
+    for (const event of list) {
+      if (rows.has(event.id) && before.get(event.id) !== event) rows.set(event.id, event);
+      before.delete(event.id);
+    }
+    for (const removed of before.keys()) rows.delete(removed);
+  }
+  return [...list.slice(0, cut).filter((e) => !rows.has(e.id)), ...rows.values(), ...list.slice(cut).filter((e) => !rows.has(e.id))];
 }
 
 /** A chat cut back to its last `keep` events and its newest question and done card (like the server's eventsPage), for

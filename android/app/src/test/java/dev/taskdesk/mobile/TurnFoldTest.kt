@@ -13,8 +13,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** The turn fold ("Steps in the chat", TurnFold.kt): every case of web/turnfold.cases.json (the same cases
- *  web/turnfold.test.ts and ios/TaskdeskTests/TurnFoldTests.swift run), the label in German, the chat's rows. */
+/** The turn fold ("Steps in the chat", TurnFold.kt): every case of shared/feed/turnfold.cases.json (the same cases
+ *  shared/feed/turnfold.test.ts and ios/TaskdeskTests/TurnFoldTests.swift run), the label in German, the chat's rows. */
 class TurnFoldTest {
     private val english: ToolTr = { k, v -> translate(Lang.EN, k, emptyMap(), *v.toList().toTypedArray()) }
     private val german: Map<String, String> by lazy {
@@ -42,6 +42,50 @@ class TurnFoldTest {
             val want = o["want"]!!.jsonArray.map { it.jsonPrimitive.content }
             assertEquals(o["name"]!!.jsonPrimitive.content, want, got)
         }
+    }
+
+    /** Which agent texts stay visible on the way (TurnFold.substantive), the same list as the web and iOS. */
+    @Test
+    fun substantive() {
+        val text = javaClass.classLoader!!.getResource("turnfold.cases.json")!!.readText()
+        val list = Json.parseToJsonElement(text).jsonObject["substantive"]!!.jsonArray
+        assertTrue(list.size >= 20)
+        for (c in list) {
+            val o = c.jsonObject
+            assertEquals(o["name"]!!.jsonPrimitive.content, o["want"]!!.jsonPrimitive.booleanOrNull, TurnFold.substantive(o["text"]!!.jsonPrimitive.content))
+        }
+        assertEquals(false, TurnFold.substantive(null))
+    }
+
+    /** Which notice tones warn (TurnFold.toneWarns), the same list as the web and iOS. */
+    @Test
+    fun toneWarns() {
+        val text = javaClass.classLoader!!.getResource("turnfold.cases.json")!!.readText()
+        val list = Json.parseToJsonElement(text).jsonObject["toneWarns"]!!.jsonArray
+        assertTrue(list.size >= 4)
+        for (c in list) {
+            val o = c.jsonObject
+            assertEquals(o["name"]!!.jsonPrimitive.content, o["want"]!!.jsonPrimitive.booleanOrNull, TurnFold.toneWarns(o["tone"]!!.jsonPrimitive.content))
+        }
+        assertEquals(false, TurnFold.toneWarns(null))
+    }
+
+    @Test
+    fun turnFilesAndLabel() {
+        val u = ChatEvent("u1", 1000.0, "user", text = "Edit", by = "person")
+        val e1 = ChatEvent("t1", 2000.0, "tool", act = "edit", labelVars = mapOf("file" to "a.kt"))
+        val e2 = ChatEvent("t2", 3000.0, "tool", act = "edit", labelVars = mapOf("file" to "b.kt"))
+        val e3 = ChatEvent("t3", 3500.0, "tool", act = "edit", labelVars = mapOf("file" to "a.kt"))
+        val a = ChatEvent("a1", 4000.0, "assistant", text = "Done.")
+        val runs = mapOf("t1" to listOf(e1, e2, e3))
+        val rows = listOf(u, e1, a)
+        val shown = TurnFold.shown(rows, runs, TurnFold.Mode.FOLD, live = false, liveSince = null)
+        val tf = TurnFold.turnFiles(rows, runs, shown, live = false, liveSince = null)
+        assertEquals(mapOf("a1" to listOf("a.kt", "b.kt")), tf)
+        assertEquals("1 file changed", TurnFold.filesChangedLabel(1, english))
+        assertEquals("2 files changed", TurnFold.filesChangedLabel(2, english))
+        assertEquals("1 Datei geändert", TurnFold.filesChangedLabel(1, de))
+        assertEquals("2 Dateien geändert", TurnFold.filesChangedLabel(2, de))
     }
 
     @Test

@@ -1,8 +1,8 @@
 import XCTest
 @testable import Taskdesk
 
-/// The turn fold ("Steps in the chat", TurnFold.swift) against web/turnfold.cases.json, the same cases as
-/// web/turnfold.test.ts and the Android app's TurnFoldTest.
+/// The turn fold ("Steps in the chat", TurnFold.swift) against shared/feed/turnfold.cases.json, the same cases as
+/// shared/feed/turnfold.test.ts and the Android app's TurnFoldTest.
 final class TurnFoldTests: XCTestCase {
     private struct Case: Decodable {
         var name: String
@@ -12,7 +12,9 @@ final class TurnFoldTests: XCTestCase {
         var rows: [TurnFold.Row]
         var want: [String]
     }
-    private struct Cases: Decodable { var cases: [Case] }
+    private struct Text: Decodable { var name: String; var text: String; var want: Bool }
+    private struct Tone: Decodable { var name: String; var tone: String; var want: Bool }
+    private struct Cases: Decodable { var cases: [Case]; var substantive: [Text]; var toneWarns: [Tone] }
     private let en: (String, [String: String]) -> String = { k, v in v.reduce(k) { $0.replacingOccurrences(of: "{\($1.key)}", with: $1.value) } }
 
     func testCases() throws {
@@ -28,6 +30,24 @@ final class TurnFoldTests: XCTestCase {
             }
             XCTAssertEqual(got, c.want, c.name)
         }
+    }
+
+    /// Which agent texts stay visible on the way (TurnFold.substantive), the same list as the web and Android.
+    func testSubstantive() throws {
+        let url = try XCTUnwrap(Bundle(for: TurnFoldTests.self).url(forResource: "turnfold.cases", withExtension: "json"))
+        let list = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url)).substantive
+        XCTAssertGreaterThanOrEqual(list.count, 20)
+        for c in list { XCTAssertEqual(TurnFold.substantive(c.text), c.want, c.name) }
+        XCTAssertFalse(TurnFold.substantive(nil))
+    }
+
+    /// Which notice tones warn (TurnFold.toneWarns), the same list as the web and Android.
+    func testToneWarns() throws {
+        let url = try XCTUnwrap(Bundle(for: TurnFoldTests.self).url(forResource: "turnfold.cases", withExtension: "json"))
+        let list = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url)).toneWarns
+        XCTAssertGreaterThanOrEqual(list.count, 4)
+        for c in list { XCTAssertEqual(TurnFold.toneWarns(c.tone), c.want, c.name) }
+        XCTAssertFalse(TurnFold.toneWarns(nil))
     }
 
     func testModeAndTime() {
@@ -47,7 +67,7 @@ final class TurnFoldTests: XCTestCase {
         let rows: [ChatRow] = [.event(ev("u1", "user", 1000)), .event(ev("a1", "assistant", 2000)), .tools([ev("t1", "tool", 3000), ev("t2", "tool", 9000)]), .event(ev("a2", "assistant", 10_000))]
         let folded = TurnFold.rows(rows, mode: .fold, live: false, liveSince: nil)
         XCTAssertEqual(folded.map(\.id), ["u1", "fold-a1", "a2"])
-        guard case let .turn(_, inner, ms, stopped) = folded[1] else { return XCTFail("no fold") }
+        guard case let .turn(_, inner, ms, stopped, _) = folded[1] else { return XCTFail("no fold") }
         XCTAssertEqual(inner.map(\.id), ["a1", "tools-t1"])
         XCTAssertEqual(ms, 9000, "from the message to the answer")
         XCTAssertFalse(stopped)

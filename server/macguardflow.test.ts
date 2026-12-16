@@ -19,6 +19,8 @@ process.env.TASKDESK_MODE = 'server';
 process.env.TASKDESK_MOBILE = '0';
 process.env.SHELL = '/bin/sh';
 process.env.TASKDESK_MAC_GUARD_FILE = path.join(dir, 'mac-guard.json');
+// The Mac app carries this service (electron/localservice.cjs): Update now asks the app through a request file.
+process.env.TASKDESK_DESKTOP = 'test';
 fs.writeFileSync(
   path.join(data, 'people.json'),
   JSON.stringify({ people: [{ id: 'ann', name: 'Ann', logins: ['ann@example.com'], linuxUser: 'td-ann', admin: true, git: { name: 'ann', email: 'ann@example.com' }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' }] }),
@@ -111,6 +113,31 @@ test('one approval for 2 hours covers every task and every kind of job, and the 
   guard.denyMacGrant('ann', pendingOf()[0].id);
 });
 
+test('End now in the app: no signature, the computer drops the grant too and the next step asks again', async () => {
+  const a = run(t1.id, 'echo app');
+  await until('request', () => pendingOf().length === 1);
+  const p = pendingOf()[0];
+  const text = phoneSigns(p, 60);
+  await guard.approveMacGrant('ann', p.id, text, signText(text));
+  assert.equal((await a).exitCode, 0);
+  assert.ok(mac.guardInfo().grants.includes(p.id));
+  const g = await guard.endMacGrant('ann', p.id, undefined, undefined, 'app');
+  assert.equal(g.state, 'ended');
+  assert.equal(g.endedBy, 'app');
+  assert.equal(mac.guardInfo().grants.includes(p.id), false, 'the computer dropped it without a signature');
+  void run(t1.id, 'echo after app end').catch(() => {});
+  await until('asks again', () => pendingOf().length === 1);
+  guard.denyMacGrant('ann', pendingOf()[0].id);
+});
+
+test('the unsigned end only takes away: an unknown or malformed id changes nothing', () => {
+  const before = mac.guardInfo().grants;
+  assert.equal(mac.endGrantHere('mac_ffffffffffff').ok, true);
+  assert.equal(mac.endGrantHere('../x').ok, false);
+  assert.equal(mac.endGrantHere(42).ok, false);
+  assert.deepEqual(mac.guardInfo().grants, before);
+});
+
 test('"every time": a grant covers exactly one job', async () => {
   const a = run(t1.id, 'echo once');
   await until('request', () => pendingOf().length === 1);
@@ -124,6 +151,33 @@ test('"every time": a grant covers exactly one job', async () => {
   void run(t1.id, 'echo twice').catch(() => {});
   await until('asks again', () => pendingOf().length === 1);
   guard.denyMacGrant('ann', pendingOf()[0].id);
+});
+
+test('Update now from the phone with the guard on: it waits for an approval like a command; denied, nothing starts', async () => {
+  assert.ok(mc.macHasCap('ann', 'update-now'));
+  const requestFile = agent.requestFile(dir);
+  fs.rmSync(requestFile, { force: true });
+  // Denied: the update never reaches the Mac.
+  const denied = mc.updateComputerNow('ann');
+  await until('request', () => pendingOf().length === 1);
+  assert.match(pendingOf()[0].reason, /update Taskdesk on the computer/);
+  assert.equal(pendingOf()[0].taskId, 'update');
+  guard.denyMacGrant('ann', pendingOf()[0].id);
+  const no = await denied;
+  assert.equal(no.ok, false);
+  assert.match(!no.ok ? no.error : '', /denied/);
+  assert.equal(fs.existsSync(requestFile), false);
+  // Approved for this one job: the Mac asks its app (the test takes the request like main.cjs does).
+  const yes = mc.updateComputerNow('ann');
+  await until('request', () => pendingOf().length === 1);
+  const p = pendingOf()[0];
+  const text = phoneSigns(p, 0);
+  await guard.approveMacGrant('ann', p.id, text, signText(text));
+  await until('the app is asked', () => fs.existsSync(requestFile));
+  fs.rmSync(requestFile);
+  const r = await yes;
+  assert.deepEqual(r, { ok: true, state: 'started', mac: mc.macStatus('ann').host });
+  assert.equal(mc.macStatus('ann').info?.update?.phase, 'starting');
 });
 
 test('approveMacGrant rejects a one-job approval if another command replaces the request during the roundtrip', async () => {
@@ -173,6 +227,18 @@ test('the Mac keeps its grants across a restart of its service, and its hello en
   );
   guard.syncMacGrants('ann', mc.macGuardOf('ann')!.mac, []);
   assert.equal(guard.getMacGrant(live[0])?.state, 'ended');
+});
+
+test('a live grant with 200 newer requests after it still ends with End now, on the Mac too', async () => {
+  const p = guard.requestMacGrant('ann', t1.id, 'shell', 'x');
+  const text = phoneSigns(p, 120);
+  await guard.approveMacGrant('ann', p.id, text, signText(text));
+  for (let i = 0; i < 210; i++) guard.denyMacGrant('ann', guard.requestMacGrant('ann', `newer-${i}`, 'shell', 'x').id);
+  assert.equal(guard.getMacGrant(p.id)?.state, 'active');
+  assert.ok(guard.macGrantsOf('ann').some((g) => g.id === p.id), 'the phone lists it');
+  const r = JSON.stringify({ v: 1, kind: 'revoke', id: p.id, mac: p.mac });
+  await guard.endMacGrant('ann', p.id, r, signText(r));
+  assert.equal(mac.guardInfo().grants.includes(p.id), false);
 });
 
 test('a grant the server holds but the Mac lost (a new pairing): the job asks again at once and runs after the approval', async () => {

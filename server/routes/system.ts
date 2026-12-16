@@ -13,7 +13,7 @@ import { modelFor } from './accounts.ts';
 import { claudeBin } from '../runner.ts';
 import { recentFolders, subfolders } from '../folderpick.ts';
 import { getProvider, listProviders } from '../providers.ts';
-import { modelsReady } from '../modelready.ts';
+import { defaultProvider, modelsReady } from '../modelready.ts';
 import { claudeInstalled } from '../claudebin.ts';
 import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '../accounts.ts';
 import { broadcast, createTask, getEvents, getTask, listTasks } from '../store.ts';
@@ -33,7 +33,7 @@ import { computerDir, loadHistory } from '../loadhistory.ts';
 import { macStatusOf } from '../macchannel.ts';
 import { MODE, caps, isServer } from '../mode.ts';
 import { serverLabel } from '../servername.ts';
-import { linkedServer, privateMode } from '../private.ts';
+import { linkedServer } from '../linkedserver.ts';
 import { uiCaps } from '../caps.ts';
 import { mobileListening } from '../mobile.ts';
 import { pushConfigured } from '../push.ts';
@@ -166,7 +166,7 @@ export function setupBase(ctx: Ctx) {
     return {
       name: userName(), claude: true, login: DEMO_LOGIN, chrome: caps.chromeLocal, extension: caps.chromeLocal,
       profiles: caps.chromeLocal ? [{ name: 'Work', email: 'alex@example.com', extension: true }] : [],
-      folders: 12, connections: DEMO_CONNECTIONS, kit: false, walkthrough: true, root: ROOT, mode: MODE, hub: serverLabel(getSettings().language), private: privateMode(), incognito: false, whatsapp: false, caps: capsFor(ctx),
+      folders: 12, connections: DEMO_CONNECTIONS, kit: false, walkthrough: true, root: ROOT, mode: MODE, hub: serverLabel(getSettings().language), incognito: false, whatsapp: false, caps: capsFor(ctx),
     };
   const claude = claudeInstalled();
   const profiles = chromeProfiles();
@@ -184,10 +184,8 @@ export function setupBase(ctx: Ctx) {
     root: ROOT,
     /** 'mac' or 'server' (TASKDESK_MODE): the app hides what only works on a Mac. */
     mode: MODE,
-    /** The machine's name: "This computer", or the server's "Server by <name>" in the person's language (servername.ts). */
+    /** The machine's name: "This computer", or the server's "<name>'s server" in the person's language (servername.ts). */
     hub: serverLabel(getSettings().language),
-    /** The Mac's own Taskdesk while a server is set up: private sessions, cut off from the server (private.ts). */
-    private: privateMode(),
     /** This server can run incognito tasks (incognito.ts): New task shows the switch. */
     incognito: incognitoAvailable(),
     /** This server runs the WhatsApp chat (whatsapp.ts; TASKDESK_WHATSAPP=off turns it off): the app shows WhatsApp. */
@@ -432,8 +430,10 @@ export function register(router: Router) {
       const s = DEMO ? DEMO_SYSTEM : await systemStatus();
       const problems = systemProblems(s);
       if (!problems.length) return json(res, 400, { error: 'Disk, memory and CPU are fine right now.' });
+      // The person's default for new tasks; on Automatic (no saved pick) the provider Automatic starts on, not Claude:
+      // a person on ChatGPT or Gemini alone has no Claude to run it.
       const use = getSettings().use;
-      const provider = use && listProviders().some((p) => p.id === use.provider) ? use.provider : 'claude';
+      const provider = use && listProviders().some((p) => p.id === use.provider) ? use.provider : defaultProvider(me ?? null).provider;
       const model = await modelFor(getProvider(provider), provider === use?.provider ? use.model : undefined);
       if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(provider).name} first.` });
       const task = createTask({
@@ -456,7 +456,12 @@ export function register(router: Router) {
       const rows = readRoutes(since, until, ctx.person);
       const outcomes = routeOutcomes(rows, (id) => (getTask(id) ? getEvents(id).filter((e) => e.kind === 'user').length : undefined));
       const count = (v: string) => outcomes.filter((o) => o.verdict === v).length;
-      return json(res, 200, { summary: { tasks: outcomes.length, sonnet: outcomes.filter((o) => o.start === 'sonnet').length, opus: outcomes.filter((o) => o.start === 'opus').length, underPicks: count('under-pick'), check: count('check') }, outcomes, rows });
+      const effort = {
+        low: outcomes.filter((o) => o.startEffort === 'low').length,
+        medium: outcomes.filter((o) => o.startEffort === 'medium').length,
+        high: outcomes.filter((o) => o.startEffort === 'high').length,
+      };
+      return json(res, 200, { summary: { tasks: outcomes.length, sonnet: outcomes.filter((o) => o.start === 'sonnet').length, opus: outcomes.filter((o) => o.start === 'opus').length, effort, underPicks: count('under-pick'), check: count('check') }, outcomes, rows });
     }
     if (parts[1] === 'setup' && method === 'GET') return json(res, 200, await setupCheck(ctx));
     if (parts[1] === 'build') {

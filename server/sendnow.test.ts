@@ -38,7 +38,8 @@ const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
 const sid = 's-' + unit;
 const msg = (role, content) => ({ type: role, message: { id: 'm-' + Math.random(), type: 'message', role, model: 'x', content, stop_reason: null, usage: {} }, parent_tool_use_id: null, session_id: sid, uuid: 'u-' + Math.random() });
 const result = (subtype) => out({ type: 'result', subtype, is_error: subtype !== 'success', duration_ms: 1, duration_api_ms: 1, num_turns: 1, result: '', session_id: sid, total_cost_usd: 0, usage: {}, uuid: 'r-' + Math.random() });
-const read = (m) => { out({ type: 'user', message: m.message, session_id: sid, parent_tool_use_id: null, uuid: m.uuid, isReplay: true }); ev('read:' + m.message.content); };
+// Record the read before acknowledging it. The parent can inspect the log as soon as it sees the replay.
+const read = (m) => { ev('read:' + m.message.content); out({ type: 'user', message: m.message, session_id: sid, parent_tool_use_id: null, uuid: m.uuid, isReplay: true }); };
 let busy = false, inited = false, timer = null, stepping = false;
 const pending = [];
 const startTurn = (m) => {
@@ -70,7 +71,7 @@ const step = () => {
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line);
   if (m.type === 'control_request' && m.request?.subtype === 'initialize') {
-    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands: [], models: [], account: {}, output_style: 'default', available_output_styles: [], settings_applied: true } } });
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands: [], models: [], account: {}, output_style: 'default', available_output_styles: [] } } });
   } else if (m.type === 'control_request' && m.request?.subtype === 'cancel_async_message' && fs.existsSync(L + '/' + unit + '.compacting')) {
     // A compaction: Claude Code holds the queued messages and answers only when it is over, without giving them back.
     const t = setInterval(() => { if (fs.existsSync(L + '/' + unit + '.compacting')) return; clearInterval(t); out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { cancelled: false } } }); }, 50);
@@ -80,14 +81,14 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     if (i >= 0) { ev('cancel:' + pending[i].message.content); out({ type: 'command_lifecycle', command_uuid: pending[i].uuid, state: 'cancelled', session_id: sid, uuid: 'l-' + Math.random() }); pending.splice(i, 1); }
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { cancelled: i >= 0 } } });
   } else if (m.type === 'control_request' && m.request?.subtype === 'interrupt') {
-    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { settings_applied: true } } });
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
     if (stepping) { ev('interrupt-lost'); return; }
     clearInterval(timer);
     ev('interrupt');
     busy = false;
     result('error_during_execution');
   } else if (m.type === 'control_request') {
-    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { settings_applied: true } } });
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
   } else if (m.type === 'user') {
     if (busy) { pending.push(m); ev('queued:' + m.message.content); }
     else startTurn(m);
@@ -289,6 +290,23 @@ test("a teammate's slash command in the owner's idle task goes in as their text,
     await until('the session reads it', () => reads(unit, 0).length > 0);
     // Claude Code runs a message as a command only when it is the command alone: the note in front keeps it text.
     assert.match(reads(unit, 0)[0], /^read:\[Tess wrote this, not Sam[^\]]*\] \/compact$/);
+  } finally {
+    stop(t.id);
+  }
+});
+
+test('send now on an orphaned queued row while a turn is running delivers it immediately instead of failing', async () => {
+  const t = newTask();
+  const unit = unitForTask(t.id);
+  try {
+    void send(t.id, 'start', 'continue', 'person', undefined, { person: 'sam' });
+    await until('first step runs', () => events(unit, 0).includes('tool-start'));
+    // Simulate a stale/orphaned `queued: true` user event that is not in run.inbox or Task.unread.
+    const orphan = store.addEvent(t.id, { kind: 'user', text: 'orphaned follow-up', by: 'person', mode: 'continue', person: 'sam', queued: true });
+    await sendNow(t.id, orphan.id);
+    await until('next session reads orphaned message', () => reads(unit, 1).length > 0);
+    assert.match(reads(unit, 1)[0], /stopped your current step to send this now.* orphaned follow-up$/);
+    await until('orphaned message loses queued mark', () => userEv(t.id, 'orphaned follow-up').queued === false);
   } finally {
     stop(t.id);
   }
