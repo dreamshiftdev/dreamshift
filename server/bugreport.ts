@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { uploadMayGo } from './routes/media.ts';
 import { readSafe } from './safefile.ts';
 import { DATA_DIR, addEvent, getEvents, getTask, type ChatEvent, type Task } from './store.ts';
+import { isThinking } from '../web/toolitem.ts';
 import { getSettings, saveSettings } from './settings.ts';
 import { isMultiplayer, listPeople } from './people.ts';
 import { isServer } from './mode.ts';
@@ -91,8 +92,9 @@ const OCTET = '(?:25[0-5]|2[0-4]\\d|[01]?\\d\\d?)';
 const IPV4 = new RegExp(`(?<![A-Za-z0-9.])(?<![A-Za-z]/)(?:${OCTET}\\.){3}${OCTET}(?!\\.?[A-Za-z0-9])`, 'g');
 const IPV6 = /(?<![A-Za-z0-9:.])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![\w:])|(?<![A-Za-z0-9:.])(?:[0-9a-f]{1,4}:){1,6}:[0-9a-f]{0,4}(?::[0-9a-f]{1,4}){0,5}(?![\w:])/gi;
 /** A Windows home folder (C:\Users\<name>, d:/users/<name>, or JSON-escaped with doubled backslashes) or a WSL home
- *  seen from Windows (\\wsl.localhost\<distro>\home\<name>, \\wsl$\…): the drive or share goes too, so only ~ is left. */
-const WINDOWS_HOME = /\b[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+[^\\/\s'"]+|\\{2,}wsl(?:\.localhost|\$)\\+[^\\\s'"]+\\+home\\+[^\\\s'"]+/gi;
+ *  seen from Windows (\\wsl.localhost\<distro>\home\<name>, \\wsl$\…): the drive or share goes too, so only ~ is left.
+ *  A name may have spaces (a local account made with a full name, "Alice Smith") when a folder follows it. */
+const WINDOWS_HOME = /\b[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+(?:[^\\/\s'"]+(?: [^\\/\s'":]+){1,3}(?=[\\/])|[^\\/\s'"]+)|\\{2,}wsl(?:\.localhost|\$)\\+[^\\\s'"]+\\+home\\+[^\\\s'"]+/gi;
 const URL_PASSWORD = /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^:\s/@"']*:)(?!\[secret\])([^\s/@"']+)@/g;
 const AUTH_SCHEME = /\b((?:[Bb]earer|Basic)\s+)(?!\[secret\])([^\s"',;]{8,})/g;
 // A name that ends in _PWD / -PWD (MYSQL_PWD) is a password; a plain PWD or OLDPWD is the shell's folder.
@@ -243,6 +245,7 @@ export function trailOf(events: ChatEvent[], max = 40, masked?: (s: string) => s
     const at = new Date(ev.at).toISOString().slice(11, 19);
     if (ev.kind === 'user') lines.push(`${at} message (${ev.by ?? 'person'}${ev.mode ? `, ${ev.mode}` : ''})`);
     else if (ev.kind === 'assistant') lines.push(`${at} agent text (${ev.text.length} chars)`);
+    else if (ev.kind === 'tool' && isThinking(ev)) continue; // the agent's thinking stays out of reports
     else if (ev.kind === 'tool') lines.push(`${at} tool ${ev.name}${ev.isError ? ` FAILED: ${cut(ev.summary ?? '', 300)}` : ''}`);
     else if (ev.kind === 'error') lines.push(`${at} ERROR ${cut(ev.text, 1500)}`);
     else if (ev.kind === 'status') lines.push(`${at} status ${cut(ev.text, 300)}`);
@@ -560,9 +563,9 @@ export function offerReport(taskId: string, source: Exclude<ReportSource, 'manua
   addEvent(taskId, {
     kind: 'ask',
     question: 'Report this error to the Taskdesk team?',
-    context: `${source === 'orchestrator' ? 'Taskdesk noticed a problem' : 'Taskdesk hit an error'}: ${short}\n\nVia GitHub, an agent writes a public issue in ${reportRepo()} with steps to reproduce it and shows it to you before it posts; it signs you in to GitHub first if needed and changes no code.${reportUrl() ? ` Via Email, Taskdesk sends it to ${SUPPORT_EMAIL}, not public; no mail account needed.` : ''} Either way it holds the error with its stack trace, the versions and this task's technical steps (no chat text), with keys, emails, names, addresses and hosts masked.`,
+    context: `${source === 'orchestrator' ? 'Taskdesk noticed a problem' : 'Taskdesk hit an error'}: ${short}\n\nVia GitHub, an agent writes a public issue in ${reportRepo()} with steps to reproduce it and shows it to you before it posts; it signs you in to GitHub first if needed and changes no code.${reportUrl() ? ` Via Email, Taskdesk sends it to ${SUPPORT_EMAIL}, not public; no mail account needed.` : ''} Either way it holds the error with its stack trace, the versions and this chat's technical steps (no chat text), with keys, emails, names, addresses and hosts masked.`,
     options: [
-      { label: 'Report it (via GitHub)', reply: 'bug-github', description: `A new task writes a public issue in ${reportRepo()} for you to review; no fork, no code change` },
+      { label: 'Report it (via GitHub)', reply: 'bug-github', description: `A new chat writes a public issue in ${reportRepo()} for you to review; no fork, no code change` },
       ...(reportUrl() ? [{ label: 'Report it (via Email)', reply: 'bug-send', description: `To ${SUPPORT_EMAIL}, not public` }] : []),
       { label: 'Show me how the report will look first', reply: 'bug-look', description: 'Opens the report: what goes along, a screenshot and your note' },
       { label: 'Not now', reply: 'bug-no' },
@@ -597,7 +600,7 @@ export function offerDraft(taskId: string, kind: ReportKind, title: string, body
   const card = addEvent(taskId, {
     kind: 'ask',
     question: `Report this ${what} to the Taskdesk team?`,
-    context: `**${t}**\n\n${b}\n\n---\n\nVia GitHub, a new task posts it as a public issue in ${reportRepo()} with your GitHub account, exactly as shown (keys, emails, names and hosts are masked).${reportUrl() ? ` Via Email, Taskdesk sends exactly this text to ${SUPPORT_EMAIL}, not public.` : ''} To change it, write what to change.`,
+    context: `**${t}**\n\n${b}\n\n---\n\nVia GitHub, a new chat posts it as a public issue in ${reportRepo()} with your GitHub account, exactly as shown (keys, emails, names and hosts are masked).${reportUrl() ? ` Via Email, Taskdesk sends exactly this text to ${SUPPORT_EMAIL}, not public.` : ''} To change it, write what to change.`,
     options: [
       { label: 'Report it (via GitHub)', reply: 'report-send', description: `Post it in ${reportRepo()} (public)` },
       ...(reportUrl() ? [{ label: 'Report it (via Email)', reply: 'report-email', description: `To ${SUPPORT_EMAIL}, not public` }] : []),

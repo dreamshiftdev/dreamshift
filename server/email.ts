@@ -263,7 +263,7 @@ export function senderVerified(headers: string[], from: string, trusted: string[
   const d = domainOf(from);
   if (!d || !trusted.length) return false;
   const under = (x: string, base: string) => x === base || x.endsWith(`.${base}`);
-  const sameOrSub = (x: string) => x.includes('.') && (under(x, d) || under(d, x));
+  const sameOrSub = (x: string) => x.includes('.') && d.includes('.') && (under(x, d) || under(d, x));
   for (const raw of headers) {
     const [id, ...clauses] = noComments(raw).split(';').map((c) => c.trim());
     const authserv = id.split(' ')[0];
@@ -273,7 +273,7 @@ export function senderVerified(headers: string[], from: string, trusted: string[
       // with anything else in it (header.d=example.com_x.evil.test) is no domain, never its first part, and an empty
       // one (''), so a header.d that is no domain does not fall back to header.i.
       const prop = (k: string) => {
-        const v = new RegExp(`(?:^|\\s)${k.replace('.', '\\.')}=("[^"]*"|\\S+)`).exec(c)?.[1];
+        const v = new RegExp(`(?:^|\\s)${k.replace('.', '\\.')}=("[^"]*"|\\S+)(?=\\s|$)`).exec(c)?.[1];
         if (v === undefined) return undefined;
         const dom = v.replace(/^"(.*)"$/, '$1').replace(/^.*@/, '');
         return /^[a-z0-9.-]+$/.test(dom) ? dom : '';
