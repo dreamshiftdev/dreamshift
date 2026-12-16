@@ -16,7 +16,6 @@ import { isServerMode } from './mode.ts';
 import { isMine } from './team.ts';
 import { JobButtons, pausedTip } from './jobs.tsx';
 import { ArtifactsPanel } from './Artifacts.tsx';
-import { WorkPanel } from './WorkList.tsx';
 import { showPlan } from './plan.ts';
 import { StepsPanel } from './Steps.tsx';
 import { t, uiLocale, useT } from './i18n.ts';
@@ -559,7 +558,7 @@ export function Panel({ task, events, info, onConnectors, onPreview, fullContext
       {showPlan(steps) && <StepsPanel plan={steps} live={!!task.busy} />}
       <Movable
         sections={{
-          work: task.bot && !task.channel ? <WorkPanel key={`w${task.id}`} task={task} /> : <Scheduled task={task} />,
+          work: <Scheduled task={task} />,
           linear: <LinearRows key={`i${task.id}`} issues={linear} />,
           outputs: outputs.length > 0 && (
             <section>

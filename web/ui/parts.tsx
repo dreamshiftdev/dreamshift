@@ -3,7 +3,7 @@
 // badge, chip-btn, seg) for the few page rules that place it. The quiet parts (Notice, Dot, Progress, Empty, Card,
 // Menu) still draw from web/css/. New UI uses these instead of writing
 // `className="btn …"`, its own `role="dialog"` or its own <svg> (scripts/design-lint.mjs counts those).
-import type { ButtonHTMLAttributes, ComponentProps, HTMLAttributes, ReactNode, Ref } from "react";
+import type { ButtonHTMLAttributes, ComponentProps, HTMLAttributes, PointerEventHandler, ReactNode, Ref } from "react";
 import { I, StatusGlyph } from "../icons.tsx";
 import { Button as UiButton } from "../components/ui/button.tsx";
 import { Badge as UiBadge } from "../components/ui/badge.tsx";
@@ -157,7 +157,18 @@ export function Empty({ size = "md", center, boxed, page, icon, title, actions, 
   );
 }
 
-export type SegOption<T extends string> = { value: T; label: ReactNode; tip?: string; disabled?: boolean; count?: number; kbd?: number | string };
+export type SegOption<T extends string> = {
+  value: T;
+  label: ReactNode;
+  tip?: string;
+  disabled?: boolean;
+  count?: number;
+  kbd?: number | string;
+  onPointerEnter?: PointerEventHandler<HTMLButtonElement>;
+  onPointerMove?: PointerEventHandler<HTMLButtonElement>;
+  onPointerLeave?: PointerEventHandler<HTMLButtonElement>;
+  onPointerCancel?: PointerEventHandler<HTMLButtonElement>;
+};
 
 /** A row of options where one is picked (a radio group), or tabs over one view (`tabs`). `label` names the group for
  *  screen readers; `count` shows a small number after an option's label. */
@@ -171,18 +182,24 @@ export function Segmented<T extends string>({ value, onChange, options, label, t
       {o.count !== undefined && <span className="seg-n shrink-0">{o.count}</span>}
     </>
   );
+  const pointer = (o: SegOption<T>) => ({
+    onPointerEnter: o.onPointerEnter,
+    onPointerMove: o.onPointerMove,
+    onPointerLeave: o.onPointerLeave,
+    onPointerCancel: o.onPointerCancel,
+  });
   // Tabs over one view: Radix Tabs (arrow keys move and pick). One pick of a few: a ToggleGroup of radios.
   if (tabs)
     return (
       <Tabs.Root value={value} onValueChange={(v) => onChange(v as T)} asChild>
         <TabsList className={cn("seg", className)} aria-label={label} asChild={as !== "div"}>
-          {as !== "div" ? <SegTag as={as}>{options.map((o) => <TabsTrigger key={o.value} value={o.value} aria-controls={undefined} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined}>{inner(o)}</TabsTrigger>)}</SegTag> : options.map((o) => <TabsTrigger key={o.value} value={o.value} aria-controls={undefined} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined}>{inner(o)}</TabsTrigger>)}
+          {as !== "div" ? <SegTag as={as}>{options.map((o) => <TabsTrigger key={o.value} value={o.value} aria-controls={undefined} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined} {...pointer(o)}>{inner(o)}</TabsTrigger>)}</SegTag> : options.map((o) => <TabsTrigger key={o.value} value={o.value} aria-controls={undefined} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined} {...pointer(o)}>{inner(o)}</TabsTrigger>)}
         </TabsList>
       </Tabs.Root>
     );
   return (
     <ToggleGroup type="single" value={value} onValueChange={(v) => v && onChange(v as T)} className={cn("seg", className)} aria-label={label} role="radiogroup" asChild={as !== "div"}>
-      {as !== "div" ? <SegTag as={as}>{options.map((o) => <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined}>{inner(o)}</ToggleGroupItem>)}</SegTag> : options.map((o) => <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined}>{inner(o)}</ToggleGroupItem>)}
+      {as !== "div" ? <SegTag as={as}>{options.map((o) => <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined} {...pointer(o)}>{inner(o)}</ToggleGroupItem>)}</SegTag> : options.map((o) => <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined} {...pointer(o)}>{inner(o)}</ToggleGroupItem>)}
     </ToggleGroup>
   );
 }

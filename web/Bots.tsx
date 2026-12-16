@@ -2,28 +2,42 @@
 // - BotsSide: the sidebar's Bots section, folded by default (one short row per Bot: face, name, a dot when it needs you).
 // - BotsBoard: All Bots, one card per Bot in the main pane (G B), with the templates when there is none yet. By company, and
 //   inside a company as a tree of teams and subteams (bot.unit), each with its count, what needs you and its spend.
-// - BotTiles: the stat tiles on top of a Bot's chat (outcome, shipped, budget, wake-ups).
-// - HireBot.tsx (⇧N): Hire a Bot, from a blank Bot or a template. BotSettings (⇧G on a Bot): name, face, job, budget, level, end.
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+// - BotTiles: channel activity for the inbox and messenger.
+// - HireBot.tsx (⇧N): Hire a Bot, from a blank Bot or a template. BotSettings (⇧G on a Bot): name, face, job, budget, level and people.
+import { expression } from "./botface.ts";
+import { Fragment, useEffect, useState, type ReactNode, type ComponentProps } from "react";
 import { inOverlay } from "./typing.ts";
-import { uiLocale, t, useT, useTN, whenAt } from "./i18n.ts";
+import { t, useT, whenAt } from "./i18n.ts";
 import { api, type BotStats, type Task } from "./api.ts";
-import { quiet, record } from "./undo.ts";
+import { record } from "./undo.ts";
 import { I } from "./icons.tsx";
 import { Avatar } from "./Team.tsx";
-import { Badge, Button, Card, Chip, Count, Dot, IconButton, InfoTip, Progress, Segmented, Select, SidebarRow } from "./ui.tsx";
+import { Badge, Button, Card, Chip, Count, Dot, IconButton, InfoTip, Select, SidebarRow } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { Label } from "./components/ui/label.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { Page } from "./Page.tsx";
 import { FolderHead, MAX_FOLDER_DEPTH } from "./BotFolders.tsx";
-import { BotFace, BotFaceEdit, FacePicker, faceText } from "./BotFace.tsx";
+import { BotFace, FacePicker, faceText } from "./BotFace.tsx";
 import { agoText } from "./ago.ts";
 import { getMe, isMultiplayer, myId, personName } from "./team.ts";
-import { JobButtons, pausedTip } from "./jobs.tsx";
 
 // LEVELS, LEVEL_HINT, WAKES, NEEDS and TEMPLATES keep their English words (the Bot's own prompt reads them, botdir.ts); the UI translates them as it shows them (tr).
-export const LEVELS = ["Watch and tell", "Propose", "Merge on green", "Deploy"] as const;
+export const LEVELS = ["Observe only", "Draft & ask", "Act safely", "Full autonomy"] as const;
+export const LEVEL_DESCRIPTIONS = [
+  "Reads and reports findings. Never edits, sends, or runs changes.",
+  "Prepares PRs, drafts, and plans, then asks you before applying or sending.",
+  "Applies reversible changes automatically when checks pass. Asks before anything public or risky.",
+  "Ships end-to-end within your standing rules and monthly budget.",
+] as const;
+
+export function levelIcon(level: number) {
+  if (level === 0) return <I.search />;
+  if (level === 1) return <I.pencil />;
+  if (level === 2) return <I.shield />;
+  return <I.sparkle />;
+}
 export const LEVEL_HINT = [
   "Looks and reports. Everything it wants to do is a card for you.",
   "Opens PRs and drafts. You merge and send.",
@@ -70,20 +84,9 @@ export const TEMPLATES: BotTemplate[] = [
 ];
 export const AREAS = [...new Set(TEMPLATES.map((t) => t.area))];
 
-const money = (n: number) => `$${n < 10 && n % 1 ? n.toFixed(2) : Math.round(n)}`;
-const pct = (b: BotStats) => (b.budget > 0 ? Math.min(100, Math.round((b.spent / b.budget) * 100)) : 0);
-const statusLine = (b: BotStats) => (b.stuck ? t("Stuck: {why}", { why: b.stuck.why }) : b.bot.metric?.text ?? (b.working ? t("Working…") : t("No status yet")));
+export const money = (n: number) => `$${n < 10 && n % 1 ? n.toFixed(2) : Math.round(n)}`;
 /** "Personal" and "Other" are the app's own group names (kept in English as ids); a company name shows as typed. */
 const groupName = (name: string) => (name === "Personal" || name === "Other" ? t(name) : name);
-
-/** The budget bar: grey, amber at 80 %, red when used up. */
-function Bar({ b, big = false }: { b: BotStats; big?: boolean }) {
-  const tr = useT();
-  if (b.budget <= 0) return null;
-  return (
-    <Progress className={`bot-bar${big ? " big" : ""}`} size={big ? "md" : "xs"} value={pct(b)} tone={b.budgetState === "over" ? "bad" : b.budgetState === "near" ? "warn" : "muted"} tip={tr("{spent} of {budget} company spend this month", { spent: money(b.spent), budget: money(b.budget) })} />
-  );
-}
 
 /** The org tree of a list of Bots: the ones without a team first, then the teams A-Z, each with its subteams. */
 export type UnitNode = { name: string; path: string; bots: BotStats[]; kids: UnitNode[] };
@@ -231,7 +234,7 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
                 </span>
               ) : (
                 <button type="button" key={b!.id} className={`bot-row slim ${b!.id === selected && !board ? "sel" : ""}`} onClick={() => onOpen(b!.id)}>
-                  <span className="bot-face"><BotFace face={b!.bot.face} /></span>
+                  <span className="bot-face"><BotFace state={expression(b!)} face={b!.bot.face} /></span>
                   <span className="bot-row-name">{b!.bot.name}</span>
                   {(b!.stuck || needMe(b!)) && <Dot tone={b!.stuck ? "bad" : "accent"} label={b!.stuck ? tr("Stuck: {why}", { why: b!.stuck.why }) : tr("Needs you")} tip={b!.stuck ? tr("Stuck: {why}", { why: b!.stuck.why }) : tr("Needs you")} />}
                 </button>
@@ -245,7 +248,7 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
 
 /** The personal assistant on All Bots: a row like every Bot's. A click opens its chat (it is a Bot whose chat is
  *  also in WhatsApp); the gear opens WhatsApp's settings (⇧H). */
-function AssistantCard({ b, now, onOpen, onSettings }: { b: BotStats; now: number; onOpen: () => void; onSettings: () => void }) {
+function AssistantCard({ b, onOpen, onSettings }: { b: BotStats; onOpen: () => void; onSettings: () => void }) {
   const tr = useT();
   const wa = b.wa;
   return (
@@ -253,8 +256,6 @@ function AssistantCard({ b, now, onOpen, onSettings }: { b: BotStats; now: numbe
       b={b}
       sub={tr("In WhatsApp · {state}", { state: wa?.linked ? (wa.state === "connected" ? tr("connected") : wa.state) : tr("not linked") })}
       pill={b.stuck ? <Badge tone="bad" className="bot-pill">{tr("Not linked")}</Badge> : b.working ? <Badge tone="ok" className="bot-pill">{tr("Working")}</Badge> : null}
-      when={wa?.lastAt ? tr("last message {when}", { when: agoText(wa.lastAt, now) }) : tr("no messages yet")}
-      money={<span title={tr("AI use this week")}>{tr("{money} this week", { money: money(b.aiCost) })}</span>}
       gear={tr("WhatsApp settings · ⇧H")}
       onOpen={onOpen}
       onSettings={onSettings}
@@ -264,7 +265,7 @@ function AssistantCard({ b, now, onOpen, onSettings }: { b: BotStats; now: numbe
 
 /** The Inbox manager on All Bots (server/inboxmanager.ts): a click opens its chat (its rounds' reasoning), the gear
  *  Inbox › Channels and style, where it is turned on and off. */
-function ManagerCard({ b, now, onOpen, onSettings }: { b: BotStats; now: number; onOpen: () => void; onSettings: () => void }) {
+function ManagerCard({ b, onOpen, onSettings }: { b: BotStats; onOpen: () => void; onSettings: () => void }) {
   const tr = useT();
   const ib = b.ib;
   return (
@@ -272,8 +273,6 @@ function ManagerCard({ b, now, onOpen, onSettings }: { b: BotStats; now: number;
       b={b}
       sub={tr("In your Inbox · {n} waiting", { n: ib?.waiting ?? 0 })}
       pill={b.stuck ? <Badge tone="bad" className="bot-pill">{tr("Stuck")}</Badge> : b.working ? <Badge tone="ok" className="bot-pill">{tr("Working")}</Badge> : null}
-      when={ib?.lastAt ? tr("last {when}", { when: agoText(ib.lastAt, now) }) : tr("nothing sorted yet")}
-      money={<span title={tr("AI use this week")}>{tr("{money} this week", { money: money(b.aiCost) })}</span>}
       gear={tr("Inbox › Channels and style")}
       onOpen={onOpen}
       onSettings={onSettings}
@@ -281,37 +280,19 @@ function ManagerCard({ b, now, onOpen, onSettings }: { b: BotStats; now: number;
   );
 }
 
-/** One row of All Bots (shadcn-like list): face, name and level, its status line, a pill, spend, gear. */
-function BotLine({ b, sub, pill, when, money: spend, gear, onOpen, onSettings }: { b: BotStats; sub: string; pill: ReactNode; when: string; money: ReactNode; gear: string; onOpen: () => void; onSettings: () => void }) {
+/** Each Bot has one chat button and one settings button. */
+function BotLine({ b, sub, pill, gear, onOpen, onSettings }: { b: BotStats; sub?: string; pill: ReactNode; gear: string; onOpen: () => void; onSettings: () => void }) {
   return (
-    <div role="button" tabIndex={0} className={`bot-line${b.needsYou ? " needs" : ""}`} onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()}>
-      <span className="bot-face" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-        <BotFaceEdit face={b.bot.face} onPick={(f) => {
-            const was = b.bot.face;
-            record(t("Changed the face of {name}", { name: b.bot.name }), () => api.setBot(b.id, { face: was }));
-            void api.setBot(b.id, { face: f }).catch(() => {});
-          }} />
-      </span>
-      <span className="bot-line-name">
-        <b>{b.bot.name}</b>
-        <span className="bot-sub">{sub}</span>
-      </span>
-      <span className={`bot-line-metric${b.stuck ? " bad" : ""}`} title={statusLine(b)}>{statusLine(b)}</span>
-      <span className="bot-line-pill">{pill}</span>
-      <span className="bot-line-num">
-        <span>{spend}</span>
-        <span className="bot-sub">{when}</span>
-        <Bar b={b} />
-      </span>
-      <IconButton
-        size="sm"
-        className="bot-gear"
-        label={gear}
-        onClick={(e) => {
-          e.stopPropagation();
-          onSettings();
-        }}
-      >
+    <div className={`bot-line${b.needsYou ? " needs" : ""}`}>
+      <Button variant="ghost" className="bot-line-open" onClick={onOpen}>
+        <span className="bot-face"><BotFace state={expression(b)} face={b.bot.face} /></span>
+        <span className="bot-line-name">
+          <b>{b.bot.name}</b>
+          {sub && <span className="bot-sub">{sub}</span>}
+        </span>
+        {pill}
+      </Button>
+      <IconButton size="sm" label={gear} onClick={onSettings}>
         <I.gear />
       </IconButton>
     </div>
@@ -329,8 +310,8 @@ export function BotsBoard({ bots: all, archived = [], now, onOpen, onHire, onSet
   // Taskdesk's fixed Bots (the assistant, the Inbox manager) lead the Personal group.
   const fixed = (pa || im) && (
     <>
-      {pa && <AssistantCard b={pa} now={now} onOpen={() => onOpen(pa.id)} onSettings={onAssistant} />}
-      {im && <ManagerCard b={im} now={now} onOpen={() => onOpen(im.id)} onSettings={() => onManager?.()} />}
+      {pa && <AssistantCard b={pa} onOpen={() => onOpen(pa.id)} onSettings={onAssistant} />}
+      {im && <ManagerCard b={im} onOpen={() => onOpen(im.id)} onSettings={() => onManager?.()} />}
     </>
   );
   const fixedCount = (pa ? 1 : 0) + (im ? 1 : 0);
@@ -341,10 +322,7 @@ export function BotsBoard({ bots: all, archived = [], now, onOpen, onHire, onSet
     <BotLine
       key={b.id}
       b={b}
-      sub={`${tr(LEVELS[b.bot.level])} · ${b.working ? tr("working now") : b.nextWake ? tr("wakes {when}", { when: whenAt(b.nextWake, now) }) : tr("no wake-ups")}`}
       pill={b.stuck ? <Badge tone="bad" className="bot-pill">{tr("Stuck")}</Badge> : b.needsYou ? <Badge tone="now" className="bot-pill">{tr("Needs you")}</Badge> : b.working ? <Badge tone="ok" className="bot-pill">{tr("Working")}</Badge> : null}
-      when={`${tr(b.shipped === 1 ? "{n} PR" : "{n} PRs", { n: b.shipped })} · ${b.lastWake ? tr("last {when}", { when: agoText(b.lastWake, now) }) : tr("not awake yet")}`}
-      money={<span title={tr("AI use this week: {money}", { money: money(b.aiCost) })}>{b.budget > 0 ? `${money(b.spent)} / ${money(b.budget)}` : b.spent > 0 ? tr("{money} this month", { money: money(b.spent) }) : tr("no budget")}</span>}
       gear={tr("Settings of {name}", { name: b.bot.name })}
       onOpen={() => onOpen(b.id)}
       onSettings={() => onSettings(b.id)}
@@ -407,7 +385,7 @@ export function BotsBoard({ bots: all, archived = [], now, onOpen, onHire, onSet
   return (
     <section className="bots-board" data-testid="bots-board">
       <header className="bots-board-head">
-        <h1>Bots</h1>
+        <h1>{tr("Manage Bots")}</h1>
         {bots.length > 0 && (
           <span className="bots-sum">
             {budget > 0 ? tr("{spent} of {budget} spent this month", { spent: money(spent), budget: money(budget) }) : tr("{spent} spent this month", { spent: money(spent) })} · {tr(shipped === 1 ? "{n} PR shipped" : "{n} PRs shipped", { n: shipped })}
@@ -496,7 +474,7 @@ export function BotsBoard({ bots: all, archived = [], now, onOpen, onHire, onSet
         <>
           {groups.map((g) => (
             <div key={g.name} className="bots-group">
-              {groups.length > 1 &&
+              {groups.length > 1 && g.name !== "Other" &&
                 (() => {
                   const head = (
                     <button type="button" onClick={() => toggleGroup(g.name)} aria-expanded={!groupShut(g.name)}>
@@ -523,7 +501,7 @@ export function BotsBoard({ bots: all, archived = [], now, onOpen, onHire, onSet
                     <h2 className="bots-group-head">{head}</h2>
                   );
                 })()}
-              {!(groups.length > 1 && groupShut(g.name)) && <Org group={g.name} bots={g.bots} card={card} lead={g.pa && fixed} folderActions={g.name && g.name !== "Other" ? folderActions : undefined} />}
+              {!(groups.length > 1 && g.name !== "Other" && groupShut(g.name)) && <Org group={g.name} bots={g.bots} card={card} lead={g.pa && fixed} folderActions={g.name && g.name !== "Other" ? folderActions : undefined} />}
             </div>
           ))}
         </>
@@ -552,16 +530,12 @@ function ArchivedBots({ bots, now, onOpen }: { bots: Task[]; now: number; onOpen
       {open && (
         <div className="bots-list">
           {bots.map((b) => (
-            <div key={b.id} role="button" tabIndex={0} className="bot-line" onClick={() => onOpen(b.id)} onKeyDown={(e) => e.key === "Enter" && onOpen(b.id)}>
-              <span className="bot-face"><BotFace face={b.bot!.face} /></span>
-              <span className="bot-line-name">
-                <b>{b.bot!.name}</b>
-                <span className="bot-sub">{tr(LEVELS[b.bot!.level])}</span>
-              </span>
-              <span className="bot-line-metric" title={b.bot!.job}>{b.bot!.job}</span>
-              <span className="bot-line-pill"><Badge className="bot-pill">{tr("Archived")}</Badge></span>
-              <span className="bot-line-num"><span className="bot-sub">{agoText(b.archivedAt ?? b.updatedAt, now)}</span></span>
-              <span />
+            <div key={b.id} className="bot-line">
+              <Button variant="ghost" className="bot-line-open" onClick={() => onOpen(b.id)}>
+                <span className="bot-face"><BotFace face={b.bot!.face} /></span>
+                <span className="bot-line-name"><b>{b.bot!.name}</b></span>
+                <span className="bot-sub">{agoText(b.archivedAt ?? b.updatedAt, now)}</span>
+              </Button>
             </div>
           ))}
         </div>
@@ -723,32 +697,7 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
       </div>
     );
   }
-  return (
-    <div className="bot-tiles" data-testid="bot-tiles">
-      {tile(tr("Outcome"), <span className={b.stuck ? "bad" : ""}>{statusLine(b)}</span>, b.bot.metric ? tr("updated {when}", { when: agoText(b.bot.metric.at, now) }) : tr("the Bot sets this line after each wake-up"))}
-      {tile(tr("Shipped · 7 days"), tr(b.shipped === 1 ? "{n} PR" : "{n} PRs", { n: b.shipped }), tr("a Bot since {date}", { date: new Date(b.bot.since).toLocaleDateString(uiLocale()) }))}
-      {tile(
-        tr("Spend · this month"),
-        <>
-          {money(b.spent)} <small>{b.budget > 0 ? tr("/ {money} a month", { money: money(b.budget) }) : tr("· no budget: every payment is a card")}</small>
-        </>,
-        <>
-          {b.budgetState === "over" ? tr("used up: payments are cards first") : b.budgetState === "near" ? tr("80 % used") : tr("domains, mailboxes, tools")} · {tr("AI use {money} this week", { money: money(b.aiCost) })}
-        </>,
-        <Bar b={b} big />,
-      )}
-      {tile(
-        tr("Wake-ups"),
-        b.working ? tr("Working now") : b.nextWake ? tr("next {when}", { when: whenAt(b.nextWake, now) }) : tr("none planned"),
-        <>
-          {b.tally?.checks ? `${tr("{checks} checks · {runs} runs · {quiet} quiet", { checks: b.tally.checks, runs: b.tally.runs, quiet: b.tally.quiet })} · ` : b.lastWake ? `${tr("last {when}", { when: agoText(b.lastWake, now) })} · ` : ""}{tr("level {n} {name}", { n: b.bot.level, name: tr(LEVELS[b.bot.level]) })}
-        </>,
-      )}
-      <IconButton size="sm" className="bot-tiles-gear" onClick={onSettings} tip={tr("Bot settings · ⇧G")} label={tr("Bot settings")}>
-        <I.gear />
-      </IconButton>
-    </div>
-  );
+  return null;
 }
 
 /** Esc closes a Bot dialog (the app's own keys stay off while it is open). */
@@ -830,97 +779,120 @@ function TakeOver({ task, flash, onClose }: { task: Task; flash: (m: string) => 
   );
 }
 
-/** Multiplayer: who works with the Bot (they see it and write in its thread like a group chat), who it asks, and
- *  whether it asks only the manager (default) or everyone on the team. */
-function Team({ owner, team, setTeam, manager, setManager, notify, setNotify }: { owner?: string; team: string[]; setTeam: (t: string[]) => void; manager: string; setManager: (m: string) => void; notify: "manager" | "team"; setNotify: (n: "manager" | "team") => void }) {
+/** Clean shadcn-style access & Needs you routing controls (no grey subtext paragraphs). */
+export function AccessControls({
+  owner,
+  team,
+  setTeam,
+  manager,
+  setManager,
+  notify,
+  setNotify,
+  showRouting = true,
+  onRemoveRouting,
+}: {
+  owner?: string;
+  team: string[];
+  setTeam: (t: string[]) => void;
+  manager: string;
+  setManager: (m: string) => void;
+  notify: "manager" | "team";
+  setNotify: (n: "manager" | "team") => void;
+  showRouting?: boolean;
+  onRemoveRouting?: () => void;
+}) {
   const tr = useT();
-  const others = (getMe().people ?? []).filter((p) => p.id !== owner);
-  const crew = [owner, ...team].filter((x): x is string => !!x);
+  const multi = isMultiplayer();
+  const people = getMe().people ?? [];
+  const ownerId = owner || myId() || "";
+  const others = people.filter((p) => p.id !== ownerId);
+  const crew = [ownerId, ...team].filter((x, i, a): x is string => !!x && a.indexOf(x) === i);
   const flip = (id: string) => {
     const next = team.includes(id) ? team.filter((x) => x !== id) : [...team, id];
     setTeam(next);
-    if (!next.includes(manager) && manager !== owner) setManager(owner ?? "");
+    if (!next.length) setNotify("manager");
+    if (!next.includes(manager) && manager !== ownerId) setManager(ownerId);
   };
+  const routingValue = notify === "team" && team.length > 0 ? "__team__" : multi ? manager || ownerId : "__me__";
+  const routingOptions = multi
+    ? [
+        ...crew.map((id) => ({
+          value: id,
+          label: tr("{name} (Needs you)", { name: personName(id) }),
+          icon: <Avatar person={id} size={18} />,
+        })),
+        ...(team.length > 0 ? [{ value: "__team__", label: tr("Everyone with access") }] : []),
+      ]
+    : [{ value: "__me__", label: tr("You (Needs you)"), icon: <Avatar person={ownerId || "me"} size={18} /> }];
   return (
-    <div className="bot-team">
-      <span className="bot-team-label">{tr("People")}</span>
-      <div className="bot-chips" role="group" aria-label={tr("People")}>
-        <Chip on disabled title={tr("The owner is always on the team")}>
-          {tr("{name} · owner", { name: personName(owner) })}
-        </Chip>
-        {others.map((p) => (
-          <Chip key={p.id} on={team.includes(p.id)} onClick={() => flip(p.id)}>
-            {p.name}
-          </Chip>
-        ))}
-      </div>
-      {team.length > 0 && (
-        <>
-          <span className="bot-team-label">{tr("When it needs someone")}</span>
-          <div className="bot-chips" role="radiogroup" aria-label={tr("Who it asks")}>
-            <Chip radio on={notify === "manager"} onClick={() => setNotify("manager")}>
-              {tr("Ask the manager")}
-            </Chip>
-            <Select value={manager} onChange={setManager} disabled={notify !== "manager"} ariaLabel={tr("Manager")} options={crew.map((id) => ({ value: id, label: personName(id), icon: <Avatar person={id} size={18} /> }))} />
-            <Chip radio on={notify === "team"} onClick={() => setNotify("team")}>
-              {tr("Ask everyone")}
-            </Chip>
+    <>
+      {showRouting && (
+        <div className="bot-field">
+          <div className="bot-label-row">
+            <Label>{tr("Questions go to")}</Label>
+            <InfoTip>{tr("Chooses whose Needs you tab this Bot appears in when it asks a question or needs approval.")}</InfoTip>
+            {onRemoveRouting && <IconButton label={tr("Remove assignment")} size="sm" onClick={onRemoveRouting}><I.close /></IconButton>}
           </div>
-          <span className="bot-hint">
-            {tr("Everyone on the team sees the Bot and writes in its thread like in a group chat; it knows who wrote what.")}{" "}
-            {notify === "manager" ? tr("Its cards go to {name}'s Needs you.", { name: personName(manager || owner) }) : tr("Its cards go to everyone's Needs you; the first answer counts.")}
-          </span>
-        </>
+          <Select
+            className="bot-select"
+            withIcon
+            value={routingValue}
+            onChange={(v) => {
+              if (v === "__team__") setNotify("team");
+              else if (v !== "__me__") {
+                setNotify("manager");
+                setManager(v);
+              }
+            }}
+            ariaLabel={tr("Questions go to")}
+            options={routingOptions}
+          />
+        </div>
       )}
-    </div>
+      {multi && others.length > 0 && (
+        <div className="bot-field">
+          <div className="bot-label-row">
+            <Label>{tr("Who can see & message")}</Label>
+            <InfoTip>{tr("People enabled here can open this Bot and write in its thread like a group chat. The owner always has access.")}</InfoTip>
+          </div>
+          <div className="bot-chips" role="group" aria-label={tr("Who can see & message")}>
+            <Chip on disabled title={tr("The owner always has access")}>
+              <Avatar person={ownerId} size={16} />
+              {tr("{name} · Owner", { name: personName(ownerId) })}
+            </Chip>
+            {others.map((p) => (
+              <Chip key={p.id} on={team.includes(p.id)} onClick={() => flip(p.id)}>
+                <Avatar person={p.id} size={16} />
+                {p.name}
+              </Chip>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
-function Levels({ level, setLevel }: { level: number; setLevel: (l: 0 | 1 | 2 | 3) => void }) {
+export function Levels({ level, setLevel }: { level: number; setLevel: (l: 0 | 1 | 2 | 3) => void }) {
   const tr = useT();
   return (
-    <div className="bot-levels">
-      <Segmented
+    <div className="bot-field">
+      <div className="bot-label-row">
+        <Label>{tr("Permission level")}</Label>
+        <InfoTip>{`${tr(LEVELS[level])}: ${tr(LEVEL_DESCRIPTIONS[level])}`}</InfoTip>
+      </div>
+      <Select
+        className="bot-select"
+        withIcon
         value={String(level)}
         onChange={(v) => setLevel(Number(v) as 0 | 1 | 2 | 3)}
-        label={tr("Level")}
-        options={LEVELS.map((l, i) => ({ value: String(i), label: <><b>{i}</b> {tr(l)}</>, tip: tr(LEVEL_HINT[i]) }))}
+        ariaLabel={tr("Permission level")}
+        options={LEVELS.map((l, i) => ({ value: String(i), label: tr(l), icon: levelIcon(i) }))}
       />
-      <span className="bot-hint">{tr(LEVEL_HINT[level])}</span>
     </div>
   );
 }
 
-/** The company a Bot works for: free text with the names already in use as suggestions. */
-function Company({ value, set, companies }: { value: string; set: (v: string) => void; companies: string[] }) {
-  const tr = useT();
-  return (
-    <div className="bot-field company" title={tr("Group Bots by company or area on All Bots and in the sidebar")}>
-      <Label htmlFor="bot-company">{tr("Company")}</Label>
-      <Input id="bot-company" list="bot-companies" value={value} onChange={(e) => set(e.target.value)} placeholder={tr("e.g. Acme")} />
-      <datalist id="bot-companies">
-        {[...companies, "Personal"].map((c) => (
-          <option key={c} value={c} />
-        ))}
-      </datalist>
-    </div>
-  );
-}
-/** Its team in the org: free text, "Engineering / Platform" for a subteam, the teams already in use as suggestions. */
-function Unit({ value, set, units }: { value: string; set: (v: string) => void; units: string[] }) {
-  const tr = useT();
-  return (
-    <div className="bot-field company" title={tr("Its team in your org. Use / for a subteam, e.g. Engineering / Platform. All Bots shows each company as a tree of teams.")}>
-      <Label htmlFor="bot-unit">{tr("Team")}</Label>
-      <Input id="bot-unit" list="bot-units" value={value} onChange={(e) => set(e.target.value)} placeholder={tr("e.g. Engineering / Platform")} />
-      <datalist id="bot-units">
-        {units.map((u) => (
-          <option key={u} value={u} />
-        ))}
-      </datalist>
-    </div>
-  );
-}
 /** The teams in use with every level above them ("Engineering" and "Engineering / Platform"), A-Z. */
 export const unitsOf = (bots: { bot: { unit?: string } }[]) => {
   const out = new Set<string>();
@@ -939,24 +911,74 @@ const isPersonal = (c?: string) => c?.trim().toLowerCase() === "personal";
 export const companiesOf = (bots: { bot: { company?: string } }[]) => [...new Set(bots.map((b) => b.bot.company?.trim()).filter((c): c is string => !!c && !isPersonal(c)))].sort((a, b) => a.localeCompare(b));
 
 
-/** A Bot's settings: name, face, job, budget, level; End Bot keeps the task and its workflow. */
-export function BotSettings({ task, companies, units, onClose, flash }: { task: Task; companies: string[]; units: string[]; onClose: () => void; flash: (m: string) => void }) {
-  useEsc(onClose);
+export function BotPermissions({
+  owner, level, setLevel, budgetId, budget, setBudget, team, setTeam,
+  manager, setManager, notify, setNotify, showRouting, setShowRouting,
+}: ComponentProps<typeof Levels> & ComponentProps<typeof AccessControls> & {
+  budgetId: string;
+  budget?: number;
+  setBudget: (value: number | undefined) => void;
+  showRouting: boolean;
+  setShowRouting: (show: boolean) => void;
+}) {
   const tr = useT();
-  const tn = useTN();
+  return (
+    <>
+      <Levels level={level} setLevel={setLevel} />
+      {budget !== undefined && (
+        <div className="bot-field">
+          <div className="bot-label-row">
+            <Label htmlFor={budgetId}>{tr("Monthly budget")}</Label>
+            <InfoTip>{tr("Real company spend a month (domains, mailboxes, tools). Not its AI use. Every payment still needs your OK on the phone.")}</InfoTip>
+            <IconButton label={tr("Remove monthly budget")} size="sm" onClick={() => setBudget(undefined)}><I.close /></IconButton>
+          </div>
+          <span className="bot-money">
+            $<Input id={budgetId} type="number" min={0} max={100000} step={5} value={budget} onChange={(e) => setBudget(Math.max(0, Math.min(100000, Number(e.target.value) || 0)))} />
+          </span>
+        </div>
+      )}
+      <AccessControls
+        owner={owner}
+        team={team}
+        setTeam={setTeam}
+        manager={manager}
+        setManager={setManager}
+        notify={notify}
+        setNotify={setNotify}
+        showRouting={showRouting}
+        onRemoveRouting={() => {
+          setShowRouting(false);
+          setManager(owner ?? myId() ?? "");
+          setNotify("manager");
+        }}
+      />
+      {(budget === undefined || !showRouting) && (
+        <div className="hire-perm-add">
+          {budget === undefined && (
+            <Button variant="outline" icon={<I.plus />} onClick={() => setBudget(0)}>{tr("Add monthly budget")}</Button>
+          )}
+          {!showRouting && (
+            <Button variant="outline" icon={<I.plus />} onClick={() => setShowRouting(true)}>{tr("Add assignment")}</Button>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function BotSettingsForm({ task, onClose, flash }: { task: Task; onClose: () => void; flash: (m: string) => void }) {
+  const tr = useT();
   const bot = task.bot!;
   const [face, setFace] = useState(bot.face);
   const [name, setName] = useState(bot.name);
   const [job, setJob] = useState(bot.job);
-  const [company, setCompany] = useState(bot.company ?? "");
-  const [unit, setUnit] = useState(bot.unit ?? "");
-  const [budget, setBudget] = useState(bot.budget);
+  const [budget, setBudget] = useState<number | undefined>(bot.budget || undefined);
+  const [showRouting, setShowRouting] = useState(!!bot.manager || bot.notify === "team");
   const [level, setLevel] = useState<0 | 1 | 2 | 3>(bot.level);
   const [team, setTeam] = useState<string[]>(bot.team ?? []);
   const [owner, setOwner] = useState<string>(task.ownerOffer?.to ?? task.owner ?? "");
   const [manager, setManager] = useState<string>(bot.manager ?? task.owner ?? "");
   const [notify, setNotify] = useState<"manager" | "team">(bot.notify ?? "manager");
-  const [ending, setEnding] = useState(false);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
@@ -965,119 +987,82 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
       const offer = isMultiplayer() && !!owner && owner !== (task.ownerOffer?.to ?? task.owner);
       const old = { face: bot.face, name: bot.name, job: bot.job, company: bot.company ?? "", unit: bot.unit ?? "", budget: bot.budget, level: bot.level, ...(isMultiplayer() ? { team: bot.team ?? [], manager: bot.manager ?? null, notify: bot.notify ?? "manager" } : {}) };
       record(tr("Changed the Bot {name}", { name: bot.name }), () => api.setBot(task.id, old));
-      await api.setBot(task.id, { face, name: name.trim(), job: job.trim(), company: company.trim(), unit: unit.trim(), budget, level, ...(isMultiplayer() ? { team, manager: manager && manager !== task.owner && team.includes(manager) ? manager : null, notify } : {}), ...(offer ? { owner } : {}) });
+      await api.setBot(task.id, { face, name: name.trim(), job: job.trim(), budget: budget ?? 0, level, ...(isMultiplayer() ? { team, manager: manager && manager !== task.owner && team.includes(manager) ? manager : null, notify } : {}), ...(offer ? { owner } : {}) });
       flash(`${faceText(face)} ${offer && owner !== task.owner ? tr("{name} is offered to {person}: theirs once they take it over.", { name: name.trim(), person: personName(owner) }) : tr("{name} saved.", { name: name.trim() })}`.trim());
+      setBusy(false);
       onClose();
     } catch (e) {
       flash((e as Error).message);
       setBusy(false);
     }
   };
-  const end = async () => {
-    try {
-      await quiet(() => api.endBot(task.id));
-      const old = { face: bot.face, name: bot.name, job: bot.job, company: bot.company ?? "", unit: bot.unit ?? "", budget: bot.budget, level: bot.level, ...(isMultiplayer() ? { team: bot.team ?? [], manager: bot.manager ?? null, notify: bot.notify ?? "manager" } : {}) };
-      record(tr("Ended the Bot {name}", { name: bot.name }), () => api.setBot(task.id, old));
-      flash(tr("{name} is a normal chat again. Its scheduled runs go on until you end the schedule.", { name: bot.name }));
-      onClose();
-    } catch (e) {
-      flash((e as Error).message);
-    }
-  };
+  return (
+    <form
+      className="bot-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <div className="bot-field">
+        <Label htmlFor={`bot-name-${task.id}`}>{tr("Name")}</Label>
+        <Input id={`bot-name-${task.id}`} required value={name} onChange={(e) => setName(e.target.value)} />
+      </div>
+      <div className="bot-field">
+        <Label htmlFor={`bot-job-${task.id}`}>{tr("Description")}</Label>
+        <Textarea id={`bot-job-${task.id}`} rows={3} required value={job} onChange={(e) => setJob(e.target.value)} />
+      </div>
+      <Collapsible className="bot-settings-section">
+        <CollapsibleTrigger asChild>
+          <Button variant="ghost" className="bot-section-toggle"><I.chevronDown /> <BotFace face={face} size={22} /> {tr("Avatar")}</Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="bot-settings-fields"><FacePicker face={face} onPick={setFace} /></CollapsibleContent>
+      </Collapsible>
+      <BotPermissions
+        owner={task.owner}
+        budgetId={`bot-budget-${task.id}`}
+        level={level} setLevel={setLevel}
+        budget={budget} setBudget={setBudget}
+        team={team} setTeam={setTeam}
+        manager={manager} setManager={setManager}
+        notify={notify} setNotify={setNotify}
+        showRouting={showRouting} setShowRouting={setShowRouting}
+      />
+      {isMultiplayer() && task.owner && task.ownerOffer?.to === myId() && <TakeOver task={task} flash={flash} onClose={onClose} />}
+      {isMultiplayer() && task.owner && task.owner === myId() && (team.length > 0 || task.ownerOffer) && (
+        <Collapsible className="bot-settings-section" defaultOpen={!!task.ownerOffer}>
+          <CollapsibleTrigger asChild>
+            <Button variant="ghost" className="bot-section-toggle"><I.chevronDown /> {tr("Ownership")}</Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="bot-settings-fields">
+            <Owner was={task.owner} owner={owner} setOwner={setOwner} team={team} />
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+      <div className="bot-actions">
+        <Button variant="ghost" onClick={onClose} kbd="esc">{tr("Cancel")}</Button>
+        <Button type="submit" variant="primary" disabled={busy || !name.trim() || !job.trim()} kbd="↵">
+          {tr("Save")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** One editor for the sidebar menu, details, Manage Bots and keyboard shortcut. */
+export function BotSettings({ task, onClose, flash }: { task: Task; onClose: () => void; flash: (m: string) => void }) {
+  useEsc(onClose);
+  const tr = useT();
   return (
     <Page
-      title={`${faceText(face)} ${name || bot.name}`.trim()}
-      lede={tn("Its notes: {dir}", { dir: <code>{bot.dir}</code> })}
+      title={tr("Bot settings")}
       onBack={onClose}
       label={tr("Bot settings")}
       className="bot-page"
     >
       <div className="bot-dialog">
-        <form
-          className="bot-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void save();
-          }}
-        >
-          <FacePicker face={face} onPick={setFace} />
-          <div className="bot-form-row">
-            <div className="bot-field">
-              <Label htmlFor="bot-name">{tr("Name")}</Label>
-              <Input id="bot-name" value={name} onChange={(e) => setName(e.target.value)} />
-            </div>
-            <Company value={company} set={setCompany} companies={companies} />
-            <Unit value={unit} set={setUnit} units={units} />
-          </div>
-          <div className="bot-field">
-            <Label htmlFor="bot-job">{tr("Job")}</Label>
-            <Textarea id="bot-job" rows={4} value={job} onChange={(e) => setJob(e.target.value)} />
-          </div>
-          <div className="bot-field narrow" title={tr("Real company spend a month (domains, mailboxes, tools). Not its AI use. Every payment still needs your OK on the phone.")}>
-            <Label htmlFor="bot-budget">{tr("Spend a month (0 = every payment is a card)")}</Label>
-            <span className="bot-money">
-              $<Input id="bot-budget" type="number" min={0} step={5} value={budget} onChange={(e) => setBudget(Math.max(0, Number(e.target.value) || 0))} />
-            </span>
-          </div>
-          <Levels level={level} setLevel={setLevel} />
-          {isMultiplayer() && task.owner && task.ownerOffer?.to === myId() && <TakeOver task={task} flash={flash} onClose={onClose} />}
-          {isMultiplayer() && task.owner && task.owner === myId() && <Owner was={task.owner} owner={owner} setOwner={setOwner} team={team} />}
-          {isMultiplayer() && <Team owner={task.owner} team={team} setTeam={setTeam} manager={manager} setManager={setManager} notify={notify} setNotify={setNotify} />}
-          <Routines task={task} />
-          <div className="bot-actions">
-            {ending ? (
-              <span className="bot-end">
-                {tr("End the Bot? The chat and its runs stay.")}
-                <Button variant="danger" size="sm" onClick={() => void end()}>
-                  {tr("End Bot")}
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => setEnding(false)}>
-                  {tr("Keep")}
-                </Button>
-              </span>
-            ) : (
-              <Button variant="ghost" onClick={() => setEnding(true)}>
-                {tr("End Bot…")}
-              </Button>
-            )}
-            <span style={{ flex: 1 }} />
-            <Button variant="ghost" onClick={onClose} kbd="esc">
-              {tr("Cancel")}</Button>
-            <Button type="submit" variant="primary" disabled={busy || !name.trim() || !job.trim()} kbd="↵">
-              {tr("Save")}</Button>
-          </div>
-        </form>
+        <BotSettingsForm task={task} onClose={onClose} flash={flash} />
       </div>
     </Page>
-  );
-}
-
-/** A Bot's routines in its settings: when each runs, and Run now, Pause / Resume (jobs.tsx). */
-function Routines({ task }: { task: Task }) {
-  const tr = useT();
-  const jobs = task.workflow?.jobs ?? [];
-  return (
-    <div className="bot-routines">
-      <div className="bot-routines-head">{tr("Routines")}</div>
-      {!jobs.length && <div className="muted small">{tr("None: it wakes up only when you write to it.")}</div>}
-      {jobs.map((j) => (
-        <div key={j.id} className="bot-routine">
-          <div className="bot-routine-main">
-            <code>{j.cron}</code>{" "}
-            {j.paused ? (
-              <span className="sched-paused" data-tip={pausedTip(j)}>
-                {tr("paused")}
-              </span>
-            ) : (
-              <span className="muted">{tr("next {when}", { when: whenAt(j.nextRunAt) })}</span>
-            )}
-            <div className="muted small bot-routine-prompt" title={j.prompt}>
-              {j.title || j.prompt}
-            </div>
-          </div>
-          <JobButtons task={task} job={j} />
-        </div>
-      ))}
-    </div>
   );
 }

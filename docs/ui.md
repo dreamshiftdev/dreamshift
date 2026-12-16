@@ -11,6 +11,11 @@ Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Wher
 1. **Buttons.** `<Button>` / `<IconButton>` (web/ui.tsx), never a raw `<button>` with its own look. One primary
    (dark) button per area. Row actions are outline buttons, minor ones ghost, destructive ones `danger`. No action is
    plain text. Heights: 36 px (default) or 32 px (`sm`); icon buttons 30 px.
+   Use small icon-only buttons for recurring actions in rows, cards and toolbars, including run now, pause,
+   resume, stop and settings. Give each control a localized accessible name and a tooltip describing what it
+   does in its current state. Distinguish the scope of similar actions, such as pausing checks and pausing
+   optimization. Keep keyboard focus visible and the touch target easy to hit. Spell out commitments and
+   destructive consequences in the confirmation step. Keep command names searchable in the command palette.
 1a. **One height per row.** Controls with a visible box (buttons, fields, a search box, a segmented control, a
    filter or Display button) that stand next to each other share one height: a page header or toolbar uses `sm`
    (32 px) for all of them, the primary button included; a form row or dialog footer uses the default (36 px) for
