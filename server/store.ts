@@ -50,7 +50,7 @@ export type Pending = 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' |
  *  version: the address stays the same, so without it a page kept showing the version it loaded first. */
 export type LocalBrowserPage = { url: string; label: string; at: number; path?: string; rev?: number };
 
-export type HeldPrompt = { text: string; evIds: string[]; keep?: HeldPrompt[]; note?: boolean };
+export type HeldPrompt = { text: string; evIds: string[]; keep?: HeldPrompt[]; note?: boolean; /** a scheduled run's own prompt */ job?: boolean };
 export type HeldTurn = {
   by?: UserBy;
   who?: string;
@@ -318,8 +318,10 @@ export type WorkflowJob = { id: string; /** After a merge the job keeps its orig
  *  `input`: what changes from run to run (the gate's output, cards still open). It is not in the run's first message,
  *  so that message is the same every run and the prompt cache holds its whole start; the agent reads it with the
  *  `run_input` tool exactly once (`inputRead`); a repeat gets pointed to the tool for its actual next step.
- *  `connectors`: the job's (WorkflowJob.connectors). */
-export type FreshRun = { jobId: string; sessionId: string | null; lastUuid: string | null; sessionProvider?: string | null; model?: string; startedAt: number; input?: string; inputRead?: boolean; connectors?: string[] };
+ *  `connectors`: the job's (WorkflowJob.connectors).
+ *  `unread`: the run's prompt (`job`) or the answer to its card, while no session read it: the run's next turn reads it
+ *  first. */
+export type FreshRun = { jobId: string; sessionId: string | null; lastUuid: string | null; sessionProvider?: string | null; model?: string; startedAt: number; input?: string; inputRead?: boolean; connectors?: string[]; unread?: Pick<HeldPrompt, 'text' | 'evIds' | 'job'>[] };
 export type Workflow = { jobs: WorkflowJob[] };
 
 export type Link = { label: string; url: string };
