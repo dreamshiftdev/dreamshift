@@ -5825,6 +5825,9 @@ export async function forkAt(taskId: string, eventId: string): Promise<{ session
       let seen = 0;
       const cutAt = msgs.findIndex((m) => m.role === 'user' && typeof m.content === 'string' && m.content.includes(ev.text.trim()) && ++seen === ord);
       const kept = cutAt < 0 ? [] : msgs.slice(0, cutAt);
+      // Nothing before this message is in the session (a compaction, a rewind or a move put it into a summary or a
+      // handover): no session, so the route hands the history over.
+      if (!kept.length && people.slice(0, place).some((e) => !e.hidden)) return { sessionId: null, lastUuid: null };
       fs.writeFileSync(path.join(DATA_DIR, 'loop', `${newId}.json`), JSON.stringify({ ...data, id: newId, messages: kept, updatedAt: Date.now() }), { mode: 0o600 });
       return { sessionId: newId, lastUuid: null };
     } catch {
