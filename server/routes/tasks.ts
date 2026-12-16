@@ -2050,10 +2050,18 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'cancel-queued') {
-          // Only who wrote the message (or the task's owner) takes it back.
+          // Only who wrote the message (or the task's owner, or their own agent) takes it back.
           const qev = getEvents(task.id).find((e) => e.id === body.eventId);
-          const me = actorPerson(ctx);
-          if (isMultiplayer() && qev?.kind === 'user' && me && qev.person && qev.person !== me && task.owner !== me) return json(res, 403, { error: `Only ${qev.person} or the chat's owner can take this message back.` });
+          if (qev?.kind === 'user') {
+            const owner = task.owner ?? null;
+            const me = ctx.person ?? null;
+            // Local single-user agents act for their task only; another task's agent is foreign even though both
+            // have person null.
+            const agentTask = ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via;
+            const foreignLocal = ctx.person === null && byAgent(ctx) && agentTask !== task.id;
+            const allowed = !foreignLocal && (owner === me || (!!me && qev.person === me));
+            if (!allowed) return json(res, 403, { error: `Only ${qev.person ?? 'the person'} or the chat's owner can take this message back.` });
+          }
           try {
             await cancelQueued(task.id, String(body.eventId ?? ''));
             return json(res, 200, { ok: true });
