@@ -1476,6 +1476,17 @@ struct TaskRow: View, Equatable {
         priority = task.isPriority
     }
 
+    /// The row's VoiceOver label, built in steps (one long expression was too much for the type checker).
+    private var rowLabel: String {
+        var parts: [String] = []
+        if offerFrom != nil { parts.append(tr("Waiting for you to take over")) }
+        if priority { parts.append(tr("Priority")) }
+        parts.append(task.rowTitle)
+        parts.append(task.rowText)
+        if task.bot != nil { parts.append("Bot") }
+        return parts.joined(separator: ", ")
+    }
+
     var body: some View {
         let kind = RowStatus.kind(task.rowInput)
         let text = task.rowText
@@ -1511,7 +1522,7 @@ struct TaskRow: View, Equatable {
             if task.bot != nil { RobotMark().frame(width: 20, alignment: .trailing) }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel((offerFrom != nil ? tr("Waiting for you to take over") + ", " : "") + (priority ? tr("Priority") + ", " : "") + "\(title), \(text)" + (task.bot != nil ? ", Bot" : ""))
+        .accessibilityLabel(rowLabel)
         .accessibilityValue(kind == .work ? tr("working") : "")
     }
 }

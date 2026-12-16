@@ -73,3 +73,14 @@ test("switchSteps: no phone and nothing only here: bind, nothing to pair", () =>
   s = switchSteps(mac({ linked: false, bound: true }), false);
   assert.equal(switchDone(s), true);
 });
+
+test("shownSteps and phoneTurn: no empty vault step; the phone is told once pairing waits", async () => {
+  const { shownSteps, phoneTurn } = await import("./bindswitch.ts");
+  const none = switchSteps(mac({ bound: true, linked: false }), true);
+  assert.deepEqual(shownSteps(none).map((s) => s.id), ["bind", "pair"], "nothing to move: no vault step");
+  assert.equal(phoneTurn(none), true);
+  const some = switchSteps(mac({ onlyHere: 2 }), true);
+  assert.deepEqual(shownSteps(some).map((s) => s.id), ["give", "bind", "pair"]);
+  assert.equal(phoneTurn(some), false, "the vaults and the key come first");
+  assert.equal(phoneTurn(switchSteps(mac({ bound: true, linked: true }), true)), false, "linked: done");
+});

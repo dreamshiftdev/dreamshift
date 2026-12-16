@@ -400,15 +400,22 @@ struct SpeechSnippet: Decodable, Equatable, Identifiable {
 struct ProfilePictureState: Decodable, Equatable { var mode: String; var sso: Bool }
 /// The person's Mac as the server sees it (only what the app shows).
 struct MacPage: Decodable {
-    struct Node: Decodable { var name: String }
+    struct Node: Decodable { var name: String; var label: String? }
     var side: String
     var paired: Node?
     var online: Bool?
     var host: String?
+    /// The connected computer's display name (the only name shown; ComputerName.swift).
+    var label: String?
+    /// The computer's name as shown: its display name, else its hostname made readable.
+    var shownName: String { ComputerName.label(label ?? paired?.label, host, paired?.name) }
     var auto: MacAuto?
     /// A computer that asks to be paired (waits for the person's OK) or one the person refused.
     struct Asking: Decodable, Identifiable { var id: String; var name: String?; var hostName: String?; var platform: String?
-        var label: String { hostName ?? name ?? tr("A computer") } }
+        /// Its display name as the computer sent it (`label` on the wire).
+        var displayName: String?
+        enum CodingKeys: String, CodingKey { case id, name, hostName, platform, displayName = "label" }
+        var label: String { ComputerName.label(displayName, hostName, name) } }
     var pendingList: [Asking]?
     var refused: [Asking]?
     /// Every paired computer with its `platform` (mac, windows, linux; missing: a Mac): the Computer guard is a Mac's alone.
@@ -426,7 +433,10 @@ struct MacPage: Decodable {
         var online: Bool?
         var primary: Bool?
         var info: Info?
-        var label: String { host ?? hostName ?? name ?? tr("A computer") }
+        /// Its display name (`label` on the wire): the only name shown.
+        var displayName: String?
+        enum CodingKeys: String, CodingKey { case id, platform, name, hostName, host, online, primary, info, displayName = "label" }
+        var label: String { ComputerName.label(displayName, host, hostName, name) }
         var canSwitchChannel: Bool { online == true && info?.caps?.contains("update-channel") == true }
         var canUpdate: Bool { online == true && info?.caps?.contains("update-now") == true }
     }

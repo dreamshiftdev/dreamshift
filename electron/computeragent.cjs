@@ -26,7 +26,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn, execFile } = require('node:child_process');
+const { spawn, execFile, execFileSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { t: L } = require('./i18n.cjs');
 const { DEVICE_CAPS } = require('./devicekey.cjs');
@@ -222,6 +222,18 @@ function channelAnswer(channel, wanted) {
   return { ok: true, channel: now };
 }
 
+/** This computer's display name, as its own system shows it (CLAUDE.md "Rules": people only see this name): Linux's
+ *  pretty hostname; Windows has none besides its hostname (the server makes that readable, web/device.ts). */
+function labelHere(platform) {
+  if (platform !== 'linux') return undefined;
+  try {
+    const v = execFileSync('hostnamectl', ['--pretty'], { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\s+/g, ' ').trim().slice(0, 80);
+    return v || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Update now from the person's phone or the web (server/computerupdate.ts, the named action taskdesk.update): what this
  * app's own Update Now answered (electron/main.cjs updateNow), as the action's result. Started (the download runs, or
@@ -250,9 +262,9 @@ function updateFields(update) {
 }
 
 /** The hello: who this computer is and what it can do. */
-function helloOf({ platform = platformName(), host = os.hostname(), version = '', agent, home = os.homedir(), cua = false, device = null, claude, channel = null, chromePort = 0, update = null } = {}) {
+function helloOf({ platform = platformName(), host = os.hostname(), label = labelHere(platform), version = '', agent, home = os.homedir(), cua = false, device = null, claude, channel = null, chromePort = 0, update = null } = {}) {
   const ch = channel ? channelNow(channel) : null;
-  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), version, agent, caps: capsFor(platform, cua, !!device, !!channel, !!update), home, ...(ch ? { channel: ch } : {}), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), ...(claude ? { claude } : {}), ...chromePortOf(chromePort), ...updateFields(update) };
+  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), ...(label ? { label } : {}), version, agent, caps: capsFor(platform, cua, !!device, !!channel, !!update), home, ...(ch ? { channel: ch } : {}), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), ...(claude ? { claude } : {}), ...chromePortOf(chromePort), ...updateFields(update) };
 }
 
 /** The one process a computer without `spawn` (Windows) starts for the server: Cua Driver's MCP server, by the full
