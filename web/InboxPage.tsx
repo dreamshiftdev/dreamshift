@@ -1525,7 +1525,10 @@ export function InboxThreadPane(props: {
   const sendIt = useCallback((at?: number) => {
     if (!t) return;
     const name = quote(t.subject || who(t));
-    const snapshot = { compose, text: draft, fwdText, remind, broadcast };
+    // Fixed at Send: the message the page shows as answered. The server cannot choose it when the reply goes out, since a
+    // newer one may be there by then (docs/inbox.md).
+    const of = isSlackDm(source?.channel, t.ext) ? slackDmTarget(full?.messages ?? t.messages, compose.msg) : undefined;
+    const snapshot = { compose: of ? { ...compose, msg: of.id } : compose, text: draft, fwdText, remind, broadcast };
     if (compose.mode === "forward") {
       const to = (compose.to ?? "").trim();
       if (!to.includes("@")) return flash(tr("Name who to forward it to.")), toBox.current?.focus();
@@ -1548,7 +1551,7 @@ export function InboxThreadPane(props: {
     const text = draft.trim();
     if (!text) return flash(tr("Nothing to send: write a reply or ask the agent for a draft."));
     if (isMail && compose.edited && !compose.to?.trim()) return flash(tr("Name who it goes to.")), toBox.current?.focus();
-    const how = isMail ? { mode: compose.mode, msg: compose.msg, ...(compose.edited ? { to: compose.to, cc: compose.cc } : {}) } : isSlack && broadcast ? { broadcast: true } : {};
+    const how = isMail ? { mode: compose.mode, msg: compose.msg, ...(compose.edited ? { to: compose.to, cc: compose.cc } : {}) } : isSlack ? { msg: of?.id, ...(broadcast ? { broadcast: true } : {}) } : {};
     // Slack: "@Name" of a known person goes out as a real mention, &, < and > escaped as Slack wants.
     const people = [...Object.entries(slack?.people ?? {}).map(([id, p]) => ({ id, name: p.name, full: p.full })), ...slackMembers.current];
     const body = { text: isSlack ? toSlackText(text, people) : text, ...how };
@@ -1564,7 +1567,7 @@ export function InboxThreadPane(props: {
       (e: Error) => (unhideThread(t.id), flash(tr("Not sent: {error}", { error: e.message }))),
     );
     goNext();
-  }, [t, draft, flash, tr, compose, fwdText, isMail, full, mail, isSlack, broadcast, slack, remind, goNext]);
+  }, [t, draft, flash, tr, compose, fwdText, isMail, full, mail, source?.channel, isSlack, broadcast, slack, remind, goNext]);
   const saveDraft = useCallback(() => {
     if (!t || !dirty) return;
     const old = t.draft?.text ?? null;
@@ -1791,8 +1794,8 @@ export function InboxThreadPane(props: {
   const chat = !!source && source.channel !== "email";
   const dm = isSlackDm(source?.channel, t.ext);
   const fold = dm ? focusDm(shown, unfold) : foldThread(shown, chat, opened, unfold);
-  // A Slack DM: the reply goes into the thread of the newest message from the other side.
-  const target = dm ? slackDmTarget(shown) : undefined;
+  // A Slack DM: the reply goes into the thread of the newest message from the other side (after Undo: the one it answered).
+  const target = dm ? slackDmTarget(shown, compose.msg) : undefined;
   const sending = t.draft?.state === "sending";
   const openIds = (ids: string[]) => setOpened((o) => new Set([...o, ...ids]));
   const toWho = (() => {
