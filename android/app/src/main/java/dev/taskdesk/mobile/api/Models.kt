@@ -95,7 +95,7 @@ data class TaskItem(
     @Serializable data class WorkItem(val id: String = "", val title: String = "", val status: String = "backlog", val note: String? = null, val from: String? = null, val url: String? = null, val createdAt: Double = 0.0, val updatedAt: Double = 0.0, val doneAt: Double? = null)
     @Serializable data class DoneTodo(val i: Int = 0, val text: String = "", val at: Double = 0.0)
     @Serializable data class OpenTodo(val i: Int = 0, val text: String = "", val due: String? = null, val group: String? = null, val agentTask: String? = null, val remind: List<Int>? = null)
-    @Serializable data class Route(val pick: String? = null)
+    @Serializable data class Route(val pick: String? = null, val mode: String? = null)
     @Serializable data class Workflow(val jobs: List<Job> = emptyList()) {
         /** `about`: what each run checks, in plain words; `last`: how the last run ended (quiet | report | failed). */
         @Serializable data class Job(val cron: String = "", val id: String? = null, val title: String? = null, val prompt: String? = null, val about: String? = null, val nextRunAt: Double? = null, val paused: Double? = null, val last: Last? = null)
@@ -133,6 +133,22 @@ data class TaskItem(
             "error" -> "Error"; "limit" -> "Usage limit"; else -> null // i18n-ignore
         }
 }
+
+/** A Linear issue referenced in a chat, with its live status (GET /api/tasks/:id/linear). */
+@Serializable data class LinearIssue(
+    val identifier: String = "",
+    val title: String = "",
+    val url: String = "",
+    val state: State = State(),
+    val assignee: String? = null,
+) {
+    @Serializable data class State(val name: String = "", val type: String = "", val color: String = "")
+}
+@Serializable data class LinearIssuesPage(val issues: List<LinearIssue> = emptyList())
+
+/** A ready provider offered on the limit banner ("Continue on {name}", GET /api/providers?offersFor=...). */
+@Serializable data class LimitOffer(val id: String = "", val name: String = "", val credit: Boolean? = null, val balance: String? = null)
+@Serializable data class LimitOffersPage(val offers: List<LimitOffer>? = null)
 
 @Serializable data class Option(val label: String = "", val description: String? = null, val reply: String? = null, val kind: String? = null, val at: String? = null, val atMs: Double? = null) {
     val isRemind: Boolean get() = kind == "remind"
@@ -178,6 +194,20 @@ data class TaskItem(
 @Serializable data class AskPage(val question: String = "", val options: List<Option> = emptyList(), val multi: Boolean? = null)
 @Serializable data class VoiceMeta(val state: String? = null, val id: String? = null, val seconds: Double? = null, /** why it failed; "Cancelled" after Cancel (server voice.ts) */ val error: String? = null)
 
+/** Decodes a JSON string primitive and returns null for null or non-string values (e.g. a status note's `action: { key, arg }` object). */
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+object LossyStringSerializer : kotlinx.serialization.KSerializer<String?> {
+    override val descriptor = kotlinx.serialization.json.JsonElement.serializer().descriptor
+    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): String? {
+        val d = decoder as? kotlinx.serialization.json.JsonDecoder ?: return decoder.decodeString()
+        val el = d.decodeJsonElement()
+        return (el as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+    }
+    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: String?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeString(value)
+    }
+}
+
 /** One row of a task's chat (server/store.ts `ChatEvent`; tools come slim from the phone listener). */
 @Serializable
 data class ChatEvent(
@@ -213,6 +243,7 @@ data class ChatEvent(
     val todos: List<Todo>? = null,
     val chosen: Int? = null,
     val chosenMany: List<Int>? = null,
+    @Serializable(with = LossyStringSerializer::class)
     val action: String? = null,
     /** orchestrator notes: why it acted (shown only when the note is opened) */
     val reason: String? = null,
@@ -220,6 +251,7 @@ data class ChatEvent(
     val command: String? = null,
     val exitCode: Int? = null,
     val queued: Boolean? = null,
+    val sendingNow: Boolean? = null,
     val uuid: String? = null,
     val act: String? = null,
     val ref: Ref? = null,
@@ -532,7 +564,9 @@ data class ChatEvent(
     val cap: AccountUsage.Cap? = null,
     /** An ACP agent signed in with its plan (Grok Build on SuperGrok or X Premium), signed in or not; null with an API key. */
     val subscription: Boolean? = null,
+    val caps: Caps? = null,
 ) {
+    @Serializable data class Caps(val liveMessages: Boolean? = null)
     /** The accounts listed under the agent (two or more); empty: the agent is its one account. */
     val accountList: List<ProviderUsage> get() = accounts?.takeIf { it.size > 1 }.orEmpty()
 
@@ -603,6 +637,7 @@ data class ChatEvent(
     val url: String? = null,
     val code: String? = null,
     val pasteCode: Boolean = false,
+    val verify: Boolean = false,
     val done: Boolean = false,
     val ok: Boolean = false,
     val error: String? = null,

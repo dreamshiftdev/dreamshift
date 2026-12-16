@@ -22,8 +22,10 @@ import {
   shortDay,
 } from "./BentoCharts.tsx";
 import {
+  BOT_FORM_THEMES,
+  botAlertOf,
   BotFace,
-  FACE_COLORS,
+  botFormOf,
   followBotPointer,
   makeFace,
   parseFace,
@@ -85,8 +87,6 @@ type StackEntry = {
 
 const EASE = "cubic-bezier(.2, 0, 0, 1)";
 const FULL_CLIP = "inset(0px 0px 0px 0px round 0px)";
-const COMPANION_THEMES = ["builder", "doctor", "banker", "developer", "gardener", "rim"] as const;
-const SWATCH_IDS = ["blue", "purple", "teal", "green", "orange", "red"] as const;
 
 const LEVEL_META = [
   { color: "gray", icon: "search" as const },
@@ -113,20 +113,6 @@ function clipOf(r: Rect, rad = 12): string {
 
 function reducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function faceAccentCss(face: string): string {
-  const parsed = parseFace(face);
-  const defaults: Record<string, string> = {
-    builder: "blue",
-    doctor: "red",
-    banker: "yellow",
-    developer: "teal",
-    gardener: "green",
-    rim: "purple",
-  };
-  const colorId = parsed?.color || (parsed ? defaults[parsed.glyph] : "blue") || "blue";
-  return FACE_COLORS.find((c) => c.id === colorId)?.css ?? "var(--tile-blue)";
 }
 
 function isGoalTrackingActive(task: Task, goal: Goal): boolean {
@@ -297,7 +283,7 @@ function GoalDetailView({
   const trackingOn = isGoalTrackingActive(task, goal);
   const job = goalJobOf(task, goal);
   const shownInChat = !chatGraph.hidden && chatGraph.goal?.id === goal.id;
-  const canShowInChat = valid.length > 1 && !task.channel;
+  const canShowInChat = goal.readings.length > 0 && !task.channel;
 
   const act = async (action: string, extra?: Record<string, unknown>) => {
     setBusy(true);
@@ -860,23 +846,16 @@ function ProfileEditView({ task, onBack }: { task: Task; onBack: () => void }) {
   const initialParsed = parseFace(bot.face);
   const [name, setName] = useState(bot.name);
   const [job, setJob] = useState(bot.job);
-  const [theme, setTheme] = useState<string>(initialParsed?.glyph || "builder");
-  const [color, setColor] = useState<string>(initialParsed?.color || "");
+  const [theme, setTheme] = useState<string>(initialParsed?.glyph || "rim");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const draftFace = useMemo(() => {
-    if (!initialParsed && theme === "builder" && !color) return bot.face;
-    return makeFace(theme, color);
-  }, [bot.face, color, initialParsed, theme]);
+    if (!initialParsed && theme === "rim") return bot.face;
+    return makeFace(theme, initialParsed?.color ?? "");
+  }, [bot.face, initialParsed, theme]);
 
-  const accentCss = faceAccentCss(draftFace);
-
-  const activeColorId = useMemo(() => {
-    if (color) return color;
-    const found = FACE_COLORS.find((c) => c.css === accentCss);
-    return found?.id ?? "blue";
-  }, [accentCss, color]);
+  const activeForm = botFormOf(theme);
 
   const save = async () => {
     const cleanName = name.trim();
@@ -921,29 +900,12 @@ function ProfileEditView({ task, onBack }: { task: Task; onBack: () => void }) {
         onPointerMove={followBotPointer}
         onPointerLeave={stopBotPointer}
       >
-        <span className="bento-avatar-box bento-avatar-hero" style={{ "--bento-face": accentCss } as CSSProperties}>
+        <span className="bento-avatar-box bento-avatar-hero" style={{ "--bento-face": "var(--live)" } as CSSProperties}>
           <BotFace face={draftFace} size={68} state="Idle" />
         </span>
-        <div className="bento-swatches">
-          {SWATCH_IDS.map((cid) => {
-            const c = FACE_COLORS.find((x) => x.id === cid)!;
-            const active = (color || "") === cid || (!color && accentCss === c.css);
-            return (
-              <Button
-                key={cid}
-                variant="ghost"
-                aria-label={cid}
-                aria-pressed={active}
-                className={`bento-sw${active ? " on" : ""}`}
-                style={{ "--bento-sw": c.css } as CSSProperties}
-                onClick={() => setColor(cid)}
-              />
-            );
-          })}
-        </div>
         <div className="bento-themes">
-          {COMPANION_THEMES.slice(0, 5).map((t) => {
-            const active = theme === t;
+          {BOT_FORM_THEMES.map((t) => {
+            const active = activeForm === botFormOf(t);
             return (
               <Button
                 key={t}
@@ -953,7 +915,7 @@ function ProfileEditView({ task, onBack }: { task: Task; onBack: () => void }) {
                 className={`bento-th${active ? " on" : ""}`}
                 onClick={() => setTheme(t)}
               >
-                <BotFace face={makeFace(t, activeColorId)} size={30} state="Idle" />
+                <BotFace face={makeFace(t, "")} size={30} state="Idle" />
               </Button>
             );
           })}
@@ -1242,7 +1204,6 @@ function WorkView({ task, autoAdd }: { task: Task; autoAdd?: boolean }) {
                     <span className="bento-li-s bento-sched">
                       <I.clock />
                       {cronText(j.cron)}
-                      {on && j.nextRunAt ? ` · ${tr("next {when}", { when: nextRunText(j.nextRunAt) })}` : ""}
                     </span>
                   </span>
                   <Switch checked={on} disabled={!mine} onCheckedChange={() => void toggleJob(task, j)} />
@@ -1920,7 +1881,14 @@ export function BotDetails({ task, stats, sheet, onClose, ask, initialView }: Bo
   const shipped = stats?.shipped ?? 0;
   const levelMeta = LEVEL_META[bot.level] ?? LEVEL_META[1];
   const hasChatGraph = chatGraph.available.length > 0;
-  const accentCss = faceAccentCss(bot.face);
+  const faceAlert = botAlertOf({
+    approval: task.approval,
+    pending: stats?.pending ?? task.pending,
+    limitFailed: task.limitFailed,
+    asking: task.asking,
+    needsYou: stats?.needsYou,
+  });
+  const accentCss = "var(--live)";
 
   const me = getMe();
   const teamAvatars = [
@@ -2018,7 +1986,7 @@ export function BotDetails({ task, stats, sheet, onClose, ask, initialView }: Bo
               onClick={mine ? handleTileClick("profile", undefined, "profile") : undefined}
             >
               <span className="bento-avatar-box" style={{ "--bento-face": accentCss } as CSSProperties}>
-                <BotFace face={bot.face} size={46} state={faceState} />
+                <BotFace face={bot.face} size={46} state={faceState} alert={faceAlert} />
               </span>
               <span className="bento-p-main">
                 <span className="bento-p-name">{bot.name}</span>

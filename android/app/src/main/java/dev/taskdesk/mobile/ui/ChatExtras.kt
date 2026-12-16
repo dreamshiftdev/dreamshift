@@ -1,7 +1,12 @@
 package dev.taskdesk.mobile.ui
 
 import dev.taskdesk.mobile.tr
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -167,19 +172,37 @@ fun BotTiles(b: BotStats, onOpen: () -> Unit) {
     }
 }
 
-/** Under a queued message (the agent has not read it yet): when the engine reads it, Send now (stop the turn and send it) and Cancel. */
+/** Under a queued message (the agent has not read it yet): Send now (stop the turn and send it), Edit (back into the
+ *  reply box), and Cancel. Only shows a status line when the chat is idle or the engine cannot read mid-turn. */
 @Composable
-fun QueuedBar(sendingNow: Boolean, liveQueue: Boolean = true, enabled: Boolean, onSendNow: () -> Unit, onCancel: () -> Unit) {
+fun QueuedBar(
+    sendingNow: Boolean,
+    liveQueue: Boolean = true,
+    busy: Boolean = true,
+    enabled: Boolean,
+    onSendNow: () -> Unit,
+    onEdit: (() -> Unit)? = null,
+    onCancel: () -> Unit,
+) {
     val p = LocalPalette.current
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (sendingNow) ShimmerText(tr("Sending now…"), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall)
-        else {
-            Text(
-                tr(if (liveQueue) "Reads this at the next step." else "Starts when this turn ends."),
-                style = MaterialTheme.typography.labelSmall,
-                color = p.inkMuted,
-            )
+    AnimatedVisibility(
+        visible = !sendingNow,
+        exit = fadeOut(tween(180)) + shrinkVertically(tween(180)),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (!busy || !liveQueue) {
+                Text(
+                    tr(if (!busy) "Waiting for the next turn." else "Starts when this turn ends."),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = p.inkMuted,
+                )
+            }
             TextButton(onClick = onSendNow, enabled = enabled) { Text(tr("Send now"), style = MaterialTheme.typography.labelMedium) }
+            if (onEdit != null) TextButton(
+                onClick = onEdit,
+                enabled = enabled,
+                modifier = Modifier.semantics { contentDescription = tr("Edit: back into the reply box, out of the queue") },
+            ) { Text(tr("Edit"), style = MaterialTheme.typography.labelMedium) }
             TextButton(onClick = onCancel, enabled = enabled) { Text(tr("Cancel"), style = MaterialTheme.typography.labelMedium) }
         }
     }

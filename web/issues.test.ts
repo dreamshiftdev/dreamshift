@@ -77,7 +77,7 @@ test('the sidebar count: my open ones only', () => {
   assert.equal(myOpenCount([], 'me'), 0);
 });
 
-import { addFieldsFor, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, displayChanged, dropFields, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, NO_LABEL, orderSorter, recentEnough, uniqueOrder, doneWindowOf, doneWindowMs, RECENT_DONE_MS } from './issues.ts';
+import { addFieldsFor, agentTodosOf, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, displayChanged, dropFields, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, NO_LABEL, orderSorter, recentEnough, uniqueOrder, doneWindowOf, doneWindowMs, RECENT_DONE_MS } from './issues.ts';
 
 // Display (Linear's): one Ordering key with a direction, fixed tie-breakers inside it.
 const rows = [
@@ -164,6 +164,12 @@ test('Grouping per layout, the drop into a board column, recent done ones, prope
   assert.equal(doneWindowMs('14d'), RECENT_DONE_MS);
   assert.ok(recentEnough(done(99), now, doneWindowMs('all')), 'all keeps every done one');
   assert.ok(recentEnough({ status: 'todo', updatedAt: 0 }, now, doneWindowMs('1d')), 'open ones show with any window');
+  // What AI agents may do with your to-dos (Settings › To-dos › AI agents): ask by default.
+  assert.equal(agentTodosOf(undefined), 'ask');
+  assert.equal(agentTodosOf('nope'), 'ask');
+  assert.equal(agentTodosOf('auto'), 'auto');
+  assert.equal(agentTodosOf('ask'), 'ask');
+  assert.equal(agentTodosOf('off'), 'off');
   assert.deepEqual(cleanHidden('labels,nope,due'), ['labels', 'due']);
   const def = { order: 'priority' as const, dir: 'asc' as const, listBy: 'status' as const, boardBy: 'who' as const, hidden: [] };
   assert.ok(!displayChanged(def));

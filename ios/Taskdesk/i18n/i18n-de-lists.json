@@ -699,5 +699,16 @@
   "Watch Sentry and the logs for new and rising errors. For each: find the root cause, open a fix PR with a test, and tell me at once when many users are hit.": "Beobachte Sentry und die Logs auf neue und zunehmende Fehler. Für jeden: finde die Ursache, öffne einen Fix-PR mit Test und sag mir sofort Bescheid, wenn viele Nutzer betroffen sind.",
   "Watch our competitors: pricing, features, launches, hiring and reviews. A short weekly note on what changed and what it means for us; at once when something big happens.": "Beobachte unsere Wettbewerber: Preise, Funktionen, Launches, Stellen und Bewertungen. Eine kurze Wochennotiz dazu, was sich geändert hat und was es für uns bedeutet; sofort, wenn etwas Großes passiert.",
   "What customers say, grouped into a ranked list of problems": "Was Kunden sagen, gruppiert zu einer Rangliste von Problemen",
-  "Working now": "Arbeitet gerade"
+  "Working now": "Arbeitet gerade",
+  "Appearance": "Darstellung",
+  "Dark": "Dunkel",
+  "Light": "Hell",
+  "System": "System",
+  "Add and edit to-dos": "To-dos anlegen und bearbeiten",
+  "Automatically": "Automatisch",
+  "AI agents add and edit to-dos you need to do on their own": "KI-Agenten legen To-dos, die du erledigen musst, selbstständig an und bearbeiten sie",
+  "Only when I ask": "Nur wenn ich es sage",
+  "AI agents add or edit your to-dos only when you tell them to or approve it": "KI-Agenten legen oder bearbeiten deine To-dos nur, wenn du es sagst oder zustimmst",
+  "Never": "Nie",
+  "AI agents can't add, edit or tick your to-dos": "KI-Agenten können deine To-dos nicht anlegen, bearbeiten oder abhaken"
 }

@@ -16,6 +16,8 @@ type Ev = { kind?: unknown; text?: unknown; by?: unknown; act?: unknown; at?: un
 export type HiddenRowOpts = {
   /** Whether the task is currently showing the login-expired limit banner. */
   limitLogin?: boolean;
+  /** Whether the task is currently showing any limit banner (`pending === 'limit' && status === 'input'`). */
+  limitBanner?: boolean;
 };
 
 /** Codex's own words about the flag Taskdesk sets (`--dangerously-bypass-hook-trust`), with or without backticks. */
@@ -26,10 +28,16 @@ export const isOwnFlagNotice = (text: unknown): boolean => typeof text === 'stri
 
 /** A login-expired status row (already shown by the login-expired limit banner when `limitLogin` is active). */
 const LOGIN_EXPIRED_STATUS = /\blogin expired\b|rejected the token of this Claude account/i;
+/** A status/error row already covered by the active limit banner (`limitNoModel`, `limitSignedOut`, `limitFailed`, `limitRemoved`, usage limit). */
+const LIMIT_BANNER_STATUS = /No AI model is connected yet\.|Switch the account or provider \(⇧A\) to go on\.|could not finish the turn:[\s\S]+Taskdesk goes on when another subscription has room\./;
+const LIMIT_BANNER_ERROR = /^The provider "[^"]+" of this task was removed\./;
 /** A raw authentication error echoed by the engine as an assistant row. */
 const AUTH_ERROR_ECHO = /^Failed to authenticate\b/i;
 
 export const isLoginExpiredStatus = (ev: Ev): boolean => ev.kind === 'status' && typeof ev.text === 'string' && LOGIN_EXPIRED_STATUS.test(ev.text);
+export const isLimitBannerNotice = (ev: Ev): boolean =>
+  (ev.kind === 'status' && typeof ev.text === 'string' && (LOGIN_EXPIRED_STATUS.test(ev.text) || LIMIT_BANNER_STATUS.test(ev.text))) ||
+  (ev.kind === 'error' && typeof ev.text === 'string' && LIMIT_BANNER_ERROR.test(ev.text));
 export const isAuthErrorEcho = (ev: Ev): boolean => ev.kind === 'assistant' && typeof ev.text === 'string' && AUTH_ERROR_ECHO.test(ev.text.trim());
 
 /** The labels of Taskdesk's message to the agent after a move at a usage limit (shared/items/noteitem.ts SYSTEM). */
@@ -82,7 +90,8 @@ function noteDupKey(ev: Ev): string | null {
 export function hiddenRow(ev: Ev, prev?: Ev | null, opts: HiddenRowOpts = {}, next?: Ev | null): boolean {
   if ((ev.kind === 'status' || ev.kind === 'error') && isOwnFlagNotice(ev.text)) return true;
   if (opts.limitLogin && isLoginExpiredStatus(ev)) return true;
-  if (isAuthErrorEcho(ev) && (opts.limitLogin || (next ? isLoginExpiredStatus(next) : false))) return true;
+  if (opts.limitBanner && isLimitBannerNotice(ev)) return true;
+  if (isAuthErrorEcho(ev) && (opts.limitLogin || opts.limitBanner || (next ? isLoginExpiredStatus(next) : false))) return true;
   if (prev) {
     const k = noteDupKey(ev);
     if (k && k === noteDupKey(prev)) return true;

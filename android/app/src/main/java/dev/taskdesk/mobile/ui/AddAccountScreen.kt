@@ -392,6 +392,14 @@ internal fun ProviderSignInBox(api: Api, provider: ProviderUsage, onCancel: (() 
         when {
             busy || (terminalId != null && (s == null || (s.url == null && !s.done))) -> Busy(tr("Getting the sign-in link…"))
             s != null && s.done && s.ok -> Busy(tr("Checking…"))
+            s != null && s.verify -> {
+                s.url?.let { u -> Button(onClick = { runCatching { uri.openUri(u) } }) { Text(tr("Open sign-in page")) } }
+                Text(tr("Verify your Google account in your browser (Google may ask you to scan a QR code with your phone), then check again."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = { start() }) { Text(tr("Check again")) }
+                    onCancel?.let { OutlinedButton(onClick = it) { Text(tr("Cancel")) } }
+                }
+            }
             s != null && s.done -> {
                 Text(s.error?.takeIf { it.isNotBlank() } ?: tr("The sign-in did not finish."), style = MaterialTheme.typography.bodySmall, color = p.danger)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

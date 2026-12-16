@@ -5,8 +5,11 @@ import { AUTO_MODEL, AUTO_PROVIDER, isAuto } from '../modelroute.ts';
 import os from 'node:os';
 import type { Router } from './router.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, allowedOrigin, json, readBody, route } from './router.ts';
-import { checkProviderAgain, googleVerificationAt, noteProviderStatus, providerLimitedUntil, resumeAfterSignIn, resumeLimited, resumeOnServerAccount } from '../runner.ts';
+import { checkProviderAgain, confirmGoogleVerification, googleVerificationAt, noteProviderStatus, providerLimitedUntil, resumeAfterSignIn, resumeLimited, resumeOnServerAccount } from '../runner.ts';
+import { GOOGLE_VERIFICATION } from '../antigravity.ts';
+import { plainText } from '../../web/termlinks.ts';
 import { agentSpec } from '../acpagents.ts';
+import { summarizeLimitOffers } from '../../web/limitOffers.ts';
 import { type Provider, type ProviderStatus, KINDS, accountsOf, orderedAccountsOf, shownProviders, baseIdOf, accountOf as providerAccount, addProvider, allModels, catalogExisting, clearDuplicateAccountLogin, demoPending, demoSignIn, duplicateAccountByEmail, forgetAccountEmail, getProvider, googleAccountEmail, invalidateProviderStatus, knownAccountEmails, mapLimit, providerCatalog, providerModels, keyCommand, listProviders, providerEmail, providerStatus, refreshSignInModels, removeProvider, updateProvider, takesCap, noteAccountEmail } from '../providers.ts';
 import { forgetProbe, openAgent } from '../acpprobe.ts';
 import {
@@ -174,7 +177,8 @@ async function findExistingEmailAccount(
   return null;
 }
 
-function completedLogin(p: Provider, person?: string | null) {
+function completedLogin(p: Provider, person?: string | null, verifiedThrough = 0) {
+  if (verifiedThrough > 0) confirmGoogleVerification(p, person ?? null, verifiedThrough);
   refreshSignInModels(p, person);
   if (p.kind === 'acp' && p.agent) forgetProbe(p.agent);
   void providerStatus(p, person).then(async (st) => {
@@ -189,8 +193,13 @@ function completedLogin(p: Provider, person?: string | null) {
       }
     }
     if (st.ready) duplicateNotices.delete(loginKey(person, p.id));
-    if (st.ready && !st.sharedFrom) asPerson(person, () => resumeAfterSignIn(p, person ?? null, st.usage));
+    if (st.ready && !st.sharedFrom) asPerson(person, () => resumeAfterSignIn(p, person ?? null, st.usage, verifiedThrough));
   }).catch((e) => console.warn('Provider sign-in status check failed', p.id, (e as Error).message));
+}
+
+function antigravityVerifiedOutput(output: string): boolean {
+  const body = plainText(output).split('\n').filter((l) => !/^\$ /.test(l)).join('\n');
+  return !GOOGLE_VERIFICATION.test(body) && /^Signed in to Antigravity\.\s*$/m.test(body);
 }
 
 const withLimit = (st: ProviderStatus, person: string | null | undefined): ProviderStatus => {
@@ -515,12 +524,18 @@ export function register(router: Router) {
           });
         const refresh = url.searchParams.get('refresh') === '1';
         const providers = foldAccounts(await mapLimit(listProviders(), 4, (p) => providerStatus(p, ctx.person, { cached: !refresh, refresh }).then((st) => withLimit(st, ctx.person))), ctx.person);
+        const subscriptions = subscriptionsShown(ctx.person).map((p) => p.id);
+        // Same order, exhaustion, remote-place, account and credit rules as the web limit banner.
+        const current = url.searchParams.get('offersFor');
+        if (current) {
+          return json(res, 200, { offers: summarizeLimitOffers(providers, current, subscriptions, Date.now(), url.searchParams.get('away') === '1') });
+        }
         return json(res, 200, {
           providers,
           // The one account across every agent that the next new task takes (web/inuse.ts): every screen shows only this.
           inUse: await inUseFor(providers, ctx.person),
           use: shownUse(getSettings().use),
-          subscriptions: subscriptionsShown(ctx.person).map((p) => p.id),
+          subscriptions,
           fallback: getSettings(ctx.person).fallback,
           switchModes: switchModes(ctx.person),
           preferredAccount: getSettings(ctx.person).preferredAccount,
@@ -785,7 +800,9 @@ export function register(router: Router) {
             cwd: who ? personHome(who) : os.homedir(),
             command,
             ...(account ? { account } : {}),
-            onExit: (code) => { if (code === 0) completedLogin(p, ctx.person); },
+            onExit: (code, output) => {
+              if (code === 0) completedLogin(p, ctx.person, p.kind === 'antigravity' && antigravityVerifiedOutput(output) ? Date.now() : 0);
+            },
           });
           // The phone apps follow it on GET …/login/<terminalId>; long past any sign-in, it is forgotten.
           providerLogins.set(terminalId, { person: ctx.person ?? null, provider: p.id, kind: p.kind });

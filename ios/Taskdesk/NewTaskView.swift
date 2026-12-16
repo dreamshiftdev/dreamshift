@@ -332,7 +332,7 @@ struct NewTaskView: View {
             CapsuleButton(tr("Delete"), danger: true) { withAnimation { voiceOutbox.discard(it.id) } }
             CapsuleButton(tr("Send"), primary: true) {
                 guard let n = it.newTask else { return }
-                store.add(pendingTask(id: it.taskId, text: it.typed, voice: true, cwd: n.cwd, place: n.place ?? "", incognito: n.incognito))
+                store.start(pendingTask(id: it.taskId, text: it.typed, voice: true, cwd: n.cwd, place: n.place ?? "", incognito: n.incognito))
                 voiceOutbox.retry(it.id, store: store)
                 dismiss()
                 onCreated(it.taskId)
@@ -374,7 +374,7 @@ struct NewTaskView: View {
         if let file {
             let st = store
             took = nil
-            store.add(t)
+            store.start(t)
             dismiss()
             onCreated(id)
             Task {
@@ -388,19 +388,21 @@ struct NewTaskView: View {
         }
         guard let api = store.api else { return }
         took = nil
-        store.add(t)
+        store.start(t)
         dismiss()
         onCreated(id)
         Task {
             do {
                 let full = await files.composeWhenReady(text)
-                _ = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito,
+                let created = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito,
                                        provider: pick?.provider, model: pick?.model, traits: picks, projectId: projectId)
+                store.finishStarting(id, task: created)
                 if projectId != nil { store.projectsDue() }
                 _ = await store.refresh()
             } catch {
                 // The answer may be what got lost: when the server knows the id, the task did start.
                 if await api.taskExists(id) == true {
+                    store.finishStarting(id)
                     _ = await store.refresh()
                     return
                 }
@@ -798,6 +800,7 @@ struct AppView: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
+    @AppStorage(AppTheme.key) private var appThemeRaw = AppTheme.system.rawValue
     @AppStorage(LinkOpening.whereKey) private var linksWhere = ""
     @AppStorage(Haptics.key) private var haptics = true
     @AppStorage(SideHide.key) private var hiddenSectionsRaw = ""
@@ -813,6 +816,11 @@ struct AppView: View {
                 Picker(tr(A.language), selection: Binding(get: { l10n.lang }, set: { l in Task { await setLanguage(l) } })) {
                     Text("English").tag(Lang.en) // i18n-ignore: a language's own name, the same in every language
                     Text("Deutsch").tag(Lang.de) // i18n-ignore
+                }
+                Picker(tr(A.appearance), selection: Binding<AppTheme>(get: { AppTheme(rawValue: appThemeRaw) ?? .system }, set: { appThemeRaw = $0.rawValue })) {
+                    Text(tr("System")).tag(AppTheme.system)
+                    Text(tr("Light")).tag(AppTheme.light)
+                    Text(tr("Dark")).tag(AppTheme.dark)
                 }
                 if store.pairing != nil, store.pairing?.isDemo != true { FeatureSwitch(id: "developer") }
                 // clipboard_set (server/clipboard.ts): on all the person's devices; this phone copies while the app is open.

@@ -623,6 +623,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             reportTimeZone(p, api)
             listEtag = etag
             if (got != null) {
+                // Once the server lists a task this phone started, it is no longer starting.
+                got.forEach { starting.remove(it.id) }
                 // Archived tasks stay only when this run loaded them in pages (an old saved list may have stale ones).
                 val list = TaskListMerge.loaded(if (archiveStarted) tasks.value.filter { it.id !in starting } else emptyList(), got)
                 tasks.value = withStarting(list)
@@ -635,7 +637,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             val list = tasks.value
             // The open chat's news is seen: mark it read with every load, not only when it opened (#1106).
             openTask.value?.let { id -> list.firstOrNull { it.id == id }?.takeIf { Unread.seeOpen(it, viewer.person ?: "", id in starting) }?.let { markSeen(it, false) } }
-            openTask.value?.takeIf { it !in starting || list.any { t -> t.id == it } }?.let { id ->
+            openTask.value?.takeIf { NewTaskRules.canRead(it, starting.keys) }?.let { id ->
                 // A notification can outlive the task's place on the active list. Ask for that one task
                 // before loading its chat, so an archived task still has a title and working controls.
                 if (list.none { it.id == id }) {
@@ -785,6 +787,58 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** The model's options of a task (reasoning, speed, …): the whole set of picks, {} = the model's defaults. */
     fun setTraits(id: String, traits: Map<String, kotlinx.serialization.json.JsonPrimitive>) {
         action(id, "traits", mapOf("traits" to traits))
+    }
+
+    /** Automatic's mode for this task only (`economy`, `balanced`, `quality`; POST /api/tasks/:id/route-mode). */
+    fun setRouteMode(id: String, mode: String) {
+        tasks.value = tasks.value.map { if (it.id == id && it.route != null) it.copy(route = it.route.copy(mode = mode)) else it }
+        action(id, "route-mode", mapOf("mode" to mode))
+    }
+
+    /** Continues a limited chat on another ready provider (POST /api/tasks/:id/model with model ""). */
+    fun continueOn(id: String, offer: dev.taskdesk.mobile.api.LimitOffer, done: (Boolean) -> Unit) {
+        act(id, "model", mapOf("provider" to offer.id, "model" to "")) { ok ->
+            if (ok) toast.value = Toast(tr("Switched to {name}", "name" to offer.name))
+            done(ok)
+        }
+    }
+
+    /** Linear issues mentioned in this chat (GET /api/tasks/:id/linear). */
+    suspend fun linearIssues(id: String): List<dev.taskdesk.mobile.api.LinearIssue> {
+        val p = pairing.value?.takeUnless { it.isDemo } ?: return emptyList()
+        return runCatching { Api(p).linearIssues(id) }.getOrDefault(emptyList())
+    }
+
+    /** Ready providers offered to continue a limited chat (GET /api/providers?offersFor=...). */
+    suspend fun limitOffers(provider: String?, away: Boolean): List<dev.taskdesk.mobile.api.LimitOffer> {
+        val p = pairing.value?.takeUnless { it.isDemo } ?: return emptyList()
+        return runCatching { Api(p).limitOffers(provider, away) }.getOrDefault(emptyList())
+    }
+
+    /** The latest unanswered, unclosed question card of a priority task, for Quick answer on the heads-up banner. */
+    suspend fun openAskOf(taskId: String): Pair<String, String?>? {
+        val p = pairing.value ?: return null
+        val evs = runCatching { Api(p).events(taskId) }.getOrNull() ?: return null
+        for (i in evs.lastIndex downTo 0) {
+            val e = evs[i]
+            if (e.kind == "ask" && e.answered != true && e.closed == null) return e.id to e.question
+            if (e.kind == "done" || e.kind == "error") return null
+        }
+        return null
+    }
+
+    /** Sends a quick answer directly from the priority heads-up banner (web/Peek.tsx). */
+    suspend fun quickAnswer(t: TaskItem, text: String, askId: String): String? {
+        val p = pairing.value ?: return tr("Offline")
+        return try {
+            Api(p).reply(t.id, text, mode = "continue", askId = askId)
+            laterHeadsUp()
+            toast.value = Toast(tr("Sent to {title}.", "title" to t.title))
+            refresh()
+            null
+        } catch (e: Exception) {
+            e.message ?: tr("Could not send")
+        }
     }
 
     /** False until the first model list answered (or failed): an empty picker before it means "still loading". */

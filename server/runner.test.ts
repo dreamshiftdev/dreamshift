@@ -2091,7 +2091,7 @@ test('external verification resumes after the exact subscription becomes ready, 
 });
 
 test('Google can list models throughout verification: wait for a successful prompt from that account', async () => {
-  const { checkWaitingSignIns, resumeAfterSignIn } = await import('./runner.ts');
+  const { checkWaitingSignIns, confirmGoogleVerification, googleVerificationAt, resumeAfterSignIn } = await import('./runner.ts');
   const { addProvider, removeProvider } = await import('./providers.ts');
   const p = addProvider({ kind: 'antigravity' });
   const t = ownTask('sam');
@@ -2121,6 +2121,12 @@ test('Google can list models throughout verification: wait for a successful prom
     assert.equal(attempts, 2);
     assert.ok(!store.getTask(t.id)?.limitSignedOut);
     await until('the test turn ends', () => !store.getTask(t.id)?.busy);
+    wait(10);
+    assert.equal(googleVerificationAt(p, 'sam'), 10);
+    confirmGoogleVerification(p, 'sam', 9);
+    assert.equal(googleVerificationAt(p, 'sam'), 10);
+    confirmGoogleVerification(p, 'sam', 10);
+    assert.equal(googleVerificationAt(p, 'sam'), 0);
   } finally {
     removeProvider(p.id);
   }

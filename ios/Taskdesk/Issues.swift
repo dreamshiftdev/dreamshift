@@ -205,6 +205,15 @@ enum IssueRules {
     static func doneWindow(_ v: String?) -> (id: String, ms: Double, name: String, only: String) {
         doneWindows.first { $0.id == v } ?? doneWindows[2]
     }
+    /// What AI agents may do with the person's own to-dos (Settings › To-dos › AI agents; web/issues.ts AGENT_TODO_MODES).
+    static let agentTodoModes: [(id: String, name: String, tip: String)] = [
+        ("auto", "Automatically", "AI agents add and edit to-dos you need to do on their own"), // i18n-ignore: tr() where shown
+        ("ask", "Only when I ask", "AI agents add or edit your to-dos only when you tell them to or approve it"), // i18n-ignore: tr() where shown
+        ("off", "Never", "AI agents can't add, edit or tick your to-dos"), // i18n-ignore: tr() where shown
+    ]
+    static func agentTodos(_ v: String?) -> (id: String, name: String, tip: String) {
+        agentTodoModes.first { $0.id == v } ?? agentTodoModes[1]
+    }
     /// Done shows the last 14 days (or the person's window) unless "Show older" (web/Issues.tsx recentDone).
     static func recentDone(_ i: Issue, now: Double = Date().timeIntervalSince1970 * 1000, windowMs: Double = 14 * 86_400_000) -> Bool { now - (i.doneAt ?? i.updatedAt) < windowMs }
     /// Open ones always; done and won't do for 14 days or the window (web/issues.ts recentEnough).

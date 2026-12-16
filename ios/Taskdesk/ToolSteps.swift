@@ -221,19 +221,6 @@ enum ToolSteps {
     }
 }
 
-/// Lines added and removed by an edit (or a group of steps).
-private struct DiffStat: View {
-    let added: Int
-    let removed: Int
-    var body: some View {
-        HStack(spacing: 4) {
-            if added > 0 { Text("+\(added)").foregroundStyle(.green) }
-            if removed > 0 { Text("−\(removed)").foregroundStyle(Palette.danger) }
-        }
-        .font(.caption.monospacedDigit())
-    }
-}
-
 /// A subagent's progress after its step's label; its time goes on each second while it runs.
 private struct SubMeta: View {
     let sub: StepSub
@@ -251,10 +238,27 @@ private struct SubMeta: View {
     }
 }
 
+/// Lines added and removed by an edit (or a group of steps), shown in developer view only.
+private struct DiffStat: View {
+    let added: Int
+    let removed: Int
+    var body: some View {
+        if added > 0 || removed > 0 {
+            HStack(spacing: 4) {
+                if added > 0 { Text("+\(added)").foregroundStyle(Palette.live) }
+                if removed > 0 { Text("−\(removed)").foregroundStyle(Palette.danger) }
+            }
+            .font(.caption.monospacedDigit())
+            .fixedSize()
+        }
+    }
+}
+
 /// One step: closed, its icon and label; tap to see its arguments, command and output.
 struct ToolStepRow: View {
     let event: ChatEvent
     var live = false
+    var developer = false
     @State private var open = false
 
     var body: some View {
@@ -268,7 +272,7 @@ struct ToolStepRow: View {
                         .foregroundStyle(failed ? Palette.danger : Palette.inkFaint)
                     Text(ToolSteps.label(event)).font(.body).lineLimit(1)
                     if running { Dot(tone: .ok, size: .sm) }
-                    DiffStat(added: event.added ?? 0, removed: event.removed ?? 0)
+                    if developer { DiffStat(added: event.added ?? 0, removed: event.removed ?? 0) }
                     if let sub = event.sub { SubMeta(sub: sub) }
                     if failed { Dot(tone: .bad, size: .sm) }
                 }
@@ -319,31 +323,6 @@ struct ToolStepRow: View {
                     .padding(8).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 6))
             }
-            if let code = ToolSteps.exitCode(event), code != 0 {
-                Text(tr("exit {code}", ["code": code]))
-                    .font(.caption.monospaced().weight(.medium))
-                    .foregroundStyle(Palette.danger)
-            }
-            if let diff = ToolSteps.inlineDiff(event) {
-                switch diff {
-                case .tooLarge:
-                    Text(tr("Open on desktop to view the full diff"))
-                        .font(.caption)
-                        .foregroundStyle(Palette.inkFaint)
-                case .lines(let lines):
-                    VStack(alignment: .leading, spacing: 1) {
-                        ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
-                            Text((l.added ? "+ " : "− ") + l.text)
-                                .font(.caption.monospaced())
-                                .foregroundStyle(l.added ? Palette.live : Palette.danger)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 6).padding(.vertical, 1)
-                                .background((l.added ? Palette.live : Palette.danger).opacity(0.08))
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                }
-            }
             if let summary = event.sub?.summary, !summary.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(tr("Subagent result")).font(.caption).foregroundStyle(Palette.inkFaint)
@@ -367,20 +346,23 @@ struct ToolStepRow: View {
 struct ToolGroup: View {
     let tools: [ChatEvent]
     var live = false
+    var developer = false
     @State private var open = false
     @ObservedObject private var l10n = L10n.shared
 
     var body: some View {
         if tools.count == 1, let only = tools.first {
-            ToolStepRow(event: only, live: live)
+            ToolStepRow(event: only, live: live, developer: developer)
         } else {
+            let added = tools.reduce(0) { $0 + ($1.added ?? 0) }
+            let removed = tools.reduce(0) { $0 + ($1.removed ?? 0) }
             VStack(alignment: .leading, spacing: 4) {
                 Button { withAnimation(.snappy) { open.toggle() } } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
                         Text(title).font(.callout).lineLimit(1)
                         if working { Dot(tone: .ok, size: .sm) }
-                        DiffStat(added: tools.reduce(0) { $0 + ($1.added ?? 0) }, removed: tools.reduce(0) { $0 + ($1.removed ?? 0) })
+                        if developer { DiffStat(added: added, removed: removed) }
                         if tools.contains(where: ToolSteps.failed) { Dot(tone: .bad, size: .sm) }
                     }
                     .foregroundStyle(working ? Palette.inkMuted : Palette.inkFaint)
@@ -391,7 +373,7 @@ struct ToolGroup: View {
                 if open {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(Array(tools.enumerated()), id: \.element.id) { i, t in
-                            ToolStepRow(event: t, live: live && i == tools.count - 1)
+                            ToolStepRow(event: t, live: live && i == tools.count - 1, developer: developer)
                         }
                     }
                     .padding(.leading, 15)

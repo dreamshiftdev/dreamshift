@@ -69,3 +69,13 @@ test('consecutive duplicate system/status notes collapse into one row', () => {
   const p2 = { id: 'p2', at: 301, kind: 'user', by: 'person', text: 'Continue.' };
   assert.deepEqual(shownRows([inbox1, inbox2, s1, s2, p1, p2]).map((e) => e.id), ['i1', 's1', 'p1', 'p2']);
 });
+
+test('other limit banners (no-model, usage limit, failed, removed) suppress matching status/error rows', () => {
+  const noModel = { id: 'nm', at: 10, kind: 'status', text: 'No AI model is connected yet. Connect one in Settings › AI providers (⇧A), then reply to go on.' };
+  const usage = { id: 'ul', at: 20, kind: 'status', text: 'Claude hit its usage limit. Switch the account or provider (⇧A) to go on.' };
+  const failed = { id: 'fl', at: 30, kind: 'status', text: 'Codex could not finish the turn: 500 error. Taskdesk goes on when another subscription has room.' };
+  const removed = { id: 'rm', at: 40, kind: 'error', text: 'The provider "Custom" of this task was removed. Pick another model: ⌘⇧M (⌘K → Model…).' };
+  const ok = { id: 'ok', at: 50, kind: 'assistant', text: 'Here is what I checked.' };
+  assert.deepEqual(shownRows([noModel, usage, failed, removed, ok], { limitBanner: true }).map((e) => e.id), ['ok']);
+  assert.deepEqual(shownRows([noModel, usage, failed, removed, ok], { limitBanner: false }).map((e) => e.id), ['nm', 'ul', 'fl', 'rm', 'ok']);
+});

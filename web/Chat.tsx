@@ -4,7 +4,7 @@ import { expression } from "./botface.ts";
 import { ariaKeys } from "./keys.ts";
 import { botTitleText } from "./botface.ts";
 import { ChatGraph, useChatGraph } from "./BotGoal.tsx";
-import { BotFace, followBotPointer, stopBotPointer } from "./BotFace.tsx";
+import { botAlertOf, BotFace, followBotPointer, stopBotPointer } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { dropRef, goneRefs, imageRef, insertRef, refParts, splitAttachments } from "./imagerefs.ts";
 import { DictationState, HoldBar, useDictationBox, useHoldMark, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceRetryKey } from "./Voice.tsx";
@@ -13,7 +13,7 @@ import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { newMarkIndex, readSeen, saveSeen, seenNow } from "./newmark.ts";
 import { workingText } from "./working.ts";
-import { automationSummary } from "../shared/items/originsummary.ts";
+import { automationSummary, errorSummary } from "../shared/items/originsummary.ts";
 import { canResume, TaskActions } from "./optimistic.ts";
 import {
   api,
@@ -1041,33 +1041,46 @@ function PageCard({ ev }: { ev: Ev<"activity"> }) {
   );
 }
 
-function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void; taskId: string; events?: ChatEvent[] }) {
-  const tr = useT();
-  // A clipped activity line shows its whole text in a tip; a line that fits needs none.
-  const [clipped, setClipped] = useState(false);
-  const textRef = useRef<HTMLSpanElement>(null);
+/** True when the measured element overflows its single-line box horizontally; re-checks on resize while folded (`enabled`). */
+function useLineOverflow(dep: string, enabled: boolean): [(el: HTMLElement | null) => void, boolean] {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const [over, setOver] = useState(false);
   useEffect(() => {
-    const el = textRef.current;
-    if (!el) return;
-    const check = () => setClipped(el.scrollWidth > el.clientWidth + 1);
+    if (!enabled || !el) return;
+    const check = () => {
+      if (!el.isConnected || el.clientWidth === 0) return;
+      setOver(el.scrollWidth > el.clientWidth + 1);
+    };
     check();
     const ro = new ResizeObserver(check);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [ev.text, ev.ref?.title, ev.who]);
+  }, [el, dep, enabled]);
+  return [setEl, over];
+}
+
+function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void; taskId: string; events?: ChatEvent[] }) {
+  const tr = useT();
   if (ev.act === "page" && ev.url) return <PageCard ev={ev} />;
   if (ev.act === "widget" && ev.html) return <WidgetCard id={ev.id} taskId={taskId} title={ev.title ?? tr("Visual")} html={ev.html} folded={ev.folded} aspect={ev.aspect} at={ev.at} versions={widgetVersions(events ?? [], ev.title ?? "Visual")} url={ev.url} />;
+  return <ActivityLine ev={ev} onOpenTask={onOpenTask} />;
+}
+
+function ActivityLine({ ev, onOpenTask }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void }) {
+  const tr = useT();
+  const [open, setOpen] = useState(false);
   // The server's item (web/activityitem.ts); an event it sent before it had one gets it here.
   const it = ev.icon ? ev : { ...ev, ...activityItem(ev) };
   const Icon = it.icon && Object.hasOwn(ACT_ICON, it.icon) ? ACT_ICON[it.icon] : I.clock;
   const t = (k: string, v?: Record<string, string>) => tr(k, v);
   const text = it.labelKey ? partText({ key: it.labelKey, vars: it.labelVars, subs: it.labelSubs }, t) : serverText(ev.text);
   const who = it.whoKey ? tr(it.whoKey, it.whoVars) : ev.who && serverText(ev.who);
-  const full = [text, who || "", ev.ref ? serverText(ev.ref.title) : ""].filter(Boolean).join(" ");
-  return (
-    <div className="act-row" data-act={ev.act}>
-      <span className="act-ico"><Icon /></span>
-      <span className="act-text" ref={textRef} data-tip={clipped ? full : undefined}>
+  const [textRef, over] = useLineOverflow(`${text}|${who ?? ""}|${ev.ref?.title ?? ""}`, !open);
+  const expandable = over || open;
+  const content = (
+    <>
+      <span className="act-ico" aria-hidden><Icon /></span>
+      <span className="act-text" ref={textRef}>
         {text}
         {ev.ref && (
           <>
@@ -1078,11 +1091,36 @@ function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; o
           </>
         )}
         {who && <span className="act-who"> {who}</span>}
+        <time className="act-time" dateTime={new Date(ev.at).toISOString()} title={new Date(ev.at).toLocaleString(uiLocale())}>
+          {actTime(ev.at)}
+        </time>
       </span>
-      <time className="act-time" dateTime={new Date(ev.at).toISOString()} title={new Date(ev.at).toLocaleString(uiLocale())}>
-        {actTime(ev.at)}
-      </time>
-    </div>
+    </>
+  );
+  if (!expandable) {
+    return (
+      <div className="act-row" data-act={ev.act}>
+        {content}
+      </div>
+    );
+  }
+  if (ev.ref) {
+    return (
+      <Collapsible open={open} onOpenChange={setOpen} className={`act-row expandable${open ? " open" : ""}`} data-act={ev.act}>
+        {content}
+        <CollapsibleTrigger className="act-more" aria-label={tr(open ? "Hide details" : "Show details")}>
+          <span className="chev" aria-hidden><I.chevron /></span>
+        </CollapsibleTrigger>
+      </Collapsible>
+    );
+  }
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className={`act-row expandable${open ? " open" : ""}`} data-act={ev.act}>
+      <CollapsibleTrigger className="act-trigger">
+        {content}
+        <span className="chev" aria-hidden><I.chevron /></span>
+      </CollapsibleTrigger>
+    </Collapsible>
   );
 }
 
@@ -1156,24 +1194,17 @@ function AutomationRow({ ev, jobName, onOpenSchedule }: { ev: Ev<"user">; jobNam
   );
 }
 
-function AgentSentRow({ ev, taskTitle, taskId, onOpenTask }: { ev: Ev<"user">; taskTitle: string; taskId?: string; onOpenTask?: (id: string) => boolean | void }) {
+function AgentSentRow({ ev, taskTitle }: { ev: Ev<"user">; taskTitle: string }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const body = ev.text.replace(AGENT_NOTE_RE, "").trim() || ev.text;
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="origin-agent" data-ev={ev.id}>
-      <div className="origin-agent-bar">
-        <CollapsibleTrigger className="origin-agent-trigger">
-          <span className="tstep-ico" aria-hidden><I.bot /></span>
-          <span>{tr("From {title}", { title: taskTitle })}</span>
-          <span className="chev"><I.chevron /></span>
-        </CollapsibleTrigger>
-        {taskId && onOpenTask && (
-          <UiButton type="button" variant="link" size="sm" onClick={() => onOpenTask(taskId)}>
-            {tr("Open task")}
-          </UiButton>
-        )}
-      </div>
+    <Collapsible open={open} onOpenChange={setOpen} className={`origin-agent${open ? " open" : ""}`} data-ev={ev.id}>
+      <CollapsibleTrigger className="origin-agent-trigger">
+        <span className="note-ico" aria-hidden><I.bot /></span>
+        <span className="origin-agent-label">{tr("Received a message from {title}", { title: taskTitle })}</span>
+        <span className="chev"><I.chevron /></span>
+      </CollapsibleTrigger>
       <CollapsibleContent className="origin-agent-body">
         <Md text={body} />
       </CollapsibleContent>
@@ -1187,31 +1218,49 @@ function noticeActionLabel(key: NoticeAction["key"], tr: ReturnType<typeof useT>
     case "switchAccount": return tr("Switch account");
     case "signIn": return tr("Sign in");
     case "move": return tr("Move task");
+    case "prioritize": return tr("Prioritize");
   }
 }
 
 /** Taskdesk's own line in the chat (web/noteitem.ts): a status line, an error, or the message Taskdesk sent the agent
- *  in the person's place (only its first line). One line at body size with its icon; a warning and an error in their
- *  color. Its text from the server's key in the person's language; a text without a key as it came. */
+ *  in the person's place. Always strictly one line when folded; if shortened (e.g. a verbose error) or clipped by the
+ *  viewport, a chevron lets the person expand the full text. */
 function NoteRow({ ev, canAct = false, onAction }: { ev: Ev<"status"> | Ev<"error"> | Ev<"user">; canAct?: boolean; onAction?: (a: NoticeAction) => void }) {
   const tr = useT();
   const [acted, setActed] = useState(false);
+  const [open, setOpen] = useState(false);
   const fallback = ev.kind === "user" ? { icon: "retry" as const, tone: "info" as const } : ev.kind === "error" ? { icon: "danger" as const, tone: "danger" as const } : { icon: "info" as const, tone: "info" as const };
   const tone = ev.tone ?? fallback.tone;
   const Icon = NOTE_ICON[ev.icon ?? fallback.icon] ?? I.info;
-  const text = ev.labelKey ? noteText(ev, (k, v) => tr(k, v)) : serverText(ev.text);
+  const raw = ev.labelKey ? noteText(ev, (k, v) => tr(k, v)) : serverText(ev.text);
+  const fullText = ev.kind === "user" ? raw.split("\n")[0] : raw;
+  const foldedText = ev.kind === "error" && !ev.labelKey ? errorSummary(fullText) || fullText : fullText.split("\n")[0];
+  const hasDetail = foldedText !== fullText;
+  const [textRef, over] = useLineOverflow(foldedText, !open);
+  const expandable = hasDetail || over || open;
   const action = ev.item?.type === "notice" ? ev.item.action : undefined;
   const showAction = !!(action && canAct && !acted && onAction);
+  const lineText = open && !hasDetail ? fullText : foldedText;
   return (
-    <div className={`note-row ${tone}${showAction ? " has-action" : ""}`} role={tone === "danger" ? "alert" : undefined} data-ev={ev.id}>
-      {showAction && action && onAction ? (
-        <>
+    <Collapsible open={open} onOpenChange={setOpen} disabled={!expandable} className={`note-row ${tone}${showAction ? " has-action" : ""}${expandable ? " expandable" : ""}${open ? " open" : ""}`} role={tone === "danger" ? "alert" : undefined} data-ev={ev.id}>
+      <div className="note-head">
+        {expandable ? (
+          <CollapsibleTrigger className="note-trigger">
+            <span className="note-ico" aria-hidden>
+              <Icon />
+            </span>
+            <span className="note-text" ref={textRef}>{lineText}</span>
+            <span className="chev" aria-hidden><I.chevron /></span>
+          </CollapsibleTrigger>
+        ) : (
           <span className="note-main">
             <span className="note-ico" aria-hidden>
               <Icon />
             </span>
-            <span className="note-text">{ev.kind === "user" ? text.split("\n")[0] : text}</span>
+            <span className="note-text" ref={textRef}>{lineText}</span>
           </span>
+        )}
+        {showAction && action && onAction && (
           <Button
             variant="outline"
             size="sm"
@@ -1223,16 +1272,14 @@ function NoteRow({ ev, canAct = false, onAction }: { ev: Ev<"status"> | Ev<"erro
           >
             {noticeActionLabel(action.key, tr)}
           </Button>
-        </>
-      ) : (
-        <>
-          <span className="note-ico" aria-hidden>
-            <Icon />
-          </span>
-          <span className="note-text">{ev.kind === "user" ? text.split("\n")[0] : text}</span>
-        </>
+        )}
+      </div>
+      {hasDetail && (
+        <CollapsibleContent className="note-detail">
+          {fullText}
+        </CollapsibleContent>
       )}
-    </div>
+    </Collapsible>
   );
 }
 
@@ -1684,7 +1731,6 @@ export function Chat(props: {
   onToggleSidePanel?: () => void;
   /** Server mode: a button for the server browser's live view (⇧B), like on the iPhone; the globe (Chrome next to Taskdesk) stays. */
   onServerBrowser?: () => void;
-  next?: { keys: string; left: number; run: () => void };
   onSwitchAccount: () => void;
   /** Multiplayer: the task whose agent (or workflow) started this one. */
   parent?: { id: string; title: string };
@@ -2607,6 +2653,42 @@ export function Chat(props: {
     }
     return false;
   }, [events, task.busy, task.turnStartedAt]);
+  const showLimitCard = task.pending === "limit" && task.status === "input";
+  const waitingRoom = !!task.placeWait && !task.busy;
+  const { activeNoticeIds, hasPrioritizeNotice } = useMemo(() => {
+    const out = new Set<string>();
+    let addedPrioritize = false;
+    if (task.busy || !events?.length) return { activeNoticeIds: out, hasPrioritizeNotice: false };
+    let sawTurn = false;
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i];
+      if (e.kind === "user" || e.kind === "assistant") {
+        sawTurn = true;
+        if (!waitingRoom || addedPrioritize) break;
+        continue;
+      }
+      if ((e.kind === "status" || e.kind === "error") && e.item?.type === "notice" && e.item.action) {
+        const k = e.item.action.key;
+        if (k === "prioritize") {
+          if (waitingRoom && !addedPrioritize) {
+            out.add(e.id);
+            addedPrioritize = true;
+          }
+          continue;
+        }
+        if (sawTurn) continue;
+        if (showLimitCard && (k === "switchAccount" || k === "signIn")) continue;
+        out.add(e.id);
+      }
+    }
+    return { activeNoticeIds: out, hasPrioritizeNotice: addedPrioritize };
+  }, [events, task.busy, showLimitCard, waitingRoom]);
+  const handleNoticeAction = (a: NoticeAction) => {
+    if (a.key === "retry" && a.arg) void props.onReply(a.arg, "continue");
+    else if (a.key === "switchAccount" || a.key === "signIn") props.onSwitchAccount();
+    else if (a.key === "move") props.onMoveTask?.();
+    else if (a.key === "prioritize") void api.startNow(task.id).catch((e: Error) => flashNote(e.message));
+  };
   // What runs now (streamed text, the Working line): at the end of the stream, so below an Explain's rows.
   const liveRows = (
     <>
@@ -2653,10 +2735,10 @@ export function Chat(props: {
             </UiButton>
           </div>
         )}
-        {!task.busy && task.status === "working" && (
+        {!task.busy && task.status === "working" && !(task.placeWait && hasPrioritizeNotice) && (
           <div className="working">
             <span className={botStarting ? undefined : "td-shimmer-text"}>{task.placeWait ? tr("Waiting for room…") : botStarting ? tr("Preparing first steps…") : turnStarting ? tr("Starting…") : tr("Waiting for the orchestrator…")}</span>
-            {/* Start now right at the waiting line, as on the phones (their working line); the header chip may be out of view. */}
+            {/* Start now right at the waiting line when no Waiting for room notice already shows Prioritize above it. */}
             {task.placeWait && <StartNowButton taskId={task.id} inline />}
           </div>
         )}
@@ -2675,7 +2757,7 @@ export function Chat(props: {
     const filesEl = files?.length ? (
       <button /* design-lint: allow inline turn files summary row */
         type="button"
-        className="turn-files-line"
+        className="turn-files-line dev-only"
         onClick={() => props.onOpenChanges?.()}
         disabled={!props.onOpenChanges}
         title={files.join("\n")}
@@ -2705,26 +2787,6 @@ export function Chat(props: {
       body
     );
   };
-  const showLimitCard = task.pending === "limit" && task.status === "input";
-  const activeNoticeIds = useMemo(() => {
-    const out = new Set<string>();
-    if (task.busy || !events?.length) return out;
-    for (let i = events.length - 1; i >= 0; i--) {
-      const e = events[i];
-      if (e.kind === "user" || e.kind === "assistant") break;
-      if ((e.kind === "status" || e.kind === "error") && e.item?.type === "notice" && e.item.action) {
-        const k = e.item.action.key;
-        if (showLimitCard && (k === "switchAccount" || k === "signIn")) continue;
-        out.add(e.id);
-      }
-    }
-    return out;
-  }, [events, task.busy, showLimitCard]);
-  const handleNoticeAction = (a: NoticeAction) => {
-    if (a.key === "retry" && a.arg) void props.onReply(a.arg, "continue");
-    else if (a.key === "switchAccount" || a.key === "signIn") props.onSwitchAccount();
-    else if (a.key === "move") props.onMoveTask?.();
-  };
   /** `after`: a row that belongs under an agent text (its turn's "N files changed"), before the text's Archive button. */
   const renderItem = (it: ChatItem, after?: ReactNode): ReactNode => {
   if (it.type === "turn") return <TurnFold key={it.id} turn={it} taskId={task.id} setupSession={props.setupSession}>{(inner) => inner.map((x) => renderItem(x))}</TurnFold>;
@@ -2734,7 +2796,6 @@ export function Chat(props: {
         key={it.id}
         tools={it.tools}
         live={task.busy && it === lastItem}
-        onOpenDiff={props.onOpenDiff}
       />
     );
   const ev = it.ev;
@@ -2752,7 +2813,7 @@ export function Chat(props: {
       }
       if (origin?.kind === "agent") {
         const title = agentSenderTitle(ev.text, tr("another task"));
-        return <AgentSentRow key={ev.id} ev={ev} taskTitle={title} taskId={origin.taskId} onOpenTask={props.onOpenTask} />;
+        return <AgentSentRow key={ev.id} ev={ev} taskTitle={title} />;
       }
       if (ev.by === "system") return <NoteRow key={ev.id} ev={ev} />;
       const author = isMultiplayer() && ev.by === "person" ? authorOf(ev, task) : undefined;
@@ -2810,22 +2871,31 @@ export function Chat(props: {
               </IconButton>}
           </div>
         )}
-        {ev.queued && !ev.sendingNow && !sendingNow.has(ev.id) && live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (
-          <div className="queued-bar">
-            <span className="queued-note">{liveQueue ? tr("Reads this at the next step.") : tr("Starts when this turn ends.")}</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="queued-send"
-              onClick={() => stable.sendNow(ev.id)}
-              tip={liveQueue
-                ? tr("Reads this at the next step. Send now stops its current step and sends this at once")
-                : tr("Starts when this turn ends. Send now stops its current step and sends this at once")}
-            >
-              {tr("Send now")}
-            </Button>
-          </div>
-        )}
+        {ev.queued && live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (() => {
+          const sending = !!(ev.sendingNow || sendingNow.has(ev.id));
+          return (
+            <div className={`queued-bar${sending ? " sending" : ""}`} aria-hidden={sending || undefined}>
+              {(!task.busy || !liveQueue) && (
+                <span className="queued-note">{!task.busy ? tr("Waiting for the next turn.") : tr("Starts when this turn ends.")}</span>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="queued-send"
+                disabled={sending}
+                tabIndex={sending ? -1 : undefined}
+                onClick={() => stable.sendNow(ev.id)}
+                tip={!task.busy
+                  ? tr("Waiting for the next turn. Send now starts a turn with this message at once")
+                  : liveQueue
+                    ? tr("Stops the current step and sends this now")
+                    : tr("Starts when this turn ends. Send now stops its current step and sends this at once")}
+              >
+                {tr("Send now")}
+              </Button>
+            </div>
+          );
+        })()}
         {!ev.queued && (
         <div className="msg-toolbar">
           {canReact && !ev.local && <ReactPicker onPick={(e) => stable.react(ev.id, e, !reactionChips(ev.reactions, isMultiplayer() ? myId() ?? undefined : undefined).some((c) => c.emoji === e && c.mine))} />}
@@ -2888,7 +2958,7 @@ export function Chat(props: {
       return ev.id === dock.done?.id ? null : <DoneCard key={ev.id} ev={ev} answer={dones[ev.id]} />;
     case "orchestrator":
       // A lone note from an older list; notes join the step groups (chatitems.ts).
-      return props.setupSession ? null : <ToolGroup key={ev.id} tools={[ev]} live={false} onOpenDiff={props.onOpenDiff} />;
+      return props.setupSession ? null : <ToolGroup key={ev.id} tools={[ev]} live={false} />;
     case "activity":
       return <ActivityRow key={ev.id} ev={ev} onOpenTask={props.onOpenTask ? stable.onOpenTask : undefined} taskId={task.id} events={events} />;
     case "compact":
@@ -2927,7 +2997,7 @@ export function Chat(props: {
         stamp: (it) => (it.type === "event" ? `${it.ev.kind === "assistant" ? ago(it.ev.at) : ""}|${picks.has(it.ev.id) ? 1 : 0}${quoteIds.has(it.ev.id) ? 1 : 0}` : ""),
       }),
     // biome-ignore lint/correctness/useExhaustiveDependencies: everything the rows read except the handlers (`stable`)
-    [shown, markKey, task, lastItem, picks, props.setupSession, sendingNow, live, quotable, quoteIds, canReact, replies, events, replyArchiveId, byMsg, answers, dock.done?.id, dones, tr, minute, !!runBlock, !!props.onOpenTask],
+    [shown, markKey, task, lastItem, picks, props.setupSession, sendingNow, live, liveQueue, quotable, quoteIds, canReact, replies, events, replyArchiveId, byMsg, answers, dock.done?.id, dones, tr, minute, !!runBlock, !!props.onOpenTask],
   );
 
   // Later and Archive as header buttons: in the quick actions while the header has room, else as `head-compact`.
@@ -2989,7 +3059,7 @@ export function Chat(props: {
             aria-expanded={props.botDetailsExpanded}
             aria-controls={props.botDetailsExpanded ? `bot-details-${task.id}` : undefined}
             tip={tr("Bot details")}>
-            <span className="title-face title-bot"><BotFace size={30} state={expression(task)} face={titleBot.face} rowHover /></span>
+            <span className="title-face title-bot"><BotFace size={30} state={expression(task)} alert={botAlertOf(task)} face={titleBot.face} rowHover /></span>
             <span className="bot-title-name">{titleBot.name}</span>
             <I.chevronDown />
           </Button>
@@ -3022,7 +3092,7 @@ export function Chat(props: {
             >
               {task.channel === "whatsapp" && <span className="title-face"><BotFace face="g:smile:green" /></span>}
               {task.channel === "inbox" && task.title === "Inbox manager" && <span className="title-face"><BotFace face="g:inbox:blue" /></span>}
-              {!task.channel && task.bot && <span className="title-face title-bot"><BotFace size={34} state={expression(task)} face={task.bot.face} /></span>}
+              {!task.channel && task.bot && <span className="title-face title-bot"><BotFace size={34} state={expression(task)} alert={botAlertOf(task)} face={task.bot.face} /></span>}
               {task.channel === "whatsapp" ? tr("Personal Assistant") : task.channel === "inbox" && task.title === "Inbox manager" ? tr("Inbox manager") : botTitleText(serverText(task.title), task.bot)}
             </Button>
           )}
@@ -3090,11 +3160,6 @@ export function Chat(props: {
           {laterArchive("head-compact")}
           {/* Quick actions as buttons while the header has room (CSS container query); the menu has them too. */}
           <div className="head-quick">
-            {props.next && (
-              <Button variant="ghost" size="sm" className="next-btn" onClick={props.next.run} tip={`${tr("Next chat · {n} more need you", { n: props.next.left })} · ${props.next.keys}`} kbd={props.next.keys}>
-                {tr("Next##step")}
-              </Button>
-            )}
             {laterArchive("")}
           </div>
           {/* Details and the side panel take turns in the right column: both buttons always show (also in a narrow header). */}
@@ -3125,7 +3190,6 @@ export function Chat(props: {
                 label: graph.hidden ? tr("Show graph") : tr("Hide graph"),
                 run: graph.toggle,
               }] : []),
-              ...(props.next ? [{ icon: I.forward, label: tr("Next chat · {n} more need you", { n: props.next.left }), keys: props.next.keys, run: props.next.run }] : []),
               ...(task.status !== "archived" ? [{ icon: I.clock, label: tr("Remind me later…"), keys: "H", run: props.onRemindCustom, off: !canDo(task, "remind") }] : []),
               {
                 icon: task.status === "archived" ? I.unarchive : I.archive,

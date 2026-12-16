@@ -32,6 +32,14 @@ final class Store: ObservableObject {
     private var archiveLoading = false
     private struct Local { var patch: TaskPatch; var at: Date; var seq: Int }
     private var local: [String: Local] = [:]
+    /// Tasks this phone just started whose POST /api/tasks is still in flight: kept across list polls so a refresh
+    /// never wipes them before the server has them (Android Store.kt `starting`, web `useOptimisticTasks`).
+    private var starting: [String: TaskItem] = [:]
+    /// When this phone started each new task, so a 404 right after creation still counts as "not there yet" (#1106).
+    private var startedAt: [String: Date] = [:]
+    nonisolated static let startingGrace: TimeInterval = 120
+    /// Set when a starting task failed to create and was dropped, so an open chat closes instead of showing "No such chat".
+    @Published private(set) var droppedTaskId: String?
     private var seq = 0
     private static let keep: TimeInterval = 15
     @Published var error: String?
@@ -326,7 +334,7 @@ final class Store: ObservableObject {
 
     /// Forgets what the app knew of the server it was on.
     private func wipe() {
-        server = []; local = [:]; tasks = []; resetList(); listAt = nil; fullAt = nil; ListCache.clear(); ChatCache.clear()
+        server = []; local = [:]; starting = [:]; startedAt = [:]; droppedTaskId = nil; tasks = []; resetList(); listAt = nil; fullAt = nil; ListCache.clear(); ChatCache.clear()
         me = nil; people = [:]; personal = nil
         if !bots.isEmpty { bots = [] }
         if !ownTodos.isEmpty { ownTodos = [] }
@@ -974,13 +982,40 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Prepends tasks this phone is still starting that the server list does not have yet (Android `withStarting`).
+    nonisolated static func withStarting(_ list: [TaskItem], starting: [String: TaskItem]) -> [TaskItem] {
+        guard !starting.isEmpty else { return list }
+        let ids = Set(list.map(\.id))
+        let pending = starting.values.filter { !ids.contains($0.id) }.sorted { $0.updatedAt > $1.updatedAt }
+        return pending.isEmpty ? list : pending + list
+    }
+
+    /// A 404 ("No such chat") for a task this phone just started is "not there yet", not an error (Android `NewTaskRules.notYet`).
+    nonisolated static func startingNotYet(code: Int, id: String, startedAt: [String: Date], now: Date = Date()) -> Bool {
+        guard code == 404, let at = startedAt[id] else { return false }
+        let elapsed = now.timeIntervalSince(at)
+        return elapsed >= 0 && elapsed < startingGrace
+    }
+
+    /// Whether this phone's create call for `id` is still in flight.
+    func isStarting(_ id: String) -> Bool { starting[id] != nil }
+
+    /// Whether `id` was just started on this phone (still in flight or within the grace window).
+    func isRecentlyStarted(_ id: String, now: Date = Date()) -> Bool {
+        starting[id] != nil || Self.startingNotYet(code: 404, id: id, startedAt: startedAt, now: now)
+    }
+
     /// The list on screen: the Mac's tasks with the local changes the Mac does not show yet.
     private func publish() {
         let signpost = Perf.begin("list publish")
         defer { Perf.end("list publish", signpost) }
         let now = Date()
         local = local.filter { id, l in now.timeIntervalSince(l.at) < Self.keep && !l.patch.shown(in: server.first { $0.id == id }) }
-        let next: [TaskItem] = server.compactMap { t in
+        let serverIds = Set(server.map(\.id))
+        var clearedStarting = false
+        for id in serverIds where starting.removeValue(forKey: id) != nil { clearedStarting = true }
+        let combined = Self.withStarting(server, starting: starting)
+        let next: [TaskItem] = combined.compactMap { t in
             guard let l = local[t.id] else { return t }
             if l.patch.deleted { return nil }
             var c = t
@@ -993,6 +1028,30 @@ final class Store: ObservableObject {
         }
         // Only a real change publishes (and clears the derived lists): the same list again redraws nothing.
         if next != tasks { tasks = next }
+        else if clearedStarting { objectWillChange.send() }
+    }
+
+    /// A task this phone is starting right now: kept across list polls until `finishStarting` or the server lists it.
+    func start(_ t: TaskItem) {
+        startedAt[t.id] = Date()
+        if !server.contains(where: { $0.id == t.id }) {
+            starting[t.id] = t
+        }
+        withAnimation(.snappy) { publish() }
+    }
+
+    /// The create call for a task this phone started succeeded: move it out of `starting` so the open chat loads it now.
+    func finishStarting(_ id: String, task: TaskItem? = nil) {
+        let placeholder = starting.removeValue(forKey: id)
+        if let task {
+            if let i = server.firstIndex(where: { $0.id == task.id }) { server[i] = task }
+            else { server.insert(task, at: 0) }
+        } else if let placeholder, !server.contains(where: { $0.id == id }) {
+            server.insert(placeholder, at: 0)
+        }
+        let before = tasks
+        publish()
+        if tasks == before { objectWillChange.send() }
     }
 
     /// A task the Mac just created: in the list at once, before the next poll.
@@ -1004,7 +1063,10 @@ final class Store: ObservableObject {
 
     /// A task shown before Taskdesk had it, whose create failed: out of the list again.
     func drop(_ id: String) {
+        starting.removeValue(forKey: id)
+        startedAt.removeValue(forKey: id)
         server.removeAll { $0.id == id }
+        droppedTaskId = id
         withAnimation(.snappy) { publish() }
     }
 
