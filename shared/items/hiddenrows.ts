@@ -48,6 +48,7 @@ const MOVE_KEYS = new Set([
   '{to} has room while {from} is at its usage limit. Taskdesk moved this task to {to}. Continue where you stopped.',
 ]);
 const MOVE_TEXT = /^(.+?) (?:ran out of quota|is signed out) \([\s\S]+?\)\. Taskdesk moved this (?:task|chat) to /;
+const FALLBACK_TEXT = /^.+? has room while (.+?) is at its usage limit\. Taskdesk moved this (?:task|chat) to /;
 /** How far apart the activity row and the message may be (runner.ts writes them one after the other). */
 const ECHO_MS = 60_000;
 
@@ -57,7 +58,7 @@ const vars = (x: unknown): Record<string, unknown> => (x && typeof x === 'object
 function moveFrom(ev: Ev): string | null {
   if (ev.kind !== 'user' || ev.by !== 'system') return null;
   if (typeof ev.text === 'string') {
-    const m = MOVE_TEXT.exec(ev.text.trim());
+    const m = MOVE_TEXT.exec(ev.text.trim()) ?? FALLBACK_TEXT.exec(ev.text.trim());
     if (m) return m[1];
   }
   let key = typeof ev.labelKey === 'string' ? ev.labelKey : undefined;
