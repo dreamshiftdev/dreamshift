@@ -347,7 +347,16 @@ function slimEvent(e: ChatEvent) {
     const { html: _html, ...rest } = e as typeof e & { html?: string };
     return rest;
   }
-  if (e.kind !== 'tool') return e;
+  if (e.kind !== 'tool') {
+    // Status notes carry a structured `action: { key, arg? }` (phones read it from `item.action`), while orchestrator
+    // notes use top-level `action` as a string. Older iOS/Android builds decode top-level `ChatEvent.action` strictly
+    // as a string and fail the whole chat on an object.
+    if ('action' in e && e.action !== undefined && typeof e.action !== 'string') {
+      const { action: _action, ...rest } = e as typeof e & { action?: unknown };
+      return rest;
+    }
+    return e;
+  }
   const item = e.labelKey ? e : { ...e, ...toolItem(e) };
   const slim = {
     id: e.id, at: e.at, kind: e.kind, name: e.name, summary: e.summary, isError: e.isError,

@@ -525,6 +525,27 @@ struct ApprovalInfo: Codable, Equatable, Hashable {
     }
 }
 
+/// Decodes a JSON string, returning `nil` if the key is absent, `null`, or holds a non-string value
+/// (e.g. a status note's structured `action: { key, arg }` object alongside an orchestrator's string `action`).
+@propertyWrapper
+struct LossyString: Codable, Equatable, Hashable, Sendable {
+    var wrappedValue: String?
+    init(wrappedValue: String? = nil) { self.wrappedValue = wrappedValue }
+    init(from decoder: Decoder) throws {
+        wrappedValue = try? decoder.singleValueContainer().decode(String.self)
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        if let v = wrappedValue { try c.encode(v) } else { try c.encodeNil() }
+    }
+}
+
+extension KeyedDecodingContainer {
+    func decode(_ type: LossyString.Type, forKey key: Key) throws -> LossyString {
+        (try? decodeIfPresent(LossyString.self, forKey: key)) ?? LossyString(wrappedValue: nil)
+    }
+}
+
 struct ChatEvent: Codable, Identifiable, Equatable {
     let id: String
     let at: Double
@@ -563,7 +584,7 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var chosen: Int?
     /// Several next steps picked at once (`chosen` is the first of them).
     var chosenMany: [Int]?
-    var action: String?
+    @LossyString var action: String? = nil
     var reason: String?
     var label: String?
     var command: String?

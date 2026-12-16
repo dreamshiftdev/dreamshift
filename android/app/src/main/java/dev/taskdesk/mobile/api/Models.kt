@@ -194,6 +194,20 @@ data class TaskItem(
 @Serializable data class AskPage(val question: String = "", val options: List<Option> = emptyList(), val multi: Boolean? = null)
 @Serializable data class VoiceMeta(val state: String? = null, val id: String? = null, val seconds: Double? = null, /** why it failed; "Cancelled" after Cancel (server voice.ts) */ val error: String? = null)
 
+/** Decodes a JSON string primitive and returns null for null or non-string values (e.g. a status note's `action: { key, arg }` object). */
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+object LossyStringSerializer : kotlinx.serialization.KSerializer<String?> {
+    override val descriptor = kotlinx.serialization.json.JsonElement.serializer().descriptor
+    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): String? {
+        val d = decoder as? kotlinx.serialization.json.JsonDecoder ?: return decoder.decodeString()
+        val el = d.decodeJsonElement()
+        return (el as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+    }
+    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: String?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeString(value)
+    }
+}
+
 /** One row of a task's chat (server/store.ts `ChatEvent`; tools come slim from the phone listener). */
 @Serializable
 data class ChatEvent(
@@ -229,6 +243,7 @@ data class ChatEvent(
     val todos: List<Todo>? = null,
     val chosen: Int? = null,
     val chosenMany: List<Int>? = null,
+    @Serializable(with = LossyStringSerializer::class)
     val action: String? = null,
     /** orchestrator notes: why it acted (shown only when the note is opened) */
     val reason: String? = null,
