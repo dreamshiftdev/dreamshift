@@ -38,6 +38,7 @@
 .stack-decided { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: var(--fs-sm); }
 .stack-note { color: var(--ink-muted); font-size: var(--fs-xs); }
 .stack-comment { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.stack-comment-bar { display: flex; align-items: center; gap: 6px; }
 
 .stack-card > .stack-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 3px; margin-inline: 13px; }
 .stack-nav { display: flex; gap: 3px; margin-inline-start: auto; }
@@ -47,7 +48,7 @@
 .stack-empty { color: var(--ink-muted); font-size: var(--fs-sm); padding: 6px 0; }
 /* After the last pick: the answers go out (shimmering text), then went out (tick), until the stack leaves the chat. */
 .stack-finishing { display: flex; align-items: center; gap: 8px; color: var(--ink); padding: 10px 0; font-size: var(--fs-md, var(--fs-sm)); }
-.stack-finished-mark { color: var(--live); font-weight: 600; }
+.stack-finished-mark { color: var(--add); font-weight: 600; }
 
 /* The overview: a table that scrolls sideways in a narrow pane. */
 .stack-overview { max-height: 360px; overflow: auto; }

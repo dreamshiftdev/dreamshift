@@ -7,7 +7,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { chatUrl, complete, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
-import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, ollamaWindow, OLLAMA_DEFAULT_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
+import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, loopWindow, _resetLoopWindowCache, ollamaWindow, OLLAMA_DEFAULT_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
 import { loopGuard, matches, preToolHooks } from './loophooks.ts';
 import { until } from './testuntil.ts';
 
@@ -370,8 +370,8 @@ test('guard: a hook without "timeout" may run 600 s, as in Claude Code; its time
 });
 
 test('a tool output cut through an emoji still goes out as valid JSON', async () => {
-  // 1 + 20,000 emoji is 40,001 UTF-16 units: the cut to 30,000 keeps the first 15,000, which ends in half an emoji.
-  const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: `"${process.execPath}" -e "process.stdout.write('a' + '🎉'.repeat(20000))"` } }] }, { text: 'Seen.' }]);
+  // The output limit bisects an emoji in this string of surrogate pairs.
+  const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: `"${process.execPath}" -e "process.stdout.write('🎉'.repeat(20000))"` } }] }, { text: 'Seen.' }]);
   const r = await runLoop(base(s.url, 'emoji'), 'Print emoji', 'loop-emoji');
   await s.close();
   assert.equal(r.lastText, 'Seen.');
@@ -481,6 +481,38 @@ test('Ollama: the window it runs the model with, not the trained length', () => 
   assert.equal(ollamaWindow({}), OLLAMA_DEFAULT_WINDOW);
 });
 
+test('loopWindow does not keep a failed OpenRouter lookup for 12 hours (#3253)', async (t) => {
+  const prevEnv = process.env.TASKDESK_LOOP_CONTEXT;
+  delete process.env.TASKDESK_LOOP_CONTEXT;
+  _resetLoopWindowCache();
+  t.after(_resetLoopWindowCache);
+  const MIN = 60_000;
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-01T00:00:00Z') });
+  try {
+    const model = 'acme/only-in-the-good-list';
+    const or = { id: 'or-window-3253', kind: 'openrouter' } as never;
+    let orCalls = 0;
+    let orAnswer = () => json({ error: { message: 'rate limited', code: 429 } }, 500);
+    const orFetch = (async () => (++orCalls, orAnswer())) as unknown as typeof fetch;
+
+    assert.equal(await loopWindow(or, model, 'k', orFetch), 128_000, 'falls back to 128k while the list fails');
+    assert.equal(orCalls, 1);
+    t.mock.timers.tick(MIN - 1);
+    assert.equal(await loopWindow(or, model, 'k', orFetch), 128_000, 'brief 60 s cooldown avoids hammering immediately');
+    assert.equal(orCalls, 1);
+
+    // Once OpenRouter answers again, the real window is fetched after the short cooldown.
+    t.mock.timers.tick(1);
+    orAnswer = () => json({ data: [{ id: model, context_length: 200_000 }] });
+    assert.equal(await loopWindow(or, model, 'k', orFetch), 200_000);
+    assert.equal(orCalls, 2);
+  } finally {
+    if (prevEnv === undefined) delete process.env.TASKDESK_LOOP_CONTEXT;
+    else process.env.TASKDESK_LOOP_CONTEXT = prevEnv;
+  }
+});
+
 test('the loop prompt names today where the person is, not the UTC date', () => {
   const evening = Date.parse('2026-12-13T04:14:00Z'); // 20:14 on 12 Dec in Los Angeles
   assert.match(loopIntro('/w', 'Alex', 'America/Los_Angeles', evening), /Today is 2026-12-12\.\n$/);
@@ -507,6 +539,42 @@ test('instructions: the person\'s CLAUDE.md with imports, then the project\'s CL
   assert.match(text, /cut after \d+ of \d+ characters\. Read .*CLAUDE\.md/);
   assert.ok(!text.includes('SUB RULE')); // the repository's file used the whole budget
   assert.equal(loopInstructions(fs.mkdtempSync(path.join(dir, 'none-')), fs.mkdtempSync(path.join(dir, 'nohome-'))), '');
+});
+
+test('instructions: @ imports as Claude Code reads them: inside a sentence too, never in code, relative to the file', () => {
+  const home = fs.mkdtempSync(path.join(dir, 'imp-home-'));
+  const repo = path.join(home, 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'docs', 'deep'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'README.md'), 'README TEXT');
+  fs.writeFileSync(path.join(repo, 'package.json'), '{"scripts":{"test":"PKG TEST"}}');
+  fs.writeFileSync(path.join(repo, 'docs', 'git.md'), 'GIT RULES, see @deep/more.md');
+  fs.writeFileSync(path.join(repo, 'docs', 'deep', 'more.md'), 'MORE RULES');
+  fs.writeFileSync(path.join(repo, 'docs', 'Design Docs.md'), 'DESIGN DOCS');
+  for (const f of ['inline.md', 'span.md', 'fence.md', 'quoted.md']) fs.writeFileSync(path.join(repo, f), f.toUpperCase());
+  fs.writeFileSync(path.join(repo, 'CLAUDE.md'), [
+    'See @README.md for project overview and @package.json for available npm commands.',
+    '- git workflow @docs/git.md',
+    '- API conventions @docs/Design\\ Docs.md',
+    'Mention `@span.md` in backticks, and a handle like @someone or a mail a@inline.md is no import.',
+    'A quoted one: @"quoted.md".',
+    '```',
+    '@fence.md',
+    '```',
+    '@inline.md',
+  ].join('\n'));
+  const text = loopInstructions(repo, home);
+  for (const t of ['README TEXT', 'PKG TEST', 'GIT RULES', 'MORE RULES', 'DESIGN DOCS', 'INLINE.MD']) assert.ok(text.includes(t), `imports ${t}`);
+  for (const t of ['SPAN.MD', 'FENCE.MD', 'QUOTED.MD']) assert.ok(!text.includes(t), `does not import ${t}`);
+  // A line that is only an import is replaced by the file, as before; the sentence keeps its words.
+  assert.match(text, /```\n@fence\.md\n```\nContents of .*inline\.md:\n\nINLINE\.MD/);
+  assert.match(text, /See @README\.md for project overview/);
+  // Imports follow the text of the file that has them, in order; a nested one is relative to its own file.
+  assert.ok(text.indexOf('A quoted one') < text.indexOf('README TEXT') && text.indexOf('README TEXT') < text.indexOf('PKG TEST'));
+  assert.ok(text.indexOf('GIT RULES') < text.indexOf('MORE RULES'));
+  // The sentence's own full stop is no part of the path.
+  fs.writeFileSync(path.join(repo, 'CLAUDE.md'), 'Read @README.md.');
+  assert.ok(loopInstructions(repo, home).includes('README TEXT'));
 });
 
 test('engines: a custom endpoint runs on the loop only by its own setting; loop session ids are foreign to Claude Code', async () => {
@@ -555,11 +623,48 @@ test('Edit refuses Latin-1 without changing the file', async () => {
   assert.deepEqual(fs.readFileSync(file), before);
 });
 
+test('a long command reports the whole omitted count in the text sent to the model', async () => {
+  const { text } = await runBuiltin('Bash', { command: "head -c 200000 /dev/zero | tr '\\0' X; exit 1" }, { cwd: dir });
+  const result = 'Error: ' + text;
+  assert.ok(result.length <= 30_000);
+  assert.equal(Number(result.match(/\[(\d+) characters cut\]/)?.[1]) + (text.match(/X/g) ?? []).length, 200_000);
+});
+
 test('Read does not count a trailing newline as another line', async () => {
   const f = path.join(dir, 'read.txt');
   fs.writeFileSync(f, 'a\nb\n');
   const result = await runBuiltin('Read', { file_path: f, limit: 2 }, { cwd: dir });
   assert.equal(result.text, '     1\ta\n     2\tb');
+});
+
+test('Read: an empty file says so, and an offset past the end is an error with the line count, not "(empty file)"', async () => {
+  const empty = path.join(dir, 'empty.txt');
+  fs.writeFileSync(empty, '');
+  assert.deepEqual(await runBuiltin('Read', { file_path: empty }, { cwd: dir }), { text: '(empty file)' });
+  const f = path.join(dir, 'three.txt');
+  fs.writeFileSync(f, 'a\nb\nc\n');
+  const past = await runBuiltin('Read', { file_path: f, offset: 4 }, { cwd: dir });
+  assert.equal(past.isError, true);
+  assert.match(past.text, /past the end .* it has 3 lines\./);
+  assert.equal((await runBuiltin('Read', { file_path: f, offset: 3 }, { cwd: dir })).text, '     3\tc');
+});
+
+test('Read: a binary file is an error that says what it is, not thousands of characters of mojibake', async () => {
+  // The first bytes of a real PNG (signature, IHDR with NUL bytes), padded with binary data.
+  const png = path.join(dir, 'shot.png');
+  fs.writeFileSync(png, Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452000002000000020008060000', 'hex'), Buffer.alloc(20000, 0xa7)]));
+  const r = await runBuiltin('Read', { file_path: png }, { cwd: dir });
+  assert.equal(r.isError, true);
+  assert.equal(r.text, `${png} is a binary file (20028 bytes, a PNG image): Read shows only text. Look at it with Bash (file, xxd, a converter) if you need to.`);
+  const blob = path.join(dir, 'data.bin');
+  fs.writeFileSync(blob, Buffer.from([1, 2, 0, 3]));
+  assert.match((await runBuiltin('Read', { file_path: blob }, { cwd: dir })).text, /data\.bin is a binary file \(4 bytes\): Read shows only text/);
+  // Text that is not UTF-8 (Latin-1) has no NUL byte and still reads, as before.
+  const latin = path.join(dir, 'latin1.txt');
+  fs.writeFileSync(latin, Buffer.from('caf\xe9\n', 'latin1'));
+  const t = await runBuiltin('Read', { file_path: latin }, { cwd: dir });
+  assert.equal(t.isError, undefined);
+  assert.match(t.text, /^ {5}1\tcaf/);
 });
 
 test('a CRLF file: Read shows plain line ends, a multi-line Edit written with \\n applies and the file keeps CRLF', async () => {
@@ -646,4 +751,37 @@ test('complete tries again when the connection drops mid-stream (#3251)', async 
   assert.equal(ans.finish, 'stop');
   assert.equal(calls, 2);
 
+});
+
+test('runLoop reads queued messages between tool calls and before ending a turn', async () => {
+  const queued = ['Also check README.md'];
+  const endQueued = ['One last question'];
+  const s = await fakeServer([
+    { calls: [{ name: 'Bash', args: { command: 'echo step1' } }] },
+    { text: 'Checked step1 and README.' },
+    { text: 'Answered the last question.' },
+  ]);
+  const r = await runLoop(
+    {
+      ...base(s.url, 'queued'),
+      takeMessages: () => {
+        if (queued.length) return queued.splice(0);
+        if (s.seen.length === 2 && endQueued.length) return endQueued.splice(0);
+        return [];
+      },
+    },
+    'start',
+    'loop-queued',
+  );
+  await s.close();
+  assert.equal(r.stopped, 'end');
+  assert.equal(r.steps, 3);
+  assert.equal(r.lastText, 'Answered the last question.');
+  // Step 2 received the tool result followed immediately by the queued user message.
+  const step2 = s.seen[1].req.messages;
+  assert.equal(step2.at(-2)?.role, 'tool');
+  assert.deepEqual(step2.at(-1), { role: 'user', content: 'Also check README.md' });
+  // Step 3 ran because another queued message arrived right as step 2 answered without tool calls.
+  const step3 = s.seen[2].req.messages;
+  assert.deepEqual(step3.at(-1), { role: 'user', content: 'One last question' });
 });

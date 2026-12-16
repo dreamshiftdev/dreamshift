@@ -43,7 +43,7 @@ upload of `X.Y.Z` is still to come. (Next: 0.4.0 is submitted by hand and releas
 | iPhone | `CFBundleShortVersionString` = `MARKETING_VERSION`, set from `package.json` by `testflight.yml` | `CFBundleVersion` = 2000 + run number | `ios-b<build>` |
 | Android | `versionName` = `package.json` (`android-release.yml`) | `versionCode` = 100 + run number | `android-b<versionCode>` |
 | Desktop app | `package.json`, written into the app's own `package.json` as `taskdesk.version` (`build-desktop.mjs`, `electron/appversion.cjs`): About, Settings › Maintenance › Version, the release title "Taskdesk desktop 0.3.3 (build 195)", the update menu and panel | the run number of `desktop-release.yml` | `desktop-v<major.minor>.<run>`: an annotated git tag, no release of its own (its files go onto the channel's `vX.Y.Z…` release) |
-| Chrome extension | `version_name` = `X.Y.Z` of `package.json` (shown in chrome://extensions; `build-chrome-extension.mjs`) | the manifest's `version`, the store's own number (only grows, each taken once) | `chrome-v<version>` (stable) |
+| Chrome extension | `version_name` = the release's version, `X.Y.Z` or `X.Y.Z-beta.N` (shown in chrome://extensions; `build-chrome-extension.mjs`) | the manifest's `version`, four numbers from it: `X.Y.Z.N` for a beta, `X.Y.Z.999` for a release | `chrome-<item>-v<version>` (per store item) |
 
 **One version, one release.** Every platform shows the channel's version `X.Y.Z` (a beta's apps show `X.Y.Z` with
 their build; the release is `vX.Y.Z-beta.N`). The only GitHub releases are the service's `vX.Y.Z-beta.N` and `vX.Y.Z`
@@ -117,12 +117,25 @@ Keep requests and responses compatible, and check for server capabilities before
 existing routes in the mobile listener's allowlist and test them. Remove an old route only after the replacement
 phone app has reached every supported store track and one full stable cycle has passed.
 
+### Coupled server and app changes
+
+Servers on `edge` auto-update from `master` every 5 minutes, and `stable` servers update right after a release tag, while phone store reviews take a day or more. Therefore `master` must stay safe to deploy at all times:
+
+- **Default (Expand → Switch → Contract):** keep the server compatible with both the old and the new protocol, gated per device capability (such as computer-channel `hello.caps` or `EXT_NEEDS` for Chrome), until the new apps are live on every active store track and one full stable cycle has passed; then remove the old path in a cleanup PR.
+- **Hard security cutovers (no lasting fallback, e.g. device-minted connector tokens):**
+  1. **On `master`:** new apps remain compatible with the previous server; the new server refuses outdated apps with a clear "Update the Taskdesk app on this device" message while keeping the request open, and migrates stored data lazily on first access by a capable device.
+  2. **Before promoting the stable server tag:**
+     - **iPhone TestFlight:** the build with the client side must be live on TestFlight **at least 24 hours before** the stable server tag.
+     - **iPhone App Store:** submit, get approved, and release the App Store version **before** publishing the stable server tag, so no stable iPhone user is locked out waiting for Apple's review.
+     - **Android Google Play:** once a public Play Store production version is live, apply the same rule (Play production live before the stable server tag). While no public Play Store production version exists yet, Play does not block the stable server tag.
+     - **Desktop app:** ships on the same release (`promote.yml` requires the commit's desktop build).
+
 The release notes list the included platforms and keep the last build of each unselected phone on that channel.
 The server uses these build numbers to report the phone's channel.
 
 | Channel | Service (Mac, server) | iPhone | Android | Desktop app (Mac, Windows, Linux) |
 | --- | --- | --- | --- | --- |
-| `edge` | every merge to `master` | every build (`testflight.yml`, tag `ios-b<build>`) in the internal TestFlight group "Team" | every build (`android-release.yml`, tag `android-b<versionCode>`; `android-v<versionName>` before #1008) on Play internal testing | every build (`desktop-release.yml`, build tag `desktop-v<version>`; its files on the rolling pre-release `desktop-edge`) |
+| `edge` | every merge to `master` (the phone apps: the newest merge, built once an hour) | every build (`testflight.yml`, tag `ios-b<build>`) in the internal TestFlight group "Team" | every build (`android-release.yml`, tag `android-b<versionCode>`; `android-v<versionName>` before #1008) on Play internal testing | every build (`desktop-release.yml`, build tag `desktop-v<version>`; its files on the rolling pre-release `desktop-edge`) |
 | `beta` | tag `vX.Y.Z-beta.N` | the external TestFlight group "Public Beta" (public link https://testflight.apple.com/join/5MjGPRa6), after Apple's beta review | Play open testing, track `beta` (opt in: https://play.google.com/apps/testing/dev.taskdesk.mobile), after Google's review | the files on the beta's release `vX.Y.Z-beta.N` (and the fixed "Beta" links on `desktop-beta`) |
 | `stable` | tag `vX.Y.Z` | the App Store | Play production | the files on the release `vX.Y.Z`, the download links (release `desktop`) and the apt/dnf repositories |
 
@@ -211,29 +224,36 @@ jq -n --rawfile notes approved-notes.md --arg tag "$reviewed_tag" --arg sha "$re
 
 ### The Chrome extension
 
-The Taskdesk extension (`chrome-extension/extension`, the Chrome Web Store item `CHROME_STORE_ID` in
-`server/chromebridge.ts`) rides on the same promotions. People see Taskdesk's version: the package's `manifest.json` gets `version_name` =
-`X.Y.Z` of the root `package.json` (without `-beta.N`, so a beta's package is the stable's; `build-chrome-extension.mjs`,
-tested), shown in chrome://extensions. The manifest's own `version` (`1.2.0`, …) is the store's hidden counter, like the
-desktop build number: it only grows and the store takes each once. A promotion takes it along by itself when the commit's manifest
-version is newer than the last version sent to the store, the newest tag `chrome-v<version>` (`chromeChoice` in
-`release-lib.mjs`); otherwise the store keeps its version and the plan says so. Raise the version in the same pull
-request as the change: when the extension's files changed since that tag and the version did not, a beta warns and
-leaves the extension out, and a stable refuses, so a change never stays behind quietly.
+The Taskdesk extension (`chrome-extension/extension`) rides on the same promotions and carries Taskdesk's version.
+People see it as is: the package's `version_name` is the release's version (`0.5.1-beta.2`, `0.5.1`). The store needs
+four numbers that only grow, so its `version` comes from it (`chromeStoreVersion` in `release-lib.mjs`):
+`X.Y.Z-beta.N` → `X.Y.Z.N`, `X.Y.Z` → `X.Y.Z.999`, so a release is above all its betas. Nobody raises a version by hand;
+the repo's own `manifest.json` says `1000.0.0` / `dev` (a developer install has every feature).
+
+Two store items, because the store has no beta track (ids in `server/chromestore.ts`): **Taskdesk**
+(`CHROME_STORE_ID`, public) and **Taskdesk Beta** (`CHROME_BETA_ID`, unlisted;
+`''` would make the train and the servers skip it). A beta or edge server points people to the beta item once it has a version live, every other
+server to the stable one. The first item (`LEGACY_STORE_ID`, versions 1.x, before this scheme) is gone from the store:
+a Chrome that still runs it keeps working, and Settings › Your computer asks to install the new one
+(`legacyExtension` in `GET /api/chromebridge`).
 
 | Channel | Chrome extension |
 | --- | --- |
 | `edge` | none: maintainers load `chrome-extension/extension` unpacked or use Settings › Agent browser › Your Chrome's developer install |
-| `beta` | with a newer manifest version, the package is submitted to the store's review as staged (`STAGED_PUBLISH`): once approved it waits, not live. Every beta release carries the file `chrome-extension-<version>.zip` for a developer install (without a new version the job "Chrome extension file" attaches it, `chrome-store.mjs attach`, no store call) |
-| `stable` | the approved version goes live at once; one still in review is submitted again to go live once approved; the commit gets the tag `chrome-v<version>`; every stable release carries the file |
+| `beta` | the beta item gets the package (`chrome-extension-beta-<version>.zip`), submitted to go live once approved |
+| `stable` | the stable item gets it, and the beta item too when its package is older, so beta people are never below stable |
 
-The job (`chrome-store.yml`, called by `promote.yml`; `scripts/chrome-store.mjs`, its rules in `chromeStoreSteps`)
-leaves a running review alone when a later beta carries the same package, so it does not restart it: a
-version the store has seen keeps its package (`pickPackage`: the zip of that version on an earlier release, rebuilt
-with its own `version_name` and compared by sha256, is used again byte for byte; 1.2.0, submitted before
-`version_name`, keeps its package without one); a changed package of the same unreleased version is sent again.
-A rejected version fails the job with the dashboard to look at. `node scripts/chrome-store.mjs status` (with the same
-environment) prints what is live and what is in review.
+An item gets a package only when the extension's files changed since its last one (the tag `chrome-<item>-v<store
+version>` on the commit it came from; `chromeItems` in `release-lib.mjs`); otherwise it keeps its version and the plan
+says so. Every beta and stable release carries the file `chrome-extension-<version>.zip` (the stable item's package of
+that version) for a developer install; without a store package the job "Chrome extension file" attaches it
+(`chrome-store.mjs attach`, no store call).
+
+The job (`chrome-store.yml`, called by `promote.yml` with the items; `scripts/chrome-store.mjs`, its rules in
+`chromeStoreSteps`) uploads and submits each item's package (`DEFAULT_PUBLISH`: live once approved; an older review
+still running is cancelled first). A re-run leaves a version in review or live alone. A rejected version fails the job
+with the dashboard to look at; the next release sends a new version. `node scripts/chrome-store.mjs status --item
+stable|beta` (with the same environment) prints what is live and what is in review.
 
 **Only what the live store version understands.** People get the extension from the store, and the store's review
 takes days, so the server never waits for it and never gets ahead of it: Taskdesk hands the store extension only what
@@ -242,8 +262,10 @@ code or protocol) names that version in `EXT_NEEDS` (`server/chromestore.ts`) an
 installedVersion)` before it uses it: the feature turns on by itself once the store has that version live (the server
 reads it from the store's public update check, every 6 hours), and at once for a person whose connected extension is
 new enough already (a developer install). Until then the person reads why and what to do instead
-(`notInStoreText`). Example: the desktop app's relay on the Taskdesk network (`relayV2`, 1.2.0): Connect refuses with
-"needs Taskdesk for Chrome 1.2.0, the store still has 1.1.1" instead of a code the store extension rejects. A stable
+(`notInStoreText`). Example: the desktop app's relay on the Taskdesk network (`relayV2`, now `0.5.0`, which every
+package of the new items has): Connect refuses with "needs Taskdesk for Chrome …, the store still has …" instead of a
+code the store extension rejects. Name a feature's version as the Taskdesk version that brings it (`0.6.0` is above
+`0.5.x.999` and below `0.6.0.1`). A stable
 may go out while the extension is still in review; nothing breaks, the feature only waits. The other way round, the
 extension keeps working with every server still on `beta` and `stable` (below). `TASKDESK_CHROME_STORE_VERSION` sets
 the version by hand and turns the check off (offline servers, forks). Rule note: `.claude/rules/chrome-extension-compat.md`.
@@ -309,9 +331,9 @@ tests to stable (roles, phases, lessons): [release-round.md](release-round.md). 
 Releases are verified in five layers so promoting a beta does not depend on one long manual pass:
 
 1. **Fast (every PR):** `pnpm test` and `pnpm typecheck` (`ci.yml`). Flaky tests are fixed or quarantined within a day; a red `master` blocks the merge queue.
-2. **Server smoke on every beta (automated):** fresh install of the service on a clean Ubuntu environment (install script, setup session, first start, API health, version name matches across platforms), and an upgrade from the last stable release keeping tasks, cards, to-dos, bots, and passwords.
+2. **Server smoke on every beta (automated):** fresh install of the service on a clean Ubuntu environment (install script, setup chat, first start, API health, version name matches across platforms), and an upgrade from the last stable release keeping chats, cards, to-dos, Bots, and passwords.
 3. **Desktop smoke on three OS (automated, `.github/workflows/desktop-smoke.yml`, `scripts/desktop-smoke.mjs`):** runs on macOS, Windows, and Linux runners after a promotion (`Promote` / `Desktop channel`) or by hand. Starts a real local Taskdesk server, launches the packaged app against it (`TASKDESK_SMOKE=1 TASKDESK_SMOKE_SERVICE=1`), checks that it reaches the server (service page, not the start page) and reports the expected version, and tests auto-update from the previous published build on all three platforms.
-4. **Phone connection tests (automated where possible):** iOS UI tests (`ios/TaskdeskUITests`) and Android instrumented tests covering pairing, new task, reopen while a request runs, network switch, and notification tap.
+4. **Phone connection tests (automated where possible):** iOS UI tests (`ios/TaskdeskUITests`) and Android instrumented tests covering pairing, new chat, reopen while a request runs, network switch, and notification tap.
 5. **Manual release checklist (short, below):** only what cannot be automated — fresh Mac first start with macOS permissions, TestFlight and Google Play installs, store review notes, and screen recording.
 
 **Rules:**
@@ -338,7 +360,7 @@ Releases are verified in five layers so promoting a beta does not depend on one 
 
 **Manual — daily use (existing installs updating to X.Y.Z)**
 - [ ] Phone apps on an updated server: Settings › Maintenance › Versions shows the same version X.Y.Z
-- [ ] Task with a card, reply, done report, archive; to-dos; inbox; dictation
+- [ ] Chat with a card, reply, done report, archive; to-dos; inbox; dictation
 
 **Store readiness**
 - [ ] App Store: version X.Y.Z with the X.Y.Z build, review notes, screen recording on a physical iPhone in demo mode, reply in Resolution Center if needed
@@ -363,7 +385,7 @@ candidate_ref=origin/master # Or use a specific candidate tag or commit.
 sudo node scripts/smoke-server-upgrade.mjs --disposable-vm v0.3.2 "$candidate_ref"
 ```
 
-The test seeds a task and done card, a to-do, a Bot, and a free vault with a synthetic password. It checks the records over the running service's API before updating. After `update-server.sh` deploys the candidate, it checks the version and reads the same records again, including decrypting the synthetic password. The command exits nonzero if the update or a verification fails. The records stay on the VM for diagnosis.
+The test seeds a chat and done card, a to-do, a Bot, and a free vault with a synthetic password. It checks the records over the running service's API before updating. After `update-server.sh` deploys the candidate, it checks the version and reads the same records again, including decrypting the synthetic password. The command exits nonzero if the update or a verification fails. The records stay on the VM for diagnosis.
 ## The desktop app (Mac, Windows, Linux)
 
 The desktop app for macOS, Windows and Linux is built by CI without a person and moves through the same channels as
@@ -441,6 +463,14 @@ ad hoc signed so it starts on the Mac that built it; `--installer` adds an unsig
 every Mach-O file inside, also those of the service: `runtime/bin/node`, node-pty's `pty.node` and `spawn-helper`,
 sharp's `.node` and dylibs, `bin/taskdesk-guard` and `bin/taskdesk-logins` (Touch ID), and `taskdesk-net` and
 `taskdesk-fn` in `Contents/Resources/app/electron`, each with `electron/entitlements.mac.plist`.
+
+**The public docs.** https://taskdesk.dev/docs/ is part of every release, with nothing to run: the website's deploy
+(repository `taskdeskdev/website`, every 10 minutes) builds `/docs/` from the newest stable tag `vX.Y.Z` of this repository
+and `/docs/beta/` from the newest beta tag `vX.Y.Z-beta.N` while it is newer than the stable one (`scripts/docs-release.sh`
+there, from `docs/` and `kit/docs/` at the tag). So a doc change goes live with the next beta (beta docs) and the next
+stable release (stable docs), not on merge. Which files are public is `docs-published.txt` in the website repository: a
+page whose source is renamed or removed here must be changed there in the same week, or the docs build fails and the
+site keeps its committed copy.
 
 **Linux package repositories.** The publish job also signs: every .rpm (`rpmsign`), `SHA256SUMS` (`SHA256SUMS.asc`),
 apt's index and dnf's `repomd.xml`, all with one GPG key (`scripts/linux-repo.mjs`). apt's flat repository index
@@ -559,7 +589,7 @@ Secrets the workflows need live in the environment `testflight` (deployments fro
 
 - From the maintainers: a branch of this repository, squash-merged when the required checks pass (`kit/hooks/merge-needs-green.mjs` guards agents' merges). Deploy right after (CLAUDE.md, "Develop").
 - From contributors (forks): review the diff, then squash-merge. Fork pull requests run CI on GitHub's runners without any secret.
-- iPhone app: a merge that changes `ios/` starts `.github/workflows/testflight.yml`, which uploads the build to TestFlight (the `edge` channel). Android: a merge that changes `android/` or `mesh/` starts `.github/workflows/android-release.yml` (Play internal testing).
+- iPhone app: the hourly run of `.github/workflows/testflight.yml` uploads the newest merged change to `ios/` to TestFlight (the `edge` channel; by hand it builds at once). Android: the hourly run of `.github/workflows/android-release.yml` releases a change to `android/` or `mesh/` to Play internal testing (also by hand at once).
 
 ## Licenses
 

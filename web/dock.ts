@@ -46,7 +46,7 @@ export function openDoneOf(events: ChatEvent[]): DoneEv | null {
 }
 
 /** A person's message below an open card: it closes the card (server runner.ts `markAnswered`, any message, also a
- *  question with Q or a voice message whose transcript is not ready yet). The card goes off the screen at once, before
+ *  question the agent only answers or a voice message whose transcript is not ready yet). The card goes off the screen at once, before
  *  the service's copy says `answered`. Not an Explain, not Taskdesk's or an agent's messages, not a voice message in
  *  which nothing was said (the service gives it to nobody). */
 const closesCard = (e: ChatEvent): boolean => e.kind === 'user' && !e.hidden && !e.explain && e.by === 'person' && e.voice?.state !== 'empty';
@@ -62,11 +62,15 @@ function answeredWalk(events: ChatEvent[]): Set<string> {
   return out;
 }
 
-/** The open cards. `live`: the task is not archived (an archived task has none). `me`: the viewer (null: single-user);
- *  a Bot takeover card shows only to the person it is offered to (takeover.ts). */
+/** The open cards. `live`: the task is not archived (an archived task has none, but a takeover card offered to me:
+ *  its owner may archive it after the offer, and it is my only way to take it). `me`: the viewer (null: single-user);
+ *  a task takeover card shows only to the person it is offered to (takeover.ts). */
 export const dockOf = perList(dockWalk, (live: boolean, me: string | null = null) => `${live}|${me ?? ''}`);
 function dockWalk(events: ChatEvent[], live: boolean, me: string | null = null): Dock {
-  if (!live) return { asks: [], proposal: null, done: null };
+  if (!live) {
+    const offer = me ? (events.findLast((e): e is AskEv => isOpenAsk(e) && e.proposal?.kind === 'takeover' && proposalShown(e.proposal, me)) ?? null) : null;
+    return { asks: [], proposal: offer, done: null };
+  }
   const byMsg = answeredBelow(events);
   const open = events.filter((e): e is AskEv => isOpenAsk(e) && !byMsg.has(e.id) && proposalShown(e.proposal, me));
   const asks = open.filter((a) => !a.proposal);
@@ -101,11 +105,12 @@ export const openCardOf = (dock: Dock): AskEv | DoneEv | null => dock.asks[0] ??
  * box and the next ↵ or letter went into it. Text the person already typed keeps the box as it is. ↵ or a click opens it.
  * Only a card that asks for an answer (text or options): a done card or a proposal only offers actions, and a person who
  * starts the next message as it arrives must not archive the task with the first "E" (the box stays as it is).
+ * `holding`: the box records a voice message or still writes one down: it holds the box like typed text (recorder.ts).
  */
-export const letGoOfBox = (before: AskEv | DoneEv | null, now: AskEv | DoneEv | null, draft: string): boolean =>
-  !!now && now.kind === 'ask' && !now.proposal && now.id !== before?.id && !draft.trim();
+export const letGoOfBox = (before: AskEv | DoneEv | null, now: AskEv | DoneEv | null, draft: string, holding = false): boolean =>
+  !!now && now.kind === 'ask' && !now.proposal && now.id !== before?.id && !draft.trim() && !holding;
 
-/** The person's messages after the open card while it stays open: an Explain click, a question with Q (`wait`), a
+/** The person's messages after the open card while it stays open: an Explain click, a question the agent only answers (`wait`), a
  *  question the agent only answered on a done card. Then the open card folds to one line at the end of the chat, so the
  *  message and the agent's answer show right above it and the person sees at once that it went out (docs/cards.md
  *  "The open card folds"). A tap on the line shows the card whole again, until the next such message. Same rule on the
@@ -131,6 +136,7 @@ export function cardFolded(cardId: string, sent: number, f: CardFold): boolean {
 /** What the folded line of the open card says. `t`: the app's translator (Dock.tsx passes useT's). */
 export function foldLineText(card: AskEv | DoneEv, t: (k: string, v?: Record<string, string>) => string = (k, v) => k.replace(/\{(\w+)\}/g, (_, n) => v?.[n] ?? '')): string {
   if (card.kind === 'done') return t('Done · {text}', { text: firstLine(card.summary) });
+  if (card.proposal?.kind === 'risky-login' || card.proposal?.kind === 'hard-site' || card.proposal?.kind === 'site-blocked') return t('Taskdesk warns · {text}', { text: firstLine(card.question) });
   return card.proposal ? t('Taskdesk suggests · {text}', { text: firstLine(card.question) }) : firstLine(card.question);
 }
 const firstLine = (t: string): string => t.replace(/[*`_#>]/g, '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
@@ -269,8 +275,8 @@ export function doneAnswers(events: ChatEvent[]): Record<string, DoneAnswer> {
         if (t === r || t.startsWith(`${r}\n\n`)) note = t.slice(r.length);
       }
       if (note !== null) {
-        // "(Started as their own tasks: …)" is Taskdesk's, not the person's.
-        note = note.split('\n\n').filter((b) => !b.trim().startsWith('(Started as their own tasks')).join('\n\n').trim();
+        // "(Started as their own chats: …)" is Taskdesk's, not the person's (older events say "tasks").
+        note = note.split('\n\n').filter((b) => !/^\(Started as their own (chats|tasks)/.test(b.trim())).join('\n\n').trim();
         out[waiting.id] = { evId: e.id, note };
       }
       waiting = null;

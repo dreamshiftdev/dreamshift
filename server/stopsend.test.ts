@@ -300,6 +300,21 @@ describe('a message after Stop', { concurrency: true }, () => {
       await finish(engine, id, unit);
     });
 
+    // #3365. The command starts a new session here, so this also checks that the conversation so far leaves the message out.
+    test(`${engine}: a message queued before Stop waits through a slash command; the next turn reads it, once`, async () => {
+      const { id, unit } = await working(engine);
+      await send(id, 'queued before', 'continue', 'person', undefined, SAM);
+      stop(id);
+      await until('the stopped turn ended', () => !isRunning(id));
+      store.updateTask(id, { commands: [{ name: 'review', description: 'Review the code' }], sessionId: null, lostSession: true });
+      for (const [i, text] of ['/review', 'and the next one'].entries()) {
+        void send(id, text, 'continue', 'person', undefined, SAM);
+        await until(`the agent read ${text}`, () => reads(engine, unit, i + 1).length > 0);
+        await finish(engine, id, unit);
+      }
+      assert.deepEqual([1, 2].map((k) => reads(engine, unit, k).join('\n').split('queued before').length - 1), [0, 1]);
+    });
+
     test(`${engine}: no message after Stop: the task stays Stopped`, async () => {
       // Given
       const { id, unit } = await working(engine);
@@ -421,6 +436,21 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
 
 // Last: the account limit stays for the rest of the file.
 describe('no usable account after Stop', () => {
+  test('claude: Delete on one waiting message leaves the others (#3371)', async () => {
+    // Given: two messages start one turn after Stop, then a scheduled prompt; no account is usable, so all three wait.
+    const { id } = await working('claude');
+    stop(id);
+    accounts.serverTokenRejected('test');
+    for (const text of ['A', 'B']) await send(id, text, 'continue', 'person', undefined, SAM);
+    await until('A and B wait again', () => !isRunning(id) && store.getTask(id)?.unread?.length);
+    await send(id, 'nightly check', 'continue', 'system');
+    accounts.accountWorked('test');
+    // When
+    await cancelQueued(id, userEv(id, 'B')!.id);
+    // Then
+    assert.deepEqual(store.getTask(id)?.unread?.map((u) => u.text), ['A', 'nightly check']);
+  });
+
   for (const engine of ENGINES) {
     test(`${engine}: the next turn finds no usable account: the task waits at the limit`, async () => {
       // Given: the task works on its first message; no Claude account can be used once it is stopped, and Codex is out of credits.
@@ -436,5 +466,23 @@ describe('no usable account after Stop', () => {
       if (engine === 'claude') assert.ok((store.getTask(id)?.unread ?? []).some((u) => u.text.includes('do X instead')), 'the message waits for the turn after the limit');
       await until('no turn runs', () => !isRunning(id));
     });
+  }
+});
+
+test('Codex keeps replies sent during Send now shutdown behind the selected message', async () => {
+  const { id, unit } = await working('codex');
+  try {
+    await send(id, 'urgent correction', 'continue', 'person', undefined, SAM);
+    await sendNow(id, userEv(id, 'urgent correction')!.id);
+    await send(id, 'later detail', 'continue', 'person', undefined, SAM);
+    await until('Codex read the correction', () => reads('codex', unit, 1).length > 0);
+    assert.match(reads('codex', unit, 1)[0], /urgent correction/);
+    assert.doesNotMatch(reads('codex', unit, 1)[0], /later detail/);
+    assert.equal(userEv(id, 'later detail')?.queued, true);
+    fs.writeFileSync(path.join(log, unit + '.codex.1.release'), '');
+    await until('Codex read the later detail', () => reads('codex', unit, 2).length > 0);
+    assert.deepEqual(reads('codex', unit, 2), ['later detail']);
+  } finally {
+    await finish('codex', id, unit);
   }
 });

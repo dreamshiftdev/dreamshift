@@ -32,7 +32,7 @@ function Chips({ all, on, onToggle }: { all: ConnectorSettings['servers']; on: s
         </Chip>
       ))}
       {missing.map((n) => (
-        <Chip on className="missing" key={n} title={tr('{name} is not in Claude Code any more', { name: n })} onClick={() => onToggle(n)}>
+        <Chip on className="missing" key={n} title={tr('{name} is no longer set up', { name: n })} onClick={() => onToggle(n)}>
           {n} <span className="mcp-local">{tr('gone')}</span>
         </Chip>
       ))}
@@ -236,7 +236,7 @@ export function Connectors({
         <div className="mgroup">
           {!data && !error && (
             <div className="mrow">
-              <SkeletonRows rows={2} label={tr("Loading…")} />
+              <SkeletonRows variant="settings" rows={2} label={tr("Loading…")} leading="icon" trailing="button" />
             </div>
           )}
           {rules.map((r, i) => (
