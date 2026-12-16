@@ -143,7 +143,7 @@ Click the Bot's name at the top of the chat to open its details. Choose **Edit p
 
 Bot details show two goals at first. Select **View all** for more. Expand a metric for its chart preview. **Goal details** opens the chart, tracking controls, source and history. **Edit goal** changes its description and chart. A pinned style stays in place across readings until it is set back to **Auto**. Adding another metric creates a separate draft, history and schedule. A new measurement definition or unit needs its own baseline.
 
-The chat shows the goal graph pinned at the top as soon as a Bot has a goal. Use the graph's close button to hide it and **More actions → Show graph** to restore it. The selected metric and visibility are saved per Bot on this device.
+The chat pins the goal's compact Bento tile at the top as soon as it has a reading. The same tile appears in Bot details. Click the chat tile to expand the chart within the message column, and click it again to collapse it. Use the close button to hide the tile and **More actions → Show graph** to restore it. The selected metric and visibility are saved per Bot on this device.
 
 Each metric gets a separate check in the 9 am hour in the owner's time zone. Checks use AI even in tracking-only mode. The graph shows the baseline and up to 89 recent observations. A failed measurement leaves a gap.
 

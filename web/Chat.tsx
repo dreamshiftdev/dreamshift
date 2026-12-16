@@ -3028,9 +3028,10 @@ export function Chat(props: {
     </>
   );
 
+  const showGoal = !embedded && graph.goal && !graph.hidden;
   return (
     <EmbeddedChat.Provider value={embedded}>
-    <div className={`chat${embedded ? " chat-embedded" : ""}`} {...files.dropProps}>
+    <div className={`chat${embedded ? " chat-embedded" : ""}${showGoal ? " chat-with-goal" : ""}`} {...files.dropProps}>
       {rewindAt !== null && (
         <RewindDialog
           task={task}
@@ -3217,7 +3218,7 @@ export function Chat(props: {
         </div>
       </header>}
       {handoverOpen && <TaskHandoverDialog task={task} onClose={() => setHandoverOpen(false)} />}
-      {!embedded && <ChatGraph graph={graph} />}
+      {showGoal && <ChatGraph key={task.id} task={task} graph={graph} />}
       {!embedded && (typeof props.top === "function" ? props.top() : props.top)}
 
       <div className="chat-row">

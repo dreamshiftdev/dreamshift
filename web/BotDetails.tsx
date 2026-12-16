@@ -12,7 +12,6 @@ import {
 import { charts, metrics, type Chart, type Goal } from "../server/goaltypes.ts";
 import { api, type Bot, type BotStats, type Task, type WorkflowJob } from "./api.ts";
 import {
-  BentoBigChart,
   BentoSparkline,
   BentoSpendRing,
   formatGoalTarget,
@@ -32,7 +31,7 @@ import {
   stopBotPointer,
 } from "./BotFace.tsx";
 import { expression } from "./botface.ts";
-import { useChatGraph, type AskGoal } from "./BotGoal.tsx";
+import { GoalDetailChart, GoalTile, isGoalTrackingActive, useChatGraph, type AskGoal } from "./BotGoal.tsx";
 import { LEVEL_DESCRIPTIONS, LEVELS, money } from "./Bots.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
@@ -113,12 +112,6 @@ function clipOf(r: Rect, rad = 12): string {
 
 function reducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function isGoalTrackingActive(task: Task, goal: Goal): boolean {
-  if (!goal.tracking) return false;
-  const job = task.workflow?.jobs.find((j) => j.id === goal.id);
-  return job ? !job.paused : !goal.paused;
 }
 
 function goalJobOf(task: Task, goal: Goal): WorkflowJob | undefined {
@@ -421,7 +414,7 @@ function GoalDetailView({
             {tr("{n} readings", { n: valid.length })}
           </span>
         </div>
-        <BentoBigChart goal={goal} />
+        <GoalDetailChart goal={goal} />
       </div>
 
       {(mine || canShowInChat) && (
@@ -2040,41 +2033,9 @@ export function BotDetails({ task, stats, sheet, onClose, ask, initialView }: Bo
               </div>
             )}
 
-            {keyGoals.map((g) => {
-              const ok = goalOnTarget(g);
-              const active = isGoalTrackingActive(task, g);
-              const latest = goalLatest(g);
-              const showUnitSmall = g.unit && g.unit !== "%" && g.unit !== "$";
-              return (
-                <Button
-                  key={g.id}
-                  variant="ghost"
-                  className={`bento-tile bento-nav bento-goal ${ok ? "ok" : "off"}${!active ? " is-paused" : ""}`}
-                  data-bento-key={`goal:${g.id}`}
-                  aria-label={`${g.metric}: ${latest == null ? tr("No reading") : formatGoalValue(latest, g.unit)}, ${tr("target")} ${formatGoalTarget(g)}`}
-                  onClick={handleTileClick("goal", g.id, `goal:${g.id}`)}
-                >
-                  <GoArrow />
-                  <span className="bento-g-name">{g.metric}</span>
-                  <span className="bento-g-row">
-                    <span className="bento-big">
-                      {latest == null ? "—" : formatGoalValue(latest, g.unit, true)}
-                      {latest != null && showUnitSmall && <small>{g.unit}</small>}
-                    </span>
-                    {!active && (
-                      <span className="bento-badge sm bento-paused-pill" title={tr("Tracking paused")}>
-                        <I.pause />
-                      </span>
-                    )}
-                    <span className={`bento-badge sm ${ok ? "ok" : "off"}`}>
-                      {ok ? <I.check /> : <I.target />}
-                      {formatGoalTarget(g, true)}
-                    </span>
-                  </span>
-                  <BentoSparkline goal={g} />
-                </Button>
-              );
-            })}
+            {keyGoals.map((goal) => (
+              <GoalTile key={goal.id} task={task} goal={goal} onOpen={handleTileClick("goal", goal.id, `goal:${goal.id}`)} />
+            ))}
 
             {allGoals.length > 0 && (
               <Button

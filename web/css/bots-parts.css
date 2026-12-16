@@ -92,15 +92,6 @@
 .bot-profile-avatar .bot-section-toggle { justify-content: flex-start; width: 100%; }
 .bot-profile-avatar .bot-section-toggle > svg:last-child { margin-left: auto; }
 .bot-profile-avatar .face-glyphs { max-height: 180px; overflow-y: auto; }
-.bot-chat-graph[data-slot=card] {
-  flex: none; min-width: 0; margin: 10px 16px; padding: 8px 14px 10px; gap: 2px;
-  max-height: 36dvh; overflow-y: auto; border-radius: var(--radius-bubble); box-shadow: var(--shadow-card);
-}
-.bot-chat-graph .bot-detail-heading { flex-direction: row; align-items: center; justify-content: space-between; }
-.bot-chat-graph .bot-detail-heading > :first-child { min-width: 0; max-width: calc(100% - 32px); }
-.bot-chat-graph .select-btn { max-width: 100%; box-shadow: none; border-color: transparent; padding-inline: 4px; font-weight: 600; }
-.bot-chat-graph .select-btn:hover { background: var(--surface-hover); }
-.phone .bot-chat-graph[data-slot=card] { margin: 8px 10px; padding-inline: 10px; }
 .chat-head.bot-chat-head {
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   gap: 6px; padding-inline: 10px;
@@ -257,7 +248,7 @@
 
 /* ================= Bento Tiles Bot Details Sidebar ================= */
 .app.with-panel:has(> .bento-panel) { --panel-w: 376px; }
-.panel.bento-panel {
+.panel.bento-panel, .bot-chat-graph {
   --bento-r: 12px;
   --bento-gap: 10px;
   --bento-ok: var(--live);
@@ -265,6 +256,8 @@
   --bento-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(var(--ink-rgb) / 0.04), 0 2px 6px -2px rgb(var(--ink-rgb) / 0.04);
   --bento-lift: 0 0 0 1px var(--line-soft), 0 12px 28px -12px rgb(var(--ink-rgb) / 0.22), 0 3px 8px -3px rgb(var(--ink-rgb) / 0.08);
   --bento-spring: cubic-bezier(0.2, 0.9, 0.25, 1.05);
+}
+.panel.bento-panel {
   padding: 0;
   gap: 0;
   overflow: hidden;
@@ -661,6 +654,23 @@
 .bento-goal.is-paused .bento-spark { opacity: 0.55; filter: saturate(0.6); }
 .bento-svg { display: block; overflow: visible; }
 .bento-minispark { width: 52px; height: 20px; flex: none; display: block; }
+
+.bot-chat-graph {
+  flex: none;
+  min-width: 0;
+  max-height: 48dvh;
+  overflow: auto;
+}
+.bot-chat-graph, .chat-with-goal .chat-scroll { scrollbar-gutter: stable both-edges; }
+.bot-chat-graph-inner { max-width: var(--w-read); margin-inline: auto; padding: 10px var(--chat-gutter) 2px; }
+.bot-chat-graph-tile { position: relative; width: min(100%, 288px); margin-inline: auto; }
+.bot-chat-graph-tile .bento-go { right: 38px; }
+.bot-chat-graph-tile [aria-expanded=true] .bento-go svg { rotate: 180deg; }
+.bot-chat-graph-tile .bento-g-name { padding-right: 52px; }
+.bot-chat-graph-tile .bento-nav:hover { transform: none; }
+.bot-chat-graph-hide { position: absolute; top: 4px; right: 4px; }
+.bot-chat-graph-select { display: flex; width: fit-content; max-width: 100%; margin: 0 auto 6px; }
+.bot-chat-graph-detail[data-slot=card] { margin-top: 8px; }
 
 .bento-tile.bento-allgoals {
   flex-direction: row;
