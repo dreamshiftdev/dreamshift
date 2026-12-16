@@ -12,9 +12,9 @@ import org.junit.Test
 class SettingsRulesTest {
 
     @Test fun behaviorSummary() {
-        assertEquals("Default", SettingsRules.behaviorSummary(false, false, false, false))
-        assertEquals("Next chat · Voice off · Links in app", SettingsRules.behaviorSummary(true, false, true, true))
-        assertEquals("Next chat · Chat full width", SettingsRules.behaviorSummary(true, false, false, false, chatFullWidth = true))
+        assertEquals("Default", SettingsRules.behaviorSummary(false, false, false))
+        assertEquals("Next chat · Voice off · Links in app", SettingsRules.behaviorSummary(true, true, true))
+        assertEquals("Next chat · Chat full width", SettingsRules.behaviorSummary(true, false, false, chatFullWidth = true))
     }
 
     @Test fun onlyWebLinksOpenInTheApp() {

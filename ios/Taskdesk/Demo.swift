@@ -43,7 +43,7 @@ enum Demo {
         var issueGroups: [Obj] = []
         var issueLabels: [Obj] = []
         var groups: [Obj] = []
-        var me: Obj = ["person": "demo", "name": "Alice", "multiplayer": false, "workingChip": false, "voice": false,
+        var me: Obj = ["person": "demo", "name": "Alice", "multiplayer": false, "voice": false,
                        "caps": ["vault": true, "logins": false, "bots": false]]
         /// `-demoTeam 1` (simulator shots, SHOTS_ONLY=bots): a shared server with two more people and two Bots, one of
         /// them offered to Alice (the takeover card, Bot settings' Owner and People). Never in the demo people try.
@@ -327,7 +327,6 @@ enum Demo {
         let b = (body.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? Obj) ?? [:]
         switch url {
         case "/api/push", "/api/push/remove": return ok
-        case "/api/settings/working-chip": s.me["workingChip"] = b["on"] as? Bool == true; return encode(["on": s.me["workingChip"]!])
         case "/api/settings/voice": return encode(["on": false])
         case "/api/settings/favorites": s.me["favorites"] = b["favorites"] ?? [Any](); return encode(["favorites": s.me["favorites"]!])
         case "/api/settings/language": s.me["language"] = b["language"] as? String ?? "en"; return encode(["language": s.me["language"]!])

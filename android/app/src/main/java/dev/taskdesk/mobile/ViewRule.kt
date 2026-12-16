@@ -40,20 +40,15 @@ object ViewRule {
 
 /** The four segments of the task list, like the iPhone's Active · Later · Archived · Scheduled. */
 enum class Segment(private val en: String) {
-    ACTIVE("Active"), WORKING("Working"), LATER("Later"), ARCHIVE("Archived"), FLOWS("Scheduled"); // i18n-ignore (English keys; `label` translates)
+    ACTIVE("Active"), LATER("Later"), ARCHIVE("Archived"), FLOWS("Scheduled"); // i18n-ignore (English keys; `label` translates)
 
     /** The segment's name in the app's language. */
     val label: String get() = tr(en)
 
     companion object {
-        /** The segments: Working is its own one only with the person's "Working as its own chip" (Active is then "Needs you"). */
-        fun shown(workingChip: Boolean): List<Segment> = if (workingChip) entries else entries - WORKING
-
-        fun label(s: Segment, workingChip: Boolean) = if (s == ACTIVE && workingChip) tr("Needs you") else s.label
-
-        fun of(v: View, workingChip: Boolean = false): Segment = when (v) {
-            View.INPUT -> ACTIVE
-            View.WORKING -> if (workingChip) WORKING else ACTIVE
+        /** Active holds Needs you and, below it, Working: there is no Working segment of its own. */
+        fun of(v: View): Segment = when (v) {
+            View.INPUT, View.WORKING -> ACTIVE
             View.REMINDERS -> LATER
             View.ARCHIVED -> ARCHIVE
             View.WORKFLOWS -> FLOWS

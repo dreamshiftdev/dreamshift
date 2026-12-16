@@ -999,11 +999,9 @@ export function App() {
     };
   }, [loadMe]);
   const mp = !!me?.multiplayer && isMultiplayer();
-  // One Active tab (default): Needs you on top, Working below it, then Archive. The person's setting "Working as its own
-  // tab" (`workingChip`, the same one the phones use) brings back Needs you and Working as two tabs.
-  const workingTab = me?.workingChip === true;
-  const tab: View = !workingTab && tabRaw === "working" ? "input" : tabRaw;
-  const tabName = (id: View) => (id === "input" && !workingTab ? "Active" : TAB_NAME[id]);
+  // One Active tab: Needs you on top, Working below it, then Archive. There is no Working tab of its own.
+  const tab: View = tabRaw === "working" ? "input" : tabRaw;
+  const tabName = (id: View) => (id === "input" ? "Active" : TAB_NAME[id]);
   // Only mine or everyone's tasks; only in multiplayer. Every start opens on mine; a switch lasts until the app reloads.
   const [whoPick, setWho] = useState<Who>("mine");
   // "Only my chats" (⇧O, the person's own setting): no Mine / Everyone switch, always only their tasks.
@@ -2302,21 +2300,6 @@ export function App() {
       });
   }, [quietFyi, flash]);
 
-  // Working chats in their own tab (`workingChip`, each person's own, on every device): off by default, one Active tab.
-  const toggleWorkingTab = useCallback(() => {
-    const on = !workingTab;
-    record(tr(on ? "{name} on" : "{name} off", { name: tr("Working chats in their own tab") }), () => togglesRef.current.toggleWorkingTab());
-    const say: typeof flash = isMuted() ? () => {} : flash;
-    setMeState((m) => (m ? { ...m, workingChip: on } : m));
-    api
-      .setWorkingChip(on)
-      .then(() => say(on ? tr("Needs you and Working are two tabs again.") : tr("One Active tab: Needs you on top, Working below.")))
-      .catch((e) => {
-        setMeState((m) => (m ? { ...m, workingChip: !on } : m));
-        flash((e as Error).message);
-      });
-  }, [workingTab, flash]);
-
   const pickFullContext = useCallback(
     (on: boolean) => {
       if (on === fullContext) return;
@@ -2416,7 +2399,7 @@ export function App() {
   hideSideRowRef.current = hideSideRow;
   const sideShown = (row: SideRow) => !sideHidden.includes(row);
 
-  togglesRef.current = { toggleAwake, toggleOnlyMine, toggleAutoNext, toggleKeyHints, toggleSound, toggleBugOffers, toggleSameTask, toggleQuietFyi, toggleBringToFront, toggleVoice, toggleClipboard, toggleShowBots, toggleWorkingTab };
+  togglesRef.current = { toggleAwake, toggleOnlyMine, toggleAutoNext, toggleKeyHints, toggleSound, toggleBugOffers, toggleSameTask, toggleQuietFyi, toggleBringToFront, toggleVoice, toggleClipboard, toggleShowBots };
   const startNow = useCallback(
     (t: Task) =>
       api
@@ -3401,11 +3384,11 @@ export function App() {
   );
   // Draft: on a wide screen the main list is always Active; Later, Scheduled, Bots and Archive are folded sections
   // at the bottom of the sidebar (`SideDrawers`).
-  const listTab: View = phone ? tab : tab === "working" && workingTab ? "working" : "input";
+  const listTab: View = phone ? tab : "input";
   const list = useMemo(() => {
     // Pinned tasks (web/pins.ts, I) head every list but Archive, whatever list they are in.
     const tab = listTab;
-    const rows = tab === "input" && !workingTab ? [...byTab.input, ...byTab.working] : byTab[tab];
+    const rows = tab === "input" ? [...byTab.input, ...byTab.working] : byTab[tab];
     const every = [...byTab.input, ...byTab.working, ...byTab.workflows, ...byTab.reminders];
     // A handover offered to me waits on top of every list, above the pins (web/takeover.ts).
     const base = withOffers(withPins(rows, every, tab === "archived", pinWho()), every, tab === "archived", myId());
@@ -3418,7 +3401,7 @@ export function App() {
     if (!phone && (row.bot || ["reminders", "workflows", "archived"].includes(viewOf(row, Date.now())))) return base;
     const at = Math.min(lastIndex.current, base.length);
     return [...base.slice(0, at), row, ...base.slice(at)];
-  }, [byTab, listTab, phone, workingTab, mainTask, tasks, query, leftId]);
+  }, [byTab, listTab, phone, mainTask, tasks, query, leftId]);
   // How the sidebar sorts (the filter next to the views, web/SideSort.tsx): one list by default; the person's own setting.
   const [sidebarSort, setSidebarSort] = useState<Sidebar>(DEFAULT_SIDEBAR);
   const sidebarRef = useRef(sidebarSort);
@@ -3477,11 +3460,11 @@ export function App() {
     }
     // One Active tab, one plain list: a "Working" head above the first task an agent works on, when Needs you has
     // tasks above it.
-    if (tab !== "input" || workingTab || sidebarSort.sort !== "list") return out;
+    if (tab !== "input" || sidebarSort.sort !== "list") return out;
     const at = out.findIndex(({ t }) => !isPinned(t, pinWho()) && !offeredToMe(t, myId()) && viewOf(t, now) === "working");
     if (at > 0 && out.slice(0, at).some(({ t }) => !isPinned(t, pinWho()) && !offeredToMe(t, myId())) && (out[at].head === null || out[at].head === REST_HEAD)) out[at] = { ...out[at], head: WORKING_HEAD };
     return out;
-  }, [list, listTab, workingTab, now, sidebarSort, projSide, groupOfTask, issueGroups, phone, query, byTab]);
+  }, [list, listTab, now, sidebarSort, projSide, groupOfTask, issueGroups, phone, query, byTab]);
   const folderSort = projSide.sort === "folders" && projSide.projects.length > 0;
   // The Bots view sorts on its own (this device): its projects (default) or one list of all Bots.
   const [botSort, setBotSortState] = useState<"folders" | "list">(() => (localStorage.getItem("bot-sort") === "list" ? "list" : "folders"));
@@ -3655,7 +3638,7 @@ export function App() {
     (delta: number) => {
       if (!visibleRows.length) return;
       // Just answered in Active: the task moved down into Working; J/K go on through Needs you from where it was.
-      if (tab === "input" && !workingTab && rowSel && rowSel === leftId && leftAt.current >= 0) {
+      if (tab === "input" && rowSel && rowSel === leftId && leftAt.current >= 0) {
         const t = stepFromLeft(visibleRows, rowSel, leftAt.current, delta, (x) => viewFor(x, isMultiplayer() ? myId() : null, now) === "input");
         if (t) setSelected(chatOf(t.id));
         return;
@@ -3669,13 +3652,13 @@ export function App() {
         for (let s = 1; s <= n; s++) {
           const t = at(from + delta * s);
           const v = viewOf(t, now);
-          if (v === "input" || (v === "working" && !workingTab)) return setSelected(chatOf(t.id));
+          if (v === "input" || v === "working") return setSelected(chatOf(t.id));
         }
         return;
       }
       setSelected(chatOf(at(from + delta).id));
     },
-    [visibleRows, rowSel, tab, workingTab, now, chatOf, leftId],
+    [visibleRows, rowSel, tab, now, chatOf, leftId],
   );
   // The next task that needs the person, for the "Next" button: below the open one first, then above it.
   const nextInput = useMemo(() => {
@@ -3698,8 +3681,8 @@ export function App() {
   }, [nextInput, tab]);
   const switchTab = useCallback(
     (to: View) => {
-      // Without a Working tab, G W and ⌘2 go to Active (Working is its lower part).
-      const id: View = to === "working" && !workingTab ? "input" : to;
+      // There is no Working tab: G W and ⌘2 go to Active (Working is its lower part).
+      const id: View = to === "working" ? "input" : to;
       // On a wide screen Later and Workflows are pages (web/TaskPages.tsx); the sidebar's list stays where it is.
       const page = phone ? undefined : VIEW_PAGE[id];
       if (page) {
@@ -3712,7 +3695,7 @@ export function App() {
       lastIndex.current = 0;
       setSelected(byTab[id][0]?.id ?? null);
     },
-    [byTab, phone, go, workingTab],
+    [byTab, phone, go],
   );
   switchTabRef.current = switchTab;
   // A task opened from Later or Workflows (or a view set elsewhere) leaves the wide screen's sidebar list on the view
@@ -5269,7 +5252,7 @@ export function App() {
         when: !!panelOpen && !!task && !creating,
         run: hideTaskPanel,
       },
-      ...TABS.filter((t) => t.id !== "working" || workingTab).map((t) => ({
+      ...TABS.filter((t) => t.id !== "working").map((t) => ({
         id: `tab-${t.id}`,
         label: tr("Go to {tab}", { tab: tr(tabName(t.id)) }),
         group: "View",
@@ -5686,13 +5669,6 @@ export function App() {
         group: "Taskdesk",
         hint: tr("Off: the language the chat is written in"),
         run: toggleNamesInAppLang,
-      },
-      {
-        id: "working-tab",
-        label: workingTab ? tr("Working chats in their own tab: off") : tr("Working chats in their own tab: on"),
-        group: "View",
-        hint: tr("Off: one Active tab, Working below Needs you"),
-        run: toggleWorkingTab,
       },
       {
         id: "same-task",
@@ -6205,8 +6181,6 @@ export function App() {
     toggleSameTask,
     toggleQuietFyi,
     quietFyi,
-    toggleWorkingTab,
-    workingTab,
     sameTask,
     namesInAppLang,
     toggleNamesInAppLang,
@@ -7106,7 +7080,6 @@ export function App() {
           <>
             <SetTitle title={tr("Chats")} />
             <SetGroup title={tr("Chat list")}>
-              <SetSwitch label={tr("Working chats in their own tab")} tip={tr("On: the list has the tabs Needs you and Working. Off (default): one Active tab with Working below Needs you. Your own setting, on all your devices")} on={workingTab} onChange={toggleWorkingTab} />
               <SetSwitch label={tr("Show Bots")} tip={tr("Bots: chats with a schedule that wake up on their own; off hides them for you, your Bots keep waking up")} on={showBots} onChange={toggleShowBots} />
               {mp && <SetSwitch label={tr("Only my chats")} keys="⇧O" tip={tr("Hides the Mine / Everyone switch; your own setting")} on={onlyMine} onChange={toggleOnlyMine} />}
             </SetGroup>
@@ -8050,7 +8023,7 @@ export function App() {
             e.preventDefault();
             setRowMenu({ x: e.clientX, y: e.clientY, taskId: t.id });
           }}
-          className={`srow ${boldRow(t, pinWho(), t.id === rowSel) ? "unread" : ""} ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${offeredToMe(t, myId()) ? "offer" : ""} ${isCurrentChat ? "sel" : ""} ${!drawer && !botsMode && v !== listTab && !(listTab === "input" && v === "working" && !workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}${rowDrop}`}
+          className={`srow ${boldRow(t, pinWho(), t.id === rowSel) ? "unread" : ""} ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${offeredToMe(t, myId()) ? "offer" : ""} ${isCurrentChat ? "sel" : ""} ${!drawer && !botsMode && v !== listTab && !(listTab === "input" && v === "working") && !isPinned(t, pinWho()) ? "moved" : ""}${rowDrop}`}
           aria-current={isCurrentChat ? "true" : undefined}
           data-k={rowKind(t, v, needsYou(t))}
           title={`${theirs ? personName(t.owner) + " · " : ""}${rowStatus(t, v, run) || tr("Done")}`}
@@ -8316,25 +8289,6 @@ export function App() {
             <h1>{tr(phoneTab === "todos" ? "To-dos" : phoneTab === "bots" ? "Bots" : tab === "reminders" || tab === "workflows" || tab === "archived" ? tabName(tab) : "Chats")}</h1>
             {(phoneTab === "tasks" || phoneTab === "bots") && (phoneTab === "bots" ? <SideSort sidebar={{ ...sidebarSort, sort: botSort }} onChange={(x) => setBotSort(x.sort)} who={who} onWho={setWho} showWho={mp && !onlyMine} bots /> : <SideSort sidebar={sidebarSort} onChange={saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} />)}
           </div>
-        )}
-        {phone && phoneTab === "tasks" && workingTab && (tab === "input" || tab === "working") && (
-          <Segmented
-            tabs
-            as="nav"
-            className="phone-seg"
-            label={tr("Views")}
-            value={tab}
-            onChange={switchTab}
-            options={TABS.filter((t) => t.id === "input" || t.id === "working").map((t) => ({
-              value: t.id,
-              label: (
-                <>
-                  {tr(tabName(t.id))}
-                  {byTab[t.id].length > 0 && <span className="n">{byTab[t.id].length}</span>}
-                </>
-              ),
-            }))}
-          />
         )}
         <div className={`side-actions${phone ? "" : " compact"}`}>
           <button
@@ -8843,7 +8797,7 @@ export function App() {
           )}
           {loaded && phone && !botsMode && tab === "archived" && archiveNext && !query.trim() && <ArchiveMore key={archiveNext} onMore={() => loadArchive(archiveNext)} />}
         </div>
-        {phone && phoneTab === "tasks" && loaded && !query.trim() && (tab === "input" || tab === "working") && (
+        {phone && phoneTab === "tasks" && loaded && !query.trim() && tab === "input" && (
           // The phone's Chats: Later, Scheduled and Archived as one row of tiles under the list; each opens its list.
           <nav className="phone-tiles" aria-label={tr("More lists")}>
             {([
@@ -9139,7 +9093,7 @@ export function App() {
             {!loaded ? <SkeletonRows rows={4} label={tr("Loading…")} className="center-skeleton" /> : <>
             <h2>{tr(EMPTY[listTab][0])}</h2>
             <p className="muted">{tr(EMPTY[tab][1])}</p>
-            {(tab === "input" || tab === "working") && (
+            {tab === "input" && (
               <Button
                 variant="primary"
                 onClick={() => setCreating(true)}

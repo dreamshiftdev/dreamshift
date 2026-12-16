@@ -81,7 +81,6 @@ enum SettingsTree {
     /// sessions is the computer's (web only). The Inbox switch is Settings › App › Advanced (web only).
     enum Behavior {
         static let taskList = "Chat list" // i18n-ignore
-        static let workingSeparately = "Working chats in their own tab" // i18n-ignore
         static let showBots = "Show Bots" // i18n-ignore
         static let onlyMine = "Only my chats" // i18n-ignore
         static let needsYou = "Needs you" // i18n-ignore
@@ -93,7 +92,7 @@ enum SettingsTree {
         static let sameTask = "Follow-ups in the same chat" // i18n-ignore
         static let namesInAppLanguage = "Chat names in the app's language" // i18n-ignore
         static let groups = [
-            Group(title: taskList, rows: [workingSeparately, showBots, onlyMine]),
+            Group(title: taskList, rows: [showBots, onlyMine]),
             Group(title: needsYou, rows: [sortByUrgency, nextTask, quietFyi]),
             Group(title: newTasks, rows: [defaultFolder, sameTask, namesInAppLanguage]),
         ]

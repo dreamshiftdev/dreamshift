@@ -623,7 +623,6 @@ struct SettingsView: View {
     private var behaviorSummary: String {
         var on: [String] = []
         if autoNext { on.append(tr("Next chat")) }
-        if store.me?.workingChip == true { on.append(tr("Working chip")) }
         return on.isEmpty ? tr("Default") : on.joined(separator: " · ")
     }
 }
@@ -889,7 +888,6 @@ struct AppView: View {
 struct BehaviorView: View {
     @EnvironmentObject var store: Store
     @AppStorage(Store.autoNextKey) private var autoNext = false
-    @State private var chipError: String?
     @State private var namesError: String?
     /// The person's own switches on the server (urgency, Bots, only my tasks, default folder, follow-ups, runs).
     @State private var personal: PersonalSettings?
@@ -899,10 +897,6 @@ struct BehaviorView: View {
     var body: some View {
         Form {
             Section {
-                if store.me != nil {
-                    Toggle(tr(B.workingSeparately), isOn: Binding(get: { store.me?.workingChip == true }, set: { on in Task { await setWorkingChip(on: on) } }))
-                        .tint(Palette.live)
-                }
                 if personal != nil {
                     Toggle(tr(B.showBots), isOn: personalBinding(\.bots, "bots"))
                         .tint(Palette.live)
@@ -913,7 +907,7 @@ struct BehaviorView: View {
                     }
                 }
             } header: { Text(tr(B.taskList)) } footer: {
-                Text(chipError ?? tr("Working: its own chip next to Needs you. Bots: off hides them for you, your Bots keep waking up. Only my chats: no Mine / Everyone switch. On all your devices."))
+                Text(tr("Bots: off hides them for you, your Bots keep waking up. Only my chats: no Mine / Everyone switch. On all your devices."))
             }
             Section {
                 if personal != nil {
@@ -983,19 +977,6 @@ struct BehaviorView: View {
     }
 
     /// Instant: the switch moves at once; a failed call moves it back and shows the error.
-    private func setWorkingChip(on: Bool) async {
-        guard let api = store.api, let before = store.me?.workingChip else { return }
-        store.me?.workingChip = on
-        chipError = nil
-        do {
-            store.me?.workingChip = try await api.setWorkingChip(on: on)
-        } catch {
-            store.me?.workingChip = before
-            chipError = error.localizedDescription
-        }
-    }
-
-    /// Instant like setWorkingChip.
     private func setNamesInAppLanguage(_ on: Bool) async {
         guard let api = store.api, let before = store.me?.namesInAppLanguage else { return }
         store.me?.namesInAppLanguage = on

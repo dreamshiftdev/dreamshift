@@ -11,11 +11,10 @@ import java.util.Locale
 object SettingsRules {
 
     /** The Behavior row's hint: what differs from the defaults, else "Default". */
-    fun behaviorSummary(autoNext: Boolean, workingChip: Boolean, voiceOff: Boolean, linksInApp: Boolean, chatFullWidth: Boolean = false): String {
+    fun behaviorSummary(autoNext: Boolean, voiceOff: Boolean, linksInApp: Boolean, chatFullWidth: Boolean = false): String {
         val on = buildList {
             if (autoNext) add(tr("Next chat"))
             if (chatFullWidth) add(tr("Chat full width"))
-            if (workingChip) add(tr("Working chip"))
             if (voiceOff) add(tr("Voice off"))
             if (linksInApp) add(tr("Links in app"))
         }

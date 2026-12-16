@@ -10,9 +10,6 @@ enum Section4: String, CaseIterable, Identifiable {
     /// The chips in their order (docs/cards.md §6). Active (`input`) holds Needs you and, below it, Working: one view
     /// instead of two tabs to switch between. `working` stays a task's view (TaskItem.view) but has no chip.
     static let chips: [Section4] = [.input, .reminders, .archived, .workflows]
-    /// The person's setting "Working as its own chip" (Settings, `workingChip` on the server): Needs you and Working
-    /// as two chips, as before Active.
-    static let splitChips: [Section4] = [.input, .working, .reminders, .archived, .workflows]
 }
 
 /// Follows the open task and tab for LastOpen (its own modifier, so the long body of TaskListView stays as it is).
@@ -1459,10 +1456,8 @@ struct TaskListView: View {
 
     /// What an empty view says (the list and "Share to…").
     static func emptyNote(_ section: Section4, _ store: Store) -> String {
-        let workingChip = store.me?.workingChip == true
         switch section {
         case .todos: return tr("No open to-dos. Add one with New to-do; the open ones of your done cards land here too.")
-        case .input where workingChip: return store.multiplayer && !store.onlyMine ? tr("Nothing waits for anyone.") : tr("Nothing needs you.")
         case .input: return store.multiplayer && !store.onlyMine ? tr("Nothing waits for anyone, and nothing is working.") : tr("Nothing needs you, and no chat is working.")
         case .working: return tr("No chat is working.")
         case .workflows: return tr("No scheduled chats. They wait here between runs.")
@@ -1966,7 +1961,6 @@ enum BotTabIcon {
 struct ViewChips: View {
     @EnvironmentObject var store: Store
     @Binding var section: Section4
-    private var workingChip: Bool { store.me?.workingChip == true }
 
     var body: some View {
         Picker(tr("View"), selection: Haptics.ticking($section)) {
@@ -1974,11 +1968,6 @@ struct ViewChips: View {
         }
         .pickerStyle(.segmented)
         .controlSize(.large)
-        .onChange(of: workingChip) { _, on in
-            if !on && section == .working { section = .input }
-            // The shots' `-demoSection working`: the setting loads after the launch.
-            if on && UserDefaults.standard.string(forKey: "demoSection") == "working" { section = .working }
-        }
         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 6, trailing: 0))
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
@@ -2007,7 +1996,7 @@ struct ViewChips: View {
         case .workflows:
             n = store.workflows.count
         }
-        let name = s == .input ? (workingChip ? tr("Needs you") : tr("Active")) : s == .reminders ? tr("Later") : s == .workflows ? tr("Scheduled") : tr(s.rawValue)
+        let name = s == .input ? tr("Active") : s == .reminders ? tr("Later") : s == .workflows ? tr("Scheduled") : tr(s.rawValue)
         // A segment has no room for a dot: a scheduled chat that needs the person shows as "Scheduled ●".
         if attention(s) { return "\(name) ●" }
         return n > 0 ? "\(name) \(n)" : name
@@ -2016,7 +2005,7 @@ struct ViewChips: View {
     /// The chips in view order. A view that needs the person comes right after Needs you, so its dot is never
     /// off the screen in the one-row list.
     private var shownChips: [Section4] {
-        let all = (workingChip ? Section4.splitChips : Section4.chips).filter { chipShown($0) }
+        let all = Section4.chips.filter { chipShown($0) }
         let urgent = all.filter { $0 != .input && attention($0) }
         guard !urgent.isEmpty else { return all }
         let rest = all.filter { !urgent.contains($0) }

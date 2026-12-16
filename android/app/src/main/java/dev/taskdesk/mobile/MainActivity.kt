@@ -361,7 +361,7 @@ class MainActivity : ComponentActivity() {
                             // The rows as the list shows them: Pinned on top, then the segment's order.
                             val viewer = Viewer.of(listMe)
                             val shown = TeamRule.filter(listTasks, who, viewer).filter { it.id !in hiddenRows }
-                            val rows = dev.taskdesk.mobile.ui.listFor(shown, segment, workingChip = me?.workingChip == true, smartOrder = personal.smartOrder, botsOn = botsOn, viewer = viewer)
+                            val rows = dev.taskdesk.mobile.ui.listFor(shown, segment, smartOrder = personal.smartOrder, botsOn = botsOn, viewer = viewer)
                             val ids = dev.taskdesk.mobile.ui.sectionsWithPins(rows, shown, segment, viewer.person ?: "").flatMap { it.rows }.map { it.second.id }.distinct()
                             PhoneKeys.step(ids, open, if (id == "tasks.next") 1 else -1)?.let { to ->
                                 newTask = false; store.setTab(Store.Tab.TASKS); store.open(to); true
@@ -386,7 +386,7 @@ class MainActivity : ComponentActivity() {
                         listTasks, listLoaded, error, segment, store::setSegment,
                         onOpen = { id -> newTask = false; if (pick != null) store.shareInto(id) else store.open(id) },
                         onNew = { if (pick != null) store.shareToNew() else { KeyHints.tapped(this@MainActivity, "new"); store.loadNewTask(); newTask = true } },
-                        workingChip = me?.workingChip == true, offline = offline, bots = bots,
+                        offline = offline, bots = bots,
                         viewer = Viewer.of(listMe), who = who, onWho = store::setWho, people = people,
                         whoShown = personal.whoShown(Viewer.of(listMe).shared), smartOrder = personal.smartOrder, botsOn = botsOn,
                         hidden = hiddenRows, updating = updating, refreshing = refreshing,
@@ -691,7 +691,6 @@ class MainActivity : ComponentActivity() {
                                         me, autoNext, accounts, providers, pairing!!.baseUrl, offline, usageRefreshing,
                                         SettingsActions(
                                             autoNext = store::setAutoNext,
-                                            workingChip = store::setWorkingChip,
                                             voice = store::setVoice,
                                             refreshUsage = { store.loadUsage(refresh = true) },
                                             unpair = store::unpair,

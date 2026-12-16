@@ -128,12 +128,9 @@ export function register(router: Router) {
         return json(res, 200, projectFileList(ctx.person, id));
       }
     }
-    // The phone's switch for "Working as its own chip" (mobile.ts allows it): each person's own.
-    if (parts[1] === 'settings' && parts[2] === 'working-chip' && parts.length === 3 && method === 'POST') {
-      const body = await readBody(req);
-      if (typeof body.on !== 'boolean') return json(res, 400, { error: 'on must be true or false' });
-      return json(res, 200, { on: saveSettings({ workingChip: body.on }).workingChip });
-    }
+    // The setting "Working chats in their own tab" is gone: one Active tab everywhere. Phone apps from before still
+    // send their switch here; it always stays off. Remove after 2027-06-30, once those builds are gone.
+    if (parts[1] === 'settings' && parts[2] === 'working-chip' && parts.length === 3 && method === 'POST') return json(res, 200, { on: false });
     // The phone's switch for voice input (mobile.ts allows it): each person's own.
     if (parts[1] === 'settings' && parts[2] === 'voice' && parts.length === 3 && method === 'POST') {
       const body = await readBody(req);
@@ -352,7 +349,6 @@ export function register(router: Router) {
         if (body.sidebar && typeof body.sidebar === 'object' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ sidebar: sidebarOf(body.sidebar) }));
         // Which side products show (web/features.ts): each person's own.
         if (body.features && typeof body.features === 'object' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ features: featuresOf({ ...getSettings().features, ...(body.features as object) }) }));
-        if (typeof body.workingChip === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ workingChip: body.workingChip }));
         // Multiplayer: the name is each person's own (people.json, `setOwnName`), also with the tour's `onboarded`.
         // On a shared server a name is how people see each other: never an agent's (also not the person's own agent).
         if (isMultiplayer() && typeof body.name === 'string' && (ctx.actor.kind === 'agent' || ctx.via)) return json(res, 403, { error: 'Only the person changes their name.' });

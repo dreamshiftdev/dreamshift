@@ -833,7 +833,6 @@ struct Me: Codable, Equatable {
     var multiplayer: Bool
     var addsAccounts: Bool? // the app adds Claude accounts and provider keys here (a single computer or a shared server); nil from an older server: shared server only
     var incognito: Bool? // this server can run incognito tasks: New task shows the switch
-    var workingChip: Bool // the person's "Working as its own chip" in the task list
     var voice: Bool? // the person's voice input switch (the mic); nil from an older server: on
     var language: String? // the person's UI language, "en" or "de" (web/i18n.ts, I18n.swift); nil from an older server
     var namesInAppLanguage: Bool? // new tasks are named in the app's language (the web's Settings › Sessions › New tasks); nil: the server does not send it yet, the switch stays hidden
@@ -1672,11 +1671,6 @@ struct API {
     /// "I'm closing my computer" (server/closing.ts): every task there moves to the server; the answer says how many.
     func macClosing() async throws -> MacClosing {
         try JSONDecoder().decode(MacClosing.self, from: await send("/api/mac/closing", method: "POST", body: [:], timeout: 15))
-    }
-    /// "Working as its own chip", the person's own setting on the server (settings.ts).
-    func setWorkingChip(on: Bool) async throws -> Bool {
-        let r = try JSONDecoder().decode(MacAuto.self, from: await send("/api/settings/working-chip", method: "POST", body: ["on": on], timeout: 15))
-        return r.on
     }
     /// Voice input (the mic here, ⌃⌥R and hold fn on the Mac), the person's own setting on the server (settings.ts).
     func setVoice(on: Bool) async throws -> Bool {

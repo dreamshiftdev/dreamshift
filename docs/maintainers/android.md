@@ -111,9 +111,8 @@ then the app installs as an APK from the GitHub Actions run and works without pu
   VideoView). Voice messages play from `/media?voice=`.
 - Bots: the Bots section under Chats from `GET /api/bots`, grouped by company like the iPhone (`Bots.kt`, tested). A
   Bot idle between wake-ups is not listed in Scheduled.
-- Settings › Chats: "Open the next chat after a decision" (this phone), "Working chats in their own tab" and Voice input
-  (the person's settings on the server, `POST /api/settings/working-chip` and `/voice`). With the chip on, the list has
-  five segments (Needs you, Working, Later, Archived, Scheduled).
+- Settings › Chats: "Open the next chat after a decision" (this phone) and Voice input (the person's setting on the
+  server, `POST /api/settings/voice`). The list has one Active segment: Needs you with Working below it.
 - Settings follows the iPhone's SettingsView row for row (`ui/SettingsScreen.kt`; the pages AI providers, AI cost, Sessions
   and Reported bugs in `ui/SettingsPages.kt`, Notifications in `ui/NotificationsScreen.kt`; each with a summary on its row; the pure rules in
   `SettingsRules.kt`, tested). Sessions is its own page: the switches above, Offer bug reports on errors and Links.

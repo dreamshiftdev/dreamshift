@@ -143,10 +143,8 @@ class Phase3Test {
         assertEquals(null to null, NewTask("p", "/w", null, "", emptyList(), null).let { it.provider to it.modelId })
     }
 
-    @Test fun `segments - Working only with the working chip`() {
-        assertEquals(listOf(Segment.ACTIVE, Segment.LATER, Segment.ARCHIVE, Segment.FLOWS), Segment.shown(false))
+    @Test fun `segments - Working is part of Active`() {
+        assertEquals(listOf(Segment.ACTIVE, Segment.LATER, Segment.ARCHIVE, Segment.FLOWS), Segment.entries.toList())
         assertEquals(Segment.ACTIVE, Segment.of(View.WORKING))
-        assertEquals(Segment.WORKING, Segment.of(View.WORKING, workingChip = true))
-        assertEquals("Needs you", Segment.label(Segment.ACTIVE, true))
     }
 }

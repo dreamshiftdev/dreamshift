@@ -35,7 +35,6 @@
     ],
     "behavior": [
       { "title": "Chat list", "rows": [
-        { "label": "Working chats in their own tab", "on": ["web", "ios", "android"] },
         { "label": "Show Bots" },
         { "label": "Only my chats" }
       ] },

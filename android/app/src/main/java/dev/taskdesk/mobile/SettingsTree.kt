@@ -79,7 +79,6 @@ object SettingsTree {
     /** Settings › Chats (BehaviorPage): the task list, what needs you, and how new tasks start. */
     object Behavior {
         const val TASK_LIST = "Chat list"
-        const val WORKING_SEPARATELY = "Working chats in their own tab"
         const val SHOW_BOTS = "Show Bots"
         const val ONLY_MINE = "Only my chats"
         const val NEEDS_YOU = "Needs you"
@@ -91,7 +90,7 @@ object SettingsTree {
         const val SAME_TASK = "Follow-ups in the same chat"
         const val NAMES_IN_APP_LANGUAGE = "Chat names in the app's language"
         val groups = listOf(
-            Group(TASK_LIST, listOf(WORKING_SEPARATELY, SHOW_BOTS, ONLY_MINE)),
+            Group(TASK_LIST, listOf(SHOW_BOTS, ONLY_MINE)),
             Group(NEEDS_YOU, listOf(SORT_URGENCY, NEXT_TASK, QUIET_FYI)),
             Group(NEW_TASKS, listOf(DEFAULT_FOLDER, SAME_TASK, NAMES_IN_APP_LANGUAGE)),
         )

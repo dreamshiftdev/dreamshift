@@ -98,12 +98,12 @@ import dev.taskdesk.mobile.api.TaskItem
  *  Needs you in the server's rank order first (web App.tsx `rankFirst`). `botsOn` (Show Bots and the server's flag): an
  *  idle Bot lives in the Bots section; off, it lists in Flows like any task (web view.ts botAway). */
 fun listFor(
-    tasks: List<TaskItem>, segment: Segment, now: Double = System.currentTimeMillis().toDouble(), workingChip: Boolean = false,
+    tasks: List<TaskItem>, segment: Segment, now: Double = System.currentTimeMillis().toDouble(),
     smartOrder: Boolean = false, botsOn: Boolean = true, viewer: Viewer = Viewer.SINGLE,
 ): List<Pair<View, TaskItem>> =
     tasks.map { TeamRule.viewFor(it, viewer, now) to it }
         // A Bot idle between wake-ups shows only in the Bots section (docs/bots.md), not in Flows.
-        .filter { (v, t) -> Segment.of(v, workingChip) == segment && !ViewRule.botAway(t, now, botsOn) }
+        .filter { (v, t) -> Segment.of(v) == segment && !ViewRule.botAway(t, now, botsOn) }
         .sortedWith(compareBy<Pair<View, TaskItem>> { if (it.first == View.INPUT) 0 else 1 }
             .thenByDescending { if (segment == Segment.ARCHIVE) it.second.archivedTime else it.second.listTime })
         .let { rows ->
@@ -178,7 +178,6 @@ fun TaskListScreen(
     onSegment: (Segment) -> Unit,
     onOpen: (String) -> Unit,
     onNew: () -> Unit,
-    workingChip: Boolean = false,
     offline: Boolean = false,
     bots: List<BotStats> = emptyList(),
     viewer: Viewer = Viewer.SINGLE,
@@ -230,9 +229,8 @@ fun TaskListScreen(
     showScheduled: Boolean = true,
 ) {
     val p = LocalPalette.current
-    // Chats: Active (with the working chip, Needs you · Working as two segments); Later, Scheduled and Archived open
-    // from the tiles under the list as pages of their own (`sub`), with a way back.
-    val segments = if (workingChip) listOf(Segment.ACTIVE, Segment.WORKING) else emptyList()
+    // Chats: Active (Needs you, Working below it); Later, Scheduled and Archived open from the tiles under the list as
+    // pages of their own (`sub`), with a way back.
     val sub = segment in SUB_VIEWS
     if (sub) androidx.activity.compose.BackHandler { onSegment(Segment.ACTIVE) }
     // Chats keeps its own scroll place while a tile page is open, so the way back lands where the person left it (at
@@ -294,23 +292,6 @@ fun TaskListScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp),
                 )
             }
-            val labels = segments.map { s ->
-                val count = if (s == Segment.ACTIVE) shown.count { TeamRule.viewFor(it, viewer) == View.INPUT } else 0
-                val label = Segment.label(s, workingChip)
-                if (count > 0) "$label $count" else label
-            }
-            if (!sub && segments.isNotEmpty()) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                segments.forEachIndexed { i, s ->
-                    SegmentedButton(
-                        selected = segment == s,
-                        onClick = { onSegment(s) },
-                        shape = SegmentedButtonDefaults.itemShape(i, segments.size),
-                        icon = {},
-                    ) {
-                        Text(labels[i], maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
             if (whoShown) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 4.dp)) {
                 Who.entries.forEachIndexed { i, w ->
                     SegmentedButton(selected = who == w, onClick = { onWho(w) }, shape = SegmentedButtonDefaults.itemShape(i, Who.entries.size), icon = {}) {
@@ -324,7 +305,7 @@ fun TaskListScreen(
             else if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             else if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             val found = { t: TaskItem -> dev.taskdesk.mobile.ShareTargets.matches(t.title, t.cwd, want) }
-            val rows = listFor(shown, segment, workingChip = workingChip, smartOrder = smartOrder, botsOn = botsOn, viewer = viewer).filter { it.second.id !in hidden && found(it.second) }
+            val rows = listFor(shown, segment, smartOrder = smartOrder, botsOn = botsOn, viewer = viewer).filter { it.second.id !in hidden && found(it.second) }
             val pinWho = viewer.person ?: ""
             val sections = sectionsWithPins(rows, shown.filter { it.id !in hidden && found(it) }, segment, pinWho)
             // Sorted by projects (web/projects.ts): Pinned stays on top, the other rows go under their project's heading.
@@ -364,7 +345,6 @@ fun TaskListScreen(
                             Text(
                                 if (want.isNotEmpty()) tr("No chat matches “{query}”.", "query" to query.trim()) else when (segment) {
                                     Segment.ACTIVE -> if (everyone) tr("Nothing waits for anyone.") else tr("Nothing needs you.")
-                                    Segment.WORKING -> tr("No agent at work.")
                                     Segment.LATER -> tr("No reminders.")
                                     Segment.ARCHIVE -> tr("Nothing archived.")
                                     Segment.FLOWS -> tr("No scheduled chats.")
@@ -407,7 +387,7 @@ fun TaskListScreen(
                     botsSection(botRows, botFolds, onOpen)
                     // Under the chats: Later, Scheduled and Archived as one row of tiles (respecting Settings › App › Sidebar).
                     if (!sub && loaded && want.isEmpty()) item(key = "view-tiles") {
-                        val count = { s: Segment -> listFor(shown, s, workingChip = workingChip, botsOn = botsOn, viewer = viewer).count { it.second.id !in hidden } }
+                        val count = { s: Segment -> listFor(shown, s, botsOn = botsOn, viewer = viewer).count { it.second.id !in hidden } }
                         ViewTiles(
                             listOfNotNull(
                                 if (showLater) ViewTile(Segment.LATER, Glyphs.Schedule, count(Segment.LATER)) else null,

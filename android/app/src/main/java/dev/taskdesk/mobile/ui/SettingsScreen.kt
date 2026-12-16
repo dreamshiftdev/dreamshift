@@ -59,7 +59,6 @@ import dev.taskdesk.mobile.push.Push
 
 class SettingsActions(
     val autoNext: (Boolean) -> Unit,
-    val workingChip: (Boolean) -> Unit,
     val voice: (Boolean) -> Unit,
     val refreshUsage: () -> Unit,
     val unpair: () -> Unit,
@@ -223,7 +222,7 @@ fun SettingsScreen(
     val osAllowed = rememberSystemNotifications()
     // A section's row: its value on the right and what a tap opens; null: not shown here now.
     fun row(id: String): Pair<String?, () -> Unit>? = when (id) {
-        "behavior" -> SettingsRules.behaviorSummary(autoNext, me?.workingChip == true, false, false) to { SettingsNav.page = "behavior" }
+        "behavior" -> SettingsRules.behaviorSummary(autoNext, false, false) to { SettingsNav.page = "behavior" }
         "notifications" -> dev.taskdesk.mobile.push.NotifyKinds.summary(TaskdeskApp.pushBuilt, osAllowed, pushOn, pushOff) to { SettingsNav.page = "notifications" }
         "voice" -> (if (me?.voice == false) tr("Off") else LiveText.name(liveLang)) to { SettingsNav.page = "voice" }
         // App: the app's language, and where links open or the chat's full width when not as by default.

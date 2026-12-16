@@ -14,7 +14,6 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # also on the in-app demo's projects and teams) and a Bot's tiles, then (on the in-app demo's shared server, -demoTeam)
 # Bot settings with company, team, people and owner, and a Bot takeover card offered to the person.
 # SHOTS_ONLY=addbutton for New task / New to-do in the bars.
-# SHOTS_ONLY=workingchip for the list with Working as its own chip (the person's setting `workingChip`).
 # SHOTS_ONLY=issues for the To-dos tab's advanced list (on the in-app demo: by who does it, alone and with a team, by
 # status, and one to-do's page).
 # SHOTS_ONLY=steps for the agent's step list above the reply box (one line, then open).
@@ -49,7 +48,6 @@ fi
 # The person's settings. Always a finished welcome tour (onboardedAt) and a name: without them the app puts the
 # tour ("What should Taskdesk call you?", OnboardingGate in OnboardingView.swift) over every shot.
 EXTRA='{}'
-[ "${SHOTS_ONLY:-}" = workingchip ] && EXTRA='{"workingChip":true}'
 [[ "${SHOTS_ONLY:-}" = german || "${SHOTS_ONLY:-}" = approval-de ]] && EXTRA='{"language":"de"}'
 # SHOTS_ONLY=models: the model picker (ModelPicker.swift) on ♥ with a favourite, and on the Claude tab; New task's Model row.
 [ "${SHOTS_ONLY:-}" = models ] && EXTRA='{"favorites":[{"provider":"claude","model":"haiku"}]}'
@@ -566,12 +564,6 @@ fi
 # SHOTS_ONLY=environments: Settings › Environments as a map (the demo places: this server, a linked computer, an SSH machine, an offline one).
 if [ "${SHOTS_ONLY:-}" = environments ]; then
   shot 93-environments-map 10 -demoSettings 1 -demoEnvironments 1
-  kill %1 2>/dev/null || true; exit 0
-fi
-if [ "${SHOTS_ONLY:-}" = workingchip ]; then
-  shot 50-chips-needs-you 8
-  shot 51-chips-working 8 -demoSection working
-  shot 52-settings-working-chip 8 -demoSettings 1 -demoBehavior 1
   kill %1 2>/dev/null || true; exit 0
 fi
 if [ "${SHOTS_ONLY:-}" = preview ]; then
