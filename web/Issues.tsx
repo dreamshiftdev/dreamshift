@@ -1224,7 +1224,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   );
 
   return (
-    <section ref={rootRef} className={`page issues-pg ${current ? "with-detail" : ""} ${side ? "beside" : ""}`} aria-label={tr("To-dos")}>
+    <section ref={rootRef} className={`page issues-pg ${current ? "with-detail" : ""} ${side ? "beside" : ""} ${simple || view !== "board" ? "centered" : ""}`} aria-label={tr("To-dos")}>
       <header className="is-top">
         {!side && <h1>{tr("To-dos")}</h1>}
         {team && <Segmented tabs className="is-seg is-who" label={tr("Whose to-dos")} value={who} onChange={setWho} options={WHO.map((w) => ({ value: w.id, label: tr(w.name), tip: `${tr(w.tip)} · F` }))} />}
@@ -1907,9 +1907,10 @@ function GroupsPanel({ data, multi, onClose, onReload, flash }: { data: IssueLis
   return (
     <div className="is-groups" role="region" aria-label={tr("Groups")}>
       <header>
-        <b>{tr("Groups")}</b>
-        <span className="hint">{multi ? tr("The projects of the team (Bots' companies too). A shared group shows to everyone of this server.") : tr("Your projects (Bots' companies too).")}</span>
-        <span className="sp" />
+        <div className="is-groups-title">
+          <b>{tr("Groups")}</b>
+          <p className="hint">{multi ? tr("The projects of the team (Bots' companies too). A shared group shows to everyone of this server.") : tr("Your projects (Bots' companies too).")}</p>
+        </div>
         <IconButton onClick={onClose} label={tr("Close")} tip={tr("Close · esc")}>
           <I.close />
         </IconButton>
