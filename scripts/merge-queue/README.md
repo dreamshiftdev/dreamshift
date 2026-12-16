@@ -12,8 +12,8 @@ The team profile's `merge-needs-green` hook refuses a direct `gh pr merge` (and 
 
 ## Native mode (GitHub's merge queue)
 
-When the trunk's rules include GitHub's merge queue (a ruleset with the `merge_queue` rule; the bot reads
-`repos/<repo>/rules/branches/<trunk>` every pass, so switching the rule on or off switches the bot), the label `queue`
+When the trunk has GitHub's merge queue (branch protection "Require merge queue" or a ruleset's `merge_queue` rule;
+the bot asks GraphQL `mergeQueue(branch)` every pass, so switching it on or off in the settings switches the bot), the label `queue`
 keeps working the same for people and agents, but the bot no longer merges itself. A PR waits on the label until its own
 core checks are green, no conflict, and (fork) its review is done. Only then the bot hands it to GitHub's queue
 (`enqueuePullRequest`; `queue:hotfix` jumps ahead). GitHub builds the combined state (trunk + the PRs ahead + the PR),

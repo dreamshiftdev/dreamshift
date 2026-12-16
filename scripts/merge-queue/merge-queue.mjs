@@ -164,21 +164,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---------------------------------------------------------------------------------------------------------------------
 // state (runs already re-run, blocked PRs, the status issue)
 
-/** Native mode: the trunk's rules include GitHub's merge queue. The bot then only hands PRs over (enqueue, with the
- * hotfix ahead): GitHub builds the combined state (trunk + the PRs ahead + the PR), runs the core checks on it and
- * merges, so no branch updates, no overlap rule and no unchecked-commit limit are needed. Read from the public rules
- * endpoint every pass, so switching the rule on or off in the repository settings switches the bot too. */
-export function hasMergeQueueRule(rules) {
-  return Array.isArray(rules) && rules.some((r) => r.type === 'merge_queue');
+/** Native mode: the trunk has GitHub's merge queue (classic branch protection "Require merge queue" or a ruleset's
+ * merge_queue rule; GraphQL `mergeQueue(branch)` is not null for both). The bot then only hands PRs over (enqueue, with
+ * the hotfix ahead): GitHub builds the combined state (trunk + the PRs ahead + the PR), runs the core checks on it and
+ * merges, so no branch updates, no overlap rule and no unchecked-commit limit are needed. Read every pass, so switching
+ * the setting on or off in the repository settings switches the bot too. */
+export function hasMergeQueue(data) {
+  return !!data?.repository?.mergeQueue?.id;
 }
+let lastNative = false; // a failed read keeps the last answer: a hiccup must not switch the mode
 function nativeMode() {
   if (process.env.MERGE_QUEUE_NATIVE === 'off') return false;
   if (process.env.MERGE_QUEUE_NATIVE === 'on') return true;
   try {
-    return hasMergeQueueRule(api(`repos/${REPO}/rules/branches/${TRUNK}`));
-  } catch {
-    return false;
-  }
+    const q = `query($owner:String!,$name:String!,$b:String!){ repository(owner:$owner,name:$name){ mergeQueue(branch:$b){ id } } }`;
+    lastNative = hasMergeQueue(graphql(q, { owner: OWNER, name: NAME, b: TRUNK }));
+  } catch {}
+  return lastNative;
 }
 
 function loadState() {

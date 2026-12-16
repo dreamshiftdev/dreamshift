@@ -2,7 +2,7 @@
 // judged, and the queue's order. Nothing here calls GitHub.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkState, runVerdict, trunkHealth, trunkHealthOf, trunkCapacity, order, forkWait, reviewedHead, canUpdate, headSources, hasMergeQueueRule, CORE_CHECKS, TRUNK_JOBS } from './merge-queue/merge-queue.mjs'
+import { checkState, runVerdict, trunkHealth, trunkHealthOf, trunkCapacity, order, forkWait, reviewedHead, canUpdate, headSources, hasMergeQueue, CORE_CHECKS, TRUNK_JOBS } from './merge-queue/merge-queue.mjs'
 
 const run = (name, status = 'COMPLETED', conclusion = 'SUCCESS', startedAt = '2026-12-10T10:00:00Z') =>
   ({ __typename: 'CheckRun', name, status, conclusion, startedAt })
@@ -218,9 +218,8 @@ test('the PR head comes from the pull ref, else from its branch in the repositor
   assert.equal(headSources({ number: 7, head: 'fix-x' }, 'org/repo')[1].remote, 'https://github.com/org/repo.git')
 })
 
-test("native mode is on exactly when the trunk's rules include GitHub's merge queue", () => {
-  assert.equal(hasMergeQueueRule([{ type: 'deletion' }, { type: 'merge_queue', parameters: {} }]), true)
-  assert.equal(hasMergeQueueRule([{ type: 'deletion' }, { type: 'pull_request' }]), false)
-  assert.equal(hasMergeQueueRule([]), false)
-  assert.equal(hasMergeQueueRule(null), false)
+test("native mode is on exactly when the trunk has GitHub's merge queue", () => {
+  assert.equal(hasMergeQueue({ repository: { mergeQueue: { id: 'MQ_1' } } }), true)
+  assert.equal(hasMergeQueue({ repository: { mergeQueue: null } }), false)
+  assert.equal(hasMergeQueue(null), false)
 })
