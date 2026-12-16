@@ -2903,7 +2903,7 @@ a.ib-at:hover { text-decoration: underline; }
 .is-top > * { flex-shrink: 0; }
 /* A small base that grows to 220px: with wrapping on, a fixed 220px base wrapped the last control onto its own row
    before the search could shrink. */
-.is-top > .is-search { flex: 1 1 96px; max-width: 220px; min-width: 96px; }
+.is-top > .is-search { container: todo-search / inline-size; flex: 1 1 96px; max-width: 220px; min-width: 96px; }
 .is-row-meta { display: flex; align-items: center; gap: 6px; max-width: 45%; overflow: hidden; flex: 0 1 auto; min-width: 0; }
 .phone .issues-pg .is-top { padding-top: calc(env(safe-area-inset-top) + 10px); }
 @media (hover: none) { .is-add-key { display: none; } }
