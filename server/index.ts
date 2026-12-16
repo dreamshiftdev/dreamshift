@@ -34,7 +34,8 @@ import { startGithubRefresh } from './github.ts';
 import { handleVaultMcp } from './vaultmcp.ts';
 import { handleEngineMcp } from './enginemcp.ts';
 import { runMigrations } from './migrate.ts';
-import { DATA_DIR, broadcast, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
+import { DATA_DIR, broadcast, getEvents, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
+import { hiddenRow } from '../shared/items/hiddenrows.ts';
 import { syncOfferCard } from './handover.ts';
 import { attachTerminal, isPersonTerminal, personTerminalPids } from './terminal.ts';
 import { isRevealPath, startMobile } from './mobile.ts';
@@ -556,10 +557,21 @@ const ownerOf =(taskId: string) => getTask(taskId)?.owner;
  *  the one it has (App.tsx). An empty list says it is gone. A window that connects later reads the whole task when it
  *  opens it (GET /api/tasks/<id>). */
 const sentCommands = new Map<string, unknown>();
+/** Whether a new or changed event is a row the chat leaves out (shared/items/hiddenrows.ts), as the event lists do.
+ *  Only Taskdesk's own messages need the event before them, so only those read the chat. */
+function liveHidden(taskId: string | undefined, ev: ItemEvent): boolean {
+  if (ev.kind === 'status' || ev.kind === 'error') return hiddenRow(ev);
+  if (ev.kind !== 'user' || ev.by !== 'system' || !taskId) return false;
+  const list = getEvents(taskId);
+  let i = list.length - 1;
+  while (i >= 0 && list[i].id !== ev.id) i--;
+  return i > 0 && hiddenRow(ev, list[i - 1]);
+}
 function liveTask(msg: unknown): unknown {
-  const m = msg as { type?: string; id?: string; task?: { id: string; commands?: unknown[] }; event?: ItemEvent };
+  const m = msg as { type?: string; id?: string; taskId?: string; task?: { id: string; commands?: unknown[] }; event?: ItemEvent };
   // A new or changed event goes out with its typed item (shared/items/chatitem.ts) next to its older fields.
   if (m.type === 'event' && m.event) {
+    if (liveHidden(m.taskId, m.event)) return null;
     const item = toItem(m.event);
     return item ? { ...m, event: { ...m.event, item } } : msg;
   }
@@ -579,7 +591,9 @@ onChange((msg) => {
   const hidden = getTask(m.taskId ?? m.task?.id ?? m.id ?? '');
   const privateTo = ownerOnlyTask(hidden) ? (hidden?.owner ?? null) : undefined;
   if (!clients.size) return;
-  const data = toWire(liveTask(msg));
+  const live = liveTask(msg);
+  if (live === null) return;
+  const data = toWire(live);
   for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo)) sendLive(c, data);
 });
 

@@ -12,6 +12,7 @@ import { noteDef, noteItem, type NotePart } from './noteitem.ts';
 import { stepNote } from './stepnote.ts';
 import { actIcon, activityItem } from './activityitem.ts';
 import { foldTurns, type FoldRow } from '../feed/turnfold.ts';
+import { shownRows } from './hiddenrows.ts';
 
 /** What toItem reads: any stored (or served) event. Every field is checked before use. */
 export type ItemEvent = { id?: unknown; at?: unknown; kind?: unknown } & Record<string, unknown>;
@@ -245,7 +246,7 @@ function actionOf(x: unknown): Action | undefined {
 }
 
 const AGENT_NOTE_PREFIX = /^\[A note from the agent of the task "([^"]+)"/;
-const AUTOMATION_PREFIX = /^(?:Scheduled run\b|\[Scheduled\b|Gate\b|Setup with |Inbox\b|Care repair\b|New items in your Inbox\b)/;
+const AUTOMATION_PREFIX = /^(?:Scheduled run\b|\[Scheduled\b|\[Taskdesk: a scheduled run\b|\[Taskdesk care:|\[Taskdesk Inbox:|Gate\b|Setup with |Inbox\b|Care repair\b|New items in your Inbox\b)/;
 
 /** Who made a user message: as stored, else from `by` and known legacy prompt prefixes. */
 export function originOf(ev: ItemEvent): Origin {
@@ -555,8 +556,10 @@ function applyKeep(list: ItemEvent[], items: (ChatItem | null)[], o: WithItemsOp
 }
 
 /** The items of a list of events, each next to its event (an event without one gets none), with accurate
- *  `requestStatus` on cards and server-computed `keep` on finished turns. */
-export function withItems<E extends object>(list: E[], o: WithItemsOptions = {}): (E & { item?: ChatItem })[] {
+ *  `requestStatus` on cards and server-computed `keep` on finished turns. Rows the chat leaves out (hiddenrows.ts:
+ *  Codex's hook-trust warning, the agent's note that echoes a usage-limit move) are not in the result. */
+export function withItems<E extends object>(all: E[], o: WithItemsOptions = {}): (E & { item?: ChatItem })[] {
+  const list = shownRows(all);
   const evs = list as ItemEvent[];
   const items = evs.map((ev) => toItem(ev, o));
   applyRequestStatus(evs, items, o.archived === true);

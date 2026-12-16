@@ -11,6 +11,7 @@ import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { newMarkIndex, readSeen, saveSeen, seenNow } from "./newmark.ts";
 import { workingText } from "./working.ts";
+import { automationSummary } from "../shared/items/originsummary.ts";
 import { canResume, TaskActions } from "./optimistic.ts";
 import {
   api,
@@ -1130,7 +1131,7 @@ function agentSenderTitle(text: string, fallback: string): string {
 function AutomationRow({ ev, jobName, onOpenSchedule }: { ev: Ev<"user">; jobName?: string; onOpenSchedule?: () => void }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
-  const firstLine = ev.text.split("\n").find((l) => l.trim())?.trim() || ev.text;
+  const firstLine = automationSummary(ev.text) || ev.text;
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="origin-auto" data-ev={ev.id}>
       <div className="origin-auto-head">

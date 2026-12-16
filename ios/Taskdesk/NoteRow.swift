@@ -117,9 +117,24 @@ struct AutomationRow: View {
     var onOpenSchedule: (() -> Void)? = nil
     @State private var open = false
 
-    private var firstLine: String {
-        let text = event.text ?? ""
-        return text.components(separatedBy: "\n").first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }?.trimmingCharacters(in: .whitespaces) ?? text
+    private var firstLine: String { Self.summary(event.text ?? "") }
+
+    /// The one-line summary (shared/items/originsummary.ts, the same cases): the first line that is not blank; a
+    /// prompt that opens with Taskdesk's bracketed header ("[Taskdesk Inbox: a round of 10 conversations…] Work…")
+    /// shows the header's words without the brackets; a standalone preamble line skips to the next non-blank line.
+    static func summary(_ text: String) -> String {
+        let lines = text.components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard let first = lines.first else { return "" }
+        let ns = first as NSString
+        guard let re = try? NSRegularExpression(pattern: #"^\[Taskdesk(?: [^:\]\n]{1,40})?:\s*([^\]\n]*)\]"#),
+              let m = re.firstMatch(in: first, range: NSRange(location: 0, length: ns.length)) else { return first }
+        if m.range.length == ns.length && lines.count > 1 { return lines[1] }
+        guard let r = Range(m.range(at: 1), in: first) else { return first }
+        let inner = first[r].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let c = inner.first else { return first }
+        return c.uppercased() + inner.dropFirst()
     }
 
     var body: some View {

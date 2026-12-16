@@ -28,6 +28,7 @@ import { agentAppend, engineWords, type EngineWords, cardNudge, careNightlyNote,
 import { planOf } from '../web/plan.ts';
 import { isThinking, toolItem } from '../web/toolitem.ts';
 import { engineStatus, exitCodeOf } from '../shared/items/chatitem.ts';
+import { isOwnFlagNotice } from '../shared/items/hiddenrows.ts';
 import type { ItemStatus, Origin } from '../shared/contracts/chatitem.gen.ts';
 import { runningThought, thinkingEvent } from './thinking.ts';
 import { AppServerMapper, AppServerUnavailable, appServerThread, codexTransport, serverRequestAnswer, type CodexTurnEvent } from './codexturn.ts';
@@ -3752,8 +3753,9 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
       return;
     case 'error':
       if (CODEX_SIGNED_OUT.test(item.message)) outcome.codexSignedOut = true;
-      // Codex's error item: an error row, never a quiet status line that folds away.
-      if (done) addEvent(taskId, { kind: 'error', text: item.message.slice(0, 500) });
+      // Codex's error item: an error row, never a quiet status line that folds away. Its warning about the hook-trust
+      // flag Taskdesk itself sets (codexhooks.ts) says nothing to the person: no row (shared/items/hiddenrows.ts).
+      if (done && !isOwnFlagNotice(item.message)) addEvent(taskId, { kind: 'error', text: item.message.slice(0, 500) });
       return;
     default:
       return;

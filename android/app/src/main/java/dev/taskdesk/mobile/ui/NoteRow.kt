@@ -104,7 +104,7 @@ fun AutomationRow(e: ChatEvent, jobName: String? = null, onOpenSchedule: (() -> 
     val p = LocalPalette.current
     var open by rememberSaveable(e.id) { mutableStateOf(false) }
     val raw = e.text.orEmpty()
-    val firstLine = raw.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: raw
+    val firstLine = AutomationSummary.of(raw)
     Column(
         Modifier
             .fillMaxWidth()
@@ -160,5 +160,23 @@ fun AgentSentRow(e: ChatEvent, taskTitle: String, taskId: String? = null, onOpen
                 Markdown(stripAgentPrefix(e.text.orEmpty()))
             }
         }
+    }
+}
+
+/** The one-line summary of an automation's message (shared/items/originsummary.ts, the same cases): the first line
+ *  that is not blank; a prompt that opens with Taskdesk's bracketed header ("[Taskdesk Inbox: a round of 10
+ *  conversations…] Work…") shows the header's words without the brackets; a standalone preamble line skips to the
+ *  next non-blank line. */
+object AutomationSummary {
+    private val header = Regex("""^\[Taskdesk(?: [^:\]\n]{1,40})?:\s*([^\]\n]*)\]""")
+
+    fun of(text: String): String {
+        val lines = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        val first = lines.firstOrNull() ?: return ""
+        val m = header.find(first) ?: return first
+        if (m.value.length == first.length && lines.size > 1) return lines[1]
+        val inner = m.groupValues[1].trim()
+        if (inner.isEmpty()) return first
+        return inner.substring(0, 1).uppercase() + inner.substring(1)
     }
 }

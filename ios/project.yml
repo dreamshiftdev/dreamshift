@@ -234,6 +234,8 @@ targets:
         buildPhase: resources
       - path: ../shared/items/noteitem.cases.json  # Taskdesk's own lines in the chat, the same cases as shared/items/noteitem.test.ts
         buildPhase: resources
+      - path: ../shared/items/originsummary.cases.json  # the Automation row's summary, the same cases as shared/items/originsummary.test.ts
+        buildPhase: resources
       - path: ../shared/items/stepnote.cases.json  # orchestrator notes, commands and compactions, the same cases as shared/items/stepnote.test.ts
       - path: ../shared/items/activityitem.cases.json  # activity rows, the same cases as shared/items/activityitem.test.ts
       - path: ../shared/items/stepsub.cases.json  # a subagent's progress on its step, the same cases as shared/items/stepsub.test.ts
