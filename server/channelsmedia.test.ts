@@ -63,6 +63,7 @@ test('a file the messenger cannot send is an error, and nothing is sent or logge
     [[file('good.png'), path.join(uploads('ann'), 'gone.png')], /cannot send "[^"]*gone\.png"/],
     [file('no-list.png'), /media: a list/],
     [[{ path: file('object.png') }], /media: a list/],
+    [null, /media: a list/],
     ...['walk.webm', 'walk.gif', 'walk.mov'].map((f): [unknown, RegExp, typeof emailChannel] => [[file(f)], /WhatsApp cannot send ".*walk\..*\.png\/\.jpg\/\.jpeg\/\.webp\/\.mp4 files/, whatsappChannel]),
     [[file('big.mp4', { size: 20_000_001 })], /Email cannot send ".*big\.mp4".*20 MB/, emailChannel],
   ];

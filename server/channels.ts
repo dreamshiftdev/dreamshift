@@ -765,9 +765,8 @@ export async function react(person: string | null, emoji: unknown, to?: unknown)
 }
 
 /** A message to the person's chat on purpose (a scheduled run's alert or summary). "[re #12]" quotes. */
-export async function sendText(person: string | null, text: unknown, media?: unknown): Promise<{ ok: true }> {
+export async function sendText(person: string | null, text: unknown, files: unknown = []): Promise<{ ok: true }> {
   if (typeof text !== 'string' || !text.trim() || text.length > 20_000) throw new Error('text: the message (1 to 20000 characters)');
-  const files = media ?? [];
   if (!Array.isArray(files) || !files.every((f): f is string => typeof f === 'string')) throw new Error('media: a list of absolute paths');
   if (!chatLive(person)) throw new Error('No messenger is connected');
   // A message the messenger refused is an error for the caller (a scheduled run's alert), never "sent".
