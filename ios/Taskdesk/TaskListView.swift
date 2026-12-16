@@ -193,14 +193,7 @@ struct TaskListView: View {
             section = chipOf(store.task(id)?.view ?? .input)
             open(id)
         }
-        .alert(tr("Not allowed"), isPresented: Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(store.notice ?? "") }
-        // A new task that did not start (NewTaskView starts it in the background): its text waits in New task.
-        .alert(tr("Not started"), isPresented: Binding(get: { store.failure != nil }, set: { if !$0 { store.failure = nil } })) {
-            Button(tr("Open New chat")) { showNew = true }
-            Button(tr("Later"), role: .cancel) {}
-        } message: { Text(store.failure ?? "") }
+        .modifier(TaskListNoticeAlerts(store: store, showNew: $showNew))
         // Where the person was (LastOpen): saved on every change, opened again on a cold start.
         .modifier(LastOpenTracking(selected: selected, tab: tab, fetched: store.fetched, reopen: reopenLast, save: saveLast))
         #if DEBUG
@@ -2146,6 +2139,31 @@ private struct ServerSwitchEffects: ViewModifier {
         content
             .sheet(isPresented: $addServer) { NavigationStack { PairView(onClose: { addServer = false }) }.environmentObject(store) }
             .onChange(of: current) { _, _ in onSwitch() }
+    }
+}
+
+private struct TaskListNoticeAlerts: ViewModifier {
+    @ObservedObject var store: Store
+    @Binding var showNew: Bool
+
+    private var hasNotice: Binding<Bool> {
+        Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })
+    }
+
+    private var hasFailure: Binding<Bool> {
+        Binding(get: { store.failure != nil }, set: { if !$0 { store.failure = nil } })
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .alert(tr("Not allowed"), isPresented: hasNotice) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(store.notice ?? "") }
+            // A new task that did not start (NewTaskView starts it in the background): its text waits in New task.
+            .alert(tr("Not started"), isPresented: hasFailure) {
+                Button(tr("Open New chat")) { showNew = true }
+                Button(tr("Later"), role: .cancel) {}
+            } message: { Text(store.failure ?? "") }
     }
 }
 

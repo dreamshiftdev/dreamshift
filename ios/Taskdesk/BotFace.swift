@@ -243,7 +243,7 @@ struct BotFaceView: View {
                 let bang = Text("!").font(.system(size: 13.0 * s, weight: .bold)).foregroundStyle(tone)
                 ctx.draw(bang, at: CGPoint(x: bx, y: by))
             case .sleep:
-                let zz = Text("zZ").font(.system(size: 11.5 * s, weight: .bold, design: .rounded)).foregroundStyle(Palette.inkMuted)
+                let zz = Text("zZ").font(.system(size: 11.5 * s, weight: .bold, design: .rounded)).foregroundStyle(Palette.inkMuted) // i18n-ignore: sleeping symbol
                 ctx.draw(zz, at: CGPoint(x: bx - 1.0 * s, y: by - 1.0 * s))
             }
         }

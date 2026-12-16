@@ -145,8 +145,8 @@ object BotRules {
         val face: String, val name: String, val job: String, val budget: String, val level: Int,
         val company: String = "", val unit: String = "",
         val team: List<String> = emptyList(), val manager: String = "", val notify: String = "manager", val owner: String = "",
-        val routeQuestions: String = "owner",
         val shared: Boolean = false, val taskOwner: String? = null, val offerTo: String? = null,
+        val routeQuestions: String = "owner",
     ) {
         val budgetValue: Double? get() = budget(budget)
         val valid: Boolean get() = name.isNotBlank() && job.isNotBlank() && budgetValue != null
