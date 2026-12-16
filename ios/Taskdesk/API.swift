@@ -356,6 +356,9 @@ struct PersonalSettings: Decodable, Equatable {
     /// Settings › To-dos › Show done ones: how long done to-dos stay ("1d", "7d", "14d", "all"; web/issues.ts
     /// doneWindowOf). nil: a server before it, 14 days and the row hidden.
     var doneWindow: String?
+    /// Settings › To-dos › AI agents: what AI agents may do with the person's own to-dos ("auto", "ask", "off";
+    /// web/issues.ts agentTodosOf). nil: a server before it, "ask" and the row hidden.
+    var agentTodos: String?
     /// `modes`: the person's own switch per provider, "auto" or "ask" (nil: all at their default, web/api.ts `Fallback`).
     struct Fallback: Decodable, Equatable { var by: String; var order: [String]; var modes: [String: String]? = nil }
 }

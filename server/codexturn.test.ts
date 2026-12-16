@@ -344,6 +344,8 @@ test('AppServerMapper replays consecutive turns on the same thread cleanly', () 
   assert.deepEqual(nextStart, [{ type: 'turn.started' }]);
   assert.equal(m.turnId, 'u2');
   assert.equal(m.ended, null);
+  const userStart = m.feed({ method: 'item/started', params: { threadId: 't1', turnId: 'u2', item: { id: 'steer-uuid-1', type: 'userMessage' } } });
+  assert.deepEqual(userStart, [{ type: 'user_message.started', id: 'steer-uuid-1' }]);
   const done = m.feed({ method: 'turn/completed', params: { threadId: 't1', turn: { id: 'u2', status: 'completed' } } });
   assert.equal(done[0].type, 'turn.completed');
   assert.equal(m.ended, 'completed');

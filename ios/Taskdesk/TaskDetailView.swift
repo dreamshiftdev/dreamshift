@@ -3199,7 +3199,7 @@ enum RemindTime {
 /// Under a queued reply: when the engine reads it, then Send now (stop the agent's step, deliver now), Edit (back into
 /// the reply box), and Cancel.
 struct QueuedBar: View {
-    /// Send now was tapped: the agent's step is being stopped; no buttons any more.
+    /// Send now was tapped: the agent's step is being stopped; hide the bar with a short transition.
     var sendingNow = false
     var liveQueue = true
     var busy = true
@@ -3208,13 +3208,13 @@ struct QueuedBar: View {
     let cancel: (() -> Void)?
 
     var body: some View {
-        if sendingNow {
-            HStack(spacing: 6) {
-                Text(tr("Sending now…")).font(.caption.weight(.medium)).foregroundStyle(Palette.inkMuted).shimmer()
+        ZStack {
+            if !sendingNow {
+                buttons
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
-            .padding(.vertical, 5)
-            .accessibilityLabel(tr("Sending now: the agent's current step is being stopped"))
-        } else { buttons }
+        }
+        .animation(.easeOut(duration: 0.18), value: sendingNow)
     }
 
     private var buttons: some View {

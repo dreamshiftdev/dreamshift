@@ -33,7 +33,7 @@ import { pickName, splitPicks, type PickedShown } from "./picker.ts";
 import { ArtifactCards, artifactsIn, isArtifact, PICK_NOTE_EVENT, PICKED_EVENT, type PickedDetail, type PickNoteDetail } from "./Artifact.tsx";
 import { SHOT_EVENT, type ShotDetail } from "./shot.ts";
 import { I } from "./icons.tsx";
-import { Badge, Button, Chip, Dialog, IconButton, Kbd, Select, Shimmer } from "./ui.tsx";
+import { Badge, Button, Chip, Dialog, IconButton, Kbd, Select } from "./ui.tsx";
 import { ChatSkeleton } from "./skeletons.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
@@ -2871,13 +2871,10 @@ export function Chat(props: {
               </IconButton>}
           </div>
         )}
-        {ev.queued && live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (
-          ev.sendingNow || sendingNow.has(ev.id) ? (
-            <div className="queued-bar">
-              <Shimmer className="queued-note">{tr("Sending now…")}</Shimmer>
-            </div>
-          ) : (
-            <div className="queued-bar">
+        {ev.queued && live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (() => {
+          const sending = !!(ev.sendingNow || sendingNow.has(ev.id));
+          return (
+            <div className={`queued-bar${sending ? " sending" : ""}`} aria-hidden={sending || undefined}>
               {(!task.busy || !liveQueue) && (
                 <span className="queued-note">{!task.busy ? tr("Waiting for the next turn.") : tr("Starts when this turn ends.")}</span>
               )}
@@ -2885,6 +2882,8 @@ export function Chat(props: {
                 variant="ghost"
                 size="sm"
                 className="queued-send"
+                disabled={sending}
+                tabIndex={sending ? -1 : undefined}
                 onClick={() => stable.sendNow(ev.id)}
                 tip={!task.busy
                   ? tr("Waiting for the next turn. Send now starts a turn with this message at once")
@@ -2895,8 +2894,8 @@ export function Chat(props: {
                 {tr("Send now")}
               </Button>
             </div>
-          )
-        )}
+          );
+        })()}
         {!ev.queued && (
         <div className="msg-toolbar">
           {canReact && !ev.local && <ReactPicker onPick={(e) => stable.react(ev.id, e, !reactionChips(ev.reactions, isMultiplayer() ? myId() ?? undefined : undefined).some((c) => c.emoji === e && c.mine))} />}

@@ -24,8 +24,10 @@ import { sessionHookTrust } from './codexhooks.ts';
 export type AgentTextDelta = { type: 'agent_message.delta'; item_id: string; delta: string };
 /** A piece of a reasoning item's summary (or raw reasoning) while it runs. */
 export type ReasoningDelta = { type: 'reasoning.delta'; item_id: string; delta: string };
+/** A user message item started by Codex app-server (exact ack that a `turn/steer` input entered the turn). */
+export type UserMessageStarted = { type: 'user_message.started'; id: string };
 /** What a Codex turn yields: the SDK's events, plus the live pieces only the app-server sends. */
-export type CodexTurnEvent = ThreadEvent | AgentTextDelta | ReasoningDelta;
+export type CodexTurnEvent = ThreadEvent | AgentTextDelta | ReasoningDelta | UserMessageStarted;
 
 /** Which way runner.ts runs a Codex turn: the app-server (default) or `codex exec` through the SDK. */
 export type CodexTransport = 'appserver' | 'sdk';
@@ -202,7 +204,11 @@ export class AppServerMapper {
       case 'item/started':
       case 'item/completed': {
         if (!ofTurn()) return [];
-        const item = sdkItem((p.item ?? {}) as Item);
+        const raw = (p.item ?? {}) as Item;
+        if (m.method === 'item/started' && raw.type === 'userMessage') {
+          return [{ type: 'user_message.started', id: str(raw.id) }];
+        }
+        const item = sdkItem(raw);
         if (!item) return [];
         return [{ type: m.method === 'item/started' ? 'item.started' : 'item.completed', item }];
       }

@@ -108,12 +108,15 @@ object SettingsTree {
         const val SHOW_IN_SIDEBAR = "Show in the sidebar"
         const val TODO_STYLE = "To-do style"
         const val SHOW_DONE = "Show done ones"
+        const val AI_AGENTS = "AI agents"
+        const val AGENT_TODOS = "Add and edit to-dos"
         const val GROUPS = "Groups"
         const val BRING_IN = "Bring in to-dos"
         /** The row that opens Import to-dos (TodoImportPage), the spec's child `todo-import`. */
         const val IMPORT = "Import to-dos"
         val groups = listOf(
             Group(VIEW, listOf(SHOW_IN_SIDEBAR, TODO_STYLE, SHOW_DONE)),
+            Group(AI_AGENTS, listOf(AGENT_TODOS)),
             Group(GROUPS, emptyList()),
             Group(BRING_IN, listOf(IMPORT)),
         )

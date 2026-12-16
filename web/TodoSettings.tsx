@@ -13,7 +13,7 @@ import { Input } from "./components/ui/input.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { Switch } from "./components/ui/switch.tsx";
-import { DONE_WINDOWS, STATUS_NAMES, doneWindowOf, todoStyleOf, type DoneWindow, type TodoStyle } from "./issues.ts";
+import { AGENT_TODO_MODES, DONE_WINDOWS, STATUS_NAMES, agentTodosOf, doneWindowOf, todoStyleOf, type AgentTodos, type DoneWindow, type TodoStyle } from "./issues.ts";
 import { GROUP_COLORS } from "./todos.ts";
 import { TODOS_EVENT } from "./Todos.tsx";
 import { undoable } from "./undo.ts";
@@ -73,11 +73,12 @@ export function TodosSettingsPage({ flash, onImport, inSidebar, onSidebar }: { f
   const tr = useT();
   const [style, setStyle] = useState<TodoStyle | null>(null);
   const [doneWindow, setDoneWindow] = useState<DoneWindow | null>(null);
+  const [agentTodos, setAgentTodos] = useState<AgentTodos | null>(null);
   const [data, setData] = useState<IssueList | null>(null);
   const [status, setStatus] = useState<ImportStatus | null>(null);
   const load = () => void api.issues().then(setData, (e: Error) => flash(e.message));
   useEffect(() => {
-    api.settings().then((s) => (setStyle(todoStyleOf(s.todoStyle)), setDoneWindow(doneWindowOf(s.doneWindow))), () => {});
+    api.settings().then((s) => (setStyle(todoStyleOf(s.todoStyle)), setDoneWindow(doneWindowOf(s.doneWindow)), setAgentTodos(agentTodosOf(s.agentTodos))), () => {});
     load();
     api.importStatus().then(setStatus, () => {});
     window.addEventListener(TODOS_EVENT, load);
@@ -93,6 +94,11 @@ export function TodosSettingsPage({ flash, onImport, inSidebar, onSidebar }: { f
     setDoneWindow(v);
     api.saveSettings({ doneWindow: v }).then(settingsChanged, (e: Error) => (setDoneWindow(was), flash(e.message)));
   };
+  const saveAgentTodos = (v: AgentTodos) => {
+    const was = agentTodos;
+    setAgentTodos(v);
+    api.saveSettings({ agentTodos: v }).then(settingsChanged, (e: Error) => (setAgentTodos(was), flash(e.message)));
+  };
   const used = status ? SOURCES.filter((s) => status[s.id].all || status[s.id].runs.length).length : 0;
   return (
     <>
@@ -104,6 +110,27 @@ export function TodosSettingsPage({ flash, onImport, inSidebar, onSidebar }: { f
         </SetRow>
         <SetRow label={tr("Show done ones")} tip={tr("How long done to-dos stay on the board and in the list")}>
           {doneWindow && <Select ariaLabel={tr("Show done ones")} value={doneWindow} onChange={(v) => saveDone(v as DoneWindow)} options={DONE_WINDOWS.map((w) => ({ value: w.id, label: tr(w.name) }))} />}
+        </SetRow>
+      </SetGroup>
+      <SetGroup title={tr("AI agents")}>
+        <SetRow label={tr("Add and edit to-dos")} tip={tr("Whether AI agents may add, edit or tick your own to-dos. Your own setting, on all your devices")}>
+          {agentTodos && (
+            <Select
+              ariaLabel={tr("Add and edit to-dos")}
+              value={agentTodos}
+              onChange={(v) => saveAgentTodos(v as AgentTodos)}
+              options={AGENT_TODO_MODES.map((m) => ({
+                value: m.id,
+                short: tr(m.name),
+                label: (
+                  <span className="mem-mode-opt">
+                    <span>{tr(m.name)}</span>
+                    <small>{tr(m.tip)}</small>
+                  </span>
+                ),
+              }))}
+            />
+          )}
         </SetRow>
       </SetGroup>
       <GroupsBlock data={data} onReload={load} flash={flash} />

@@ -230,6 +230,7 @@
     {"id": "todos.board", "what": "Board or List", "find": {"web": "\"board\"", "ios": "\\$board\\)", "android": "view\\.copy\\(board = true"}, "on": ["web", "ios", "android"], "area": "todos"},
     {"id": "todos.display", "what": "Display: grouping, ordering, reset", "find": "Reset to default", "on": ["web", "ios", "android"], "area": "todos"},
     {"id": "todos.done-window", "what": "How long done to-dos show (Settings › To-dos)", "find": {"*": "doneWindow"}, "on": ["web", "ios", "android"], "area": "todos"},
+    {"id": "todos.agent-todos", "what": "What AI agents may do with your to-dos (Settings › To-dos)", "find": {"*": "agentTodos"}, "on": ["web", "ios", "android"], "area": "todos"},
     {"id": "todos.properties", "what": "Display properties", "find": {"*": "Display properties"}, "on": ["web", "ios", "android"], "area": "todos"},
     {"id": "todos.add", "what": "New to-do (tidied by a small model)", "find": {"web": "tidy: true", "ios": "\"tidy\"", "android": "\"tidy\""}, "route": "POST /api/issues", "on": ["web", "ios", "android"], "area": "todos"},
     {"id": "todos.add-here", "what": "Add into a column or section", "find": {"*": "Add to \\{name\\}"}, "on": ["web", "ios", "android"], "area": "todos"},
