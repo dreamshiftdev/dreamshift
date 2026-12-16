@@ -308,3 +308,10 @@ test('the setup agent writes in the app language until the person writes', async
   assert.match(setupAgentPrompt({ platform: 'server', items: SETUP_ITEMS, name: 'Jan Example', language: 'de' }), /write in German, the language of Jan's Taskdesk app/);
   assert.match(setupAgentPrompt({ platform: 'server', items: SETUP_ITEMS, name: 'Jan Example' }), /write in English, the language of Jan's Taskdesk app/);
 });
+
+test('the setup agent keeps one plan step per checklist item, so the chat steps never read "phone and WhatsApp"', async () => {
+  const { setupAgentPrompt } = await import('./setupPrompt.ts');
+  for (const platform of ['mac', 'server'] as const) {
+    assert.match(setupAgentPrompt({ platform, items: [], name: 'Sina Example' }), /one step per item[^\n]*never two items in one plan step/);
+  }
+});

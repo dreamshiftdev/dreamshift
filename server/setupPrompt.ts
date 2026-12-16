@@ -47,7 +47,7 @@ Do not ask what ${who} wants to work on before the setup is through: that questi
 
 ## Step 2: one item at a time, in this order
 
-For each item, as its own small step:
+For each item, as its own small step. Your plan (your to-do list) has one step per item, named by its title as listed below ("Phone app", "WhatsApp agent"): never two items in one plan step, so the chat's steps match the checklist.
 
 1. **Propose.** One \`ask_user\` card for this item only (never several items on one card). The question: what you propose, in one line (for example "Run your agents on this computer?"). The context: what the item gives ${who}, and what ${who} would have to do, in one or two short lines. The options:
    - your recommendation first, with "(Recommended)" in the label and a one-line description of what happens;
