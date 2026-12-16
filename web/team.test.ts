@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent, KitConnector, Task } from './api.ts';
@@ -170,4 +171,14 @@ test("a teammate's message that is not on the service yet (or still queued) name
   assert.equal(authorOf({ ...queued, person: undefined, queued: false }, task), 'ana');
   single();
   assert.equal(localMessage('local-2', 'hi', 'continue', undefined, null).person, undefined);
+});
+
+test('main and side chats check permissions without flashing a warning during render (React #301)', () => {
+  const app = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8');
+  const controls = app.match(/on(?:OpenChanges|MoveTask)=\{[^?\n]+\?/g) ?? [];
+  assert.ok(controls.length >= 4);
+  for (const control of controls) {
+    assert.doesNotMatch(control, /\bdenied\(/);
+    assert.match(control, control.startsWith('onMoveTask') ? /canDo\(\w+, "place"\)/ : /canDo\(\w+, "terminal"\)/);
+  }
 });

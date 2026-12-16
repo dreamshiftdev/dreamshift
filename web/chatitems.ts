@@ -7,6 +7,7 @@
 import type { ChatEvent } from './api.ts';
 import { answeredBelow } from './dock.ts';
 import { editedFilesOf, isRunningSubagent, type ItemEvent } from '../shared/items/chatitem.ts';
+import { liveThought } from '../shared/items/thinking.ts';
 import { foldTurns, turnEditedFiles, type ChatSteps, type FoldRow } from './turnfold.ts';
 
 export type Ev<K extends ChatEvent['kind']> = Extract<ChatEvent, { kind: K }>;
@@ -33,6 +34,8 @@ export function toItems(events: ChatEvent[], opts: { setupSession?: boolean } = 
     if (ev.kind === 'user' && ev.by === 'orchestrator') continue;
     // Plan bookkeeping and tool loading (`quiet`, web/toolitem.ts QUIET_TOOLS) show as the plan card, not as steps.
     if (ev.kind === 'tool' && ev.quiet) continue;
+    // A thought that still runs is the working line ("Thinking"), not a second row labelled "Thought".
+    if (liveThought(ev)) continue;
     // The setup session shows no orchestrator notes (it answers there by itself).
     if (ev.kind === 'orchestrator' && opts.setupSession) continue;
     if (ev.kind === 'tool' || ev.kind === 'command' || ev.kind === 'orchestrator') {

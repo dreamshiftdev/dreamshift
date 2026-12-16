@@ -20,7 +20,7 @@ import { EDIT_TOOLS, gitOf } from './gitplace.ts';
 import { addPrs, prsIn } from '../web/prs.ts';
 import { QUIET_TOOLS, toolItem, type ToolItem } from '../web/toolitem.ts';
 import type { StepSub } from '../web/stepsub.ts';
-import { noteDef, noteItem, type NoteItem } from '../web/noteitem.ts';
+import { noteDef, noteItem, pickNoteVars, type NoteItem } from '../web/noteitem.ts';
 import { stepNote, STEP_NOTE_FIELDS, type StepNote } from '../web/stepnote.ts';
 import { activityItem, ACTIVITY_FIELDS, type ActivityItem } from '../web/activityitem.ts';
 import type { Action, ItemStatus, Origin, Phase } from '../shared/contracts/chatitem.gen.ts';
@@ -153,6 +153,10 @@ export type Task = {
    *  A Codex or agy turn: `engine` (runner.ts EngineSnap) and `token`, the task's MCP token its CLI still sends.
    *  Cleared once read. */
   relay?: { unit: string; offset: number; pending: string[]; at: number; init?: unknown; run: Record<string, unknown>; engine?: Record<string, unknown>; token?: string } | null;
+  /** Service restart recovery: when the post-turn orchestrator check started for a plain-text stop (runner.ts
+   *  `judgeStop`). If the service restarts while this is set and recent, `recover()` runs that check again instead of
+   *  leaving the chat waiting. Cleared once the check finishes, or when a turn starts or the task leaves Working. */
+  judgingStop?: number | null;
   /** Taskdesk's notes for the agent's next turn (streams.ts: a part was split off while it was idle). */
   notes?: string[];
   /** Messages no session read: a turn found no usable Claude account (all at their limit), so none started. The next
@@ -178,6 +182,8 @@ export type Task = {
   route?: Route | null;
   /** The wait is for a Claude login that expired (pending 'limit'): sign in again, not a usage limit. */
   limitLogin?: boolean | null;
+  /** Whether the active turn reads queued messages at the next step (true) or waits for the turn to end (false). */
+  liveMessages?: boolean;
   /** The wait is for a model: no Claude login (or other provider) was ever connected (pending 'limit', loginfail.ts). */
   limitNoModel?: boolean | null;
   /** The wait is for another provider's sign-in (Codex, Antigravity, an ACP agent): signed out, not out of quota. */
@@ -264,7 +270,7 @@ export type Task = {
 };
 
 /** What an activity row says happened (its icon). */
-export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'priority' | 'page' | 'widget' | 'import' | 'clipboard';
+export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'priority' | 'page' | 'widget' | 'import' | 'clipboard' | 'overlap';
 
 export type CreatedBy = { kind: 'person'; person: string } | { kind: 'agent'; taskId: string } | { kind: 'workflow'; taskId: string };
 
@@ -754,6 +760,9 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (viewOf(task, now) !== viewBefore) task.viewAt = now;
   // The Now line belongs to a turn: gone when the agent stops.
   if (patch.busy === false && task.now) task.now = null;
+  // A stop-check belongs only to an idle Working task between turns: gone once a turn starts or the task leaves Working.
+  if ((task.status !== 'working' || task.busy) && task.judgingStop) delete task.judgingStop;
+  if (task.judgingStop === null) delete task.judgingStop;
   // A reminder that ends without firing (removed, a reply, archive) takes its follow-up with it.
   if (patch.remindAt === null && !('remindThen' in patch)) delete task.remindThen;
   if (task.status === 'archived') {
@@ -1011,7 +1020,17 @@ export function addEvent(taskId: string, input: EventInput): ChatEvent {
       const tone = rec.tone ?? (isErr ? 'danger' : def?.tone ?? 'info');
       const rawIcon = rec.icon ?? def?.icon ?? (isErr ? 'danger' : input.kind === 'user' ? 'retry' : 'info');
       const icon = isErr && rawIcon === 'warn' ? 'danger' : rawIcon;
-      input = { tone, icon, ...input } as EventInput;
+      if (def?.displayKey) {
+        const labelKey = def.displayKey;
+        const labelVars = pickNoteVars(labelKey, rec.labelVars as Record<string, string> | undefined);
+        const labelSubs = pickNoteVars(labelKey, rec.labelSubs as Record<string, unknown> | undefined);
+        const cleaned = { ...input } as Record<string, unknown>;
+        delete cleaned.labelVars;
+        delete cleaned.labelSubs;
+        input = { tone, icon, ...cleaned, labelKey, ...(labelVars ? { labelVars } : {}), ...(labelSubs ? { labelSubs } : {}) } as EventInput;
+      } else {
+        input = { tone, icon, ...input } as EventInput;
+      }
     } else {
       input = { ...noteItem(input), ...input } as EventInput;
     }
@@ -1437,8 +1456,16 @@ function withCurrentNote(ev: ChatEvent): ChatEvent {
       const tone = rec.tone ?? (isErr ? 'danger' : def.tone);
       const rawIcon = rec.icon ?? def.icon;
       const icon = isErr && rawIcon === 'warn' ? 'danger' : rawIcon;
-      if (rec.tone === tone && rec.icon === icon) return ev;
-      return { ...rec, tone, icon } as unknown as ChatEvent;
+      const labelKey = def.displayKey ?? rec.labelKey;
+      const labelVars = def.displayKey ? pickNoteVars(labelKey, rec.labelVars as Record<string, string> | undefined) : rec.labelVars;
+      const labelSubs = def.displayKey ? pickNoteVars(labelKey, rec.labelSubs as Record<string, unknown> | undefined) : rec.labelSubs;
+      if (rec.labelKey === labelKey && sameJson(rec.labelVars, labelVars) && sameJson(rec.labelSubs, labelSubs) && rec.tone === tone && rec.icon === icon) return ev;
+      const out: Record<string, unknown> = { ...rec, labelKey, tone, icon };
+      if (labelVars === undefined) delete out.labelVars;
+      else out.labelVars = labelVars;
+      if (labelSubs === undefined) delete out.labelSubs;
+      else out.labelSubs = labelSubs;
+      return out as unknown as ChatEvent;
     }
   }
   const text = (ev as { text?: string }).text ?? '';

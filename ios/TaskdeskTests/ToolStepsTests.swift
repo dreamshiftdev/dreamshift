@@ -39,6 +39,19 @@ final class ToolStepsTests: XCTestCase {
         XCTAssertEqual(ToolSteps.rowText(typed) { translate(.de, $0, $1, german: german) }, "„München“ getippt")
     }
 
+    /// A thought that still runs is the working line, not a second row. A finished one, and any other step, stays.
+    func testARunningThoughtIsNotAChatRow() throws {
+        let running = ChatEvent(id: "t", at: 1, kind: "tool", name: "Thinking", act: "think", running: true)
+        XCTAssertTrue(ToolSteps.isLiveThought(running))
+        let done = ChatEvent(id: "d", at: 2, kind: "tool", name: "Thinking", act: "think", result: "Looked it up.")
+        XCTAssertFalse(ToolSteps.isLiveThought(done))
+        let json = #"{"id":"s","at":3,"kind":"tool","name":"Thinking","act":"think","result":"partial","item":{"type":"reasoning","status":"running"}}"#
+        let streaming = try JSONDecoder().decode(ChatEvent.self, from: Data(json.utf8))
+        XCTAssertTrue(ToolSteps.isLiveThought(streaming))
+        let read = ChatEvent(id: "r", at: 4, kind: "tool", name: "Read", act: "read", running: true)
+        XCTAssertFalse(ToolSteps.isLiveThought(read))
+    }
+
     func testGermanKeepsNouns() {
         let german = L10n.loadGerman(bundle: Bundle(for: L10n.self))
         let de: (String, [String: Any]) -> String = { translate(.de, $0, $1, german: german) }

@@ -25,6 +25,7 @@ struct ChatStoreView: Equatable {
     var paired = false
     var tabs: [TaskItem] = []
     var fullContext = false
+    var starting = false
 }
 
 /// Everything the chat shows that is worked out from its events, in one pass whenever the events, the sent replies,
@@ -202,12 +203,13 @@ final class ChatModel: ObservableObject {
             // The task on screen needs the person or finished: one tap (never for the first load, never off screen).
             if self.loaded, self.pollTask != nil, Haptics.turnEnded(before: self.seen.task, after: s.task) { Haptics.success() }
             let stepsChanged = s.me?.chatSteps != self.seen.me?.chatSteps
+            let justStarted = self.seen.starting && !s.starting
             // The Store's own changes come animated (its publish); the chat follows them the same way.
             withAnimation(.snappy) {
                 if s != self.seen { self.seen = s }
                 if k != self.deriveKey { self.deriveKey = k; self.derive() }
             }
-            if stepsChanged, self.loaded { await self.load() }
+            if (stepsChanged && self.loaded) || (justStarted && !self.loaded) { await self.load() }
         }
     }
 
@@ -225,7 +227,7 @@ final class ChatModel: ObservableObject {
         ChatStoreView(task: store.task(taskId), me: store.me, offline: store.offline, people: store.people, places: store.places,
                       browser: store.hasBrowser, bot: store.bot(taskId), flash: store.flash, sharedInto: store.sharedInto,
                       paired: store.pairing != nil, tabs: ChatHistory.tabs(store.task(taskId), store.tasks),
-                      fullContext: store.personal?.fullContext == true)
+                      fullContext: store.personal?.fullContext == true, starting: store.isStarting(taskId))
     }
 
     private func key() -> DeriveKey {
@@ -316,6 +318,7 @@ final class ChatModel: ObservableObject {
             var grouped: [ChatRow] = []
             for e in evs {
                 if e.kind == "tool", e.quiet == true { continue }
+                if ToolSteps.isLiveThought(e) { continue }
                 let liveSub = TurnFold.isRunningSubagent(e)
                 if ToolSteps.isStep(e), !liveSub, case let .tools(list)? = grouped.last, !list.contains(where: TurnFold.isRunningSubagent) {
                     grouped[grouped.count - 1] = .tools(list + [e])
@@ -331,6 +334,9 @@ final class ChatModel: ObservableObject {
 
     func load() async {
         guard let api = store.api else { return }
+        // A new task this phone is still creating (POST /api/tasks in flight) is not on the server yet: wait for
+        // `finishStarting` or the list to carry it instead of firing a 404.
+        if store.isStarting(taskId) { return }
         let signpost = Perf.begin("chat load")
         defer { Perf.end("chat load", signpost) }
         generation += 1
@@ -390,7 +396,7 @@ final class ChatModel: ObservableObject {
             if error is CancellationError { return }
             // A new task this phone just started (it opens with its own id at once) may not be on the server yet: its
             // 404 is "not there yet", not an error; the next poll reads it (#1106). Its "seen" waits for that too.
-            if case APIError.http(404, _) = error, !loaded, store.task(taskId) != nil { return }
+            if case APIError.http(404, _) = error, !loaded, store.isRecentlyStarted(taskId) || store.task(taskId) != nil { return }
             let message = error.localizedDescription
             // Into the bug report's error log once per failure, not every 2.5 s while it lasts.
             if self.error != message { ErrorLog.add(ChatLoad.logLine(taskId: taskId, loaded: loaded, error: error)) }
@@ -541,6 +547,8 @@ final class ChatModel: ObservableObject {
             if e.kind == "user", e.cardQ != nil, e.queued != true { continue }
             // The step list's own tool calls and tool loading (`quiet`): the steps line above the reply box shows the list.
             if e.kind == "tool", e.quiet == true { continue }
+            // A thought that still runs is the working line ("Thinking"), not a second row labelled "Thought".
+            if ToolSteps.isLiveThought(e) { continue }
             // Status lines and Taskdesk's messages in the person's place show as notes (NoteRow.swift), like on the web.
             guard !pinned.contains(e.id) else { continue }
             // Someone else's Bot takeover offer: not even folded (the activity row says what happened).

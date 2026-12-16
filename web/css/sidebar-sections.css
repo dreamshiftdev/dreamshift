@@ -56,19 +56,20 @@
 .side-drawer-n.thin { font-weight: 300; color: var(--ink-disabled); }
 .srow-pin.danger { color: var(--danger); }
 .side-bots-bar { display: flex; align-items: center; gap: 6px; padding: 2px 10px 6px; flex: none; }
-.side-bots-btn { height: 26px; flex: 1 1 0; min-width: 0; padding-inline: 6px; }
+/* New Bot: a dashed Bento tile (the Bento design of Bot details and New Bot) */
+.side-bots-btn.btn { height: 34px; flex: 1 1 0; min-width: 0; padding-inline: 6px; border: 1.5px dashed var(--line-soft); border-radius: var(--radius-bubble); color: var(--ink-muted); background: transparent; transition: border-color 200ms, color 200ms, background 200ms, transform 260ms cubic-bezier(0.2, 0.9, 0.25, 1.05); }
+.side-bots-btn.side-bots-folder-btn.btn { flex: 0 0 34px; width: 34px; padding-inline: 0; }
+.phone-bots .side-bots-btn.side-bots-folder-btn.btn { flex: 0 0 44px; width: 44px; }
+.phone .side-list > .srow.bot { padding-block: 9px; gap: 12px; }
+@media (hover: hover) {
+  .side-bots-btn.btn:hover { border-color: var(--ink); color: var(--ink); background: var(--surface); }
+}
+.side-bots-btn.btn:active { transform: scale(0.975); transition-duration: 90ms; }
 .side-bots-btn.on { background: var(--sidebar-sel); }
 .bots-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 16px; }
-.bots-filter-search { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; flex: 1 1 200px; max-width: 320px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); color: var(--ink-muted); }
-.bots-filter-search:focus-within { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 25%, transparent); color: var(--ink); }
-.bots-filter-search svg { width: 14px; height: 14px; flex: none; }
-.bots-filter-search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font: inherit; font-size: var(--fs-sm); color: var(--ink); }
-.bots-filter-search input::placeholder { color: var(--ink-faint); }
+.bots-filter-search { flex: 1 1 200px; max-width: 320px; }
 .bots-filter-chips { display: flex; align-items: center; gap: 6px; overflow-x: auto; max-width: 100%; padding-bottom: 1px; }
 .bots-filter-empty { display: flex; align-items: center; gap: 10px; padding: 24px 0; font-size: var(--fs-sm); color: var(--ink-muted); }
-/* Bots view: a six-dot grip left of a Bot row on hover says the row can be dragged (to another project or place). */
-.srow-grip { position: absolute; left: -2px; top: 50%; transform: translateY(-50%); display: flex; color: var(--ink-faint, var(--ink-muted)); opacity: 0; transition: opacity .12s; pointer-events: none; }
-.srow:hover .srow-grip { opacity: 1; }
 .srow[draggable="true"] { cursor: grab; }
 .srow[draggable="true"]:active { cursor: grabbing; }
 /* Bots view folders: a project and its subfolders (bot.unit), each with a folder icon; subfolders indent. */
@@ -95,5 +96,5 @@
 .bots-group-head .folder-acts, .bots-unit-headrow .folder-acts { top: calc(50% - 3px); }
 .side-actions.compact .side-item { padding: 0 8px; }
 /* Inbox and To-dos above Search and New task. */
-.side-actions.compact > .side-item.search, .side-actions.compact > .side-new { margin-top: 6px; }
+.side-actions.compact > .side-search, .side-actions.compact > .side-new { margin-top: 6px; }
 

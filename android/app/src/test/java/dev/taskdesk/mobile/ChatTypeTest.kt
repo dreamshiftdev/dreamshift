@@ -3,6 +3,8 @@ package dev.taskdesk.mobile
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.em
 import dev.taskdesk.mobile.api.ChatEvent
+import dev.taskdesk.mobile.gen.ItemStatus
+import dev.taskdesk.mobile.gen.ReasoningItem
 import dev.taskdesk.mobile.ui.Md
 import dev.taskdesk.mobile.ui.shownEvents
 import org.junit.Assert.assertEquals
@@ -41,5 +43,14 @@ class ChatTypeTest {
     fun orchestratorNotesShowInTheChat() {
         val note = ChatEvent("o1", kind = "orchestrator", action = "continue", text = "Go on.", reason = "It stopped early.")
         assertEquals(listOf("o1"), shownEvents(listOf(note)).map { it.id })
+    }
+
+    @Test
+    fun aRunningThoughtIsNotAChatRow() {
+        val running = ChatEvent("t", kind = "tool", name = "Thinking", act = "think", running = true)
+        val done = ChatEvent("d", kind = "tool", name = "Thinking", act = "think", result = "Looked it up.")
+        val streaming = ChatEvent("s", kind = "tool", name = "Thinking", act = "think", result = "partial", item = ReasoningItem(status = ItemStatus.RUNNING))
+        val read = ChatEvent("r", kind = "tool", name = "Read", act = "read", running = true)
+        assertEquals(listOf("d", "r"), shownEvents(listOf(running, done, streaming, read)).map { it.id })
     }
 }
