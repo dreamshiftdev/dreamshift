@@ -2901,7 +2901,9 @@ a.ib-at:hover { text-decoration: underline; }
 .is-row-title { min-width: 0; font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 120px; }
 .is-search { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink-faint); width: 220px; height: var(--control-h-sm); }
 .is-top > * { flex-shrink: 0; }
-.is-top > .is-search { flex-shrink: 1; min-width: 96px; }
+/* A small base that grows to 220px: with wrapping on, a fixed 220px base wrapped the More button to its own row
+   before the search could shrink (a wide page with Mine · Everyone and Display). */
+.is-top > .is-search { flex: 1 1 96px; max-width: 220px; min-width: 96px; }
 .is-row-meta { display: flex; align-items: center; gap: 6px; max-width: 45%; overflow: hidden; flex: 0 1 auto; min-width: 0; }
 .phone .issues-pg .is-top { padding-top: calc(env(safe-area-inset-top) + 10px); }
 @media (hover: none) { .is-add-key { display: none; } }
@@ -2918,6 +2920,7 @@ a.ib-at:hover { text-decoration: underline; }
   .with-detail .is-main { display: none; }
   .is-detail { width: auto; flex: 1; margin: 0 12px 12px; }
   .is-search { flex: 1 1 140px; width: auto; min-width: 0; }
+  .is-top > .is-search { max-width: none; }
   .is-add-acts button kbd { display: none; }
 }
 @container todos (max-width: 760px) {
