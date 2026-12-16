@@ -526,6 +526,7 @@ export function App() {
   // Each loaded chat's version (server/store.ts eventsVersion), from its load and its live events: a reconnect asks only
   // for what changed since (syncChat) instead of loading every chat again.
   const versionsRef = useRef(new Map<string, string>());
+  const openTeammateTask = useRef((_id: string) => {});
   const syncChatRef = useRef<(id: string) => void>(() => {});
   const loadEvents = useCallback((id: string, first = false, again = false, ahead = false) => {
     // A newly started task whose POST /api/tasks is still in flight is not on the server yet: no 404 before creation.
@@ -2882,7 +2883,7 @@ export function App() {
           const owner = tasksRef.current.find((t) => t.id === msg.taskId);
           const note = teammateNote(msg.event, owner, owner?.pending === "ask");
           if (note) {
-            if (!notifyTeammate(note, msg.taskId)) flashRef.current(note);
+            if (!notifyTeammate(note, msg.taskId, (id) => openTeammateTask.current(id))) flashRef.current(note);
           }
           // Into the loaded chat (rewound or cancelled: out of it, and out of the number keys). Only what shows that chat
           // draws again (web/eventstore.ts).
@@ -7862,6 +7863,10 @@ export function App() {
     setSelected(hit.open.id);
     setPhoneChat(true);
     return true;
+  };
+  // The task may have moved to another tab or disappeared since the notification arrived.
+  openTeammateTask.current = (id) => {
+    if (openLinkedTask(id) && routeRef.current.page !== "home") go({ page: "home" });
   };
   const askGoal: AskGoal = (text, baselineId) => reply(
     baselineId
