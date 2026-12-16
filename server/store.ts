@@ -429,10 +429,12 @@ const events = new Map<string, ChatEvent[]>();
  *  dropped from memory (sweepEvents) and read from its file again when needed. The open tasks' lists alone held a
  *  few hundred MB on a busy server, and every list ever opened stayed. */
 const eventsUsed = new Map<string, number>();
-/** Every task's question cards (the `ask` events, also answered or hidden ones), kept while its list is dropped: the
- *  checks that run over all tasks (hasOpenCard, the merge check's open proposals) read only these and so never load a
- *  whole list again. Rebuilt whenever the list is read from its file. */
+/** Every task's question cards (the `ask` events, also answered or hidden ones), decision stacks and done and error
+ *  cards, kept while its list is dropped: the checks that run over all tasks (hasOpenCard, the merge check's open
+ *  proposals) and the phone list's previews (push.ts previewOf) read only these and so never load a whole list again.
+ *  Rebuilt whenever the list is read from its file. */
 const askIndex = new Map<string, ChatEvent[]>();
+const indexed = (e: ChatEvent) => e.kind === 'ask' || e.kind === 'stack' || e.kind === 'done' || e.kind === 'error';
 /** The time of each task's newest event, also kept while its list is dropped (the merge check skips tasks with no
  *  edit in its window). */
 const lastAt = new Map<string, number>();
@@ -932,7 +934,7 @@ function storedEvents(taskId: string): ChatEvent[] {
     if (ev.kind === 'ask' && ev.hidden === 'replaced') delete ev.hidden;
   }
   events.set(taskId, list);
-  askIndex.set(taskId, list.filter((e) => e.kind === 'ask' || e.kind === 'stack'));
+  askIndex.set(taskId, list.filter(indexed));
   lastAt.set(taskId, list.reduce((m, e) => Math.max(m, e.at), 0));
   eventsSize.set(taskId, size);
   loadedSize += size;
@@ -968,8 +970,8 @@ function trimEvents(keep: string, budget = EVENTS_BUDGET) {
   }
 }
 
-/** A task's question cards (also answered, closed or hidden ones), without reading its whole list when it was read
- *  before. */
+/** A task's question cards and decision stacks, and its done and error cards (also answered, closed or hidden ones,
+ *  in the order of the chat), without reading its whole list when it was read before. */
 export function askEvents(taskId: string): readonly ChatEvent[] {
   return askIndex.get(taskId) ?? (storedEvents(taskId), askIndex.get(taskId) ?? []);
 }
@@ -1069,7 +1071,7 @@ export function addEvent(taskId: string, input: EventInput): ChatEvent {
 function noteEvent(taskId: string, ev: ChatEvent) {
   revs.set(taskId, eventsRev(taskId) + 1);
   noteChange(taskId, ev.id);
-  if (ev.kind === 'ask' || ev.kind === 'stack') askIndex.get(taskId)?.push(ev);
+  if (indexed(ev)) askIndex.get(taskId)?.push(ev);
   lastAt.set(taskId, Math.max(lastAt.get(taskId) ?? 0, ev.at));
 }
 

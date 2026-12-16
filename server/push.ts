@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import http2 from 'node:http2';
 import path from 'node:path';
 import { createHash, createPrivateKey, sign, type KeyObject } from 'node:crypto';
-import { DATA_DIR, eventsVersion, getEvents, getTask, listTasks, isTakeover, onChange, type Task } from './store.ts';
+import { DATA_DIR, askEvents, eventsVersion, getEvents, getTask, listTasks, isTakeover, onChange, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
 import { clip } from './channels.ts';
 import { chatLive } from './channels.ts';
@@ -352,7 +352,9 @@ export function previewOf(task: Task): string | null {
   if (viewOf(task) !== 'input') return null;
   const have = previews.get(task.id);
   if (have && have.at === task.updatedAt) return have.text;
-  const { body } = message(task);
+  // message() reads only the cards (questions, decision stacks, done and error): the store keeps them while a list is
+  // out of memory, so the first list after a start reads no chat file again (store.ts askEvents).
+  const { body } = message(task, askEvents(task.id).filter((e) => !e.hidden));
   // The row's badge already says Done / Error: no prefix twice.
   const text = body && body !== WHY[task.pending ?? ''] ? body.replace(/^(Done|Error): /, '') : null;
   previews.set(task.id, { at: task.updatedAt, text });
