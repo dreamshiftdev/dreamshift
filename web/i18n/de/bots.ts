@@ -15,7 +15,7 @@ export const DE_BOTS: Record<string, string> = {
   'Ask Bot': 'Bot fragen',
   'Ask Bot to measure': 'Bot messen lassen',
   'Ask {name}': '{name} fragen',
-  'Asked {name}': '{name} gefragt',
+  'Asked {name}': 'Hat {name} gefragt',
   'Auto · Bot chooses': 'Auto · der Bot wählt',
   'Avatar': 'Avatar',
   'Avatar & look': 'Avatar und Look',
