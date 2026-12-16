@@ -8281,6 +8281,8 @@ export function App() {
               {runAtShort(nextRun(t)!, now)}
             </span>
           )}
+          {/* Unread: a dot at the row's end, not a bold title (bold is the open chat's). */}
+          {boldRow(t, pinWho(), t.id === rowSel) && <span className="srow-dot" role="img" aria-label={tr("Unread")} />}
           {((!t.bot && t.status === "archived") || isEndedBot(t)) && !t.channel && !(drawer && !t.bot && t.workflow?.jobs.length) && (
             // Archived chat or Ended Bot row: Restore / Unarchive + More on hover.
             <span className="srow-acts">

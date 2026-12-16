@@ -516,6 +516,7 @@ export const DE_APP: Record<string, string> = {
   'Scheduled chats that need you': 'Geplante Chats, die dich brauchen',
   'Inbox: mail and chats · G M': 'Posteingang: Mails und Chats · G M',
   'Marked as unread': 'Als ungelesen markiert',
+  Unread: 'Ungelesen',
   'Marked as read': 'Als gelesen markiert',
   'Priority, {time} left · ⇧X to change': 'Priorität, noch {time} · ⇧X zum Ändern',
   'Priority · ⇧X to change': 'Priorität · ⇧X zum Ändern',

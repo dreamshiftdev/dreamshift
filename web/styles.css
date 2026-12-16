@@ -3098,8 +3098,6 @@ a.ib-at:hover { text-decoration: underline; }
 /* Right-click menu of a session row (web/RowMenu.tsx). */
 .row-menu-form { display: flex; flex-direction: column; gap: 2px; }
 /* Unread (web/unread.ts): the title in bold, like a WhatsApp chat with news. */
-.srow.unread .srow-title { font-weight: 700; }
-.phone .srow.unread .srow-title { font-weight: 800; }
 
 /* Import from your computer (web/ImportComputer.tsx): the tick box with its key, and the bar under the list. */
 .import-tick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }

@@ -1,0 +1,3 @@
+/* A sidebar row with news the person has not seen (web/unread.ts boldRow): a dot at its end, like the Inbox's (.ib-udot).
+   The title keeps its weight, so a medium title only ever means the open chat. The hover strip covers the dot. */
+.srow-dot { flex: none; width: 7px; height: 7px; margin: 0 2px 0 4px; border-radius: 50%; background: var(--info); }
