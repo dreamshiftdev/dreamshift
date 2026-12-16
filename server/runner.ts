@@ -3284,6 +3284,7 @@ async function runCodex(task: Task, run: Run, provider: Provider, message: strin
 function replayCodexOutcome(outcome: TurnOutcome, e: CodexTurnEvent) {
   if (e.type === 'turn.started') outcome.codexStarted = true;
   if (e.type !== 'thread.started') outcome.read = true;
+  if (e.type === 'turn.completed') outcome.error = outcome.limit = null;
   if (e.type === 'error' || e.type === 'turn.failed') codexStreamFailure(outcome, e.type === 'error' ? e.message : e.error.message);
   if (e.type === 'item.completed' && e.item.type === 'error' && CODEX_SIGNED_OUT.test(e.item.message)) outcome.codexSignedOut = true;
 }
@@ -3645,6 +3646,7 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
     if (live) showThought(live, e.item_id, toolEvents);
     return;
   }
+  if (e.type === 'turn.completed') outcome.error = outcome.limit = null;
   if (e.type !== 'item.started' && e.type !== 'item.updated' && e.type !== 'item.completed') return;
   const item = e.item;
   const done = e.type === 'item.completed';
