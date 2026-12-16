@@ -433,7 +433,7 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 .limit-banner-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .srow.moved:not(.sel) { opacity: .55; }
 /* Row actions on hover at the row's right: Archive, Remind, ⋯ (the row menu, with Pin). */
-.srow-acts { position: absolute; top: 6px; right: 8px; display: none; gap: 2px; padding-left: 2px; border-radius: 6px; background: var(--acts-bg, var(--sidebar-hover)); }
+.srow-acts { position: absolute; top: 6px; right: 8px; display: none; gap: 2px; padding-left: 2px; border-radius: var(--radius-xs); background: var(--acts-bg, var(--sidebar-hover)); }
 .srow:hover .srow-acts { display: inline-flex; }
 .srow:hover .srow-tm { visibility: hidden; }
 .srow-pin { position: static; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--ink-muted); background: none; }
@@ -2277,7 +2277,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .star-tick label { font: inherit; font-weight: 400; color: inherit; cursor: pointer; }
 
 /* Priority tasks (web/priority.ts): an amber edge and ⚡ in the list, the pop-up over other tasks (Peek.tsx). */
-.srow.prio { position: relative; background: var(--prio-soft); }
+.srow.prio { position: relative; background: var(--prio-soft); --acts-bg: var(--prio-soft); }
 .srow.prio::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--prio); }
 .srow-prio { color: var(--warn); margin-right: 4px; font-size: var(--fs-xs); }
 .srow-prio-left { margin-left: 6px; color: var(--warn); font-size: var(--fs-2xs); font-weight: 600; font-variant-numeric: tabular-nums; }

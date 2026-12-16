@@ -1,6 +1,6 @@
 /* A handover offered to me (web/takeover.ts offeredToMe): its own group on top of the sidebar's list, each row tinted
    with a bar on the left, the handover mark instead of the status mark, and who hands it over under the title. */
-.srow.offer { position: relative; background: var(--info-soft); }
+.srow.offer { position: relative; background: var(--info-soft); --acts-bg: var(--info-soft); }
 .srow.offer::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: var(--radius-full); background: var(--info); }
 .srow-offer-mark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--info); color: var(--on-action); }
 .srow-offer-mark svg { width: 12px; height: 12px; }
