@@ -83,35 +83,28 @@ function engineSubs(ctx: Ctx, all: boolean): Partial<Record<'openai' | 'google',
 }
 
 type PlanVendor = (typeof VENDORS)[number];
-/** What the last lookups found, per vendor: Claude's detected plans, the engines' subscriptions. `at`: when each
- *  vendor's lookup last finished; `busy`: the vendors whose lookup runs now. */
-type PlanSnapshot = { at: Partial<Record<PlanVendor, number>>; busy: Set<PlanVendor>; detected: Record<string, string | null>; engines: Sub[]; pending?: Promise<void>; checked: number };
+/** Each vendor finishes independently. A previous price must not stand in for a lookup still in progress. */
+type PlanSnapshot = { busy: Set<PlanVendor>; detected: Record<string, string | null>; engines: Sub[]; pending?: Promise<void>; checked: number };
 const planSnapshots = new Map<string, PlanSnapshot>();
-/** A vendor's plans from an earlier lookup still count while a new one runs, when they are at most this old. Older
- *  ones are not shown as known: the page shows that vendor's costs as loading until its lookup is done. */
-export const PLANS_FRESH_MS = 10 * 60_000;
 
 /** One refresh per visibility scope. Ledger reads never need to wait for a cold provider lookup. */
 function subscriptionSnapshot(ctx: Ctx, all: boolean, accounts: ReturnType<typeof feeAccounts>): PlanSnapshot {
   const key = JSON.stringify([all, all ? null : ctx.person, accounts.map((a) => [a.id, a.owner])]);
   let snapshot = planSnapshots.get(key);
   if (!snapshot) {
-    snapshot = { at: {}, busy: new Set(), detected: {}, engines: [], checked: 0 };
+    snapshot = { busy: new Set(), detected: {}, engines: [], checked: 0 };
     planSnapshots.set(key, snapshot);
   }
   if (snapshot.pending || Date.now() - snapshot.checked < 60_000) return snapshot;
   const entry = snapshot;
-  const done = (v: PlanVendor) => {
-    entry.at[v] = Date.now();
-    entry.busy.delete(v);
-  };
+  const done = (v: PlanVendor) => { entry.busy.delete(v); };
   const engines = engineSubs(ctx, all);
   const lookups: Promise<void>[] = [
     Promise.allSettled(accounts.map(async (a) => [a.id, await detectPlan(a.id, await planTokenOf(a.id))] as const)).then((claude) => {
       entry.detected = Object.fromEntries(claude.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : [])));
     }).finally(() => done('claude')),
   ];
-  entry.busy.add('claude');
+  if (accounts.length) entry.busy.add('claude');
   for (const v of ['openai', 'google'] as const) {
     const job = engines[v];
     if (!job) {
@@ -135,10 +128,9 @@ function subscriptionSnapshot(ctx: Ctx, all: boolean, accounts: ReturnType<typeo
   return entry;
 }
 
-/** The vendors whose plans are not known yet: their lookup runs and no lookup of theirs finished in the last
- *  PLANS_FRESH_MS. Their subscriptions are missing from (or old in) the answer, so the page shows them as loading. */
-export function plansLoading(s: { at: Partial<Record<PlanVendor, number>>; busy: Set<PlanVendor> }, now = Date.now()): PlanVendor[] {
-  return VENDORS.filter((v) => s.busy.has(v) && now - (s.at[v] ?? 0) > PLANS_FRESH_MS);
+/** Even a recent snapshot can change during a refresh. Otherwise clients skip the follow-up read entirely. */
+export function plansLoading(s: Pick<PlanSnapshot, 'busy'>): PlanVendor[] {
+  return VENDORS.filter((v) => s.busy.has(v));
 }
 
 /** The ACP agents (Kiro, Cursor, …) tasks ran on in the period: they report no usage, so their cost is not counted. */

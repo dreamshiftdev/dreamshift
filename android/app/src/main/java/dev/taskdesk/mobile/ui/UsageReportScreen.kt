@@ -37,8 +37,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,25 +81,18 @@ fun UsageReportScreen(
     val p = LocalPalette.current
     var days by rememberSaveable { mutableIntStateOf(30) }
     var month by rememberSaveable { mutableStateOf(UsageRules.monthOf()) }
-    var s by remember { mutableStateOf<UsageSummary?>(null) }
-    // The numbers of the period shown before: while another period loads they stay, shimmering, instead of a blank page.
-    var old by remember { mutableStateOf<UsageSummary?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
     var actual by rememberSaveable { mutableStateOf(true) }
     var retry by remember { mutableIntStateOf(0) }
-    var loading by remember { mutableStateOf(true) }
+    // A changed period must never show the previous period's prices, even for the first frame.
+    var s by remember(days, month, retry) { mutableStateOf<UsageSummary?>(null) }
+    var error by remember(days, month, retry) { mutableStateOf<String?>(null) }
     var allTasks by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(days, month, retry) {
-        loading = true
-        error = null
-        old = s ?: old
-        s = null
         val selectedDays = days
         val selectedMonth = month.takeIf { selectedDays == 0 }
         try {
             val first = load(selectedDays, selectedMonth, false)
             s = first
-            loading = false
             if (first.plansPending) {
                 val complete = load(selectedDays, selectedMonth, true)
                 s = complete
@@ -111,7 +102,6 @@ fun UsageReportScreen(
             throw e
         } catch (_: Exception) {
             error = if (s == null) tr("Could not load the usage.") else tr("Subscription costs are still unavailable.")
-            loading = false
         }
     }
     val U = dev.taskdesk.mobile.SettingsTree.Usage
@@ -125,8 +115,7 @@ fun UsageReportScreen(
             )
         },
     ) { pad ->
-        val view = s ?: old?.takeIf { loading }
-        CompositionLocalProvider(LocalStale provides (s == null && loading)) {
+        val view = s
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item {
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -148,7 +137,7 @@ fun UsageReportScreen(
                     TextButton(onClick = { retry++ }) { Text(tr("Retry")) }
                 }
             } }
-            if (loading && view == null) item { UsageReportSkeleton(actual) }
+            if (error == null && view == null) item { UsageReportSkeleton(actual) }
             val sum = view?.showing(actual) ?: return@LazyColumn
             // The vendors whose plans are still being read: in Actual cost their subscriptions are missing, so their rows,
             // the totals and everything split by what was paid show as loading until they are in.
@@ -227,7 +216,6 @@ fun UsageReportScreen(
                 }
             }
         }
-        }
     }
 }
 
@@ -264,9 +252,6 @@ private fun UsageReportSkeleton(actual: Boolean) {
     }
 }
 
-/** True while the numbers shown are the period before (another one loads): its sections shimmer. */
-private val LocalStale = compositionLocalOf { false }
-
 @Composable
 private fun MonthStepper(month: String, set: (String) -> Unit) {
     val p = LocalPalette.current
@@ -284,7 +269,7 @@ private fun MonthStepper(month: String, set: (String) -> Unit) {
 private fun Section(title: String, note: String? = null, warn: Boolean = false, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     Text(title, style = MaterialTheme.typography.labelLarge, color = p.inkFaint, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 6.dp))
-    Column(Modifier.padding(horizontal = 16.dp).shimmer(LocalStale.current), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         content()
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (warn) p.warn else p.inkFaint) }
     }
@@ -312,7 +297,7 @@ private fun ProviderLine(
     stalled: Boolean = false,
 ) {
     val p = LocalPalette.current
-    val label = if (loading || barLoading) tr("Reading the subscription plans…") else tr("{share} of the total", "share" to UsageRules.pct(pv.share))
+    val label = if (stalled) tr("Subscription costs are still unavailable.") else if (loading || barLoading) tr("Reading the subscription plans…") else tr("{share} of the total", "share" to UsageRules.pct(pv.share))
     val cost = if (loading) "–" else UsageRules.cost(pv)
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "${pv.label}, ${UsageRules.paidAs(pv)}, $cost, $label" }, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(28.dp).background(p.surfaceStrong, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) { ProviderLogo(pv.kind, 16) }

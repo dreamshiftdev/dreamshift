@@ -23,6 +23,15 @@ final class UsageReportTests: XCTestCase {
         return try! JSONDecoder().decode(UsageSummary.self, from: Data(json.utf8))
     }
 
+    func testOlderServerPendingWithoutVendorList() {
+        let s = summary(#","plansPending":true"#)
+        let waiting = UsageReport.waiting(s, actual: true)
+        XCTAssertTrue(UsageReport.loading(s.providers![0], waiting: waiting))
+        XCTAssertFalse(UsageReport.loading(s.providers![1], waiting: waiting))
+        XCTAssertTrue(UsageReport.loadingRows(s, waiting: waiting).isEmpty)
+        XCTAssertTrue(UsageReport.planNotes(s).isEmpty)
+    }
+
     func testMoneyLikeTheWeb() {
         XCTAssertEqual(UsageReport.money(1234.4), "$1,234")
         XCTAssertEqual(UsageReport.money(42), "$42")

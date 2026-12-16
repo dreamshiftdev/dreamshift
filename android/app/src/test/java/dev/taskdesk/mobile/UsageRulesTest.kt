@@ -155,6 +155,11 @@ class UsageRulesTest {
     /** Plans still being read (server `plansLoading`): those rows, and a row for a vendor without one yet, show as loading;
      *  their notes wait; List price needs no plans. */
     @Test fun plansStillBeingReadShowAsLoading() {
+        val older = s.copy(plansPending = true)
+        val pending = UsageRules.waiting(older, actual = true)
+        assertTrue(UsageRules.loading(older.providers.first(), pending))
+        assertTrue(UsageRules.loadingRows(older, pending).isEmpty())
+        assertTrue(UsageRules.planNotes(older).isEmpty())
         val loading = s.copy(plansLoading = listOf("claude", "google"))
         val waiting = UsageRules.waiting(loading, actual = true)
         assertEquals(setOf("claude", "google"), waiting)

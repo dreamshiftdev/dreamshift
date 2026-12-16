@@ -88,7 +88,10 @@ enum UsageReport {
     /// The vendors whose plans are still being read, in Actual cost (List price needs no plans): until they are in, their
     /// rows, the totals and everything split by what was paid show as loading instead of numbers without them.
     static func waiting(_ s: UsageSummary, actual: Bool) -> Set<String> {
-        actual ? Set(s.plansLoading ?? []) : []
+        guard actual else { return [] }
+        // Older servers only flag the whole lookup. Mask costs, but add no speculative provider rows.
+        if s.plansLoading == nil && s.plansPending == true { return Set(vendorRow.keys) }
+        return Set(s.plansLoading ?? [])
     }
 
     /// A provider row whose cost is not known yet.
@@ -98,7 +101,8 @@ enum UsageReport {
 
     /// The vendors still being read that have no row yet: a loading row each, in the vendors' order.
     static func loadingRows(_ s: UsageSummary, waiting: Set<String>) -> [(kind: String, label: String)] {
-        ["claude", "openai", "google"].filter { v in waiting.contains(v) && !(s.providers ?? []).contains { vendorOf[$0.kind] == v } }.compactMap { vendorRow[$0] }
+        guard s.plansLoading != nil else { return [] }
+        return ["claude", "openai", "google"].filter { v in waiting.contains(v) && !(s.providers ?? []).contains { vendorOf[$0.kind] == v } }.compactMap { vendorRow[$0] }
     }
     /// How many tasks show before "Show more".
     static let tasksFirst = 5
@@ -147,7 +151,7 @@ enum UsageReport {
     /// Claude accounts without a known plan. Empty when all is well: then the page shows no note.
     static func planNotes(_ s: UsageSummary) -> [String] {
         let fees = s.fees ?? []
-        let loading = Set(s.plansLoading ?? [])
+        let loading = waiting(s, actual: true)
         var used: [String] = []
         for f in fees where !used.contains(f.vendor ?? "claude") && !loading.contains(f.vendor ?? "claude") { used.append(f.vendor ?? "claude") }
         var notes = used.filter { s.plans?[$0]?.error != nil }.map { v in
@@ -588,7 +592,7 @@ private struct ProviderRow: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityValue(loading || barLoading ? tr("Reading the subscription plans…") : tr("{share} of the total", ["share": UsageReport.pct(p.share)]))
+        .accessibilityValue(stalled ? tr("Subscription costs are still unavailable.") : loading || barLoading ? tr("Reading the subscription plans…") : tr("{share} of the total", ["share": UsageReport.pct(p.share)]))
     }
 }
 

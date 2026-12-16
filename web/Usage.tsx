@@ -4,7 +4,7 @@ import { keyAway } from "./surface.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type UsageBreakdown, type UsagePlanList, type UsageProvider, type UsageSummary, type UsageVendor } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
-import { Progress, Select, Segmented, Badge, Button, IconButton, InfoTip, Shimmer, Skeleton, } from "./ui.tsx";
+import { Progress, Select, Segmented, Badge, Button, IconButton, InfoTip, Shimmer, Skeleton } from "./ui.tsx";
 import { UsageDaysSkeleton, UsageSkeleton } from "./skeletons.tsx";
 import { Logo } from "./Logo.tsx";
 import { Avatar } from "./Team.tsx";
@@ -95,7 +95,7 @@ function ProviderRow({ p, s, actual, onChange, loading, barLoading, stalled }: {
   const unknown = editable.some((f) => !f.plan);
   const as = PAID_AS[p.paidAs];
   const plansTip = fees.map((f) => `${f.label}: ${f.planName ?? f.plan ?? tr("unknown")}${f.monthly === null ? "" : ` (${tr("{cost} a month", { cost: money(f.monthly) })})`}`).join(" · ");
-  const tip = [tr("{share} of the total", { share: pct(p.share) }), p.calls ? tr("{n} calls · {cost} at API prices", { n: p.calls.toLocaleString(loc()), cost: money(p.value) }) : "", plansTip].filter(Boolean).join(" · ");
+  const tip = [barLoading ? "" : tr("{share} of the total", { share: pct(p.share) }), p.calls ? tr("{n} calls · {cost} at API prices", { n: p.calls.toLocaleString(loc()), cost: money(p.value) }) : "", loading ? "" : plansTip].filter(Boolean).join(" · ");
   return (
     <div className="mrow aic-prov">
       <span className="aic-mark" aria-hidden>
@@ -140,7 +140,7 @@ function ProviderRow({ p, s, actual, onChange, loading, barLoading, stalled }: {
 function LoadingProviderRow({ kind, label, stalled }: { kind: string; label: string; stalled?: boolean }) {
   const tr = useT();
   return (
-    <div className="mrow aic-prov" role="status" aria-busy="true" aria-label={tr("Reading the subscription plans…")}>
+    <div className="mrow aic-prov" role="status" aria-busy={!stalled} aria-label={stalled ? tr("Subscription costs are still unavailable.") : tr("Reading the subscription plans…")}>
       <span className="aic-mark" aria-hidden>
         <Logo kind={kind} size={16} />
       </span>
@@ -361,7 +361,8 @@ export function UsagePage({ onOpenTask, onLimits }: { onOpenTask?: (id: string) 
   const notes = s ? planNotes(s) : [];
   // The vendors whose plans are still being read: in Actual cost their subscriptions are missing, so their rows, the
   // totals and everything split by what was paid show as loading until they are in (List price needs no plans).
-  const waiting = new Set<UsageVendor>(actual ? s?.plansLoading ?? [] : []);
+  // Older servers only flag the whole lookup. Hide subscription amounts without guessing which providers exist.
+  const waiting = new Set<UsageVendor>(actual ? s?.plansLoading ?? (s?.plansPending ? ["claude", "openai", "google"] : []) : []);
   const provisional = waiting.size > 0;
   // They could not be read in time (the error line says so, with Retry): unknown, not loading any more.
   const stalled = provisional && !!error;
@@ -447,7 +448,7 @@ export function UsagePage({ onOpenTask, onLimits }: { onOpenTask?: (id: string) 
               {providers.map((p) => (
                 <ProviderRow key={p.kind} p={p} s={s} actual={actual} loading={!!VENDOR_OF[p.kind] && waiting.has(VENDOR_OF[p.kind])} barLoading={provisional} stalled={stalled} onChange={() => setReload((n) => n + 1)} />
               ))}
-              {[...waiting].filter((v) => !providers.some((p) => VENDOR_OF[p.kind] === v)).map((v) => (
+              {s.plansLoading && [...waiting].filter((v) => !providers.some((p) => VENDOR_OF[p.kind] === v)).map((v) => (
                 <LoadingProviderRow key={v} kind={VENDOR_ROW[v].kind} label={VENDOR_ROW[v].label} stalled={stalled} />
               ))}
             </SetGroup>
