@@ -305,6 +305,9 @@ enum Demo {
                                                   "usage": ["fiveHour": ["pct": 42, "resetsAt": now + 2 * 3_600_000], "sevenDay": ["pct": 71, "resetsAt": now + 3 * 86_400_000]]]])
             case "/api/providers": return encode(["providers": [["id": "claude", "kind": "claude", "name": "Claude", "ready": true, "status": "ok"]]])
             case "/api/settings/favorites": return encode(["favorites": s.me["favorites"] ?? [Any]()])
+            // `-todoStyle advanced` (simulator shots, SHOTS_ONLY=issues): the To-dos tab's Linear-like view; else simple.
+            case "/api/settings/personal": return encode(["smartOrder": false, "bots": true, "onlyMine": false, "sameTask": false, "quietFyi": false,
+                                                          "fullContext": false, "todoStyle": UserDefaults.standard.string(forKey: "todoStyle") ?? "simple"])
             case "/api/usage": return usage(now)
             case "/api/folders": return encode(["api", "web-app", "admin", "infra", "docs"].enumerated().map { ["path": dir + $1, "recent": $0 < 2] })
             case "/api/places": return encode([["id": "auto", "name": "Auto", "default": true], ["id": "mac", "name": "This server", "default": false, "tasks": 3, "status": ["ok": true, "memAvailableMb": 41_000, "memTotalMb": 64_000]], ["id": "laptop", "name": "Your computer", "mac": true, "default": false, "tasks": 1, "status": ["ok": true, "memAvailableMb": 9_000, "memTotalMb": 16_000]], ["id": "build", "name": "Build server", "ssh": "ci@build.example.com", "default": false, "tasks": 0, "status": ["ok": true, "memAvailableMb": 30_000, "memTotalMb": 32_000]], ["id": "old", "name": "Old box", "ssh": "me@old.example.com", "default": false, "tasks": 0, "status": ["ok": false, "error": "Not reachable"]]])
