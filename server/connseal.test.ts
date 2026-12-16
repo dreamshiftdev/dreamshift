@@ -120,6 +120,16 @@ const providerFetch = (async (url: string, init: { body: string }) => {
   return new Response(JSON.stringify({ access_token: `AT-${provider.n}`, expires_in: 3600, scope: 'mail.read', ...(provider.rotate ? { refresh_token: `RT-rotated-${provider.n}` } : {}) }), { status: 200 });
 }) as unknown as typeof fetch;
 const cm = createRequire(import.meta.url)('../electron/connmint.cjs');
+const lom = await import('./loginsonmac.ts');
+const mc = await import('./macchannel.ts');
+const { _openRequests } = await import('./routes/sitelogins.ts');
+/** The computer's channel as the service sees it: connected, with its hello's caps. */
+function plugMac(person: string, node: string, caps: string[]) {
+  const sent: Record<string, unknown>[] = [];
+  const ws = { OPEN: 1, readyState: 1, send: (m: string) => void sent.push(JSON.parse(m)) };
+  mc._test.conns.set(person, new Map([[node, { ready: true, info: { caps }, ws, node: { id: node, name: node } } as never]]));
+  return sent;
+}
 const who = (device: 'phone' | 'computer') => (device === 'phone' ? 'phone' : `computer:${macPub}`);
 
 /**
@@ -179,7 +189,7 @@ test('without a device "Asks you" is not offered, with the reason; sealing does 
 
 test('sealing at rest: the sign-in is in "Connector sign-ins" at "Never", each device its own keep copy; no clear copy anywhere', async () => {
   sl.setPhoneKey('ann', phonePub, undefined);
-  sl.registerComputerKey('ann', { publicKey: macPub, host: 'Mac' });
+  sl.registerComputerKey('ann', { publicKey: macPub, host: 'Mac', node: 'ann-mac' });
   s.putSecret('ann', { name: 'GMAIL_EXTRA_KEY', value: 'gmail-extra-key-value' });
   kits.ann = { gmail: { bundle: fresh(), level: 'approval', keys: ['GMAIL_EXTRA_KEY'] } };
   v.setKitAsk('ann', 'gmail', true);
@@ -229,6 +239,19 @@ test('approve on the phone: it refreshes the sign-in itself, the server and the 
   assert.deepEqual(lg.sites, ['gmail (read only)']);
   assert.equal(lg.mint?.id, cs.credItem('ann', 'gmail')!.item.id);
   assert.equal(lg.mint?.moveTo, undefined);
+  // The card offers Touch ID only on a computer that mints (its hello names logins-mint); a helper from before would
+  // only answer the click with "use the phone" (routes/sitelogins.ts openRequests, loginsonmac.ts macCanAsk).
+  lom._setGuardOn(() => true);
+  const onMac = () => _openRequests('ann').find((r) => r.id === lg.id)?.onMac;
+  assert.equal(onMac(), false, 'computer offline');
+  plugMac('ann', 'ann-mac', ['logins-ask']);
+  assert.equal(onMac(), false, 'a helper that cannot mint');
+  assert.equal(lom.askOnMac(lg), false);
+  const shown = plugMac('ann', 'ann-mac', ['logins-ask', 'logins-mint']);
+  assert.equal(onMac(), true);
+  assert.equal(lom.askOnMac(lg), true);
+  assert.equal(shown.at(-1)?.t, 'logins-ask');
+  mc._test.conns.delete('ann');
   // Only the key's vault is released; never the sign-in's.
   assert.deepEqual(lg.vaults, [s.findSecret('ann', 'GMAIL_EXTRA_KEY')!.vault.slug]);
   // An app from before (it offers the vault's key, no mint): refused, the request stays open.

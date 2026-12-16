@@ -548,10 +548,16 @@ let grantProvider: GrantProvider = async () => null;
 export const setGrantProvider = (fn: GrantProvider) => void (grantProvider = fn);
 /** A guard message to the Mac without an answer (guard-ask, guard-dismiss): only to a Mac that knows it. */
 export function guardNotify(person: string | null, msg: Record<string, unknown>, cap = 'guard-ask', macId?: string | null): boolean {
-  const conn = (macId && connByGuard(person, macId)) || connFor(person, macId);
-  if (!conn?.ready || !conn.info.caps.includes(cap) || conn.ws.readyState !== conn.ws.OPEN) return false;
+  const conn = reachable(person, cap, macId);
+  if (!conn) return false;
   conn.ws.send(JSON.stringify(msg));
   return true;
+}
+/** Whether `guardNotify` with this cap would reach the computer now (connected, its hello names the cap). */
+export const macReachable = (person: string | null, cap: string, macId?: string | null): boolean => !!reachable(person, cap, macId);
+function reachable(person: string | null, cap: string, macId?: string | null) {
+  const conn = (macId && connByGuard(person, macId)) || connFor(person, macId);
+  return conn?.ready && conn.info.caps.includes(cap) && conn.ws.readyState === conn.ws.OPEN ? conn : null;
 }
 /** What the Mac says by itself about the guard: an answer given there (Touch ID). */
 type GuardEvent = (person: string | null, m: Record<string, unknown>, macId?: string) => void;
