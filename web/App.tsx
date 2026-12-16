@@ -3,6 +3,7 @@ import { BotDetails, BotTopBento, type BentoViewKind } from "./BotDetails.tsx";
 import type { AskGoal } from "./BotGoal.tsx";
 import { expression } from "./botface.ts";
 import { ariaKeys, keyText, isPanelKey, modKey } from "./keys.ts";
+import { buildBotSidebar, isModHoldEnd, isModHoldKey, jumpDigit, jumpIndexMap, jumpLabel, MOD_HOLD_DELAY_MS, type BotFolderNode } from "./sidejump.ts";
 import { environmentsAction } from "./envaction.ts";
 import { setCustomKeys, type KeyAction } from "./keymap.ts";
 import { KeybindingsPage } from "./Keybindings.tsx";
@@ -4113,6 +4114,82 @@ export function App() {
     const unit = proj === NO_FOLDER ? "" : botUnitOf(t);
     return unit ? `${proj} / ${unit}` : proj;
   };
+  const botSidebar = useMemo(
+    () =>
+      buildBotSidebar({
+        activeBots: activeBotTasks,
+        fixedBots: fixedBotTasks,
+        botOrder,
+        isPinned: (t) => isPinned(t, pinWho()),
+        botSort,
+        botPathOf,
+        botFolders,
+        projectNames: sidebarSort.projects.map((p) => p.name),
+        shutBotProjects,
+        personalProject: PERSONAL_PROJECT,
+        noFolder: NO_FOLDER,
+      }),
+    [activeBotTasks, fixedBotTasks, botOrder, botSort, botFolders, sidebarSort.projects, shutBotProjects, who, mp],
+  );
+  // Exact top-to-bottom visible list in the active sidebar mode (Chats or Bots) for ⌘1–⌘9 / Ctrl+1–Ctrl+9.
+  const jumpTasks = useMemo(
+    () => (botsMode && !query.trim() ? botSidebar.visible : folderSort && !query.trim() ? visibleRows : sections.map((s) => s.t)),
+    [botsMode, query, botSidebar.visible, folderSort, visibleRows, sections],
+  );
+  const jumpTasksRef = useRef(jumpTasks);
+  jumpTasksRef.current = jumpTasks;
+  const jumpIndexById = useMemo(() => jumpIndexMap(jumpTasks), [jumpTasks]);
+  // Holding ⌘ (Mac) or Ctrl (Windows/Linux) shows ⌘1–⌘9 / Ctrl+1–Ctrl+9 badges on the active sidebar rows.
+  const [modHold, setModHold] = useState(false);
+  useEffect(() => {
+    if (phone || sideOff) {
+      setModHold(false);
+      return;
+    }
+    let timer: number | null = null;
+    const clear = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      setModHold(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isModHoldKey(e)) {
+        if (e.repeat || timer !== null) return;
+        // Skip while an overlay that uses ⌘1–⌘9 itself or records keys is open.
+        if (document.querySelector(".mp-pop, .kb-ask") || (document.activeElement as HTMLElement | null)?.closest?.(".browser-pane")) return;
+        timer = window.setTimeout(() => {
+          timer = null;
+          setModHold(true);
+        }, MOD_HOLD_DELAY_MS);
+        return;
+      }
+      if (jumpDigit(e) !== null) return;
+      clear();
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (isModHoldEnd(e)) clear();
+    };
+    const onVis = () => {
+      if (document.hidden) clear();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("blur", clear);
+    window.addEventListener("contextmenu", clear, true);
+    window.addEventListener("pointerdown", clear, true);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clear();
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("blur", clear);
+      window.removeEventListener("contextmenu", clear, true);
+      window.removeEventListener("pointerdown", clear, true);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [phone, sideOff]);
   const moveBotToProject = useCallback(
     async (botId: string, path: string) => {
       const [project = "", ...sub] = path.split(" / ");
@@ -6602,13 +6679,18 @@ export function App() {
         window.dispatchEvent(new Event(OPEN_FIND));
         return;
       }
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        ["1", "2", "3", "4", "5"].includes(e.key)
-      ) {
-        e.preventDefault();
-        switchTab(TABS[Number(e.key) - 1].id);
-        return;
+      const ji = jumpDigit(e);
+      if (ji !== null) {
+        const target = jumpTasksRef.current[ji];
+        if (target) {
+          e.preventDefault();
+          setCreating(false);
+          setBotsBoard(false);
+          leaveListPage();
+          setSelected(chatOf(target.id));
+          setPhoneChat(true);
+          return;
+        }
       }
       // ⇧⌘,: Settings beside the chat or full screen (e.code: ⇧, gives "<" on many layouts).
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.code === "Comma") {
@@ -8113,6 +8195,7 @@ export function App() {
       const isCurrentChat = t.id === rowSel && !creating && !botsBoard && !listPage;
       const botDrag = !drawer && botsMode && !!t.bot && !t.channel && !isEndedBot(t);
       const rowDrop = botDrag && botDrop?.kind === "row" && botDrop.id === t.id ? ` drop-${botDrop.pos}` : "";
+      const jumpN = !drawer ? jumpIndexById.get(t.id) : undefined;
       return (
         <Fragment key={t.id}>
         {head === OFFER_HEAD && <div className="side-group side-offer"><I.handover />{tr("Waiting for you to take over")}</div>}
@@ -8185,6 +8268,7 @@ export function App() {
           onPointerCancel={t.bot ? stopBotRowHover : undefined}
           className={`srow ${boldRow(t, pinWho(), t.id === rowSel) ? "unread" : ""} ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${offeredToMe(t, myId()) ? "offer" : ""} ${isCurrentChat ? "sel" : ""} ${!drawer && !botsMode && v !== listTab && !(listTab === "input" && v === "working" && !workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}${rowDrop}`}
           aria-current={isCurrentChat ? "true" : undefined}
+          aria-keyshortcuts={jumpN ? ariaKeys(`⌘${jumpN}`) : undefined}
           data-k={rowKind(t, v, needsYou(t))}
           title={`${theirs ? personName(t.owner) + " · " : ""}${rowStatus(t, v, run) || tr("Done")}`}
           onClick={() => {
@@ -8388,6 +8472,14 @@ export function App() {
               </span>
             </span>
           )}
+          {modHold && jumpN !== undefined && (() => {
+            const label = jumpLabel(jumpN - 1);
+            return (
+              <kbd className="srow-kbd" data-wide={label.length > 3 ? "" : undefined} aria-hidden="true">
+                {label}
+              </kbd>
+            );
+          })()}
         </button>
         </Fragment>
       );
@@ -8398,7 +8490,7 @@ export function App() {
       className={`${sideOff && !phone ? "side-off " : ""}${phone ? `phone ${phoneChat || creating || pageView || (botsBoard && botsShown) ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${columns}${sideSplit ? " with-split" : ""}`}
       style={sideSplit ? ({ "--chat-col": `${1 - sideShare}fr`, "--side-col": `${sideShare}fr` } as CSSProperties) : undefined}
     >
-      <aside className="side">
+      <aside className={`side${modHold ? " mod-hold" : ""}`}>
         <div className="side-top">
           {/* The saved servers are in Settings › Environments › Connection only (and ⌥⌘1 – ⌥⌘9, G S): the sidebar's top is the app's name. */}
           {!phone && (
@@ -8684,38 +8776,12 @@ export function App() {
               </Empty>
             ) : (
               (() => {
-                const orderRank = new Map(botOrder.map((id, i) => [id, i]));
-                const sortedActiveBots = [...activeBotTasks].sort((a, b) => {
-                  const ra = orderRank.has(a.id) ? orderRank.get(a.id)! : 1e9;
-                  const rb = orderRank.has(b.id) ? orderRank.get(b.id)! : 1e9;
-                  return ra - rb;
-                });
-                const pinnedBots = sortedActiveBots.filter((t) => isPinned(t, pinWho()));
-                const restBots = sortedActiveBots.filter((t) => !isPinned(t, pinWho()));
                 // One list: every Bot, pinned first, no folders.
-                if (botSort === "list") return <>{[...pinnedBots, ...fixedBotTasks, ...restBots].map((t) => rowFor(t, null, false, botPathOf(t)))}</>;
+                if (botSort === "list") return <>{botSidebar.visible.map((t) => rowFor(t, null, false, botPathOf(t)))}</>;
                 // One folder tree: projects (bot.company), their subfolders (bot.unit), Bots in each.
-                type BotFolder = { path: string; name: string; rows: Task[]; kids: BotFolder[] };
-                const nodes = new Map<string, BotFolder>();
-                const nodeFor = (path: string): BotFolder => {
-                  let n = nodes.get(path);
-                  if (n) return n;
-                  const parts = path.split(" / ");
-                  n = { path, name: parts[parts.length - 1], rows: [], kids: [] };
-                  nodes.set(path, n);
-                  if (parts.length > 1) nodeFor(parts.slice(0, -1).join(" / ")).kids.push(n);
-                  return n;
-                };
-                for (const t of [...fixedBotTasks, ...restBots]) nodeFor(botPathOf(t)).rows.push(t);
-                for (const f of botFolders) nodeFor(f);
-                const projOrder = [
-                  ...(nodes.has(PERSONAL_PROJECT) && !sidebarSort.projects.some((p) => p.name === PERSONAL_PROJECT) ? [PERSONAL_PROJECT] : []),
-                  ...sidebarSort.projects.map((p) => p.name).filter((n) => nodes.has(n)),
-                  ...[...nodes.keys()].filter((k) => !k.includes(" / ") && k !== NO_FOLDER && k !== PERSONAL_PROJECT && !sidebarSort.projects.some((p) => p.name === k)).sort((a, b) => a.localeCompare(b)),
-                  ...(nodes.has(NO_FOLDER) ? [NO_FOLDER] : []),
-                ];
-                const countOf = (n: BotFolder): number => n.rows.length + n.kids.reduce((a, k) => a + countOf(k), 0);
-                const folderNode = (n: BotFolder, depth: number): ReactNode => {
+                const { pinned: pinnedBots, nodes, projOrder } = botSidebar;
+                const countOf = (n: BotFolderNode<Task>): number => n.rows.length + n.kids.reduce((a, k) => a + countOf(k), 0);
+                const folderNode = (n: BotFolderNode<Task>, depth: number): ReactNode => {
                   if (n.path === NO_FOLDER) {
                     return <div key={n.path} className="side-bot-group-list">{n.rows.map((t) => rowFor(t, null, false, n.path))}</div>;
                   }
