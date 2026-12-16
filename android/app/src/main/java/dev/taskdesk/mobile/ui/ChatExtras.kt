@@ -1,6 +1,10 @@
 package dev.taskdesk.mobile.ui
 
 import dev.taskdesk.mobile.tr
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -181,9 +185,11 @@ fun QueuedBar(
     onCancel: () -> Unit,
 ) {
     val p = LocalPalette.current
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (sendingNow) ShimmerText(tr("Sending now…"), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall)
-        else {
+    AnimatedVisibility(
+        visible = !sendingNow,
+        exit = fadeOut(tween(180)) + shrinkVertically(tween(180)),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (!busy || !liveQueue) {
                 Text(
                     tr(if (!busy) "Waiting for the next turn." else "Starts when this turn ends."),

@@ -1109,6 +1109,16 @@ export class Inbox implements AsyncIterable<SDKUserMessage> {
     }
     return out;
   }
+  /** Takes out waiting messages for mid-turn steering while keeping them in `unread` until the engine consumes them. */
+  takeForSteer(): Array<{ uuid: string; p: Pushed }> {
+    const out: Array<{ uuid: string; p: Pushed }> = [];
+    for (const m of this.items.splice(0)) {
+      const uuid = (m as { uuid?: string }).uuid;
+      const p = uuid ? this.unread.get(uuid) : undefined;
+      if (uuid && p) out.push({ uuid, p });
+    }
+    return out;
+  }
   /** A message an earlier service gave the CLI and the CLI has not acknowledged yet (a reattach). */
   restore(uuid: string, p: Pushed) {
     this.unread.set(uuid, p);
@@ -2243,27 +2253,28 @@ function setLiveMessages(taskId: string, run: Run, value: boolean) {
   updateTask(taskId, { liveMessages: value });
 }
 
-/** Short grace window before dispatching a steer RPC when no tool is running, so Edit / Cancel / Send now remain usable
- *  and rapid follow-up messages coalesce. Override via TASKDESK_STEER_DELAY_MS (0 in tests that want immediate steer). */
+/** Short coalesce window before dispatching a steer RPC so rapid follow-ups batch cleanly while still reaching the
+ *  engine before the current tool/step finishes (matching Claude Code's mid-turn injection timing).
+ *  Override via TASKDESK_STEER_DELAY_MS (0 in tests that want immediate steer). */
 const steerDelayMs = () => {
-  const n = Number(process.env.TASKDESK_STEER_DELAY_MS ?? 1500);
-  return Number.isFinite(n) && n >= 0 ? n : 1500;
+  const n = Number(process.env.TASKDESK_STEER_DELAY_MS ?? 250);
+  return Number.isFinite(n) && n >= 0 ? n : 250;
 };
 
 type SteerOutcome = 'ok' | 'declined' | 'unsupported' | 'error';
 
 /**
- * Coordinates mid-turn steering for engines that lack a recall/cancel RPC once a prompt is written (Codex app-server
- * `turn/steer`, Antigravity 1.5+ concurrent `session/prompt`). Messages stay in `run.inbox.items` (preserving Edit,
- * Cancel, and Send now) while a tool call is running, then flush immediately on tool completion — or after a short
- * grace window when no tool is running.
+ * Coordinates mid-turn steering for engines that accept concurrent steer RPCs (Codex app-server `turn/steer`,
+ * Antigravity 1.5+ concurrent `session/prompt`). Dispatches after a short coalesce window even while a tool call is
+ * running so the engine already holds the message before the current step completes and injects it into the very next
+ * model step. Keeps each dispatched message in `run.inbox.unread` (with `queued: true` and `Send now` available) until
+ * the engine consumes it (`ackOne` / `ackAll` at a step boundary or turn transition).
  */
 function createSteerController(
   taskId: string,
   run: Run,
   opts: {
-    isBusy: () => boolean;
-    dispatch: (p: Pushed) => Promise<SteerOutcome>;
+    dispatch: (p: Pushed, uuid: string) => Promise<SteerOutcome>;
     initiallyReady?: boolean;
   },
 ) {
@@ -2272,12 +2283,36 @@ function createSteerController(
   let timer: NodeJS.Timeout | undefined;
   let flushing = false;
   let flushDone: Promise<void> = Promise.resolve();
+  const awaitingAck: Array<{ uuid: string; p: Pushed }> = [];
 
   const clear = () => {
     if (timer) {
       clearTimeout(timer);
       timer = undefined;
     }
+  };
+
+  const ackEntry = (entry: { uuid: string; p: Pushed }) => {
+    run.inbox.unread.delete(entry.uuid);
+    markTaken(taskId, entry.p);
+  };
+
+  const ackAll = () => {
+    for (const entry of awaitingAck.splice(0)) ackEntry(entry);
+  };
+
+  const ackOne = (id?: string) => {
+    if (!awaitingAck.length) return;
+    let idx = id ? awaitingAck.findIndex((e) => e.uuid === id || e.p.evIds.includes(id)) : 0;
+    if (idx < 0) idx = 0;
+    const [entry] = awaitingAck.splice(idx, 1);
+    if (entry) ackEntry(entry);
+  };
+
+  const revert = (uuid: string) => {
+    const idx = awaitingAck.findIndex((e) => e.uuid === uuid);
+    if (idx >= 0) awaitingAck.splice(idx, 1);
+    run.inbox.unread.delete(uuid);
   };
 
   const canFlush = () =>
@@ -2296,26 +2331,33 @@ function createSteerController(
     flushing = true;
     flushDone = (async () => {
       try {
-        while (canFlush() && !opts.isBusy()) {
-          const batch = run.inbox.takeUnsent();
+        while (canFlush()) {
+          const batch = run.inbox.takeForSteer();
           if (!batch.length) break;
           for (let i = 0; i < batch.length; i++) {
-            const p = batch[i];
+            const { uuid, p } = batch[i];
             if (stopped || !turnReady || run.abort.signal.aborted || run.sendNow || run.parked || run.detaching) {
               for (const rest of batch.slice(i)) {
-                for (const id of rest.evIds) patchEvent(taskId, id, { queued: true, sendingNow: false });
-                run.inbox.late.push(rest);
+                run.inbox.unread.delete(rest.uuid);
+                for (const id of rest.p.evIds) patchEvent(taskId, id, { queued: true, sendingNow: false });
+                run.inbox.late.push(rest.p);
               }
               return;
             }
-            markTaken(taskId, p);
-            const outcome = await opts.dispatch(p);
-            if (outcome === 'ok') continue;
-            if (outcome === 'error') return;
+            const outcome = await opts.dispatch(p, uuid);
+            if (outcome === 'ok') {
+              if (run.inbox.unread.has(uuid)) awaitingAck.push({ uuid, p });
+              continue;
+            }
+            if (outcome === 'error') {
+              run.inbox.unread.delete(uuid);
+              return;
+            }
             // Declined (turn ended race) or unsupported (permanent for this turn): restore queued mark and move to `late`.
             for (const rest of batch.slice(i)) {
-              for (const id of rest.evIds) patchEvent(taskId, id, { queued: true, sendingNow: false });
-              run.inbox.late.push(rest);
+              run.inbox.unread.delete(rest.uuid);
+              for (const id of rest.p.evIds) patchEvent(taskId, id, { queued: true, sendingNow: false });
+              run.inbox.late.push(rest.p);
             }
             if (outcome === 'unsupported') {
               const more = run.inbox.takeUnsent();
@@ -2328,17 +2370,13 @@ function createSteerController(
         }
       } finally {
         flushing = false;
-        if (canFlush() && !opts.isBusy()) schedule(true);
+        if (canFlush()) schedule(true);
       }
     })();
   };
 
   const schedule = (immediate: boolean) => {
     if (!canFlush()) return;
-    if (opts.isBusy()) {
-      clear();
-      return;
-    }
     const delay = immediate ? 0 : steerDelayMs();
     if (delay <= 0) {
       flush();
@@ -2360,15 +2398,20 @@ function createSteerController(
       turnReady = true;
       schedule(false);
     },
-    /** Call when a tool/command step completes so waiting messages steer immediately before the next model step. */
+    /** Call when a tool/command step completes: ack steered messages the engine is now injecting and flush any newly queued ones immediately. */
     onStepBoundary() {
-      if (!opts.isBusy()) schedule(true);
+      ackAll();
+      schedule(true);
     },
+    ackOne,
+    ackAll,
+    revert,
     /** Pause steering between consecutive reused turns on the same process and move pending items into `inbox.late`. */
     async betweenTurns() {
       turnReady = false;
       clear();
       await flushDone.catch(() => {});
+      if (!run.abort.signal.aborted && !run.sendNow && !run.parked) ackAll();
       const rem = run.inbox.takeUnsent();
       if (rem.length) run.inbox.late.unshift(...rem);
     },
@@ -2379,7 +2422,8 @@ function createSteerController(
       clear();
       if (run.inbox.onPush) run.inbox.onPush = undefined;
       await flushDone.catch(() => {});
-      if (!run.parked && !run.abort.signal.aborted) {
+      if (!run.parked && !run.abort.signal.aborted && !run.sendNow) {
+        ackAll();
         const rem = run.inbox.takeUnsent();
         if (rem.length) run.inbox.late.unshift(...rem);
       }
@@ -3311,6 +3355,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   let reused = false;
   for (let attempt = 0; ; attempt++) {
     const activeTools = new Set<string>();
+    let seenInitialUserMsg = false;
     let steerer: ReturnType<typeof createSteerController> | null = null;
     const as = viaAppServer
       ? appServerThread(() => spawn(launch.bin!, ['app-server', '--listen', 'stdio://'], { env: launch.env, stdio: ['pipe', 'pipe', 'pipe'] }), {
@@ -3325,10 +3370,14 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
             web_search: 'live',
             ...(reasoningEffort ? { model_reasoning_effort: reasoningEffort } : {}),
           },
-          onTurnReady: () => steerer?.ready(),
+          onTurnReady: () => {
+            seenInitialUserMsg = false;
+            steerer?.ready();
+          },
           nextTurn: async () => {
             if (steerer) await steerer.betweenTurns();
             activeTools.clear();
+            seenInitialUserMsg = false;
             const latest = canReuseProcess(task, run, provider, false);
             if (!latest) return null;
             const next = await prepareReuseTurn(latest, run, provider);
@@ -3339,9 +3388,8 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
       : null;
     if (as) {
       steerer = createSteerController(task.id, run, {
-        isBusy: () => activeTools.size > 0,
-        dispatch: async (p) => {
-          const r = await as.steer(p.text, p.evIds[0]);
+        dispatch: async (p, uuid) => {
+          const r = await as.steer(p.text, uuid);
           if (r.ok) return 'ok';
           return r.permanent ? 'unsupported' : 'declined';
         },
@@ -3363,6 +3411,11 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
         seen = true;
         lines++;
         if (as) {
+          if (e.type === 'user_message.started') {
+            if (seenInitialUserMsg) steerer?.ackOne(e.id);
+            else seenInitialUserMsg = true;
+            continue;
+          }
           if (e.type === 'item.started' && CODEX_TOOL_ITEMS.has(e.item.type)) activeTools.add(e.item.id);
           else if (e.type === 'item.completed' && activeTools.delete(e.item.id) && activeTools.size === 0) steerer?.onStepBoundary();
         }
@@ -4618,8 +4671,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
         let steerError: unknown = null;
         if (canSteer && !run.inbox.closed) {
           steerer = createSteerController(task.id, run, {
-            isBusy: () => updates.busy,
-            dispatch: async (p) => {
+            dispatch: async (p, uuid) => {
               const req = acp.request<AcpPromptResult>('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: p.text }] });
               const steeredId = acp.lastId;
               inFlightSteered.add(steeredId);
@@ -4627,12 +4679,14 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
                 req.then(
                   (sr) => {
                     inFlightSteered.delete(steeredId);
+                    steerer?.ackOne(uuid);
                     if (sr?.usage?.totalTokens && !run.parked) observeAntigravityTurn(task.owner, sr.usage.totalTokens, task.id);
                   },
                   (err) => {
                     inFlightSteered.delete(steeredId);
                     if (run.abort.signal.aborted || run.parked) return;
                     if (isAcpSteerDeclined(err)) {
+                      steerer?.revert(uuid);
                       for (const id of p.evIds) patchEvent(task.id, id, { queued: true, sendingNow: false });
                       run.inbox.late.push(p);
                       const more = run.inbox.takeUnsent();
@@ -4656,10 +4710,22 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
         let res: AcpPromptResult;
         try {
           res = await prompt;
+          // Keep steering active while draining any in-flight steered prompts (and any further messages steered during
+          // them); only pause steering once all prompts for this session have settled.
+          for (;;) {
+            if (steered.length) {
+              steerer?.ackAll();
+              const batch = steered.splice(0);
+              await Promise.all(batch);
+              continue;
+            }
+            if (steerer) await steerer.betweenTurns();
+            if (!steered.length) break;
+            steerer?.ready();
+          }
         } finally {
           if (steerer) await steerer.betweenTurns();
         }
-        await Promise.all(steered);
         if (steerError) throw steerError;
         if (res.stopReason === 'cancelled' || res.stopReason === 'refusal' || run.abort.signal.aborted) return res;
         // Reuse this live ACP process for queued next-turn messages if task settings, provider, and cards are unchanged.
@@ -7206,8 +7272,10 @@ async function detach(taskId: string, run: Run): Promise<void> {
   }
   const engine = run.engine?.snap() ?? undefined;
   const t = getTask(taskId);
-  // Under the relay only what reached Claude Code's stdin stays unread for the next service; the rest waits in the queue.
-  const unsent = [...(relay ? run.inbox.takeNotGiven((uuid) => relay.gaveUser(uuid)) : run.inbox.takeUnsent()), ...run.inbox.late, ...run.inbox.held];
+  // Under the Claude relay only what reached Claude Code's stdin stays unread for the next service; for Codex/ACP
+  // relays, already-dispatched steered prompts live on the relay's stdin (`steeredPromptIds`), so only un-dispatched
+  // items go into the task's queue.
+  const unsent = [...(relay && !engine ? run.inbox.takeNotGiven((uuid) => relay.gaveUser(uuid)) : run.inbox.takeUnsent()), ...run.inbox.late, ...run.inbox.held];
   run.inbox.late.length = 0;
   run.inbox.held.length = 0;
   // Codex and agy reach Taskdesk's MCP endpoint with the task's token, and so does a Claude session through its
