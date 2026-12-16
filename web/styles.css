@@ -1786,8 +1786,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .phone .side-search kbd { display: none; }
   .phone-tasks .todos-side { display: none; }
   .phone-bots .side-actions, .phone-bots .todos-side, .phone-bots .list-head { display: none; }
-  .phone-bots .side-bots-bar { padding: 10px 16px 4px; gap: 8px; }
-  .phone-bots .side-bots-btn.btn { height: 44px; font-size: var(--fs-md); }
   .phone-todos .side-actions > :is(.side-item, .side-search), .phone-todos .side-list, .phone-todos .list-head { display: none; }
   .phone-todos .side-actions { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 16px; }
   .phone-todos .todo-row { min-height: 52px; font-size: var(--fs-lg); background: var(--surface); border-radius: 12px; margin-bottom: 6px; padding: 6px 8px; box-shadow: 0 0 0 0.5px var(--line); }
