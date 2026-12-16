@@ -48,3 +48,17 @@ test('after the switch to the bound key: no ask with the old key, a token-less a
   assert.equal(sl.getLoginGrant(g.id)!.state, 'pending');
   assert.equal(sl.getLoginGrant(g.id)!.error, undefined);
 });
+
+test('the password dialog shows only the current key in either pairing order, without hiding a second Mac', async () => {
+  const { computersView } = await import('./routes/passwords.ts');
+  for (const reverse of [false, true]) {
+    const person = reverse ? 'bea' : 'kim';
+    const old = { publicKey: key().pub, host: 'office-mac' };
+    const bound = { publicKey: key().pub, host: old.host, bound: true as const, node: 'first' };
+    if (reverse) sl.registerComputerKey(person, bound, false, 5000);
+    sl.registerComputerKey(person, old, false, 1000);
+    if (!reverse) sl.registerComputerKey(person, bound, false, 5000);
+    const second = sl.registerComputerKey(person, { publicKey: key().pub, host: old.host, node: 'second' }, false, 2000);
+    assert.deepEqual(computersView(person, []).map((c) => c.publicKey).sort(), [bound.publicKey, second.publicKey].sort());
+  }
+});
