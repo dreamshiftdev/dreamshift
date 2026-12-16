@@ -5,15 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Taskdesk</title>
     <script>
-      // Light or dark before the first paint: the choice in Settings › App › Appearance (web/theme.ts), else the system's.
-      (function () {
-        var t = null;
-        try { t = localStorage.getItem('taskdesk-theme'); } catch (e) {}
-        if (t !== 'light' && t !== 'dark') t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-        document.documentElement.dataset.theme = t;
-      })();
-    </script>
-    <script>
       // Start while the scripts and styles download. The first live connection still revalidates both
       // to cover changes since these requests. A failed or slow read never blocks that connection.
       (function () {
@@ -27,6 +18,15 @@
           me: read('/api/me'),
           tasks: read('/api/tasks?archived=none')
         };
+      })();
+    </script>
+    <script>
+      // Light or dark before the first paint: the choice in Settings › App › Appearance (web/theme.ts), else the system's.
+      (function () {
+        var t = null;
+        try { t = localStorage.getItem('taskdesk-theme'); } catch (e) {}
+        if (t !== 'light' && t !== 'dark') t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.dataset.theme = t;
       })();
     </script>
     <link rel="manifest" href="/manifest.webmanifest" />
