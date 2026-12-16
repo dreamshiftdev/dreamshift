@@ -433,8 +433,9 @@ struct SpeechSnippet: Decodable, Equatable, Identifiable {
     var id: String { cue }
     var json: [String: Any] { ["cue": cue, "text": text] }
 }
-/// GET /api/profile-picture: `mode` is upload, sso or initials; `sso`: the sign-in account has a picture to use.
-struct ProfilePictureState: Decodable, Equatable { var mode: String; var sso: Bool }
+/// GET /api/profile-picture: `mode` is upload, sso or initials; `sso`: the sign-in account has a picture to use; `from`:
+/// whose it is (GitHub, Google; nil from a server before it).
+struct ProfilePictureState: Decodable, Equatable { var mode: String; var sso: Bool; var from: String? }
 /// The person's Mac as the server sees it (only what the app shows).
 struct MacPage: Decodable {
     struct Node: Decodable { var name: String; var label: String? }

@@ -28,8 +28,9 @@ import type { AutoDraft, InboxSource, InboxThread } from './inbox-rules.ts';
 import type { CareReports, CareStatus } from './care.ts';
 
 /** A published page (server/publish.ts): one public link, its versions each with their own. */
-/** `mode`: what shows; `sso`: a picture of the sign-in account is known; `url`: the picture's address, if any. */
-export type ProfilePicture = { mode: 'sso' | 'upload' | 'initials'; sso: boolean; url?: string };
+/** `mode`: what shows; `sso`: a picture of the sign-in account is known; `from`: whose it is (GitHub, Google; a server
+ *  before it leaves it out); `url`: the picture's address, if any. */
+export type ProfilePicture = { mode: 'sso' | 'upload' | 'initials'; sso: boolean; from?: string; url?: string };
 export type PublishedPage = { key: string; title: string; at: number; url: string; versions: { n: number; at: number; event: string; url: string }[] };
 
 /** Settings › Team: who is on this server, how they sign in and how far adding the last person got. */

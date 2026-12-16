@@ -340,13 +340,12 @@ struct SetupWizardView: View {
                         SetupChoiceRow(selected: m.vpsId == v.id, title: v.hostname.isEmpty ? v.plan : v.hostname,
                                        subtitle: [v.plan, v.specShown, v.ip].filter { !$0.isEmpty }.joined(separator: " · ")) { engine.act("vps", ["id": v.id]) }
                     }
-                    HStack(spacing: 16) {
-                        Button(tr("Look again")) { engine.act("reload") }
+                    HStack(spacing: 8) {
+                        CapsuleButton(tr("Look again")) { engine.act("reload") }
                         if let u = URL(string: m.buyUrl), PhoneSetupRules.allowed(u) {
-                            Button(tr("Buy a VPS at {company}", ["company": name])) { UIApplication.shared.open(u) }
+                            CapsuleButton(tr("Buy a VPS at {company}", ["company": name])) { UIApplication.shared.open(u) }
                         }
                     }
-                    .font(.footnote.weight(.semibold))
                 } else {
                     if !m.regions.isEmpty {
                         Text(tr("Location")).font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkMuted)
@@ -405,18 +404,17 @@ struct SetupWizardView: View {
                         Text(tr("It may have made a server. Taskdesk looks for that server before it makes a new one."))
                     }
                 }
-                HStack(spacing: 14) {
+                FlowLayout(spacing: 8) {
                     if let u = URL(string: p.consoleUrl), PhoneSetupRules.allowed(u) {
-                        Button(tr("Open {company}", ["company": p.providerName])) { UIApplication.shared.open(u) }
+                        CapsuleButton(tr("Open {company}", ["company": p.providerName])) { UIApplication.shared.open(u) }
                     }
                     if m.confirmForget {
-                        Button(tr("Yes, forget it"), role: .destructive) { engine.act("forget", ["sure": "1"]) }
-                        Button(tr("Keep it")) { engine.act("unforget") }
+                        CapsuleButton(tr("Yes, forget it"), danger: true) { engine.act("forget", ["sure": "1"]) }
+                        CapsuleButton(tr("Keep it")) { engine.act("unforget") }
                     } else {
-                        Button(tr("Forget it")) { engine.act("forget") }
+                        CapsuleButton(tr("Forget it")) { engine.act("forget") }
                     }
                 }
-                .font(.footnote.weight(.semibold))
             }
         }
     }

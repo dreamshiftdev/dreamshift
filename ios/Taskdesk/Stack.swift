@@ -347,15 +347,18 @@ struct StackDockCard: View {
         }
         if noteOpen { instructions(c, waits: waits) }
         HStack(alignment: .center, spacing: 8) {
-            FlowLayout(spacing: 12) {
+            // Small chips, each its own shape (ChipButtonStyle; on while open): four plain words in a row read as one line.
+            FlowLayout(spacing: 6) {
                 Button(plain ? tr("Hide plain words") : tr("Plain words")) { withAnimation(Motion.tap) { plain.toggle() } }
+                    .buttonStyle(ChipButtonStyle(on: plain, size: .sm))
                 // Custom Instructions (web Stack.tsx): closing empties the field, so no hidden text goes with a pick.
                 Button(tr("Custom Instructions")) { withAnimation(Motion.tap) { if noteOpen { note = "" }; noteOpen.toggle() } }
+                    .buttonStyle(ChipButtonStyle(on: noteOpen, size: .sm))
                 if waits {
-                    Button(tr("Skip")) { skip() }
+                    Button(tr("Skip")) { skip() }.buttonStyle(ChipButtonStyle(size: .sm))
                 }
                 if canUndo {
-                    Button(tr("Undo")) { undoLast() }
+                    Button(tr("Undo")) { undoLast() }.buttonStyle(ChipButtonStyle(size: .sm))
                 }
             }
             Spacer(minLength: 0)
