@@ -104,6 +104,26 @@ test('Codex: a file change step runs until its item completes, then completes or
   assert.deepEqual([row(second.id).status, row(second.id).isError], ['completed', false]);
 });
 
+test("Codex: a thinking step that showed before a restart gets its text when its reasoning item completes", () => {
+  const t = store.createTask({ prompt: 'x', cwd: '/tmp', model: 'm' });
+  const ev = (type: string, item: unknown) => ({ type, item }) as never;
+  const rows = () => store.getEvents(t.id).filter((e) => e.kind === 'tool') as Extract<ChatEvent, { kind: 'tool' }>[];
+  const saved = store.addEvent(t.id, runningThought());
+  const steps = new Map([['r1', saved.id]]);
+  runner.handleCodexEvent(t.id, { id: 'codex' } as never, ev('item.completed', { id: 'r1', type: 'reasoning', text: '**After restart**' }), {} as never, steps);
+  runner.handleCodexEvent(t.id, { id: 'codex' } as never, ev('item.completed', { id: 'r1', type: 'reasoning', text: 'again' }), {} as never, steps);
+  assert.equal(rows().length, 1, 'once per item');
+  assert.deepEqual([rows()[0].status, rows()[0].result, rows()[0].act], ['completed', '**After restart**', 'think']);
+  // A fresh reasoning.delta after the restart reuses the saved step's event too, rather than leaving it running.
+  const saved2 = store.addEvent(t.id, runningThought());
+  steps.set('r2', saved2.id);
+  const live = { taskId: t.id, streamed: { events: 0, pieces: 0, chars: 0 }, thoughts: new Map() };
+  runner.handleCodexEvent(t.id, { id: 'codex' } as never, { type: 'reasoning.delta', item_id: 'r2', delta: 'Plan ' } as never, {} as never, steps, undefined, live as never);
+  runner.handleCodexEvent(t.id, { id: 'codex' } as never, ev('item.completed', { id: 'r2', type: 'reasoning', text: 'Plan B' }), {} as never, steps, undefined, live as never);
+  const r2 = rows().find((e) => e.id === saved2.id)!;
+  assert.deepEqual([r2.status, r2.result], ['completed', 'Plan B']);
+});
+
 test('ACP: thought chunks become one step before the text or step that follows', () => {
   const out: string[] = [];
   const u = new Updates({ text: (t) => out.push(`text ${t}`), tool: (_id, ev) => out.push(`tool ${ev.name}`), context: () => {}, thought: (t) => out.push(`thought ${t}`) });

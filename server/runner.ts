@@ -4197,7 +4197,15 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
         patchEvent(taskId, t.ev, step ? { input: step.input, result: step.result, status: 'completed' } : { input: JSON.stringify(ms ? { ms: Math.round(ms) } : {}), result: '', status: 'completed' });
         return;
       }
-      if (known) return;
+      if (known) {
+        // A running thought from before a service restart is in toolEvents (the snapshot) but not in this process's
+        // live.thoughts: complete that saved step too. A duplicate completion of an already completed thought stays.
+        const prev = getEvents(taskId).find((e) => e.id === known);
+        if (prev?.kind === 'tool' && prev.result === undefined && prev.status === 'running' && isThinking(prev)) {
+          patchEvent(taskId, known, step ? { input: step.input, result: step.result, status: 'completed' } : { input: JSON.stringify(ms ? { ms: Math.round(ms) } : {}), result: '', status: 'completed' });
+        }
+        return;
+      }
       if (step) toolEvents.set(item.id, addEvent(taskId, step).id);
       return;
     }
