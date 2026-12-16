@@ -432,6 +432,20 @@ test('memory pressure holds local starts including system turns, then releases t
   }
 });
 
+test('a chat that frees the server starts under high memory pressure', async () => {
+  const load = placement.placementDeps.load;
+  placement.placementDeps.load = () => ({ ...load(), psiFull60: 68 });
+  const t = store.createTask({ prompt: 'Free up this server', cwd, model: 'claude-sonnet-4-5', owner: 'ann', systemFix: true, createdBy: { kind: 'person', person: 'ann' } } as Parameters<typeof store.createTask>[0]);
+  try {
+    await say(t.id, t.prompt);
+    assert.equal(store.getTask(t.id)!.placeWait ?? null, null, 'a server fix must not wait for room');
+    assert.equal(texts(t.id).some((x) => x.startsWith('Waiting for room')), false);
+  } finally {
+    runner.stop(t.id);
+    placement.placementDeps.load = load;
+  }
+});
+
 test('Start now overrides high pressure and stopping a waiting turn cancels its retry', async () => {
   const load = placement.placementDeps.load;
   placement.placementDeps.load = () => ({ ...load(), psiFull60: 68 });

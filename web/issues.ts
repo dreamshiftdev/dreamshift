@@ -10,6 +10,12 @@ export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 export const STATUS_NAMES: Record<IssueStatus, string> = { backlog: 'Backlog', todo: 'To do', progress: 'Doing', review: 'To check', done: 'Done', canceled: "Won't do" };
 export const PRIORITY_NAMES = ['No priority', 'Urgent', 'High', 'Medium', 'Low'];
 
+/** The To-dos page's filter, ordering, grouping and display events (App.tsx ⌘K -> Issues.tsx). */
+export const TODOS_WHO = 'taskdesk:todos-who';
+export const TODOS_ORDER = 'taskdesk:todos-order';
+export const TODOS_GROUP = 'taskdesk:todos-group';
+export const TODOS_DISPLAY = 'taskdesk:todos-display';
+
 /** A label's name: one line, at most 30 characters, never half an emoji (clip). */
 export function cleanLabel(v: unknown): string | null {
   if (typeof v !== 'string') return null;

@@ -574,11 +574,33 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // Mine needs the viewer before it can show any rows. Ask alongside the list, even when a
+    // notification also opens a long chat. Overlapping refreshes share one attempt.
+    private var viewerLoad: Job? = null
+    private fun loadViewer(p: Pairing, api: Api) {
+        if (me.value != null || viewerLoad?.isActive == true) return
+        viewerLoad = viewModelScope.launch {
+            val m = runCatching { api.me() }.getOrNull() ?: return@launch
+            if (!isActive || pairing.value != p || me.value != null) return@launch
+            me.value = m
+            cache.saveMe(m)
+            savedMe.value = m
+            readTeam(api)
+            if (!isActive || pairing.value != p) return@launch
+            val page = runCatching { api.todos() }.getOrNull() ?: return@launch
+            if (isActive && pairing.value == p) {
+                todos.value = page
+                todosLoaded.value = true
+            }
+        }
+    }
+
     private suspend fun refreshNow() {
         val p = pairing.value ?: return
         val gen = chatLoadGen
         val api = Api(p)
         try {
+            loadViewer(p, api)
             val (got, etag) = api.tasks(listEtag)
             // Another server became current meanwhile: this answer is not for it.
             if (pairing.value != p) return
@@ -632,7 +654,6 @@ class Store(app: Application) : AndroidViewModel(app) {
             readError = null
             if (offline.value) error.value = null
             offline.value = false
-            if (me.value == null) runCatching { val m = api.me(); if (pairing.value != p) return; me.value = m; cache.saveMe(m); savedMe.value = m; readTeam(api); todos.value = api.todos(); todosLoaded.value = true }
             if (!browserChecked) runCatching { hasBrowser.value = api.hasBrowser() || me.value?.multiplayer == true; browserChecked = true }
             // The Issues tab: checked once, then read with every poll while it is open.
             if (!issuesChecked || tab.value == Tab.ISSUES) readIssues(api)
@@ -1503,6 +1524,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** Another Taskdesk (paired, the demo, or none): nothing of the last one stays, like the iPhone's pair/unpair
      *  (`me = nil`). The demo's person, error line and chat must not follow the phone to a real server (#1106). */
     private fun resetList() {
+        viewerLoad?.cancel(); viewerLoad = null
         error.value = null; readError = null
         me.value = null; people.value = emptyMap(); brokenLogins.value = 0; personal.value = PersonalPrefs()
         events.value = emptyList(); todos.value = TodosPage(); bots.value = emptyList()

@@ -73,21 +73,17 @@ final class Store: ObservableObject {
         return Store.staleSince(listAt: listAt, waiting: updating || offline, now: now)
     }
 
-    /// The app waited `shadowFor` seconds after opening and no new list came in: the old one shows again, with its
-    /// time (StaleNote), so a slow network never leaves only shadow rows.
-    @Published private(set) var waitedLong = false
-    nonisolated static let shadowFor: TimeInterval = 8
-    /// The list on screen is old and a new one is on its way: shadow rows in place of the whole list (TaskListView),
-    /// so old tasks never look current. Not offline (then the old list shows with OfflineNote).
+    /// Keep a saved list visible during refresh, with its age (StaleNote). Wait for the list and the
+    /// identity that filters Mine, even if the cached list arrives before the current person is known.
     var shadowing: Bool {
         #if DEBUG
         if UserDefaults.standard.string(forKey: "demoShadow") != nil { return true }
         if UserDefaults.standard.string(forKey: "demoStaleList") != nil { return false }
         #endif
-        return Store.shadowing(updating: updating, waitedLong: waitedLong, offline: offline, stale: staleSince() != nil)
+        return Store.shadowing(updating: updating, fetched: fetched, offline: offline)
     }
-    nonisolated static func shadowing(updating: Bool, waitedLong: Bool, offline: Bool, stale: Bool) -> Bool {
-        updating && !waitedLong && !offline && stale
+    nonisolated static func shadowing(updating: Bool, fetched: Bool, offline: Bool) -> Bool {
+        updating && !fetched && !offline
     }
 
     /// The Store the app shows (a push or a background refresh in AppDelegate loads the list into it).
@@ -525,11 +521,6 @@ final class Store: ObservableObject {
             }
         }
         updating = true
-        waitedLong = false
-        Task {
-            try? await Task.sleep(for: .seconds(Store.shadowFor))
-            if updating { withAnimation(.snappy) { waitedLong = true } }
-        }
         if !quick || me == nil { Task { await loadMe() } }
         Task { await refreshAfterOpen() }
         #if DEBUG

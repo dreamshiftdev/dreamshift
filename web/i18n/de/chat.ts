@@ -212,6 +212,7 @@ export const DE_CHAT: Record<string, string> = {
   'Waiting for room: {reason}': 'Wartet auf Platz: {reason}',
   'Start now on this server · S': 'Jetzt auf diesem Server starten · S',
   'Start now': 'Jetzt starten',
+  'Start now anyway': 'Trotzdem jetzt starten',
   '{name}’s chat: you can read, reply, answer and stop it': 'Chat von {name}: du kannst ihn lesen, antworten, Fragen beantworten und stoppen',
   '{name}’s chat': 'Chat von {name}',
   'Open the chat that started this one': 'Den Chat öffnen, der diesen gestartet hat',

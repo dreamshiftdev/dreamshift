@@ -87,7 +87,9 @@ struct StepMark: View {
         Group {
             switch status {
             case .completed:
-                StatusMark(.done, size: .small)
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(.footnote).weight(.regular))
+                    .foregroundStyle(Palette.inkMuted)
             case .in_progress:
                 StatusMark(.working, size: .inline)
             case .pending:

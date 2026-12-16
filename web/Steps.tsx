@@ -1,5 +1,5 @@
 // The agent's step list (Claude Code's TaskCreate/TaskUpdate, rules in plan.ts), drawn like Claude Code desktop's own
-// list: one status mark per step (StatusMark: done a check in a circle, at work the sessions' green wave, open a dashed circle),
+// list: one mark per step (done: a filled circle with a check, at work: the sessions' green wave, open: a dashed circle),
 // done and open steps in grey, the step at work in full colour. Our step at work shows the same green wave as a working task in the sessions list,
 // so one sees at a glance that the agent works. One line on top of the reply box while the agent works on an open step (a click or ⌃T shows them all), and the
 // whole list in the details panel. Both only from two steps on. Only a working task waves: a step in progress of an
@@ -14,13 +14,15 @@ import { planHead, stepText, type PlanItem } from './plan.ts';
 
 const OPEN_KEY = 'stepsOpen';
 
-/** The step's mark (StatusMark): done a check in a circle, an open step a dashed circle. The step at work shows the
- *  green wave of a working task in the sessions list (in step with the rows), the half-filled "in progress" mark when
- *  the task is not working. */
+/** The step's mark: done is a filled circle with a check, an open step a dashed circle (StatusMark). The step at work
+ *  shows the green wave of a working task in the sessions list (in step with the rows), the half-filled "in progress"
+ *  mark when the task is not working. */
 function Mark({ p, live }: { p: PlanItem; live: boolean }) {
   return (
     <span className={`step-mark ${p.status}${live ? ' live' : ''}`} aria-hidden="true">
-      <StatusMark state={p.status === 'completed' ? 'done' : p.status === 'in_progress' ? (live ? 'working' : 'progress') : 'backlog'} />
+      {p.status === 'completed'
+        ? <I.checkCircle />
+        : <StatusMark state={p.status === 'in_progress' ? (live ? 'working' : 'progress') : 'backlog'} />}
     </span>
   );
 }

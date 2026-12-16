@@ -110,9 +110,10 @@ fun StepRows(plan: List<PlanRules.Item>, modifier: Modifier = Modifier) {
 
 @Composable
 private fun StepMark(status: PlanRules.Status) {
-    StatusMark(when (status) {
-        PlanRules.Status.COMPLETED -> StatusKind.DONE
-        PlanRules.Status.IN_PROGRESS -> StatusKind.WORKING
-        PlanRules.Status.PENDING -> StatusKind.BACKLOG
-    })
+    val p = LocalPalette.current
+    when (status) {
+        PlanRules.Status.COMPLETED -> Icon(Icons.Filled.CheckCircle, null, tint = p.inkMuted, modifier = Modifier.size(IconSize.row))
+        PlanRules.Status.IN_PROGRESS -> StatusMark(StatusKind.WORKING)
+        PlanRules.Status.PENDING -> StatusMark(StatusKind.BACKLOG)
+    }
 }

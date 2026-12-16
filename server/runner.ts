@@ -808,8 +808,10 @@ export function dropHeld(taskId: string) {
   if (getTask(taskId)?.placeWait) updateTask(taskId, { placeWait: null });
 }
 
+/** A chat that frees the server itself (`systemFix`, the server-busy banner's Open) never waits for memory: holding it
+ *  would keep the server full until the pressure passes by itself. */
 function serverMemoryWait(t: Task) {
-  return isServer() && (!t.place || t.place === 'mac') && highMemoryPressure(placementDeps.load());
+  return isServer() && !t.systemFix && (!t.place || t.place === 'mac') && highMemoryPressure(placementDeps.load());
 }
 
 let retrying = false;

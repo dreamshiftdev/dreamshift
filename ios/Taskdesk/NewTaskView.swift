@@ -310,15 +310,16 @@ struct NewTaskView: View {
                 Text(it.failed ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer()
-            Button(tr("Delete")) { withAnimation { voiceOutbox.discard(it.id) } }.buttonStyle(.borderless).foregroundStyle(Palette.inkMuted)
-            Button(tr("Send")) {
+            // Two capsules, not two plain words: side by side they read as one line of text (CapsuleButton).
+            CapsuleButton(tr("Delete"), danger: true) { withAnimation { voiceOutbox.discard(it.id) } }
+            CapsuleButton(tr("Send"), primary: true) {
                 guard let n = it.newTask else { return }
                 store.add(pendingTask(id: it.taskId, text: it.typed, voice: true, cwd: n.cwd, place: n.place ?? "", incognito: n.incognito))
                 voiceOutbox.retry(it.id, store: store)
                 dismiss()
                 onCreated(it.taskId)
             }
-            .buttonStyle(.borderless).fontWeight(.semibold).disabled(store.offline)
+            .disabled(store.offline)
         }
     }
 

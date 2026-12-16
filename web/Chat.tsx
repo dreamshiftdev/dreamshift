@@ -2636,6 +2636,8 @@ export function Chat(props: {
         {!task.busy && task.status === "working" && (
           <div className="working">
             <span className="td-shimmer-text">{task.placeWait ? tr("Waiting for room…") : turnStarting ? tr("Starting…") : tr("Waiting for the orchestrator…")}</span>
+            {/* Start now right at the waiting line, as on the phones (their working line); the header chip may be out of view. */}
+            {task.placeWait && <StartNowButton taskId={task.id} inline />}
           </div>
         )}
     </>
@@ -3547,7 +3549,7 @@ function StreamBubble({ taskId, scrollRef, stick }: { taskId: string; scrollRef:
 }
 
 /** "Start now" on a task that waits for room: it shimmers until the server took it, and a refusal shows as a toast. */
-function StartNowButton({ taskId }: { taskId: string }) {
+function StartNowButton({ taskId, inline }: { taskId: string; inline?: boolean }) {
   const tr = useT();
   const [busy, setBusy] = useState(false);
   return (
@@ -3565,7 +3567,7 @@ function StartNowButton({ taskId }: { taskId: string }) {
       }}
       tip={tr("Start now on this server · S")}
     >
-      {tr("Start now")}
+      {inline ? tr("Start now anyway") : tr("Start now")}
     </Button>
   );
 }

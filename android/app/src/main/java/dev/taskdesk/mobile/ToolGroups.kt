@@ -2,6 +2,8 @@ package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.ArgRow
 import dev.taskdesk.mobile.api.ChatEvent
+import dev.taskdesk.mobile.gen.ItemStatus
+import dev.taskdesk.mobile.gen.ReasoningItem
 
 /** A translation: key and vars → text (ToolGroups). */
 typealias ToolTr = (String, Map<String, Any?>) -> String
@@ -42,6 +44,22 @@ object ToolGroups {
 
     /** A row of a step group: a tool call, a command the person ran from a card, an orchestrator note. */
     fun isStep(e: ChatEvent): Boolean = e.kind == "tool" || e.kind == "command" || e.kind == "orchestrator"
+
+    /** A thinking step the chat must not draw yet (shared/items/thinking.ts liveThought). The working line already
+     *  says "Thinking"; the row appears when the thought ends ("Thought for {time}", or "Thought" with no time). */
+    fun isLiveThought(e: ChatEvent): Boolean {
+        if (e.kind != "tool") return false
+        val reasoning = e.item as? ReasoningItem
+        val think = reasoning != null || e.act == "think" || e.name == "Thinking"
+        if (!think) return false
+        when (reasoning?.status) {
+            ItemStatus.RUNNING, ItemStatus.PENDING -> return true
+            ItemStatus.COMPLETED, ItemStatus.FAILED, ItemStatus.CANCELLED, ItemStatus.INTERRUPTED -> return false
+            else -> {}
+        }
+        if (e.running == true) return true
+        return e.result == null && e.running != false
+    }
     const val MORE_KEY = "{list} and {n} more"
     const val SOURCE_KEY = "Used {name}"
 

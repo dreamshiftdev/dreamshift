@@ -443,6 +443,13 @@ export const I = {
       <path d="m5 12 5 5 9-10" />
     </Svg>
   ),
+  /** A filled circle with a check cut out (done step in the step list). */
+  checkCircle: () => (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="7" fill="currentColor" />
+      <path d="m5 8.2 2 2 4-4.4" fill="none" stroke="var(--surface)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
   arrowUp: () => (
     <Svg>
       <path d="M12 19V5M6 11l6-6 6 6" />
@@ -714,6 +721,32 @@ export const I = {
     </Svg>
   ),
 };
+
+/** Priority marks for the chat list and the To-dos page. They live with the other icons so the To-dos page can stay off the first load. */
+export function priorityMark(kind: "urgent" | "none" | "bars", label: string, filled = 0) {
+  if (kind === "urgent") {
+    return (
+      <svg className="is-prio urgent" width="14" height="14" viewBox="0 0 14 14" role="img" aria-label={label}>
+        <rect x="1" y="1" width="12" height="12" rx="3" fill="var(--danger)" />
+        <path d="M7 3.8v4M7 10v.2" stroke="var(--surface)" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (kind === "none") {
+    return (
+      <svg className="is-prio" width="14" height="14" viewBox="0 0 14 14" role="img" aria-label={label}>
+        <path d="M3 7h1.5M6.25 7h1.5M9.5 7H11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="is-prio" width="14" height="14" viewBox="0 0 14 14" role="img" aria-label={label}>
+      {[0, 1, 2].map((i) => (
+        <rect key={i} x={2 + i * 3.7} y={9 - i * 3} width="2.6" height={3 + i * 3} rx=".8" fill="currentColor" opacity={i < filled ? 1 : 0.25} />
+      ))}
+    </svg>
+  );
+}
 
 /** The working wave's period: every row starts on this shared clock, so all rows wave in step. */
 export const WAVE_MS = 1600;

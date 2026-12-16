@@ -791,7 +791,7 @@ struct TaskListView: View {
                 .listRowSeparator(.hidden)
         }
         if store.shadowing {
-            // The list on screen is old and a new one is on its way (Store.shadowing): shadow rows in its place.
+            // No list with a known viewer yet. A saved list stays visible while it updates.
             ForEach(0 ..< 8, id: \.self) { i in
                 TaskRowSkeleton(index: i)
                     .listRowBackground(Palette.surface)

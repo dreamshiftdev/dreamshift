@@ -480,8 +480,6 @@
  "Your dictionary": "Dein Wörterbuch",
  "Your snippets": "Deine Textbausteine",
  "Welcome tour": "Einführung",
- "Upload…": "Hochladen…",
- "Use account picture": "Kontobild verwenden",
  "Not a picture": "Kein Bild",
  "Using the picture of your sign-in account": "Das Bild deines Anmeldekontos wird verwendet",
  "Profile picture saved": "Profilbild gespeichert",
@@ -600,5 +598,13 @@
  "Sort into": "Sortieren nach",
  "One list": "Eine Liste",
  "Projects": "Projekte",
- "Could not change how the list sorts.": "Die Sortierung der Liste ließ sich nicht ändern."
+ "Could not change how the list sorts.": "Die Sortierung der Liste ließ sich nicht ändern.",
+ "Choose a picture…": "Bild auswählen…",
+ "Use your {provider} picture": "Dein {provider}-Bild verwenden",
+ "Use sign-in picture": "Bild des Anmeldekontos verwenden",
+ "Using your {provider} picture": "Dein {provider}-Bild wird verwendet",
+ "From {provider}": "Von {provider}",
+ "From your sign-in account": "Von deinem Anmeldekonto",
+ "Your own picture": "Dein eigenes Bild",
+ "Your initial": "Dein Anfangsbuchstabe"
 }

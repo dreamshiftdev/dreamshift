@@ -63,7 +63,6 @@
 .sk-chat-tool-bar { width: 180px; max-width: 55%; height: 12px; }
 
 /* To-dos / Issues skeleton (reuses .is-list, .is-simple, .is-sec, .is-row, .is-board, .is-lane, .is-card) */
-.is-count-skel { display: inline-block; width: 52px; height: 14px; vertical-align: middle; }
 .is-row.td-skel .is-row-title { display: flex; align-items: center; }
 .sk-is-group-wrap { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
 .sk-is-due-wrap { display: inline-flex; align-items: center; vertical-align: middle; }

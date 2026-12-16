@@ -77,7 +77,7 @@
   },
   "web/Issues.tsx": {
     "button-raw": 2,
-    "svg-inline": 4
+    "svg-inline": 1
   },
   "web/Lightbox.tsx": {
     "button-raw": 1
@@ -215,7 +215,7 @@
     "radius-raw": 106,
     "selector-dup": 9,
     "selector-slow": 3,
-    "styles-rule": 2360,
+    "styles-rule": 2359,
     "z-index-raw": 26
   }
 }

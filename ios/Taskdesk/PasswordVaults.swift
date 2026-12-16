@@ -731,9 +731,10 @@ struct PwSplitView: View {
                     }
                 } header: {
                     HStack {
-                        Button(tr("Select all")) { picked = Set(suggestions.map(\.id)) }
                         Spacer()
-                        Button(tr("Select none")) { picked = [] }
+                        // One switch, as Mail's Select All / Deselect All (the same in Settings › To-dos › Import).
+                        let all = !suggestions.isEmpty && suggestions.allSatisfy { picked.contains($0.id) }
+                        Button(all ? tr("Select none") : tr("Select all")) { picked = all ? [] : Set(suggestions.map(\.id)) }
                     }
                     .font(.caption.weight(.semibold))
                 } footer: { Text(tr("These {n} items are in {vault} (agents fill without asking). Uncheck any you want to keep there, then move the rest in one step.", ["n": suggestions.count, "vault": fromName])) }
