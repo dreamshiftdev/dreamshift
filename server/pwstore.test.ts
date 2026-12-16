@@ -271,3 +271,15 @@ test('overviewOf: a keep vault sealed to the old phone key is not on the new pho
   pw.resealForPhone(Q);
   assert.equal(pw.overviewOf(Q).find((v) => v.slug === bank.slug)!.onPhone, false);
 });
+
+test('entries in one file sharing a source key all arrive and re-importing adds no copies', () => {
+  const v = pw.createVault(P, { name: 'Alike', level: 'free' });
+  const items = [
+    { kind: 'login' as const, title: 'App', urls: ['https://app.example.com'], username: 'alice', password: 'pass-1' },
+    { kind: 'login' as const, title: 'App', urls: ['https://app.example.com'], username: 'alice', password: 'pass-2' },
+  ];
+  assert.equal(pw.importItems(P, v.slug, items, 'chrome-csv').added, 2);
+  assert.deepEqual(pw.itemsOf(P, v.slug).map((it) => pw.revealItem(P, v.slug, it.id).password).sort(), ['pass-1', 'pass-2']);
+  assert.equal(pw.importItems(P, v.slug, items, 'chrome-csv').added, 0);
+  assert.equal(pw.itemsOf(P, v.slug).length, 2);
+});
