@@ -146,6 +146,7 @@ test('the open card folds to its line once the person sends something while it s
   assert.equal(foldLineText(done({ summary: '**Shipped** the fix.\n\nMore text.' }) as never), 'Done · Shipped the fix.');
   assert.equal(foldLineText(ask('Which `region`?') as never), 'Which region?');
   assert.equal(foldLineText(ask('Merge with X?', { proposal: { kind: 'merge' } }) as never), 'Taskdesk suggests · Merge with X?');
+  assert.equal(foldLineText(ask('Sign in anyway?', { proposal: { kind: 'risky-login' } }) as never), 'Taskdesk warns · Sign in anyway?');
 });
 
 test('an answered card shows what the person picked and their note, or what they wrote', () => {

@@ -239,6 +239,7 @@ const MacBrowserDialog = lazyPage(() => import("./Browser.tsx").then((m) => m.Ma
 const ServerBrowser = lazyPage(() => import("./Browser.tsx").then((m) => m.ServerBrowser));
 const AgentBrowserPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.AgentBrowserPage));
 const BrowserSitesPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.BrowserSitesPage));
+const HomeIpPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.HomeIpPage));
 const SignOutSitesPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.SignOutSitesPage));
 const HireBot = lazyPage(() => import("./HireBot.tsx").then((m) => m.HireBot));
 
@@ -6923,7 +6924,7 @@ export function App() {
       // The sites that go out through another exit and the sites signed out after each task: lists that grow, so each
       // a page of its own inside Agent browser.
       browser: server && has("browser", caps)
-        ? [{ id: "browser-sites" as const, label: tr("Network exit per site") }, { id: "browser-signout" as const, label: tr("Sign out after each task") }]
+        ? [{ id: "home-ip" as const, label: tr("Home IP") }, { id: "browser-sites" as const, label: tr("Network exit per site") }, { id: "browser-signout" as const, label: tr("Sign out after each task") }]
         : [],
     },
   );
@@ -7507,7 +7508,7 @@ export function App() {
       case "browser":
         return server ? (
           <>
-            <AgentBrowserPage onOpenLive={() => (closeSettings(), setBrowserOpen({}))} onSites={() => setSettings("browser-sites")} onSignOut={() => setSettings("browser-signout")} />
+            <AgentBrowserPage onOpenLive={() => (closeSettings(), setBrowserOpen({}))} onSites={() => setSettings("browser-sites")} onSignOut={() => setSettings("browser-signout")} onHomeIp={() => setSettings("home-ip")} />
             <YourChrome />
           </>
         ) : (
@@ -7515,6 +7516,8 @@ export function App() {
         );
       case "browser-sites":
         return <BrowserSitesPage flash={flash} />;
+      case "home-ip":
+        return <HomeIpPage flash={flash} />;
       case "browser-signout":
         return <SignOutSitesPage flash={flash} />;
     }
@@ -7938,6 +7941,7 @@ export function App() {
         else if (id === "secrets") SecretsPage.preload();
         else if (id === "browser") AgentBrowserPage.preload();
         else if (id === "browser-sites") BrowserSitesPage.preload();
+        else if (id === "home-ip") HomeIpPage.preload();
         else if (id === "browser-signout") SignOutSitesPage.preload();
         else if (id === "webhooks") WebhooksPane.preload();
         else if (id === "places" || id === "network") EnvironmentsPage.preload();

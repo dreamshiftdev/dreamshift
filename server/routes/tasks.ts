@@ -616,6 +616,24 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     void send(task.id, `${userName()} approved: ${card.question} It runs now (\`${p.action}\`); wait for \`GET /api/server-security\` to say done and report it in one line.`, 'continue', 'system');
     return { status: 200, body: { ok: true } };
   }
+  if (p.kind === 'risky-login' || p.kind === 'hard-site') {
+    // A site that may lock the account or block the server (hardsites.ts): only the owner goes on, by their own click.
+    if (personOnly(ctx) || notOwner) return { status: 403, body: { error: 'Only the owner of this task decides this, by their own click.' } };
+    const setup = choice === 'risky-setup' || choice === 'hard-setup';
+    const ok = choice === 'risky-yes';
+    patchEvent(task.id, card.id, { answered: true, proposal: { ...p, ok, setup } });
+    if (setup) {
+      // homeip.ts messages this task again once a home IP is set up (homeIpReady).
+      void send(task.id, p.kind === 'risky-login'
+        ? `[Taskdesk: ${userName()} chose to set up a home IP before signing in to ${p.host}. Do not sign in there now; Taskdesk messages you once the home IP is ready. End your turn with one short line.]`
+        : `[Taskdesk: ${userName()} is setting up a home IP for sites like ${p.host}. Go on with your work; Taskdesk messages you once it is ready.]`, 'continue', 'system');
+    } else if (p.kind === 'risky-login') {
+      void send(task.id, ok
+        ? `[Taskdesk: ${userName()} chose Sign in anyway for ${p.host} after the warning. Call login_fill again now.]`
+        : `[Taskdesk: ${userName()} chose not to sign in to ${p.host} from the server browser. Do not sign in there from the server browser in any other way. If you still need the site, use browser_mac when you have it, or ask ${userName()} with ask_user to do that step in their own browser.]`, 'continue', 'system');
+    }
+    return { status: 200, body: { ok: true, setup } };
+  }
   if (p.kind === 'dictation') {
     // Installing local speech to text as root: an admin's own click, never an agent.
     if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };

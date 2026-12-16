@@ -432,6 +432,7 @@ struct SuggestBar: View {
         case "move": return "arrow.right.square"
         case "bug": return "ladybug"
         case "takeover": return "person.crop.circle.badge.checkmark"
+        case "risky-login", "hard-site": return "exclamationmark.triangle"
         default: return "desktopcomputer"
         }
     }
@@ -442,14 +443,14 @@ struct SuggestBar: View {
                 Image(systemName: icon).font(.system(size: 11, weight: .semibold))
                     .frame(width: 22, height: 22).background(Palette.surfaceStrong, in: Circle()).foregroundStyle(Palette.inkMuted)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(tr("Taskdesk suggests")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint)
+                    Text(tr(event.proposal?.kind == "risky-login" || event.proposal?.kind == "hard-site" ? "Taskdesk warns" : "Taskdesk suggests")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint)
                     Text(event.question ?? "").font(.footnote.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 DockFoldButton()
             }
             // A Bot takeover changes whose Bot it is: what that means stays on the card.
-            if event.proposal?.kind == "takeover", let c = event.context, !c.isEmpty {
+            if event.proposal?.kind == "takeover" || event.proposal?.kind == "risky-login" || event.proposal?.kind == "hard-site", let c = event.context, !c.isEmpty {
                 Text(c).font(.caption).foregroundStyle(Palette.inkMuted).fixedSize(horizontal: false, vertical: true)
             }
             // Wraps onto a second row when the buttons do not fit (a bug report offer has four).
