@@ -581,6 +581,12 @@ test('changing a Bot’s team or manager updates the followers of the tasks it a
     assert.deepEqual(store.getTask(child.id)!.followers, ['bob', 'cid']);
     assert.deepEqual(store.getTask(grandchild.id)!.followers, ['bob', 'cid']);
 
+    // The manager is removed (back to the owner managing): only the team stays.
+    r = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/bot`, { team: ['cid'], manager: 'ann' });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(store.getTask(child.id)!.followers, ['cid']);
+    assert.deepEqual(store.getTask(grandchild.id)!.followers, ['cid']);
+
     // The Bot ends: the tasks it started follow no one from it any more.
     r = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/bot`, { off: true });
     assert.equal(r.status, 200, JSON.stringify(r.body));
