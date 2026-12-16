@@ -1056,6 +1056,7 @@ export function register(router: Router) {
         const botSpec = body.bot && typeof body.bot === 'object' ? (body.bot as Record<string, unknown>) : null;
         let initialBot: Bot | undefined;
         const taskOrigin = origin(ctx);
+        if (botSpec && 'channel' in channel) return json(res, 400, { error: 'The WhatsApp chat cannot be a Bot.' });
         if (botSpec) {
           if (!botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Chats › Show Bots, or TASKDESK_BOTS on the server).' });
           const agentRequest = ctx.actor.kind === 'agent' || !!ctx.via;
@@ -1857,7 +1858,7 @@ export function register(router: Router) {
           } else {
             const changed = [was.name !== bot.name && `name ${bot.name}`, was.budget !== bot.budget && `budget $${bot.budget}/month`, was.level !== bot.level && `level ${bot.level} (${LEVELS[bot.level]})`, was.job !== bot.job && 'job', (was.team ?? []).join() !== (bot.team ?? []).join() && `team ${(bot.team ?? []).map((p) => getPerson(p)?.name ?? p).join(', ') || 'none'}`, (was.manager ?? null) !== (bot.manager ?? null) && `manager ${bot.manager ? (getPerson(bot.manager)?.name ?? bot.manager) : 'the owner'}`, (was.notify ?? 'manager') !== (bot.notify ?? 'manager') && (bot.notify === 'team' ? 'asks everyone on the team' : 'asks only the manager')].filter(Boolean);
             // The owner's own clicks post nothing (the panel shows them); an agent's or another person's change stays in the chat.
-            if ((byAgent || (!!ctx.person && !!task.owner && ctx.person !== task.owner)) && changed.length) activity(task.id, 'schedule', `Bot changed: ${changed.join(', ')}`, { by: byOf(ctx, task.id) });
+            if ((byAgent || ctx.person !== task.owner) && changed.length) activity(task.id, 'schedule', `Bot changed: ${changed.join(', ')}`, { by: byOf(ctx, task.id) });
             // The title follows a new name or face while it is still the Bot's own ("<face> <name>").
             if ((was.name !== bot.name || was.face !== bot.face) && task.title === botTitle(was)) updateTask(task.id, { title: botTitle(bot) });
           }
@@ -1890,7 +1891,7 @@ export function register(router: Router) {
           if (!job) return json(res, 404, { error: 'No such scheduled run.' });
           if (!job.paused) {
             updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, paused: Date.now() } : j)) } });
-            if (!task.bot || ctx.actor.kind === 'agent' || !!ctx.via) activity(task.id, 'schedule', `Paused the schedule ${job.cron}`, { by: byOf(ctx, task.id) });
+            if (!task.bot || ctx.actor.kind === 'agent' || !!ctx.via || ctx.person !== task.owner) activity(task.id, 'schedule', `Paused the schedule ${job.cron}`, { by: byOf(ctx, task.id) });
           }
           return json(res, 200, { ok: true });
         }
@@ -1976,6 +1977,10 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'resume-job') {
+          // A goal check the owner paused only runs again by the owner's click (like run-job): never by an agent.
+          if (metrics(task.bot).some(g => g.id === body.jobId) && (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && task.owner !== ctx.person))) {
+            return json(res, 403, { error: 'Only the owner can resume a goal check.' });
+          }
           // A job Taskdesk paused after failed runs (countFailure in runner.ts) runs again.
           const jobs = task.workflow?.jobs ?? [];
           const job = jobs.find((j) => j.id === body.jobId);
@@ -1983,7 +1988,7 @@ export function register(router: Router) {
           // A time that passed while it was paused is not made up: the next run is the next time of its cron.
           const nextRunAt = job.nextRunAt > Date.now() ? job.nextRunAt : (nextCron(job.cron, Date.now(), jobZone(task, job)) ?? job.nextRunAt);
           updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, paused: null, failures: 0, nextRunAt } : j)) } });
-          if (!task.bot || ctx.actor.kind === 'agent' || !!ctx.via) activity(task.id, 'schedule', `Resumed the schedule ${job.cron}`, { by: byOf(ctx, task.id) });
+          if (!task.bot || ctx.actor.kind === 'agent' || !!ctx.via || ctx.person !== task.owner) activity(task.id, 'schedule', `Resumed the schedule ${job.cron}`, { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
         if (action === 'rewind-preview') {

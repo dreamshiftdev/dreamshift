@@ -31,6 +31,16 @@ test('a Bot can propose tracking but only its owner can approve work or start an
   assert.equal((await callApi(LOCAL_CTX, 'POST', `${base}/bot`, { goal: { action: 'approve', id } })).status, 200);
   assert.equal((await callApi(agent, 'POST', `${base}/run-job`, { jobId: id })).status, 403);
   assert.equal(store.getTask(task.id)?.bot?.goal?.remaining, 3);
+  // The owner pauses the goal check: the agent cannot resume it, by the route or by scheduling the same time again.
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `${base}/pause-job`, { jobId: id })).status, 200);
+  assert.equal((await callApi(agent, 'POST', `${base}/resume-job`, { jobId: id })).status, 403);
+  const goalJob = () => store.getTask(task.id)!.workflow!.jobs.find((j) => j.id === id)!;
+  const { addJob } = await import('./addjob.ts');
+  addJob(task.id, { cron: goalJob().cron, prompt: 'other' });
+  assert.ok(goalJob().paused, 'a schedule at the same time does not take over or resume the goal check');
+  assert.equal(store.getTask(task.id)!.workflow!.jobs.length, 2);
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `${base}/resume-job`, { jobId: id })).status, 200);
+  assert.equal(goalJob().paused, null);
 });
 
 test('an agent renames its own Bot and changes its job; a higher budget waits for the person’s card', async () => {
