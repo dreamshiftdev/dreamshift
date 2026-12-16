@@ -422,6 +422,12 @@ export const I = {
       <path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" />
     </Svg>
   ),
+  folderPlus: () => (
+    <Svg size={14}>
+      <path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" />
+      <path d="M12 10.5v5M9.5 13h5" />
+    </Svg>
+  ),
   /** GitHub's mark (simple-icons, CC0), filled in the text colour: the GitHub page's tile in Settings. */
   github: () => (
     <svg width={14} height={14} viewBox="0 0 1024 1024" fill="currentColor" aria-hidden="true">
@@ -832,7 +838,7 @@ function useWaveSync(on: boolean) {
 
 /** The symbol of a status mark (StatusMark in web/ui/parts.tsx): one outline set, Lucide's shapes (ISC licence) in a
  *  circle where there is one, at the icons' one line weight. Only the checkbox of a to-do fills; no mark here does. */
-function statusShape(state: StatusState): ReactNode {
+export function statusShape(state: StatusState): ReactNode {
   const c = <circle cx="12" cy="12" r="10" />;
   switch (state) {
     case 'question': return <>{c}<path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3" /><path d="M12 17h.01" /></>;
@@ -860,7 +866,7 @@ function statusShape(state: StatusState): ReactNode {
 export function StatusGlyph({ state, size = 16 }: { state: StatusState; size?: StatusMarkSize }) {
   useWaveSync(state === 'working');
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={size >= 20 ? 2.15 : 1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {statusShape(state)}
     </svg>
   );

@@ -10,8 +10,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
@@ -30,6 +33,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -39,7 +44,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.remember
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -134,6 +141,18 @@ class TaskActions(
     val model: (provider: String, model: String?) -> Unit,
     /** The model's options (reasoning, speed, …): the whole set of picks (the task action `traits`). */
     val traits: (Map<String, kotlinx.serialization.json.JsonPrimitive>) -> Unit = {},
+    /** Automatic's mode for this chat only (`economy`, `balanced`, `quality`; the task action `route-mode`). */
+    val routeMode: (String) -> Unit = {},
+    /** Pin or unpin the open chat for me (POST /api/tasks/:id/pin). */
+    val pin: (Boolean) -> Unit = {},
+    /** Continues a limited chat on another ready provider (POST /api/tasks/:id/model with model ""). */
+    val continueOn: (dev.taskdesk.mobile.api.LimitOffer, (Boolean) -> Unit) -> Unit = { _, done -> done(false) },
+    /** The person's default Automatic mode (Settings › AI providers › Automatic choice prefers). */
+    val personRouteMode: String = "balanced",
+    /** Loads Linear issues mentioned in this chat (GET /api/tasks/:id/linear). */
+    val loadLinear: (suspend (String) -> List<dev.taskdesk.mobile.api.LinearIssue>)? = null,
+    /** Loads ready providers to continue a limited chat (GET /api/providers?offersFor=...). */
+    val loadLimitOffers: (suspend (String?, Boolean) -> List<dev.taskdesk.mobile.api.LimitOffer>)? = null,
     val loadModels: () -> Unit,
     /** Report a bug about this task (its steps can go along). */
     val reportBug: () -> Unit = {},
@@ -155,7 +174,7 @@ class ReplyActions(
     val dictate: (ByteArray, (String) -> Unit) -> Unit,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ChatScreen(
     task: TaskItem?,
@@ -258,7 +277,7 @@ fun ChatScreen(
     val live = task != null && (task.busy || task.status == "working")
     val stepsMode = TurnFold.Mode.of(chatSteps) ?: TurnFold.Mode.FOLD
     val shown = remember(rows, toolRuns, stepsMode, live, task?.turnStartedAt) { TurnFold.shown(rows, toolRuns, stepsMode, live, task?.turnStartedAt) }
-    val turnFiles = remember(rows, toolRuns, shown, live, task?.turnStartedAt) { TurnFold.turnFiles(rows, toolRuns, shown, live, task?.turnStartedAt) }
+    val turnFiles = remember(rows, shown, live, task?.turnStartedAt) { TurnFold.turnFilesOf(rows, shown, live, task?.turnStartedAt) }
     var openTurns by remember(task?.id) { mutableStateOf(emptySet<String>()) }
     var loadedFolds by remember(task?.id) { mutableStateOf<Map<String, List<ChatEvent>>>(emptyMap()) }
     var loadingFolds by remember(task?.id) { mutableStateOf<Set<String>>(emptySet()) }
@@ -274,6 +293,30 @@ fun ChatScreen(
     var renaming by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
+    val taskId = task?.id
+    val switchKey = if (task == null) "" else "${task.id}:${task.pending}:${task.provider}"
+    val limitKey = if (task == null) "" else "${task.id}:${task.pending}:${task.status}:${task.provider}:${task.place}:${owner == null}"
+    var linearIssues by remember(taskId) { mutableStateOf<List<dev.taskdesk.mobile.api.LinearIssue>>(emptyList()) }
+    var showLinear by remember(taskId) { mutableStateOf(false) }
+    var limitOffers by remember(taskId) { mutableStateOf<List<dev.taskdesk.mobile.api.LimitOffer>>(emptyList()) }
+    var switchingTo by remember(switchKey) { mutableStateOf<String?>(null) }
+    LaunchedEffect(taskId, events.size, actions.loadLinear) {
+        val id = taskId ?: return@LaunchedEffect
+        val loader = actions.loadLinear ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(250)
+        linearIssues = loader(id)
+    }
+    LaunchedEffect(limitKey, actions.loadLimitOffers) {
+        switchingTo = null
+        val t = task
+        val loader = actions.loadLimitOffers
+        if (t == null || archived || t.status != "input" || t.pending != "limit" || t.incognito == true || t.limitLogin == true || owner != null || loader == null) {
+            limitOffers = emptyList()
+            return@LaunchedEffect
+        }
+        val away = t.place != null && t.place != "mac"
+        limitOffers = loader(t.provider, away)
+    }
     var files by remember(task?.id) { mutableStateOf<List<android.net.Uri>>(emptyList()) }
     // A share sent into this task: the files attached, the text in the box, ready for my message (like WhatsApp).
     LaunchedEffect(task?.id, sharedIn) {
@@ -497,7 +540,7 @@ fun ChatScreen(
             }
         },
         topBar = {
-            Column {
+            Column(Modifier.background(p.bg)) {
             TopAppBar(
                 title = {
                     Column {
@@ -543,6 +586,18 @@ fun ChatScreen(
                                     text = { Text(tr("Unremind")) },
                                     onClick = { menu = false; actions.act("unremind", emptyMap()) {} },
                                 )
+                                if (!archived && task.channel == null) {
+                                    val pinned = dev.taskdesk.mobile.Pins.isPinned(task, me.orEmpty())
+                                    DropdownMenuItem(
+                                        text = { Text(if (pinned) tr("Unpin") else tr("Pin")) },
+                                        enabled = !offline,
+                                        onClick = { menu = false; actions.pin(!pinned) },
+                                    )
+                                }
+                                if (linearIssues.isNotEmpty()) DropdownMenuItem(
+                                    text = { Text(tr("Linear ({n})", "n" to linearIssues.size)) },
+                                    onClick = { menu = false; showLinear = true },
+                                )
                                 // Priority: pinned at the top, its cards push as urgent (Priority.kt).
                                 if (task.isPriority()) DropdownMenuItem(
                                     text = { Text(tr("Priority off")) },
@@ -557,7 +612,7 @@ fun ChatScreen(
                                 }
                                 if (ChatMenu.stops(task)) DropdownMenuItem(text = { Text(tr("Stop")) }, onClick = { menu = false; actions.stop() })
                                 else if (task.pending in setOf("stopped", "error", "limit")) DropdownMenuItem(text = { Text(tr("Resume")) }, onClick = { menu = false; actions.resume() })
-                                if (task.isBot && botSheet != null) DropdownMenuItem(text = { Text(tr("Bot settings")) }, onClick = { menu = false; working = true })
+                                if (task.isBot && bot?.channel == null && botSheet != null) DropdownMenuItem(text = { Text(tr("Bot settings")) }, onClick = { menu = false; working = true })
                                 if (canAdd) DropdownMenuItem(text = { Text(tr("New side chat")) }, onClick = { menu = false; branch(null) })
                                 if (editable) {
                                     if (task.incognito != true && (task.provider ?: "claude") == "claude") {
@@ -604,6 +659,7 @@ fun ChatScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
             SideTabs(tabs, boxId, openChat, if (editable) archiveSide else null, if (canAdd) ({ branch(null) }) else null)
+            if (linearIssues.isNotEmpty()) LinearBar(linearIssues) { issue -> openLink(issue.url) }
             }
         },
         bottomBar = {
@@ -658,17 +714,37 @@ fun ChatScreen(
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
         val showLimitCard = task != null && !archived && task.status == "input" && task.pending == "limit" && onAccounts != null
-        val activeNoticeIds = remember(events, live, showLimitCard) {
-            if (live) emptySet() else buildSet {
+        val waitingRoom = task != null && !archived && task.placeWait != null && !task.busy
+        val activeNoticeIds = remember(events, live, waitingRoom, showLimitCard) {
+            if (live && !waitingRoom) emptySet() else buildSet {
+                var sawTurn = false
+                var addedPrioritize = false
                 for (ev in events.asReversed()) {
-                    if (ev.kind == "user" || ev.kind == "assistant") break
+                    if (ev.kind == "user" || ev.kind == "assistant") {
+                        sawTurn = true
+                        if (!waitingRoom || addedPrioritize) break
+                        continue
+                    }
                     val n = ev.item as? dev.taskdesk.mobile.gen.NoticeItem
                     val act = n?.action
                     if ((ev.kind == "status" || ev.kind == "error") && act != null) {
+                        if (act.key == dev.taskdesk.mobile.gen.ActionKey.PRIORITIZE) {
+                            if (waitingRoom && !addedPrioritize) {
+                                add(ev.id)
+                                addedPrioritize = true
+                            }
+                            continue
+                        }
+                        if (sawTurn || live) continue
                         if (showLimitCard && (act.key == dev.taskdesk.mobile.gen.ActionKey.SWITCH_ACCOUNT || act.key == dev.taskdesk.mobile.gen.ActionKey.SIGN_IN)) continue
                         add(ev.id)
                     }
                 }
+            }
+        }
+        val hasPrioritizeNotice = remember(events, activeNoticeIds, waitingRoom) {
+            waitingRoom && events.any { ev ->
+                ev.id in activeNoticeIds && (ev.item as? dev.taskdesk.mobile.gen.NoticeItem)?.action?.key == dev.taskdesk.mobile.gen.ActionKey.PRIORITIZE
             }
         }
         val handleNoticeAction: (dev.taskdesk.mobile.gen.Action) -> Unit = { a ->
@@ -680,6 +756,7 @@ fun ChatScreen(
                     val target = places.firstOrNull { !it.isAuto && it.id != (task?.place ?: "mac") }
                     if (target != null) actions.act("place", mapOf("place" to target.id)) {}
                 }
+                dev.taskdesk.mobile.gen.ActionKey.PRIORITIZE -> actions.startNow()
                 dev.taskdesk.mobile.gen.ActionKey.UNKNOWN -> {}
             }
         }
@@ -690,7 +767,7 @@ fun ChatScreen(
                 "done" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastDoneCard(e, doneAnswers[e.id]); MediaList(Media.of(e)) }
                 "stack" -> StackRow(e)
                 "activity" -> LinkCard.of(e)?.let { LinkCardRow(e, it) } ?: ActivityRow(e, openTask)
-                "tool", "command", "orchestrator" -> ToolGroup(toolRuns[e.id] ?: listOf(e), live = live && e.id == rows.lastOrNull()?.id)
+                "tool", "command", "orchestrator" -> ToolGroup(toolRuns[e.id] ?: listOf(e), live = live && e.id == rows.lastOrNull()?.id, developer = developer)
                 else -> EventRow(
                     e,
                     // Shared server: the name above a message someone else typed.
@@ -702,7 +779,7 @@ fun ChatScreen(
                         setQuote(Quote(Quotes.whoOf(e.kind, e.by, e.person, me, nameOf), Quotes.excerptOf(e.text.orEmpty())), e.id)
                         focusAsk++
                     }) else null,
-                    canActNotice = !live && !offline && activeNoticeIds.contains(e.id),
+                    canActNotice = !offline && activeNoticeIds.contains(e.id),
                     onNoticeAction = handleNoticeAction,
                     openTask = openTask,
                     jobNameOf = { jobId ->
@@ -730,15 +807,33 @@ fun ChatScreen(
                     },
                 )
             }
-            // A message the agent has not read yet: Send now or take it back (POST send-now / cancel-queued).
+            // A message the agent has not read yet: Send now, Edit (back into the reply box), or Cancel.
             if (e.kind == "user" && e.queued == true && task != null && !archived && !e.id.startsWith("local-")) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                val editableQueued = e.voice == null && !e.text.isNullOrBlank()
                 QueuedBar(
-                    sendingNow = e.id in sendingNow,
+                    sendingNow = e.id in sendingNow || e.sendingNow == true,
+                    liveQueue = task.liveMessages
+                        ?: providers.firstOrNull { it.id == (task.provider ?: "claude") }?.caps?.liveMessages
+                        ?: (task.provider == null || task.provider == "claude"),
+                    busy = task.busy == true,
                     enabled = !offline,
                     onSendNow = {
                         sendingNow = sendingNow + e.id
                         actions.act("send-now", mapOf("eventId" to e.id)) { ok -> if (!ok) sendingNow = sendingNow - e.id }
                     },
+                    onEdit = if (editableQueued) {
+                        {
+                            cancelled = cancelled + e.id
+                            actions.act("cancel-queued", mapOf("eventId" to e.id)) { ok ->
+                                if (ok) {
+                                    draft = Drafts.merge(e.text.orEmpty(), draft)
+                                    focusAsk++
+                                } else {
+                                    cancelled = cancelled - e.id
+                                }
+                            }
+                        }
+                    } else null,
                     onCancel = {
                         cancelled = cancelled + e.id
                         actions.act("cancel-queued", mapOf("eventId" to e.id)) { ok -> if (!ok) cancelled = cancelled - e.id }
@@ -754,7 +849,7 @@ fun ChatScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (bot != null) item(key = "bot-tiles") { BotTiles(bot) { working = true } }
+            if (bot != null) item(key = "bot-tiles") { BotTiles(bot) { if (bot.channel == null) working = true } }
             when (loadState) {
                 dev.taskdesk.mobile.ChatLoad.State.LOADING -> item(key = "chat-skeleton") { ChatSkeleton() }
                 dev.taskdesk.mobile.ChatLoad.State.FAILED -> item(key = "chat-load-failed") {
@@ -793,30 +888,32 @@ fun ChatScreen(
                                 if (r.events.isNotEmpty()) r.events.forEach { eventRow(it) }
                                 else innerRows.forEach { ev ->
                                     val run = innerRuns[ev.id]
-                                    if (run != null) ToolGroup(run, live = false) else eventRow(ev)
+                                    if (run != null) ToolGroup(run, live = false, developer = developer) else eventRow(ev)
                                 }
                             }
                         }
                     }
-                    val changed = turnFiles[r.id]
-                    if (!changed.isNullOrEmpty()) {
-                        Row(
-                            Modifier.clickable { changesDialogFiles = changed }.padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                TurnFold.filesChangedLabel(changed.size, ToolGroups.appTr),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = p.inkFaint,
-                            )
+                    if (developer) {
+                        val changed = turnFiles[r.id]
+                        if (!changed.isNullOrEmpty()) {
+                            Row(
+                                Modifier.clickable { changesDialogFiles = changed }.padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    TurnFold.filesChangedLabel(changed.size, ToolGroups.appTr),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = p.inkFaint,
+                                )
+                            }
                         }
                     }
                 }
             }
             // The agent works (or a reply is on its way to it): the Working line, as on the web and the iPhone, so a sent
             // message never looks unanswered while the agent thinks.
-            if (task != null && !archived && (sending || task.busy || task.status == "working")) {
+            if (task != null && !archived && (sending || task.busy || (task.status == "working" && !hasPrioritizeNotice))) {
                 item(key = "working") {
                     val thinkingNow = remember(events, task) {
                         if (!task.busy) false else {
@@ -850,15 +947,31 @@ fun ChatScreen(
                     }
                 }
             }
-            // The task waits for a usage limit or an expired Claude login: the web's row, with the account switch.
+            // The task waits for a usage limit or an expired Claude login: the web's row, with ready providers to
+            // continue on and the account switch.
             if (task != null && !archived && task.status == "input" && task.pending == "limit" && onAccounts != null) {
                 item(key = "limit") {
                     val login = task.limitLogin == true
-                    val (text, button) = dev.taskdesk.mobile.AccountRules.limitRow(login, task.limitNoModel == true, task.limitFailed, task.limitRemoved)
+                    val creditOnly = !login && task.limitNoModel != true && task.limitRemoved == null && task.limitFailed == null && limitOffers.isNotEmpty() && limitOffers.all { it.credit == true }
+                    val (rawText, button) = dev.taskdesk.mobile.AccountRules.limitRow(login, task.limitNoModel == true, task.limitFailed, task.limitRemoved)
+                    val text = if (creditOnly) tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.") else tr(rawText)
                     Notice(NoticeTone.danger) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(tr(text), style = MaterialTheme.typography.bodySmall, color = p.ink)
-                            androidx.compose.material3.Button(onClick = { onAccounts(login) }, enabled = !offline) { Text(tr(button)) }
+                            Text(text, style = MaterialTheme.typography.bodySmall, color = p.ink)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                limitOffers.forEachIndexed { idx, offer ->
+                                    val label = if (switchingTo == offer.id) tr("Switching to {name}…", "name" to offer.name)
+                                    else tr("Continue on {name}", "name" to offer.name) + (offer.balance?.let { " ($it)" } ?: "")
+                                    val click = {
+                                        switchingTo = offer.id
+                                        actions.continueOn(offer) { ok -> if (!ok) switchingTo = null }
+                                    }
+                                    if (idx == 0) androidx.compose.material3.Button(onClick = click, enabled = !offline && switchingTo == null) { Text(label) }
+                                    else OutlinedButton(onClick = click, enabled = !offline && switchingTo == null) { Text(label) }
+                                }
+                                if (limitOffers.isEmpty()) androidx.compose.material3.Button(onClick = { onAccounts(login) }, enabled = !offline && switchingTo == null) { Text(tr(button)) }
+                                else OutlinedButton(onClick = { onAccounts(login) }, enabled = !offline && switchingTo == null) { Text(tr(button)) }
+                            }
                         }
                     }
                 }
@@ -888,7 +1001,19 @@ fun ChatScreen(
     if (working && task != null) botSheet?.invoke { working = false }
     if (remindAt && task != null) RemindAtDialog(onPick = { at -> remindAt = false; actions.later(at) }, onDismiss = { remindAt = false })
     if (picking && task != null) {
-        ModelSheet(currentOf(task), models, providers, favorites, onToggleFavorite, onDismiss = { picking = false }, traits = task.traits, onTraits = actions.traits, loaded = modelsLoaded) { prov, m -> picking = false; actions.model(prov, m) }
+        ModelSheet(
+            currentOf(task), models, providers, favorites, onToggleFavorite,
+            onDismiss = { picking = false },
+            traits = task.traits,
+            onTraits = actions.traits,
+            autoMode = task.route?.mode,
+            personMode = actions.personRouteMode,
+            onAutoMode = actions.routeMode,
+            loaded = modelsLoaded,
+        ) { prov, m -> picking = false; actions.model(prov, m) }
+    }
+    if (showLinear && linearIssues.isNotEmpty()) {
+        LinearIssuesSheet(linearIssues, onOpen = { showLinear = false; openLink(it.url) }, onDismiss = { showLinear = false })
     }
     if (changesDialogFiles != null) {
         val changedList = changesDialogFiles.orEmpty()
@@ -981,7 +1106,7 @@ private fun EventRow(
         return
     }
     if (e.kind == "user" && origin?.kind == dev.taskdesk.mobile.gen.OriginKind.AGENT) {
-        AgentSentRow(e, taskTitle = agentSenderTitle(e.text.orEmpty(), tr("another task")), taskId = origin.taskId, onOpenTask = openTask)
+        AgentSentRow(e, taskTitle = agentSenderTitle(e.text.orEmpty(), tr("another task")))
         return
     }
     // Status lines, errors and Taskdesk's messages in the person's place: one note line (NoteRow.kt), like the web.
@@ -1157,5 +1282,103 @@ private fun NewMessagesPill(text: String, onClick: () -> Unit) {
     ) {
         Icon(Icons.Filled.KeyboardArrowDown, null, tint = p.onInk, modifier = Modifier.size(16.dp))
         Text(text, color = p.onInk, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+/** Compact horizontal strip of Linear issues mentioned in this chat (GET /api/tasks/:id/linear). */
+@Composable
+private fun LinearBar(issues: List<dev.taskdesk.mobile.api.LinearIssue>, onOpen: (dev.taskdesk.mobile.api.LinearIssue) -> Unit) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().background(p.bg)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            issues.forEach { issue ->
+                val dot = groupColor(issue.state.color, p.inkMuted)
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(p.surface)
+                        .border(1.dp, p.line, RoundedCornerShape(50))
+                        .clickable { onOpen(issue) }
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
+                    Text(
+                        issue.identifier,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.ink,
+                    )
+                    Text(
+                        issue.title,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = p.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 160.dp),
+                    )
+                    if (issue.state.name.isNotBlank()) Text(
+                        issue.state.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = dot,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        HorizontalDivider(color = p.line)
+    }
+}
+
+/** Full list of Linear issues referenced in a chat, opened from the chat's overflow menu. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LinearIssuesSheet(
+    issues: List<dev.taskdesk.mobile.api.LinearIssue>,
+    onOpen: (dev.taskdesk.mobile.api.LinearIssue) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val p = LocalPalette.current
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.bg) {
+        Text("Linear", style = MaterialTheme.typography.titleMedium, color = p.ink, modifier = Modifier.padding(start = 20.dp, bottom = 8.dp)) // i18n-ignore: product name
+        LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+            items(issues, key = { it.identifier }) { issue ->
+                val dot = groupColor(issue.state.color, p.inkMuted)
+                Row(
+                    Modifier.fillMaxWidth().clickable { onOpen(issue) }.padding(horizontal = 20.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Box(Modifier.padding(top = 5.dp).size(9.dp).clip(CircleShape).background(dot))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                issue.identifier,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.ink,
+                            )
+                            if (issue.state.name.isNotBlank()) Text(
+                                issue.state.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = dot,
+                                modifier = Modifier.border(1.dp, dot, RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                        Text(issue.title, style = MaterialTheme.typography.bodyMedium, color = p.ink)
+                        issue.assignee?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = MaterialTheme.typography.labelSmall, color = p.inkMuted)
+                        }
+                    }
+                }
+                HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 39.dp))
+            }
+        }
     }
 }
