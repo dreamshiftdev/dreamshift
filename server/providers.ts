@@ -15,7 +15,7 @@ import path from 'node:path';
 import { type ChildProcess, execFile, execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DATA_DIR } from './store.ts';
-import { getSettings } from './settings.ts';
+import { getSettings, saveSettings, type Settings } from './settings.ts';
 import { cleanEnv } from './env.ts';
 import { STATUS_OUT_CAP, capOutput } from './capout.ts';
 import { caps, isServer } from './mode.ts';
@@ -322,6 +322,103 @@ function checked(kind: Kind, baseUrl: string | undefined, key: string | undefine
   return { baseUrl: url, key: name };
 }
 
+const ACCOUNT_IDS_FILE = path.join(DATA_DIR, 'provider-account-ids.json');
+const NUMBERED_ACCOUNT = /^(codex|antigravity)-\d+$/;
+const NUMBERED_ACCOUNT_TEXT = /\b(?:codex|antigravity)-\d+\b/g;
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const settingsPeople = (): (string | null)[] => (isMultiplayer() ? [null, ...listPeople().map((p) => p.id)] : [null]);
+
+function writeAccountIds(ids: Iterable<string>) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(`${ACCOUNT_IDS_FILE}.tmp`, JSON.stringify([...new Set(ids)].sort(), null, 2));
+  fs.renameSync(`${ACCOUNT_IDS_FILE}.tmp`, ACCOUNT_IDS_FILE);
+}
+
+/** Numbered Codex/Antigravity account ids already handed out. Removed ids stay here, so a new account never inherits
+ *  the folder, sign-in or settings of an account that was removed before it. A malformed file is kept aside, with
+ *  any numbered account ids still visible in its text salvaged; other read errors fail closed. */
+function usedAccountIds(): Set<string> {
+  let text: string;
+  try {
+    text = fs.readFileSync(ACCOUNT_IDS_FILE, 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return new Set();
+    throw new Error(`Could not read ${path.basename(ACCOUNT_IDS_FILE)}: ${(e as Error).message}`);
+  }
+  let raw: unknown;
+  let error: unknown = null;
+  try {
+    raw = JSON.parse(text);
+  } catch (e) {
+    error = e;
+  }
+  if (!error && Array.isArray(raw) && raw.every((x): x is string => typeof x === 'string' && NUMBERED_ACCOUNT.test(x))) {
+    return new Set(raw);
+  }
+  const aside = setAside(ACCOUNT_IDS_FILE, error instanceof Error ? error : new Error('not a list'));
+  const salvaged = new Set(text.match(NUMBERED_ACCOUNT_TEXT) ?? []);
+  if (salvaged.size) {
+    try {
+      writeAccountIds(salvaged);
+    } catch (e) {
+      try {
+        fs.renameSync(aside, ACCOUNT_IDS_FILE);
+      } catch {
+        // The broken file stays beside its original name if the restore itself failed.
+      }
+      throw e;
+    }
+  }
+  return salvaged;
+}
+
+function rememberAccountIds(ids: Iterable<string>) {
+  const used = usedAccountIds();
+  const before = used.size;
+  for (const id of ids) if (NUMBERED_ACCOUNT.test(id)) used.add(id);
+  if (used.size !== before) writeAccountIds(used);
+}
+
+/** A numbered account folder left by a removal in an older Taskdesk, before the used-id list was kept. */
+function staleAccountDir(id: string): boolean {
+  const m = NUMBERED_ACCOUNT.exec(id);
+  if (!m || !accountOf({ id, kind: m[1] as Kind })) return false;
+  if (!perPerson()) return m[1] === 'codex' && fs.existsSync(path.join(os.homedir(), '.codex-accounts', id));
+  if (m[1] === 'codex') {
+    const home = process.env.TASKDESK_PEOPLE_HOME ?? '/home';
+    return listPeople().some((p) => fs.existsSync(path.join(home, p.linuxUser, '.codex-accounts', id)));
+  }
+  const accounts = process.env.TASKDESK_ACCOUNTS_DIR || '/var/lib/taskdesk-accounts';
+  return listPeople().some((p) => fs.existsSync(path.join(accounts, p.linuxUser, id)));
+}
+
+/** Numbered account ids still named in saved settings of any person (or the server), from removals before cleanup. */
+function retiredAccountIdsInSettings(): Set<string> {
+  const out = new Set<string>();
+  const add = (v: unknown) => {
+    if (typeof v === 'string' && NUMBERED_ACCOUNT.test(v)) out.add(v);
+  };
+  for (const who of settingsPeople()) {
+    const raw = getSettings(who) as unknown as Record<string, unknown>;
+    if (isRecord(raw.providerCaps)) for (const key of Object.keys(raw.providerCaps)) add(key);
+    if (isRecord(raw.providerEmails)) for (const key of Object.keys(raw.providerEmails)) add(key);
+    if (isRecord(raw.providerAccountOrder)) {
+      for (const [key, value] of Object.entries(raw.providerAccountOrder)) {
+        add(key);
+        if (Array.isArray(value)) for (const id of value) add(id);
+      }
+    }
+    if (isRecord(raw.fallback)) {
+      if (Array.isArray(raw.fallback.order)) for (const id of raw.fallback.order) add(id);
+      if (isRecord(raw.fallback.modes)) for (const key of Object.keys(raw.fallback.modes)) add(key);
+    }
+    if (isRecord(raw.use)) add(raw.use.provider);
+    if (Array.isArray(raw.favorites)) for (const fav of raw.favorites) if (isRecord(fav)) add(fav.provider);
+  }
+  return out;
+}
+
 export function addProvider(input: { kind: string; name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; agent?: string }, person?: string | null): Provider {
   if (!(input.kind in KINDS) || input.kind === 'claude') throw new Error('Unknown provider type.');
   const kind = input.kind as Kind;
@@ -334,8 +431,21 @@ export function addProvider(input: { kind: string; name?: string; baseUrl?: stri
   const list = loadSaved();
   const base = kind === 'anthropic' ? 'custom' : spec ? spec.id : kind;
   const label = spec ? spec.label : info.label;
+  const accounts = base === 'codex' || base === 'antigravity';
+  const active = new Set(list.map((p) => p.id));
+  const used = accounts ? usedAccountIds() : undefined;
+  const legacy = accounts ? new Set([...retiredAccountIdsInSettings()].filter((id) => !active.has(id))) : undefined;
+  const retired: string[] = [];
   let id = base;
-  for (let n = 2; list.some((p) => p.id === id); n++) id = `${base}-${n}`;
+  for (let n = 2; ; n++) {
+    const occupied = list.some((p) => p.id === id);
+    const blockedUsed = used?.has(id) ?? false;
+    const staleFolder = accounts && !occupied ? staleAccountDir(id) : false;
+    const staleMeta = accounts && !occupied && !!legacy?.has(id);
+    if (!occupied && !blockedUsed && !staleFolder && !staleMeta) break;
+    if (!occupied && (blockedUsed || staleFolder || staleMeta) && accountOf({ id, kind })) retired.push(id);
+    id = `${base}-${n}`;
+  }
   const p: Provider = {
     id,
     kind,
@@ -346,6 +456,15 @@ export function addProvider(input: { kind: string; name?: string; baseUrl?: stri
     ...(keyless ? { keyless } : {}),
     models: (input.models?.map((m) => m.trim()).filter(Boolean) ?? []).length ? input.models!.map((m) => m.trim()).filter(Boolean) : info.models,
   };
+  const remember = [...new Set([...(legacy ?? []), ...retired, ...(accountOf(p) ? [p.id] : [])])];
+  if (remember.length) rememberAccountIds(remember);
+  if (accounts) {
+    let changed = false;
+    for (const old of new Set([...(legacy ?? []), ...retired, p.id])) {
+      if (!active.has(old) && forgetProviderSettings(old, [])) changed = true;
+    }
+    if (changed) clearProviderCaches();
+  }
   save([...list, p]);
   if (DEMO) demoFresh.add(p.id);
   return withCustomKey(p);
@@ -418,9 +537,83 @@ export function agentKeyEnv(p: Provider, person: string | null | undefined): Rec
   return value ? { [env]: value } : undefined;
 }
 
+/** Clears in-memory provider caches so nothing cached for a removed or reused id can surface again. */
+function clearProviderCaches() {
+  seenEmails.clear();
+  codexPlans.clear();
+  googlePlans.clear();
+  tierCache.clear();
+  statusInFlight.clear();
+  agyCatalogs.clear();
+  modelCache.clear();
+}
+
+/** Drops a provider's per-person settings entries (malformed shapes are ignored). Returns whether anything changed. */
+function forgetProviderSettings(id: string, grants: string[]): boolean {
+  const base = baseIdOf(id);
+  const dropOrder = new Set([id, ...grants]);
+  let changed = false;
+  for (const who of settingsPeople()) {
+    const s = getSettings(who);
+    const raw = s as unknown as Record<string, unknown>;
+    const patch: Partial<Settings> = {};
+    if (isRecord(raw.providerCaps) && id in raw.providerCaps) {
+      const { [id]: _cap, ...providerCaps } = raw.providerCaps;
+      patch.providerCaps = providerCaps as Settings['providerCaps'];
+    }
+    if (isRecord(raw.providerEmails) && id in raw.providerEmails) {
+      const { [id]: _email, ...providerEmails } = raw.providerEmails;
+      patch.providerEmails = providerEmails as Settings['providerEmails'];
+    }
+    if (isRecord(raw.providerAccountOrder)) {
+      const orders = raw.providerAccountOrder;
+      const order = orders[base];
+      const next = { ...orders };
+      let orderChanged = false;
+      if (Array.isArray(order) && order.some((x) => typeof x === 'string' && dropOrder.has(x))) {
+        next[base] = order.filter((x) => !(typeof x === 'string' && dropOrder.has(x)));
+        orderChanged = true;
+      }
+      if (id !== base && id in next) {
+        delete next[id];
+        orderChanged = true;
+      }
+      if (orderChanged) patch.providerAccountOrder = next as Settings['providerAccountOrder'];
+    }
+    if (isRecord(raw.use) && raw.use.provider === id) patch.use = null;
+    if (isRecord(raw.fallback)) {
+      const order = Array.isArray(raw.fallback.order) ? raw.fallback.order : [];
+      const modes = isRecord(raw.fallback.modes) ? raw.fallback.modes : {};
+      if (order.includes(id) || id in modes) {
+        const { [id]: _mode, ...restModes } = modes;
+        patch.fallback = { ...raw.fallback, order: order.filter((x) => x !== id), modes: restModes } as Settings['fallback'];
+      }
+    }
+    if (Array.isArray(raw.favorites) && raw.favorites.some((f) => isRecord(f) && f.provider === id)) {
+      patch.favorites = raw.favorites.filter((f) => !(isRecord(f) && f.provider === id)) as Settings['favorites'];
+    }
+    if (Object.keys(patch).length) {
+      saveSettings(patch, who);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** Drops the per-account settings and cached status a removed provider left behind, for every person. */
+function forgetProviderData(id: string, grants: string[]): void {
+  forgetProviderSettings(id, grants);
+  clearProviderCaches();
+}
+
 export function removeProvider(id: string) {
+  const list = loadSaved();
+  const p = list.find((x) => x.id === id);
+  const grants = p ? providerShares.grantIds(id) : [];
+  if (p && accountOf(p)) rememberAccountIds([id]);
+  if (p) forgetProviderData(id, grants);
   providerShares.forget(id);
-  save(loadSaved().filter((p) => p.id !== id));
+  save(list.filter((x) => x.id !== id));
 }
 
 // ---- Keys (Keychain, taskdesk service) ----

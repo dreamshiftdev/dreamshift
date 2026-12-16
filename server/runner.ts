@@ -45,7 +45,7 @@ import { jobZone, nextCron, personZone, sessionZoneEnv } from './cronzone.ts';
 import { RANK_MAX, RANK_SYSTEM, rankPatches, rankPrompt, readRank } from './rank.ts';
 import { viewOf } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
-import { getPerson, isMultiplayer, type Person } from './people.ts';
+import { getPerson, isMultiplayer, listPeople, type Person } from './people.ts';
 import { CONFIG_DIR, chainParent, placeConfigDir, sessionGrepScript, uuidNeedle } from './sessionfile.ts';
 import { BARE_EXIT, stderrTail, withStderrTail, type StderrTail } from './stderrtail.ts';
 import { claudeSpawnerFor, engineRelay, freeUnit, wrapperHasAcpRelay, runAs, stopRunAs, tmpKeyForTask, unitForTask, withRefusal, wrapperHasEngineRelay, wrapperHasRelay, wrapperHasSharedFrom, wrapperRefusal, type RelayStart } from './runas.ts';
@@ -252,6 +252,16 @@ export function checkProviderAgain(person: string | null | undefined, id: string
   providerLimits.clear(who, id);
   probeExhausted.clear(who, id);
   void resumeOnFallback();
+}
+
+/** Forget every person's runtime limits and probe cooldowns for a provider that was removed. */
+export function forgetProviderLimits(id: string): void {
+  const people: (string | null)[] = isMultiplayer() ? [null, ...listPeople().map((p) => p.id)] : [null];
+  for (const who of people) {
+    providerLimits.clear(who, id);
+    signedOutLimits.clear(who, id);
+    probeExhausted.clear(who, id);
+  }
 }
 
 /** Can a new turn of this person run on Claude now? Server: a usable account. Mac: a login whose limit is not hit. */

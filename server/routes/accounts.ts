@@ -5,7 +5,7 @@ import { AUTO_MODEL, AUTO_PROVIDER, isAuto } from '../modelroute.ts';
 import os from 'node:os';
 import type { Router } from './router.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, allowedOrigin, json, readBody, route } from './router.ts';
-import { checkProviderAgain, googleVerificationAt, noteProviderStatus, providerLimitedUntil, resumeAfterSignIn, resumeLimited, resumeOnServerAccount } from '../runner.ts';
+import { checkProviderAgain, forgetProviderLimits, googleVerificationAt, noteProviderStatus, providerLimitedUntil, resumeAfterSignIn, resumeLimited, resumeOnServerAccount } from '../runner.ts';
 import { agentSpec } from '../acpagents.ts';
 import { type Provider, type ProviderStatus, KINDS, accountsOf, orderedAccountsOf, shownProviders, baseIdOf, accountOf as providerAccount, addProvider, allModels, catalogExisting, demoPending, demoSignIn, getProvider, providerCatalog, providerModels, keyCommand, listProviders, providerEmail, providerStatus, refreshSignInModels, removeProvider, updateProvider, takesCap, noteAccountEmail } from '../providers.ts';
 import { forgetProbe, openAgent } from '../acpprobe.ts';
@@ -85,27 +85,34 @@ function saveAccountEmail(id: string, person: string | null | undefined, email: 
   saveSettings({ providerEmails }, person);
 }
 
+const providerExists = (id: string): boolean => listProviders().some((p) => p.id === id);
+
 function completedLogin(p: Provider, person?: string | null) {
+  if (!providerExists(p.id)) return;
   refreshSignInModels(p, person);
   if (p.kind === 'acp' && p.agent) forgetProbe(p.agent);
   void providerStatus(p, person).then((st) => {
+    if (!providerExists(p.id)) return;
     if (st.ready && !st.sharedFrom) asPerson(person, () => resumeAfterSignIn(p, person ?? null, st.usage));
   }).catch((e) => console.warn('Provider sign-in status check failed', p.id, (e as Error).message));
 }
 
 const withLimit = (st: ProviderStatus, person: string | null | undefined): ProviderStatus => {
   if (st.ready && googleVerificationAt(st, person ?? null)) st = { ...st, ready: false, status: 'Verify your Google account to continue.' };
+  const live = providerExists(st.id);
   // A shared credential's limit is stored on its source, so every member who uses it is blocked together.
   const who = st.limitOn ?? person ?? null;
-  noteProviderStatus(who, st);
-  for (const hit of st.limitHits ?? []) {
-    if (hit.person !== who) noteProviderStatus(hit.person, { ...st, ready: true, usage: [{ pct: 100, resetsAt: hit.until }] });
+  if (live) {
+    noteProviderStatus(who, st);
+    for (const hit of st.limitHits ?? []) {
+      if (hit.person !== who) noteProviderStatus(hit.person, { ...st, ready: true, usage: [{ pct: 100, resetsAt: hit.until }] });
+    }
   }
   const limitedUntil = providerLimitedUntil(who, st.id);
   const email = st.email ?? providerEmail(getSettings(person).providerEmails?.[st.id]);
   const viewer = person && mp() && st.kind !== 'claude' ? getPerson(person) : undefined;
-  if (viewer && st.ready && !st.sharedFrom) providerShares.observe(st.id, viewer.id, email);
-  if (email && st.email) noteAccountEmail(person, st.id, email);
+  if (live && viewer && st.ready && !st.sharedFrom) providerShares.observe(st.id, viewer.id, email);
+  if (live && email && st.email) noteAccountEmail(person, st.id, email);
   // The person's own computer as a place: why this provider's agent cannot run there now (not installed or signed in
   // there, agentready.ts). The pickers show it for a task on that computer (web/modelpicker.ts forPlace).
   const notThere = isServer() ? macAgentProblem(st, person ?? null) : null;
@@ -240,11 +247,13 @@ export async function finishOpenRouter(person: string | null, flow: { provider: 
   if (!provider?.key || provider.kind !== 'openrouter') return [404, 'OpenRouter is no longer configured in Taskdesk.'];
   try {
     const key = await exchangeOpenRouterCode(code, flow.verifier);
+    const live = listProviders().find((p) => p.id === provider.id);
+    if (!live?.key || live.kind !== 'openrouter') return [404, 'OpenRouter is no longer configured in Taskdesk.'];
     if (mp() && person) {
-      forgetGrantsForKey(provider.key, person);
-      storeKeyFor(person, provider.key, key);
-    } else setLocalKey(provider.key, key);
-    completedLogin(provider, person);
+      forgetGrantsForKey(live.key, person);
+      storeKeyFor(person, live.key, key);
+    } else setLocalKey(live.key, key);
+    completedLogin(live, person);
     return [200, 'OpenRouter is connected. You can close this tab and return to Taskdesk.'];
   } catch {
     return [400, 'Taskdesk could not connect OpenRouter. Return to Taskdesk to try again or use an API key.'];
@@ -444,6 +453,7 @@ export function register(router: Router) {
       }
       if (parts.length === 6 && method === 'POST') {
         const code = String((await readBody(req)).code ?? '').trim();
+        if (!providerExists(parts[2])) return json(res, 404, { error: 'No such provider' });
         if (!PASTE_CODE.test(code)) return json(res, 400, { error: 'Paste the code from the sign-in page.' });
         if (!writeTerminal(parts[4], `${code}\r`)) return json(res, 409, { error: 'The sign-in has ended. Start it again.' });
         return json(res, 200, { ok: true });
@@ -459,6 +469,7 @@ export function register(router: Router) {
         const viewer = mp() && ctx.person && ctx.actor.kind !== 'system' && ctx.actor.person === ctx.person ? getPerson(ctx.person) : undefined;
         if (mp() ? !viewer : ctx.actor.kind === 'agent' || !!ctx.via) return json(res, 403, { error: 'A shared server member is required.' });
         const body = await readBody(req);
+        if (!providerExists(p.id)) return json(res, 404, { error: 'No such provider' });
         const base = baseIdOf(p.id);
         const accounts = accountsOf(base);
         const ids = new Set([...accounts.map((a) => a.id), ...(viewer ? accounts.flatMap((a) => providerShares.list(a.id, viewer, listPeople()).filter((g) => mayUse(g, viewer.id)).map((g) => g.id)) : [])]);
@@ -474,6 +485,7 @@ export function register(router: Router) {
         const viewer = mp() && ctx.person && ctx.actor.kind !== 'system' && ctx.actor.person === ctx.person ? getPerson(ctx.person) : undefined;
         if (!viewer) return json(res, 403, { error: 'A shared server member is required.' });
         const body = await readBody(req);
+        if (!providerExists(p.id)) return json(res, 404, { error: 'No such provider' });
         const orders = getSettings(viewer.id).providerAccountOrder ?? {};
         const selected = await providerShares.select(p.id, viewer, listPeople, orders[p.id] ?? [], typeof body.pin === 'string' ? body.pin : null, async (account) => {
           const st = await providerStatus(p, account.source);
@@ -481,12 +493,14 @@ export function register(router: Router) {
           const email = st.email ?? providerEmail(getSettings(account.source).providerEmails?.[p.id]);
           return st.ready && !providerLimit({ usage: st.usage, limitedUntil: limited }) && account.email === email;
         });
+        if (!providerExists(p.id)) return json(res, 404, { error: 'No such provider' });
         return json(res, 200, { account: selected });
       }
       if (parts[3] === 'sharing' && parts.length === 4) {
         if (!mp() || !ctx.person || ctx.via || ctx.actor.kind !== 'person' || ctx.actor.person !== ctx.person || !isAdmin(ctx))
           return json(res, 403, { error: 'Only a signed-in admin can change account sharing.' });
         const body = await readBody(req);
+        if (!providerExists(p.id)) return json(res, 404, { error: 'No such provider' });
         const editor = getPerson(ctx.person)!;
         try {
           providerShares.change(p.id, String(body.accountId ?? ''), editor, listPeople(), body);
@@ -499,6 +513,7 @@ export function register(router: Router) {
       if (parts[3] === 'email' && parts.length === 4) {
         if (mp() && ctx.actor.kind !== 'person') return json(res, 403, { error: 'Only a signed-in person can set an account email.' });
         const body = await readBody(req);
+        if (!providerExists(p.id)) return json(res, 404, { error: 'No such provider' });
         const email = typeof body.email === 'string' ? body.email.trim() : null;
         if (email !== '' && !providerEmail(email)) return json(res, 400, { error: 'Enter a valid email address.' });
         saveAccountEmail(p.id, ctx.person, email ?? '');
@@ -513,6 +528,7 @@ export function register(router: Router) {
         if (!p.key) return json(res, 400, { error: 'This provider has no key name.' });
         if (ctx.actor.kind !== 'person' || !ctx.person) return json(res, 403, { error: 'Only a signed-in person can set a key.' });
         const body = await readBody(req);
+        if (!providerExists(p.id)) return json(res, 404, { error: 'No such provider' });
         const value = typeof body.value === 'string' ? body.value : '';
         try {
           // A replacement may belong to a different account. Its access must be granted again.
@@ -532,7 +548,9 @@ export function register(router: Router) {
         if (ctx.actor.kind === 'agent' || ctx.via || (mp() && ctx.actor.kind !== 'person')) return json(res, 403, { error: 'Only a person can set an account cap.' });
         try {
           const cap = normalizeCap(await readBody(req));
+          if (!providerExists(p.id)) return json(res, 404, { error: 'No such provider' });
           const status = await providerStatus(p, ctx.person);
+          if (!providerExists(p.id)) return json(res, 404, { error: 'No such provider' });
           if (status.sharedFrom && !isAdmin(ctx)) return json(res, 403, { error: 'Only an admin or the account owner can set its usage cap.' });
           const owner = status.sharedFrom ?? ctx.person;
           const providerCaps = { ...getSettings(owner).providerCaps };
@@ -558,11 +576,12 @@ export function register(router: Router) {
         return json(res, 200, { terminalId: openAccountTerminal(ctx, { cwd: os.homedir(), command: "echo 'Demo: signed in. Nothing was sent anywhere.'" }) });
       }
       const st = await providerStatus(p, ctx.person);
+      if (!providerExists(p.id)) return json(res, 404, { error: 'No such provider' });
       try {
         if (parts[3] === 'delete') {
           if (!editsProviders(ctx)) return json(res, 403, { error: PROVIDERS_ADMIN });
+          forgetProviderLimits(p.id);
           removeProvider(p.id);
-          if (getSettings().use?.provider === p.id) saveSettings({ use: null });
           return json(res, 200, { ok: true });
         }
         // Keys and sign-in: a terminal where the person types the key (hidden) or signs in. Never through this API.
@@ -575,6 +594,7 @@ export function register(router: Router) {
           // Single computer: the key typed in the app (the phone) goes straight into the Keychain (the kit's store
           // elsewhere), never back out. Without a value: a terminal where the person types it, as before.
           const body = await readBody(req);
+          if (!providerExists(p.id)) return json(res, 404, { error: 'No such provider' });
           if (typeof body.value === 'string' && !isServer()) {
             setLocalKey(p.key, body.value);
             if (body.value) completedLogin(p, ctx.person);
@@ -587,6 +607,7 @@ export function register(router: Router) {
         if (parts[3] === 'login') {
           // `method`: one of the provider's loginMethods (the wizard's pick); without one, the first sign-in command.
           const body = await readBody(req);
+          if (!providerExists(p.id)) return json(res, 404, { error: 'No such provider' });
           const picked = typeof body.method === 'string' ? st.loginMethods.find((m) => m.id === body.method && m.command && m.kind !== 'key') : undefined;
           if (typeof body.method === 'string' && !picked) return json(res, 400, { error: 'Unknown sign-in method.' });
           const command = picked?.command ?? st.loginCommand;
@@ -612,6 +633,7 @@ export function register(router: Router) {
         if (parts[3] !== undefined) return json(res, 404, { error: 'Not found' });
         if (!editsProviders(ctx)) return json(res, 403, { error: PROVIDERS_ADMIN });
         const body = await readBody(req);
+        if (!providerExists(p.id)) return json(res, 404, { error: 'No such provider' });
         if (body.email !== undefined && mp() && ctx.actor.kind !== 'person') return json(res, 403, { error: 'Only a signed-in person can set an account email.' });
         if (body.email !== undefined && !providerEmail(body.email)) return json(res, 400, { error: 'Enter a valid email address.' });
         const next = updateProvider(p.id, {
@@ -647,6 +669,7 @@ export function register(router: Router) {
       if (!listProviders().some((x) => x.id === want)) return json(res, 400, { error: `No provider "${want}".` });
       const p = getProvider(want);
       const model = await modelFor(p, body.model);
+      if (!providerExists(p.id)) return json(res, 404, { error: 'No such provider' });
       if (model === null) return json(res, 400, { error: `Pick a model for ${p.name} first.` });
       // Multiplayer: the caller's own default (their settings), never the server's.
       if (isMultiplayer() && !ctx.person) return json(res, 403, { error: 'Only a signed-in person can change this.' });

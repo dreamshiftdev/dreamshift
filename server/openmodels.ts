@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
-import { getProvider, listProviders, readKey, readKeyFor, updateProvider, type Provider } from './providers.ts';
+import { listProviders, readKey, readKeyFor, updateProvider, type Provider } from './providers.ts';
 import { isMultiplayer, listPeople } from './people.ts';
 import { learnNames } from './modelnames.ts';
 
@@ -192,7 +192,7 @@ export function refreshOpenModels(): Promise<OpenState> {
       fs.mkdirSync(DATA_DIR, { recursive: true });
       fs.writeFileSync(`${FILE}.tmp`, JSON.stringify(state, null, 2));
       fs.renameSync(`${FILE}.tmp`, FILE);
-      if (router) favourites(router, cur, state);
+      if (router && listProviders().some((p) => p.id === router.id && p.kind === 'openrouter')) favourites(router.id, cur, state);
       console.log(`[openmodels] best ${state.best.join(', ')} · cheap ${state.cheap.join(', ')}${state.dropped?.length ? ` · dropped ${state.dropped.map((d) => d.id).join(', ')}` : ''}`);
       return state;
     } finally {
@@ -202,10 +202,13 @@ export function refreshOpenModels(): Promise<OpenState> {
   return running;
 }
 
-/** OpenRouter's favourites: the router's tiers first, then the person's own picks (not ones an older list put there). */
-function favourites(router: Provider, old: OpenTiers, next: OpenTiers) {
+/** OpenRouter's favourites: the router's tiers first, then the person's own picks (not ones an older list put there).
+ *  Reads the router again by id, skipping when it was removed while the refresh ran. */
+function favourites(routerId: string, old: OpenTiers, next: OpenTiers) {
+  const router = listProviders().find((p) => p.id === routerId && p.kind === 'openrouter');
+  if (!router) return;
   const managed = new Set([...old.best, ...old.cheap, ...SEED.best, ...SEED.cheap, 'openai/gpt-oss-120b']);
-  const own = getProvider(router.id).models.filter((m) => !managed.has(m));
+  const own = router.models.filter((m) => !managed.has(m));
   const models = [...new Set([...next.best, ...next.cheap, ...own])];
   updateProvider(router.id, { models });
 }

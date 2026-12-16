@@ -52,6 +52,11 @@ export class ProviderAccountSharing {
     this.write(entries);
   }
 
+  /** The grant ids of a provider, for dropping them from per-person account orders when the provider is removed. */
+  grantIds(provider: string): string[] {
+    return this.read().filter((e) => e.provider === provider).map((e) => e.id);
+  }
+
   /** Administrators manage all grants. Other members receive only their own and explicitly granted accounts. */
   list(provider: string, viewer: RegPerson, people: RegPerson[]): ProviderAccountGrant[] {
     const members = new Set(people.map((p) => p.id));
