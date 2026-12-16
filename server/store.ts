@@ -344,7 +344,7 @@ export type UserBy = 'person' | 'orchestrator' | 'system' | 'coordinator';
 
 /** A card Taskdesk itself shows (streams.ts), answered by Taskdesk and not by the agent: merge this task into
  *  another one (`other`), or split a part off into its own task. */
-export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string } | HardSiteProposal | SiteBlockedProposal;
+export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'level'; level: Bot['level']; from: Bot['level'] } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string } | HardSiteProposal | SiteBlockedProposal;
 
 /** The card of siteblock.ts: a site refused the server browser. */
 export type { SiteBlockedProposal } from './siteblock.ts';
@@ -1363,7 +1363,7 @@ function syncPlan(taskId: string) {
 /** Whether a card of the task waits for the person: not answered, not closed, not still with the orchestrator. */
 export const hasOpenCard = (taskId: string) => askEvents(taskId).some((e) => e.kind === 'ask' && !e.hidden && !e.answered && !e.closed && !e.deciding);
 
-/** A card Taskdesk itself suggests (a merge, split or move, a bug report, a budget, a security or dictation step),
+/** A card Taskdesk itself suggests (a merge, split or move, a bug report, a budget, a level, a security or dictation step),
  *  not one that holds the agent: a Mac command card (`mac`) waits for the person like a question. */
 export const isSuggestion = (e: { proposal?: Proposal }) => !!e.proposal && e.proposal.kind !== 'mac';
 /** A task takeover card (handover.ts): it is only for the recipient, so it puts the task in nobody's Needs you and

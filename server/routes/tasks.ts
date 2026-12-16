@@ -58,7 +58,7 @@ import { planOf } from '../../web/plan.ts';
 import { activity, byOf, refOf } from '../activity.ts';
 import { addJob, checkCron, normalizeCron } from '../addjob.ts';
 import { botDirOf } from '../../web/botdir.ts';
-import { botFrom, botTitle, LEVELS, raisesBudget, type Bot } from '../bots.ts';
+import { botFrom, botTitle, LEVELS, raisesBudget, type Bot, type Level } from '../bots.ts';
 import { applyWork, sortWork } from '../worklist.ts';
 import { answerTakeover, declineHandover, handoverOffer, syncOfferCard, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
@@ -570,6 +570,25 @@ function proposeBudget(task: Task, bot: { name: string; face: string; budget: nu
   return `The budget stays $${bot.budget}/month for now: ${ownerName(task)} got a card to approve $${usd}/month. Do not ask again; Taskdesk tells you the answer.`;
 }
 
+/** A Bot's agent asks for a higher level: one card for the person (Approve / Keep); the level changes only on Approve. */
+function proposeLevel(task: Task, bot: Pick<Bot, 'name' | 'face' | 'level'>, level: Level, why: string): string {
+  const open = getEvents(task.id).some((e) => e.kind === 'ask' && !e.answered && !e.closed && e.proposal?.kind === 'level');
+  if (open) return 'Not asked again: a card about the level is still open. Wait for the person.';
+  addEvent(task.id, {
+    kind: 'ask',
+    question: `Raise ${botTitle(bot)} from level ${bot.level} to level ${level} (${LEVELS[level]})?`,
+    context: `Now level ${bot.level}: ${LEVELS[bot.level]}.${why ? ` The Bot says: ${why}` : ''}`,
+    options: [
+      { label: `Approve level ${level}`, reply: 'level-yes' },
+      { label: `Keep level ${bot.level}`, reply: 'level-no' },
+    ],
+    links: [],
+    commands: [],
+    proposal: { kind: 'level', level, from: bot.level },
+  });
+  return `The level stays ${bot.level} for now: ${ownerName(task)} got a card to approve level ${level}. Do not ask again; Taskdesk tells you the answer.`;
+}
+
 /**
  * The person's pick on an agent's GitHub card (`offerDraft`): Send starts the task that posts exactly the approved text
  * (with the person's note), Not now drops it. Only the task's owner decides, never an agent: Send posts in public in
@@ -718,18 +737,36 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     void send(task.id, `${userName()} approved: ${card.question} It runs now; wait for \`GET /api/server-dictation\` to say done (or failed) and report it in one line.`, 'continue', 'system');
     return { status: 200, body: { ok: true } };
   }
-  if (p.kind === 'budget') {
-    // Only a person approves money: never an agent, also not the Bot's own (it proposed it).
-    if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && !can(ctx, task, 'reply'))) return { status: 403, body: { error: 'Only a person approves a Bot\'s budget.' } };
-    // Approving raises the Bot's spend: the same right as its settings (POST /bot: 'schedule', or an admin on a Bot).
-    // Anyone who may answer the card can still keep the budget as it is; the card stays open on a refusal.
+  if (p.kind === 'budget' || p.kind === 'level') {
+    // Only a person approves money or a higher level: never an agent, also not the Bot's own (it proposed it).
+    if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && !can(ctx, task, 'reply'))) return { status: 403, body: { error: `Only a person approves a Bot's ${p.kind}.` } };
+    // Approving raises the Bot's spend or level: the same right as its settings (POST /bot: 'schedule', or an admin on a
+    // Bot). Anyone who may answer the card can still keep what the Bot has; the card stays open on a refusal.
     const mayRaise = can(ctx, task, 'schedule') || (!!task.bot && !task.channel && isAdmin(ctx));
-    if (choice === 'budget-yes' && !mayRaise) {
+    if (choice === `${p.kind}-yes` && !mayRaise) {
       const who = task.owner ? (getPerson(task.owner)?.name ?? task.owner) : 'the admin';
-      return { status: 403, body: { error: `Only ${who} or an admin of this server approves this Bot's budget.` } };
+      return { status: 403, body: { error: `Only ${who} or an admin of this server approves this Bot's ${p.kind}.` } };
     }
     patchEvent(task.id, card.id, { answered: true });
     const now = getTask(task.id);
+    if (p.kind === 'level') {
+      const current = now?.bot?.level ?? p.from;
+      if (choice !== 'level-yes' || !now?.bot) {
+        activity(task.id, 'schedule', `Level stays ${current} (${LEVELS[current]})`, { by: byOf(ctx, task.id) });
+        void send(task.id, `${userName()} keeps your level at ${current} (not ${p.level}). Go on within it.`, 'continue', 'system');
+        return { status: 200, body: { ok: true } };
+      }
+      // As for the budget: approving an old card never lowers a level the person raised by hand since.
+      if (p.level <= current) {
+        activity(task.id, 'schedule', `Level stays ${current} (the card asked for ${p.level})`, { by: byOf(ctx, task.id) });
+        void send(task.id, `${userName()} approved the old level card, but your level is already ${current} (it asked for ${p.level}), so it stays ${current}. Go on within it.`, 'continue', 'system');
+        return { status: 200, body: { ok: true } };
+      }
+      updateTask(task.id, { bot: { ...now.bot, level: p.level } });
+      activity(task.id, 'schedule', `Bot changed: level ${p.level} (${LEVELS[p.level]}, approved)`, { by: byOf(ctx, task.id) });
+      void send(task.id, `${userName()} approved your level: now ${p.level} (${LEVELS[p.level]}). It applies from your next session; until then go on within level ${current}.`, 'continue', 'system');
+      return { status: 200, body: { ok: true } };
+    }
     if (choice !== 'budget-yes' || !now?.bot) {
       activity(task.id, 'schedule', `Budget stays $${now?.bot?.budget ?? p.from}/month`, { by: byOf(ctx, task.id) });
       void send(task.id, `${userName()} keeps your budget at $${now?.bot?.budget ?? p.from}/month (not $${p.usd}). Go on within it.`, 'continue', 'system');
@@ -1845,8 +1882,10 @@ export function register(router: Router) {
             const added = (bot.team ?? []).some((p) => p !== task.owner && !had.has(p));
             const manager = bot.manager && bot.manager !== task.owner ? bot.manager : null;
             if (added || (manager && manager !== (task.bot?.manager ?? null))) return json(res, 403, { error: 'Only the person adds people to a Bot\'s team or makes someone its manager.' });
-            if (bot.level > (task.bot?.level ?? 1)) return json(res, 403, { error: 'Only the person can raise a Bot\'s autonomy level.' });
           }
+          // A higher level from an agent is only a proposal, like a higher budget: its card goes up after the save below.
+          const wantLevel = byAgent && bot.level > (task.bot?.level ?? 1) ? bot.level : null;
+          if (wantLevel !== null) bot.level = task.bot?.level ?? 1;
           // A higher budget from an agent is only a proposal: the budget stays and the person gets a card (answerProposal).
           let budgetAsk: string | null = null;
           if (byAgent && raisesBudget(task.bot, bot)) {
@@ -1884,6 +1923,7 @@ export function register(router: Router) {
             if ((was.name !== bot.name || was.face !== bot.face) && task.title === botTitle(was)) updateTask(task.id, { title: botTitle(bot) });
           }
           if (!was) makeBotDir(task, bot.dir);
+          const levelAsk = wantLevel !== null ? proposeLevel(task, bot, wantLevel, typeof body.why === 'string' ? body.why.trim().slice(0, 400) : '') : null;
           // An offer that no longer fits (its person left the team) ends; a new one goes out after the save worked.
           const offered = getTask(task.id)?.ownerOffer;
           if (offered && (!offered.taken || offered.bot) && !bot.team?.includes(offered.to)) {
@@ -1894,7 +1934,8 @@ export function register(router: Router) {
             const offer = handoverOffer(ctx, getTask(task.id)!, wantOwner);
             if ('error' in offer) return json(res, offer.status, { error: `Saved, but not handed over: ${offer.error}` });
           }
-          return json(res, 200, { ok: true, bot, ...(budgetAsk ? { budgetAsked: true, text: budgetAsk } : {}) });
+          const asked = [budgetAsk, levelAsk].filter(Boolean).join(' ');
+          return json(res, 200, { ok: true, bot, ...(budgetAsk ? { budgetAsked: true } : {}), ...(levelAsk ? { levelAsked: true } : {}), ...(asked ? { text: asked } : {}) });
         }
         if (action === 'work') {
           // Add, change or remove one item of a Bot's work list (worklist.ts applyWork); the Bot keeps it through the
