@@ -51,10 +51,30 @@ let keeps = false;
 export const canBindHere = () => bindable;
 export const canMintHere = () => keeps;
 export async function refreshBind(): Promise<boolean> {
+  seenHelper = helperStamp();
   if (!hasLoginsHelper()) return (bindable = keeps = false);
   const r = await helper(['pubkey'], null, () => {});
   keeps = r.keep === true;
   return (bindable = r.canBind === true);
+}
+/** Which helper file `refreshBind` last read (path, size, change time): install.sh replaces the signed helper after it
+ *  decided whether the service restarts, so a new helper (one that mints) can arrive while this connection stays. */
+let seenHelper = '';
+const helperStamp = () => {
+  const p = loginsHelperPath();
+  try {
+    const st = fs.statSync(p);
+    return `${p}:${st.size}:${st.ctimeMs}:${st.ino}`;
+  } catch {
+    return `${p}:none`;
+  }
+};
+/** Reads the helper again when its file changed since the last read; true when it did (the stats then carry the new
+ *  caps, `capsHere` in macagent.ts). */
+export async function refreshBindIfChanged(): Promise<boolean> {
+  if (helperStamp() === seenHelper) return false;
+  await refreshBind().catch(() => false);
+  return true;
 }
 
 /** Runs the helper: `input` on stdin, the first JSON line of stdout. `keep`: resolve on the first line and let it run

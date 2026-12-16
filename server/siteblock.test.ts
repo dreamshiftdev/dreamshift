@@ -8,6 +8,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { ChatEvent } from './store.ts';
+import { until } from './testuntil.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-siteblock-'));
 const data = path.join(dir, 'data');
@@ -72,7 +73,7 @@ test('no home IP: one card per task and site, Set up a home IP; the tick sends o
   }
   const r = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'block-no', askId: card.id });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  await settle();
+  await until('the report arrives', () => got.length >= 1);
   assert.equal(got.length, 1);
   assert.deepEqual(Object.keys(got[0]).sort(), ['exit', 'how', 'listed', 'schema', 'server', 'site', 'version']);
   assert.equal(got[0].site, 'example-shop.com');

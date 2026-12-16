@@ -334,16 +334,19 @@ alert (iPhone) or a toast (web).
   as in Mail and Notes. On Chats, the list of
   grouped rows with one row of three tiles below it, **Later · Scheduled · Archived**, each opening its list with a
   way back (swipe: Archive, Remind 1h). Active is Needs you with Working below it (a section head over each when both have
-  chats), so nobody switches between two tabs; its count is what needs the person. Settings › "Working chats in their own tab"
+  chats), so nobody switches between two tabs; its count is what needs the person. Settings › "Show working chats separately"
   (each person's own, `workingChip` in settings.ts, off by default) shows **Needs you · Working** as two segments
   instead of Active. An open chat: back chevron, Later (clock) and Archive as small buttons in the top bar, and at the
   bottom only the big reply box (paperclip inside) and the mic.
 - Web at phone width (≤ 700 px, `phone` in App.tsx): the same layout, one page at a time: the list with a large title,
   segmented **Needs you · Working · Archive · Later · Flows**, grouped rows and the bottom bar; the chat with a back
   chevron, Later and Archive top right, and the reply box with the mic below.
-- One standard `NavigationSplitView` for every width. Two columns (regular width: the open iPhone Duo, an iPad): the
-  list in the first column, the open chat in the second; while the Duo is partly folded the system keeps the
-  columns clear of the fold. The server browser opens in the second column and the chat moves to the first; Done
+- One standard `NavigationSplitView` for every width, in the system's own style (`.automatic`) with the system's own
+  sidebar button (Apple's iPhone Duo guidance: split views are fully adaptive, "tiled and as overlays"). Regular width
+  (the open iPhone Duo, an iPad): held across, the list in the first column and the open chat in the second;
+  held upright, the chat full screen and the list as an overlay that the sidebar button opens and that closes once a
+  chat is picked. While the Duo is partly folded the system keeps the columns clear of the fold. No checks of the
+  device type, the orientation or `UIScreen.main` for layout (Apple: size classes and the scene instead). The server browser opens in the second column and the chat moves to the first; Done
   brings the list and the chat back. The closed Duo and an iPhone: the system collapses the same split view to one
   page, the chat pushed over the list; the tab bar stays (it does not shrink on scroll). Never two different
   navigation views swapped by width or pose: each swap threw away the bars that own the chat's buttons, and on the
@@ -354,7 +357,7 @@ alert (iPhone) or a toast (web).
 - iPad: the same two columns, and one page in a narrow window (Slide Over, a third of Split View, a small Stage
   Manager window); the same split view collapses and expands as the window crosses the size-class line. The chat
   and its reply box keep a readable width (`Readable.width`, 820 pt) in the middle of a wider column. A keyboard:
-  ⌘1–⌘4 the tabs, ⌘N new chat (new to-do in To-dos), ⌘R refresh, ⌃⌘S show or hide the list, ⌘↵ send, ⌃⌘A
+  ⌘1–⌘4 the tabs, ⌘N new chat (new to-do in To-dos), ⌘R refresh, ⌃⌘S show or hide the list (the system's), ⌘↵ send, ⌃⌘A
   archive (holding ⌘ lists them). A pointer: the app's own buttons highlight under it, and a right click on a chat row
   offers the swipe actions (Remind in 1 hour / Unremind, Archive / Unarchive). Files and pictures dragged onto a chat
   attach to the reply, as a paste does. One window (no second window of the app).

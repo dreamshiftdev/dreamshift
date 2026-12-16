@@ -10,7 +10,7 @@ The rule now: **a request on that port acts as the person only when the process 
 Every other local caller acts as an agent and gets exactly what the `api` tool gets (`server/identity.ts`
 `withLocalCaller`, `server/localcaller.ts`).
 
-A shared server (several people) is unchanged: there only `tailscale serve`'s socket names a person, a request that
+A shared server (several people) is unchanged: there only the Taskdesk network node's socket (its `tailscale serve`) names a person, a request that
 starts on the server itself acts as nobody (`localRefused`), and agents run as their own Linux users.
 
 ## Who is who
@@ -71,12 +71,12 @@ readable or copyable by a same-user process), so the only positive proof is the 
 ## The unix sockets of a server
 
 A server also listens on two unix sockets, both 0600 and owned by the service's user: `TASKDESK_ADMIN_SOCKET` (the
-service's own scripts, run with `sudo`) and `TASKDESK_SOCKET` (where `tailscale serve` and the Taskdesk network forward
-to; their node runs as root). On a single-user server agents run as that same user, so the file mode does not keep
+service's own scripts, run with `sudo`) and `TASKDESK_SOCKET` (where the Taskdesk network's node forwards to with
+`tailscale serve`; the node runs as root). On a single-user server agents run as that same user, so the file mode does not keep
 them out. The kernel names the process that opened such a connection (`SO_PEERCRED`, read with `perl`, which every
 Debian and Ubuntu has; `unixCallerOf` in `server/localcaller.ts`, once per connection, before its first request):
 
-- a process of another user (root's tailscaled, a script run with `sudo`): as before;
+- a process of another user (root's node, a script run with `sudo`): as before;
 - a process of the service's own user: judged by the table above. An agent (or a lookup that failed) is an agent on
   the admin socket (single-user; on a shared server it acts as nobody there), and on serve's socket its own
   `X-Forwarded-For` counts for nothing: it is a request from this machine (`fromThisMachine`), which acts as nobody.

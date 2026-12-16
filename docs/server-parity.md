@@ -31,9 +31,9 @@ after the parity work. Mac-only items are hidden in server mode, with no dead bu
 | Terminal | Terminal in the chat's folder | works | works |
 | Terminal | "Open in Claude Code" (the chat's session in a terminal), `claude` in a terminal | broken (no Claude login in terminals) | terminals get the active account's token |
 | Notifications | Title count of Needs you | works | works |
-| Notifications | System notification when a chat needs you | missing (the desktop app has none either) | browser notifications (⌘K → "Browser notifications: on"; HTTPS through the Taskdesk network or `tailscale serve`) |
-| Phone app | Phone app, iPhone and Android (listener on the Taskdesk network or the Tailscale address, token) | works | works |
-| Phone app | Pairing | Mac-only script (Swift QR image) | web UI: `⇧I` / ⌘K "Connect phone" (Settings › Environments › Taskdesk network › Add a phone) shows the person's own QR code (`GET /api/mobile/pair`), no SSH; or `sudo -u taskdesk -H …/scripts/mobile-pair.sh` prints it in the terminal (qrencode) |
+| Notifications | System notification when a chat needs you | missing (the desktop app has none either) | browser notifications (⌘K → "Browser notifications: on"; through the Taskdesk network) |
+| Phone app | Phone app, iPhone and Android (listener on the Taskdesk network, token) | works | works |
+| Phone app | Pairing | Mac-only script (Swift QR image) | web UI: `⇧I` / ⌘K "Connect phone" (Settings › Environments › Taskdesk network › Add a phone) shows the person's phone invite link as a QR code (`POST /api/mesh/join`), no SSH |
 | Phone | Dictation and voice messages from the phone app (the server transcribes) | same | Apple Speech on the phone by default; on the server a cloud key or a local model that fits (`WITH_DICTATION=1` builds whisper.cpp) |
 | Onboarding | Welcome tour | server variant | texts for several accounts and headless browsers |
 | Settings | Settings, demo mode (`TASKDESK_DEMO=1`) | works; demo showed Chrome | works; demo follows the server's capabilities |

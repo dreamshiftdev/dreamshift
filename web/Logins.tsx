@@ -87,6 +87,8 @@ function subOf(c: LoginConnector, secrets: LoginSecret[]): string {
   }
   // Sealed to devices of which none is linked now (server/connseal.ts): only a new sign-in helps.
   if (c.state === 'needs-login' && c.error?.startsWith('Sign in again: its sign-in was sealed')) return t('Sealed to devices that are no longer linked: sign in again');
+  // Sealed, and its last "Sign in again" failed (server/logins.ts SIGNIN_FAILED): the old seal still works, the error says why.
+  if (c.state === 'needs-login' && c.error?.startsWith('Sign in again failed: ')) return c.error;
   if (c.state === 'needs-login') return t('No login on the server yet');
   if (c.unsealing) return t('Back to “Fills at once” once you approve on your phone or computer');
   switch (groupOf(c)) {
@@ -593,11 +595,11 @@ export function Logins({
       ...(g.id !== 'protected' ? [{ label: tr('Check'), run: () => void checkConnector(c) }] : []),
       ...(g.id === 'key' ? keys.map((k) => ({ label: keyLabel(k), run: () => (setReplacing(k), setValue('')) })) : []),
       ...(isGithub(c) && onGithub ? [{ label: tr('GitHub App and repositories'), run: onGithub }] : []),
-      ...((c.canLogin || gh) && !loginFix ? [{ label: gh ? tr('Sign in to GitHub') : signInLabel, run: login }] : []),
+      ...((c.canLogin || gh || device) && !loginFix ? [{ label: gh ? tr('Sign in to GitHub') : signInLabel, run: login }] : []),
       { label: tr('Remove'), danger: true, confirm: true, run: () => remove(c.name) },
     ];
     const fix = bad && (loginFix ? (
-      <Button variant="primary" size="sm" icon={gh ? <I.github /> : undefined} busy={busy === `login:${c.name}`} disabled={!!busy || (device && !!codeSignIn)} onClick={login} tip={gh ? tr('A one-time code in a terminal here, typed on github.com') : device ? tr('A one-time code from the server, typed at Microsoft; it keeps its name and stays at “Asks you”') : phone ? tr('Signs it in on the server; it keeps its name and stays at “Asks you”') : tr("Opens the provider's sign-in; it comes back here")}>
+      <Button variant="primary" size="sm" icon={gh ? <I.github /> : undefined} busy={busy === `login:${c.name}`} disabled={!!busy || (device && !!codeSignIn)} onClick={login} tip={gh ? tr('A one-time code in a terminal here, typed on github.com') : device && phone ? tr('A one-time code from the server, typed at Microsoft; it keeps its name and stays at “Asks you”') : device ? tr('A one-time code from the server, typed at Microsoft') : phone ? tr('Signs it in on the server; it keeps its name and stays at “Asks you”') : tr("Opens the provider's sign-in; it comes back here")}>
         {busy === `login:${c.name}` ? tr('Opening…') : gh ? tr('Sign in to GitHub') : phone ? tr('Sign in again on the server') : signInLabel}
       </Button>
     ) : g.id === 'key' && keys[0] ? (
@@ -675,7 +677,7 @@ export function Logins({
                 <Button size="sm" variant="primary" onClick={() => window.open(codeSignIn.url, '_blank', 'noopener')} tip={codeSignIn.url}>
                   {tr('Open Microsoft')}
                 </Button>
-                <span className="muted small td-shimmer-text">{tr('Waiting for Microsoft…')}</span>
+                <span className="muted small">{tr('Finish signing in at Microsoft. Taskdesk continues automatically.')}</span>
               </>
             ) : (
               <span className="muted small td-shimmer-text">{tr('Getting a code from Microsoft…')}</span>
@@ -760,7 +762,7 @@ export function Logins({
           {!data && !error && (
             <div className="mgroup">
               <div className="mrow">
-                <SkeletonRows rows={4} label={tr('Loading…')} />
+                <SkeletonRows variant="settings" rows={4} label={tr('Loading…')} leading="icon" trailing="button" />
               </div>
             </div>
           )}
