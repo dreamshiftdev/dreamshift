@@ -1374,8 +1374,9 @@ export function register(router: Router) {
           return json(res, 200, draftAnswer ?? { ok: true });
         }
         if (action === 'stack-pick' || action === 'stack-undo' || action === 'stack-close') {
-          // A decision stack's card (docs/cards.md "Decision stack"): the person's own decision, never an agent's.
-          if (ctx.actor.kind === 'agent') return json(res, 403, { error: 'Only a person decides the cards of a decision stack.' });
+          // A decision stack's card (docs/cards.md "Decision stack"): the person's own decision, never an agent's
+          // (multiplayer's agent actor, or a local agent's `via` in single-user mode).
+          if (byAgent(ctx)) return json(res, 403, { error: 'Only a person decides the cards of a decision stack.' });
           const stackId = String(body.stack ?? '');
           const cardId = String(body.card ?? '');
           const person = actorPerson(ctx) ?? task.owner ?? undefined;
@@ -1394,6 +1395,8 @@ export function register(router: Router) {
           return r.ok ? json(res, 200, r) : json(res, r.status, r);
         }
         if (action === 'explain' || action === 'stack-ask') {
+          // The person's own question on a card: never an agent (agent actor or local `via`).
+          if (byAgent(ctx)) return json(res, 403, { error: 'Only a person asks questions on cards.' });
           // A question on a card (cardqa.ts; docs/cards.md "Questions on a card"): "?" under an option or a next step
           // (no text: the default "Explain …"), or the person's own question on an option or the whole card. It is
           // stored on the card, the agent answers into it (card_answer); nothing is picked and every card keeps its
