@@ -79,7 +79,7 @@ test('the server\'s and a device\'s default name in a server text is German as t
   assert.equal(serverTextIn('de', "Max's server"), "Max' Server");
   assert.equal(serverTextIn('de', "Moved to Felix's server"), "Verschoben nach Felix' Server");
   assert.equal(serverTextIn('de', "Moved to Anna's server"), 'Verschoben nach Annas Server');
-  assert.equal(serverTextIn('de', "New tasks run on Strauß's server"), "Neue Aufgaben laufen auf Strauß' Server");
+  assert.equal(serverTextIn('de', "New tasks run on Strauß's server"), "Neue Chats laufen auf Strauß' Server");
   // The devices are named with the same rule (server/devicename.ts).
   assert.equal(serverTextIn('de', "Moved to Alex's MacBook Pro"), "Verschoben nach Alex' MacBook Pro");
   assert.equal(serverTextIn('de', "Moved to Bea's Windows PC (2)"), 'Verschoben nach Beas Windows-PC (2)');
