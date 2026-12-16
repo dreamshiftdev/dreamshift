@@ -2670,11 +2670,11 @@ export function Chat(props: {
             </UiButton>
           </div>
         )}
-        {!task.busy && task.status === "working" && (
+        {!task.busy && task.status === "working" && !(task.placeWait && hasPrioritizeNotice) && (
           <div className="working">
             <span className={botStarting ? undefined : "td-shimmer-text"}>{task.placeWait ? tr("Waiting for room…") : botStarting ? tr("Preparing first steps…") : turnStarting ? tr("Starting…") : tr("Waiting for the orchestrator…")}</span>
             {/* Start now right at the waiting line when no Waiting for room notice already shows Prioritize above it. */}
-            {task.placeWait && !hasPrioritizeNotice && <StartNowButton taskId={task.id} inline />}
+            {task.placeWait && <StartNowButton taskId={task.id} inline />}
           </div>
         )}
     </>

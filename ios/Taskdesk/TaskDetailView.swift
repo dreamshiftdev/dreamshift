@@ -356,6 +356,16 @@ struct TaskChat: View {
         return out
     }
 
+    /// True while a Waiting for room notice already shows the waiting status and Prioritize button in the stream.
+    private var hasPrioritizeNotice: Bool {
+        guard task?.placeWait != nil && task?.busy != true else { return false }
+        let ids = activeNoticeIds
+        return events.contains { e in
+            guard ids.contains(e.id), case .notice(let n) = e.item else { return false }
+            return n.action?.key == .prioritize
+        }
+    }
+
     private func handleNoticeAction(_ a: ChatItem.Action) {
         switch a.key {
         case .retry:
@@ -464,7 +474,7 @@ struct TaskChat: View {
                     StreamingBubble(live: model.live) {
                         if layout.atNewest(card: !dockIds.isEmpty) { proxy.scrollTo("bottom", anchor: .bottom) }
                     }
-                    if isWorking { workingLine }
+                    if isWorking && !hasPrioritizeNotice { workingLine }
                     if let t = task, t.pending == "limit", t.status == "input" { limitRow(login: t.limitLogin == true, noModel: t.limitNoModel == true, failed: t.limitFailed, removed: t.limitRemoved) }
                     if let t = task, !t.busy, t.status == "input", t.pending == "error" || t.pending == "stopped" { resumeLine(error: t.pending == "error") }
                     if dockIds.isEmpty, replyArchive { replyArchiveRow }

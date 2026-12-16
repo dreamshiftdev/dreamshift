@@ -742,6 +742,11 @@ fun ChatScreen(
                 }
             }
         }
+        val hasPrioritizeNotice = remember(events, activeNoticeIds, waitingRoom) {
+            waitingRoom && events.any { ev ->
+                ev.id in activeNoticeIds && (ev.item as? dev.taskdesk.mobile.gen.NoticeItem)?.action?.key == dev.taskdesk.mobile.gen.ActionKey.PRIORITIZE
+            }
+        }
         val handleNoticeAction: (dev.taskdesk.mobile.gen.Action) -> Unit = { a ->
             when (a.key) {
                 dev.taskdesk.mobile.gen.ActionKey.RETRY -> if (!a.arg.isNullOrEmpty()) reply.send(a.arg, null, emptyList(), null) {}
@@ -891,7 +896,7 @@ fun ChatScreen(
             }
             // The agent works (or a reply is on its way to it): the Working line, as on the web and the iPhone, so a sent
             // message never looks unanswered while the agent thinks.
-            if (task != null && !archived && (sending || task.busy || task.status == "working")) {
+            if (task != null && !archived && (sending || task.busy || (task.status == "working" && !hasPrioritizeNotice))) {
                 item(key = "working") {
                     val thinkingNow = remember(events, task) {
                         if (!task.busy) false else {
