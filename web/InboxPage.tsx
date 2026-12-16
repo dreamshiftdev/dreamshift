@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Rea
 import { api, type InboxAuto, type InboxRemoteHit, type InboxSearchResult, type ProviderStatus } from "./api.ts";
 import { I } from "./icons.tsx";
 import { ROW_MARK_TEXT, type RowMark as RowMarkKind } from "./rowstatus.ts";
-import { Badge as UiBadge, Button, Chip, CloseX, Empty, IconButton, Notice, Segmented, Select, Shimmer, StatusMark, Switch, Kbd } from "./ui.tsx";
+import { Badge as UiBadge, Button, Chip, CloseX, Empty, IconButton, Notice, Segmented, Select, Shimmer, StatusMark, Switch, Kbd, Count, type BadgeTone } from "./ui.tsx";
 import { InboxListSkeleton } from "./skeletons.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -169,24 +169,31 @@ const timeFull = (ts: number, now: number) => {
 };
 
 // English keys, translated where shown.
-const STATE_TAG: Record<string, { cls: string; label: string }> = {
-  needs: { cls: "need", label: "Needs you" }, // i18n-ignore
-  draft: { cls: "draft", label: "Draft" }, // i18n-ignore
-  handled: { cls: "auto", label: "Handled" }, // i18n-ignore
-  fyi: { cls: "fyi", label: "FYI" }, // i18n-ignore
-  done: { cls: "fyi", label: "Archived" }, // i18n-ignore
+const STATE_TAG: Record<string, { tone: BadgeTone; label: string }> = {
+  needs: { tone: "warn", label: "Needs you" }, // i18n-ignore
+  draft: { tone: "outline", label: "Draft" }, // i18n-ignore
+  handled: { tone: "neutral", label: "Handled" }, // i18n-ignore
+  fyi: { tone: "neutral", label: "FYI" }, // i18n-ignore
+  done: { tone: "neutral", label: "Archived" }, // i18n-ignore
 };
+
+/** A row's or a card's state word: the shared Badge (docs/ui.md rule 4), small. */
+const Tag = ({ tone = "neutral", children }: { tone?: BadgeTone; children: ReactNode }) => (
+  <UiBadge size="sm" tone={tone} className="ib-tag">
+    {children}
+  </UiBadge>
+);
 
 /** The row's one pill: what is going on now (researching, sending, failed), else the state. In the Inbox the group header
  *  already says Needs you / Drafts ready / Handled / FYI, so only a pill that adds something shows there. */
 function rowTag(t: InboxThread, view: string, tr: (k: string) => string) {
-  if (t.researching && !t.draft) return <span className="ib-tag work">{tr("Researching")}</span>;
-  if (t.draft?.state === "sending") return <span className="ib-tag draft">{tr("Sending…")}</span>;
-  if (t.draft?.state === "failed") return <span className="ib-tag urg">{tr("Not sent")}</span>;
-  if (t.waits && !t.draft && view !== "inbox") return <span className="ib-tag need">{tr("Needs you")}</span>;
-  if (view === "inbox") return t.draft && t.state !== "draft" ? <span className="ib-tag draft">{tr("Draft ready")}</span> : null;
+  if (t.researching && !t.draft) return <Tag>{tr("Researching")}</Tag>;
+  if (t.draft?.state === "sending") return <Tag tone="outline">{tr("Sending…")}</Tag>;
+  if (t.draft?.state === "failed") return <Tag tone="bad">{tr("Not sent")}</Tag>;
+  if (t.waits && !t.draft && view !== "inbox") return <Tag tone="warn">{tr("Needs you")}</Tag>;
+  if (view === "inbox") return t.draft && t.state !== "draft" ? <Tag tone="outline">{tr("Draft ready")}</Tag> : null;
   const tag = STATE_TAG[t.state];
-  return tag ? <span className={`ib-tag ${tag.cls}`}>{t.state === "draft" ? tr("Draft ready") : tr(tag.label)}</span> : null;
+  return tag ? <Tag tone={tag.tone}>{t.state === "draft" ? tr("Draft ready") : tr(tag.label)}</Tag> : null;
 }
 
 /** The row's gray text: what the agent is doing or needs, else its summary, else the newest message. */
@@ -694,7 +701,7 @@ export function InboxList(props: {
           </span>
           <span className="ib-line">
             {mark && <StatusMark className="row-mark" state={mark} label={tr(ROW_MARK_TEXT[mark])} title={tr(ROW_MARK_TEXT[mark])} />}
-            {later ? <span className="ib-tag fyi">{tr("Later")}</span> : noReply.has(t.id) && o.rowView !== "done" ? <span className="ib-tag noreply">{tr("No reply yet")}</span> : rowTag(t, o.rowView, tr)}
+            {later ? <Tag>{tr("Later")}</Tag> : noReply.has(t.id) && o.rowView !== "done" ? <Tag tone="warn">{tr("No reply yet")}</Tag> : rowTag(t, o.rowView, tr)}
             <span className="ib-subj">
               <Hi text={(s?.channel === "slack" && t.subject ? emojify(t.subject, slackEmoji) : t.subject) || (last && readable(last.text).replace(/\s+/g, " ").slice(0, 120)) || tr("Conversation")} marks={m} />
             </span>
@@ -746,7 +753,7 @@ export function InboxList(props: {
             <Hi text={h.from || tr("Unknown")} marks={marks} />
           </span>
           <span className="ib-line">
-            {opening === key ? <span className="ib-tag work">{tr("Opening…")}</span> : outside ? <span className="ib-tag fyi">{tr("Open in Slack")} ↗</span> : null}
+            {opening === key ? <Tag>{tr("Opening…")}</Tag> : outside ? <Tag>{tr("Open in Slack")} ↗</Tag> : null}
             <span className="ib-subj">
               <Hi text={h.subject} marks={marks} />
             </span>
@@ -804,10 +811,10 @@ export function InboxList(props: {
 
   let lastGroup = "";
   return (
-    <div className="ib-page" ref={pageRef}>
+    <div className={`ib-page${calShown && !narrow ? " with-cal" : ""}`} ref={pageRef}>
       <header className="ib-head">
         <h1>{tr("Inbox")}</h1>
-        <UiBadge tone="warn">{tr("Experimental beta")}</UiBadge>
+        <UiBadge tone="warn" className="ib-head-beta">{tr("Experimental beta")}</UiBadge>
         <Segmented as="nav" tabs className="ib-views" label={tr("Views")} value={view} onChange={setView} options={[{ value: "inbox", label: tr("Inbox") }, { value: "done", label: tr("Archived") }, { value: "snoozed", label: tr("Later") }, { value: "scheduled", label: tr("Scheduled") }]} />
         <span className="ib-sp" />
         {sources.some((x) => x.channel === "email" && x.connector) && (
@@ -860,7 +867,7 @@ export function InboxList(props: {
               {sources.map((s) => (
                 <Chip on={src === s.id} key={s.id} onClick={() => setSource(src === s.id ? null : s.id)}>
                   <SrcBadge s={s} small /> {s.label || s.account}
-                  {!!counts.get(s.id) && <span className="ib-n">{counts.get(s.id)}</span>}
+                  {!!counts.get(s.id) && <Count n={counts.get(s.id)} />}
                 </Chip>
               ))}
             </div>
@@ -1182,9 +1189,9 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
           </div>
           <div className="ib-style">
             <div className="ib-style-head">
-              <span className={`ib-tag ${s.styleState === "ready" ? "auto" : s.styleState === "failed" ? "urg" : s.styleState === "studying" ? "draft" : "need"}`}>
+              <Tag tone={s.styleState === "ready" ? "ok" : s.styleState === "failed" ? "bad" : s.styleState === "studying" ? "outline" : "warn"}>
                 {s.styleState === "ready" ? tr("Style ready") : s.styleState === "studying" ? <span className="td-shimmer-text">{tr("Studying your style…")}</span> : s.styleState === "failed" ? tr("Could not study") : tr("Style not studied")}
-              </span>
+              </Tag>
               {s.style && (
                 <span className="muted">
                   {s.style.by === "person" ? tr("edited by you") : tr("from {n} of your messages", { n: s.style.samples })} · {ago(s.style.at)}
@@ -2065,7 +2072,7 @@ export function InboxThreadPane(props: {
         <ThreadTiming thread={t.id} outbox={outbox} flash={flash} />
         <div className={`ib-draft ${t.draft?.state === "failed" ? "failed" : ""} ${t.draft ? "" : "empty"}`}>
           <div className="ib-draft-head">
-            {(t.draft || !isMail) && <span className="ib-tag draft">{t.draft ? (t.draft.by === "person" ? tr("Your draft") : tr("Draft")) : tr("Reply")}</span>}
+            {(t.draft || !isMail) && <Tag tone="outline">{t.draft ? (t.draft.by === "person" ? tr("Your draft") : tr("Draft")) : tr("Reply")}</Tag>}
             {t.draft?.by === "agent" && (
               <span className="ib-by">
                 {tr("by its agent")}
