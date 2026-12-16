@@ -343,3 +343,16 @@ test("an agent's own key and settings reach it on the computer, never what decid
   for (const k of ['GEMINI_API_KEY', 'KIRO_API_KEY', 'GOOSE_MODE', 'PI_SKIP_VERSION_CHECK', 'MUSE_EXPERIMENTAL_ACP']) assert.equal(agent.agentEnvOk(k), true, k);
   for (const k of ['PATH', 'HOME', 'SHELL', 'NODE_OPTIONS', 'LD_PRELOAD', 'DYLD_INSERT_LIBRARIES', 'BASH_ENV', 'CLAUDE_CONFIG_DIR', 'TASKDESK_DATA', 'lower_case']) assert.equal(agent.agentEnvOk(k), false, k);
 });
+
+test('a Kiro turn started while the computer is away waits for it on Kiro', async () => {
+  agent.stopMacAgent();
+  await until('disconnected', () => !mc.macConnected('ann'), 10_000);
+  const t = store.createTask({ prompt: 'fix it', cwd, model: '', provider: 'kiro', place: 'my-mac', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as Parameters<typeof store.createTask>[0]);
+  await asPerson('ann', () => runner.send(t.id, 'hello', 'continue', 'person', undefined, { person: 'ann' }));
+  await until('the turn ended', () => !store.getTask(t.id)?.busy, 20_000);
+  const current = store.getTask(t.id)!;
+  const texts = JSON.stringify(store.getEvents(t.id));
+  assert.ok(current.macWait, texts);
+  assert.deepEqual([current.status, current.provider, current.place], ['working', 'kiro', 'my-mac'], texts);
+  store.updateTask(t.id, { status: 'archived', macWait: null });
+});
