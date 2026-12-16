@@ -13,7 +13,7 @@
       "refreshTasks("
     ],
     "decision": "Main interface review 2026-12-16, exc-touch / list.refresh",
-    "review": "Home IP settings on iOS uses pull-to-refresh. The web task list still updates over its live connection without a manual pull gesture. InboxView adds touch pull-to-refresh on iOS; the web still reloads over its live connection without a pull gesture. Moved the iOS Bots list .refreshable modifier into BotsBoardView. Checked 2026-12-16: .refreshable added only to the iOS ChatDetails sheet; the web list still reloads over its live connection with no manual refresh."
+    "review": "Residential IP settings on iOS use pull-to-refresh. The web task list still updates over its live connection without a manual pull gesture. InboxView adds touch pull-to-refresh on iOS; the web still reloads over its live connection without a pull gesture. Moved the iOS Bots list .refreshable modifier into BotsBoardView. Checked 2026-12-16: .refreshable added only to the iOS ChatDetails sheet; the web list still reloads over its live connection with no manual refresh."
   },
   "interface.row.swipe": {
     "on": [
@@ -28,6 +28,7 @@
       "SessionMenu(",
       "TaskRowMenu("
     ],
+    "review": "Residential IP keeps Remove as a swipe and context menu on iOS. The web and Android row buttons restore the same default route.",
     "decision": "Main interface review 2026-12-16, exc-touch / row.swipe"
   },
   "interface.search.palette": {

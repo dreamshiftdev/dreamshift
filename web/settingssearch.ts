@@ -54,9 +54,8 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   slack: "slack app workspace direct message chat messenger assistant",
   discord: "discord bot server direct message chat messenger assistant",
   email: "email mail mailbox imap smtp gmail icloud app password assistant",
-  "browser-sites": "proxy exit vpn country careful residential ip cloudflare bot check route sites",
   "browser-signout": "sensitive sites wipe cookies sign out production dashboard",
-  "home-ip": "home ip residential proxy isp iproyal careful ban locked account blocked facebook instagram linkedin tiktok amazon paypal",
+  "residential-ip": "residential ip home ip proxy isp iproyal careful network exit per site vpn country cloudflare bot check route sites ban locked account blocked facebook instagram linkedin tiktok amazon paypal",
   browser: "browser chrome live view server browser taskdesk chrome agent browser proxy exit careful sensitive sites sign out",
   webhooks: "webhooks incoming webhook trigger url token ci sentry form funnel api post",
   memory: "memory remember notes forget facts what agents know",
@@ -368,17 +367,17 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   // Browser
   { section: "browser", label: "Agent browser", words: "taskdesk chrome profile send login share", only: ["mac"] }, // i18n-ignore
   { section: "browser", label: "Live view", words: "server browser chrome watch sign in paste key", only: ["server"] }, // i18n-ignore
-  { section: "browser", label: "Home IP", words: "residential proxy isp iproyal careful ban locked account blocked meta linkedin", only: ["server"] }, // i18n-ignore
-  { section: "browser", label: "Network exit per site", words: "proxy exit vpn country careful residential ip cloudflare bot check route", only: ["server"] }, // i18n-ignore
+  { section: "browser", label: "Residential IP", words: "home ip residential proxy isp iproyal careful ban locked account blocked meta linkedin network exit per site vpn country cloudflare bot check route", only: ["server"] }, // i18n-ignore
   { section: "browser", label: "Sign out after each chat", words: "sensitive sites wipe cookies sign out production dashboard", only: ["server"] }, // i18n-ignore
-  { section: "home-ip", label: "Home IP", words: "residential proxy isp iproyal careful remove", only: ["server"] }, // i18n-ignore
-  { section: "home-ip", label: "Set up", group: "Home IP", words: "residential proxy isp iproyal buy login", only: ["server"] }, // i18n-ignore
-  { section: "home-ip", label: "Recommended provider", words: "iproyal residential isp proxy buy", only: ["server"] }, // i18n-ignore
-  { section: "home-ip", label: "Proxy address", words: "proxy login user password host port paste", only: ["server"] }, // i18n-ignore
-  { section: "home-ip", label: "Every site through the home IP", words: "always all sites residential proxy default exit", only: ["server"] }, // i18n-ignore
-  { section: "browser-sites", label: "All other sites", words: "proxy exit vpn country careful residential ip cloudflare bot check captcha route", only: ["server"] }, // i18n-ignore
-  { section: "browser-sites", label: "Find a site", words: "search filter site list careful", only: ["server"] }, // i18n-ignore
-  { section: "browser-sites", label: "Add a site", words: "proxy exit careful route move site", only: ["server"] }, // i18n-ignore
+  { section: "residential-ip", label: "Proxy", words: "residential home ip proxy isp iproyal careful remove", only: ["server"] }, // i18n-ignore
+  { section: "residential-ip", label: "Set up", group: "Residential IP", words: "residential home ip proxy isp iproyal buy login", only: ["server"] }, // i18n-ignore
+  { section: "residential-ip", label: "Recommended provider", words: "iproyal residential isp proxy buy", only: ["server"] }, // i18n-ignore
+  { section: "residential-ip", label: "Proxy address", words: "proxy login user password host port paste", only: ["server"] }, // i18n-ignore
+  { section: "residential-ip", label: "Every site through the residential IP", words: "always all sites residential home ip proxy default exit", only: ["server"] }, // i18n-ignore
+  { section: "residential-ip", label: "Sites", words: "site list careful residential ip network exit per site route", only: ["server"] }, // i18n-ignore
+  { section: "residential-ip", label: "All other sites", group: "Sites", words: "proxy exit vpn country careful residential ip cloudflare bot check captcha route", only: ["server"] }, // i18n-ignore
+  { section: "residential-ip", label: "Find a site", group: "Sites", words: "search filter site list careful", only: ["server"] }, // i18n-ignore
+  { section: "residential-ip", label: "Add a site", group: "Sites", words: "proxy exit careful route move site network exit", only: ["server"] }, // i18n-ignore
   { section: "browser-signout", label: "Add a site", group: "Sign out after each chat", words: "sensitive sites wipe cookies sign out production dashboard", only: ["server"] }, // i18n-ignore
   { section: "browser", label: "Your Chrome", group: "Your Chrome", words: "chrome extension browser_mac tabs bridge connect install web store add to chrome connect code pair", only: ["server"] }, // i18n-ignore
   { section: "browser", label: "Retry failed browser steps on my computer", group: "Your Chrome", words: "captcha bot check cloudflare fallback server browser browser_mac retry failed blocked computer pc", find: "Retry failed browser", only: ["server"] }, // i18n-ignore

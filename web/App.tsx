@@ -241,8 +241,7 @@ const MemoryPage = lazyPage(() => import("./Memory.tsx").then((m) => m.MemoryPag
 const MacBrowserDialog = lazyPage(() => import("./Browser.tsx").then((m) => m.MacBrowserDialog));
 const ServerBrowser = lazyPage(() => import("./Browser.tsx").then((m) => m.ServerBrowser));
 const AgentBrowserPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.AgentBrowserPage));
-const BrowserSitesPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.BrowserSitesPage));
-const HomeIpPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.HomeIpPage));
+const ResidentialIpPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.ResidentialIpPage));
 const SignOutSitesPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.SignOutSitesPage));
 const HireBot = lazyPage(() => import("./HireBot.tsx").then((m) => m.HireBot), <PageSkeleton kind="hire" />);
 const IssuesPage = lazyPage(() => import("./Issues.tsx").then((m) => m.IssuesPage), <IssuesSkeleton />);
@@ -7055,7 +7054,7 @@ export function App() {
       // The sites that go out through another exit and the sites signed out after each task: lists that grow, so each
       // a page of its own inside Agent browser.
       browser: server && has("browser", caps)
-        ? [{ id: "home-ip" as const, label: tr("Home IP") }, { id: "browser-sites" as const, label: tr("Network exit per site") }, { id: "browser-signout" as const, label: tr("Sign out after each chat") }]
+        ? [{ id: "residential-ip" as const, label: tr("Residential IP") }, { id: "browser-signout" as const, label: tr("Sign out after each chat") }]
         : [],
     },
   );
@@ -7635,16 +7634,14 @@ export function App() {
       case "browser":
         return server ? (
           <>
-            <AgentBrowserPage onOpenLive={() => (closeSettings(), setBrowserOpen({}))} onSites={() => setSettings("browser-sites")} onSignOut={() => setSettings("browser-signout")} onHomeIp={() => setSettings("home-ip")} />
+            <AgentBrowserPage onOpenLive={() => (closeSettings(), setBrowserOpen({}))} onSignOut={() => setSettings("browser-signout")} onResidential={() => setSettings("residential-ip")} />
             <YourChrome />
           </>
         ) : (
           <MacBrowserDialog onClose={closeSettings} onDone={flash} />
         );
-      case "browser-sites":
-        return <BrowserSitesPage flash={flash} />;
-      case "home-ip":
-        return <HomeIpPage flash={flash} />;
+      case "residential-ip":
+        return <ResidentialIpPage flash={flash} />;
       case "browser-signout":
         return <SignOutSitesPage flash={flash} />;
     }
@@ -8079,8 +8076,7 @@ export function App() {
         else if (id === "passwords") PasswordsPage.preload();
         else if (id === "secrets") SecretsPage.preload();
         else if (id === "browser") AgentBrowserPage.preload();
-        else if (id === "browser-sites") BrowserSitesPage.preload();
-        else if (id === "home-ip") HomeIpPage.preload();
+        else if (id === "residential-ip") ResidentialIpPage.preload();
         else if (id === "browser-signout") SignOutSitesPage.preload();
         else if (id === "webhooks") WebhooksPane.preload();
         else if (id === "places" || id === "network") EnvironmentsPage.preload();
