@@ -689,14 +689,14 @@ export function moveItems(person: string, from: unknown, ids: unknown, to: unkno
       {
         kind: it.kind,
         title: it.title,
-        urls: it.urls,
-        folder: it.folder ?? '',
-        username: (s.username as string | undefined) ?? '',
-        password: (s.password as string | undefined) ?? '',
-        otp: (s.otp as string | undefined) ?? '',
-        notes: (s.notes as string | undefined) ?? '',
-        card: (s.card as Card | undefined) ?? null,
-        passkey: (s.passkey as Passkey | undefined) ?? null,
+        urls: it.urls.length ? it.urls : undefined,
+        folder: it.folder,
+        username: s.username,
+        password: s.password,
+        otp: s.otp,
+        notes: s.notes,
+        card: s.card,
+        passkey: s.passkey,
       },
       it.source,
       now,
@@ -960,7 +960,7 @@ export function importItems(person: string, slug: unknown, items: ImportedItem[]
       continue;
     }
     try {
-      applyItem(person, v, { kind: it.kind, title: it.title, urls: it.urls, folder: it.folder ?? '', username: it.username ?? '', password: it.password ?? '', otp: it.totp ?? '', notes: it.notes ?? '', card: it.card ?? null }, key, Date.now());
+      applyItem(person, v, { kind: it.kind, title: it.title, urls: it.urls.length ? it.urls : undefined, folder: it.folder, username: it.username, password: it.password, otp: it.totp, notes: it.notes, card: it.card }, key, Date.now());
       if (had) updated++;
       else added++;
     } catch {
