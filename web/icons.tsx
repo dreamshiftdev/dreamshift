@@ -12,6 +12,23 @@ function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
 }
 
 export const I = {
+  // A computer's platform (Settings › Your computer, Passwords and keys › Devices): the Apple mark, Windows' four panes, a screen for Linux.
+  apple: () => (
+    <Svg>
+      <path fill="currentColor" stroke="none" d="M16.4 12.6c0-2.4 2-3.5 2-3.6-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9-.7 0-1.9-.9-3.1-.8-1.6 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7c1.3 0 2.1-1.1 2.8-2.3.9-1.3 1.3-2.6 1.3-2.6s-2.4-1-2.4-3.7zM14.2 5.6c.6-.8 1.1-1.9 1-3-.9 0-2.1.6-2.7 1.4-.6.7-1.1 1.8-1 2.8 1 .1 2.1-.5 2.7-1.2z" />
+    </Svg>
+  ),
+  windows: () => (
+    <Svg>
+      <path d="M3 5.5 10.5 4.4v7.1H3zM13.5 4 21 3v8.5h-7.5zM3 12.5h7.5v7.1L3 18.5zM13.5 12.5H21V21l-7.5-1z" />
+    </Svg>
+  ),
+  monitor: () => (
+    <Svg>
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20h8M12 16v4" />
+    </Svg>
+  ),
   // Keycap glyphs (<Kbd>, web/ui/parts.tsx): the Mac's modifier and named keys, drawn to sit next to a letter.
   keyShift: () => (
     <Svg size={12}>
@@ -168,24 +185,6 @@ export const I = {
     <Svg size={14}>
       <rect x="6" y="2" width="12" height="20" rx="2.5" />
       <path d="M11 18h2" />
-    </Svg>
-  ),
-  // A computer's platform in Settings › Passwords and keys › Devices (PasswordVaults.tsx): 14px.
-  apple: () => (
-    <Svg size={14}>
-      <path d="M12 7.5c-1.3-1-2.6-1.2-3.8-.8C5.9 7.4 4.6 10 5.2 13.4c.5 3 2.3 6.6 4.4 6.6.9 0 1.4-.5 2.4-.5s1.5.5 2.4.5c1.5 0 2.8-2 3.6-4.1-1.6-.8-2.5-2.2-2.5-3.9 0-1.5.7-2.7 1.9-3.5-.8-1.1-2-1.6-3.2-1.6-.9 0-1.6.3-2.2.6z" />
-      <path d="M12 7c0-2 1.2-3.6 3-4" />
-    </Svg>
-  ),
-  windows: () => (
-    <Svg size={14}>
-      <path d="M3.5 5.6 10.5 4.6v6.9h-7zM13.5 4.2l7-1v8.3h-7zM3.5 14.5h7v6.9l-7-1zM13.5 14.5h7v8.3l-7-1z" />
-    </Svg>
-  ),
-  monitor: () => (
-    <Svg size={14}>
-      <rect x="3" y="4" width="18" height="12" rx="2" />
-      <path d="M8 20h8M12 16v4" />
     </Svg>
   ),
   /** Not linked (with the phone): a broken chain. */
