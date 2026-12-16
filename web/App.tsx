@@ -633,9 +633,9 @@ export function App() {
   useEffect(() => saveWaiting(waiting), [waiting]);
   // A start whose answer got lost but that did start shows in the list: its draft waits no more (#2973).
   useEffect(() => setWaiting((list) => notStarted(list, (id) => serverTasks.some((t) => t.id === id))), [serverTasks]);
-  // Starts not through yet (their project): a reload now puts the text back under New task, not under a task that
+  // Starts not through yet (their project and schedule): a reload now puts the draft back under New task, not under a task that
   // may never exist (keepDraft, #2976).
-  const starting = useRef(new Map<string, string | null>());
+  const starting = useRef(new Map<string, Pick<Draft, 'project' | 'repeat'>>());
   const takeDraft = useCallback((draft: Draft) => {
     setWaiting((list) => list.filter((d) => d !== draft));
   }, []);
@@ -1959,19 +1959,19 @@ export function App() {
   }, [flash]);
   // New task: it shows, opens and has its message at once; the service makes it in the background (instant UI).
   const startTask = useCallback(
-    ({ task: t, text, create, voice, project, folder, files }: NewTask) => {
+    ({ task: t, text, create, voice, project, folder, files, repeat }: NewTask) => {
       setCreating(false);
       if (!hasChat(t.id)) storeChat(t.id, []);
       setTab("working");
       openOnSelect.current = t.id;
       setSelected(t.id);
       noteSent();
-      starting.current.set(t.id, project ?? null);
+      starting.current.set(t.id, { project: project ?? null, ...(repeat ? { repeat } : {}) });
       // `id`: the start may have gone through (its answer got lost): Start again sends the same id (#2973).
       // With its uploaded files (#2970): the text's "[image #n]" keeps its file.
       const bringBack = async (error?: string, pickedFolder?: string, id?: string) => {
         const back = text ? await (files ?? Promise.resolve([])).catch(() => []) : [];
-        if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, ...(back.length ? { files: back } : {}), error, ...(id ? { id } : {}) }]);
+        if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, ...(back.length ? { files: back } : {}), ...(repeat ? { repeat } : {}), error, ...(id ? { id } : {}) }]);
         else if (error) flash(error); // Voice only: there are no words to recover.
         setCreating(true);
       };
@@ -3862,10 +3862,10 @@ export function App() {
   const keepDraft = useCallback((taskId: string, text?: string) => {
     const t = text?.trim();
     if (!t) return;
-    if (starting.current.has(taskId)) {
+    const start = starting.current.get(taskId);
+    if (start) {
       // A start still on its way (the page goes): under New task, with its id. Written now, the page may not draw again.
-      const project = starting.current.get(taskId) ?? null;
-      const d: Draft = { text: t, project, id: taskId };
+      const d: Draft = { text: t, ...start, id: taskId };
       saveWaiting(rescueStart(readWaiting(), d));
       setWaiting((list) => rescueStart(list, d));
       return;
