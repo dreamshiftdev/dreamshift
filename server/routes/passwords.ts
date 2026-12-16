@@ -36,7 +36,7 @@ import { fromThisMachine } from '../identity.ts';
 import { broadcast } from '../store.ts';
 import { callerComputer, computerPlatform, execOnMac, macAutoRuns, pairedComputers, resolveMac } from '../macchannel.ts';
 import { needsSwitch } from '../../web/bindswitch.ts';
-import { computersOf, macLinked, phoneKeyOf, vaultsOf } from '../sitelogins.ts';
+import { computersOf, keyAfterSwitch, macLinked, phoneKeyOf, vaultsOf } from '../sitelogins.ts';
 import { keyCode } from '../sealed.ts';
 import { macHasCap } from '../macchannel.ts';
 import { computerTrusted } from '../loginsonmac.ts';
@@ -130,10 +130,18 @@ const fileOf = async (ctx: Ctx, p: string, body: Record<string, unknown>) => {
  *  waits until the phone has them too); `bound`: its key lives with Taskdesk's signed helper (a Mac); `trusted`: its
  *  approvals count now (loginsonmac.ts computerTrusted); `here`: the request came from it (`callerComputer`);
  *  `switchKey`: it still needs the one-time switch to the bound key (web/bindswitch.ts, the phones' notice). */
-function computersView(p: string, here: string[]) {
+export function computersView(p: string, here: string[]) {
   const vaults = overviewOf(p);
   const paired = isServer() ? pairedComputers(p || null) : [];
-  return computersOf(p).map((m) => {
+  // Pairing moves the newly signed key to the end of the list. Never let the old
+  // file key take its place in the dialog or trigger another switch after pairing.
+  const keys = computersOf(p);
+  const replaced = new Map(keys.map((m) => {
+    const next = keyAfterSwitch(p, m);
+    return [m, next && m.node && next.node && next.node !== m.node ? undefined : next];
+  }));
+  const replacements = new Set(replaced.values());
+  return keys.filter((m) => !replaced.get(m)).map((m) => {
     const code = keyCode(m.publicKey);
     const node = paired.find((x) => x.id === m.node) ?? (!m.node ? paired.find((x) => x.primary) : undefined);
     const c = {
@@ -146,6 +154,8 @@ function computersView(p: string, here: string[]) {
       linked: macLinked(p, m.publicKey),
       toShare: macShareNeeds(p, m).length,
       bound: m.bound === true,
+      // Resume at the phone step even if the app closed after Touch ID.
+      switchKey: replacements.has(m) && !!phoneKeyOf(p) && !m.signature,
       onlyHere: vaults.filter((v) => !v.onPhone && v.onComputers.length === 1 && v.onComputers[0] === code).length,
       platform: m.platform ?? 'mac',
       store: m.store ?? null,
