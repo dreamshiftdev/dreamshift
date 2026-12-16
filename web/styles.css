@@ -432,11 +432,11 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 .limit-banner-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .srow.moved:not(.sel) { opacity: .55; }
 /* Row actions on hover at the row's right: Archive, Remind, ⋯ (the row menu, with Pin). */
-.srow-acts { position: absolute; top: 6px; right: 8px; display: none; gap: 2px; }
+.srow-acts { position: absolute; top: 6px; right: 8px; display: none; gap: 2px; padding-left: 2px; border-radius: var(--radius-xs); background: var(--acts-bg, var(--sidebar-hover)); }
 .srow:hover .srow-acts { display: inline-flex; }
 .srow:hover .srow-tm { visibility: hidden; }
-.srow-pin { position: static; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--ink-muted); background: var(--surface); }
-.srow-pin:hover { color: var(--ink); background: var(--surface-hover); }
+.srow-pin { position: static; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--ink-muted); background: none; }
+.srow-pin:hover { color: var(--ink); background: var(--surface); }
 .srow-pin.on { color: var(--action); }
 .srow-pin.on svg { transform: rotate(45deg); }
 .srow:hover .srow-title { padding-right: 0; }
@@ -1803,7 +1803,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .phone .phone-seg button.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgb(var(--ink-rgb) / 0.14); }
   .phone .phone-seg .n { font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
   .phone .side-list { margin: 9px 15px 11px; padding: 1px; flex: 1; overflow-y: auto; }
-  .phone .side-list > .srow { position: relative; min-height: 52px; padding: 9px 34px 9px 14px; gap: 12px; border-radius: 0; background: var(--surface); }
+  .phone .side-list > .srow { position: relative; min-height: 52px; padding: 9px 34px 9px 14px; gap: 12px; border-radius: 0; background: var(--surface); --acts-bg: var(--surface); }
   .phone .side-list > .srow:first-child { border-radius: 12px 12px 0 0; }
   .phone .side-list > .srow:last-child { border-radius: 0 0 12px 12px; }
   .phone .side-list > .srow:only-child { border-radius: 12px; }
@@ -2276,7 +2276,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .star-tick label { font: inherit; font-weight: 400; color: inherit; cursor: pointer; }
 
 /* Priority tasks (web/priority.ts): an amber edge and ⚡ in the list, the pop-up over other tasks (Peek.tsx). */
-.srow.prio { position: relative; background: var(--prio-soft); }
+.srow.prio { position: relative; background: var(--prio-soft); --acts-bg: var(--prio-soft); }
 .srow.prio::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--prio); }
 .srow-prio { color: var(--warn); margin-right: 4px; font-size: var(--fs-xs); }
 .srow-prio-left { margin-left: 6px; color: var(--warn); font-size: var(--fs-2xs); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -3096,10 +3096,6 @@ a.ib-at:hover { text-decoration: underline; }
 :root[data-dev="0"] .dev-only { display: none !important; }
 /* Right-click menu of a session row (web/RowMenu.tsx). */
 .row-menu-form { display: flex; flex-direction: column; gap: 2px; }
-/* Unread (web/unread.ts): the title in bold, like a WhatsApp chat with news. */
-.srow.unread .srow-title { font-weight: 700; }
-.phone .srow.unread .srow-title { font-weight: 800; }
-
 /* Import from your computer (web/ImportComputer.tsx): the tick box with its key, and the bar under the list. */
 .import-tick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .import-tick-key { cursor: pointer; }

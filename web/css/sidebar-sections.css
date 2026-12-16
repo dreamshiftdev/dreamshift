@@ -37,8 +37,8 @@
 .side-drawer-list .srow { padding: 5px 8px; }
 .side-drawer-list .srow-title { font-weight: 400; color: var(--ink-muted); }
 .srow.sel { z-index: 1; }
-.srow.sel:not(.prio, .offer) { background: var(--sidebar-sel); }
-.srow.sel .srow-title { font-weight: 600; }
+.srow.sel:not(.prio, .offer) { background: var(--sidebar-sel); --acts-bg: var(--sidebar-sel); }
+.srow.sel .srow-title { font-weight: 500; }
 .srow-selection { position: absolute; inset: 0; border: 1px solid var(--ink-faint); border-radius: inherit; pointer-events: none; }
 .side-drawer-list .srow.sel .srow-title { color: var(--ink); }
 .side-drawer-empty { padding: 4px 8px 6px; font-size: var(--fs-xs); color: var(--ink-faint); }
@@ -93,7 +93,7 @@
 .bots-group-head.has-acts > button { flex: 1; }
 .bots-unit-headrow .bots-unit-head { padding-right: 64px; }
 .bots-unit-headrow:hover .bots-unit-money, .bots-unit-headrow.acting .bots-unit-money { visibility: hidden; }
-.bots-group-head .folder-acts, .bots-unit-headrow .folder-acts { top: calc(50% - 3px); }
+.bots-group-head .folder-acts, .bots-unit-headrow .folder-acts { top: calc(50% - 3px); --acts-bg: var(--bg); }
 .side-actions.compact .side-item { padding: 0 8px; }
 /* Inbox and To-dos above Search and New task. */
 .side-actions.compact > .side-search, .side-actions.compact > .side-new { margin-top: 6px; }

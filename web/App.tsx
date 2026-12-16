@@ -224,6 +224,17 @@ import { badgeClass } from "./ui/classes.ts";
 import { lazyPage, PageSkeleton } from "./lazypage.tsx";
 import { inDemo, LEAVE_DEMO_EVENT, OPEN_TASK_EVENT } from "./demolink.ts";
 
+// While the sidebar glides in or out (⌘B): its content keeps the width the column had open (css/sidebar-toggle.css). A
+// class on the body, not on .app, whose className React sets on every render.
+let sideGlideTimer: ReturnType<typeof setTimeout> | undefined;
+const sideGlide = () => {
+  const w = document.querySelector<HTMLElement>(".app > .side")?.getBoundingClientRect().width ?? 0;
+  if (w > 0) document.documentElement.style.setProperty("--side-glide-w", `${w}px`);
+  document.body.classList.add("side-anim");
+  clearTimeout(sideGlideTimer);
+  sideGlideTimer = setTimeout(() => document.body.classList.remove("side-anim"), 320);
+};
+
 // Opened on demand (web/lazypage.tsx): not part of the start bundle.
 const DesignGallery = lazyPage(() => import("./DesignGallery.tsx").then((m) => m.DesignGallery));
 const VoicePage = lazyPage(() => import("./VoiceSettings.tsx").then((m) => m.VoicePage));
@@ -1360,7 +1371,10 @@ export function App() {
   const [myTodoCount, setMyTodoCount] = useState<number | null>(null);
   // The sidebar: ⌘B or the button top left hides it, like Claude's; the choice is kept per device.
   const [sideOff, setSideOff] = useState(() => store.get("sideOff") === "1");
-  const toggleSide = useCallback(() => setSideOff((v) => { store.set("sideOff", v ? "0" : "1"); return !v; }), []);
+  const toggleSide = useCallback(() => {
+    sideGlide();
+    setSideOff((v) => { store.set("sideOff", v ? "0" : "1"); return !v; });
+  }, []);
   // Artifact previews next to the chat: one per task, kept when the person switches to another task and back,
   // and kept over a reload. Other tasks' panes stay mounted (hidden), so scroll and page state survive.
   // Closing one keeps its address (`closed`), so V or ⌘K "Local browser" opens it again;
@@ -8252,6 +8266,8 @@ export function App() {
               );
             })()}
           </span>
+          {/* Unread: a dot after the title, before the fixed columns so timers line up; the title keeps its weight. */}
+          {boldRow(t, pinWho(), t.id === rowSel) && <span className="srow-dot" role="img" aria-label={tr("Unread")} />}
           {mp && who === "all" && t.owner && (!botsMode || theirs) && (
             <span className="srow-col srow-own">
               <Avatar person={t.owner} size={18} title={theirs ? personName(t.owner) : tr("You")} />
@@ -8551,8 +8567,14 @@ export function App() {
             sel={todosPage && !creating}
             listen={(!todosPage || (phone && phoneTab === "todos")) && !sideSplit}
           />}
+          {!phone && !botsShown && (
+            // With Bots off (a feature flag) Chats is the only view: no Chats/Bots switch, the filter sits by the search.
+            <span className="side-sort-slot">
+              <SideSort sidebar={sidebarSort} onChange={saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} />
+            </span>
+          )}
         </div>
-        {!phone && (
+        {!phone && botsShown && (
           <div className="seg-row">
             <Segmented
               tabs
@@ -8568,7 +8590,6 @@ export function App() {
                     <>
                       <I.message />
                       {tr("Chats")}
-                      {loaded && byTab.input.length > 0 && <span className="count strong">{byTab.input.length}</span>}
                     </>
                   ),
                 },
@@ -9581,7 +9602,7 @@ export function App() {
       )}
       {/* Last in the window: the dividers' no-drag strips must come after the headers' window-drag areas, or the
           desktop app (Windows above all) gives their top part to moving the window instead of the drag (#1822). */}
-      <Dividers />
+      <Dividers onSideClick={toggleSide} />
     </div>
     </TaskActions.Provider>
   );
