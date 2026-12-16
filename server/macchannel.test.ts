@@ -604,19 +604,17 @@ test('a logins helper replaced while the channel stays: the next stats carry its
   assert.equal(mc.macHasCap('ann', 'logins-mint'), false);
   const fired: (string | null)[] = [];
   const off = mc.onMacCaps((p) => void fired.push(p));
+  // Unchanged caps first: no hook (the channel keeps the order, so the one call below proves it).
+  await agent._sendStats();
   // install.sh swaps the signed helper without a service restart: a new file whose pubkey says it mints.
   const helper = path.join(dir, 'taskdesk-logins');
   fs.writeFileSync(helper, '#!/bin/sh\necho \'{"publicKey":"x","bound":true,"canBind":false,"keep":true}\'\n', { mode: 0o755 });
   const saved = process.env.TASKDESK_LOGINS_HELPER;
   process.env.TASKDESK_LOGINS_HELPER = helper;
   try {
-    agent._sendStats();
+    await agent._sendStats();
     await until('logins-mint in the caps', () => mc.macHasCap('ann', 'logins-mint'));
-    assert.deepEqual(fired, ['ann']);
-    // Unchanged caps: no hook again.
-    agent._sendStats();
-    await new Promise((r) => setTimeout(r, 300));
-    assert.deepEqual(fired, ['ann']);
+    assert.deepEqual(fired, ['ann'], 'once, for the change only');
   } finally {
     off();
     if (saved === undefined) delete process.env.TASKDESK_LOGINS_HELPER;
