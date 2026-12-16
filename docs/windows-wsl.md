@@ -18,10 +18,10 @@ Keep the code in Ubuntu's own folders (`~/…`), not under `/mnt/c/…`: there, 
 
 ```bash
 sudo apt update
-sudo apt install -y git jq build-essential
+sudo apt install -y git jq build-essential python3
 ```
 
-`build-essential` is needed because `pnpm install` builds `node-pty` from source (it has no ready-made build for Linux). One of the tests needs `jq`.
+`pnpm install` builds `node-pty` from source on Linux: `build-essential` supplies make and a C++ compiler, and `python3` supplies Python for the build. One of the tests needs `jq`. Install these in Ubuntu, not in PowerShell.
 
 Install nvm as [its README](https://github.com/nvm-sh/nvm#installing-and-updating) says, then close and open the terminal again.
 
@@ -35,11 +35,12 @@ git clone https://github.com/taskdeskdev/taskdesk && cd taskdesk
 nvm install        # the Node version in .nvmrc
 node -v            # must be 22.18 or newer
 corepack enable    # pnpm, in the version package.json names
+pnpm --version     # should match packageManager in package.json
 pnpm install
 pnpm build         # the web UI into dist/
 ```
 
-If corepack asks to download pnpm, answer `Y`.
+If corepack asks to download pnpm, answer `Y`. If the dependency install fails while building `node-pty`, check the tools with `python3 --version`, `make --version` and `g++ --version`. If a test cannot find `jq`, check `jq --version`. The pnpm version should match `packageManager` in [package.json](../package.json). If Node is too old, run `nvm install` and `nvm use` again inside the checkout.
 
 To edit from Windows, run `code .` in the folder: VS Code opens it through its WSL extension.
 
@@ -84,4 +85,4 @@ pnpm typecheck
 pnpm test          # a minute or two
 ```
 
-CI runs both on every pull request. A test that fails before you changed anything is a setup problem, not your change: search the issues for its name.
+CI runs both on every pull request. If a test fails before you change anything, record the failing test and error. Check the tools in step 2 and search the issues for the test name; a failure on an unchanged checkout may be a setup problem or an existing bug.
