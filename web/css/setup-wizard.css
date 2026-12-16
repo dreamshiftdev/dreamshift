@@ -20,7 +20,7 @@
 .wz-agent-btn { height: 28px; padding: 0 10px; font-size: var(--fs-xs); font-weight: 500; gap: 6px; white-space: nowrap; pointer-events: auto; -webkit-app-region: no-drag; }
 .wz-agent-btn svg { width: 13px; height: 13px; opacity: 0.75; }
 .wz-agent-box { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px; border-radius: var(--radius-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
-.wz-agent-box-text { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--fs-xs); line-height: 1.45; color: var(--ink-muted); }
+.wz-agent-box-text { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--ink-muted); }
 .wz-agent-box-text svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--ink-muted); }
 .wz-agent-box-text b { color: var(--ink); font-weight: 600; }
 @media (max-width: 480px) {
@@ -98,8 +98,8 @@
 .df { margin: 16px 0 4px; }
 .df-row { display: grid; grid-template-columns: auto minmax(60px, 1fr) auto minmax(60px, 1fr) auto; align-items: center; gap: 10px; }
 .df-node { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 4px; background: transparent; text-align: center; min-width: 96px; }
-.df-node b { font-size: var(--fs-sm); font-weight: 600; color: var(--ink); letter-spacing: -0.01em; }
-.df-node small { color: var(--ink-muted); font-size: var(--fs-xs); }
+.df-node b { font-size: var(--fs-md); font-weight: 600; color: var(--ink); letter-spacing: -0.01em; }
+.df-node small { color: var(--ink-muted); font-size: var(--fs-sm); }
 .df-icons { position: relative; display: inline-flex; gap: 6px; align-items: center; justify-content: center; height: 34px; padding: 0 11px; border-radius: var(--radius-md); background: var(--surface-hover); color: var(--ink); }
 .df-icons svg { width: 17px; height: 17px; }
 .df-node.main { min-width: 132px; padding: 14px 20px; border-radius: var(--radius-lg); background: var(--surface-hover); color: var(--ink); border: 1px solid var(--line); }
@@ -107,13 +107,13 @@
 .df-node.main .df-icons { width: 32px; height: 32px; padding: 0; border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line-soft); }
 .df-live { position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 3px color-mix(in srgb, var(--live) 28%, transparent); animation: df-pulse 2s ease-in-out infinite; }
 .df-link { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
-.df-link small { display: inline-flex; align-items: center; gap: 3px; color: var(--ink-muted); font-size: var(--fs-xs); white-space: nowrap; }
-.df-link small svg { width: 11px; height: 11px; }
+.df-link small { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-muted); font-size: var(--fs-sm); white-space: nowrap; }
+.df-link small svg { width: 12px; height: 12px; }
 .df-track { position: relative; display: block; width: 100%; height: 1.5px; background: var(--line); overflow: visible; }
 .df-track i { position: absolute; top: -2.25px; left: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--live); animation: df-go 2.1s linear infinite; }
 .df-link.both .df-track i.back { animation-name: df-back; animation-delay: 1.05s; background: var(--ink-muted); }
-.df figcaption { display: flex; align-items: center; justify-content: center; gap: 5px; margin-top: 12px; color: var(--ink-muted); font-size: var(--fs-xs); }
-.df figcaption svg { width: 12px; height: 12px; }
+.df figcaption { display: flex; align-items: center; justify-content: center; gap: 5px; margin-top: 12px; color: var(--ink-muted); font-size: var(--fs-sm); }
+.df figcaption svg { width: 13px; height: 13px; }
 @keyframes df-go { from { left: 0; opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { left: calc(100% - 6px); opacity: 0; } }
 @keyframes df-back { from { left: calc(100% - 6px); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { left: 0; opacity: 0; } }
 @keyframes df-pulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--live) 0%, transparent); } }
