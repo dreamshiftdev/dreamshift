@@ -62,7 +62,7 @@ import { toolCallsOf } from './toolcalls.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
 import { repeatsAfterCard } from './cardecho.ts';
-import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, onMacReady, spawnOnMac } from './macchannel.ts';
+import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, macStatusOf, onMacReady, spawnOnMac } from './macchannel.ts';
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from './computercua.ts';
 import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
@@ -676,8 +676,10 @@ function resumeAfterMac(taskId: string) {
   void send(taskId, 'Your computer was not connected for a moment (a restart, sleep or a network drop), so the session there stopped. Check where you stopped and continue.', 'continue', 'system').finally(() => macResuming.delete(taskId));
 }
 
-onMacReady((person) => {
-  clearClosing(person);
+onMacReady((person, macId) => {
+  // Chats run on the default computer only: another one that connects ends no wait.
+  if (macId === macStatusOf(person).paired?.id) clearClosing(person);
+  if (!macConnected(person)) return;
   for (const t of listTasks()) if (t.macWait && (t.owner ?? null) === person) setTimeout(() => resumeAfterMac(t.id), 3000).unref();
 });
 
@@ -706,7 +708,7 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   if (!mac) return null;
   const busy = busyReason(placementDeps.load());
   if (mode === 'busy' && !busy && !task.placeWait) return { where: 'server', reason: 'the server has room' };
-  const st = macStatus(person);
+  const st = macStatusOf(person);
   const there = listTasks().filter((t) => (t.owner ?? null) === person && t.status !== 'archived' &&
     (placing.get(t.id)?.reserved || (t.place === MAC_PLACE && (t.busy || running.has(t.id))))).length;
   const noRoom = closingNow(person) ? 'you are closing your computer' : macRoom({ paired: true, online: st.online, canSpawn: macCanSpawn(person), memAvailableMb: st.info?.memAvailableMb, memTotalMb: st.info?.memTotalMb, cpuPct: st.info?.cpuPct, load: st.info?.load, cpus: st.info?.cpus, tasks: there, maxTasks: macTasksOf(settings.macTasks) });
@@ -2892,7 +2894,7 @@ async function codexAwayFor(task: Task, op: string): Promise<CodexAway | null> {
   }
   if (isMacPlace(place)) {
     const person = task.owner ?? null;
-    const info = macStatus(person).info;
+    const info = macStatusOf(person).info;
     if (!info) throw new Error(`${place.name} is not connected.`);
     if (!info.caps.includes('mcp-relay') || !info.port) throw new Error(`Update Taskdesk on ${place.name}: its version cannot pass Codex's Taskdesk tools to the server yet.`);
     const cwd = op === 'turn' ? await prepareMacFolder(person, task.id, task.cwd, log) : macCwd(person, task.cwd);
@@ -3897,7 +3899,7 @@ function agentCommand(task: Task, flavor: AcpFlavor, provider: Provider) {
  */
 async function computerAcp(task: Task, place: Place, flavor: AcpFlavor, provider: Provider) {
   const person = task.owner ?? null;
-  const info = macStatus(person).info;
+  const info = macStatusOf(person).info;
   if (!info) throw new Error(`${place.name} is not connected.`);
   if (!info.caps.includes('mcp-relay') || !info.port) throw new Error(`Update Taskdesk on ${place.name}: its version cannot pass ${flavor.name}'s Taskdesk tools to the server yet.`);
   const log = (text: string) => addEvent(task.id, { kind: 'status', text });
