@@ -310,6 +310,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     try {
       let m = model;
       if (!m?.active && app?.serverSetupStart) {
+        resumed.current = true;
         m = await app.serverSetupStart();
         setModel(m);
       }
