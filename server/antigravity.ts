@@ -28,6 +28,17 @@ export function agySupportsSteer(initRes: unknown): boolean {
   return major > 1 || (major === 1 && minor >= 5);
 }
 
+/** Whether a steering `session/prompt` rejection means the agent declined concurrent steering (safe to fall back to
+ *  next-turn queueing) rather than a real turn failure (auth expiry, quota limit, or process exit). */
+export function isAcpSteerDeclined(err: unknown): boolean {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  const msg = typeof e?.message === 'string' ? e.message : String(err ?? '');
+  if (NOT_SIGNED_IN.test(msg) || GOOGLE_VERIFICATION.test(msg)) return false;
+  if (/quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED|rate.?limit|ended \(|ENOENT|exit \d+/i.test(msg)) return false;
+  if (e?.code === -32601) return true;
+  return /busy|in progress|already running|active prompt|concurrent|not supported|cannot steer|method not found|unknown method|invalid request/i.test(msg);
+}
+
 /** Where install-agy.sh puts the pinned CLI: root-owned, so agy's own updater cannot replace it. */
 export const AGY_SYSTEM = '/usr/local/bin/agy';
 
@@ -80,7 +91,8 @@ export const googleModels = <T extends { id: string }>(list: T[]): T[] => list.f
 export const googleUsage = (list: UsageWindow[]): UsageWindow[] => list.filter((u) => /gemini/i.test(u.group));
 
 /** agy says it has no sign-in. */
-export { GOOGLE_VERIFICATION } from '../web/tourSignIn.ts';
+import { GOOGLE_VERIFICATION } from '../web/tourSignIn.ts';
+export { GOOGLE_VERIFICATION };
 export const NOT_SIGNED_IN = /sign in|authentication required|not (logged|signed) in|log in to/i;
 
 /**
@@ -409,9 +421,16 @@ export class Updates {
   /** Thinking chunks since the last other update, and when the first came. */
   private thought = '';
   private thoughtFrom = 0;
+  /** Optional callback fired when all in-flight tool calls finish (step boundary for mid-turn steering). */
+  onStepBoundary?: () => void;
   constructor(sink: Sink, servers: string[] = []) {
     this.sink = sink;
     this.servers = servers;
+  }
+
+  /** Whether any tool call is currently in progress. */
+  get busy(): boolean {
+    return this.calls.size > 0;
   }
 
   /** Text that came since the last tool call and is not in the chat yet (a detach keeps it). */
@@ -481,8 +500,11 @@ export class Updates {
             merged[k] = k === '_meta' && typeof v === 'object' && typeof merged[k] === 'object' ? { ...(merged[k] as object), ...(v as object) } : v;
           }
           u = merged;
-          if (str(u.status) === 'completed' || str(u.status) === 'failed') this.calls.delete(id);
-          else this.calls.set(id, u);
+          const wasOpen = this.calls.has(id);
+          if (str(u.status) === 'completed' || str(u.status) === 'failed') {
+            this.calls.delete(id);
+            if (wasOpen && this.calls.size === 0) this.onStepBoundary?.();
+          } else this.calls.set(id, u);
         }
         const name = str(u.name);
         const ev = toolEvent(u, this.servers);

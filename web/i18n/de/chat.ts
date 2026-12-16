@@ -193,8 +193,13 @@ export const DE_CHAT: Record<string, string> = {
   '{n} replies': '{n} Antworten',
   'Shown now; it reaches the server in the background': 'Wird schon angezeigt; erreicht den Server im Hintergrund',
   'Sending': 'Wird gesendet',
+  'Sending now…': 'Wird jetzt gesendet…',
   'Reads this at the next step.': 'Liest das im nächsten Schritt.',
   'Starts when this turn ends.': 'Startet nach diesem Durchgang.',
+  'Waiting for the next turn.': 'Wartet auf den nächsten Durchgang.',
+  'Stops the current step and sends this now': 'Stoppt den aktuellen Schritt und sendet das jetzt',
+  'Waiting for the next turn. Send now starts a turn with this message at once':
+    'Wartet auf den nächsten Durchgang. „Jetzt senden“ startet sofort einen Durchgang mit dieser Nachricht',
   'Reads this at the next step. Send now stops its current step and sends this at once':
     'Liest das im nächsten Schritt. „Jetzt senden“ stoppt den aktuellen Schritt und sendet es sofort',
   'Starts when this turn ends. Send now stops its current step and sends this at once':

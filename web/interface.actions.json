@@ -118,7 +118,7 @@
     {"id": "msg.fork", "what": "Fork at a message", "find": {"web": "/api/tasks/\\$\\{\\w+\\}/fork`|action\\([^)\\n]*\"fork\"", "ios": "\\b\\w+\\((\\s*[\\w.]+,)?\\s*\"fork\"", "android": "\\b\\w+\\((\\s*[\\w.]+,)?\\s*\"fork\""}, "route": "POST /api/tasks/x/fork", "on": ["web", "ios", "android"], "area": "msg"},
     {"id": "msg.send-now", "what": "Send a queued message now", "find": "send-now", "route": "POST /api/tasks/x/send-now", "on": ["web", "ios", "android"], "area": "msg"},
     {"id": "msg.cancel-queued", "what": "Take back a queued message", "find": "cancel-queued", "route": "POST /api/tasks/x/cancel-queued", "on": ["web", "ios", "android"], "area": "msg"},
-    {"id": "msg.edit-queued", "what": "Edit a queued message (back into the box)", "find": {"*": "back into the reply box"}, "on": ["web"], "why": "later", "area": "msg"},
+    {"id": "msg.edit-queued", "what": "Edit a queued message (back into the box)", "find": {"*": "back into the reply box"}, "on": ["web", "ios", "android"], "area": "msg"},
     {"id": "msg.voice-cancel", "what": "Cancel a transcription", "find": "voice-cancel", "route": "POST /api/tasks/x/voice-cancel", "on": ["web", "ios", "android"], "area": "msg"},
     {"id": "msg.voice-retry", "what": "Transcribe again", "find": "voice-retry", "route": "POST /api/tasks/x/voice-retry", "on": ["web", "ios", "android"], "area": "msg"},
     {"id": "msg.voice-outbox", "what": "A voice message kept offline: retry or delete", "find": {"web": "VoiceOutbox", "ios": "VoiceOutbox", "android": "VoiceOutbox"}, "on": ["web", "ios", "android"], "area": "msg"},

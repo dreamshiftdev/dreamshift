@@ -308,7 +308,9 @@ struct TaskChat: View {
         case let .event(e): EventView(event: e, author: d.authors[e.id], answeredBy: d.answeredBy[e.id], owner: teammate?.name,
                                       sendingNow: sendingNow.contains(e.id),
                                       liveQueue: task?.liveMessages ?? (task?.provider == nil || task?.provider == "claude"),
+                                      busy: task?.busy == true,
                                       sendNow: e.queued == true ? { queuedAction("send-now", e) } : nil,
+                                      editQueued: e.queued == true && e.voice == nil && !(e.text ?? "").isEmpty ? { editQueued(e) } : nil,
                                       cancelQueued: e.queued == true ? { queuedAction("cancel-queued", e) } : nil,
                                       voiceBusy: voiceBusy.contains(e.id),
                                       voiceCancel: { voiceAction("voice-cancel", e) },
@@ -2055,6 +2057,21 @@ struct TaskChat: View {
         }
     }
 
+    /// Edit a queued reply: take it out of the queue and put it back into the reply box.
+    private func editQueued(_ e: ChatEvent) {
+        Haptics.decide()
+        model.hide(e.id)
+        Task {
+            do {
+                try await store.api?.action(taskId, "cancel-queued", body: ["eventId": e.id])
+                restoreDraft(e.text)
+            } catch {
+                self.error = error.localizedDescription
+            }
+            await load()
+        }
+    }
+
     /// A voice bubble's Cancel (it transcribes: the engine stops, the agent gets the audio, the task goes on) or
     /// Transcribe again (it failed, was cancelled or heard nothing): POST voice-cancel / voice-retry {event}, as on the web.
     private func voiceAction(_ name: String, _ e: ChatEvent) {
@@ -2301,11 +2318,14 @@ struct EventView: View {
     var answeredBy: String? = nil
     /// Shared server: the owner of a teammate's task (the cards then speak about them, not "you").
     var owner: String? = nil
-    /// A queued reply (the agent has not read it yet): "Send now" stops the agent's current step, "Cancel" takes it back.
+    /// A queued reply (the agent has not read it yet): "Send now" stops the agent's current step, "Edit" puts it back
+    /// into the reply box, and "Cancel" takes it back.
     /// Send now was tapped on this device (the server's `sendingNow` says the same for every device).
     var sendingNow = false
     var liveQueue = true
+    var busy = true
     var sendNow: (() -> Void)? = nil
+    var editQueued: (() -> Void)? = nil
     var cancelQueued: (() -> Void)? = nil
     /// A voice message on Taskdesk: Cancel while it transcribes, Transcribe again once it failed or heard nothing
     /// (`VoiceBubble.look` decides which); `voiceBusy` while that call runs.
@@ -2386,7 +2406,7 @@ struct EventView: View {
                     }
                     if event.mode == "wait" { Text(tr("Agent waits")).font(.caption).foregroundStyle(Palette.inkFaint) }
                     if let notSent { VoiceNotSent(message: notSent, retry: retry, discard: discard) }
-                    if event.queued == true, !sending { QueuedBar(sendingNow: sendingNow || event.sendingNow == true, liveQueue: liveQueue, sendNow: sendNow, cancel: cancelQueued) }
+                    if event.queued == true, !sending { QueuedBar(sendingNow: sendingNow || event.sendingNow == true, liveQueue: liveQueue, busy: busy, sendNow: sendNow, edit: editQueued, cancel: cancelQueued) }
                 }
                 .opacity(sending ? 0.55 : 1)
                 if author != nil { Spacer(minLength: 48) }
@@ -2447,8 +2467,8 @@ struct EventView: View {
 extension EventView: Equatable {
     static func == (a: EventView, b: EventView) -> Bool {
         a.event == b.event && a.sending == b.sending && a.author == b.author && a.answeredBy == b.answeredBy
-            && a.owner == b.owner && a.sendingNow == b.sendingNow && a.liveQueue == b.liveQueue && a.voiceBusy == b.voiceBusy && a.notSent == b.notSent
-            && (a.sendNow == nil) == (b.sendNow == nil) && (a.cancelQueued == nil) == (b.cancelQueued == nil)
+            && a.owner == b.owner && a.sendingNow == b.sendingNow && a.liveQueue == b.liveQueue && a.busy == b.busy && a.voiceBusy == b.voiceBusy && a.notSent == b.notSent
+            && (a.sendNow == nil) == (b.sendNow == nil) && (a.editQueued == nil) == (b.editQueued == nil) && (a.cancelQueued == nil) == (b.cancelQueued == nil)
             && (a.voiceCancel == nil) == (b.voiceCancel == nil) && (a.voiceRetry == nil) == (b.voiceRetry == nil)
             && (a.retry == nil) == (b.retry == nil) && (a.discard == nil) == (b.discard == nil)
             && (a.fork == nil) == (b.fork == nil) && (a.rewind == nil) == (b.rewind == nil)
@@ -3098,12 +3118,15 @@ enum RemindTime {
 }
 
 
-/// Under a queued reply: when the engine reads it, then Send now (stop the agent's step, deliver now) and Cancel.
+/// Under a queued reply: when the engine reads it, then Send now (stop the agent's step, deliver now), Edit (back into
+/// the reply box), and Cancel.
 struct QueuedBar: View {
     /// Send now was tapped: the agent's step is being stopped; no buttons any more.
     var sendingNow = false
     var liveQueue = true
+    var busy = true
     let sendNow: (() -> Void)?
+    let edit: (() -> Void)?
     let cancel: (() -> Void)?
 
     var body: some View {
@@ -3118,14 +3141,22 @@ struct QueuedBar: View {
 
     private var buttons: some View {
         HStack(spacing: 6) {
-            Text(tr(liveQueue ? "Reads this at the next step." : "Starts when this turn ends."))
-                .font(.caption2).foregroundStyle(Palette.inkFaint)
+            if !busy || !liveQueue {
+                Text(tr(!busy ? "Waiting for the next turn." : "Starts when this turn ends."))
+                    .font(.caption2).foregroundStyle(Palette.inkFaint)
+            }
             if let sendNow {
                 Button(tr("Send now"), action: sendNow)
                     .font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(Palette.surfaceStrong, in: Capsule())
                     .accessibilityHint(tr("Stops the agent's current step and sends this now"))
+            }
+            if let edit {
+                Button(tr("Edit"), action: edit)
+                    .font(.caption).foregroundStyle(Palette.inkMuted)
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .accessibilityHint(tr("Edit: back into the reply box, out of the queue"))
             }
             if let cancel {
                 Button(tr("Cancel"), action: cancel)

@@ -28,7 +28,7 @@ import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setT
 import { ownerName } from '../tools.ts';
 import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName, isServer } from '../mode.ts';
-import { unsupported } from '../engines.ts';
+import { can as engineCan, unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, looksReady, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { askOnCard } from '../cardqaflow.ts';
@@ -417,7 +417,12 @@ const LOCAL_ONLY = 'On a shared server chats run on this server only.';
 function setTaskModel(ctx: Ctx, task: Task, provider: string, model: string, back?: string) {
   const p = getProvider(provider);
   // A model picked by hand (or by the task's agent) wins: Automatic routing ends for this task.
-  updateTask(task.id, { provider: p.id === 'claude' ? undefined : p.id, model, route: null });
+  updateTask(task.id, {
+    provider: p.id === 'claude' ? undefined : p.id,
+    model,
+    route: null,
+    ...(!isRunning(task.id) ? { liveMessages: engineCan(engineOf(p), 'liveMessages') } : {}),
+  });
   activity(task.id, 'provider', `Model: ${modelLabel(p, model)}${back ? `; back to ${back} when it has room` : ''}`, { by: byOf(ctx, task.id) });
 }
 
@@ -1529,7 +1534,12 @@ export function register(router: Router) {
             if (task.route) return json(res, 200, { ok: true });
             const start = autoStart(task.owner ?? currentPerson());
             if (!start) return json(res, 400, { error: 'Automatic needs a subscription that is ready: Claude, ChatGPT (Codex) or Google (Antigravity). Add one in ⇧A.' });
-            updateTask(task.id, { provider: start.provider === 'claude' ? undefined : start.provider, model: start.model, route: { pick: 'pending' } });
+            updateTask(task.id, {
+              provider: start.provider === 'claude' ? undefined : start.provider,
+              model: start.model,
+              route: { pick: 'pending' },
+              ...(!isRunning(task.id) ? { liveMessages: engineCan(engineOf(getProvider(start.provider)), 'liveMessages') } : {}),
+            });
             activity(task.id, 'provider', 'Model: Automatic', { by: byOf(ctx, task.id) });
             return json(res, 200, { ok: true });
           }

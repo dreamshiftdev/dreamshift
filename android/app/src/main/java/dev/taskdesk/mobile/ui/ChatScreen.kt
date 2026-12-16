@@ -802,16 +802,33 @@ fun ChatScreen(
                     },
                 )
             }
-            // A message the agent has not read yet: Send now or take it back (POST send-now / cancel-queued).
+            // A message the agent has not read yet: Send now, Edit (back into the reply box), or Cancel.
             if (e.kind == "user" && e.queued == true && task != null && !archived && !e.id.startsWith("local-")) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                val editableQueued = e.voice == null && !e.text.isNullOrBlank()
                 QueuedBar(
-                    sendingNow = e.id in sendingNow,
-                    liveQueue = task.liveMessages ?: (task.provider == null || task.provider == "claude"),
+                    sendingNow = e.id in sendingNow || e.sendingNow == true,
+                    liveQueue = task.liveMessages
+                        ?: providers.firstOrNull { it.id == (task.provider ?: "claude") }?.caps?.liveMessages
+                        ?: (task.provider == null || task.provider == "claude"),
+                    busy = task.busy == true,
                     enabled = !offline,
                     onSendNow = {
                         sendingNow = sendingNow + e.id
                         actions.act("send-now", mapOf("eventId" to e.id)) { ok -> if (!ok) sendingNow = sendingNow - e.id }
                     },
+                    onEdit = if (editableQueued) {
+                        {
+                            cancelled = cancelled + e.id
+                            actions.act("cancel-queued", mapOf("eventId" to e.id)) { ok ->
+                                if (ok) {
+                                    draft = Drafts.merge(e.text.orEmpty(), draft)
+                                    focusAsk++
+                                } else {
+                                    cancelled = cancelled - e.id
+                                }
+                            }
+                        }
+                    } else null,
                     onCancel = {
                         cancelled = cancelled + e.id
                         actions.act("cancel-queued", mapOf("eventId" to e.id)) { ok -> if (!ok) cancelled = cancelled - e.id }

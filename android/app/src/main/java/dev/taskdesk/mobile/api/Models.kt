@@ -236,6 +236,7 @@ data class ChatEvent(
     val command: String? = null,
     val exitCode: Int? = null,
     val queued: Boolean? = null,
+    val sendingNow: Boolean? = null,
     val uuid: String? = null,
     val act: String? = null,
     val ref: Ref? = null,
@@ -548,7 +549,9 @@ data class ChatEvent(
     val cap: AccountUsage.Cap? = null,
     /** An ACP agent signed in with its plan (Grok Build on SuperGrok or X Premium), signed in or not; null with an API key. */
     val subscription: Boolean? = null,
+    val caps: Caps? = null,
 ) {
+    @Serializable data class Caps(val liveMessages: Boolean? = null)
     /** The accounts listed under the agent (two or more); empty: the agent is its one account. */
     val accountList: List<ProviderUsage> get() = accounts?.takeIf { it.size > 1 }.orEmpty()
 

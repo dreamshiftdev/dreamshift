@@ -76,6 +76,7 @@ enum InterfaceActions {
         "msg.fork",
         "msg.send-now",
         "msg.cancel-queued",
+        "msg.edit-queued",
         "msg.voice-cancel",
         "msg.voice-retry",
         "msg.voice-outbox",

@@ -208,6 +208,8 @@
  "Sending now: the agent's current step is being stopped": "Wird jetzt gesendet: der aktuelle Schritt des Agenten wird gestoppt",
  "Reads this at the next step.": "Liest das im nächsten Schritt.",
  "Starts when this turn ends.": "Startet nach diesem Durchgang.",
+ "Waiting for the next turn.": "Wartet auf den nächsten Durchgang.",
+ "Edit: back into the reply box, out of the queue": "Bearbeiten: zurück ins Eingabefeld, aus der Warteschlange",
  "Queued": "In der Warteschlange",
  "Send now": "Jetzt senden",
  "Stops the agent's current step and sends this now": "Stoppt den aktuellen Schritt des Agenten und sendet das jetzt",
