@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './store.ts';
-import { THINK_MAX, capThought, liveThought, runningThought, thinkingEvent } from './thinking.ts';
+import { THINK_MAX, THINK_PHONE_MAX, capThought, liveThought, runningThought, thinkingEvent } from './thinking.ts';
 import { THINKING_TOOL, toolArgs, toolItem } from '../web/toolitem.ts';
 
 const store = await import('./store.ts');
@@ -131,8 +131,10 @@ test('thinking stays out of bug reports; the phones get it cut', () => {
   const trail = trailOf(store.getEvents(t.id)).join('\n');
   assert.ok(!/Thinking|secret plan/.test(trail), trail);
   assert.match(trail, /tool Bash/);
-  const slim = slimEvents(store.getEvents(t.id))[0] as { result?: string; act?: string; kv?: unknown[] };
+  const slim = slimEvents(store.getEvents(t.id))[0] as { result?: string; act?: string; kv?: unknown[]; item?: { type?: string; text?: string } };
   assert.equal(slim.act, 'think');
   assert.ok(slim.result!.length <= 8001);
+  assert.equal(slim.item?.type, 'reasoning');
+  assert.equal(slim.item?.text?.length, THINK_PHONE_MAX, 'the typed thought is cut at the phone cap, not the output cap');
   assert.deepEqual(slim.kv, []);
 });

@@ -341,8 +341,8 @@ export function slimEvents(list: ChatEvent[], opts: WithItemsOptions = {}) {
   // Rewound events (`hidden`) are gone from the conversation: the web hides them too.
   const visible = list.filter((e) => !(e as { hidden?: boolean }).hidden);
   // The typed item (shared/items/chatitem.ts) next to the older fields, made from the whole event with `requestStatus`
-  // and `keep` computed across the list; outputs as short as the phone's result.
-  const enriched = withItems(visible, { ...opts, outputMax: RESULT_MAX });
+  // and `keep` computed across the list; outputs as short as the phone's result, thoughts as long as its cut thought.
+  const enriched = withItems(visible, { ...opts, outputMax: RESULT_MAX, thinkMax: THINK_PHONE_MAX });
   return enriched.map((e) => {
     const slim = slimEvent(e);
     return e.item ? { ...slim, item: e.item } : slim;
