@@ -3224,7 +3224,7 @@ private struct HistorySearch: View {
             List(tasks.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }) { task in
                 Button(task.title) { dismiss(); open(task.id) }
             }
-            .searchable(text: $query)
+            .resettableSearchable(text: $query)
             .navigationTitle(tr("Chats"))
         }
     }

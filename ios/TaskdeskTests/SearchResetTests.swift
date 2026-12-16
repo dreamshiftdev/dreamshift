@@ -13,6 +13,20 @@ final class SearchResetTests: XCTestCase {
         XCTAssertEqual(reset.token, before &+ 1)
     }
 
+    /// Keeps direct `.searchable` out of iOS pages: every page must use `.resettableSearchable` (SearchReset.swift)
+    /// so search is dismissed on tab/posture resets and page disappear (#2712).
+    func testEverySearchablePageUsesResettableSearchable() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Taskdesk")
+        let files = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" && $0.lastPathComponent != "SearchReset.swift" }
+        for file in files {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertFalse(source.contains(".searchable("),
+                           "\(file.lastPathComponent) uses .searchable instead of .resettableSearchable")
+        }
+    }
+
     func testDismissSearchWalksNestedTabAndNavControllers() {
         final class FakeSearchController: UISearchController {
             var activeFlag = true
