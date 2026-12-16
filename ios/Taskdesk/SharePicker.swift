@@ -101,7 +101,7 @@ struct SharePicker: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(Palette.bg)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: tr("Search chats"))
+            .resettableSearchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: tr("Search chats"))
             .navigationTitle(tr("Share to…"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel"), action: cancel) } }

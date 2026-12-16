@@ -502,7 +502,7 @@ struct IssuesView: View {
         .scrollContentBackground(.hidden)
         .background(Palette.bg)
         .listRowSpacing(8)
-        .searchable(text: $query, prompt: tr("Search to-dos"))
+        .resettableSearchable(text: $query, prompt: tr("Search to-dos"))
         .refreshable { await store.refresh() }
         .navigationTitle(tr("To-dos"))
         .onChange(of: groupRaw) { _, _ in showOlder = false }

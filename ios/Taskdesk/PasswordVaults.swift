@@ -463,7 +463,7 @@ struct PwVaultView: View {
                 } footer: { Text(tr("Agents and your phone keep using it under its id {id}.", ["id": v.slug])) }
             }
         }
-        .searchable(text: $query)
+        .resettableSearchable(text: $query)
         .navigationTitle(vault?.name ?? "")
         .onAppear { s.appeared() }
         .onDisappear { s.disappeared() }

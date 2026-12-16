@@ -147,8 +147,9 @@ struct TaskListView: View {
     private func unpinned(_ l: [TaskItem]) -> [TaskItem] { l.filter { !store.isOffered($0) && (pins.isEmpty || !store.isPinned($0)) } }
     private var taskOpen: Bool { selected != nil }
 
-    /// The To-dos tab: the board (Issues.swift) while the server has it, else the plain list.
-    private var todosTab: MainTab { store.issueList != nil ? .issues : .todos }
+    /// The To-dos tab: one stable tab identity (`MainTab.todos`) for both IssuesView and the plain list so loading
+    /// `store.issueList` never tears down and recreates the tab's NavigationStack inside UITabBarController.
+    private var todosTab: MainTab { .todos }
 
     var body: some View {
         // The tab bar's own taps go through this binding (a tab switched in code does not): only they tick.
@@ -165,18 +166,19 @@ struct TaskListView: View {
                     .tabItem { Label { Text(tr("Bots")) } icon: { BotTabIcon.image } }
                     .tag(MainTab.bots)
             }
-            // To-dos: the board and list of Issues.swift while the server has it, else the plain list (older servers).
+            // To-dos: one stable NavigationStack and tab tag so loading `store.issueList` never swaps tab controllers
+            // under iPhone Duo's side strip (the root swaps between IssuesView and the plain list for older servers).
             if showTodosTab {
-                if store.issueList != nil {
-                    NavigationStack { IssuesView(openTask: { id in tab = .tasks; openFromTodo(id) }) }
-                        .tabItem { Label(tr("To-dos"), systemImage: "checklist").environment(\.symbolVariants, .none) }
-                        .tag(MainTab.issues)
-                } else {
-                    NavigationStack { todosList }
-                        .tabItem { Label(tr("To-dos"), systemImage: "checklist").environment(\.symbolVariants, .none) }
-                        .badge(store.todoEntries.count)
-                        .tag(MainTab.todos)
+                NavigationStack {
+                    if store.issueList != nil {
+                        IssuesView(openTask: { id in tab = .tasks; openFromTodo(id) })
+                    } else {
+                        todosList
+                    }
                 }
+                .tabItem { Label(tr("To-dos"), systemImage: "checklist").environment(\.symbolVariants, .none) }
+                .badge(store.issueList == nil ? store.todoEntries.count : 0)
+                .tag(MainTab.todos)
             }
             NavigationStack { SettingsView(inTab: true) }
                 .tabItem { Label(tr("Settings"), systemImage: "gearshape").environment(\.symbolVariants, .none) }
@@ -214,9 +216,11 @@ struct TaskListView: View {
             push.priorityCard = nil
             Task { await store.refresh() }
         }
-        // A tab whose content went away (the tracker on an older server, Bots turned off, or a section hidden on this device):
+        // A tab whose content went away (Bots turned off, or a section hidden on this device):
         // another tab instead of an empty one. One modifier, so this long chain stays quick for the type checker.
-        .modifier(TabFallbacks(hasIssues: store.issueList != nil, botsOn: showBotsTab, todosOn: showTodosTab, laterOn: sideShown(.later), scheduledOn: sideShown(.scheduled), tab: $tab, section: $section))
+        .modifier(TabFallbacks(botsOn: showBotsTab, todosOn: showTodosTab, laterOn: sideShown(.later), scheduledOn: sideShown(.scheduled), tab: $tab, section: $section))
+        // Dismiss any active search bar on tab switch so its glass capsule cannot outlive the tab on iPhone Duo (#2712).
+        .onChange(of: tab) { _, _ in SearchReset.shared.clear() }
         .background { keyboardShortcuts }
         // The shortcut hint after a tap on a main action with a keyboard connected (PhoneKeys.swift).
         .overlay(alignment: .bottom) { KeyHintPill().padding(.bottom, 96) }
@@ -224,6 +228,8 @@ struct TaskListView: View {
         // (`tabBarMinimizeBehavior`): on the closed iPhone Duo the bar lives in the side strip, and the shrunk bar left
         // two empty glass capsules under the reply box.
         .onChange(of: split) { _, on in
+            // Dismiss any active search bar across a Duo fold/unfold so its glass capsule is not left behind (#2712).
+            SearchReset.shared.clear()
             // Folded or unfolded: the open Duo turns with the phone, the closed one stays upright (Orientation).
             Orientation.refresh()
             if !on { beside = nil }
@@ -1350,7 +1356,7 @@ struct TaskListView: View {
         if d.string(forKey: "demoTab") == "issues" {
             Task {
                 for _ in 0..<40 where store.issueList == nil { try? await Task.sleep(for: .milliseconds(250)) }
-                tab = .issues
+                tab = todosTab
             }
         }
         if let u = d.string(forKey: "demoBrowser") { browserURL = u.isEmpty ? nil : u; showBrowser = true }
@@ -2051,7 +2057,6 @@ struct WhoFilter: View {
 /// A tab whose content went away: the tracker (an older server after a switch) back to the plain To-dos and the other
 /// way, and Bots turned off (or another server without them) back to Chats.
 private struct TabFallbacks: ViewModifier {
-    let hasIssues: Bool
     let botsOn: Bool
     let todosOn: Bool
     let laterOn: Bool
@@ -2061,7 +2066,6 @@ private struct TabFallbacks: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: hasIssues) { _, has in if !has && tab == .issues { tab = todosOn ? .todos : .tasks } else if has && tab == .todos { tab = todosOn ? .issues : .tasks } }
             .onChange(of: botsOn) { _, on in if !on && tab == .bots { tab = .tasks } }
             .onChange(of: todosOn) { _, on in if !on && (tab == .todos || tab == .issues) { tab = .tasks } }
             .onChange(of: laterOn) { _, on in if !on && section == .reminders { section = .input } }
