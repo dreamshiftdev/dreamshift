@@ -194,7 +194,7 @@
     {"id": "proposal.merge", "what": "Merge or keep separate", "find": {"web": "Merged. This chat is archived", "ios": "case \"merge\"", "android": "proposalResult"}, "route": "POST /api/tasks/x/reply", "on": ["web", "ios", "android"], "area": "proposal"},
     {"id": "proposal.split", "what": "Split into a chat or do it here", "find": {"web": "DockSplit", "ios": "case \"split\"", "android": "proposalResult"}, "route": "POST /api/tasks/x/reply", "on": ["web", "ios", "android"], "area": "proposal"},
     {"id": "proposal.brief", "what": "See and copy a split's brief", "find": {"*": "Copy the brief"}, "on": ["web", "ios", "android"], "area": "proposal"},
-    {"id": "proposal.budget", "what": "A higher budget: apply or decline", "find": {"web": "budget", "ios": "budget", "android": "budget"}, "on": ["web", "ios", "android"], "area": "proposal"},
+    {"id": "proposal.budget", "what": "A higher budget or Bot level: apply or decline", "find": {"web": "budget", "ios": "budget", "android": "budget"}, "on": ["web", "ios", "android"], "area": "proposal"},
     {"id": "proposal.takeover", "what": "Take it over or say no", "find": {"web": "takeover", "ios": "Takeover", "android": "takeover"}, "on": ["web", "ios", "android"], "area": "proposal"},
     {"id": "proposal.bug", "what": "An offered bug report: send, see it first, not now", "find": {"web": "bug-look", "ios": "bug-look", "android": "bug-look"}, "on": ["web", "ios", "android"], "area": "proposal"},
     {"id": "proposal.tick", "what": "Blocked site: Report to Taskdesk", "find": "card-tick", "route": "POST /api/tasks/x/card-tick", "on": ["web", "ios", "android"], "area": "proposal"},
