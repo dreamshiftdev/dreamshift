@@ -79,11 +79,12 @@ struct TaskListView: View {
     @State private var columns: NavigationSplitViewVisibility = .all
     /// Settings › App › This device: a task opens with the chat full width (the list hidden), e.g. for the Duo turned.
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
-    /// The columns when nothing asks otherwise: no open task shows the list; an open one leaves it to the system
-    /// (`.automatic`: held across the list sits beside the chat, held upright the chat is full screen and the list an
-    /// overlay), or the chat alone when that is the default (Settings › This device).
+    /// The columns when nothing asks otherwise: both, and the split view's style places them (held across the list sits
+    /// beside the chat, held upright the chat is full screen and the list an overlay behind the list button); or the chat
+    /// alone when that is the default (Settings › This device). Not `.automatic`: on the open Duo it hid the list held
+    /// across too.
     private var restingColumns: NavigationSplitViewVisibility {
-        selected == nil ? .all : (chatFullscreen ? .detailOnly : .automatic)
+        selected != nil && chatFullscreen ? .detailOnly : .all
     }
     /// Settings › App › Sidebar: sections hidden on this device (SideHide.swift).
     @AppStorage(SideHide.key) private var hiddenSectionsRaw = ""
