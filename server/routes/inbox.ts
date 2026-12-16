@@ -45,7 +45,7 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { composeInCode, composeTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
-import { briefThread as brief, threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
+import { briefThread as brief, clearPendingSend, threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, slackReplyTarget, styleStudyPrompt } from '../../web/inbox-rules.ts';
 import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
 import { contactsOf } from '../../web/mailcompose.ts';
@@ -160,9 +160,10 @@ async function study(person: string | null, s: InboxSource): Promise<boolean> {
   return true;
 }
 
-/** What the agent is told when the person presses Send: send exactly this text, then report. */
-export function sendNote(t: InboxThread, s: InboxSource, name: string): string {
-  const d = t.draft!;
+/** What the agent is told when the person presses Send: send exactly this text, then report. `draft` is given when the
+ *  text being sent is kept apart from a newer draft in the compose (`pendingSend`). */
+export function sendNote(t: InboxThread, s: InboxSource, name: string, draft?: { text: string; to?: string }): string {
+  const d = draft ?? t.draft!;
   return [
     `[Taskdesk Inbox: ${name} pressed Send on thread ${t.id} (${channelName(s.channel)} · ${s.account}${s.connector ? `, connector ${s.connector}` : ''}; conversation ${t.ext}${t.subject ? `, "${t.subject}"` : ''}${d.to ? `; to ${d.to}` : ''}).]`,
     s.channel === 'slack'
@@ -288,7 +289,7 @@ export function sendTooLong(body: Record<string, unknown>): string | null {
   if (len(body.text) > SEND_MAX.text) return `The text is too long for one message (at most ${SEND_MAX.text.toLocaleString('en-US')} characters).`;
   return null;
 }
-export async function sendNow(person: string | null, id: string, body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+export async function sendNow(person: string | null, id: string, body: Record<string, unknown>, opts: { keepDraft?: boolean } = {}): Promise<{ status: number; body: Record<string, unknown> }> {
   const long = sendTooLong(body);
   if (long) return { status: 400, body: { error: long } };
   const was = stateOf(findThread(person, id));
@@ -307,7 +308,7 @@ export async function sendNow(person: string | null, id: string, body: Record<st
     // Attachments too big to go along: the app names them.
     return { status: 200, body: (r.skipped?.length ? { ...sent, skipped: r.skipped } : sent) as unknown as Record<string, unknown> };
   }
-  const { thread, source } = requestSend(person, id, body.text);
+  const { thread, source } = requestSend(person, id, body.text, opts);
   if (sendsInCode(source)) {
     // Gmail and Slack: Taskdesk sends the exact text itself (Slack always as a thread reply), then records it.
     const text = thread.draft!.text;
@@ -317,9 +318,15 @@ export async function sendNow(person: string | null, id: string, body: Record<st
     return { status: 200, body: after as unknown as Record<string, unknown> };
   }
   // Another channel: its own chat sends it when it has one, else the Inbox manager.
-  const note = sendNote(thread, source, userName(person) || 'the person');
-  if (thread.task && getTask(thread.task)) await toThread(person, thread, note);
-  else await toManager(person, thread, note, false);
+  const sent = opts.keepDraft && thread.pendingSend ? { text: thread.pendingSend.text, to: typeof body.to === 'string' ? body.to : undefined } : undefined;
+  const note = sendNote(thread, source, userName(person) || 'the person', sent);
+  try {
+    if (thread.task && getTask(thread.task)) await toThread(person, thread, note);
+    else await toManager(person, thread, note, false);
+  } catch (e) {
+    if (sent) clearPendingSend(person, id);
+    throw e;
+  }
   return { status: 200, body: (findThread(person, id) ?? thread) as unknown as Record<string, unknown> };
 }
 
@@ -335,17 +342,20 @@ export async function sendHeld(person: string | null, item: OutItem): Promise<Ou
   if (!t) return { ok: false, error: 'The conversation is gone.' };
   const forward = item.body.mode === 'forward';
   const other = !forward && t.draft && t.draft.state === 'ready' && t.draft.text !== item.body.text ? t.draft : null;
+  // On a channel not sent in code the agent sends the held text; keep a newer draft right where it is.
+  const src = readInbox(person).sources.find((s) => s.id === t.source);
+  const keepDraft = !!other && !!src && !sendsInCode(src);
   // The other draft goes back after the send, also after one that failed (the failed text stays in the outbox's
   // failed list; giveBack then keeps this draft).
   const putBack = () => {
-    if (!other) return;
+    if (!other || keepDraft) return;
     try {
       updateThread(person, t.id, { draft: other.text }, other.by);
     } catch {}
   };
   let r: Awaited<ReturnType<typeof sendNow>>;
   try {
-    r = await sendNow(person, t.id, { ...item.body });
+    r = await sendNow(person, t.id, { ...item.body }, keepDraft ? { keepDraft: true } : {});
   } catch (e) {
     // Refused before anything left (e.g. a Send of the same conversation runs right now).
     putBack();

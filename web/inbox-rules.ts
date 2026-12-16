@@ -56,6 +56,9 @@ export type InboxThread = {
   searchParticipants?: { from: string; to: string; sent: boolean; received: boolean };
   state: ThreadState;
   draft?: InboxDraft;
+  /** A reply handed to the conversation's agent to send itself (a channel not sent in code), kept apart from the compose
+   *  draft so a newer draft written while the send waited stays. Cleared when the agent reports it sent or failed. */
+  pendingSend?: { text: string; at: number };
   unread?: boolean;
   snoozeUntil?: number;
   /** When Taskdesk last changed it in the real mailbox (server/inbox.ts markMirrored). */

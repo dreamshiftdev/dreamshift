@@ -452,8 +452,9 @@ export function updateThread(person: string | null, id: string, body: Record<str
   return t;
 }
 
-/** The person pressed Send: the draft waits for the agent, who sends exactly this text (`sendNote`). */
-export function requestSend(person: string | null, id: string, text?: unknown): { thread: InboxThread; source: InboxSource } {
+/** The person pressed Send: the draft waits for the agent, who sends exactly this text (`sendNote`). With
+ *  `keepDraft` a newer ready draft stays and the text being sent is kept apart (`pendingSend`). */
+export function requestSend(person: string | null, id: string, text?: unknown, opts?: { keepDraft?: boolean }): { thread: InboxThread; source: InboxSource } {
   const data = readInbox(person);
   const t = data.threads.find((x) => x.id === id);
   if (!t) throw new Error('No such thread');
@@ -462,16 +463,34 @@ export function requestSend(person: string | null, id: string, text?: unknown): 
   // Checked before the text is taken: a second Send (double click, another device) never sends twice.
   settleStaleSend(t);
   if (t.draft && sendingNow(t.draft)) throw new Error('It is being sent already');
+  const now = Date.now();
+  if (t.pendingSend && now - t.pendingSend.at < SENDING_MAX_MS) throw new Error('It is being sent already');
+  t.pendingSend = undefined;
+  const keep = !!opts?.keepDraft && t.draft?.state === 'ready' && typeof text === 'string' && !!text.trim();
   const wasDone = t.state === 'done';
-  if (typeof text === 'string' && text.trim()) setDraftOn(t, text, 'person');
-  if (wasDone) t.state = 'done';
-  if (!t.draft?.text.trim()) throw new Error('There is no draft to send');
-  t.draft.state = 'sending';
-  t.draft.sendingAt = Date.now();
-  t.draft.error = undefined;
-  t.updatedAt = Date.now();
+  if (keep) {
+    t.pendingSend = { text: text.slice(0, 20000), at: now };
+  } else {
+    if (typeof text === 'string' && text.trim()) setDraftOn(t, text, 'person');
+    if (wasDone) t.state = 'done';
+    if (!t.draft?.text.trim()) throw new Error('There is no draft to send');
+    t.draft.state = 'sending';
+    t.draft.sendingAt = now;
+    t.draft.error = undefined;
+  }
+  t.updatedAt = now;
   save(person, data);
   return { thread: t, source };
+}
+
+/** The agent could not take the apart send: forget it so a newer draft is not blocked. */
+export function clearPendingSend(person: string | null, id: string) {
+  const data = readInbox(person);
+  const t = data.threads.find((x) => x.id === id);
+  if (!t?.pendingSend) return;
+  t.pendingSend = undefined;
+  t.updatedAt = Date.now();
+  save(person, data);
 }
 
 /** The agent's report after a send: sent (the thread is done, the text becomes the newest message) or failed. */
@@ -479,6 +498,26 @@ export function markSent(person: string | null, id: string, body: Record<string,
   const data = readInbox(person);
   const t = data.threads.find((x) => x.id === id);
   if (!t) throw new Error('No such thread');
+  const pending = t.pendingSend;
+  if (pending) {
+    t.pendingSend = undefined;
+    const error = str(body.error, 500);
+    if (error) {
+      // The report belongs to the text sent apart from the draft; a newer ready draft stays as it is.
+      if (!t.draft) {
+        t.draft = { text: pending.text, at: Date.now(), by: 'person', state: 'failed', error };
+      }
+    } else {
+      const at = Date.now();
+      const text = sentText || pending.text;
+      t.messages = [...t.messages, { id: str(body.messageId, 200) ?? `sent-${at}`, from: 'Me', fromMe: true, at, text, url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
+      t.lastAt = at;
+      if (!t.draft) t.state = 'done';
+    }
+    t.updatedAt = Date.now();
+    save(person, data);
+    return t;
+  }
   if (!t.draft) {
     // A message the thread's agent sent itself (the person told it to, or the channel's level lets it): it shows at once;
     // the sync later reads the channel's own copy and keeps one of them (isSentCopy, or the same id).
