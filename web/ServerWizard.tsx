@@ -15,7 +15,7 @@ import { WizardScreen, footKey, type Foot } from './SetupShell.tsx';
 import { serverText, useT, useTN } from './i18n.ts';
 import { pastedJoin } from './joinpaste.ts';
 import { ProviderLogo } from './providerlogos.tsx';
-import { helpPrompt } from './setupprompt.ts';
+import { helpPrompt, setupAgentPrompt } from './setupprompt.ts';
 import { isTyping } from './typing.ts';
 import { RENT, KEY_SETUP, company, recommendedHost, inEurope, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
 import { setupApp, type CreateView, type SetupModel, type SetupProvider } from './setupapp.ts';
@@ -92,9 +92,9 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
   const [model, setModel] = useState<SetupModel | null>(null);
   const [cv, setCv] = useState<CreateView | null>(null);
   // S1's marked answer (kept in the flow's answers once the person goes on).
-  const [where, setWhere] = useState<NonNullable<Answers['where']>>(a.where && a.where !== 'local' ? a.where : 'rent');
-  // "I already have a server" on the first screen: open when the person came back from one of its two ways.
-  const [ownOpen, setOwnOpen] = useState(a.where === 'own' || a.where === 'invite');
+  const [where, setWhere] = useState<'rent' | 'existing'>(a.where === 'existing' ? 'existing' : 'rent');
+  // S2b's marked answer ("I already have a server": install Taskdesk vs already installed).
+  const [ownChoice, setOwnChoice] = useState<NonNullable<Answers['ownServer']>>(a.ownServer ?? 'install');
   const [host, setHost] = useState<string>(a.host ?? preset?.provider ?? (canRent ? REC_HOST : 'other'));
   const [other, setOther] = useState<string>(a.other ?? 'lightsail');
   const [code, setCode] = useState('');
@@ -154,15 +154,17 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     if (!needsSetup || model?.active || !app?.serverSetupStart) return;
     void app.serverSetupStart().then(setModel).catch((e: unknown) => setStartErr(String((e as Error)?.message || e)));
   }, [needsSetup, model?.active, app]);
-  // Once the new server reports its first step, the install has started: on to its progress by itself, no "I created
-  // the server" click needed (the button stays for a server that cannot report yet).
+  // Once the new server reports its first step, the install has started: on to its progress by itself from any server
+  // screen (including after copying the AI agent prompt on S1/S2/S3/S2b/J1), no extra click needed.
   const reported = !!model?.view && model.view.phase !== 'waiting';
   const autoOn = useRef(false);
   useEffect(() => {
-    if (!needsSetup || at === 'host-other' || !reported || autoOn.current) return;
+    if (at === 'progress' || !reported || autoOn.current) return;
     autoOn.current = true;
-    go(at === 'manual' ? { useKey: false } : undefined);
-  }, [needsSetup, at, reported, go]);
+    if (at === 'manual') go({ useKey: false });
+    else if (at === 'command' || at === 'agent') go();
+    else jump('progress');
+  }, [at, reported, go, jump]);
 
   // S3: once the desktop app read the account with the key (its plan step), on to S4.
   useEffect(() => {
@@ -292,7 +294,8 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
       setCode(pasted);
       setJoinErr('');
       if (at !== 'invite') {
-        setWhere('invite');
+        setWhere('existing');
+        setOwnChoice('invite');
         jump('invite');
       }
     };
@@ -320,43 +323,48 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     const openDemo = () => {
       location.href = DEMO_OPEN_URL;
     };
-    // One clear recommendation (rent a server, Taskdesk sets it up) with its own primary button; a server the person
-    // already has (Taskdesk not on it yet, or already on it) sits behind "I already have a server" (E), and each of
-    // those two goes straight on, so nobody has to understand VPS or invite links to get started.
-    const own: { id: 'own' | 'invite'; title: string; about: string; icon: React.ReactNode }[] = [
-      { id: 'own', title: tr('Taskdesk is not on it yet'), about: tr('A server you rent with Ubuntu on it (a VPS). You run one command on it, Taskdesk does the rest.'), icon: <I.terminal /> },
-      { id: 'invite', title: tr('Taskdesk is already on it'), about: tr('You set it up before and have an invite link from it.'), icon: <I.globe /> },
-    ];
     const rentOk = !!app?.serverSetupStart || canRent;
+    const whereChoices: { id: 'rent' | 'existing'; title: string; icon: React.ReactNode; disabled?: boolean }[] = [
+      {
+        id: 'rent',
+        title: tr('Set up a new server for me'),
+        icon: <I.server />,
+        disabled: !rentOk,
+      },
+      {
+        id: 'existing',
+        title: tr('I already have a server'),
+        icon: <I.terminal />,
+      },
+    ];
     screen = {
       mascot: tr('Hi! First, a home for your agents.'),
       title: tr('Your agents need a computer that never sleeps'),
-      lede: tr('Taskdesk rents a small server for you at a hosting company. It costs about $10 to $50 a month, depending on the company and size, and you pay them directly. Your agents keep working while this computer is off, and you can answer them from your phone.'),
-      foot: { back: leave, primary: { label: tr('Set up a server for me'), onClick: () => go({ where: 'rent' }), disabled: !rentOk } },
+      lede: tr('Taskdesk runs on a small server that stays on while your computer sleeps, so your agents keep working and you can reach them from your phone.'),
+      foot: {
+        back: leave,
+        primary: {
+          label: tr('Continue'),
+          onClick: () => go({ where }),
+          disabled: where === 'rent' && !rentOk,
+        },
+      },
       body: (
         <>
-          <div className="wz-rec">
-            <p className="wz-rec-head">
-              <I.server />
-              <b>{tr('Set up a server for me')}</b>
-              <span className="wz-rec-badge">{tr('Recommended')}</span>
-            </p>
-            <ol className="wz-rec-steps">
-              <li>{tr('You pick a hosting company.')}</li>
-              <li>{tr('You copy a key from your account there and paste it here.')}</li>
-              <li>{tr('Taskdesk creates the server and sets it up. You only watch.')}</li>
-            </ol>
+          <div className="tour-uses stack" role="radiogroup" aria-label={tr('Where your agents run')}>
+            {whereChoices.map((o, i) => (
+              <TourChoice
+                key={o.id}
+                on={where === o.id}
+                k={String(i + 1)}
+                title={o.title}
+                icon={o.icon}
+                disabled={o.disabled}
+                onPick={() => !o.disabled && setWhere(o.id)}
+              />
+            ))}
           </div>
           <DataFlow />
-          <TourMore summary={tr('I already have a server')} open={ownOpen} onOpenChange={setOwnOpen} className="wz-own">
-            <div className="tour-uses stack">
-              {own.map((o, i) => (
-                <TourChoice key={o.id} on={false} k={ownOpen ? String(i + 1) : undefined} title={o.title} icon={o.icon} onPick={() => go({ where: o.id })}>
-                  {o.about}
-                </TourChoice>
-              ))}
-            </div>
-          </TourMore>
           {cloudOn && (
             <Button variant="ghost" size="sm" className="tw-local" onClick={openCloud} tip={tr('Taskdesk runs the server for you: sign in to Taskdesk Cloud (C)')}>
               {tr('Taskdesk Cloud (hosted)')}
@@ -375,18 +383,9 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
         </>
       ),
       keys: (e) => {
+        if (pickKeys(e, ['rent', 'existing'], where, setWhere)) return true;
         if (!plain(e) || isTyping(e)) return false;
         const k = e.key.toLowerCase();
-        if (k === 'e') {
-          e.preventDefault();
-          setOwnOpen((x) => !x);
-          return true;
-        }
-        if (ownOpen && (e.key === '1' || e.key === '2')) {
-          e.preventDefault();
-          go({ where: own[Number(e.key) - 1].id });
-          return true;
-        }
         if (cloudOn && k === 'c') {
           e.preventDefault();
           openCloud();
@@ -404,6 +403,52 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
         }
         return false;
       },
+    };
+  } else if (at === 'own-server') {
+    const ownChoices: { id: 'install' | 'invite'; title: string; about: string; icon: React.ReactNode; badge?: string }[] = [
+      {
+        id: 'install',
+        title: tr('Taskdesk is not on the server yet'),
+        about: tr('Install Taskdesk on an Ubuntu server you already rent. You run one command and Taskdesk does the rest.'),
+        icon: <I.terminal />,
+        badge: tr('Default'),
+      },
+      {
+        id: 'invite',
+        title: tr('Taskdesk is already installed on my server'),
+        about: tr('You set it up before and have an invite link from it.'),
+        icon: <I.globe />,
+      },
+    ];
+    screen = {
+      mascot: tr('Quick check — then we will connect it.'),
+      title: tr('Is Taskdesk already on your server?'),
+      lede: tr('Choose whether you need to install Taskdesk on this server or connect to an existing installation.'),
+      foot: {
+        back: backFoot,
+        primary: {
+          label: tr('Continue'),
+          onClick: () => go({ ownServer: ownChoice }),
+        },
+      },
+      body: (
+        <div className="tour-uses stack" role="radiogroup" aria-label={tr('Taskdesk on your server')}>
+          {ownChoices.map((o, i) => (
+            <TourChoice
+              key={o.id}
+              on={ownChoice === o.id}
+              k={String(i + 1)}
+              title={o.title}
+              icon={o.icon}
+              badge={o.badge ? <span className="wz-rec-badge">{o.badge}</span> : undefined}
+              onPick={() => setOwnChoice(o.id)}
+            >
+              {o.about}
+            </TourChoice>
+          ))}
+        </div>
+      ),
+      keys: (e) => pickKeys(e, ['install', 'invite'], ownChoice, setOwnChoice),
     };
   } else if (at === 'host') {
     const list = [...(canRent ? HOSTS_SHOWN.map((h) => h.id) : []), 'other'];
@@ -930,10 +975,56 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     return () => window.removeEventListener('keydown', onKey, true);
   }, [setWarn]);
 
+  const [copyingAgent, setCopyingAgent] = useState(false);
+  const copyAgentPrompt = useCallback(async () => {
+    if (copyingAgent) return;
+    setCopyingAgent(true);
+    try {
+      let m = model;
+      if (!m?.active && app?.serverSetupStart) {
+        m = await app.serverSetupStart();
+        setModel(m);
+      }
+      const text = setupAgentPrompt(m ?? { active: false, saved: false }, {
+        screen: at,
+        where,
+        ownChoice,
+        host,
+        other,
+        companyId: who,
+      });
+      await copyText(text);
+      didCopy('agent-top');
+      say(tr('Prompt copied. Paste it into your AI agent — this screen will update automatically once setup starts.'));
+    } catch (e: unknown) {
+      say(String((e as Error)?.message || e));
+    } finally {
+      setCopyingAgent(false);
+    }
+  }, [copyingAgent, model, app, at, where, ownChoice, host, other, who, tr]);
+
+  const showTopAgent = at !== 'progress' && at !== 'agent';
+  const topAgentAction = useMemo(
+    () =>
+      showTopAgent ? (
+        <Button
+          size="sm"
+          className="wz-agent-btn"
+          busy={copyingAgent}
+          onClick={() => void copyAgentPrompt()}
+          tip={tr('Copy a tailored prompt for Claude Code, Codex, or another AI agent to finish the rest of the setup for you')}
+        >
+          {copied === 'agent-top' ? <I.check /> : <I.copy />}
+          {copied === 'agent-top' ? tr('Copied prompt') : tr('Copy AI setup prompt')}
+        </Button>
+      ) : null,
+    [showTopAgent, copyingAgent, copyAgentPrompt, copied, tr],
+  );
+
   if (!screen) return null;
   return (
     <>
-      <WizardScreen id={at} mascot={screen.mascot} title={screen.title} lede={screen.lede} wide={screen.wide} foot={screen.foot}>
+      <WizardScreen id={at} mascot={screen.mascot} title={screen.title} lede={screen.lede} wide={screen.wide} topAction={topAgentAction} foot={screen.foot}>
         {screen.body}
         {flash && (
           <p className="tour-note tw-flash" role="status">

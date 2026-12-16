@@ -1,7 +1,8 @@
 // The setup progress' "Copy the problem for my coding agent" (the wizard's S5, web/ServerWizard.tsx): the problem as a
 // prompt for a coding agent, in English like every prompt. electron/setupprompt.cjs keeps a copy of these builders;
 // web/setupprompt.test.ts runs both on the same views, so change them together (#1333).
-import type { SetupView } from './setupapp.ts';
+import type { SetupModel, SetupView } from './setupapp.ts';
+import type { ScreenId } from './setupflow.ts';
 
 /** For a coding agent: the failed step and the server's log, to find out what went wrong. */
 export function failurePrompt(v: SetupView): string {
@@ -45,4 +46,147 @@ export function helpPrompt(v: SetupView | undefined): string {
   if (v.phase === 'failed' && v.log.length) return failurePrompt(v);
   if (v.fix || v.error) return fixPrompt(v);
   return '';
+}
+
+const PORTS = '443/tcp, 8444/tcp, 3478/udp and 41642/udp';
+const SIZE = '4 CPUs and 8 GB of RAM';
+
+const OPEN_JOIN_STEPS = [
+  'Run `sudo taskdesk-join` on the server to generate a fresh `taskdesk://join?…` invite link.',
+  'Open that link directly on my computer so the Taskdesk desktop app connects automatically without me clicking or pasting anything:',
+  '- macOS: `open \'<invite-link>\'`',
+  '- Linux: `xdg-open \'<invite-link>\'`',
+  '- Windows: `start "" "<invite-link>"`',
+];
+
+const AUTO_WATCH_NOTE =
+  'You are done once the server is running and the install has started: tell me its IP address. The Taskdesk desktop app on my computer is already watching this setup token — it will automatically switch to the live setup progress screen (10 to 15 minutes) and connect to the server once it is ready, so I do not need to click anything in the Taskdesk UI.';
+
+export type AgentPromptContext = {
+  screen: ScreenId;
+  where: 'rent' | 'existing';
+  ownChoice: 'install' | 'invite';
+  host: string;
+  other: string;
+  companyId?: string | null;
+};
+
+/**
+ * Tailored prompt for the top-right "Copy prompt & set up with my AI agent" button on any server-phase screen.
+ * Uses the real setup token, cloud-config, one-line installer, and per-provider prompts from electron/setupclaim.cjs.
+ */
+export function setupAgentPrompt(model: SetupModel, ctx: AgentPromptContext): string {
+  const line = (model.line || '').trim();
+  const cloud = (model.cloud || '').trim();
+  const providerOf = (id?: string | null) => (id ? model.providers?.find((p) => p.id === id) : undefined);
+
+  const connectExistingPrompt = () =>
+    [
+      'Connect the Taskdesk desktop app on my computer to my existing Taskdesk server (Taskdesk is already installed on it).',
+      '',
+      'Steps:',
+      '- Find my Taskdesk server over SSH (check my SSH config first; ask me for its address or SSH host if you do not know it).',
+      `- ${OPEN_JOIN_STEPS[0]}`,
+      `- ${OPEN_JOIN_STEPS[1]}`,
+      ...OPEN_JOIN_STEPS.slice(2).map((l) => `  ${l}`),
+      '- Never post the invite link anywhere public.',
+      '',
+      'You are done once the invite link has been handed to the Taskdesk desktop app on my computer.',
+      '',
+    ].join('\n');
+
+  const installOnExistingPrompt = () =>
+    [
+      'Install Taskdesk (https://taskdesk.dev) on an existing Linux server that I already have.',
+      '',
+      'Requirements:',
+      `- Connect to my server over SSH (check my SSH config first; ask me for its address if you do not know it). Check that it runs Ubuntu 24.04 with ${SIZE} or more and a public IPv4 address (fresh or dedicated to Taskdesk: the install adds Docker, a firewall and automatic updates).`,
+      '- If Taskdesk is actually already installed on it, do not reinstall: instead run `sudo taskdesk-join` and open the resulting `taskdesk://join?…` link directly on my computer (`open` on macOS, `xdg-open` on Linux, `start` on Windows).',
+      `- Open ${PORTS} inbound from anywhere in any cloud firewall in front of the server.`,
+      '- Run "The install command" below as root, unchanged. It takes 10 to 15 minutes: start it in the background (`nohup bash -c \'<command>\' >/dev/null 2>&1 &`) and verify it started in `/var/log/taskdesk-bootstrap.log` instead of blocking on SSH.',
+      '- The command carries a one-time setup token: do not change it and never post it anywhere public.',
+      '',
+      AUTO_WATCH_NOTE,
+      '',
+      'The install command (run as root):',
+      '```',
+      line,
+      '```',
+      '',
+    ].join('\n');
+
+  const createNewServerPrompt = () =>
+    [
+      'Set up a new Linux server for Taskdesk (https://taskdesk.dev) for me using a cloud provider CLI or API.',
+      '',
+      'Requirements:',
+      '- Ask me which hosting provider to use if I do not already have a CLI logged in (suggest Hetzner in Europe, or DigitalOcean / Vultr / Akamai elsewhere).',
+      `- Ubuntu 24.04, ${SIZE} or the nearest plan above it, a public IPv4 address, and a region near me.`,
+      '- Pass "The user data (cloud-config)" below exactly as it is as the server\'s user data / cloud-init. Do not change it and never post it anywhere public.',
+      `- Open ${PORTS} inbound from anywhere in any cloud firewall in front of the server.`,
+      '- Use my existing CLI login. If it is not installed or signed in, tell me what to run. Never ask me to paste an API token into the chat, and never print one.',
+      '- Before you create anything that costs money, tell me the plan and its monthly price and wait for my OK.',
+      '- If I tell you I actually already have a Taskdesk server running, run `sudo taskdesk-join` on it and open the `taskdesk://join?…` link on my computer instead.',
+      '',
+      AUTO_WATCH_NOTE,
+      '',
+      'The user data (cloud-config):',
+      '```',
+      cloud,
+      '```',
+      '',
+    ].join('\n');
+
+  const existingServerCheckPrompt = () =>
+    [
+      'Set up Taskdesk (https://taskdesk.dev) on a server I already have and connect the Taskdesk desktop app on my computer to it.',
+      '',
+      'Steps:',
+      '- Connect to my server over SSH (check my SSH config first; ask me for its address if you do not know it) and check whether Taskdesk is already installed on it.',
+      '',
+      'A) If Taskdesk is ALREADY installed on the server:',
+      `- ${OPEN_JOIN_STEPS[0]}`,
+      `- ${OPEN_JOIN_STEPS[1]}`,
+      ...OPEN_JOIN_STEPS.slice(2).map((l) => `  ${l}`),
+      '',
+      'B) If Taskdesk is NOT installed yet:',
+      `- Verify Ubuntu 24.04, ${SIZE} or more, and a public IPv4 address (fresh or dedicated to Taskdesk: the install adds Docker, a firewall and automatic updates).`,
+      `- Open ${PORTS} inbound from anywhere in any cloud firewall in front of the server.`,
+      '- Run "The install command" below as root, unchanged, in the background (`nohup bash -c \'<command>\' >/dev/null 2>&1 &`) and check `/var/log/taskdesk-bootstrap.log`.',
+      '- The command carries a one-time setup token: do not change it and never post it anywhere public.',
+      '',
+      AUTO_WATCH_NOTE,
+      '',
+      'The install command (only if Taskdesk is not installed yet, run as root):',
+      '```',
+      line,
+      '```',
+      '',
+    ].join('\n');
+
+  switch (ctx.screen) {
+    case 'invite':
+      return connectExistingPrompt();
+    case 'command':
+      return installOnExistingPrompt();
+    case 'own-server':
+      return ctx.ownChoice === 'invite' ? connectExistingPrompt() : installOnExistingPrompt();
+    case 'where':
+      return ctx.where === 'existing' ? existingServerCheckPrompt() : createNewServerPrompt();
+    case 'host': {
+      const p = ctx.host !== 'other' ? providerOf(ctx.host) : undefined;
+      return p?.prompt ? p.prompt : createNewServerPrompt();
+    }
+    case 'host-key':
+    case 'manual': {
+      const p = providerOf(ctx.companyId);
+      return p?.prompt ? p.prompt : createNewServerPrompt();
+    }
+    case 'host-other': {
+      const p = ctx.other !== 'agent' ? providerOf(ctx.other) : undefined;
+      return p?.prompt ? p.prompt : model.prompt || createNewServerPrompt();
+    }
+    default:
+      return model.prompt || createNewServerPrompt();
+  }
 }

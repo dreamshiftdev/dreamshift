@@ -156,7 +156,9 @@ test('the phase bar: Server ticked on a server, no server phase in a browser, "T
 
 test('jump (an agent did the screen shown, Start over) and the saved flow', () => {
   const c = desktopMac;
-  const f = forward(begin(c), c, { where: 'own' }).flow;
+  const f1 = forward(begin(c), c, { where: 'existing' }).flow;
+  assert.equal(f1.at, 'own-server');
+  const f = forward(f1, c, { ownServer: 'install' }).flow;
   assert.equal(f.at, 'command');
   const j = jump(f, 'progress');
   assert.equal(back(j).at, 'command');

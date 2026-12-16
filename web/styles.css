@@ -755,9 +755,9 @@ button.media-tile:focus-visible { outline: 2px solid var(--ink); outline-offset:
 .tour-dot { width: 18px; height: 4px; border-radius: 2px; background: var(--surface-strong); transition: background 200ms; }
 .tour-dot.done { background: var(--ink-disabled); }
 .tour-dot.on { background: var(--action); }
-.tour-body { flex: 1; display: grid; place-items: center; padding: 24px 28px 48px; animation: tour-step 260ms ease-out; }
+.tour-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 24px 28px 48px; animation: tour-step 260ms ease-out; }
 @keyframes tour-step { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.tour-card { width: min(620px, 100%); display: flex; flex-direction: column; gap: 14px; }
+.tour-card { width: min(620px, 100%); min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: 14px; }
 .tour-card h1 { margin: 0; font-size: var(--fs-3xl); line-height: 34px; letter-spacing: -0.02em; font-weight: 600; }
 .tour-eyebrow { margin: 0; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-faint); }
 .tour-lede { margin: 0; font-size: var(--fs-base); line-height: 23px; color: var(--ink-muted); }

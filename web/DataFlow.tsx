@@ -33,7 +33,6 @@ export function DataFlow() {
             <span className="df-live" />
           </span>
           <b>{tr('Your server')}</b>
-          <small>{tr('all your data')}</small>
         </div>
         <div className="df-link" aria-hidden="true">
           <span className="df-track">
