@@ -2157,10 +2157,13 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // Fresh scheduled runs (WorkflowJob.fresh): the run and its own follow-ups go on in the run's session. The person
   // (or an answer to a card) goes to the task's own session, which first hears what the fresh runs did. Other fresh
   // runs' open cards (#1812) stay in freshCards untouched: their own answer still finds them later.
-  if (resumeCard) updateTask(task.id, { freshRun: matchedCard, freshCards: withoutFreshCard(cards, matchedCard) });
+  if (resumeCard) {
+    dropFreshRun(task.id); // another run that still waited
+    updateTask(task.id, { freshRun: matchedCard, freshCards: withoutFreshCard(cards, matchedCard) });
+  }
   let fr = getTask(task.id)?.freshRun ?? null;
   const fresh = !!fr && ((by !== 'person' && !askId) || resumeCard);
-  if (fr && !fresh) updateTask(task.id, { freshRun: null });
+  if (!fresh) dropFreshRun(task.id);
   // The turn startRun began (a go-on turn joins scheduledRuns only below): its text is the job's prompt.
   const job = fresh && by === 'system' && !askId && scheduledRuns.has(task.id);
   const runModel = runModels.get(task.id);
@@ -2212,7 +2215,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     const since = getTask(task.id)?.freshSince;
     if (since && !task.incognito) {
       updateTask(task.id, { freshSince: null });
-      const what = transcript(task.id, 8000, since);
+      const what = transcript(task.id, 8000, since, undelivered(task.id, evIds));
       if (what) message = `[Dreamshift: since your last turn, scheduled runs of this chat ran in their own short sessions. What they did (oldest first, long parts cut):\n${what}\n]\n\n${message}`;
     }
   }
@@ -2667,6 +2670,17 @@ function takeLeft(run: Run): Pushed[] {
   return left;
 }
 
+/** The task's fresh run is over: the next turn is the chat's own session again. An answer no session read moves to
+ *  Task.unread, so the chat's agent reads it. The job's prompt is dropped until its next time: no session ever reads it
+ *  from the chat either (`skipped`, transcript), or it could take it for work to do. */
+export function dropFreshRun(taskId: string) {
+  const fr = getTask(taskId)?.freshRun;
+  if (!fr) return;
+  updateTask(taskId, { freshRun: null });
+  for (const m of fr.unread ?? []) if (m.job) for (const id of m.evIds) patchEvent(taskId, id, { skipped: true });
+  keepUnread(taskId, (fr.unread ?? []).filter((m) => !m.job));
+}
+
 /** The held messages (Task.unread, or a fresh run's) still in the chat: Cancel and a rewind hide their events. */
 function heldMessages(taskId: string, held: Pushed[] | undefined): Pushed[] {
   const shown = shownIds(taskId);
@@ -2674,6 +2688,7 @@ function heldMessages(taskId: string, held: Pushed[] | undefined): Pushed[] {
 }
 /** The texts of the held messages, for another task that reads them in this one's place (a merge): they wait here no more. */
 export function takeUnread(taskId: string): string[] {
+  dropFreshRun(taskId);
   const held = heldMessages(taskId, getTask(taskId)?.unread);
   if (getTask(taskId)?.unread?.length) updateTask(taskId, { unread: [] });
   for (const m of held) for (const id of m.evIds) patchEvent(taskId, id, { queued: false, sendingNow: false });
@@ -5629,7 +5644,8 @@ async function afterTurn(taskId: string, run: Run) {
     // another fresh run's card from earlier may still be open and waiting for its own answer.
     const card = fr.sessionId && openAsks(taskId).some((a) => a.freshSession === fr.sessionId);
     const prior = (getTask(taskId)?.freshCards ?? []).filter((c) => c.sessionId !== fr.sessionId);
-    updateTask(taskId, { freshRun: null, freshCards: card ? [...prior, fr] : prior.length ? prior : null });
+    dropFreshRun(taskId);
+    updateTask(taskId, { freshCards: card ? [...prior, { ...fr, unread: [] }] : prior.length ? prior : null });
   }  // Taken over with its Bot while it worked (handover.ts): it moves to the new owner now.
   afterTurnHandover(taskId);
 }
@@ -8659,6 +8675,7 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
     // A Bot works like a normal session: every connector (browser, Mac, the person's own), whatever its job names.
     const connectors = t.bot ? null : jobConnectors(job.connectors);
     const input = [gateNote.trim(), t.bot ? budgetLine(t.bot, Date.now(), personZone(t.owner)) : ''].filter(Boolean).join('\n\n');
+    dropFreshRun(taskId);
     updateTask(taskId, { freshRun: { jobId: job.id, sessionId: null, lastUuid: null, ...(model ? { model } : {}), startedAt: Date.now(), ...(input ? { input } : {}), ...(connectors ? { connectors } : {}) }, freshSince: t.freshSince ?? Date.now() });
     const state = statePathOf(t, job.id, job.stateTaskId);
     const kept = t.bot && fs.existsSync(stateFileOf(t, job.id, job.stateTaskId)) ? `This routine also has its own state file from before it joined you: ${state}. Read it first and keep it current.\n\n` : '';

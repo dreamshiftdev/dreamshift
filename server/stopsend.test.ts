@@ -511,6 +511,7 @@ describe("a fresh run's message no session read", () => {
 
   for (const c of [
     { when: 'it goes on after two more tries', act: async (id: string) => { for (const n of [1, 2]) await send(id, `Try ${n}. Continue.`, 'continue', 'system'); }, reads: { session: '', job: 1, tries: 0, hello: 0 } },
+    { when: 'the person writes meanwhile', act: async (id: string) => { accounts.accountWorked('test'); void send(id, 'HELLO', 'continue', 'person', undefined, SAM); }, reads: { session: 's-main', job: 0, tries: 0, hello: 1 } },
   ])
     test(`a job due with no account free, then ${c.when}`, async () => {
       // Given
@@ -543,6 +544,7 @@ describe("a fresh run's message no session read", () => {
   for (const c of [
     { when: 'the run goes on', act: async () => {}, reads: { session: 's-run', answer: 1 } },
     { when: 'Cancel', act: (id: string, ev: string) => cancelQueued(id, ev), reads: { session: 's-run', answer: 0 } },
+    { when: 'the person writes', act: (id: string) => send(id, 'HELLO', 'continue', 'person', undefined, SAM), reads: { session: 's-main', answer: 1 } },
   ])
     test(`an answer to the run's card with no account free is Queued, then ${c.when}`, async () => {
       // Given

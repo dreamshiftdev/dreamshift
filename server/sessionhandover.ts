@@ -194,7 +194,7 @@ export function formatTranscript(opts: TranscriptOpts): string {
   const seenRoutines = new Set<string>();
   for (let i = startIdx; i < events.length; i++) {
     const ev = events[i];
-    if (ev.at < since || ev.hidden || skip?.has(ev.id)) continue;
+    if (ev.at < since || ev.hidden || skip?.has(ev.id) || (ev.kind === 'user' && ev.skipped)) continue;
     quietUntil(ev.at);
     if (ev.kind === 'user') {
       const routine = ev === current ? null : routineInfo(ev, task);
@@ -385,7 +385,7 @@ export function readHistory(opts: ReadHistoryOpts): string {
 
   const entries: HistoryEntry[] = [];
   for (const ev of events) {
-    if (ev.hidden) continue;
+    if (ev.hidden || (ev.kind === 'user' && ev.skipped)) continue;
     let body = '';
     let kind: HistoryKind | null = null;
     if (ev.kind === 'user') {

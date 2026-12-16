@@ -10,7 +10,7 @@ import { dropMcpToken, insideHome, isAdmin, personHome } from './authz.ts';
 import { listPlaces } from './places.ts';
 import { MAC_PLACE } from './macplace.ts';
 import { activity, byOf } from './activity.ts';
-import { isPlacing, isRunning } from './runner.ts';
+import { dropFreshRun, isPlacing, isRunning } from './runner.ts';
 import { botTitle } from './bots.ts';
 import { notifyPersonTask } from './push.ts';
 import { endTaskApprovals } from './taskapprovals.ts';
@@ -245,6 +245,7 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   const archived = task.status === 'archived' && !task.bot && !task.sideOf;
   // A place is the old owner's (their Mac): the new owner's turns run here on the server.
   const place = task.place && task.place !== MAC_PLACE && listPlaces(to).some((p) => p.id === task.place) ? task.place : undefined;
+  dropFreshRun(task.id);
   updateTask(task.id, {
     owner: to,
     cwd,
@@ -256,7 +257,6 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
     sessionId: null,
     lastUuid: null,
     resumeAt: null,
-    freshRun: null,
     freshCards: null,
     runOn: null,
     accountPin: null,
