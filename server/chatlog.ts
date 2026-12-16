@@ -143,7 +143,13 @@ export function searchChat(person: string | null, o: SearchOpts, name: string): 
   const all = readChat(person, o.since ?? 0, o.until ?? Infinity);
   let test: (t: string) => boolean;
   if (o.regex) {
-    const re = new RegExp(o.query, 'iu');
+    let re: RegExp;
+    try {
+      re = new RegExp(o.query, 'iu');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return { hits: 0, text: `Invalid regular expression: ${msg}` };
+    }
     test = (t) => re.test(t);
   } else {
     // Each word, or one of its "a|b" alternatives, must be in the message.

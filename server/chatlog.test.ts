@@ -142,3 +142,16 @@ test('backfill: the chat tasks\' events once, before what the live log has', () 
   assert.equal(log.backfill('nobody', wa.outgoing), 0);
   assert.equal(fs.existsSync(path.join(log.chatDir('nobody'), '.backfilled')), false);
 });
+test('searchChat handles malformed regex gracefully without throwing', () => {
+  const badBracket = log.searchChat('ann', { query: '[unclosed', regex: true }, 'Ann');
+  assert.equal(badBracket.hits, 0);
+  assert.match(badBracket.text, /^Invalid regular expression:/);
+
+  const badParen = log.searchChat('ann', { query: '(unmatched', regex: true }, 'Ann');
+  assert.equal(badParen.hits, 0);
+  assert.match(badParen.text, /^Invalid regular expression:/);
+
+  const badUnicode = log.searchChat('ann', { query: '\\p', regex: true }, 'Ann');
+  assert.equal(badUnicode.hits, 0);
+  assert.match(badUnicode.text, /^Invalid regular expression:/);
+});
