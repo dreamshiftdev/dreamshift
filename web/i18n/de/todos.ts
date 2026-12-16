@@ -655,4 +655,8 @@ export const DE_TODOS: Record<string, string> = {
   "Make one in Linear under Settings › Account › Security & access › Personal API keys. It goes into your Keys as LINEAR_API_KEY.": "Leg ihn in Linear unter Settings › Account › Security & access › Personal API keys an. Er landet in deinen Schlüsseln als LINEAR_API_KEY.",
   "Other file": "Andere Datei",
   "First rows": "Erste Zeilen",
+  "{n} status changed": "{n} Status geändert",
+  "{n} statuses changed": "{n} Status geändert",
+  "{n} open to-do": "{n} offenes To-do",
+  "{n} open to-dos": "{n} offene To-dos",
 };
