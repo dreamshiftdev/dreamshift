@@ -168,4 +168,18 @@ final class UsageReportTests: XCTestCase {
         XCTAssertEqual(UsageReport.tokenMax(s), 12_345)
         XCTAssertTrue(UsageReport.personText(s, alice).contains("on 1 of 2 days · $20 at API prices, 40 % of the work"))
     }
+
+    /// Plans still being read (server `plansLoading`): those rows, and a row for a vendor without one yet, show as
+    /// loading; their notes wait; List price needs no plans.
+    func testPlansStillBeingReadShowAsLoading() {
+        let s = summary(#","plansLoading":["claude","google"]"#)
+        let waiting = UsageReport.waiting(s, actual: true)
+        XCTAssertEqual(waiting, ["claude", "google"])
+        XCTAssertTrue(UsageReport.loading(s.providers![0], waiting: waiting))
+        XCTAssertFalse(UsageReport.loading(s.providers![1], waiting: waiting))
+        XCTAssertEqual(UsageReport.loadingRows(s, waiting: waiting).map(\.kind), ["antigravity"])
+        XCTAssertTrue(UsageReport.waiting(s, actual: false).isEmpty)
+        XCTAssertFalse(UsageReport.planNotes(s).joined().contains("Anthropic doesn't tell"))
+        XCTAssertFalse(UsageReport.planNotes(s).joined().contains("one.google.com"))
+    }
 }
