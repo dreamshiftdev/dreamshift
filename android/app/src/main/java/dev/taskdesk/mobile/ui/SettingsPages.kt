@@ -274,7 +274,7 @@ internal fun AppPage(offline: Boolean, demo: Boolean, actions: SettingsActions, 
             item { SetFoot(tr("On all your devices.")) }
 
             item { Head(tr(a.SIDEBAR)) }
-            dev.taskdesk.mobile.SideRow.entries.forEach { row ->
+            dev.taskdesk.mobile.SideRow.sidebarGroup.forEach { row ->
                 item(key = "side-${row.id}") {
                     SwitchRow(tr(row.label), null, dev.taskdesk.mobile.SideHide.isShown(hiddenSections, row), true) { on ->
                         dev.taskdesk.mobile.SideHide.setHidden(ctx, row, !on)

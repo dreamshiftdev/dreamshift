@@ -805,7 +805,7 @@ struct AppView: View {
                 Text(error ?? tr("Language: on all your devices."))
             }
             Section {
-                ForEach(SideRow.allCases) { row in
+                ForEach(SideRow.sidebarGroup) { row in
                     Toggle(tr(row.label), isOn: Binding(
                         get: { SideHide.isShown(SideHide.read(hiddenSectionsRaw), row) },
                         set: { on in

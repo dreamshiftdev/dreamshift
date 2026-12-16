@@ -593,5 +593,6 @@
  "With your GitHub login": "Mit deinem GitHub-Login",
  "Jira, Asana, Trello, ClickUp, Notion": "Jira, Asana, Trello, ClickUp, Notion",
  "Remove the group “{name}”?": "Gruppe „{name}“ entfernen?",
- "{open} open of {rows} rows, into {groups}.": "{open} offen von {rows} Zeilen, in {groups}."
+ "{open} open of {rows} rows, into {groups}.": "{open} offen von {rows} Zeilen, in {groups}.",
+  "Show in the sidebar": "In der Seitenleiste zeigen"
 }

@@ -144,6 +144,8 @@ struct TodoSettingsView: View {
     @State private var error: String?
     @State private var adding = ""
     @State private var openGroup: IssueGroup?
+    /// Settings › To-dos › Show in the sidebar: the To-dos tab on this device (SideHide.swift).
+    @AppStorage(SideHide.key) private var hiddenSectionsRaw = ""
     /// `-demoTodoImport 1` (simulator shots): opens Import to-dos at once.
     @State private var showImport = UserDefaults.standard.bool(forKey: "demoTodoImport")
     private typealias T = SettingsTree.Todos
@@ -154,6 +156,10 @@ struct TodoSettingsView: View {
         Form {
             if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) } }
             Section {
+                Toggle(tr(T.showInSidebar), isOn: Binding(
+                    get: { SideHide.isShown(SideHide.read(hiddenSectionsRaw), .todos) },
+                    set: { on in hiddenSectionsRaw = SideHide.encode(SideHide.set(SideHide.read(hiddenSectionsRaw), .todos, hide: !on)) }))
+                    .tint(Palette.live)
                 if let p = personal {
                     if let style = p.todoStyle {
                         Picker(tr(T.todoStyle), selection: Binding(get: { IssueRules.simpleStyle(style) ? "simple" : "advanced" }, set: { v in Task { await save("todoStyle", v) } })) {

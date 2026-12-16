@@ -103,6 +103,8 @@ enum SettingsTree {
     /// Import to-dos. The Groups block's rows are the person's groups (a list, no fixed rows).
     enum Todos {
         static let view = "View" // i18n-ignore
+        /// The To-dos tab on this device (SideHide `todos`): its one switch, not under App › Sidebar.
+        static let showInSidebar = "Show in the sidebar" // i18n-ignore
         static let todoStyle = "To-do style" // i18n-ignore
         static let showDone = "Show done ones" // i18n-ignore
         static let groupsTitle = "Groups" // i18n-ignore
@@ -110,7 +112,7 @@ enum SettingsTree {
         /// The row that opens Import to-dos (`TodoImportView`), a page inside To-dos on every app.
         static let importTodos = "Import to-dos" // i18n-ignore
         static let groups = [
-            Group(title: view, rows: [todoStyle, showDone]),
+            Group(title: view, rows: [showInSidebar, todoStyle, showDone]),
             Group(title: groupsTitle, rows: []),
             Group(title: bringIn, rows: [importTodos]),
         ]
@@ -180,7 +182,7 @@ enum SettingsTree {
         static let privacy = "Privacy policy" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [language, developer, clipboard]),
-            Group(title: sidebar, rows: [later, scheduled, todos, bots]),
+            Group(title: sidebar, rows: [later, scheduled, bots]),
             Group(title: links, rows: [openLinks]),
             Group(title: thisDevice, rows: [fullWidth, haptics]),
             Group(title: help, rows: [welcomeTour, privacy]),

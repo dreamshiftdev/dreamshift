@@ -101,6 +101,8 @@ object SettingsTree {
      *  Import to-dos (a page inside it). */
     object Todos {
         const val VIEW = "View"
+        /** The To-dos tab on this device (SideHide `todos`): its one switch, not under App › Sidebar. */
+        const val SHOW_IN_SIDEBAR = "Show in the sidebar"
         const val TODO_STYLE = "To-do style"
         const val SHOW_DONE = "Show done ones"
         const val GROUPS = "Groups"
@@ -108,7 +110,7 @@ object SettingsTree {
         /** The row that opens Import to-dos (TodoImportPage), the spec's child `todo-import`. */
         const val IMPORT = "Import to-dos"
         val groups = listOf(
-            Group(VIEW, listOf(TODO_STYLE, SHOW_DONE)),
+            Group(VIEW, listOf(SHOW_IN_SIDEBAR, TODO_STYLE, SHOW_DONE)),
             Group(GROUPS, emptyList()),
             Group(BRING_IN, listOf(IMPORT)),
         )
@@ -177,7 +179,7 @@ object SettingsTree {
         const val PRIVACY = "Privacy policy"
         val groups = listOf(
             Group("", listOf(LANGUAGE, DEVELOPER, CLIPBOARD)),
-            Group(SIDEBAR, listOf(LATER, SCHEDULED, TODOS, BOTS)),
+            Group(SIDEBAR, listOf(LATER, SCHEDULED, BOTS)),
             Group(LINKS, listOf(OPEN_LINKS)),
             Group(THIS_DEVICE, listOf(FULL_WIDTH, HAPTICS)),
             Group(HELP, listOf(WELCOME_TOUR, PRIVACY)),

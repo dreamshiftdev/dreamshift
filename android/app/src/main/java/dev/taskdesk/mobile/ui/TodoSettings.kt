@@ -2,6 +2,7 @@ package dev.taskdesk.mobile.ui
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.collectAsState
 import dev.taskdesk.mobile.R
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
@@ -194,6 +195,12 @@ internal fun TodosSettingsPage(call: SettingsCall, multi: Boolean, offline: Bool
 
         // View: the person's own settings, on all their devices (GET/POST /api/settings/personal).
         Head(tr(t.VIEW))
+        // Show in the sidebar: the To-dos tab on this device (SideHide), its one switch.
+        val ctx = LocalContext.current
+        val hidden by dev.taskdesk.mobile.SideHide.hidden.collectAsState()
+        SwitchRow(tr(t.SHOW_IN_SIDEBAR), null, dev.taskdesk.mobile.SideHide.isShown(hidden, dev.taskdesk.mobile.SideRow.TODOS), true) { on ->
+            dev.taskdesk.mobile.SideHide.setHidden(ctx, dev.taskdesk.mobile.SideRow.TODOS, !on)
+        }
         val style = personal.text("todoStyle") ?: "simple"
         Text(tr(t.TODO_STYLE), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
