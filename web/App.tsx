@@ -41,7 +41,7 @@ import { here, hubLabel, isServerMode, setMode } from "./mode.ts";
 import { RecordingPill, VOICE_CANCEL, VOICE_RETRY, VOICE_SETTING } from "./Voice.tsx";
 import { getCaps, has, setCaps, type Caps, type ServerCaps } from "./caps.ts";
 import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.ts";
-import { chime, SOUND_OFF_KEY } from "./sound.ts";
+import { chime, SOUND_OFF_KEY, soundOnAt } from "./sound.ts";
 import { SoundPick } from "./SoundPick.tsx";
 import { agentCommandAllowed, agentTarget, openOnRaise } from "./stayput.ts";
 import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
@@ -1041,8 +1041,13 @@ export function App() {
   // step, a reply) stays open.
   const [autoNext, setAutoNext] = useState(() => store.get("autoNext") === "1");
   const [keyHints, setKeyHints] = useState(() => store.get(KEY_HINTS_OFF) !== "0");
-  // "Sound when a chat needs you" (this device, on by default): a short chime when a task newly lands in Needs you.
-  const [soundOn, setSoundOn] = useState(() => store.get(SOUND_OFF_KEY) !== "1");
+  // "Sound when a chat needs you" (this device, off by default; on for devices that had it before, soundOnAt): a short
+  // chime when a task newly lands in Needs you.
+  const [soundOn, setSoundOn] = useState(() => {
+    const s = soundOnAt(store.get);
+    if (s.keep) store.set(SOUND_OFF_KEY, s.keep);
+    return s.on;
+  });
   const soundRef = useRef(soundOn);
   soundRef.current = soundOn;
   const autoNextRef = useRef(autoNext);
