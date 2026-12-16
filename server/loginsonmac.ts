@@ -12,7 +12,7 @@
 // key with its Mac guard key and seals each on-request token to it on the phone itself (phone listener, `setMacKey`).
 // So a key the server swapped in would show another code, and a Mac is never added without the iPhone.
 import { type LoginGrant, type MacKey, answerRemint, approveLogin, boxFor, claimLogin, computerByNode, computersOf, denyLogin, failLogin, getLoginGrant, keyAfterSwitch, loginGrantsOf, macAskOf, onLoginGrantChange, onMintEvent, openLoginGrants, vaultsOf } from './sitelogins.ts';
-import { guardNotify, macGuardOf, macReachable, onMacReady, setLoginsEvent } from './macchannel.ts';
+import { guardNotify, macGuardOf, macReachable, onMacCaps, onMacReady, setLoginsEvent } from './macchannel.ts';
 import { runOp, type OpRunner } from './onepass.ts';
 
 /** The Mac channel names the single user null, the logins the single user "". */
@@ -171,6 +171,8 @@ export function reaskAllOnMac(person: string): number {
   return n;
 }
 onMacReady((person) => void reaskAllOnMac(person ?? ''));
+// A helper that now mints (its stats name logins-mint): a sealed connector's open sign-in goes to the computer too.
+onMacCaps((person) => void reaskAllOnMac(person ?? ''));
 
 /** A computer was removed or unpaired (`node`, its channel id; `null` with no `publicKey`: every computer): its open
  *  dialogs close; the other computers keep theirs. */
