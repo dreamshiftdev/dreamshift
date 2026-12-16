@@ -21,7 +21,7 @@ import { useConfirm } from "./ConfirmDialog.tsx";
 // i18n-ignore: translated at render
 const LEVELS: { value: SecretLevel; label: string; tip: string }[] = [
   { value: "free", label: "Fills at once", tip: "Taskdesk and your agents use it without asking you" }, // i18n-ignore
-  { value: "approval", label: "Asks you", tip: "A task asks you first, on your phone or computer (face or fingerprint)" }, // i18n-ignore
+  { value: "approval", label: "Asks you", tip: "A chat asks you first, on your phone or computer (face or fingerprint)" }, // i18n-ignore
   { value: "never", label: "Never for agents", tip: "Only you, on your own devices" }, // i18n-ignore
 ];
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -134,7 +134,7 @@ export function SecretsPage({ flash, onSection }: { flash: (text: string) => voi
           <Input ref={filterRef} className="plain sec-filter" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Filter {n} keys", { n: page?.secrets.length ?? 0 })} aria-label={tr("Filter keys")} data-tip={tr("Filter · /")} spellCheck={false} />
           {!page && !error && (
             <div className="mgroup">
-              <SkeletonRows rows={4} label={tr("Loading…")} className="set-skel" />
+              <SkeletonRows variant="settings" rows={4} label={tr("Loading…")} leading="icon" trailing="value" />
             </div>
           )}
           {!wide && creating && detail}

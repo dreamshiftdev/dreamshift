@@ -43,8 +43,13 @@ final class Store: ObservableObject {
     /// Where agents can run (from the Mac); loaded when needed.
     @Published var places: [PlaceItem] = []
     @Published var loaded = false
-    /// A list from the server came in since the pairing (until then the list shows shadow rows).
+    /// The list is ready to show: a list came in since the pairing and the app knows who it acts as (`me`). Until
+    /// then the list shows shadow rows: without `me` the Mine filter cannot work, and the list showed everyone's tasks
+    /// for a moment before it switched to mine.
     @Published var fetched = false
+    /// A list (from the server or the saved one) came in since the pairing; `fetched` waits for `me` too.
+    private var listIn = false
+    private func markFetched() { if listIn && me != nil && !fetched { fetched = true } }
     /// True from opening the app until the list from the Mac is in: the list on screen may be old.
     @Published var updating = false
     /// When the last list came in from the server (nil before the first): while no new one comes in, the list
@@ -110,7 +115,10 @@ final class Store: ObservableObject {
         guard let saved, pairing?.label == key, !fetched, listEtag == nil else { return }
         server = saved.tasks
         if listAt == nil { listAt = saved.at }
-        fetched = true
+        // Who the app acted as when it saved the list: the list opens on Mine at once, not on everyone's tasks.
+        if me == nil, let m = saved.me { me = m; Host.isServer = m.multiplayer; Host.person = m.multiplayer ? m.person : nil }
+        listIn = true
+        markFetched()
         publish()
     }
 
@@ -335,6 +343,7 @@ final class Store: ObservableObject {
         AgentText.resetAll()  // the agent texts streamed from the server before
         loaded = false
         fetched = false
+        listIn = false
     }
 
     /// Pairs with any Taskdesk code: a phone code at once (`pair`), a computer's join code (`needsToken`) after the
@@ -387,6 +396,7 @@ final class Store: ObservableObject {
             Pairing.deleteAllTokens()
             PwShared.clear()  // the vaults as last seen, waiting saves and the extension's server go with the last pairing
             Host.isServer = false
+            Host.person = nil
             ApprovalCenter.shared.stop()
             ApprovalCenter.shared.reset()
             pairing = nil
@@ -432,13 +442,15 @@ final class Store: ObservableObject {
             // Another server became current while this one answered: its answer is not for the screen.
             guard pairing == api.pairing else { return }
             me = m
+            if let p = pairing, !p.isDemo, !server.isEmpty { ListCache.save(server, for: p.label, me: m) }
             if let l = m.language, let lang = Lang(rawValue: l) { L10n.shared.set(lang) }
             Host.isServer = m.multiplayer
+            Host.person = m.multiplayer ? m.person : nil
             if m.multiplayer, let list = try? await api.people() { people = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
             if m.multiplayer { await loadLogins() }
             if let p = try? await api.personalSettings(), pairing == api.pairing, p != personal { personal = p }
             if let b = try? await api.serverBrowser() { serverBrowser = b.enabled && !b.profiles.isEmpty }
-            withAnimation(.snappy) { publish() }
+            withAnimation(.snappy) { markFetched(); publish() }
         } catch {
             // offline: try again on the next open
         }
@@ -470,6 +482,13 @@ final class Store: ObservableObject {
         guard multiplayer, let t else { return true }
         if let o = t.owner { return o == me?.person }
         return me?.admin == true
+    }
+
+    /// May I archive / send back to Bots (and undo that)? Owner, or on a shared server a Bot's manager or team.
+    func canArchive(_ t: TaskItem?) -> Bool {
+        if canOwn(t) { return true }
+        guard let t, let p = me?.person, let b = t.bot, t.channel == nil else { return false }
+        return b.manager == p || (b.team?.contains(p) ?? false)
     }
 
     /// The app came to the front (TaskdeskApp: only after the background, never after a mere `.inactive` such as
@@ -592,8 +611,9 @@ final class Store: ObservableObject {
             listEtag = got.etag
             if let list = got.tasks {
                 server = Store.mergeLoaded(server, list)
-                if let p = pairing, !p.isDemo { ListCache.save(list, for: p.label); touchedAt = Date() }
-                withAnimation(.snappy) { if !fetched { fetched = true }; publish() }
+                if let p = pairing, !p.isDemo { ListCache.save(list, for: p.label, me: me); touchedAt = Date() }
+                listIn = true
+                withAnimation(.snappy) { markFetched(); publish() }
                 ChatCache.prefetch(list, api: api)
                 changed = true
             } else if localExpired() {
@@ -637,7 +657,8 @@ final class Store: ObservableObject {
         guard changed || badgeDue else { return ok }
         badgeDue = false
         // The badge counts what waits for me: on a shared server my own tasks only.
-        let waiting = tasks.filter { $0.view == .input && !isTeammates($0) }
+        // A teammate's task offered to me counts too (TaskItem.view puts it in my Needs you; server push.ts badgeFor).
+        let waiting = tasks.filter { $0.view == .input && (!isTeammates($0) || $0.ownerOffer.map { $0.to == me?.person && $0.taken != true } == true) }
         // Every saved server sends its own count (docs/multi-server-push.md): the badge is the sum, this one's from its list.
         let sid = api.pairing.id
         try? await UNUserNotificationCenter.current().setBadgeCount(api.pairing.isDemo ? waiting.count : PushBadges.set(sid, waiting.count))
@@ -698,6 +719,21 @@ final class Store: ObservableObject {
     nonisolated private static func projectsPoll(_ api: API, on: Bool) async -> Result<ProjectsInfo?, Error>? {
         guard on else { return nil }
         return await attempt { try await api.projects() }
+    }
+
+    /// The list's filter menu: one list ("list") or by projects ("folders"), the person's own setting on the server (the
+    /// computer's sidebar sorts the same way). Shown at once; back as it was when the server refuses.
+    func setListSort(_ sort: String) async {
+        guard let api, var info = projects, info.sort != sort else { return }
+        let was = info
+        info.sort = sort
+        withAnimation(.snappy) { projects = info }
+        do {
+            if let saved = try await api.setListSort(sort) { projectsAt = Date(); if saved != projects { projects = saved } }
+        } catch {
+            withAnimation(.snappy) { projects = was }
+            show(tr("Could not change how the list sorts."))
+        }
     }
 
     /// The person pulled the list: the projects come along now, not after their 20 s.
@@ -783,6 +819,7 @@ final class Store: ObservableObject {
         var workflows: [TaskItem]?
         var reminders: [TaskItem]?
         var archived: [TaskItem]?
+        var rolledUp: [TaskItem]?
         var pinnedTasks: [TaskItem]?
         var todos: [TodoRow]?
         var doneTodos: [TodoRow]?
@@ -832,10 +869,14 @@ final class Store: ObservableObject {
     }
 
     /// Whose pins the list shows: the person ("" in single-user mode, as the server keys them).
+    private var rolledUp: [TaskItem] { memo(\.rolledUp) { ChatHistory.rollUp(tasks) } }
     var pinWho: String { me?.person ?? "" }
     /// The viewer's Pinned group (web/pins.ts): on top of every view but Archive, out of the lists below it.
-    var pinnedTasks: [TaskItem] { memo(\.pinnedTasks) { Pins.group(tasks.filter { shown($0) }, pinWho) } }
+    var pinnedTasks: [TaskItem] { memo(\.pinnedTasks) { Pins.group(rolledUp.filter { shown($0) }, pinWho) } }
     func isPinned(_ t: TaskItem) -> Bool { Pins.isPinned(t, pinWho) }
+    /// Handovers offered to me (web/takeover.ts withOffers): on top of every view but Archive, above the pins.
+    var offeredTasks: [TaskItem] { rolledUp.filter { $0.offered(to: me?.person) && shown($0) } }
+    func isOffered(_ t: TaskItem) -> Bool { t.offered(to: me?.person) }
     /// Pin or unpin a task for me (anyone who can read it may; it changes only my own pin).
     func setPin(_ t: TaskItem, _ on: Bool) async {
         let patch = TaskPatch(setPins: true, pins: Pins.after(t, pinWho, on: on, now: Date().timeIntervalSince1970 * 1000), pinWho: pinWho)
@@ -852,18 +893,24 @@ final class Store: ObservableObject {
         _ = await run(t.id, "seen", body: ["unread": unread], patch: patch)
     }
 
-    private func inView(_ v: Section4) -> [TaskItem] { tasks.filter { $0.view == v && shown($0) } }
+    private func inView(_ v: Section4) -> [TaskItem] { rolledUp.filter { $0.view == v && shown($0) } }
 
     /// The Mine / Everyone filter. Mine keeps my tasks; a teammate's Bot shows there only in Needs you, when it asks me.
     func shown(_ t: TaskItem) -> Bool {
+        // Not yet known who I am (and whether the server is shared): nothing, rather than everyone's tasks for a moment.
+        guard me != nil else { return false }
         guard multiplayer, who != .all else { return true }
         let person = me?.person
+        // A handover offered to me shows in Mine too: the task is still its old owner's until I take it over.
+        if t.offered(to: person) { return true }
         let inTeam = t.owner == nil || t.owner == person || (person.map { t.bot?.team?.contains($0) } ?? false) == true
         let asksMe: Bool = {
             guard let b = t.bot, let o = t.owner else { return t.owner == nil || t.owner == person }
             if b.notify == "team" { return inTeam }
             return (b.manager ?? o) == person
         }()
+        // A teammate's task or Bot offered to me, not yet taken: its takeover card is only for me (web/view.ts offeredTo).
+        if let p = person, let o = t.ownerOffer, o.to == p, o.taken != true { return true }
         // A task without an owner is the admin's (web/team.ts isMine).
         let mine = t.owner.map { $0 == person } ?? (me?.admin == true)
         return t.bot != nil && t.view == .input ? asksMe : mine
@@ -906,9 +953,10 @@ final class Store: ObservableObject {
     func listed(_ v: Section4) -> [TaskItem] {
         if let l = freshLists().listed[v] { return l }
         let l = Perf.interval("lists") { () -> [TaskItem] in
-            let pins = v == .archived || v == .todos ? [] : pinnedTasks
+            let offers = v == .archived || v == .todos ? [] : offeredTasks
+            let pins = v == .archived || v == .todos ? [] : pinnedTasks.filter { !isOffered($0) }
             let rest = v == .input && me?.workingChip != true ? needsInput + working : list(v)
-            return pins + (pins.isEmpty ? rest : rest.filter { !isPinned($0) })
+            return offers + pins + rest.filter { !isPinned($0) && !isOffered($0) }
         }
         if lists == nil { lists = Lists() }
         lists?.listed[v] = l
@@ -1006,7 +1054,8 @@ final class Store: ObservableObject {
 /// The task list as last loaded, on disk (Caches, not backed up): the app opens on it, also after iOS ended it. With
 /// the time it was last current (`touch`: a 304 means the list is still right). One list, for the paired Taskdesk.
 enum ListCache {
-    struct Saved: Codable { var key: String; var at: Date; var tasks: [TaskItem] }
+    /// `me`: who the app acted as (nil in a file from before it), so the next start filters Mine before /api/me answers.
+    struct Saved: Codable { var key: String; var at: Date; var tasks: [TaskItem]; var me: Me? }
     private static let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("task-list.json")
     private static let atKey = "listCacheAt"
     /// Saves and the clear in order: a save queued before `clear()` never writes the list of the server before after it.
@@ -1019,8 +1068,8 @@ enum ListCache {
         return s
     }
 
-    static func save(_ tasks: [TaskItem], for key: String) {
-        let s = Saved(key: key, at: Date(), tasks: tasks), url = file
+    static func save(_ tasks: [TaskItem], for key: String, me: Me? = nil) {
+        let s = Saved(key: key, at: Date(), tasks: tasks, me: me), url = file
         disk.async {
             guard let data = try? JSONEncoder().encode(s) else { return }
             try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])

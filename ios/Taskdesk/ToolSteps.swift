@@ -4,10 +4,10 @@ import SwiftUI
 /// files, ran 2 commands"), each step as icon + label (the server sets them, web/toolitem.ts), opened: its arguments as
 /// key/value lines, its command in a shell block, then its output. A group of one step shows that step. While the agent
 /// works on the group's last step, the line shows that step's label, shimmering.
-/// The group line's rule is web/toolgroup.ts; ToolStepsTests runs web/toolgroup.cases.json.
+/// The group line's rule is web/toolgroup.ts; ToolStepsTests runs shared/feed/toolgroup.cases.json.
 enum ToolSteps {
     /// Which kind the line names first when two have as many steps.
-    static let order = ["edit", "create", "command", "read", "search", "websearch", "open", "click", "type", "screenshot", "browser", "computer", "agent", "skill", "plan", "src", "tool", "you", "mac"]
+    static let order = ["edit", "create", "command", "read", "search", "websearch", "open", "click", "type", "screenshot", "browser", "computer", "agent", "message", "skill", "plan", "think", "src", "tool", "you", "mac", "orchestrator"]
     /// One and many of each kind.
     static let words: [String: (String, String)] = [
         "edit": ("Edited a file", "Edited {n} files"),
@@ -23,12 +23,18 @@ enum ToolSteps {
         "browser": ("Used the browser", "Used the browser {n} times"),
         "computer": ("Used the computer", "Used the computer {n} times"),
         "agent": ("Started a subagent", "Started {n} subagents"),
+        "message": ("Messaged a subagent", "Sent {n} messages to subagents"),
         "skill": ("Used a skill", "Used {n} skills"),
         "plan": ("Updated the plan", "Updated the plan {n} times"),
+        "think": ("Thought", "Thought {n} times"),
         "tool": ("Used a tool", "Used {n} tools"),
         "you": ("You ran a command", "You ran {n} commands"),
         "mac": ("Ran a command on the computer", "Ran {n} commands on the computer"),
+        "orchestrator": ("The orchestrator stepped in", "The orchestrator stepped in {n} times"),
     ]
+
+    /// A row of a step group: a tool call, a command the person ran from a card, an orchestrator note.
+    static func isStep(_ e: ChatEvent) -> Bool { e.kind == "tool" || e.kind == "command" || e.kind == "orchestrator" }
 
     /// What the group line reads of a step.
     struct Step: Equatable {
@@ -39,7 +45,8 @@ enum ToolSteps {
     }
 
     static func step(_ e: ChatEvent) -> Step {
-        if e.kind == "command" { return Step(ran: "you") }
+        if e.kind == "command" { return Step(ran: e.where == "mac" ? "mac" : "you") }
+        if e.kind == "orchestrator" { return Step(act: "orchestrator") }
         return Step(act: e.act, labelKey: e.labelKey, source: e.source?.name)
     }
 
@@ -56,7 +63,8 @@ enum ToolSteps {
             if key.hasPrefix("Took a screenshot") { return "screenshot" }
             if s.act == "browser", key.hasPrefix("Opened") { return "open" }
             return s.act!
-        case "command", "read", "search", "agent", "skill", "plan": return s.act!
+        case "agent": return key.hasPrefix("Messaged") ? "message" : "agent"
+        case "command", "read", "search", "skill", "plan", "think", "orchestrator": return s.act!
         default:
             if let name = s.source, !name.isEmpty { return "src:" + name }
             return "tool"
@@ -74,7 +82,8 @@ enum ToolSteps {
             if counts[k] == nil { seen.append(k) }
             counts[k, default: 0] += 1
         }
-        let kinds = seen.sorted { a, b in counts[a]! != counts[b]! ? counts[a]! > counts[b]! : rank(a) < rank(b) }
+        // Thinking never leads the line while the run did other work too (web/toolgroup.ts).
+        let kinds = seen.sorted { a, b in (a == "think") != (b == "think") ? b == "think" : counts[a]! != counts[b]! ? counts[a]! > counts[b]! : rank(a) < rank(b) }
         let parts: [(String, [String: Any])] = kinds.prefix(2).map { k in
             if k.hasPrefix("src:") { return ("Used {name}", ["name": String(k.dropFirst(4))]) }
             let n = counts[k]!
@@ -99,13 +108,29 @@ enum ToolSteps {
     /// A step's label in the app's language (web/toolgroup.ts stepLabel): its key with the vars and `{sub}`, else the
     /// English label, else the summary or the tool's name.
     static func label(_ e: ChatEvent, translate t: (String, [String: Any]) -> String = { tr($0, $1) }) -> String {
-        if e.kind == "command" { return e.label ?? e.command ?? "" }
         if let key = e.labelKey {
             var vars: [String: Any] = e.labelVars ?? [:]
             if let sub = e.labelSub { vars["sub"] = t(sub.key, sub.vars ?? [:]) }
             return t(key, vars)
         }
+        // An older server: a command by its label, an orchestrator note by its action.
+        if e.kind == "orchestrator" { return t(orchestratorKey(e.action), [:]) }
+        if e.kind == "command" { return e.label ?? e.command ?? "" }
         return [e.label, e.summary, e.name].compactMap { $0 }.first { !$0.isEmpty } ?? ""
+    }
+
+    /// A compaction's sizes in the app's language ("154k → 23k tokens", web/stepnote.ts), when the server sent them.
+    static func sizeText(_ e: ChatEvent, translate t: (String, [String: Any]) -> String = { tr($0, $1) }) -> String? {
+        e.sizeKey.map { t($0, e.sizeVars ?? [:]) }
+    }
+
+    /// An orchestrator note's key by its action (web/stepnote.ts ORCH_KEYS), for an event an older server sent.
+    static func orchestratorKey(_ action: String?) -> String {
+        switch action {
+        case "continue": return "Orchestrator: went on"
+        case "answer": return "Orchestrator answered for you"
+        default: return "Orchestrator: needs you"
+        }
     }
 
     /// The SF Symbol of each icon name the server gives.
@@ -134,14 +159,47 @@ enum ToolSteps {
         return t(l.key, vars)
     }
 
-    /// One line as plain text (web/toolargs.cases.json): two spaces per depth, the key, two spaces, the text.
+    /// One line as plain text (shared/items/toolargs.cases.json): two spaces per depth, the key, two spaces, the text.
     static func rowLine(_ r: ChatEvent.ArgRow, translate t: (String, [String: Any]) -> String) -> String {
         let text = rowText(r, translate: t)
         return String(repeating: "  ", count: r.d ?? 0) + r.k + (text.isEmpty ? "" : "  " + text)
     }
 
-    static func failed(_ e: ChatEvent) -> Bool { e.kind == "command" ? (e.exitCode ?? 0) != 0 : e.isError == true }
-    static func running(_ e: ChatEvent) -> Bool { e.kind == "command" ? e.exitCode == nil : e.running == true }
+    static func failed(_ e: ChatEvent) -> Bool { e.kind == "command" ? (e.exitCode ?? 0) != 0 : e.kind == "orchestrator" ? false : e.isError == true || e.sub?.status == "failed" }
+    static func running(_ e: ChatEvent) -> Bool { e.kind == "command" ? e.exitCode == nil : e.kind == "orchestrator" ? false : e.running == true }
+
+    static func exitCode(_ e: ChatEvent) -> Int? {
+        if case .command(let c) = e.item, let code = c.exitCode { return code }
+        return e.exitCode
+    }
+
+    enum InlineDiff: Equatable {
+        case lines([(added: Bool, text: String)])
+        case tooLarge
+        static func == (lhs: InlineDiff, rhs: InlineDiff) -> Bool {
+            switch (lhs, rhs) {
+            case (.tooLarge, .tooLarge): return true
+            case let (.lines(a), .lines(b)):
+                return a.count == b.count && zip(a, b).allSatisfy { $0.added == $1.added && $0.text == $1.text }
+            default: return false
+            }
+        }
+    }
+
+    static func inlineDiff(_ e: ChatEvent) -> InlineDiff? {
+        guard case .fileChange(let fc) = e.item else { return nil }
+        let oldText = fc.oldText ?? ""
+        let newText = fc.newText ?? ""
+        guard !oldText.isEmpty || !newText.isEmpty else { return nil }
+        if oldText.count + newText.count > 2048 { return .tooLarge }
+        let oldLines = oldText.isEmpty ? [] : oldText.components(separatedBy: "\n")
+        let newLines = newText.isEmpty ? [] : newText.components(separatedBy: "\n")
+        if oldLines.count + newLines.count > 40 { return .tooLarge }
+        var out: [(added: Bool, text: String)] = []
+        for l in oldLines { out.append((false, l)) }
+        for l in newLines { out.append((true, l)) }
+        return .lines(out)
+    }
 }
 
 /// Lines added and removed by an edit (or a group of steps).
@@ -157,6 +215,23 @@ private struct DiffStat: View {
     }
 }
 
+/// A subagent's progress after its step's label; its time goes on each second while it runs.
+private struct SubMeta: View {
+    let sub: StepSub
+    @ObservedObject private var l10n = L10n.shared
+    var body: some View {
+        if sub.status == "running" {
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in line(ctx.date) }
+        } else {
+            line(Date())
+        }
+    }
+    @ViewBuilder private func line(_ date: Date) -> some View {
+        let text = StepSub.meta(sub, now: date.timeIntervalSince1970 * 1000) { tr($0, $1) }
+        if !text.isEmpty { Text(text).font(.caption.monospacedDigit()).foregroundStyle(Palette.inkFaint).lineLimit(1).fixedSize() }
+    }
+}
+
 /// One step: closed, its icon and label; tap to see its arguments, command and output.
 struct ToolStepRow: View {
     let event: ChatEvent
@@ -166,14 +241,15 @@ struct ToolStepRow: View {
     var body: some View {
         let failed = ToolSteps.failed(event)
         VStack(alignment: .leading, spacing: 4) {
-            Button { withAnimation(.snappy) { open.toggle() } } label: {
+            Button { if opens { withAnimation(.snappy) { open.toggle() } } } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: event.kind == "command" ? "terminal" : ToolSteps.symbol(event.icon))
+                    Image(systemName: event.kind == "command" ? "terminal" : event.kind == "orchestrator" ? "arrow.triangle.branch" : ToolSteps.symbol(event.icon))
                         .font(.system(size: 11, weight: .medium)).frame(width: 15)
                         .foregroundStyle(failed ? Palette.danger : Palette.inkFaint)
-                    Text(ToolSteps.label(event)).font(.callout).lineLimit(1)
+                    Text(ToolSteps.label(event)).font(.body).lineLimit(1)
                         .modifier(LiveShimmer(on: live && ToolSteps.running(event)))
                     DiffStat(added: event.added ?? 0, removed: event.removed ?? 0)
+                    if let sub = event.sub { SubMeta(sub: sub) }
                     if failed { Dot(tone: .bad, size: .sm) }
                 }
                 .foregroundStyle(Palette.inkMuted)
@@ -184,7 +260,32 @@ struct ToolStepRow: View {
         }
     }
 
+    /// An orchestrator note without a reason or text has nothing to open.
+    private var opens: Bool {
+        event.kind != "orchestrator" || !(event.reason ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !(event.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     @ViewBuilder private var detail: some View {
+        if event.kind == "orchestrator" {
+            // Why the orchestrator acted, and what it wrote to the agent.
+            VStack(alignment: .leading, spacing: 6) {
+                if let r = event.reason, !r.isEmpty { Text(r).font(.body).foregroundStyle(Palette.inkMuted).textSelection(.enabled) }
+                if let t = event.text, !t.isEmpty { Markdown(text: t).font(.body) }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 8))
+        } else if event.act == "think" {
+            // The agent's thinking: its text as written, no arguments (web/toolitem.ts THINKING_TOOL).
+            Text(event.result.flatMap { $0.isEmpty ? nil : $0 } ?? tr("(no output)"))
+                .font(.callout).foregroundStyle(Palette.inkMuted).textSelection(.enabled)
+                .padding(.leading, 8)
+                .overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 2) }
+        } else {
+            stepDetail
+        }
+    }
+
+    @ViewBuilder private var stepDetail: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array((event.kv ?? []).enumerated()), id: \.offset) { _, row in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -198,10 +299,41 @@ struct ToolStepRow: View {
                     .padding(8).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 6))
             }
+            if let code = ToolSteps.exitCode(event), code != 0 {
+                Text(tr("exit {code}", ["code": code]))
+                    .font(.caption.monospaced().weight(.medium))
+                    .foregroundStyle(Palette.danger)
+            }
+            if let diff = ToolSteps.inlineDiff(event) {
+                switch diff {
+                case .tooLarge:
+                    Text(tr("Open on desktop to view the full diff"))
+                        .font(.caption)
+                        .foregroundStyle(Palette.inkFaint)
+                case .lines(let lines):
+                    VStack(alignment: .leading, spacing: 1) {
+                        ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
+                            Text((l.added ? "+ " : "− ") + l.text)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(l.added ? Palette.live : Palette.danger)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 6).padding(.vertical, 1)
+                                .background((l.added ? Palette.live : Palette.danger).opacity(0.08))
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+            }
+            if let summary = event.sub?.summary, !summary.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tr("Subagent result")).font(.caption).foregroundStyle(Palette.inkFaint)
+                    Text(summary).font(.caption).foregroundStyle(Palette.inkMuted).textSelection(.enabled)
+                }
+            }
             if ToolSteps.running(event) {
                 Text(tr("Running…")).font(.caption).foregroundStyle(Palette.inkFaint)
             } else {
-                Text(event.result.flatMap { $0.isEmpty ? nil : $0 } ?? tr("(no output)"))
+                Text((event.kind == "command" ? event.output : event.result).flatMap { $0.isEmpty ? nil : $0 } ?? tr("(no output)"))
                     .font(.caption.monospaced()).lineLimit(30).textSelection(.enabled)
                     .padding(8).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: 6))

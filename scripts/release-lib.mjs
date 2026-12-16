@@ -179,7 +179,7 @@ export function ciState(own, pr = null, required = REQUIRED_CHECKS) {
   const pick = (runs) => {
     const m = new Map()
     for (const r of runs ?? []) {
-      if (!required.includes(r.name)) continue
+      if (!required.includes(r.name) || r.conclusion === 'skipped') continue
       const had = m.get(r.name)
       if (!had || (r.started_at ?? '') > (had.started_at ?? '')) m.set(r.name, r)
     }

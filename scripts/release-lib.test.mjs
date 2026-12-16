@@ -126,6 +126,8 @@ test('CI state: own checks first, then the pull request it was merged from', () 
   assert.equal(ciState(all('cancelled'), null), 'unknown')
   // A re-run that passed replaces the failed run.
   assert.equal(ciState([...all('success'), run('Server mode (Linux)', 'failure', 'completed', '2026-12-08T00:00:00Z')]), 'green')
+  // A skipped push run on master (after merge_group already passed on the same SHA) never hides the passing check run.
+  assert.equal(ciState([...all('success'), ...all('skipped').map((r) => ({ ...r, started_at: '2026-12-08T02:00:00Z' }))]), 'green')
   assert.ok(isGreen('green') && isGreen('green-pr') && !isGreen('pending'))
 })
 

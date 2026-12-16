@@ -11,7 +11,7 @@ import { api, type BotStats, type Task } from "./api.ts";
 import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
 import { Avatar } from "./Team.tsx";
-import { Badge, Button, Card, Chip, Dot, IconButton, InfoTip, Progress, Segmented, Select } from "./ui.tsx";
+import { Badge, Button, Card, Chip, Count, Dot, IconButton, InfoTip, Progress, Segmented, Select, SidebarRow } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { Label } from "./components/ui/label.tsx";
@@ -183,21 +183,36 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
   };
   return (
     <div className={`bots-side${open ? "" : " folded"}`} data-testid="bots-side">
-      <div className={`side-item bots-head ${board ? "sel" : ""}`}>
-        <button type="button" className="bots-head-btn" onClick={onBoard} data-tip={tr("All Bots · G B")}>
-          <I.orchestrator />
-          <span>{tr("Bots")}</span>
-          {needing > 0 ? <span className="count strong" title={tr("Bots that need you")}>{needing}</span> : bots.length > 0 && <span className="count">{bots.length}</span>}
-        </button>
-        <IconButton size="sm" className="bots-fold" onClick={fold} aria-expanded={open} label={open ? tr("Fold Bots") : tr("Show the Bots")} tip={open ? tr("Fold") : tr("Show the Bots")}>
-          <span className={`chev${open ? " down" : ""}`}>
-            <I.chevron />
-          </span>
-        </IconButton>
-        <IconButton size="sm" className="bots-hire" onClick={onHire} tip={tr("Hire a Bot · ⇧N")} label={tr("Hire a Bot")}>
-          <I.plus />
-        </IconButton>
-      </div>
+      <SidebarRow
+        icon={<I.orchestrator />}
+        selected={board}
+        onClick={onBoard}
+        tip={tr("All Bots · G B")}
+        kbd="G B"
+        trailing={
+          needing > 0 ? (
+            <Count tone="strong" tip={tr("Bots that need you")}>
+              {needing}
+            </Count>
+          ) : (
+            bots.length > 0 && <Count>{bots.length}</Count>
+          )
+        }
+        actions={
+          <>
+            <IconButton size="sm" onClick={fold} aria-expanded={open} label={open ? tr("Fold Bots") : tr("Show the Bots")} tip={open ? tr("Fold") : tr("Show the Bots")}>
+              <span className={`chev${open ? " down" : ""}`}>
+                <I.chevron />
+              </span>
+            </IconButton>
+            <IconButton size="sm" onClick={onHire} tip={tr("Hire a Bot · ⇧N")} label={tr("Hire a Bot")}>
+              <I.plus />
+            </IconButton>
+          </>
+        }
+      >
+        {tr("Bots")}
+      </SidebarRow>
       {open &&
         sideGroups(bots).map((g) => (
           <Fragment key={g.name || "all"}>
@@ -414,7 +429,7 @@ export function BotsBoard({ bots: all, archived = [], now, onOpen, onHire, onSet
               spellCheck={false}
             />
             {botQuery && (
-              <IconButton size="xs" className="bots-filter-clear" label={tr("Clear filter")} onClick={() => setBotQuery("")}>
+              <IconButton size="sm" className="close-x bots-filter-clear" label={tr("Clear filter")} onClick={() => setBotQuery("")}>
                 <I.close />
               </IconButton>
             )}
@@ -451,7 +466,7 @@ export function BotsBoard({ bots: all, archived = [], now, onOpen, onHire, onSet
           <p className="bots-intro">
             {tr("A teammate with a standing job. Popular ones to start with:")}
             <InfoTip>
-              {tr("A Bot is a teammate with a job, not a task with an end. It wakes up on its own, does the work, keeps its own notes, and asks you only when it must. Each one has a level of trust and, when its job costs money, a monthly budget for company spend.")}
+              {tr("A Bot is a teammate with a job, not a chat with an end. It wakes up on its own, does the work, keeps its own notes, and asks you only when it must. Each one has a level of trust and, when its job costs money, a monthly budget for company spend.")}
             </InfoTip>
           </p>
           <div className="bots-grid">
@@ -802,7 +817,7 @@ function TakeOver({ task, flash, onClose }: { task: Task; flash: (m: string) => 
   return (
     <div className="bot-team">
       <span className="bot-team-label">{tr("{name} hands this Bot over to you", { name: personName(task.owner) })}</span>
-      <span className="bot-hint">{tr("It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. The open tasks it started for {name} come along. Its routines pause: resume them after a look.", { name: personName(task.owner) })}</span>
+      <span className="bot-hint">{tr("It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. The open chats it started for {name} come along. Its routines pause: resume them after a look.", { name: personName(task.owner) })}</span>
       <div className="bot-chips">
         <Button variant="primary" size="sm" disabled={busy} onClick={() => void act(false)}>
           {tr("Take it over")}
@@ -963,7 +978,7 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
       await quiet(() => api.endBot(task.id));
       const old = { face: bot.face, name: bot.name, job: bot.job, company: bot.company ?? "", unit: bot.unit ?? "", budget: bot.budget, level: bot.level, ...(isMultiplayer() ? { team: bot.team ?? [], manager: bot.manager ?? null, notify: bot.notify ?? "manager" } : {}) };
       record(tr("Ended the Bot {name}", { name: bot.name }), () => api.setBot(task.id, old));
-      flash(tr("{name} is a normal task again. Its scheduled runs go on until you end the workflow.", { name: bot.name }));
+      flash(tr("{name} is a normal chat again. Its scheduled runs go on until you end the schedule.", { name: bot.name }));
       onClose();
     } catch (e) {
       flash((e as Error).message);
@@ -1012,7 +1027,7 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
           <div className="bot-actions">
             {ending ? (
               <span className="bot-end">
-                {tr("End the Bot? The task and its runs stay.")}
+                {tr("End the Bot? The chat and its runs stay.")}
                 <Button variant="danger" size="sm" onClick={() => void end()}>
                   {tr("End Bot")}
                 </Button>

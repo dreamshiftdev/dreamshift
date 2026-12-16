@@ -191,7 +191,7 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
         <Progress className="sc-bar" tone="ok" size="sm" value={p.total ? (100 * p.done) / p.total : 0} label={tr("Setup progress")} />
       </div>
       {data === null ? (
-        <SkeletonRows rows={5} meta={false} label={tr("Loading…")} className="set-skel" />
+        <SkeletonRows variant="settings" rows={5} meta={false} leading="check" trailing="button" label={tr("Loading…")} />
       ) : (
         <>
           <ul className="sr-list td-enter">{groups.open.map(row)}</ul>

@@ -15,7 +15,7 @@
 //                   read as part of its name; the control gives the key in aria-keyshortcuts, web/keys.ts ariaKeys)
 //   btn-class       a hand-written className="btn …" or "icon-btn" instead of <Button>/<IconButton> (web/ui.tsx)
 //   button-raw      a <button> with a class of its own (not btn/icon-btn): a one-off button beside the shared ones
-//   part-class      a hand-written class of a shared part that has a component ("badge" → <Badge>, "notice"/"field-error" → <Notice>, "dot" → <Dot>, "progress" → <Progress>, "empty" → <Empty>, "seg" → <Segmented>, "chip-btn" → <Chip>, "menu"/"menu-sep" → <Menu>/<MenuSep>)
+//   part-class      a hand-written class of a shared part that has a component ("badge" → <Badge>, "notice"/"field-error" → <Notice>, "dot" → <Dot>, "progress" → <Progress>, "empty" → <Empty>, "seg" → <Segmented>, "chip-btn" → <Chip>, "menu"/"menu-sep" → <Menu>/<MenuSep>, "side-row" → <SidebarRow>)
 //   css-unset       `all: unset` in CSS: a control rebuilt from nothing instead of a shared part
 //   selector-dup    a CSS selector given a rule again in another place (outside @media/@supports): one definition each
 //   styles-rule     a rule in web/styles.css: new CSS goes into its own file in web/css/ (the count only falls)
@@ -30,10 +30,18 @@
 //   loading-static  an un-animated loading state: <Suspense> with fallback={null}/false/empty element, or static
 //                   "Loading…" / "Checking…" / "Connecting…" / "Searching…" / "Starting…" text without Shimmer/Skeleton
 //                   (on the phones a Text(tr("Loading…")) without ShimmerText / .shimmer())
+//   skeleton-legacy a legacy hand-rolled shimmer class (.skeleton-rows, .skeleton-lines, .skeleton-line,
+//                   .skeleton-drawer, .skel-line, .skel-bar) instead of <Skeleton> / web/skeletons.tsx
 //   selector-slow   a CSS selector the browser must check against every element of a tag (or all of them) and that
 //                   marks their parents: a bare tag or `*` next to `+`/`~` (`span + span`, `> * + *`), or :nth-*/:*-of-type
 //                   on a compound without a class, id or attribute (`div:nth-child(2)`). Then every row added to a long
 //                   chat restyled all the other rows (~10-17 ms per live event); put a class on the element instead
+//   prominent-raw   SwiftUI's `.borderedProminent` on the iPhone: its label is always white, and the app's tint
+//                   (Palette.ink) is near white in dark mode, so the text vanished; use InkButtonStyle (Theme.swift)
+//   toolbar-button  a styled/filled button inside a phone navigation bar (iPhone: `.buttonStyle(…)` inside `.toolbar`
+//                   or `ToolbarItem`, where iOS 26 already wraps every item in Liquid Glass chrome and a filled style
+//                   draws a button inside a pill; Android: `Button`/`FilledTonalButton`/`ElevatedButton`/`OutlinedButton`
+//                   inside `TopAppBar`/`ColumnPage` `actions`, where `TextButton`/`IconButton` belong)
 //   toggle-hover    a :hover rule on a toggle (.chip-btn, [aria-pressed]) that does not leave the pressed one out
 //                   (:not(.on) / :not([aria-pressed=true])): the hover face must never make an off toggle look on
 //
@@ -155,6 +163,30 @@ export function slowSelector(list) {
 /** A plain Text of a phone app that says it waits ("Loading…", "Connecting…"): it must shimmer (ShimmerText). */
 const PHONE_WAIT_TEXT = /\bText\(\s*tr\(\s*"(?:Loading|Searching|Checking|Connecting|Starting|Fetching)[^"]*…"/
 
+/** Which lines sit inside a `{ … }` block whose opening matches `startRe` (strings ignored for brace depth). */
+function blockLines(lines, startRe) {
+  const inside = new Set()
+  let depth = 0, blockDepth = -1, pending = false
+  lines.forEach((line, i) => {
+    const clean = line.replace(/"(?:\\.|[^"\\])*"/g, '""')
+    const trigger = blockDepth < 0 && !pending ? clean.search(startRe) : -1
+    if (blockDepth > 0) inside.add(i)
+    for (let k = 0; k < clean.length; k++) {
+      if (k === trigger) pending = true
+      const ch = clean[k]
+      if (ch === '{') {
+        depth++
+        if (blockDepth < 0 && pending) { blockDepth = depth; pending = false; inside.add(i) }
+      } else if (ch === '}') {
+        if (depth === blockDepth) blockDepth = -1
+        depth = Math.max(0, depth - 1)
+      }
+    }
+    if (blockDepth > 0) inside.add(i)
+  })
+  return inside
+}
+
 /** Findings of one file: [{ rule, line, text }]. `file` is the repo-relative path with forward slashes. */
 export function lintText(file, text, defined = null) {
   const ext = path.extname(file)
@@ -162,6 +194,8 @@ export function lintText(file, text, defined = null) {
   const raw = text.split('\n')
   const lines = stripComments(text, kind).split('\n')
   const roots = kind === 'css' ? rootLines(lines) : new Set()
+  const swiftToolbar = kind === 'swift' ? blockLines(lines, /\.toolbar\s*\{|@ToolbarContentBuilder\b|\bToolbarItem(?:Group)?\b[^{]*\{/) : new Set()
+  const ktTopActions = kind === 'kt' ? blockLines(lines, /\bactions\s*=\s*\{/) : new Set()
   const out = []
   let labelOpen = false
   const hit = (rule, i) => { if (!exempt(rule, file) && !allowed(raw, i)) out.push({ rule, line: i + 1, text: raw[i].trim().slice(0, 160) }) }
@@ -184,6 +218,7 @@ export function lintText(file, text, defined = null) {
       if (z && Math.abs(Number(z[1])) >= 10) hit('z-index-raw', i)
       if (/(?:^|[;{\s])all\s*:\s*unset/.test(l)) hit('css-unset', i)
       if (/rotate\(\s*(?:360deg|1turn)\s*\)/.test(l)) hit('spinner', i)
+      if (/\.(?:skeleton-rows|skeleton-lines|skeleton-line|skeleton-drawer|skel-line|skel-bar)\b/.test(l)) hit('skeleton-legacy', i)
       // Every selector of the rule on this line that hovers a toggle must leave the pressed state out.
       const sel = /^([^{}]*)\{/.exec(l)?.[1]
       if (sel && !/^\s*@/.test(sel) && slowSelector(sel)) hit('selector-slow', i)
@@ -219,17 +254,21 @@ export function lintText(file, text, defined = null) {
         const cls = /className=(\{[^}]*\}|["'][^"']*["'])/.exec(tag)
         if (cls && !/(?:^|[\s"'`{])(?:btn|icon-btn)(?=[\s"'`$}])/.test(cls[1])) hit('button-raw', i)
       }
-      if (/className=(?:["']|\{\s*`|\{\s*["'])(?:[^"'`]*\s)?(badge|notice|field-error|dot|progress|empty|seg|chip-btn|menu|menu-sep)(?=[\s"'`$])/.test(l)) hit('part-class', i)
+      if (/className=(?:["']|\{\s*`|\{\s*["'])(?:[^"'`]*\s)?(badge|notice|field-error|dot|progress|empty|seg|chip-btn|menu|menu-sep|side-row)(?=[\s"'`$])/.test(l)) hit('part-class', i)
     } else if (kind === 'page') {
       // The desktop app's own pages and web/index.html (their CSS sits in a template string): only the loading rule.
       if (/rotate\(\s*(?:360deg|1turn)\s*\)/.test(l)) hit('spinner', i)
+      if (/\.(?:skeleton-rows|skeleton-lines|skeleton-line|skeleton-drawer|skel-line|skel-bar)\b/.test(l)) hit('skeleton-legacy', i)
     } else if (kind === 'swift') {
       if (SWIFT_COLOR.test(l)) hit('color-raw', i)
+      if (/\.borderedProminent\b/.test(l)) hit('prominent-raw', i)
+      if (swiftToolbar.has(i) && /\.buttonStyle\s*\(/.test(l)) hit('toolbar-button', i)
       // Waiting is a shimmer on the phones too (Loading.swift): no indeterminate ProgressView, no plain "Loading…".
       if (/\bProgressView\b(?!\s*\(\s*value\s*:)/.test(l) && !/\bstruct\s+ProgressView\b/.test(l)) hit('spinner', i)
       if (PHONE_WAIT_TEXT.test(l) && !/shimmer|ShimmerText|\.busy\(/.test(l)) hit('loading-static', i)
     } else if (kind === 'kt') {
       if (KT_COLOR.test(l)) hit('color-raw', i)
+      if (ktTopActions.has(i) && /\b(?:Button|FilledTonalButton|ElevatedButton|OutlinedButton)\s*\(/.test(l)) hit('toolbar-button', i)
       // Waiting is a shimmer on the phones too (Loading.kt): no indeterminate progress indicator, no plain "Loading…".
       if (/\b(?:CircularProgressIndicator|LinearProgressIndicator)\s*\(/.test(l) && !/progress\s*=/.test(l)) hit('spinner', i)
       if (PHONE_WAIT_TEXT.test(l) && !/shimmer|ShimmerText|\.busy\(/.test(l)) hit('loading-static', i)

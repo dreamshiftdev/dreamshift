@@ -28,14 +28,11 @@ test('slimTask: an archived task keeps only the start of a long prompt and brief
 test('a text cut for the list never ends in half an emoji (the iPhone refuses the whole list)', () => {
   const at = (max: number) => `${'a'.repeat(max - 1)}😀 and more`;
   const old = slimTask(task('a', { status: 'archived', prompt: at(600), brief: at(600) })) as { prompt: string; brief?: string };
-  const bash = (input: unknown) => nowOf(null, { id: 'x', at: 0, kind: 'tool', name: 'Bash', summary: '', input: JSON.stringify(input) })?.text;
   const cuts: [string, string | undefined, string][] = [
     ['archived prompt', old.prompt, 'a'.repeat(599)],
     ['archived brief', old.brief, 'a'.repeat(599)],
     ['summary', parseBriefTitle(at(300)).brief, 'a'.repeat(299)],
     ['plan step', nowOf([{ id: '1', content: at(120), status: 'in_progress' }], null)?.text, 'a'.repeat(119)],
-    ['last step', bash({ description: at(120) }), 'a'.repeat(119)],
-    ['command', bash({ command: at(60) }), `Running ${'a'.repeat(59)}`],
   ];
   for (const [what, text, want] of cuts) assert.equal(text, want, what);
 });
@@ -52,6 +49,7 @@ test('archivePage: newest archived first, pages by a cursor without gaps or repe
   assert.deepEqual(p1.tasks.map((t) => t.id), ['a3', 'a2']);
   assert.equal(p1.next, '300_a2');
   const p2 = archivePage(list, { before: p1.next, limit: 2 });
+  assert.equal(p2.total, p1.total);
   assert.deepEqual(p2.tasks.map((t) => t.id), ['a4', 'a1']);
   assert.equal(p2.next, null);
   // A task archived after the first page went out does not move the second page.

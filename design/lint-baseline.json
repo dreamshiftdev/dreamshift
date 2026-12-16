@@ -12,20 +12,28 @@
     "color-raw": 4
   },
   "ios/Taskdesk/Issues.swift": {
-    "color-raw": 3
+    "color-raw": 3,
+    "loading-static": 1
   },
   "ios/Taskdesk/TaskListView.swift": {
-    "color-raw": 2
+    "color-raw": 2,
+    "loading-static": 1
   },
   "ios/Taskdesk/Todos.swift": {
     "color-raw": 1
+  },
+  "ios/Taskdesk/UsageReport.swift": {
+    "loading-static": 1
+  },
+  "ios/Taskdesk/UsageView.swift": {
+    "loading-static": 1
   },
   "web/AccountRow.tsx": {
     "button-raw": 1,
     "inline-style": 1
   },
   "web/App.tsx": {
-    "button-raw": 10,
+    "button-raw": 7,
     "svg-inline": 1
   },
   "web/Artifact.tsx": {
@@ -42,7 +50,7 @@
     "svg-inline": 2
   },
   "web/Bots.tsx": {
-    "button-raw": 4
+    "button-raw": 3
   },
   "web/Browser.tsx": {
     "button-raw": 1,
@@ -72,7 +80,6 @@
   },
   "web/Issues.tsx": {
     "button-raw": 2,
-    "color-raw": 2,
     "svg-inline": 4
   },
   "web/Lightbox.tsx": {
@@ -134,7 +141,7 @@
     "color-raw": 2
   },
   "web/Todos.tsx": {
-    "button-raw": 4
+    "button-raw": 3
   },
   "web/VoiceSettings.tsx": {
     "control-raw": 1
@@ -147,6 +154,9 @@
   },
   "web/css/agent-cites.css": {
     "radius-raw": 1
+  },
+  "web/css/groups-panel.css": {
+    "z-index-raw": 1
   },
   "web/css/modelpicker.css": {
     "font-size-raw": 1
@@ -202,13 +212,13 @@
     "svg-inline": 2
   },
   "web/styles.css": {
-    "color-raw": 136,
+    "color-raw": 132,
     "css-unset": 6,
-    "font-size-raw": 23,
-    "radius-raw": 119,
+    "font-size-raw": 21,
+    "radius-raw": 116,
     "selector-dup": 10,
     "selector-slow": 3,
-    "styles-rule": 2481,
-    "z-index-raw": 29
+    "styles-rule": 2409,
+    "z-index-raw": 26
   }
 }

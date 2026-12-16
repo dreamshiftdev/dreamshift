@@ -20,6 +20,9 @@ import { MacLogins, SITE_LOGINS_EVENT } from "./Mac.tsx";
 import { PW_APPS, PwAppLogo, type PwApp } from "./pwapps.tsx";
 import { isTyping, inOverlay } from "./typing.ts";
 import { cardProblem } from "./pwcard.ts";
+import { computerLabel } from "./device.ts";
+import { needsSwitch } from "./bindswitch.ts";
+import { BIND_SWITCH_CLOSED, openBindSwitch } from "./BindSwitch.tsx";
 import { t, uiLocale, useT, useTN } from "./i18n.ts";
 
 // English here; translated where it shows (tr(LEVEL[l].label)).
@@ -174,7 +177,7 @@ function computerSub(tr: Tr, c: PwComputer): string {
     const store = c.store === "dpapi" ? tr("Key kept by Windows' data protection") : c.store === "keyring" ? tr("Key kept in your keyring") : tr("Key in a file only you can read (no keyring found)");
     const how = c.presence === "hello" ? tr("approves with Windows Hello") : platform === "windows" ? tr("approves with a confirmation (Windows Hello is not set up)") : tr("approves with a confirmation (Linux has no Touch ID)");
     // The app there keeps the line itself: while it holds the key, every task's commands ask there first.
-    return [link, ...away, `${store}; ${how}`, tr("Commands there ask you once per task, also with “Run on my computer without asking” on")].join(" · ");
+    return [link, ...away, `${store}; ${how}`, tr("Commands there ask you once per chat, also with “Run on my computer without asking” on")].join(" · ");
   }
   return [
     link,
@@ -215,15 +218,21 @@ export function Devices({ page, flash, reload }: { page: Extract<PwPage, { avail
       .finally(() => setBusy(false));
   };
   const setUp = (t: PwToSetUp) => run(api.computerSetUp(false, t.mac), tr("{host} is set up for your vaults.", { host: t.name }));
-  const share = (c: PwComputer) => run(api.computerShare(c.mac), tr("Your phone has the vaults of {host} now.", { host: c.host }));
+  const share = (c: PwComputer) => run(api.computerShare(c.mac), tr("Your phone has the vaults of {host} now.", { host: computerLabel(c) }));
   // A key of before (in the key file) swapped for one bound to the signed helper: only when no vault lives only there
   // (the new key cannot open the old key's copies; the phone gives its own again after a new pairing).
-  const canBind = (c: PwComputer) => !c.bound && !!c.canBind && !c.onlyHere;
-  const bind = (c: PwComputer) => run(api.computerSetUp(true, c.mac), tr("The key of {host} is bound to Taskdesk's signed helper now.", { host: c.host }));
+  const canBind = (c: PwComputer) => needsSwitch(c);
+  // Bind key opens the one guided switch (BindSwitch.tsx): the vaults only there go to the phone first, then the new
+  // key, then the phone pairs again. So it shows for a key with vaults only there too.
+  const bind = (c: PwComputer) => openBindSwitch(c);
+  useEffect(() => {
+    window.addEventListener(BIND_SWITCH_CLOSED, reload);
+    return () => window.removeEventListener(BIND_SWITCH_CLOSED, reload);
+  }, [reload]);
   // Removing asks first: its copies go, the other devices keep theirs.
   const remove = async (c: PwComputer) => {
-    if (!(await ask({ title: tr("Remove {host}?", { host: c.host }), body: tr("Its copies of your vaults are deleted. Your other devices keep theirs."), action: tr("Remove") }))) return;
-    run(api.siteLoginsRemoveMac(c.publicKey), tr("{host} removed: its copies are gone, your other devices keep approving.", { host: c.host }));
+    if (!(await ask({ title: tr("Remove {host}?", { host: computerLabel(c) }), body: tr("Its copies of your vaults are deleted. Your other devices keep theirs."), action: tr("Remove") }))) return;
+    run(api.siteLoginsRemoveMac(c.publicKey), tr("{host} removed: its copies are gone, your other devices keep approving.", { host: computerLabel(c) }));
   };
   // C: set up a computer, give the linked phone a computer's vaults, or bind a key (also ⌘K "Set up this computer for passwords").
   const act = useRef<() => void>(() => {});
@@ -237,7 +246,7 @@ export function Devices({ page, flash, reload }: { page: Extract<PwPage, { avail
   };
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (keyAway() || typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (keyAway() || typing(e) || e.metaKey || e.ctrlKey || e.altKey || document.querySelector(".bind-switch")) return;
       if (e.key === "c" || e.key === "C") (e.preventDefault(), act.current());
     };
     const take = () => {
@@ -257,14 +266,14 @@ export function Devices({ page, flash, reload }: { page: Extract<PwPage, { avail
       </SetRow>
       {confirmUi}
       {computers.map((c) => (
-        <SetRow key={c.publicKey} label={c.host} status={computerSub(tr, c)}>
+        <SetRow key={c.publicKey} label={computerLabel(c)} status={computerSub(tr, c)}>
           {c.linked && c.toShare > 0 && (
             <Button size="sm" disabled={busy || !c.online} onClick={() => share(c)} tip={tr("Give your phone the vaults only this computer holds (you approve there) · C")}>
               {tr("Give phone {n} vaults", { n: c.toShare })}
             </Button>
           )}
-          {canBind(c) && !(c.linked && c.toShare > 0) && (
-            <Button size="sm" disabled={busy || !c.online} onClick={() => bind(c)} tip={tr("Make a new key bound to Taskdesk's signed helper (Touch ID); pair the phone again afterwards to link it · C")}>
+          {canBind(c) && (
+            <Button size="sm" variant={c.linked && c.toShare > 0 ? "outline" : "primary"} disabled={busy || !c.online} onClick={() => bind(c)} tip={tr("The one-time switch to a key bound to Taskdesk's signed helper: your phone gets the vaults only there first, then Touch ID, then pair the phone again · C")}>
               {tr("Bind key")}
             </Button>
           )}
@@ -483,7 +492,7 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
           </div>
           <div className="pw-list-body">
             {items === null ? (
-              <SkeletonRows rows={3} label={tr("Loading…")} />
+              <SkeletonRows variant="settings" rows={3} label={tr("Loading…")} leading="icon" trailing="chevron" />
             ) : shown.length === 0 ? (
               <div className="muted small pw-pad">{tr(needle ? "Nothing matches." : archive ? "The archive is empty." : "No items yet. Add one, or import an export file (I).")}</div>
             ) : (
@@ -861,7 +870,7 @@ export function ImportFile({ page, onClose, flash, reload }: { page: Extract<PwP
     try {
       localStorage.setItem(LAST_APP, a.id);
     } catch {
-      /* private window */
+      /* private browsing */
     }
   };
   const back = () => (setApp(null), setFile(null), setPreview(null), setError(""));

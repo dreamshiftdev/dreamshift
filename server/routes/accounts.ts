@@ -4,11 +4,10 @@ import { openModel, openState, refreshOpenModels } from '../openmodels.ts';
 import { AUTO_MODEL, AUTO_PROVIDER, isAuto } from '../modelroute.ts';
 import os from 'node:os';
 import type { Router } from './router.ts';
-import { serverAccountsHere } from '../privatelogin.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, allowedOrigin, json, readBody, route } from './router.ts';
-import { noteProviderStatus, providerLimitedUntil, resumeLimited, resumeOnServerAccount } from '../runner.ts';
+import { checkProviderAgain, googleVerificationAt, noteProviderStatus, providerLimitedUntil, resumeAfterSignIn, resumeLimited, resumeOnServerAccount } from '../runner.ts';
 import { agentSpec } from '../acpagents.ts';
-import { type Provider, type ProviderStatus, KINDS, accountsOf, orderedAccountsOf, shownProviders, baseIdOf, accountOf as providerAccount, addProvider, allModels, catalogExisting, demoPending, demoSignIn, getProvider, providerCatalog, providerModels, keyCommand, listProviders, providerEmail, providerStatus, refreshSignInModels, removeProvider, updateProvider } from '../providers.ts';
+import { type Provider, type ProviderStatus, KINDS, accountsOf, orderedAccountsOf, shownProviders, baseIdOf, accountOf as providerAccount, addProvider, allModels, catalogExisting, demoPending, demoSignIn, getProvider, invalidateProviderStatus, mapLimit, providerCatalog, providerModels, keyCommand, listProviders, providerEmail, providerStatus, refreshSignInModels, removeProvider, updateProvider, takesCap, noteAccountEmail } from '../providers.ts';
 import { forgetProbe, openAgent } from '../acpprobe.ts';
 import {
   reloginNow,
@@ -31,6 +30,7 @@ import {
   addAccountCodeLocal,
   addAccountCancelLocal,
   removeAccountLocal,
+  selectedClaude,
   useAccountFirst,
   listAccounts,
   switchAccount,
@@ -38,19 +38,25 @@ import {
   chromeAccount,
   connections,
   hasKit,
+  claudeRoomFor,
+  accountReadyFor,
+  serverAccountReady,
 } from '../accounts.ts';
+import { listTasks } from '../store.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
 import type http from 'node:http';
 /** Anthropic's installer for Claude Code (into ~/.local/bin), the command scripts/install.sh names. */
 export const CLAUDE_INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash';
 import { providerLimit } from '../../web/vendors.ts';
-import { mayUse } from '../serveraccounts.ts';
+import { inUseFromStatuses, type InUse } from '../../web/inuse.ts';
+import { mayUse, normalizeCap } from '../serveraccounts.ts';
+import { overWindowCap } from '../fallback.ts';
 import { providerShares } from '../providersharing.ts';
 import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { dropModels, setLocalKey, storeKeyFor } from '../providers.ts';
 import { openTerminal, terminalOutput, writeTerminal } from '../terminal.ts';
 import { PASTE_CODE, providerSignInOf } from '../providersignin.ts';
-import { autoStart, defaultProvider, invalidateClaudeLogin, subscriptionsFor, subscriptionsShown } from '../modelready.ts';
+import { autoStart, autoSwitchOf, defaultProvider, invalidateClaudeLogin, subscriptionOf, subscriptionsFor, subscriptionsShown, switchModes } from '../modelready.ts';
 import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
 import { MAC_PLACE, macAgentProblem } from '../macplace.ts';
@@ -77,17 +83,53 @@ const addsDefault = (body: Record<string, unknown>) => {
   return url === (info.baseUrl ?? '') && key === (info.key ?? '') && body.name === undefined && body.models === undefined && !listProviders().some((x) => x.kind === kind);
 };
 
+function saveAccountEmail(id: string, person: string | null | undefined, email: string) {
+  const providerEmails = { ...getSettings(person).providerEmails };
+  if (email) providerEmails[id] = email;
+  else delete providerEmails[id];
+  saveSettings({ providerEmails }, person);
+}
+
+function completedLogin(p: Provider, person?: string | null) {
+  refreshSignInModels(p, person);
+  if (p.kind === 'acp' && p.agent) forgetProbe(p.agent);
+  void providerStatus(p, person).then((st) => {
+    if (st.ready && !st.sharedFrom) asPerson(person, () => resumeAfterSignIn(p, person ?? null, st.usage));
+  }).catch((e) => console.warn('Provider sign-in status check failed', p.id, (e as Error).message));
+}
+
 const withLimit = (st: ProviderStatus, person: string | null | undefined): ProviderStatus => {
-  noteProviderStatus(person, st);
-  const limitedUntil = providerLimitedUntil(person, st.id);
+  if (st.ready && googleVerificationAt(st, person ?? null)) st = { ...st, ready: false, status: 'Verify your Google account to continue.' };
+  // A shared credential's limit is stored on its source, so every member who uses it is blocked together.
+  const who = st.limitOn ?? person ?? null;
+  noteProviderStatus(who, st);
+  for (const hit of st.limitHits ?? []) {
+    if (hit.person !== who) noteProviderStatus(hit.person, { ...st, ready: true, usage: [{ pct: 100, resetsAt: hit.until }] });
+  }
+  const limitedUntil = providerLimitedUntil(who, st.id);
   const email = st.email ?? providerEmail(getSettings(person).providerEmails?.[st.id]);
   const viewer = person && mp() && st.kind !== 'claude' ? getPerson(person) : undefined;
-  if (viewer && st.ready && !st.sharedFrom) providerShares.observe(st.id, viewer.id, email);
+  // Pass only CLI-reported identity email (st.email) to observe(): a fallback manual label must never trigger an identity/sharing reset.
+  if (viewer && st.ready && !st.sharedFrom) providerShares.observe(st.id, viewer.id, st.email);
+  if (email && st.email) noteAccountEmail(person, st.id, email);
   // The person's own computer as a place: why this provider's agent cannot run there now (not installed or signed in
   // there, agentready.ts). The pickers show it for a task on that computer (web/modelpicker.ts forPlace).
   const notThere = isServer() ? macAgentProblem(st, person ?? null) : null;
-  return { ...st, ...(notThere ? { places: { [MAC_PLACE]: notThere } } : {}), ...(viewer ? { accountGrants: providerShares.list(st.id, viewer, listPeople()), accountOrder: getSettings(viewer.id).providerAccountOrder?.[st.id] ?? [] } : {}), ...(email ? { email, emailReported: !!st.email } : {}), ...(limitedUntil ? { limitedUntil } : {}) };
+  const runningTasks = takesCap(st) ? listTasks().filter((t) => t.status === 'working' && t.provider === st.id && (!mp() || t.owner === person)).length : undefined;
+  const { limitOn: _limitOn, limitHits: _limitHits, ...pub } = st;
+  // Claude can be signed in with every account limited. Only an eligible login can take the next task.
+  if (!DEMO && st.kind === 'claude' && isServer() && !(mp() ? person && accountReadyFor(person) : serverAccountReady())) Object.assign(pub, { canTakeNew: false });
+  return { ...pub, runningTasks, ...(notThere ? { places: { [MAC_PLACE]: notThere } } : {}), ...(viewer ? { accountGrants: providerShares.list(st.id, viewer, listPeople()), accountOrder: getSettings(viewer.id).providerAccountOrder?.[st.id] ?? [] } : {}), ...(email ? { email, emailReported: !!st.email } : {}), ...(limitedUntil ? { limitedUntil } : {}) };
 };
+
+/** "In use" for the person (web/inuse.ts): the one account the next new task takes. */
+export async function inUseFor(providers: ProviderStatus[], person: string | null | undefined): Promise<InUse | null> {
+  const who = person ?? null;
+  const s = getSettings(who);
+  const claudeRoom = s.fallback.by === 'room' ? await Promise.race([claudeRoomFor(who).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 5000))]) : null;
+  const modes = { ...switchModes(who), ...(s.fallback.modes ?? {}) };
+  return inUseFromStatuses(providers, s.use, subscriptionsShown(who).map((p) => p.id), s.fallback.by, claudeRoom, Date.now(), getSettings(who).preferredAccount, modes);
+}
 
 /**
  * One provider per agent (providers.ts shownProviders): a provider with further accounts carries them as `accounts`
@@ -101,7 +143,7 @@ export function foldAccounts(all: ProviderStatus[], person: string | null | unde
     if (!st) return [];
     const accounts = orderedAccountsOf(p.id, person).map((a) => byId.get(a.id)).filter((a): a is ProviderStatus => !!a);
     if (accounts.length < 2) return [st];
-    const usable = accounts.filter((a) => a.ready && !a.limitedUntil);
+    const usable = accounts.filter((a) => a.ready && !a.limitedUntil && !overWindowCap(a.usage, a.cap));
     const next = usable[0] ?? accounts.find((a) => a.ready) ?? st;
     const limits = accounts.map((a) => a.limitedUntil ?? null);
     const limitedUntil = limits.every((l) => !!l) ? Math.min(...(limits as number[])) : null;
@@ -219,6 +261,7 @@ export async function finishOpenRouter(person: string | null, flow: { provider: 
       forgetGrantsForKey(provider.key, person);
       storeKeyFor(person, provider.key, key);
     } else setLocalKey(provider.key, key);
+    completedLogin(provider, person);
     return [200, 'OpenRouter is connected. You can close this tab and return to Taskdesk.'];
   } catch {
     return [400, 'Taskdesk could not connect OpenRouter. Return to Taskdesk to try again or use an API key.'];
@@ -280,8 +323,6 @@ export function register(router: Router) {
       ]);
     }
     if (parts[1] === 'accounts' && parts.length === 2 && method === 'GET') return json(res, 200, await listAccounts(url.searchParams.get('refresh') === '1'));
-    // Private window (privatelogin.ts): the Claude accounts of the Taskdesk server its sessions use first.
-    if (parts[1] === 'accounts' && parts[2] === 'server' && parts.length === 3 && method === 'GET') return json(res, 200, await serverAccountsHere());
     // Single computer: add a Claude account with setup-token through the API (the phone, the app), as on a shared server.
     if (parts[1] === 'accounts' && method === 'POST' && !isServer() && (parts[2] === 'add' || parts[3] === 'delete')) {
       if (DEMO) return json(res, 400, { error: 'Adding accounts is not available in demo mode.' });
@@ -313,7 +354,7 @@ export function register(router: Router) {
         return json(res, 200, { terminalId: openAccountTerminal(ctx, {
           cwd: os.homedir(),
           command: accountLoginCommand(String(body.email ?? ''), body.method),
-          onExit: (code) => { if (code === 0) invalidateClaudeLogin(); },
+          onExit: (code) => { if (code === 0) { invalidateClaudeLogin(); completedLogin(getProvider('claude'), ctx.person); } },
         }) });
       } catch (e) {
         return json(res, 400, { error: (e as Error).message });
@@ -327,7 +368,7 @@ export function register(router: Router) {
       // account near a limit must not move new tasks off OpenRouter & co.). Only tasks on Claude go on.
       const resumed = resumeLimited({ provider: 'claude', model: 'opus' });
       const use = getSettings().use;
-      const message = use && use.provider !== 'claude' ? `${r.message} New tasks still run on ${getProvider(use.provider).name}; pick Claude in ⇧A to change that.` : r.message;
+      const message = use && use.provider !== 'claude' ? `${r.message} New chats still run on ${getProvider(use.provider).name}; pick Claude in ⇧A to change that.` : r.message;
       return json(res, 200, { ok: true, message, resumed });
     }
     if (parts[1] === 'models') return json(res, 200, await allModels(ctx.person));
@@ -347,27 +388,38 @@ export function register(router: Router) {
             routeMode: getSettings().routeMode ?? 'balanced',
             subscriptions: subscriptionsShown(ctx.person).map((p) => p.id),
             fallback: getSettings(ctx.person).fallback,
+            switchModes: switchModes(ctx.person),
+            preferredAccount: getSettings(ctx.person).preferredAccount,
           });
+        const refresh = url.searchParams.get('refresh') === '1';
+        const providers = foldAccounts(await mapLimit(listProviders(), 4, (p) => providerStatus(p, ctx.person, { cached: !refresh, refresh }).then((st) => withLimit(st, ctx.person))), ctx.person);
         return json(res, 200, {
-          providers: foldAccounts(await Promise.all(listProviders().map((p) => providerStatus(p, ctx.person).then((st) => withLimit(st, ctx.person)))), ctx.person),
+          providers,
+          // The one account across every agent that the next new task takes (web/inuse.ts): every screen shows only this.
+          inUse: await inUseFor(providers, ctx.person),
           use: shownUse(getSettings().use),
           subscriptions: subscriptionsShown(ctx.person).map((p) => p.id),
           fallback: getSettings(ctx.person).fallback,
+          switchModes: switchModes(ctx.person),
+          preferredAccount: getSettings(ctx.person).preferredAccount,
         });
       }
       if (method === 'POST') {
         const body = await readBody(req);
         if (!editsProviders(ctx) && !addsDefault(body)) return json(res, 403, { error: PROVIDERS_ADMIN });
         try {
+          const email = body.email === undefined ? '' : providerEmail(body.email);
+          if (email === undefined) return json(res, 400, { error: 'Enter a valid email address.' });
+          if (email && mp() && ctx.actor.kind !== 'person') return json(res, 403, { error: 'Only a signed-in person can set an account email.' });
           const p = addProvider({
             kind: String(body.kind ?? ''),
-            name: typeof body.name === 'string' ? body.name : undefined,
             baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl : undefined,
             key: typeof body.key === 'string' ? body.key : undefined,
             keyless: body.keyless === true,
             models: Array.isArray(body.models) ? body.models.map(String) : undefined,
             agent: typeof body.agent === 'string' ? body.agent : undefined,
           }, ctx.person);
+          if (email || getSettings(ctx.person).providerEmails?.[p.id]) saveAccountEmail(p.id, ctx.person, email);
           if (p.kind === 'acp' && p.agent) openAgent(p.agent, ctx.person);
           return json(res, 200, withLimit(await providerStatus(p, ctx.person), ctx.person));
         } catch (e) {
@@ -384,7 +436,26 @@ export function register(router: Router) {
     if (parts[1] === 'providers' && parts[3] === 'status' && parts.length === 4 && method === 'GET') {
       const p = listProviders().find((x) => x.id === parts[2]);
       if (!p) return json(res, 404, { error: 'No such provider' });
-      return json(res, 200, withLimit(await providerStatus(p, ctx.person), ctx.person));
+      const refresh = url.searchParams.get('refresh') === '1';
+      return json(res, 200, withLimit(await providerStatus(p, ctx.person, { cached: !refresh, refresh }), ctx.person));
+    }
+    // A one-off priority takes precedence over Automatic until that account runs out. Keep both saved orders intact.
+    if (parts[1] === 'providers' && parts[2] === 'in-use' && parts.length === 3 && method === 'POST') {
+      if (isMultiplayer() && !ctx.person) return json(res, 403, { error: 'Only a signed-in person can change this.' });
+      const body = await readBody(req);
+      const agent = baseIdOf(String(body.agent ?? ''));
+      if (!listProviders().some((x) => x.id === agent)) return json(res, 400, { error: `No provider "${agent}".` });
+      const person = ctx.person ?? null;
+      const id = String(body.account ?? agent);
+      const account = agent === 'claude' && mp() ? selectedClaude(ctx, id) : agent === 'claude' ? agent : id;
+      const p = accountsOf(agent).find((a) => a.id === (agent === 'claude' ? agent : account));
+      if (!p) return json(res, 400, { error: 'Unknown account.' });
+      const sub = subscriptionOf(p, person) || autoSwitchOf(p, person);
+      const model = sub ? (agent === 'claude' ? 'opus' : '') : await modelFor(p, undefined);
+      if (model === null) return json(res, 400, { error: `Pick a model for ${p.name} first.` });
+      const start = { provider: p.id, model };
+      saveSettings({ use: sub ? null : start, preferredAccount: { agent, account } }, person);
+      return json(res, 200, { ok: true, use: shownUse(getSettings(person).use), resumed: asPerson(ctx.person, () => resumeLimited(start, body.move !== false)) });
     }
     // The add-provider wizard's list: every kind and ACP agent, whether its CLI is here, and for an admin the exact
     // install command (the pinned scripts; the app never installs as root itself). `canEdit`: may add any provider.
@@ -462,6 +533,7 @@ export function register(router: Router) {
         try {
           providerShares.change(p.id, String(body.accountId ?? ''), editor, listPeople(), body);
           dropModels(p.id);
+          invalidateProviderStatus(p.id);
           return json(res, 200, { ok: true });
         } catch (e) {
           return json(res, 400, { error: (e as Error).message });
@@ -472,10 +544,8 @@ export function register(router: Router) {
         const body = await readBody(req);
         const email = typeof body.email === 'string' ? body.email.trim() : null;
         if (email !== '' && !providerEmail(email)) return json(res, 400, { error: 'Enter a valid email address.' });
-        const providerEmails = { ...getSettings(ctx.person).providerEmails };
-        if (email) providerEmails[p.id] = email;
-        else delete providerEmails[p.id];
-        saveSettings({ providerEmails }, ctx.person);
+        saveAccountEmail(p.id, ctx.person, email ?? '');
+        invalidateProviderStatus(p.id);
         return json(res, 200, { ok: true });
       }
       if (parts[3] === 'authorize' && parts.length === 4 && p.kind === 'openrouter') {
@@ -493,11 +563,39 @@ export function register(router: Router) {
           forgetGrantsForKey(p.key, ctx.person);
           storeKeyFor(ctx.person, p.key, value);
           if (p.kind === 'acp' && p.agent) forgetProbe(p.agent);
-          if (p.kind === 'antigravity' || p.kind === 'codex') refreshSignInModels(p, ctx.person);
+          if (value) completedLogin(p, ctx.person);
+          else refreshSignInModels(p, ctx.person);
         } catch (e) {
           return json(res, 400, { error: (e as Error).message });
         }
         return json(res, 200, withLimit(await providerStatus(p, ctx.person), ctx.person));
+      }
+      // A subscription account's usage cap and Check again (Codex, Antigravity, Grok Build), like a Claude account's (fallback.ts overWindowCap).
+      // The cap: an admin (any person on a computer) or the person who owns a share of the account.
+      if (parts[3] === 'cap' && parts.length === 4 && takesCap(p)) {
+        if (ctx.actor.kind === 'agent' || ctx.via || (mp() && ctx.actor.kind !== 'person')) return json(res, 403, { error: 'Only a person can set an account cap.' });
+        try {
+          const cap = normalizeCap(await readBody(req));
+          const status = await providerStatus(p, ctx.person);
+          if (status.sharedFrom && !isAdmin(ctx)) return json(res, 403, { error: 'Only an admin or the account owner can set its usage cap.' });
+          const owner = status.sharedFrom ?? ctx.person;
+          const providerCaps = { ...getSettings(owner).providerCaps };
+          if (cap) providerCaps[p.id] = cap;
+          else delete providerCaps[p.id];
+          saveSettings({ providerCaps }, owner);
+          invalidateProviderStatus(p.id);
+          checkProviderAgain(ctx.person, p.id);
+          return json(res, 200, { ok: true, cap });
+        } catch (e) {
+          return json(res, 400, { error: (e as Error).message });
+        }
+      }
+      if (parts[3] === 'check' && parts.length === 4 && takesCap(p)) {
+        if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only a person can check an account again.' });
+        if (p.kind === 'acp' && p.agent) forgetProbe(p.agent, ctx.person);
+        invalidateProviderStatus(p.id);
+        checkProviderAgain(ctx.person, p.id);
+        return json(res, 200, withLimit(await providerStatus(p, ctx.person, { refresh: true }), ctx.person));
       }
       // The demo (providers.ts demoPending): a sign-in or a key only marks the provider signed in; nothing runs or is kept.
       if (demoPending(p.id) && (parts[3] === 'login' || parts[3] === 'key')) {
@@ -525,6 +623,7 @@ export function register(router: Router) {
           const body = await readBody(req);
           if (typeof body.value === 'string' && !isServer()) {
             setLocalKey(p.key, body.value);
+            if (body.value) completedLogin(p, ctx.person);
             if (p.kind === 'acp' && p.agent) forgetProbe(p.agent);
             return json(res, 200, withLimit(await providerStatus(p, ctx.person), ctx.person));
           }
@@ -549,7 +648,7 @@ export function register(router: Router) {
             cwd: who ? personHome(who) : os.homedir(),
             command,
             ...(account ? { account } : {}),
-            onExit: (code) => { if (code === 0) refreshSignInModels(p, ctx.person); },
+            onExit: (code) => { if (code === 0) completedLogin(p, ctx.person); },
           });
           // The phone apps follow it on GET …/login/<terminalId>; long past any sign-in, it is forgotten.
           providerLogins.set(terminalId, { person: ctx.person ?? null, provider: p.id, kind: p.kind });
@@ -559,14 +658,16 @@ export function register(router: Router) {
         if (parts[3] !== undefined) return json(res, 404, { error: 'Not found' });
         if (!editsProviders(ctx)) return json(res, 403, { error: PROVIDERS_ADMIN });
         const body = await readBody(req);
+        if (body.email !== undefined && mp() && ctx.actor.kind !== 'person') return json(res, 403, { error: 'Only a signed-in person can set an account email.' });
+        if (body.email !== undefined && !providerEmail(body.email)) return json(res, 400, { error: 'Enter a valid email address.' });
         const next = updateProvider(p.id, {
-          ...(typeof body.name === 'string' ? { name: body.name } : {}),
           ...(typeof body.baseUrl === 'string' ? { baseUrl: body.baseUrl } : {}),
           ...(typeof body.key === 'string' ? { key: body.key } : {}),
           ...(typeof body.keyless === 'boolean' ? { keyless: body.keyless } : {}),
           ...(Array.isArray(body.models) ? { models: body.models.map(String) } : {}),
           ...(typeof body.loop === 'boolean' ? { loop: body.loop } : {}),
         }, ctx.person);
+        if (typeof body.email === 'string') saveAccountEmail(p.id, ctx.person, body.email);
         return json(res, 200, withLimit(await providerStatus(next, ctx.person), ctx.person));
       } catch (e) {
         return json(res, 400, { error: (e as Error).message });

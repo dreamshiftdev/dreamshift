@@ -11,10 +11,12 @@
 // Tailscale login (identity.ts); anything else gets 403. Only /mcp stays on 127.0.0.1, with a token per task (authz.ts).
 // What a person may do to a task is in authz.ts.
 // First: on a Mac without Apple's Command Line Tools, no module may reach /usr/bin/git (its install dialog).
+import { startPreviewWatch } from './previewwatch.ts';
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import './cltshim.ts';
 import { startOpenModelRefresh } from './openmodels.ts';
 import { toWire } from './publictask.ts';
+import { toItem, type ItemEvent } from '../shared/items/chatitem.ts';
 import { handleMacUpgrade, macStatusOf } from './macchannel.ts';
 import { MAC_PLACE } from './macplace.ts';
 import { setMcpDispatch } from './mcpdispatch.ts';
@@ -53,7 +55,7 @@ import { profileDir as macChromeProfile } from './macbrowser.ts';
 import { getPerson, isMultiplayer, listPeople, onPersonRemoved, personByLogin } from './people.ts';
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
-import { PREVIEW_PREFIX, previewAccess, servePreview } from './preview.ts';
+import { isLocalBrowserPath, localBrowserAccess, serveLocalBrowser } from './localbrowser.ts';
 import { SHARE_HEADER, SHARE_PREFIX, canAccessShare, getShare, parseSharePath, shareIdOf, proxyShare, proxyShareUpgrade, shareOriginUrl, shareTailnetRedirect } from './meshshare.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, failed, json, markSocketConn, meshName, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
@@ -369,16 +371,16 @@ const onRequest: http.RequestListener = (req, res) => {
     proxyShare(req, res, share, parsed.rest, url.search, { prefix: true, sandbox: true, multi: isMultiplayer() });
     return;
   }
-  if (url.pathname.startsWith(PREVIEW_PREFIX)) {
-    // A task's files in the preview (preview.ts): the token is the key, the page runs in a sandbox. Only the Host
+  if (isLocalBrowserPath(url.pathname)) {
+    // A task's files in the local browser (localbrowser.ts): the token is the key, the page runs in a sandbox. Only the Host
     // check here: an <iframe> or webview cannot send the x-taskdesk header.
     if (!allowedHost(req)) {
       res.writeHead(403).end();
       return;
     }
     // Whoever may read the task (everyone of a shared server, except another person's WhatsApp chat): a teammate
-    // only the files the agent opened, the owner the whole folder (previewAccess).
-    servePreview(req, res, url, (root) => previewAccess(ctx, root));
+    // only the files the agent opened, the owner the whole folder (localBrowserAccess).
+    serveLocalBrowser(req, res, url, (root) => localBrowserAccess(ctx, root));
     return;
   }
   if (url.pathname.startsWith('/oauth/cb/') || url.pathname.startsWith('/oauth/google/')) {
@@ -515,7 +517,7 @@ function handleMcpRequest(req: http.IncomingMessage, res: http.ServerResponse, u
   if (!vault && connector === CHAT_CONTEXT) {
     req.resume();
     const context = chatContextFor(taskId);
-    json(res, context === null ? 404 : 200, context === null ? { error: 'Not a chat task' } : { context });
+    json(res, context === null ? 404 : 200, context === null ? { error: 'Not a chat' } : { context });
     return;
   }
   readBody(req)
@@ -555,7 +557,12 @@ const ownerOf =(taskId: string) => getTask(taskId)?.owner;
  *  opens it (GET /api/tasks/<id>). */
 const sentCommands = new Map<string, unknown>();
 function liveTask(msg: unknown): unknown {
-  const m = msg as { type?: string; id?: string; task?: { id: string; commands?: unknown[] } };
+  const m = msg as { type?: string; id?: string; task?: { id: string; commands?: unknown[] }; event?: ItemEvent };
+  // A new or changed event goes out with its typed item (shared/items/chatitem.ts) next to its older fields.
+  if (m.type === 'event' && m.event) {
+    const item = toItem(m.event);
+    return item ? { ...m, event: { ...m.event, item } } : msg;
+  }
   if (m.type === 'task-deleted' && m.id) sentCommands.delete(m.id);
   if (m.type !== 'task' || !m.task) return msg;
   const now = m.task.commands?.length ? m.task.commands : undefined;
@@ -759,6 +766,8 @@ server.listen(PORT, '127.0.0.1', () => {
   if (isServer() && !DEMO) planBrowsers();
   recover();
   startTimers();
+  // Open previews reload when the agent writes their file again (server/previewwatch.ts).
+  startPreviewWatch();
   // An offer made before the takeover card existed gets its card now (handover.ts syncOfferCard; a no-op otherwise).
   for (const t of listTasks()) if (t.ownerOffer && !t.ownerOffer.taken) syncOfferCard(t.id);
   // GitHub App tokens last 8 hours: renewed every 30 minutes for every person (github.ts).

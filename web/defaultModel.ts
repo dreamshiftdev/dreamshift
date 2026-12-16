@@ -140,6 +140,30 @@ export function creditFallbacks(providers: FallbackProvider[], current: string |
     .sort((a, b) => rank(a.kind) - rank(b.kind));
 }
 
+/**
+ * The buttons of the limit banner, the person's approval to go on elsewhere: every ready provider other than Claude and
+ * `current` that still has room (subscriptions and API keys alike), in the person's one order (`order`, GET
+ * /api/providers `subscriptions`), so the first button is the provider where the server's walk stopped (server/fallback.ts
+ * `walkOrder`; every switch starts at the top, so higher providers come first). Providers the order does not name follow, in the old ranking (free ones first, then credit-based ones). Without
+ * an order (an older server) the old rule: free ones, else credit-based ones.
+ */
+export function limitOffers(providers: FallbackProvider[], current: string | undefined, order: string[] | undefined, now = Date.now(), away = false): FallbackProvider[] {
+  const free = freeFallbacks(providers, current, now, away);
+  if (!order?.length) return free.length ? free : creditFallbacks(providers, current, now, away);
+  const cur = agentIdOf(current, providers);
+  const credit = providers.filter((p) => p.id !== cur && p.ready && !providerExhausted(p, now) && isCreditProvider(p) && (!away || runsElsewhere(p)));
+  const all = [...free, ...credit.filter((p) => !free.includes(p))];
+  const ranked = order;
+  const pos = (p: FallbackProvider) => {
+    const i = ranked.indexOf(p.id);
+    return i < 0 ? ranked.length + all.indexOf(p) : i;
+  };
+  return [...all].sort((a, b) => pos(a) - pos(b));
+}
+
+/** Is this offer paid per use (its credit balance shows on its button)? */
+export const isCreditOffer = (p: FallbackProvider) => isCreditProvider(p);
+
 /** Short credit balance from a provider status string ("Key works · $49.76 left" → "$49.76 left"). */
 export function creditBalance(status: string): string | null {
   return status.match(/\$\d[\d,.]*\s+left\b/i)?.[0] ?? null;
