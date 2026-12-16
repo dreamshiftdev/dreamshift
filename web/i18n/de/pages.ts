@@ -557,6 +557,8 @@ export const DE_PAGES: Record<string, string> = {
   "Restart the local browser's dev server": "Dev-Server des lokalen Browsers neu starten",
   "The project dev server this page belongs to": "Der Projekt-Dev-Server, zu dem diese Seite gehört",
   "The server did not start.": "Der Server ist nicht gestartet.",
+  "The server is running, but the page did not load ({error}).": "Der Server läuft, aber die Seite hat nicht geladen ({error}).",
+  "The server started, but the page still did not load ({error}).": "Der Server ist gestartet, aber die Seite hat trotzdem nicht geladen ({error}).",
   "Restart server “{name}” · ⌥⇧R": "Server „{name}“ neu starten · ⌥⇧R",
   "Restart server": "Server neu starten",
   "Start server": "Server starten",
