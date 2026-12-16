@@ -19,7 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { DATA_DIR, broadcast } from './store.ts';
+import { DATA_DIR, broadcast, getTask, updateTask } from './store.ts';
 import { setAside } from './setaside.ts';
 import { AUTO_DEFAULT, cleanLevel, cleanState, keptThreads, lastOther, MAX_MESSAGES, MAX_THREADS, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
 import { searchParticipants } from '../web/inboxsearch.ts';
@@ -616,7 +616,13 @@ export function applyMirror(person: string | null, sourceId: string, m: { inbox:
     const before = JSON.stringify([t.state, t.unread, t.snoozeUntil]);
     if (inbox.has(t.ext)) {
       if (t.state === 'done' || t.snoozeUntil) {
+        const snoozedUntil = t.snoozeUntil;
         t.snoozeUntil = undefined;
+        // The snooze and its session's reminder are one: the mail back in the inbox ends both.
+        if (snoozedUntil && t.task) {
+          const task = getTask(t.task);
+          if (task?.remindAt === snoozedUntil) updateTask(task.id, { remindAt: null });
+        }
         if (t.state === 'done') {
           t.state = t.draft ? 'draft' : 'needs';
           back.push(t);
