@@ -425,6 +425,12 @@ export const DE_SETTINGS: Record<string, string> = {
   "Server": "Server",
   "My devices": "Meine Geräte",
   "Runs agents": "Führt Agents aus",
+  // Icon columns of Settings › Your computer and ⇧P (web/Mac.tsx, web/Places.tsx)
+  "Connected for {when}": "Verbunden seit {when}",
+  "{n} % of its CPU in use": "{n} % seiner CPU in Benutzung",
+  "This chat runs here": "Dieser Chat läuft hier",
+  "New chats start here": "Neue Chats starten hier",
+  "{n} GB": "{n} GB",
   "Remove from the network": "Aus dem Netzwerk entfernen",
   "The server's own network has one server; new chats run here unless you pick another place": "Das eigene Netzwerk hat einen Server; neue Chats laufen hier, solange du keinen anderen Ort wählst",
   "Shared links": "Geteilte Links",
