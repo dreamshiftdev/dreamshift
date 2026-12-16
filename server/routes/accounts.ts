@@ -31,6 +31,7 @@ import {
   addAccountCodeLocal,
   addAccountCancelLocal,
   removeAccountLocal,
+  removeStaleCliAccount,
   useAccountFirst,
   listAccounts,
   switchAccount,
@@ -314,7 +315,8 @@ export function register(router: Router) {
         if (parts[2] === 'add' && parts[3] && parts[4] === 'code' && parts.length === 5) return json(res, 200, addAccountCodeLocal(parts[3], String(body.code ?? '')));
         if (parts[2] === 'add' && parts[3] && parts[4] === 'cancel' && parts.length === 5) return json(res, 200, addAccountCancelLocal(parts[3]) ?? { ok: true });
         if (parts[2] !== 'add' && parts[3] === 'delete' && parts.length === 4) {
-          removeAccountLocal(decodeURIComponent(parts[2]));
+          const email = decodeURIComponent(parts[2]);
+          if (!(await removeStaleCliAccount(email))) removeAccountLocal(email);
           return json(res, 200, { ok: true });
         }
         return json(res, 404, { error: 'Not found' });

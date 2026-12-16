@@ -22,6 +22,8 @@ const bin = path.join(root, 'fake-claude');
 fs.writeFileSync(
   bin,
   `#!${process.execPath}
+if (process.argv[2] === 'auth' && process.argv[3] === 'status' && process.env.FAKE_AUTH_OUT) { process.stdout.write(process.env.FAKE_AUTH_OUT); process.exit(0); }
+if (process.argv[2] === 'auth' && process.argv[3] === 'logout' && process.env.FAKE_LOGOUT_FILE) { require('node:fs').writeFileSync(process.env.FAKE_LOGOUT_FILE, 'logged-out'); process.exit(0); }
 if (process.argv[2] !== 'setup-token') process.exit(9);
 process.stdout.write('Use the url below\\r\\nhttps://claude.ai/oauth/authorize?client_id=x&state=s\\r\\nPaste code here if prompted > ');
 process.stdin.setRawMode?.(true);
@@ -39,6 +41,7 @@ process.env.TASKDESK_CLAUDE = bin;
 
 const accounts = await import('./accounts.ts');
 const providers = await import('./providers.ts');
+const { invalidateClaudeLogin } = await import('./modelready.ts');
 const { allowed } = await import('./mobile.ts');
 
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -139,4 +142,39 @@ test('a provider key typed in the app goes where readKey reads it; empty removes
 test('the phone may set a provider key on a single computer', () => {
   assert.equal(allowed('POST', ['api', 'providers', 'openrouter', 'key']), true);
   assert.equal(allowed('POST', ['api', 'accounts', 'login']), false);
+});
+
+test('stale ~/.claude.json oauthAccount with loggedIn: false is marked expired, unready, and cannot be switched to', async () => {
+  fs.writeFileSync(path.join(process.env.HOME!, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'stale@example.com', organizationName: 'OldOrg' } }));
+  process.env.FAKE_AUTH_OUT = '{"loggedIn":false,"authMethod":"none"}';
+  invalidateClaudeLogin();
+  try {
+    const list = await accounts.listAccounts();
+    const stale = list.find((a) => a.email === 'stale@example.com');
+    assert.ok(stale, 'stale account should still be listed for re-login');
+    assert.equal(stale.expired, true);
+
+    const st = await providers.providerStatus(providers.getProvider('claude'));
+    assert.equal(st.ready, false);
+    assert.match(st.status, /Login expired/);
+
+    // Ensure switching back to the stale CLI account from a setup-token account is refused.
+    assert.equal((await accounts.switchAccount('alex@example.com', false)).ok, true);
+    const sw = await accounts.switchAccount('stale@example.com', false);
+    assert.equal(sw.ok, false);
+    assert.match(sw.message, /not signed in/i);
+
+    // Removing the stale CLI account runs `claude auth logout` and falls back to repo kit/bin/taskdesk for login commands.
+    const logoutMarker = path.join(root, 'logged-out');
+    process.env.FAKE_LOGOUT_FILE = logoutMarker;
+    assert.equal(await accounts.removeStaleCliAccount('stale@example.com'), true);
+    assert.equal(fs.readFileSync(logoutMarker, 'utf8'), 'logged-out');
+    assert.equal(await accounts.removeStaleCliAccount('alex@example.com'), false);
+    assert.match(accounts.accountLoginCommand('stale@example.com'), /kit\/bin\/taskdesk' account add --email 'stale@example\.com'/);
+  } finally {
+    delete process.env.FAKE_AUTH_OUT;
+    delete process.env.FAKE_LOGOUT_FILE;
+    invalidateClaudeLogin();
+    fs.rmSync(path.join(process.env.HOME!, '.claude.json'), { force: true });
+  }
 });

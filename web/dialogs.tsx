@@ -422,7 +422,10 @@ export function AccountSwitch({
   // An account added with setup-token (the phone's Add account): ⌫ or Remove asks first, then forgets it and its token.
   // Instant: the row goes at once; a failure brings it back with the error. Was it the active one, new tasks use the
   // computer's own login again.
-  const accountNote = (a: Account) => `${tr('Its token is forgotten.')}${a.active ? ` ${tr("New tasks then use this computer's own login.")}` : ''}`;
+  const accountNote = (a: Account) =>
+    a.token
+      ? `${tr('Its token is forgotten.')}${a.active ? ` ${tr("New tasks then use this computer's own login.")}` : ''}`
+      : tr('Runs claude auth logout to clear this stale login.');
   const providerNote = (p: ProviderStatus) => (p.key ? tr('Its key stays on Settings › Passwords and keys › Keys.') : undefined);
   const removeAccount = (a: Account) => void ask({ title: tr('Remove {name}?', { name: a.email }), body: accountNote(a), action: tr('Remove') }).then((yes) => yes && removeAccountNow(a));
   const removeProvider = (p: ProviderStatus) => void ask({ title: tr('Remove {name}?', { name: p.name }), body: providerNote(p), action: tr('Remove') }).then((yes) => yes && removeProviderNow(p));
@@ -518,7 +521,7 @@ export function AccountSwitch({
       const cur = rows[active];
       const prov = cur?.type === 'prov' ? cur.p : null;
       const acct = cur?.type === 'acct' && !server ? cur.a : null;
-      const tokenAcct = acct?.token ? acct : null;
+      const tokenAcct = acct && (acct.token || acct.expired) ? acct : null;
       if (/^[1-9]$/.test(e.key)) pick(rows[Number(e.key) - 1]);
       else if (e.key === 'ArrowDown' || e.key === 'j') setActive((i) => Math.min(rows.length - 1, i + 1));
       else if (e.key === 'ArrowUp' || e.key === 'k') setActive((i) => Math.max(0, i - 1));
@@ -600,7 +603,10 @@ export function AccountSwitch({
           ? []
           : a.token
             ? [{ label: tr('Remove'), keys: '⌫', danger: true, confirm: accountNote(a), run: () => removeAccountNow(a) }]
-            : [{ label: tr('Sign in again'), keys: 'S', run: () => signIn(a.email, false) }];
+            : [
+                { label: tr('Sign in again'), keys: 'S', run: () => signIn(a.email, false) },
+                ...(a.expired ? [{ label: tr('Remove'), keys: '⌫', danger: true, confirm: accountNote(a), run: () => removeAccountNow(a) }] : []),
+              ];
         return (
           <ProviderCard
             key={a.email}
@@ -634,7 +640,7 @@ export function AccountSwitch({
                       : tr('Usage not known yet')
             }
             bars={a.usage ? <UsageBars usage={a.usage} /> : undefined}
-            keys={server ? [] : a.token ? [['⌫', tr('remove')]] : [['S', tr('sign in again')]]}
+            keys={server ? [] : a.token ? [['⌫', tr('remove')]] : a.expired ? [['S', tr('sign in again')], ['⌫', tr('remove')]] : [['S', tr('sign in again')]]}
             items={items}
           />
         );

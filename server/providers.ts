@@ -27,7 +27,7 @@ import { deleteProviderKey } from './tokenstore.ts';
 import { setAside } from './setaside.ts';
 import { deleteSecret } from '../kit/lib/secrets.mjs';
 import { findSecret, noteSecretCheck, putSecret, pw, removeSecret, secretCheckState, secretKnown, serverSecret } from './secrets.ts';
-import { accountLoginCommand, activeAccount, accountOf as claudeAccountOf, claudeConfigured, claudeSignedInQuiet } from './accounts.ts';
+import { accountLoginCommand, activeAccount, accountOf as claudeAccountOf, claudeSignedInQuiet, claudeStatusReady } from './accounts.ts';
 import { agentEnvOf, agentKeyNames, agentStoreKey, loginMethodsOf, type LoginMethod, type MethodCommands } from './loginmethods.ts';
 import { exhaustedUntil, tierModels, type TierModel } from './fallback.ts';
 import { openModel } from './openmodels.ts';
@@ -1498,7 +1498,21 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
     return { ...base, ready: true, status: p.kind === 'codex' ? 'Signed in with ChatGPT' : p.kind === 'antigravity' ? 'Signed in · Gemini 4 Neon' : p.kind === 'ollama' ? 'Running · 3 local models' : p.kind === 'lmstudio' ? 'Server on · 2 local models' : 'Key in Keychain · $18.40 credits left', ...(usage ? { usage } : {}) };
   }
   // Taskdesk works without a Claude account too (modelready.ts): then Claude is not ready, the other providers are.
-  if (p.kind === 'claude') return claudeConfigured(person ?? null) ? { ...base, ready: true, email: (perPerson() ? claudeAccountOf({ person: person ?? null, actor: { kind: 'system' } }) : activeAccount())?.email, status: 'Claude account' } : { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one with Add (⇧A)' };
+  if (p.kind === 'claude') {
+    const acct = perPerson() ? claudeAccountOf({ person: person ?? null, actor: { kind: 'system' } }) : activeAccount();
+    if (await claudeStatusReady(person ?? null)) return { ...base, ready: true, email: acct?.email, status: 'Claude account' };
+    const stale = !perPerson() && !isServer() && !!acct?.email;
+    return {
+      ...base,
+      ready: false,
+      ...(stale ? { email: acct.email } : {}),
+      status: stale
+        ? 'Login expired: run claude in a terminal and sign in, or add an account (⇧A)'
+        : caps.keychain
+          ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)'
+          : 'No Claude account: add one with Add (⇧A)',
+    };
+  }
   const openRouterOf = async (key: string, sharedFrom?: string): Promise<ProviderStatus> => {
     const j = (await getJson('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${key}` })) as { data?: { limit?: number | null; limit_remaining?: number | null; limit_reset?: string | null; usage?: number } };
     const left = j.data?.limit_remaining;

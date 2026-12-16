@@ -11,6 +11,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { cleanEnv } from './env.ts';
 import { caps, isServer } from './mode.ts';
 import { serverLabel } from './servername.ts';
@@ -18,6 +20,7 @@ import { type Person, getPerson, isMultiplayer, listPeople } from './people.ts';
 import type { Ctx } from './ctx.ts';
 import { listTasks } from './store.ts';
 import { claudeInstalled } from './claudebin.ts';
+import { claudeLoginWorks, invalidateClaudeLogin } from './modelready.ts';
 import { cancelFullFlow, freshToken, getFullFlow, isFullFlow, scopesOf, startFullLogin, submitFullCode } from './claudelogin.ts';
 import { type SetupView, cancelSetupFlow, deleteFullLogin, writeFullLogin, claudeForSetup, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
 import { keychainDelete, keychainRead, keychainWrite } from '../kit/lib/secrets.mjs';
@@ -406,15 +409,22 @@ async function load(): Promise<Account[]> {
   return out;
 }
 
+/** Whether Claude Code's own CLI login is working right now (null: CLI missing or could not say). */
+async function liveCliWorks(): Promise<boolean | null> {
+  const cli = claudeForSetup();
+  return cli ? claudeLoginWorks(cli) : null;
+}
+
 /** Without taskdesk: only the login Claude Code uses now, with its usage. */
 async function loadLiveOnly(): Promise<Account[]> {
   const me = cliLogin();
   if (!me) return [];
-  const c = readItem(LIVE, user())?.claudeAiOauth as Creds | undefined;
+  const expired = (await liveCliWorks()) === false;
+  const c = expired ? undefined : (readItem(LIVE, user())?.claudeAiOauth as Creds | undefined);
   const usage = c?.accessToken && (c.expiresAt ?? 0) > Date.now() + 60_000 ? await fetchUsage(c.accessToken) : null;
   if (usage) saveUsage(me.email, usage);
   const shown = usage ?? loadCache()[me.email] ?? null;
-  return [{ n: 1, ...me, active: true, expired: false, usage: shown ? resetPassed(shown) : null, source: usage ? 'live' : shown ? 'cached' : 'none' }];
+  return [{ n: 1, ...me, active: true, expired, usage: shown ? resetPassed(shown) : null, source: usage ? 'live' : shown ? 'cached' : 'none' }];
 }
 
 /** A window whose reset time has passed is back at 0%. */
@@ -541,8 +551,9 @@ export function noteRateLimit(info: LimitInfo, account: string | null = null) {
   saveUsage(email, { ...prev, [key]: { pct, resetsAt: toMs(info.resetsAt) ?? prev[key]?.resetsAt ?? null }, at: prev.at });
 }
 
+const KIT_REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../kit/bin/taskdesk');
 const KIT_LINK = path.join(os.homedir(), '.local/bin/taskdesk');
-const KIT = fs.existsSync(KIT_LINK) ? KIT_LINK : 'taskdesk';
+const KIT = fs.existsSync(KIT_LINK) ? KIT_LINK : fs.existsSync(KIT_REPO) ? KIT_REPO : 'taskdesk';
 
 function kit(args: string[]): Promise<{ ok: boolean; out: string }> {
   return new Promise((resolve) => {
@@ -585,6 +596,7 @@ export async function switchAccount(email: string, chrome: boolean): Promise<{ o
   }
   // Without saved logins of the kit: back to the computer's own Claude login.
   if (local.active && !loadIndex().accounts.length && cliLogin()?.email.toLowerCase() === e) {
+    if ((await liveCliWorks()) === false) return { ok: false, message: `${email} is not signed in. Sign in again first.` };
     saveLocalIndex({ ...local, active: null });
     return { ok: true, message: `New tasks use ${email}.` };
   }
@@ -820,6 +832,20 @@ export function removeAccountLocal(email: string) {
   saveLocalIndex({ active: idx.active === e ? null : idx.active, accounts: idx.accounts.filter((a) => a.email !== e) });
 }
 
+const execFileAsync = promisify(execFile);
+
+/** Single computer: clear a stale ~/.claude.json login via `claude auth logout`. Returns false if not a stale CLI login. */
+export async function removeStaleCliAccount(email: string): Promise<boolean> {
+  const e = email.trim().toLowerCase();
+  if (localIndex().accounts.some((a) => a.email === e) || loadIndex().accounts.length > 0) return false;
+  if (cliLogin()?.email.toLowerCase() !== e || (await liveCliWorks()) !== false) return false;
+  const cli = claudeForSetup();
+  if (!cli) throw new Error('Claude Code is not installed on this computer.');
+  await execFileAsync(cli, ['auth', 'logout'], { env: cleanEnv(), timeout: 10_000 });
+  invalidateClaudeLogin();
+  return true;
+}
+
 // ---- Multiplayer: accounts with owners, a login per person (people.json exists, server mode) ----
 // The registry (serveraccounts.ts, <DATA_DIR>/accounts.json) says who owns each account and who may use it; the
 // tokens are in the token store (tokenstore.ts). On first start the TASKDESK_ACCOUNT_<LABEL>_TOKEN lines are imported
@@ -990,6 +1016,13 @@ export function claudeConfigured(person: string | null): boolean {
   if (!mp()) return srv().accounts.length > 0 || !!readJson<{ claudeAiOauth?: { accessToken?: string } } | null>(CRED_FILE, null)?.claudeAiOauth?.accessToken;
   if (!person) return false;
   return registry().accounts.some((a) => mayUse(a, person) && !a.rejected && !!tokenOf(a));
+}
+
+/** Whether Claude is ready for providerStatus: in local mode, rejects a stale ~/.claude.json when `claude auth status` says logged out (unless a setup-token account is active). */
+export async function claudeStatusReady(person: string | null): Promise<boolean> {
+  if (!claudeConfigured(person)) return false;
+  if (isServer() || localActive()) return true;
+  return (await liveCliWorks()) !== false;
 }
 
 /**
