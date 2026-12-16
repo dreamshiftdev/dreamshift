@@ -11,8 +11,8 @@ import { DE_SERVER } from './de/server.ts';
 import { ES } from './es.ts';
 import { ES_SERVER } from './es/server.ts';
 
-type Lang = 'en' | 'de' | 'es';
-const SERVER_DICTS: Record<Exclude<Lang, 'en'>, { server: Record<string, string>; ui: Record<string, string> }> = {
+type Lang = 'en' | 'de' | 'es' | 'fr';
+const SERVER_DICTS: Partial<Record<Exclude<Lang, 'en'>, { server: Record<string, string>; ui: Record<string, string> }>> = {
   de: { server: DE_SERVER, ui: DE },
   es: { server: ES_SERVER, ui: ES },
 };
@@ -33,6 +33,7 @@ export const DEVICE_WORDS: Record<Lang, { computer: string; windows: string; lin
   en: { computer: 'computer', windows: 'Windows PC', linux: 'Linux computer', android: 'Android phone', iphone: 'iPhone', ipad: 'iPad', your: 'Your' },
   de: { computer: 'Computer', windows: 'Windows-PC', linux: 'Linux-Computer', android: 'Android-Handy', iphone: 'iPhone', ipad: 'iPad', your: 'Dein' },
   es: { computer: 'ordenador', windows: 'PC con Windows', linux: 'ordenador Linux', android: 'móvil Android', iphone: 'iPhone', ipad: 'iPad', your: 'Tu' },
+  fr: { computer: 'ordinateur', windows: 'PC Windows', linux: 'ordinateur Linux', android: 'téléphone Android', iphone: 'iPhone', ipad: 'iPad', your: 'Votre' },
 };
 
 /** A place named for its owner in English ("Max's server", "Alex's MacBook Pro", "Bea's Windows PC (2)") in German or Spanish; null for any other text. */

@@ -795,10 +795,10 @@ const ES = {
   "Taskdesk Cloud has a problem right now. Taskdesk tries again by itself.": "Taskdesk Cloud tiene un problema en este momento. Taskdesk volverá a intentarlo solo.",
 };
 
-const DICTS = { en: {}, de: DE, es: ES };
+const DICTS = { en: {}, de: DE, es: ES, fr: {} };
 
 /** The language codes the app knows; anything else is English. */
-const langOf = (v) => (v === 'de' || v === 'es' ? v : 'en');
+const langOf = (v) => (v === 'de' || v === 'es' || v === 'fr' ? v : 'en');
 
 /** The text of `key` in `lang` with its {marks} filled from `vars` (a missing mark stays as it is). Pure. */
 function tr(lang, key, vars) {
