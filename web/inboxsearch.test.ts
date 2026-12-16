@@ -131,6 +131,12 @@ test("highlight and snippetOf: the found words marked, accents too", () => {
   assert.equal(snippetOf(t, ["nothing"]), null);
 });
 
+test("highlight: keep whole letters when normalization expands them or drops an accent", () => {
+  assert.deepEqual(highlight("Maßband", marksOf(parseSearch("mas"))), [{ text: "Maß", hit: true }, { text: "band", hit: false }]);
+  assert.deepEqual(highlight("oﬃce", marksOf(parseSearch("of"))), [{ text: "oﬃ", hit: true }, { text: "ce", hit: false }]);
+  assert.deepEqual(highlight("📎 Cafe\u0301!", ["cafe"]), [{ text: "📎 ", hit: false }, { text: "Cafe\u0301", hit: true }, { text: "!", hit: false }]);
+});
+
 test("gmailQuery and slackQuery: what the channels' own search gets", () => {
   assert.equal(gmailQuery('from:jane "next week" is:unread after:2026/01/01'), 'from:jane "next week" is:unread after:2026/01/01');
   assert.equal(gmailQuery("price in:done"), "price -in:inbox");

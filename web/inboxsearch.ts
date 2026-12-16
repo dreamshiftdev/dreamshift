@@ -177,7 +177,10 @@ export function highlight(text: string, words: string[]): { text: string; hit: b
   for (const w of words) {
     for (let at = flat.indexOf(w); at >= 0; at = flat.indexOf(w, at + w.length)) {
       const a = from[at];
-      const b = from[at + w.length];
+      // A match can end inside a letter that expands (ß → ss). Mark the whole source letter.
+      let end = at + w.length;
+      while (end < flat.length && from[end] === from[end - 1]) end++;
+      const b = from[end];
       for (let i = a; i < b; i++) hit[i] = true;
     }
   }
