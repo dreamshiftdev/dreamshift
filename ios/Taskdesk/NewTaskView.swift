@@ -332,7 +332,7 @@ struct NewTaskView: View {
             CapsuleButton(tr("Delete"), danger: true) { withAnimation { voiceOutbox.discard(it.id) } }
             CapsuleButton(tr("Send"), primary: true) {
                 guard let n = it.newTask else { return }
-                store.add(pendingTask(id: it.taskId, text: it.typed, voice: true, cwd: n.cwd, place: n.place ?? "", incognito: n.incognito))
+                store.start(pendingTask(id: it.taskId, text: it.typed, voice: true, cwd: n.cwd, place: n.place ?? "", incognito: n.incognito))
                 voiceOutbox.retry(it.id, store: store)
                 dismiss()
                 onCreated(it.taskId)
@@ -374,7 +374,7 @@ struct NewTaskView: View {
         if let file {
             let st = store
             took = nil
-            store.add(t)
+            store.start(t)
             dismiss()
             onCreated(id)
             Task {
@@ -388,19 +388,21 @@ struct NewTaskView: View {
         }
         guard let api = store.api else { return }
         took = nil
-        store.add(t)
+        store.start(t)
         dismiss()
         onCreated(id)
         Task {
             do {
                 let full = await files.composeWhenReady(text)
-                _ = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito,
+                let created = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito,
                                        provider: pick?.provider, model: pick?.model, traits: picks, projectId: projectId)
+                store.finishStarting(id, task: created)
                 if projectId != nil { store.projectsDue() }
                 _ = await store.refresh()
             } catch {
                 // The answer may be what got lost: when the server knows the id, the task did start.
                 if await api.taskExists(id) == true {
+                    store.finishStarting(id)
                     _ = await store.refresh()
                     return
                 }

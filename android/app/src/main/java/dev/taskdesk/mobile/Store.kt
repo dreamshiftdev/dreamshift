@@ -623,6 +623,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             reportTimeZone(p, api)
             listEtag = etag
             if (got != null) {
+                // Once the server lists a task this phone started, it is no longer starting.
+                got.forEach { starting.remove(it.id) }
                 // Archived tasks stay only when this run loaded them in pages (an old saved list may have stale ones).
                 val list = TaskListMerge.loaded(if (archiveStarted) tasks.value.filter { it.id !in starting } else emptyList(), got)
                 tasks.value = withStarting(list)
@@ -635,7 +637,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             val list = tasks.value
             // The open chat's news is seen: mark it read with every load, not only when it opened (#1106).
             openTask.value?.let { id -> list.firstOrNull { it.id == id }?.takeIf { Unread.seeOpen(it, viewer.person ?: "", id in starting) }?.let { markSeen(it, false) } }
-            openTask.value?.takeIf { it !in starting || list.any { t -> t.id == it } }?.let { id ->
+            openTask.value?.takeIf { NewTaskRules.canRead(it, starting.keys) }?.let { id ->
                 // A notification can outlive the task's place on the active list. Ask for that one task
                 // before loading its chat, so an archived task still has a title and working controls.
                 if (list.none { it.id == id }) {

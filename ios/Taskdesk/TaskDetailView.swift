@@ -282,6 +282,7 @@ struct TaskChat: View {
 
     private var isWorking: Bool { task?.busy == true || task?.status == "working" || outbox.contains { $0.accepted } }
     private var showSkeleton: Bool { !loaded && events.isEmpty && firstMessage == nil && loadError == nil }
+    private var showLoadFailed: Bool { !loaded && events.isEmpty && firstMessage == nil && loadError != nil }
 
     /// The task's prompt as the first message while the server's chat has no message of the person yet.
     private var firstMessage: ChatEvent? { d.firstMessage }
@@ -416,7 +417,7 @@ struct TaskChat: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Color.clear.frame(height: 0).id("top")
                     if showSkeleton { ChatSkeleton().transition(.opacity) }
-                    if !loaded, events.isEmpty, firstMessage == nil, let loadError {
+                    if showLoadFailed, let loadError {
                         ChatLoadFailed(message: loadError) { Task { await load() } }
                     }
                     // Scrolled up to the oldest shown row: the next page loads by itself, and the chat stays where it was.
@@ -1552,7 +1553,7 @@ struct TaskChat: View {
 
     private var composerContent: some View {
         VStack(spacing: 4) {
-            if let error { Text(error).font(.caption).foregroundStyle(Palette.danger) }
+            if let error, !(showLoadFailed && error == loadError) { Text(error).font(.caption).foregroundStyle(Palette.danger) }
             if slash {
                 ChatCommandMenu(items: ChatHistory.matches(draft, commands ?? []), pick: choose)
                     .task { if commands == nil { _ = await loadCommands() } }

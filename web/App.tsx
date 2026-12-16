@@ -407,6 +407,8 @@ export function App() {
   const [serverTasks, setTasks] = useState<Task[]>([]);
   // Every action shows at once; the service gets it in the background (web/optimistic.ts).
   const { tasks: tasksAll, mutate, add: addNow, pending: pendingTasks } = useOptimisticTasks(serverTasks);
+  const pendingTasksRef = useRef(pendingTasks);
+  pendingTasksRef.current = pendingTasks;
   // The newest mutate for undo steps that run long after the click (undo.ts).
   const mutateRef = useRef(mutate);
   mutateRef.current = mutate;
@@ -511,6 +513,8 @@ export function App() {
   const versionsRef = useRef(new Map<string, string>());
   const syncChatRef = useRef<(id: string) => void>(() => {});
   const loadEvents = useCallback((id: string, first = false, again = false, ahead = false) => {
+    // A newly started task whose POST /api/tasks is still in flight is not on the server yet: no 404 before creation.
+    if (pendingTasksRef.current.has(id)) return;
     const q = evLoads.current;
     if (!ahead) q.ahead.delete(id);
     if (q.busy.has(id)) {
@@ -559,7 +563,7 @@ export function App() {
           })
           .catch((e: unknown) => {
             // A chat that has nothing to show yet: the error instead of placeholders, and the error log (#1322).
-            if (!hasChat(next)) {
+            if (!hasChat(next) && !pendingTasksRef.current.has(next)) {
               const msg = e instanceof Error ? e.message : String(e);
               setEvErrors((m) => (m[next] === msg ? m : { ...m, [next]: msg }));
               reportError("error", new Error(chatLoadError(next, msg)));
@@ -2789,9 +2793,9 @@ export function App() {
         // Events may have come while offline: load the chats again, but keep showing the old ones meanwhile.
         // Also the open chat and chats whose load failed, which have no events yet (#1322). The open chat only while the
         // task list has it: the first connect comes before the list, whose arrival then loads it (chatload.ts).
-        const open = openChatToLoad(selectedRef.current, (id) => tasksRef.current.some((t) => t.id === id));
+        const open = openChatToLoad(selectedRef.current, (id) => tasksRef.current.some((t) => t.id === id), pendingTasksRef.current);
         // A loaded chat asks only for what changed since its version (syncChat).
-        for (const id of reloadOnReconnect(loadedChats(), open, Object.keys(evErrorsRef.current))) {
+        for (const id of reloadOnReconnect(loadedChats(), open, Object.keys(evErrorsRef.current), pendingTasksRef.current)) {
           if (hasChat(id) && !evErrorsRef.current[id]) syncChatRef.current(id);
           else loadEvents(id, id === selectedRef.current, true, partialRef.current.has(id));
         }
@@ -3724,7 +3728,7 @@ export function App() {
     const want: string[] = [];
     // The open task only while the list has it: the one saved at the last start can be gone by now (chatload.ts).
     // Load the open chat as soon as the list arrives without waiting for the live socket; ws.onopen syncs any delta.
-    const open = openChatToLoad(selected, (id) => tasksAll.some((t) => t.id === id));
+    const open = openChatToLoad(selected, (id) => tasksAll.some((t) => t.id === id), pendingTasks);
     if (open) want.push(open);
     // The open Inbox thread's own session (its chat shows beside the thread).
     if (task && task.id !== selected) want.unshift(task.id);
@@ -3737,12 +3741,13 @@ export function App() {
       for (const t of list.slice(0, PREFETCH_TOP)) want.push(t.id);
     }
     for (const id of want) {
+      if (pendingTasks.has(id)) continue;
       const open = id === selected || id === task?.id || id === sideChatId;
       if (!hasChat(id)) loadEvents(id, open, false, !open);
       // Loaded ahead with only its end: opening it loads the whole chat (the end shows at once meanwhile).
       else if (open && partialRef.current.has(id)) loadEvents(id, true, true);
     }
-  }, [connected, loaded, selected, task?.id, sideChatId, tasks, list, who]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [connected, loaded, selected, task?.id, sideChatId, tasks, list, who, pendingTasks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Git info of the open task: on open, and each time its agent starts or stops.
   const busy = task?.busy;

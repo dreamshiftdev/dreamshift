@@ -315,6 +315,9 @@ struct TaskListView: View {
         .modifier(ChatDelete(task: $deleting, store: store) { id in
             if selected == id { selected = nil }
         })
+        .onChange(of: store.droppedTaskId) { _, id in
+            if let id, selected == id { selected = nil }
+        }
         .sheet(isPresented: $showSettings) { SettingsView() }
         // Add server… (the pairing screen as a sheet), and another server becoming current (the switcher, Settings ›
         // Server): the open task and the page beside it were the old server's. One modifier, so this long chain stays
