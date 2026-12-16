@@ -7846,7 +7846,10 @@ function settleCut(t: Task) {
   if (last?.kind === 'user' && last.by === 'person' && !last.explain) {
     if (t.judgingStop) updateTask(t.id, { judgingStop: null });
     // Kept for the next turn already (keepUnread, the retry was due when the service stopped): that turn reads it, once.
-    if ([...(t.unread ?? []), ...(t.freshRun?.unread ?? [])].some((p) => p.evIds.includes(last.id))) return void sendNow(t.id, last.id);
+    if ([...(t.unread ?? []), ...(t.freshRun?.unread ?? [])].some((p) => p.evIds.includes(last.id))) {
+      patchEvent(t.id, last.id, { sendingNow: false }); // a Send now the restart cut off: sendNow skips a marked one
+      return void sendNow(t.id, last.id);
+    }
     void deliver(t, last, last.text, last.text, last.mode ?? 'continue', 'person', undefined, last.person ?? null, {});
     return;
   }
