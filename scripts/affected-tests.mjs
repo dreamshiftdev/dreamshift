@@ -64,8 +64,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const run = args[0] === '--run'
   const base = args[run ? 1 : 0]
   const diff = spawnSync('git', ['diff', '--name-only', '--no-renames', base, 'HEAD'], { cwd: ROOT, encoding: 'utf8' })
-  if (diff.status !== 0) { console.error(diff.stderr); process.exit(2) }
-  const changed = diff.stdout.split('\n').filter(Boolean)
+  // A base commit that cannot be read (not fetched) must never skip tests: the whole suite runs.
+  const changed = diff.status === 0 ? diff.stdout.split('\n').filter(Boolean) : ['package.json']
+  if (diff.status !== 0) console.error(`git diff against ${base} failed (${diff.stderr.trim()}): running every test`)
   const all = testGlobs().flatMap((g) => globSync(g, { cwd: ROOT })).map((f) => join(ROOT, f)).sort()
   const sel = affected(all, changed)
   const files = sel === 'ALL' ? 'ALL' : sel.map((f) => relative(ROOT, f))

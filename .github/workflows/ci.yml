@@ -101,7 +101,12 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ "${{ github.event_name }}" = pull_request ]; then node scripts/affected-tests.mjs --run "$BASE"; else pnpm test; fi
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BASE" || true
+            node scripts/affected-tests.mjs --run "$BASE"
+          else
+            pnpm test
+          fi
       - run: pnpm build
 
   server:
