@@ -204,7 +204,8 @@ export function raisesBudget(prev: Pick<Bot, 'budget'> | null | undefined, next:
  * A Bot from a request body: new (`prev` absent: name and job are needed) or changed (only the fields given). Returns
  * an error text for bad input. `metric` is the agent's status line; `off: true` is handled by the caller.
  */
-export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefined, taskId: string, now = Date.now(), existingFaces: string[] = []): Bot | { error: string } {
+export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefined, taskId: string, now = Date.now(), existingFaces: string[] = [], ended?: Pick<Bot, 'dir' | 'since' | 'spends' | 'metric'> | null): Bot | { error: string } {
+  const kept = prev ?? ended;
   const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : undefined);
   const name = str(body.name, 40) ?? prev?.name;
   if (!name) return { error: 'Give the Bot a name.' };
@@ -223,10 +224,10 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
     level = l as Level;
   }
   const face = str(body.face, 40) || prev?.face || automaticFace(name + " " + job, existingFaces);
-  const dir = prev?.dir ?? botDirOf(name, taskId);
+  const dir = kept?.dir ?? botDirOf(name, taskId);
   const metricText = str(body.metric, 120);
-  const metric = metricText !== undefined ? (metricText ? { text: metricText, at: now } : null) : (prev?.metric ?? null);
-  let spends = prev?.spends ?? [];
+  const metric = metricText !== undefined ? (metricText ? { text: metricText, at: now } : null) : (kept?.metric ?? null);
+  let spends = kept?.spends ?? [];
   if (body.spend !== undefined) {
     const sp = body.spend as Record<string, unknown> | null;
     const usd = Number(sp?.usd);
@@ -281,7 +282,7 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
       return { error: 'AI usage limit must be { mode: "subscription", pct } or { mode: "spend", usd }, or null (off).' };
     }
   }
-  return { ...(prev?.goal ? { goal: prev.goal, moreGoals: prev.moreGoals } : {}), name, face, job, budget, level, dir, since: prev?.since ?? now, metric, spends, ...(company ? { company } : {}), ...(unit ? { unit } : {}), ...(team.length ? { team } : {}), ...(manager ? { manager } : {}), ...(notify === 'team' ? { notify } : {}), ...(aiLimit ? { aiLimit } : {}) };
+  return { ...(prev?.goal ? { goal: prev.goal, moreGoals: prev.moreGoals } : {}), name, face, job, budget, level, dir, since: kept?.since ?? now, metric, spends, ...(company ? { company } : {}), ...(unit ? { unit } : {}), ...(team.length ? { team } : {}), ...(manager ? { manager } : {}), ...(notify === 'team' ? { notify } : {}), ...(aiLimit ? { aiLimit } : {}) };
 }
 
 /** A team path, cleaned: levels split at "/", "›" or ">", trimmed, empty ones dropped, at most 3 levels of 30

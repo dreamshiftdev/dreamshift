@@ -213,6 +213,8 @@ export type Task = {
   endedJobs?: WorkflowJob[] | null;
   /** A Bot (bots.ts, docs/bots.md): this task has a job instead of an end; its workflow's runs are its wake-ups. */
   bot?: Bot | null;
+  /** Kept when a Bot ends (`off: true`) so Undo or making this chat a Bot again keeps its folder, spending, start date and status line. */
+  botWas?: Pick<Bot, 'dir' | 'since' | 'spends' | 'metric'> | null;
   /** A Bot's work list (worklist.ts): its one-off items with Backlog / In progress / Done. */
   work?: WorkItem[];
   /** A fresh scheduled run in progress (its own session), see FreshRun. */

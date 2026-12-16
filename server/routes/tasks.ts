@@ -1918,10 +1918,11 @@ export function register(router: Router) {
           const fixed = isFixedBot(task);
           if (body.off === true) {
             if (fixed) return json(res, 400, { error: 'This Bot cannot be ended here.' });
-            if (task.bot) activity(task.id, 'schedule', `No longer a Bot (was ${task.bot.name})`, { by: byOf(ctx, task.id) });
-            const goals = metrics(task.bot);
+            const was = task.bot;
+            if (was) activity(task.id, 'schedule', `No longer a Bot (was ${was.name})`, { by: byOf(ctx, task.id) });
+            const goals = metrics(was);
             const jobs = goals.length ? task.workflow?.jobs.filter(job => !goals.some(g => g.id === job.id)) : undefined;
-            updateTask(task.id, { bot: null, ownerOffer: null, ...(jobs ? { workflow: jobs.length ? { jobs } : null } : {}) });
+            updateTask(task.id, { bot: null, ownerOffer: null, ...(jobs ? { workflow: jobs.length ? { jobs } : null } : {}), ...(was ? { botWas: { dir: was.dir, since: was.since, spends: was.spends, metric: was.metric } } : {}) });
             syncOfferCard(task.id);
             dropStaleGrants({ ...task, bot: null });
             return json(res, 200, { ok: true, bot: null });
@@ -1948,7 +1949,7 @@ export function register(router: Router) {
           const prevBot = task.bot ?? fixedPrev;
           const nextBody = byAgent && !prevBot ? { ...body, face: DEFAULT_BOT_FACE } : body;
           const bot = botFrom(nextBody, prevBot, task.id, Date.now(), prevBot ? [] :
-            listFor(ctx).flatMap(t => t.bot && t.status !== 'archived' ? [t.bot.face] : []));
+            listFor(ctx).flatMap(t => t.bot && t.status !== 'archived' ? [t.bot.face] : []), task.botWas);
           if ('error' in bot) return json(res, 400, { error: bot.error });
           // Who works with the Bot is the person's own click: an agent may take people off its team, but neither adds
           // anyone (they would see the Bot and its cards, and lend it their protected connectors) nor makes someone
