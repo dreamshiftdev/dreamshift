@@ -105,8 +105,46 @@ export const googleUsage = (list: UsageWindow[]): UsageWindow[] => list.filter((
 
 /** agy says it has no sign-in. */
 import { GOOGLE_VERIFICATION } from '../web/tourSignIn.ts';
+import { quotaText } from './fallback.ts';
 export { GOOGLE_VERIFICATION };
 export const NOT_SIGNED_IN = /sign in|authentication required|not (logged|signed) in|log in to/i;
+
+/**
+ * Antigravity emits runtime, API, quota and verification failures as an `agent_message_chunk` starting with `⚠ ` and
+ * still resolves `session/prompt` with `stopReason: "end_turn"` instead of a JSON-RPC error. Parses a trailing `⚠ `
+ * failure block out of `text` so the runner handles it as a real turn error / limit / verification hold rather than an
+ * ordinary assistant reply (pure, tested in antigravity.test.ts).
+ */
+export type AgyWarning = {
+  /** Any normal assistant text before the trailing `⚠ ` error block (empty when the whole message was the error). */
+  before: string;
+  /** The failure text without the leading `⚠ ` mark (may span multiple lines, e.g. schema validation details). */
+  message: string;
+  /** How the runner should settle it: quota limit, Google account verification, sign-out, or API/executor error. */
+  kind: 'limit' | 'verification' | 'signed_out' | 'error';
+};
+
+const AGY_GRPC_ERROR = /^[A-Z][A-Z0-9_]{2,}\s*\(code\s+\d{3}\)\s*:/;
+const AGY_RUNTIME_ERROR = /^(?:(?:agent executor error|model error|api error|request failed|internal error|stream error|connection error)\s*:|Error\s+\d{3}\b)/i;
+
+export function parseAgyWarning(text: string | undefined): AgyWarning | null {
+  const t = (text ?? '').trim();
+  if (!t) return null;
+  const idx = t.startsWith('⚠ ') ? 0 : (() => {
+    const pos = t.lastIndexOf('\n⚠ ');
+    return pos >= 0 ? pos + 1 : -1;
+  })();
+  if (idx < 0) return null;
+  const before = idx > 0 ? t.slice(0, idx).trim() : '';
+  const raw = t.slice(idx);
+  const message = raw.slice(2).trim();
+  if (!message) return null;
+  if (quotaText(raw) || quotaText(message)) return { before, message, kind: 'limit' };
+  if (GOOGLE_VERIFICATION.test(message) || /^verification required\b/i.test(message)) return { before, message, kind: 'verification' };
+  if (NOT_SIGNED_IN.test(message) || /^UNAUTHENTICATED\s*\(code\s+\d{3}\)/.test(message)) return { before, message, kind: 'signed_out' };
+  if (AGY_GRPC_ERROR.test(message) || AGY_RUNTIME_ERROR.test(message)) return { before, message, kind: 'error' };
+  return null;
+}
 
 /**
  * stdio → HTTP bridge for the taskdesk MCP server: argv[1] is the endpoint, the task token comes in the env
@@ -474,6 +512,10 @@ export class Updates {
   /** A reattach: the text the earlier service held goes on from here. */
   restore(text: string) {
     this.text = text + this.text;
+  }
+  /** Replace the unflushed text buffer (e.g. stripping a trailing Antigravity `⚠ ` failure block before flushing). */
+  replaceHeld(text: string) {
+    this.text = text;
   }
 
   /** The thinking so far as one step (before the text or step that follows it). */

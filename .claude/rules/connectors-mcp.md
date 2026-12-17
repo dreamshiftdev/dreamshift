@@ -30,3 +30,5 @@ Shared server: the connector routes (`routes/connectors.ts`) change a person's c
 See also (notes that name the same files; read them before you change shared rules): `taskdesk-network-mesh`.
 
 `connectors.call_tool` (`server/enginemcp.ts`, for Codex, Antigravity and the agent loop) sends a call on only with `tool` as text and `arguments` as an object (or none): the guards (`unwrapCallTool` in `kit/lib/pretool.mjs`) check the target in that form, so anything else is refused before it goes out (`server/enginemcp.test.ts`).
+
+`engineSafeAnswer` / `engineSafeSchema` (`server/enginemcp.ts`, applied in `dispatchMcp` in `server/index.ts`) normalizes `tools/list` schemas returned over `/mcp/<task>[/<connector>]` without mutating the cached lists: array schemas without `items` (or with `items: null`) receive `items: {}` (Gemini refuses the whole `GenerateContentRequest` with `INVALID_ARGUMENT` otherwise), and `pattern` / `patternProperties` regexes using Perl-only syntax unsupported by Go's RE2 (`re2SafePattern`, e.g. lookarounds `(?!`) are omitted so Antigravity's draft-07 toolbox validator does not fail the turn (`server/enginemcp.test.ts`).
