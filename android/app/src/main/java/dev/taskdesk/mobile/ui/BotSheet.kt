@@ -618,8 +618,9 @@ private fun BotAiLimitSection(
                 val options = listOf(true to tr("% of subscription"), false to tr("$ actual spend"))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((sub, label) in options) {
-                        androidx.compose.material3.FilterChip(
-                            selected = subscription == sub, onClick = { subscription = sub }, label = { Text(label) }, enabled = enabled,
+                        Chip(
+                            label = label, on = subscription == sub, onClick = { subscription = sub },
+                            enabled = enabled, role = Role.RadioButton,
                         )
                     }
                 }
