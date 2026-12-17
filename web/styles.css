@@ -2675,7 +2675,7 @@ details[open] > summary::before { transform: rotate(90deg); }
 .ib-list { flex: 1; overflow-y: auto; padding: 4px 0 16px; }
 .ib-spark { color: var(--info); opacity: 0.85; }
 .ib-tag { flex: none; white-space: nowrap; }
-.ib-keys { flex: none; margin-top: auto; display: flex; align-items: center; box-sizing: border-box; height: var(--foot-h); gap: 16px; padding: 0 18px; border-top: 1px solid var(--line); font-size: var(--fs-xs); overflow: hidden; }
+.ib-keys { flex: none; margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; box-sizing: border-box; min-height: var(--foot-h); gap: 4px 16px; padding: 6px 18px; border-top: 1px solid var(--line); font-size: var(--fs-xs); overflow: hidden; }
 .ib-keys span { display: inline-flex; gap: 3px; align-items: center; flex: none; white-space: nowrap; }
 .ib-setup { max-width: 620px; margin: 48px auto; padding: 24px 28px; background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }
 .ib-setup h2 { margin: 0 0 8px; font-size: var(--fs-2xl); }
