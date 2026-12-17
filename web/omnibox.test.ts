@@ -103,6 +103,10 @@ test('the preview bar opens an address, else searches Google for the words', () 
   assert.equal(addressOrSearch('localhost.run'), 'https://localhost.run');
   assert.equal(addressOrSearch('localhosting.com:8443'), 'https://localhosting.com:8443');
   assert.equal(addressOrSearch('10.0.0.1:80/x'), 'http://10.0.0.1:80/x');
+  // Shorthand IPv4 loopback addresses (127.1, 127.0.1) are this computer too; 127.example.com is a site.
+  assert.equal(addressOrSearch('127.1'), 'http://127.1');
+  assert.equal(addressOrSearch('127.0.1:5173'), 'http://127.0.1:5173');
+  assert.equal(addressOrSearch('127.example.com'), 'https://127.example.com');
   assert.equal(addressOrSearch('https://x.y/z'), 'https://x.y/z');
   assert.equal(addressOrSearch('what is 1.5'), 'https://www.google.com/search?q=what%20is%201.5');
   assert.equal(addressOrSearch(' taskdesk '), 'https://www.google.com/search?q=taskdesk');

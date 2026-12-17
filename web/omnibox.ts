@@ -165,5 +165,5 @@ export function addressOrSearch(q: string): string {
   if (!looksLikeUrl(s)) return searchUrl(s);
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
   const host = /^(\[[^\]]*\]|[^:/?#]*)/.exec(s)?.[1] ?? '';
-  return /^(?:(?:[\w-]+\.)*localhost|\[::1\]|\d{1,3}(?:\.\d{1,3}){3})$/i.test(host) ? `http://${s}` : `https://${s}`;
+  return /^(?:(?:[\w-]+\.)*localhost|\[::1\]|127(?:\.\d{1,3}){1,3}|\d{1,3}(?:\.\d{1,3}){3})$/i.test(host) ? `http://${s}` : `https://${s}`;
 }
