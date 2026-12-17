@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { until as pollUntil } from './testuntil.ts';
+import { answerText, pagesOf } from '../web/multiask.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -248,4 +249,17 @@ test('a message while the agent answers a question: an order is judged like any 
     assert.equal(store.getTask(task.id)?.pending, pending, text);
     assert.equal(openDoneOf(store.getEvents(task.id) as never)?.id, pending === 'done' ? d.id : undefined, text);
   }
+});
+
+test('Submit on a card with several questions answers it: no question turn, the orchestrator looks at the stop', async () => {
+  const task = newTask();
+  const ask = { kind: 'ask' as const, question: 'Which region should it run in?', options: [{ label: 'EU' }, { label: 'US' }], more: [{ question: 'Which database?', options: [{ label: 'Postgres' }, { label: 'SQLite' }] }], links: [], commands: [] };
+  const card = store.addEvent(task.id, ask);
+  store.updateTask(task.id, { status: 'input', pending: 'ask' });
+  const judged = () => fs.readdirSync(log).filter((f) => f.startsWith('td-judge-') && f.endsWith('.events')).length;
+  const before = judged();
+  await send(task.id, answerText(pagesOf(ask), [{ picked: [0] }, { picked: [0] }] as never), 'continue', 'person', card.id, { person: 'sam' });
+  assert.equal(isAnswered(task.id, card.id), true);
+  await until('the orchestrator looked at the stop', () => judged() > before);
+  assert.match(JSON.parse(turnInput('Which region should it run in?')).content, /answered your card "Which region should it run in\?" with this pick/);
 });
