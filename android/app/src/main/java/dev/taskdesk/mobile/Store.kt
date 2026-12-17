@@ -1463,6 +1463,26 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Sends queued picks inside the 5 s grace window immediately (`stack-flush`) and patches local state from the snapshot. */
+    fun stackFlush(id: String, stack: ChatEvent, done: (Boolean, String?) -> Unit = { _, _ -> }) {
+        if (offline.value) { done(false, tr("Offline: view only.")); return }
+        val p = pairing.value ?: run { done(false, tr("Did not go through.")); return }
+        viewModelScope.launch {
+            try {
+                val (code, reply) = Api(p).stackAction(id, "stack-flush", mapOf("stack" to stack.id))
+                patchStackLocal(id, stack.id, reply)
+                if (code == 409) done(false, reply.error ?: tr("Did not go through."))
+                else {
+                    done(true, null)
+                    if (reply.stack == null) refreshNow()
+                }
+            } catch (e: Exception) {
+                if (e !is ApiException) ErrorLog.add("stack-flush failed", e)
+                done(false, e.message ?: tr("Did not go through."))
+            }
+        }
+    }
+
     /** Close a decision stack without deciding the rest: patches it closed at once so it leaves the dock immediately;
      *  `stack-close` runs behind, and a refusal rolls the patch back with the reason as a toast. */
     fun stackClose(id: String, stack: ChatEvent) {

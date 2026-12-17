@@ -1,7 +1,7 @@
 import { metrics } from '../goaltypes.ts';
 import { changeMetric, trackingJob } from '../botgoal.ts';
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
-import { closeStack, pickCard, stackSnapshotOf, undoCard } from '../stackflow.ts';
+import { closeStack, flushStackNow, pickCard, stackSnapshotOf, undoCard } from '../stackflow.ts';
 import path from 'node:path';
 import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
 import { projectChats } from '../projectcontext.ts';
@@ -281,7 +281,7 @@ async function slashData(task: Task, name: SlashOutName): Promise<SlashData> {
 
 /** Requests that start or feed a turn of the task (a message, an answer, a next step, a resume): refused while a task
  *  taken over waits to move, since they would run in the old owner's session. Stop and the takeover itself pass. */
-const TURN_ACTIONS = new Set(['reply', 'next', 'explain', 'stack-ask', 'stack-pick', 'stack-undo', 'slash', 'compact', 'send-now', 'resume', 'start-now', 'voice-retry', 'voice-cancel', 'side', 'work', 'run-job']);
+const TURN_ACTIONS = new Set(['reply', 'next', 'explain', 'stack-ask', 'stack-pick', 'stack-undo', 'stack-flush', 'slash', 'compact', 'send-now', 'resume', 'start-now', 'voice-retry', 'voice-cancel', 'side', 'work', 'run-job']);
 
 function actionOf(method: string, action: string | undefined, body: Record<string, unknown>): Action | null {
   // A slash command's result in the chat (/context, /status, …): it adds a row to the chat, like a message.
@@ -353,6 +353,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return 'reply';
     case 'stack-pick': // a decision on a card of a decision stack (stackflow.ts): like answering a card
     case 'stack-undo':
+    case 'stack-flush':
     case 'stack-close':
       return 'answer';
     case 'unschedule':
@@ -1443,7 +1444,7 @@ export function register(router: Router) {
           void sendAs(ctx, task.id, text, mode, typeof body.askId === 'string' && !found?.proposal ? body.askId : undefined);
           return json(res, 200, draftAnswer ?? { ok: true });
         }
-        if (action === 'stack-pick' || action === 'stack-undo' || action === 'stack-close') {
+        if (action === 'stack-pick' || action === 'stack-undo' || action === 'stack-flush' || action === 'stack-close') {
           // A decision stack's card (docs/cards.md "Decision stack"): the person's own decision, never an agent's
           // (multiplayer's agent actor, or a local agent's `via` in single-user mode).
           if (byAgent(ctx)) return json(res, 403, { error: 'Only a person decides the cards of a decision stack.' });
@@ -1453,6 +1454,10 @@ export function register(router: Router) {
           const who = userName(person ?? currentPerson());
           if (action === 'stack-close') {
             const r = closeStack(task.id, stackId, who, !!body.reopen);
+            return r.ok ? json(res, 200, r) : json(res, r.status, r);
+          }
+          if (action === 'stack-flush') {
+            const r = flushStackNow(task.id, stackId);
             return r.ok ? json(res, 200, r) : json(res, r.status, r);
           }
           if (action === 'stack-undo') {

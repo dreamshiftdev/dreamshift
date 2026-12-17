@@ -80,7 +80,9 @@ object Cards {
         open.lastOrNull { it.proposal == null }?.let { return Dock(ask = it) }
         Stacks.openStack(events)?.let { return Dock(stack = it) }
         open.lastOrNull { it.proposal != null && proposalShown(it.proposal, me) }?.let { return Dock(proposal = it) }
-        return Dock(done = openDoneOf(events))
+        openDoneOf(events)?.let { return Dock(done = it) }
+        Stacks.monitorStack(events)?.let { return Dock(stack = it) }
+        return Dock()
     }
 
     /** What the toast says after a proposal's option (`reply`: the option's reply): a takeover's yes or no, else "Sent". */

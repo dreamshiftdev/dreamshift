@@ -505,6 +505,7 @@ export class ApiError extends Error {
 export type StackSnapshot = StackData & { id: string };
 export type StackPickReply = { ok: true; card: StackCard; stack?: StackSnapshot };
 export type StackUndoReply = { ok: true; kind: 'silent' | 'reopened' | 'ask'; card?: StackCard; stack?: StackSnapshot };
+export type StackFlushReply = { ok: true; flushed: number; stack?: StackSnapshot };
 export type StackCloseReply = { ok: true; already?: boolean; reopened?: boolean; stack?: StackSnapshot };
 export type StackAskReply = { ok: true; question?: CardQuestion; stack?: StackSnapshot };
 
@@ -980,6 +981,8 @@ const rawApi = {
     call<StackPickReply>('POST', `/api/tasks/${id}/stack-pick`, { stack, card, option, rev, ...opts }, undefined, key),
   stackUndo: (id: string, stack: string, card: string) =>
     call<StackUndoReply>('POST', `/api/tasks/${id}/stack-undo`, { stack, card }),
+  stackFlush: (id: string, stack: string) =>
+    call<StackFlushReply>('POST', `/api/tasks/${id}/stack-flush`, { stack }),
   stackClose: (id: string, stack: string, reopen?: boolean) =>
     call<StackCloseReply>('POST', `/api/tasks/${id}/stack-close`, { stack, ...(reopen ? { reopen: true } : {}) }),
   account: () => call<AccountInfo>('GET', '/api/account'),

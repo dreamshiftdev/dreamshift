@@ -959,6 +959,7 @@ class MainActivity : ComponentActivity() {
         stackPick = { st, c, k, note, skip, done -> store.stackPick(id, st, c, k, note, skip, done) },
         stackUndo = { st, c, done -> store.stackUndo(id, st, c, done) },
         stackAsk = { st, c, text, i, done -> store.stackAsk(id, st, c, text, i, done) },
+        stackFlush = { st, done -> store.stackFlush(id, st, done) },
         stackClose = { st -> store.stackClose(id, st) },
         tick = { card, on -> store.cardTick(id, card, on) },
     )
