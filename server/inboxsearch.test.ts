@@ -46,13 +46,28 @@ const api = async (method: 'GET' | 'POST', p: string, body?: Record<string, unkn
 test('search: known threads over whole threads, Gmail\'s own search with known hits named; open adds a far thread to the Archive', async () => {
   await api('POST', '/api/inbox/auto', { on: false });
   const src = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'me@example.com', connector: 'google-demo' })).body.source;
-  // An older message has the word; the list itself only carries the newest one.
-  const k = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'known1', subject: 'Hello', messages: [{ id: 'a', from: 'Jane', at: 1, text: 'the contract draft' }, { id: 'b', from: 'Jane', at: 2, text: 'any news?' }] })).body;
+  // An older message has the word and attachment; the list itself only carries the newest one.
+  const k = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'known1', subject: 'Hello', messages: [{ id: 'a', from: 'Jane', at: 1, text: 'the contract draft', files: ['invoice.pdf'] }, { id: 'b', from: 'Jane', at: 2, text: 'any news?' }] })).body;
   const r = await api('GET', '/api/inbox/search?q=contract');
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.local, [k.id]);
   assert.deepEqual(r.body.remote.map((h: any) => [h.ext, h.known ?? null]), [['known1', k.id], ['far1', null]]);
   assert.ok(asked.some((a) => decodeURIComponent(a).includes('q=contract')));
+  // Gmail returns known1 for any query, but a known remote hit cannot add back a thread excluded by has:attachment.
+  const attached = await api('GET', '/api/inbox/search?q=' + encodeURIComponent('has:attachment'));
+  assert.deepEqual(attached.body.local, [k.id]);
+  assert.deepEqual(attached.body.remote.filter((h: any) => h.known === k.id).map((h: any) => h.ext), ['known1']);
+  const unattached = await api('GET', '/api/inbox/search?q=' + encodeURIComponent('-has:attachment'));
+  assert.deepEqual(unattached.body.local, []);
+  assert.ok(!unattached.body.remote.some((h: any) => h.known === k.id));
+  assert.deepEqual(unattached.body.remote.map((h: any) => h.ext), ['far1'], 'unknown remote hits stay as before');
+  // Remote-only operators (is:starred) still rely on Gmail; only attachment presence is checked locally.
+  const starredAttached = await api('GET', '/api/inbox/search?q=' + encodeURIComponent('has:attachment is:starred'));
+  assert.deepEqual(starredAttached.body.local, []);
+  assert.deepEqual(starredAttached.body.remote.map((h: any) => [h.ext, h.known ?? null]), [['known1', k.id], ['far1', null]]);
+  const starredUnattached = await api('GET', '/api/inbox/search?q=' + encodeURIComponent('-has:attachment is:starred'));
+  assert.deepEqual(starredUnattached.body.local, []);
+  assert.deepEqual(starredUnattached.body.remote.map((h: any) => [h.ext, h.known ?? null]), [['far1', null]]);
   // in:done is Gmail's -in:inbox.
   asked.length = 0;
   await api('GET', '/api/inbox/search?q=' + encodeURIComponent('contract in:done'));
@@ -89,12 +104,12 @@ test('search: known threads over whole threads, Gmail\'s own search with known h
   assert.ok(r2.body.local.includes(o.body.id));
 });
 
-test('search: list rows and whole threads agree on earlier senders and recipients', async () => {
+test('search: list rows and whole threads agree on earlier senders, recipients and attachments', async () => {
   const { searchThreads } = await import('../web/inboxsearch.ts');
   const source = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'history@example.com' })).body.source;
   const now = Date.now();
   const messages = [
-    { id: 'a', from: 'Build Robot', addr: 'bot@mail.example.org', to: 'team@example.org', text: 'first message', at: now - 2 },
+    { id: 'a', from: 'Build Robot', addr: 'bot@mail.example.org', to: 'team@example.org', text: 'first message', at: now - 2, files: ['invoice.pdf'] },
     { id: 'b', from: 'Me', fromMe: true, text: 'my reply', at: now - 1 },
     { id: 'c', from: 'Buyer', text: 'last reply', at: now },
   ];
@@ -104,8 +119,10 @@ test('search: list rows and whole threads agree on earlier senders and recipient
   assert.equal(brief.count, 3);
   assert.deepEqual(brief.messages.map((m: { id: string }) => m.id), ['c']);
   assert.ok(!JSON.stringify(brief).includes('first message'));
+  assert.ok(!JSON.stringify(brief).includes('invoice.pdf'));
   for (const [q, expected] of [
     ['-from:me', false], ['-to:team@example.org', false], ['from:buyer', true], ['to:example.org', true],
+    ['has:attachment', true], ['-has:attachment', false],
   ] as const) {
     const result = await api('GET', '/api/inbox/search?q=' + encodeURIComponent(q));
     assert.equal(result.body.local.includes(id), expected, q);

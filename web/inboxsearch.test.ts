@@ -2,7 +2,7 @@
 // channels' own search gets.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gmailQuery, highlight, marksOf, matchThread, parseSearch, searchThreads, slackQuery, snippetOf } from "./inboxsearch.ts";
+import { gmailQuery, highlight, marksOf, matchThread, parseSearch, searchParticipants, searchThreads, slackQuery, snippetOf } from "./inboxsearch.ts";
 import type { InboxThread } from "./inbox-rules.ts";
 
 const now = 1_800_000_000_000;
@@ -74,6 +74,26 @@ test("matchThread: from:, to:, subject:, is:unread, has:attachment, in:", () => 
   assert.ok(!matchThread(later, parseSearch("in:inbox"), now));
   assert.ok(!matchThread(th("s"), parseSearch("is:starred"), now), "the Inbox does not know stars: Gmail's search finds them");
   assert.ok(matchThread({ ...th("s"), starred: true }, parseSearch("is:starred"), now));
+});
+
+test("matchThread: has:attachment and -has:attachment use the whole thread from the list summary", () => {
+  const messages = [
+    { id: "1", from: "Jane Weber", at: now - 2, text: "Invoice attached", to: "tim@example.com", files: ["invoice.pdf"] },
+    { id: "2", from: "Tim", fromMe: true, at: now - 1, text: "Thanks", to: "jane@example.com" },
+  ];
+  const full = th("a", { messages });
+  const brief = th("a", { messages: messages.slice(-1), searchParticipants: searchParticipants(messages) });
+  assert.equal(brief.searchParticipants?.attachments, true);
+  for (const q of ["has:attachment", "-has:attachment"]) {
+    const s = parseSearch(q);
+    assert.equal(matchThread(full, s, now), q === "has:attachment", q);
+    assert.equal(matchThread(brief, s, now), matchThread(full, s, now), `${q} list and full thread agree`);
+  }
+  const noSummary = th("b", { messages: messages.slice(-1) });
+  assert.ok(!matchThread(noSummary, parseSearch("has:attachment"), now), "a list row without the summary sees only its newest message");
+  const emptyFiles = th("c", { messages: [{ id: "c-1", from: "Jane Weber", at: now, text: "No file", files: [] }] });
+  assert.ok(!matchThread(emptyFiles, parseSearch("has:attachment"), now), "an empty file list is no attachment");
+  assert.ok(matchThread(emptyFiles, parseSearch("-has:attachment"), now));
 });
 
 test("matchThread: -from:, -to:, -subject:, -in:later keep their negation", () => {

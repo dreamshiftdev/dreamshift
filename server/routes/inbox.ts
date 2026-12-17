@@ -213,6 +213,8 @@ export async function search(person: string | null, q: string): Promise<{ q: str
             const snoozed = (thread?.snoozeUntil ?? 0) > now;
             if (parsed.in === 'snoozed' && !snoozed) continue;
             if (parsed.excludeLater && snoozed) continue;
+            // A remote hit for a known thread must still satisfy has:attachment on the whole thread.
+            if (thread && parsed.attachment !== undefined && thread.messages.some((m) => m.files?.length) !== parsed.attachment) continue;
             hits.push({ ...h, source: s.id, ...(thread ? { known: thread.id } : {}) });
           }
           return hits;
