@@ -2956,7 +2956,10 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
       run.idle = true;
       // The step a Send now stopped is over, but the session stays open (background work): no reason to wait for
       // the session's end, the messages sent now go in at once.
-      if (run.sendNow && (run.live.size || run.inbox.unread.size)) deliverSentNow(run);
+      if (run.sendNow && (run.live.size || run.inbox.unread.size)) {
+        run.outcome.error = null; // stopped on purpose: no failed turn
+        deliverSentNow(run);
+      }
     }
     else if (m.type === 'assistant' || m.type === 'stream_event') {
       run.idle = false;

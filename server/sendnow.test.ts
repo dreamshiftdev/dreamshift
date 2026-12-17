@@ -63,6 +63,7 @@ const step = () => {
     out(msg('user', [{ type: 'tool_result', tool_use_id: 'tool-1', content: 'ok' }]));
     ev('tool-done');
     for (const p of pending.splice(0)) read(p);
+    if (fs.existsSync(L + '/' + unit + '.bg')) out({ type: 'system', subtype: 'background_tasks_changed', tasks: [], session_id: sid, uuid: 'b-' + Math.random() });
     out(msg('assistant', [{ type: 'text', text: 'done' }]));
     busy = false;
     result('success');
@@ -258,7 +259,10 @@ test('send now while background work keeps the session open: the message goes in
   assert.ok(Date.now() - at < 5_000, 'no wait for the session to end');
   assert.match(reads(unit, 0)[1], /stopped your current step to send this now.* A$/);
   assert.equal(events(unit, 1).length, 0, 'no new session');
-  stop(t.id);
+  fs.writeFileSync(path.join(log, `${unit}.0.release`), '');
+  await until('the turn ended', () => !!store.getTask(t.id)!.pending);
+  assert.deepEqual(store.getEvents(t.id).filter((e) => e.kind === 'error'), [], 'the stopped step is no error');
+  assert.equal(store.getTask(t.id)!.pending, 'reply');
 });
 
 test("a teammate's message queued in the owner's running turn names the teammate from the start", async () => {
