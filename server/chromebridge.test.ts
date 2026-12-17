@@ -365,6 +365,38 @@ test('the confirm page refuses inside a frame or without a tab, and asks twice b
   assert.match(manifest.content_security_policy.extension_pages, /frame-ancestors 'none'/);
 });
 
+test('the extension says why it is not connected, and what to do about Local network access (#4672)', async () => {
+  const ext = await import(new URL('../chrome-extension/extension/shared.js', import.meta.url).href);
+  const relay = 'ws://127.0.0.1:41000/chromebridge/v2';
+  const local = 'ws://127.0.0.1:5270/chromebridge';
+  // The server's close codes (handleChromeBridgeUpgrade: 4001 refused proof; attachBridgeExtension: 4000 replaced).
+  assert.equal(ext.closeReason(4001), 'unauthorized');
+  assert.equal(ext.closeReason(4000), 'replaced');
+  assert.equal(ext.closeReason(1006), 'unreachable', 'the relay refused the upgrade, nothing listens, or Chrome blocked it');
+  assert.equal(ext.closeReason(4003), '', 'this Chrome closed it itself (config changed)');
+  assert.equal(ext.closeReason(4002), '', 'stale: it reconnects at once');
+  assert.match(ext.bridgeErrorText('unauthorized', relay), /127\.0\.0\.1:41000 did not accept/);
+  assert.match(ext.bridgeErrorText('unreachable', relay), /desktop app at 127\.0\.0\.1:41000.*Local network access/);
+  assert.match(ext.bridgeErrorText('unreachable', local), /Taskdesk on this computer/);
+  assert.equal(ext.bridgeErrorText('', relay), '');
+  assert.match(ext.fetchFailText(relay, 'denied'), /blocks Local network access.*set Local network access to Allow/);
+  assert.match(ext.fetchFailText(relay, 'prompt'), /click Allow/);
+  assert.match(ext.fetchFailText(relay, ''), /Local network access/);
+  assert.doesNotMatch(ext.fetchFailText(relay, 'granted'), /Allow/, 'allowed already: only the desktop app is left');
+  assert.equal(ext.permissionsPage('chrome-extension://abcdefghijklmnopabcdefghijklmnop'), 'chrome://settings/content/siteDetails?site=chrome-extension%3A%2F%2Fabcdefghijklmnopabcdefghijklmnop');
+  assert.ok(ext.CONNECT_WAIT_MS >= 10_000);
+  // The confirm page shows Connected only after the service worker confirms the bridge (not after the pair call).
+  const page = fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/extension/connect.js'), 'utf8');
+  const afterSave = page.slice(page.indexOf('chrome.storage.local.set'));
+  assert.ok(afterSave.indexOf('await verify()') > 0 && !/only\('done'\)/.test(afterSave.slice(0, afterSave.indexOf('await verify()'))));
+  const bg = fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/extension/background.js'), 'utf8');
+  assert.match(bg, /connected: !!\(ws && ws\.readyState === 1 && wsReady\)/, 'an open socket the server has not accepted is not "connected"');
+});
+
+test('both official store items can pair and connect; the server is not tied to one of them (#4672)', () => {
+  for (const id of [CHROME_STORE_ID, CHROME_BETA_ID]) assert.equal(cb.allowedBridgeOrigin(`chrome-extension://${id}`), true, id);
+});
+
 test('over the Taskdesk network the extension connects through the desktop app\'s relay, never to the network name', () => {
   const mesh = 'taskdesk.mesh.internal';
   const relay = 'ws://127.0.0.1:41000/chromebridge/v2';

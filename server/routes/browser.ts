@@ -6,7 +6,7 @@ import { caps, isServer, publicHosts } from '../mode.ts';
 import { applyBrowserNetwork, browserRoutes, browserStatus, hasProfile, importInto, issueTicket, ownedProfile, sensitiveStatus, setBrowserRoute, setSensitive } from '../browser.ts';
 import { getConf as macBrowserConf, listSites, macBrowserStatus, openChrome, preview as previewLogin, saveConf as saveMacBrowser, sendTarget, sendToServer, startShare, stopShare } from '../macbrowser.ts';
 import { NO_RELAY_TEXT, PHONE_NO_RELAY_TEXT, RELAY_HEADER, bridgeUrlFor, phoneBridgeUrl, chromeBridgeOnline, chromeStoreId, chromeStoreUrl, isRelayUrl, pairOffer, pairedStoreId, chromeBridgeStatus, extensionExtra, extensionFiles, extensionZip, getOrCreateBridgeToken, listChromeTabs, reloadBridgeExtension, rotateBridgeToken, shareChromeTab, unshareChromeTab } from '../chromebridge.ts';
-import { extFeatureOn, notInStoreText, refreshStoreVersion, storeChannel, storeVersion } from '../chromestore.ts';
+import { extFeatureOn, notInStoreText, refreshStoreVersion, storeChannel, storeChecked, storeVersion } from '../chromestore.ts';
 import { getTask } from '../store.ts';
 import { serverUpdate } from '../serverupdate.ts';
 import { can, isAdmin } from '../authz.ts';
@@ -136,7 +136,11 @@ export function register(router: Router) {
         return { channel, id: chromeStoreId(channel) };
       };
       if (method === 'GET' && parts.length === 2) {
-        void refreshStore(); // the status shows the last answer; never waits for the store
+        // The status shows the last answer and does not wait for the store, except for the first answer after a start:
+        // before it the beta item counts as not live, so Settings would link the stable item and Connect (which waits)
+        // a moment later target the beta one (issue #4672). The check gives up after 4 s.
+        if (storeChecked(chromeStoreId('stable')) && storeChecked(chromeStoreId('beta'))) void refreshStore();
+        else await refreshStore();
         const s = store();
         // The default paired computer, where the phone app's Open on my computer opens the Web Store page (null: none).
         const pc = pairedComputers(ctx.person).find((c) => c.primary) ?? null;
