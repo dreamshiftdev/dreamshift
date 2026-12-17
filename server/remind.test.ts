@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { until } from './testuntil.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-remind-'));
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
@@ -406,6 +407,6 @@ test('a reminder that came due while Taskdesk was off still notifies', async (ct
   store.updateTask(newTask().id, { remindAt: Date.now() - H });
   startPush();
   fireReminders();
-  await new Promise((r) => setTimeout(r, 2500)); // startPush waits 2 s before it notifies
+  await until('due reminder push', () => pushed.length > 0, 5000);
   assert.deepEqual(pushed, [endpoint]);
 });
