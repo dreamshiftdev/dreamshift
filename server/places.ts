@@ -223,6 +223,16 @@ export async function prepareFolder(p: Place, localCwd: string, log: (text: stri
     log(`Created the empty folder ${dir} on ${p.name} (${localCwd} is not a git repository with an origin, so nothing was copied).`);
     return dir;
   }
+  // A folder below the repository's top: the repository goes to its own path there, and the chat into its folder.
+  const sub = await git(localCwd, ['rev-parse', '--show-prefix']);
+  const full = `${path.resolve(localCwd)}/`;
+  if (sub && full.endsWith(`/${sub}`)) {
+    await prepareFolder(p, path.resolve(full.slice(0, -sub.length)), log);
+    const r = await sshRun(p, `test -d ${sq(dir)} || { mkdir -p ${sq(dir)} && echo new; }`);
+    if (r.code !== 0) throw new Error(`Could not create ${dir} on ${p.name}: ${r.err.trim()}`);
+    if (r.out.trim()) log(`Created the empty folder ${dir} on ${p.name} (it was not there).`);
+    return dir;
+  }
   const branch = await git(localCwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
   log(`Cloning ${origin} into ${dir} on ${p.name}…`);
   const r = await sshRun(

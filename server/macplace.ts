@@ -80,14 +80,14 @@ export function macCwd(person: string | null, serverCwd: string): string {
   return path.posix.join(home, rel.split(path.sep).join('/'));
 }
 
-/** origin of the server folder, read as its owner (their home is not the service's to read). */
-function serverOrigin(person: string | null, cwd: string): Promise<string> {
+/** `git` in the server folder, as its owner (their home is not the service's to read); '' when it fails. */
+function serverGit(person: string | null, cwd: string, args: string[]): Promise<string> {
   const p = person ? getPerson(person) : undefined;
   return new Promise((resolve) => {
     if (p && isMultiplayer()) {
       let out = '';
       try {
-        const child = runAs(p, 'git', ['remote', 'get-url', 'origin'], { cwd });
+        const child = runAs(p, 'git', args, { cwd });
         child.stdout?.setEncoding('utf8').on('data', (d: string) => (out += d));
         child.stderr?.resume();
         child.once('error', () => resolve(''));
@@ -97,7 +97,7 @@ function serverOrigin(person: string | null, cwd: string): Promise<string> {
       }
       return;
     }
-    execFile('git', ['-C', cwd, 'remote', 'get-url', 'origin'], { timeout: 5000 }, (e, o) => resolve(e ? '' : String(o).trim()));
+    execFile('git', ['-C', cwd, ...args], { timeout: 5000 }, (e, o) => resolve(e ? '' : String(o).trim()));
   });
 }
 
@@ -121,11 +121,21 @@ export async function prepareMacFolder(person: string | null, taskId: string, se
   const has = await execOnMac(person, { script: `test -d ${sq(dir)} && echo yes || echo no`, cwd: '~', taskId, label: `check ${dir}` });
   if (has.code === null) throw new Error(`Could not reach the Mac: ${has.err.trim() || 'no answer'}`);
   if (has.out.toString().trim() === 'yes') return dir;
-  const origin = httpsOrigin(await serverOrigin(person, serverCwd));
+  const origin = httpsOrigin(await serverGit(person, serverCwd, ['remote', 'get-url', 'origin']));
   if (!origin) {
     const r = await execOnMac(person, { script: `mkdir -p ${sq(dir)}`, cwd: '~', taskId, label: `mkdir ${dir}` });
     if (r.code !== 0) throw new Error(`Could not create ${dir} on your computer: ${r.err.trim()}`);
     log(`Created the empty folder ${dir} on your computer (it was not there).`);
+    return dir;
+  }
+  // A folder below the repository's top: the repository goes to its own path there, and the chat into its folder.
+  const sub = await serverGit(person, serverCwd, ['rev-parse', '--show-prefix']);
+  const full = `${path.resolve(serverCwd)}/`;
+  if (sub && full.endsWith(`/${sub}`)) {
+    await prepareMacFolder(person, taskId, path.resolve(full.slice(0, -sub.length)), log);
+    const r = await execOnMac(person, { script: `test -d ${sq(dir)} || { mkdir -p ${sq(dir)} && echo new; }`, cwd: '~', taskId, label: `mkdir ${dir}` });
+    if (r.code !== 0) throw new Error(`Could not create ${dir} on your computer: ${r.err.trim()}`);
+    if (r.out.toString().trim()) log(`Created the empty folder ${dir} on your computer (it was not there).`);
     return dir;
   }
   log(`Cloning ${origin} into ${dir} on your computer…`);
