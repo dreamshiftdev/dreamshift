@@ -987,7 +987,7 @@ const rawApi = {
   account: () => call<AccountInfo>('GET', '/api/account'),
   // `tz`: the activity row names the time in the zone the person saw it in (routes/tasks.ts remindLabel).
   remind: (id: string, until: number, from?: RemindFrom) => call('POST', `/api/tasks/${id}/remind`, { until, ...from, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }),
-  restore: (id: string, s: { status: Status; pending: Pending; remindAt?: number | null; resume?: boolean; jobs?: boolean }) =>
+  restore: (id: string, s: { status: Status; pending: Pending; remindAt?: number | null; remindThen?: { reply: string; askId?: string } | null; resume?: boolean; jobs?: boolean }) =>
     call('POST', `/api/tasks/${id}/restore`, s),
   archiveBot: (id: string) => call('POST', `/api/tasks/${id}/archive`, { endJobs: true }),
   action: (id: string, action: 'archive' | 'unarchive' | 'stop' | 'resume' | 'delete' | 'unremind' | 'unschedule') => call('POST', `/api/tasks/${id}/${action}`, {}),
