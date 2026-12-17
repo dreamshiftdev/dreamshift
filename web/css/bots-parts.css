@@ -617,7 +617,7 @@
 .bento-avatar-box {
   width: 64px;
   height: 64px;
-  border-radius: calc(var(--radius-bubble) + var(--radius-2xs));
+  border-radius: var(--radius-bubble);
   flex: none;
   display: grid;
   place-items: center;
@@ -1455,14 +1455,6 @@
   gap: 12px;
   padding: 10px 12px;
 }
-.bento-hire-av-btn.btn {
-  padding: 0;
-  height: auto;
-  min-width: 0;
-  border-radius: calc(var(--radius-bubble) + var(--radius-2xs));
-  flex: none;
-}
-.bento-hire-av-btn.btn:hover { background: transparent; transform: scale(1.03); }
 .bento-hire-av { width: 58px; height: 58px; }
 .bento-hire-id-main {
   flex: 1;
