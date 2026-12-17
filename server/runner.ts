@@ -109,7 +109,7 @@ import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFol
 import { highMemoryPressure, MEMORY_WAIT, busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { Acp, Updates, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agySupportsSteer, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
+import { Acp, Updates, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agyStartFailure, agySupportsSteer, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
@@ -541,6 +541,9 @@ export function inRestartWindow(uptimeMs = process.uptime() * 1000): boolean {
   return uptimeMs >= 0 && uptimeMs <= RESTART_WINDOW_MS;
 }
 const retryingRestart = new Set<string>();
+/** Antigravity start failures in a row per task (agyStartFailure); cleared by a turn without one. */
+const agyStartTries = new Map<string, number>();
+const AGY_START_RETRIES = 2;
 const crashTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** A provider other than Claude's own login (a custom Anthropic-compatible endpoint, OpenRouter, …) refused the key.
@@ -5783,6 +5786,27 @@ async function settleTurn(taskId: string, run: Run) {
     }
     return;
   }
+  // Antigravity failed the turn at its start, before the model ran (agyStartFailure): the same session goes on at the
+  // next try. Try again at once, at most AGY_START_RETRIES times in a row, before the orchestrator sees the error.
+  const startFailure = !outcome.aborted && !outcome.ask && !outcome.done && !run.compactOnly && engineOf(provider) === 'antigravity'
+    ? (agyStartFailure(outcome.error ? `⚠ ${outcome.error}` : undefined) ?? (!outcome.error ? agyStartFailure(outcome.lastText) : null))
+    : null;
+  if (!startFailure) agyStartTries.delete(taskId);
+  else if ((agyStartTries.get(taskId) ?? 0) < AGY_START_RETRIES) {
+    const n = (agyStartTries.get(taskId) ?? 0) + 1;
+    agyStartTries.set(taskId, n);
+    run.keepFresh = true;
+    const freshInput = run.fresh && run.first ? [run.first.text] : [];
+    const note = `${provider.name} failed before it answered (${startFailure}). Answer the last message now.`;
+    addEvent(taskId, { kind: 'status', text: `${provider.name} failed before it answered. Trying again (${n}/${AGY_START_RETRIES}).` });
+    updateTask(taskId, { status: 'working', pending: null });
+    goOn();
+    await send(taskId, freshInput.length ? [...freshInput, note].join('\n\n') : note, mode, 'system');
+    return;
+  } else {
+    agyStartTries.delete(taskId);
+    outcome.error = startFailure;
+  }
   // Keep the existing session/image/model-refusal handling for failures we can fix on this engine (or that the person must fix).
   const modelRefused = !!(outcome.error && /^Claude Code cannot run the model /.test(outcome.error));
   // A failed /compact left no work for another provider: it ends with its error (#3386).
@@ -6462,6 +6486,7 @@ export function stop(taskId: string, by?: ActBy) {
     crashTimers.delete(taskId);
   }
   crashTries.delete(taskId);
+  agyStartTries.delete(taskId);
   const activeJudge = judging.get(taskId);
   activeJudge?.abort.abort();
   if (draining && (getTask(taskId)?.busy || getTask(taskId)?.judgingStop || activeJudge?.kind === 'stop')) return stopInDrain(taskId, after);

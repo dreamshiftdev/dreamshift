@@ -456,3 +456,15 @@ test('Updates tracks active tools and fires onStepBoundary when the last tool fi
   assert.equal(u.busy, false);
   assert.equal(boundaries, 1);
 });
+
+test('agyStartFailure: only the start failure on the last line counts', async () => {
+  const { agyStartFailure } = await import('./antigravity.ts');
+  assert.equal(
+    agyStartFailure('⚠ agent executor error: generating and executing: serializing trajectory: maxMessageTokens must be positive, got 0'),
+    'agent executor error: generating and executing: serializing trajectory: maxMessageTokens must be positive, got 0',
+  );
+  assert.ok(agyStartFailure('Some text.\n⚠ agent executor error: x: maxMessageTokens must be positive, got 0'));
+  assert.equal(agyStartFailure('⚠ agent executor error: building toolbox: tool "x" advertises an invalid parameter schema'), null);
+  assert.equal(agyStartFailure('The log said maxMessageTokens must be positive, got 0.'), null);
+  assert.equal(agyStartFailure(undefined), null);
+});
