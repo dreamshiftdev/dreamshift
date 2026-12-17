@@ -306,6 +306,8 @@ export const NO_STEP = [
   "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "providerCheck", "addAccountStatus", "retryVoice", "cancelVoice",
   // The tour's answers: each step has its own Back in the tour.
   "onboardingStep",
+  // Continue acknowledges the welcome screen without changing any setup settings.
+  "onboardingWelcome",
   // The bug report preview (web/BugReport.tsx): it only builds the report to show; nothing is sent or saved.
   "bugPreview",
   // A CSV file's preview in Settings › To-dos › Import to-dos (web/TodoSettings.tsx): it only reads the file; nothing is added.
