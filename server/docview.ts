@@ -357,7 +357,7 @@ export function delimitedPage(name: string, text: string, sep: string, shim: str
 // ---------- Excel ----------
 
 const DATE_IDS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47]);
-const BUILTIN_FMT: Record<number, string> = { 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 11: '0.00E+00', 14: 'yyyy-mm-dd', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 22: 'yyyy-mm-dd h:mm', 37: '#,##0 ;(#,##0)', 38: '#,##0 ;[Red](#,##0)', 39: '#,##0.00;(#,##0.00)', 40: '#,##0.00;[Red](#,##0.00)', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mm:ss.0', 49: '@' };
+const BUILTIN_FMT: Record<number, string> = { 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 11: '0.00E+00', 12: '# ?/?', 13: '# ??/??', 14: 'yyyy-mm-dd', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 22: 'yyyy-mm-dd h:mm', 37: '#,##0 ;(#,##0)', 38: '#,##0 ;[Red](#,##0)', 39: '#,##0.00;(#,##0.00)', 40: '#,##0.00;[Red](#,##0.00)', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mm:ss.0', 49: '@' };
 /** Excel keeps a number format to 255 characters; a longer one comes from no spreadsheet app and is read per cell,
  *  so it is left out (the cell shows as General). */
 const MAX_FMT = 255;
@@ -436,6 +436,44 @@ function sectionText(section: string): string | null {
   return out.trim();
 }
 
+/** `n` (0 or more) as a fraction, as Excel shows it: `intPart` the format's digits before it ("#" of "# ?/?", none for
+ *  "?/?", which shows 1.25 as 5/4), `denPart` the denominator's digits ("??" for up to 99) or a fixed one ("8", kept as
+ *  it is: 0.5 is 4/8). With digits, the closest fraction whose denominator fits, in lowest terms (0.3333 with ??/?? is
+ *  1/3). Found by continued fractions, so a few steps per cell, whatever the denominator. */
+function fractionText(n: number, intPart: string | undefined, denPart: string): string {
+  let whole = intPart ? Math.floor(n) : 0;
+  const rest = n - whole;
+  let num: number;
+  let den: number;
+  if (/^\d+$/.test(denPart)) {
+    den = Number(denPart);
+    num = Math.round(rest * den);
+  } else {
+    const maxDen = 10 ** Math.min(3, denPart.length) - 1;
+    // The last two convergents p0/q0 and p1/q1 whose denominators fit; then the closer of p1/q1 and the best
+    // semiconvergent between them.
+    let [p0, q0, p1, q1] = [0, 1, 1, 0];
+    let x = rest;
+    for (;;) {
+      const a = Math.floor(x);
+      if (q0 + a * q1 > maxDen) break;
+      [p0, q0, p1, q1] = [p1, q1, p0 + a * p1, q0 + a * q1];
+      if (x - a < 1e-9) break;
+      x = 1 / (x - a);
+    }
+    const k = Math.floor((maxDen - q0) / q1);
+    const [p2, q2] = [p0 + k * p1, q0 + k * q1];
+    [num, den] = Math.abs(rest - p1 / q1) <= Math.abs(rest - p2 / q2) ? [p1, q1] : [p2, q2];
+  }
+  if (!intPart) return `${num}/${den}`;
+  // 0.99 with ?/? is 1/1: that is the next whole number.
+  whole += Math.floor(num / den);
+  num %= den;
+  if (num === 0) return String(whole);
+  // A # before the fraction shows no 0 (0.25 is 1/4), a 0 does (0 1/4).
+  return whole || intPart.includes('0') ? `${whole} ${num}/${den}` : `${num}/${den}`;
+}
+
 /** A cell's number as Excel would show it with that format (the common cases: dates, times, decimals, thousands,
  *  percent, a currency sign; anything else falls back to the plain number). Pure. */
 export function formatNumber(v: number, code: string | undefined, date1904 = false): string {
@@ -496,8 +534,12 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   // a comma between digits only separates thousands.
   const scale = [...bare.matchAll(/[0#?](,+)(?![0#?,])/g)].reduce((k, m) => k + m[1]!.length, 0);
   const n = (Math.abs(v) * (pct ? 100 : 1)) / 1000 ** scale;
+  // A fraction: "# ?/?" and "# ??/??" (built-ins 12 and 13), "?/8", "# ??/100". 1.25 is 1 1/4, not 1.
+  const fraction = /(?:([#0?]+)\s+)?([#0?]+)\s*\/\s*([#0?]+|[1-9]\d*)/.exec(bare);
   let s: string;
-  if (sci) {
+  if (fraction) {
+    s = fractionText(n, fraction[1], fraction[3]!);
+  } else if (sci) {
     // The exponent has as many digits as the format's 0s after E (1.23E+04 for "0.00E+00"); a + shows only with "E+".
     const [m, e] = n.toExponential(14).split('e');
     let mant = roundShown(Number(m), Math.max(0, dec));
@@ -523,7 +565,8 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   const cur = /\[\$([^\]-]+)/.exec(pick)?.[1] ?? /["]?([€$£¥₹])["]?/.exec(pick.replace(BRACKETS, ''))?.[1];
   // Text around the number stays: `0.0,"K"` is 1.2K, `0 "items"` 3 items, `"USD "#,##0` USD 1,234.
   if (pct) s += '%';
-  const [before, after] = textAround(pick, cur);
+  // A fraction's fixed denominator (the 8 of "?/8") is part of the number, not text after it.
+  const [before, after] = textAround(fraction ? pick.replace(/([#0?]\s*\/\s*)([1-9]\d*)/, (_, lead: string, d: string) => lead + '0'.repeat(d.length)) : pick, cur);
   s = before + s + after;
   if (cur && !(before + after).includes(cur)) s = pick.indexOf(cur) < pick.search(/[#0]/) ? `${cur}${s}` : `${s} ${cur}`;
   const neg = v < 0 && !sec[1];

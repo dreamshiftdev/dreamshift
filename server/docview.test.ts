@@ -185,6 +185,40 @@ test('number formats: a section without digits shows its own text (Accounting ze
   assert.equal(formatNumber(0, '0.00'), '0.00');
 });
 
+test('number formats: a fraction shows the whole number and the closest fraction, as in Excel', () => {
+  // Built-ins 12 and 13 (Excel's Fraction "Up to one digit" and "Up to two digits"); 1.25 showed as 1.
+  assert.equal(formatNumber(1.25, '# ?/?'), '1 1/4');
+  assert.equal(formatNumber(1.25, '# ??/??'), '1 1/4');
+  assert.equal(formatNumber(0.3333, '# ??/??'), '1/3', 'lowest terms');
+  assert.equal(formatNumber(Math.PI, '# ??/??'), '3 14/99', 'the closest fraction with a denominator up to 99');
+  assert.equal(formatNumber(Math.PI, '# ???/???'), '3 16/113');
+  assert.equal(formatNumber(0.25, '# ?/?'), '1/4', 'a # shows no 0 before the fraction');
+  assert.equal(formatNumber(0.25, '0 ?/?'), '0 1/4');
+  assert.equal(formatNumber(0.99, '# ?/?'), '1', 'rounds up to the next whole number');
+  assert.equal(formatNumber(3, '# ?/?'), '3');
+  // No whole part: an improper fraction. A fixed denominator stays as it is.
+  assert.equal(formatNumber(1.25, '?/?'), '5/4');
+  assert.equal(formatNumber(0.5, '?/8'), '4/8');
+  assert.equal(formatNumber(2.3, '# ??/16'), '2 5/16');
+  assert.equal(formatNumber(0.123, '# ??/100'), '12/100');
+  // Signs and text around it work as for other numbers.
+  assert.equal(formatNumber(-1.25, '# ?/?'), '-1 1/4');
+  assert.equal(formatNumber(-1.25, '# ?/?;(# ?/?)'), '(1 1/4)');
+  assert.equal(formatNumber(1.5, '# ?/?" cups"'), '1 1/2 cups');
+});
+
+test('xlsx: a cell with the built-in Fraction format shows a fraction', () => {
+  const buf = zip({
+    'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`,
+    'xl/styles.xml': '<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="12"/><xf numFmtId="13"/></cellXfs></styleSheet>',
+    'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row r="1"><c r="A1" s="1"><v>2.75</v></c><c r="B1" s="2"><v>0.3333</v></c></row></sheetData></worksheet>',
+  });
+  const html = xlsxPage('f.xlsx', buf, '');
+  assert.ok(html.includes('>2 3/4<'));
+  assert.ok(html.includes('>1/3<'));
+});
+
 test('columns, CSV and links', () => {
   assert.equal(colName(0), 'A');
   assert.equal(colName(27), 'AB');
