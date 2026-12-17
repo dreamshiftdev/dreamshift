@@ -1368,6 +1368,17 @@ test('OpenRouter in-flight 402 counts as short-lived (the task retries on its pr
   assert.ok(!TRANSIENT_LIMIT.test('402 Insufficient credits. Add more using https://openrouter.ai/settings/credits'));
 });
 
+test('a busy Claude server (429, "not your usage limit") is no used-up account: the turn is tried again', async () => {
+  const { handleMessage, crashRetryDelay } = await import('./runner.ts');
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'bob' });
+  const run = { outcome: { limit: null } } as Parameters<typeof handleMessage>[2];
+  const text = 'API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited';
+  handleMessage(task.id, { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', isUsingOverage: false } } as never, run, new Map());
+  handleMessage(task.id, { type: 'assistant', parent_tool_use_id: null, error: 'rate_limit', message: { content: [{ type: 'text', text }] } } as never, run, new Map());
+  assert.equal(run.outcome.limit, null);
+  assert.equal(crashRetryDelay(`Claude Code returned an error result: ${text}`, 1, 2), 30);
+});
+
 test('a bare Claude Code crash is tried again twice, an error with a cause is not', async () => {
   const { crashRetryDelay } = await import('./runner.ts');
   const d = (e: string | undefined, n: number) => crashRetryDelay(e, n, 2);

@@ -532,7 +532,7 @@ type LimitInfo = { status?: string; resetsAt?: number; rateLimitType?: string; u
  * (`isUsingOverage`: status rejected and overage allowed), e.g. a company account whose organization pays for usage
  * past the included allowance; marking it limited stopped tasks on an account that works (weekly window at 1 %). */
 export const limitStops = (info: LimitInfo) =>
-  info.status === 'rejected' && info.isUsingOverage !== true && info.overageStatus !== 'allowed' && info.overageStatus !== 'allowed_warning';
+  info.status === 'rejected' && !!(info.rateLimitType || info.overageStatus) && info.isUsingOverage !== true && info.overageStatus !== 'allowed' && info.overageStatus !== 'allowed_warning';
 
 /** A rate_limit_event from a session: keep it as the account's last known usage (the session's account in server mode,
  * else the active one). In server mode an exhausted account is limited until its reset (and auto-switch moves on). */
