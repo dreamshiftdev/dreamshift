@@ -27,13 +27,13 @@ import { deleteProviderKey } from './tokenstore.ts';
 import { setAside } from './setaside.ts';
 import { deleteSecret } from '../kit/lib/secrets.mjs';
 import { findSecret, noteSecretCheck, putSecret, pw, removeSecret, secretCheckState, secretKnown, serverSecret } from './secrets.ts';
-import { accountLoginCommand, activeAccount, accountOf as claudeAccountOf, claudeConfigured, claudeSignedInQuiet } from './accounts.ts';
+import { accountLoginCommand, activeAccount, accountOf as claudeAccountOf, claudeConfigured, claudeSignedInQuiet, activeCliExpired } from './accounts.ts';
 import { agentEnvOf, agentKeyNames, agentStoreKey, loginMethodsOf, type LoginMethod, type MethodCommands } from './loginmethods.ts';
 import { exhaustedUntil, tierModels, type TierModel } from './fallback.ts';
 import { openModel } from './openmodels.ts';
 import { displayName, learnNames } from './modelnames.ts';
 import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/modeloptions.ts';
-import { kitDir } from './github.ts';
+import { kitCommandLine, kitDir } from './kitcmd.ts';
 import { AGENTS, agentSpec, learnedOptions, sessionModels, sessionOptions, type AcpSession, type AcpAgentSpec } from './acpagents.ts';
 import { acpBin, acpLoginCommand, authMethodsOf, learnedAll, mayProbe, notInstalled, probe } from './acpprobe.ts';
 
@@ -515,7 +515,9 @@ export function readKey(name: string | undefined): string | null {
 /** The command the person runs in the terminal to type a key (hidden input). */
 const KEY_NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-const kitCommand = () => `${shellQuote(process.execPath)} ${shellQuote(path.join(ROOT, 'kit/bin/taskdesk'))}`;
+/** node and the kit: cmd.exe has no single quotes (kitcmd.ts), so a Windows terminal runs it through `kitCommandLine`. */
+const kitCommand = () =>
+  process.platform === 'win32' ? kitCommandLine() : `${shellQuote(process.execPath)} ${shellQuote(path.join(ROOT, 'kit/bin/taskdesk'))}`;
 
 /**
  * The apiKeyHelper command that hands Claude Code a provider key from where this install keeps it, per platform
@@ -1705,6 +1707,28 @@ export function invalidateProviderStatus(id?: string): void {
   for (const k of lastGoodUsage.keys()) if (k.startsWith(prefix)) lastGoodUsage.delete(k);
 }
 
+/** Synchronous snapshot of cached weekly (fallback 5h) subscription % per provider kind (`codex`, `antigravity`). */
+export function cachedProviderSubPcts(person?: string | null, now = Date.now()): Partial<Record<string, number>> {
+  const byKind = new Map<string, number[]>();
+  const list = listProviders();
+  for (const p of list) {
+    if (p.kind !== 'codex' && p.kind !== 'antigravity') continue;
+    const entry = lastGoodUsage.get(`${p.id}\0${person ?? ''}`) ?? lastGoodUsage.get(`${p.id}\0`);
+    if (!entry?.usage.length) continue;
+    const fresh = entry.usage.filter((w) => w.resetsAt === null || w.resetsAt > now);
+    if (!fresh.length) continue;
+    const weeks = fresh.filter((w) => w.window === 'week');
+    const pool = weeks.length ? weeks : fresh;
+    const max = Math.max(...pool.map((w) => Math.max(0, Math.min(100, w.pct))));
+    const arr = byKind.get(p.kind) ?? [];
+    arr.push(max);
+    byKind.set(p.kind, arr);
+  }
+  const out: Partial<Record<string, number>> = {};
+  for (const [k, arr] of byKind) if (arr.length) out[k] = arr.reduce((a, b) => a + b, 0) / arr.length;
+  return out;
+}
+
 /** Pure helper: fall back to recent non-expired usage windows when a live probe succeeded but returned no usage (e.g. CLI timeout). */
 export function fallbackUsage(
   live: UsageWindow[] | undefined,
@@ -1809,7 +1833,12 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
     return { ...base, ready: true, status: p.kind === 'codex' ? 'Signed in with ChatGPT' : p.kind === 'antigravity' ? 'Signed in · Gemini 4 Neon' : p.kind === 'ollama' ? 'Running · 3 local models' : p.kind === 'lmstudio' ? 'Server on · 2 local models' : 'Key in Keychain · $18.40 credits left', ...(usage ? { usage } : {}) };
   }
   // Taskdesk works without a Claude account too (modelready.ts): then Claude is not ready, the other providers are.
-  if (p.kind === 'claude') return claudeConfigured(person ?? null) ? { ...base, ready: true, email: (perPerson() ? claudeAccountOf({ person: person ?? null, actor: { kind: 'system' } }) : activeAccount())?.email, status: 'Claude account' } : { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one with Add (⇧A)' };
+  if (p.kind === 'claude') {
+    if (!claudeConfigured(person ?? null)) return { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one with Add (⇧A)' };
+    const email = (perPerson() ? claudeAccountOf({ person: person ?? null, actor: { kind: 'system' } }) : activeAccount())?.email;
+    if (await activeCliExpired()) return { ...base, email, ready: false, status: 'Login expired: run claude in a terminal and sign in, or add an account (⇧A)' };
+    return { ...base, email, ready: true, status: 'Claude account' };
+  }
   const openRouterOf = async (key: string, sharedFrom?: string): Promise<ProviderStatus> => {
     const j = (await getJson('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${key}` })) as { data?: { limit?: number | null; limit_remaining?: number | null; limit_reset?: string | null; usage?: number } };
     const left = j.data?.limit_remaining;

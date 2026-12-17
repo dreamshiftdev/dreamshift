@@ -3,15 +3,20 @@ paths:
   - "server/mcp.ts"
   - "server/mcpproxy.ts"
   - "server/mcpproxy.test.ts"
+  - "server/mcpproxykey.test.ts"
   - "server/enginemcp.ts"
   - "server/enginemcp.test.ts"
   - "server/oauthcallback.ts"
   - "server/gatewayroute.ts"
+  - "kit/lib/gateway.mjs"
+  - "kit/test/gateway-key.test.mjs"
 ---
 
 The proxy cache lifetime belongs to the lists too. Opening a connection must not extend it. A new cache period starts with empty lists, and a malformed entry is a cache miss. Tests in `server/mcpproxy.test.ts`.
 
 A remote connector that answers 404 for the shared connection's session (it restarted or expired it) gets a new connection and the request once more (`request` in `mcpproxy.ts`, test `server/mcpproxysession.test.ts`).
+
+Replacing a connector's key or renewing the GitHub App token changes its stamp in `kitStamp` (checked per message, using the key's id and update time or token expiry, never the value), so the next call opens a connection with the new key (`server/mcpproxy.ts`, test `server/mcpproxykey.test.ts`). In the connector gateway (`kit/lib/gateway.mjs`, `keyStamp`), each local connector compares an in-memory hash of its keys (read through `getSecret` for the gateway's own `CONFIG_DIR`, or `store.secret` for other folders) and restarts its process when a key changes; when a key cannot be read, the running process stays (`kit/test/gateway-key.test.mjs`).
 
 `server/mcp.ts`: connectors per folder (read from `~/.claude.json`; a folder's `.mcp.json` server counts when it is approved (`enabledMcpjsonServers`, `enableAllProjectMcpServers`) by Claude Code's own trust rule: in `~/.claude.json` or `~/.claude/settings.json`, in a `.claude/settings.local.json` git does not track, and in the checked-in `.claude/settings.json` only when `~/.claude.json` marks the folder (or one above) `hasTrustDialogAccepted`; `disabledMcpjsonServers` counts from every file; tests `server/mcpapprovals.test.ts`); `mcpproxy.ts`: one process per local connector, shared by all sessions. `server/enginemcp.ts`: the same connectors for Codex and Antigravity: `taskServers` in `runner.ts` builds one set for every engine (folder or kit connectors, the server browser, `browser_mac`, `cua_mac`, protected ones); Claude Code takes it in process, the other engines get each server at `/mcp/<task>/<server>` (`engineServers`; Codex over HTTP, agy through the stdio bridge), so a task keeps its tools when it switches provider. An engine may show only some tools of a server (agy loads a few per server and cannot call the rest over ACP), so these engines also get `connectors` (`CALLER`), first in the list: one `call_tool` with a tiny schema (agy shows only tools whose schema is small, about 450 bytes) that reaches every tool of every task connector and the taskdesk tools. Tests `server/enginemcp.test.ts`. `server/oauthcallback.ts`: finishes a connector's browser sign-in when the browser runs on another device.
 
@@ -25,3 +30,5 @@ Shared server: the connector routes (`routes/connectors.ts`) change a person's c
 See also (notes that name the same files; read them before you change shared rules): `taskdesk-network-mesh`.
 
 `connectors.call_tool` (`server/enginemcp.ts`, for Codex, Antigravity and the agent loop) sends a call on only with `tool` as text and `arguments` as an object (or none): the guards (`unwrapCallTool` in `kit/lib/pretool.mjs`) check the target in that form, so anything else is refused before it goes out (`server/enginemcp.test.ts`).
+
+`engineSafeAnswer` / `engineSafeSchema` (`server/enginemcp.ts`, applied in `dispatchMcp` in `server/index.ts`) normalizes `tools/list` schemas returned over `/mcp/<task>[/<connector>]` without mutating the cached lists: array schemas without `items` (or with `items: null`) receive `items: {}` (Gemini refuses the whole `GenerateContentRequest` with `INVALID_ARGUMENT` otherwise), and `pattern` / `patternProperties` regexes using Perl-only syntax unsupported by Go's RE2 (`re2SafePattern`, e.g. lookarounds `(?!`) are omitted so Antigravity's draft-07 toolbox validator does not fail the turn (`server/enginemcp.test.ts`).

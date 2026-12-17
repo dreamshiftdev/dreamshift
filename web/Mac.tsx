@@ -59,7 +59,7 @@ export function useApprovalPrompts(enabled: boolean) {
   const [page] = useSiteLogins(enabled);
   const [later, setLater] = useState<Set<string>>(() => new Set());
   const visible = useMemo(() => page?.available
-    ? [...page.requests, ...(page.phoneOnly ?? [])].filter((r) => !later.has(approvalKey(r)))
+    ? [...page.requests, ...(page.macGuards ?? []), ...(page.phoneOnly ?? []), ...(page.failed ?? [])].filter((r) => !later.has(approvalKey(r)))
     : [], [page, later]);
   const putOff = useCallback((id: string) => {
     const request = visible.find((r) => r.id === id);
@@ -67,7 +67,7 @@ export function useApprovalPrompts(enabled: boolean) {
   }, [visible]);
   useEffect(() => {
     if (!page?.available) return;
-    const active = new Set([...page.requests, ...(page.phoneOnly ?? [])].map(approvalKey));
+    const active = new Set([...page.requests, ...(page.macGuards ?? []), ...(page.phoneOnly ?? []), ...(page.failed ?? [])].map(approvalKey));
     setLater((prev) => [...prev].every((key) => active.has(key)) ? prev : new Set([...prev].filter((key) => active.has(key))));
   }, [page]);
   useEffect(() => {
@@ -83,22 +83,31 @@ export function useApprovalPrompts(enabled: boolean) {
   return useMemo(() => ({ page, visible, putOff }), [page, visible, putOff]);
 }
 
-/** The app's card for open approvals (website logins, cards, 1Password changes, protected accounts, SMS codes). Each
- *  has a button that opens the approval itself: "Approve with Touch ID" shows the computer's own dialog (when it can
- *  approve it; Windows Hello on Windows), "Open on phone" sends the phone a push that opens its Face ID approval. The web app itself cannot
- *  approve (only the two devices can open the tokens). */
+/** The app's card for open approvals (website logins, cards, 1Password changes, computer guard, protected accounts, SMS codes)
+ *  and recently failed ones that can be tried again. Each has a button that opens the approval itself: "Approve with Touch ID"
+ *  shows the computer's own dialog (when it can approve it; Windows Hello on Windows), "Open on phone" sends the phone a push
+ *  that opens its Face ID approval. The web app itself cannot approve (only the two devices can open the tokens). */
 export function SiteLoginRequests({ taskId, prompts }: { taskId?: string; prompts?: ReturnType<typeof useApprovalPrompts> }) {
   const tr = useT();
   const [chatPage] = useSiteLogins(!prompts);
   const page = prompts ? prompts.page : chatPage;
   const [note, setNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  // The button whose call runs ("<id>:phone", "<id>:mac", "<id>:deny"): it shimmers until the answer comes.
+  const [hiddenFailed, setHiddenFailed] = useState<Set<string>>(() => new Set());
+  // The button whose call runs ("<id>:phone", "<id>:mac", "<id>:deny", "<id>:retry"): it shimmers until the answer comes.
   const [working, setWorking] = useState<string | null>(null);
   // In a task's chat (taskId): only that task's approvals, as a card right above the reply box.
   const include = (r: { taskId: string; id: string }) => taskId ? r.taskId === taskId : !!prompts?.visible.some((v) => v.id === r.id);
-  const p = page?.available ? { ...page, requests: page.requests.filter(include), phoneOnly: (page.phoneOnly ?? []).filter(include) } : page;
-  if (!p?.available || (!p.requests.length && !p.phoneOnly?.length)) return null;
+  const p = page?.available
+    ? {
+        ...page,
+        requests: page.requests.filter(include),
+        macGuards: (page.macGuards ?? []).filter(include),
+        phoneOnly: (page.phoneOnly ?? []).filter(include),
+        failed: (page.failed ?? []).filter((r) => include(r) && !hiddenFailed.has(r.id)),
+      }
+    : page;
+  if (!p?.available || (!p.requests.length && !p.macGuards?.length && !p.phoneOnly?.length && !p.failed?.length)) return null;
   const run = (id: string, fn: () => Promise<{ ok: boolean }>, ok: string, bad: string, what = "") => {
     setWorking(`${id}:${what}`);
     void fn()
@@ -129,11 +138,17 @@ export function SiteLoginRequests({ taskId, prompts }: { taskId?: string; prompt
       <I.close />
     </IconButton>
   );
-  const head = (id: string, title: string) => (
-    <span className="login-request-head"><b>{title}</b>{dismissButton(id)}</span>
+  const head = (id: string, title: string, dismiss: ReactNode = dismissButton(id)) => (
+    <span className="login-request-head"><b>{title}</b>{dismiss}</span>
   );
   const ways = (onMac?: boolean) => approvalWays(!!onMac, inElectron, clientOs());
   const status = (id: string) => note?.id === id && (note.ok ? <div className="hint">{note.text}</div> : <Notice tone="danger" inline>{note.text}</Notice>);
+  const failedTitle = (r: { kind: string; what: string }) =>
+    r.kind === "card" ? tr("Pay on {sites}?", { sites: r.what })
+      : r.kind === "secret" ? tr("Use {sites}?", { sites: r.what })
+        : r.kind === "connector" ? tr("Connector access?")
+          : r.kind === "protected" ? tr("Protected account?")
+            : tr("Login for {sites}?", { sites: r.what });
   return (
     <div className={`login-requests${taskId ? " in-chat" : ""}`} aria-label={tr("Approvals")}>
       {p.requests.map((r) => (
@@ -155,6 +170,24 @@ export function SiteLoginRequests({ taskId, prompts }: { taskId?: string; prompt
           {r.macError ? <Notice tone="danger" inline>{r.macError}</Notice> : status(r.id)}
         </div>
       ))}
+      {(p.macGuards ?? []).map((r) => (
+        <div className="login-request" key={r.id}>
+          <span className="login-request-main">
+            {head(r.id, tr("Allow on your computer?"))}
+            {detail(r.id, `${r.taskTitle} · ${r.what} · ${r.reason}`)}
+          </span>
+          <span className="login-request-actions">
+            {ways(r.onMac).computer && (
+              <Button variant="primary" size="sm" busy={working === `${r.id}:mac`} tip={tr("Approve with fingerprint or face: shows the unlock dialog on your computer now")} onClick={() => run(r.id, () => api.siteLoginsAskMac(r.id), tr("Sent to your computer: the unlock dialog opens there in a moment."), tr("Your computer is not connected or cannot approve this: use the phone."), "mac")}>
+                <I.fingerprint /> {tr(ways(r.onMac).computer!)}
+              </Button>
+            )}
+            {ways(r.onMac).phone && phoneButton(r.id)}
+            {laterButton(r.id)}
+          </span>
+          {status(r.id)}
+        </div>
+      ))}
       {(p.phoneOnly ?? []).map((r) => (
         <div className="login-request" key={r.id}>
           <span className="login-request-main">
@@ -163,6 +196,26 @@ export function SiteLoginRequests({ taskId, prompts }: { taskId?: string; prompt
           </span>
           <span className="hint">{tr(r.kind === "sms" ? "Only your phone can approve this: the code arrives there." : r.kind === "connector" ? "Only your phone can approve this: the connector asks you there." : "Only your phone can approve this: the sign-in lives there.")}</span>
           <span className="login-request-actions">{phoneButton(r.id)}{laterButton(r.id)}</span>
+          {status(r.id)}
+        </div>
+      ))}
+      {(p.failed ?? []).map((r) => (
+        <div className="login-request" key={r.id}>
+          <span className="login-request-main">
+            {head(r.id, failedTitle(r), (
+              <IconButton size="sm" className="login-request-x" label={tr("Hide")} tip={tr("Hide this failed request")} onClick={() => setHiddenFailed((prev) => new Set(prev).add(r.id))}>
+                <I.close />
+              </IconButton>
+            ))}
+            {detail(r.id, `${r.taskTitle} · ${r.what} · ${r.reason}`)}
+          </span>
+          <Notice tone="danger" inline>{r.error}</Notice>
+          <span className="login-request-actions">
+            <Button variant="primary" size="sm" busy={working === `${r.id}:retry`} tip={tr("Open this request again so you can approve it")} onClick={() => run(r.id, () => api.siteLoginsRetry(r.id), tr("The request is open again."), tr("Could not open the request again."), "retry")}>
+              <I.refresh /> {tr("Try again")}
+            </Button>
+            {laterButton(r.id)}
+          </span>
           {status(r.id)}
         </div>
       ))}
@@ -301,7 +354,7 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
   return (
     <div className="mrow" data-tip={tip}>
       <div className="mrow-main">
-        <span className={`team-state ${connected ? "ok" : "wait"}`} />
+        <Dot tone={connected ? "ok" : "wait"} />
         <span className="set-label">{tr("Your Chrome")}</span>
         <Badge tone={connected ? "ok" : "neutral"}>{badgeText}</Badge>
         {!connected && storeUrl && (
@@ -400,7 +453,7 @@ export function MacLogins() {
   return (
     <div className="mrow" data-tip={tip}>
       <div className="mrow-main">
-        <span className={`team-state ${p.mac ? "ok" : p.macToAdd ? "wait" : "bad"}`} />
+        <Dot tone={p.mac ? "ok" : p.macToAdd ? "wait" : "bad"} />
         <span className="set-label">{tr("Website logins")}</span>
         <Badge tone={p.mac ? (missing.length ? "bad" : "ok") : "neutral"}>{tr(p.mac ? (missing.length ? "Not all vaults" : "On this computer") : p.macToAdd ? "Waits for your phone" : "Phone only")}</Badge>
         <RowMenu
@@ -657,7 +710,7 @@ function MacGuard({ guard, online }: { guard: MacGuardState | null; online: bool
     <>
       <div className="mrow" data-tip={tip}>
         <div className="mrow-main">
-          <span className={`team-state ${guard?.on ? "ok" : guard ? "bad" : "wait"}`} />
+          <Dot tone={guard?.on ? "ok" : guard ? "bad" : "wait"} />
           <span className="set-label">{tr("Approve commands first")}</span>
           <Badge tone={guard?.on ? "ok" : "neutral"}>{!guard ? tr("Computer offline") : `${tr(guard.on ? "On" : "Off")}${guard.live === false ? ` · ${tr("offline")}` : ""}`}</Badge>
           {can && (
@@ -802,7 +855,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
                 {refused.map((p) => (
                   <div className="mrow" key={p.id}>
                     <div className="mrow-main">
-                      <span className="team-state bad" />
+                      <Dot tone="bad" />
                       <span className="set-label">{computerLabel(p)}</span>
                       <Badge>{tr("Refused")}</Badge>
                       <span className="mrow-actions">
@@ -822,7 +875,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
               {rows.length === 0 && (
                 <div className="mrow">
                   <div className="mrow-main">
-                    <span className="team-state bad" />
+                    <Dot tone="bad" />
                     <span className="set-label">{tr("No computer connected")}</span>
                   </div>
                   <div className="mrow-note muted">{pairHint}</div>
@@ -833,7 +886,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
                   <div className="mrow-main">
                     {/* The dot says online or offline (its tooltip since when); the platform's icon before the name; on the
                         right a star for the default computer and its CPU in use, in fixed columns (the tooltip says it). */}
-                    <span className={`team-state ${m.online ? "ok" : "wait"}`} data-tip={m.online ? (m.since ? tr("Connected for {when}", { when: ago(m.since) }) : tr("Connected")) : tr("Offline")} role="img" aria-label={tr(m.online ? "Connected" : "Offline")} />
+                    <Dot tone={m.online ? "ok" : "wait"} tip={m.online ? (m.since ? tr("Connected for {when}", { when: ago(m.since) }) : tr("Connected")) : tr("Offline")} label={tr(m.online ? "Connected" : "Offline")} />
                     <span className="icol lead" data-tip={tr(PLATFORM_TEXT[m.platform ?? "mac"])} role="img" aria-label={tr(PLATFORM_TEXT[m.platform ?? "mac"])}>
                       {PLATFORM_ICON[m.platform ?? "mac"]}
                     </span>
@@ -915,7 +968,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
                   {(!logOpen ? [] : allLog ? s.log : s.log.slice(0, 15)).map((e, i) => (
                     <div className="mrow" key={e.at + ":" + i} data-tip={`${e.mac ? `${e.mac} · ` : ""}${e.taskTitle ? `${e.taskTitle} · ` : ""}${tr("approved by {who}", { who: e.approvedBy })} · ${Math.round(e.ms / 100) / 10} s${e.secret ? ` · ${tr("output not kept")}` : ""}`}>
                       <div className="mrow-main">
-                        <span className={`team-state ${e.exitCode === 0 ? "ok" : "bad"}`} />
+                        <Dot tone={e.exitCode === 0 ? "ok" : "bad"} />
                         <code className="mrow-name mono">{e.command}</code>
                         <span className="mrow-fill" />
                         <span className="mrow-usage">

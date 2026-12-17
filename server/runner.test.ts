@@ -106,6 +106,9 @@ if [ "$mode" = codex ] && [ "$2" = app-server ] && [ -f "$L/$user/app-server.cjs
   if [ -f "$L/expected-account" ] && [ "$account" != "$(cat "$L/expected-account")" ]; then exit 1; fi
   exec '${process.execPath}' "$L/$user/app-server.cjs"
 fi
+if [ "$mode" = agy ] && [ "$2" = acp ] && [ -f "$L/$unit.agy-acp.cjs" ]; then
+  exec '${process.execPath}' "$L/$unit.agy-acp.cjs"
+fi
 if [ "$mode" = codex ] && [ -f "$L/$unit.events" ]; then
   cat > "$L/$unit.codex-stdin"
   echo start >> "$L/$unit.codex-starts"
@@ -1348,7 +1351,7 @@ test('back on Claude from another provider: a new session with a handover, never
   assert.ok(!argv.includes('5e551014-0000-4000-8000-000000000a6e'), 'no --resume of the other engine\'s session');
 });
 
-test('a terminal of a task runs as its owner through the wrapper (no token)', async () => {
+test('a terminal of a task runs as its owner through the wrapper (no token)', { skip: process.platform === 'win32' ? 'the owner wrapper is POSIX (runAs on a server, the Mac app): one person on Windows' : false }, async () => {
   const { openTerminal, terminalOwner } = await import('./terminal.ts');
   const task = ownTask('kim');
   const out = await new Promise<{ code: number; output: string }>((resolve) => {
@@ -1379,6 +1382,11 @@ test('a bare Claude Code crash is tried again twice, an error with a cause is no
   assert.equal(d('Claude Code process exited with code 1. stderr: Error: EACCES: permission denied', 1), null);
   assert.equal(d('Claude Code process exited with code 1. stderr: API Error: 529 overloaded_error', 1), 30);
   assert.equal(d('Claude Code process exited with code 1. stderr: Failed to start transient service unit: Unit td-x.service was already loaded or has a fragment file.', 1), 30, 'the unit is stopped, the next try is free');
+  // Antigravity / Gemini gRPC 5xx errors are transient; 4xx errors (INVALID_ARGUMENT, NOT_FOUND) are not retried.
+  assert.equal(d('UNAVAILABLE (code 503): The service is currently unavailable.', 1), 30);
+  assert.equal(d('INTERNAL (code 500): Internal error encountered.', 1), 30);
+  assert.equal(d('INVALID_ARGUMENT (code 400): missing field.', 1), null);
+  assert.equal(d('NOT_FOUND (code 404): Requested entity was not found.', 1), null);
 });
 
 test('a missing or too old engine reads as one plain sentence: no retry, no bug report offer (#1720, #2309)', async () => {
@@ -1499,7 +1507,8 @@ test('the Mac went offline during a turn: the task waits the grace, then moves t
     const evs = store.getEvents(task.id);
     assert.ok(evs.some((e) => e.kind === 'activity' && /Moved to .*computer went offline/.test(e.text)));
     assert.ok(evs.some((e) => e.kind === 'status' && /moved to .* and goes on there/.test(e.text)));
-    assert.ok(evs.some((e) => e.kind === 'user' && e.by === 'system' && /Your computer went offline/.test(e.text)));
+    const offline = evs.find((e) => e.kind === 'user' && e.by === 'system' && /Your computer went offline/.test(e.text));
+    assert.ok(offline && offline.kind === 'user' && offline.resume === true, 'the failover continuation is marked as a resume');
   } finally {
     delete process.env.TASKDESK_MAC_GRACE_MS;
   }
@@ -1723,6 +1732,8 @@ test('an answer and a message sent while no Claude account is usable reach the a
   assert.ok(keep >= 0, 'the agent gets the answer');
   assert.ok(told.indexOf('and also check the logs') > keep, 'and the message after it');
   assert.ok(told.indexOf('Continue where you stopped') > keep, 'before the note that it goes on');
+  const resumeNote = store.getEvents(task.id).find((e) => e.kind === 'user' && e.by === 'system' && /Claude account again/.test(e.text));
+  assert.ok(resumeNote && resumeNote.kind === 'user' && resumeNote.resume === true, 'the server-account resume note is marked as a resume');
   // The fake session exits without acknowledging them (it never read them): they wait again, once each (#3033).
   const again = store.getTask(task.id)!.unread ?? [];
   const ids = again.flatMap((u) => u.evIds);
@@ -2149,4 +2160,110 @@ test('Google can list models throughout verification: wait for a successful prom
   } finally {
     removeProvider(p.id);
   }
+});
+
+test('shared limit: admin Check again clears a colleague\x27s limit; non-admin gets 403', async (t) => {
+  const { checkProviderAgain, providerLimitedUntil } = await import('./runner.ts');
+  const { invalidateProviderStatus } = await import('./providers.ts');
+  const { providerShares } = await import('./providersharing.ts');
+  const { getPerson, listPeople } = await import('./people.ts');
+  const { saveSettings } = await import('./settings.ts');
+  const { Router } = await import('./routes/router.ts');
+  const { Readable } = await import('node:stream');
+  codexFallback(t);
+  providerShares.observe('codex-fb', 'kim', 'kim@example.com');
+  const grant = providerShares.list('codex-fb', getPerson('sam')!, listPeople()).find((g) => g.source === 'kim')!;
+  saveSettings({ providerAccountOrder: { 'codex-fb': [grant.id] } }, 'sam');
+  invalidateProviderStatus('codex-fb');
+  t.after(() => {
+    checkProviderAgain('kim', 'codex-fb');
+    providerShares.forget('codex-fb');
+    saveSettings({ providerAccountOrder: {} }, 'sam');
+    invalidateProviderStatus('codex-fb');
+  });
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-fb', owner: 'sam' });
+  const prefix = path.join(log, unitForTask(task.id));
+  fs.writeFileSync(prefix + '.events', JSON.stringify({ type: 'turn.failed', error: { message: 'Your workspace is out of credits.' } }) + '\n');
+  fs.writeFileSync(prefix + '.failure', '');
+  await send(task.id, 'hello', 'wait');
+  assert.ok(providerLimitedUntil('kim', 'codex-fb'));
+  const router = new Router();
+  (await import('./routes/accounts.ts')).register(router);
+  const call = async (who: string, method: string, at: string, body?: unknown) => {
+    const req = Object.assign(Readable.from(body ? [JSON.stringify(body)] : []), { method, headers: {} });
+    let status = 0, text = '';
+    const res = { setHeader() {}, writeHead: (c: number) => { status = c; }, end: (d?: string) => { text = d ?? ''; } };
+    await router.handle({ person: who, actor: { kind: 'person', person: who } } as never, req as never, res as never, new URL('http://x/api/providers/codex-fb/' + at));
+    return { status, body: JSON.parse(text) };
+  };
+  // Admin clears colleague limit; non-admin cannot clear another colleague's shared limit.
+  const ok = await call('sam', 'POST', 'check', {});
+  assert.equal(ok.status, 200);
+  assert.equal(providerLimitedUntil('kim', 'codex-fb'), null);
+  providerShares.observe('codex-fb', 'sam', 'sam@example.com');
+  const samGrant = providerShares.list('codex-fb', getPerson('kim')!, listPeople()).find((g) => g.source === 'sam')!;
+  saveSettings({ providerAccountOrder: { 'codex-fb': [samGrant.id] } }, 'kim');
+  invalidateProviderStatus('codex-fb');
+  t.after(() => saveSettings({ providerAccountOrder: {} }, 'kim'));
+  assert.equal((await call('kim', 'POST', 'check', {})).status, 403);
+});
+
+test('Antigravity warning end_turn (INVALID_ARGUMENT, Verification Required) settles as an error/hold, never a normal reply', async (t) => {
+  const { addProvider, removeProvider } = await import('./providers.ts');
+  const { saveSettings } = await import('./settings.ts');
+  const { getEvents } = await import('./store.ts');
+  const p = addProvider({ kind: 'antigravity', name: 'Google Antigravity' });
+  // Keep Claude on ask-first so the test exercises the direct error state without auto-switching away from Antigravity.
+  saveSettings({ fallback: { by: 'order', order: [], modes: { claude: 'ask' } } }, 'sam');
+  t.after(() => {
+    saveSettings({ fallback: { by: 'order', order: [], modes: {} } }, 'sam');
+    removeProvider(p.id);
+  });
+  const writeFakeAgy = (unit: string, text: string) => {
+    fs.writeFileSync(
+      path.join(log, `${unit}.agy-acp.cjs`),
+      `let buf = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (c) => {
+  buf += c;
+  for (let i = buf.indexOf('\\n'); i >= 0; i = buf.indexOf('\\n')) {
+    const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+    if (!line) continue;
+    const m = JSON.parse(line);
+    if (m.method === 'initialize') process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'Antigravity', version: '1.5.21' } } }) + '\\n');
+    else if (m.method === 'session/new') process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { sessionId: 'agy-warn-sess' } }) + '\\n');
+    else if (m.method === 'session/prompt') {
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ${JSON.stringify(text)} } } } }) + '\\n');
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } }) + '\\n');
+    } else if (m.id !== undefined) process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: {} }) + '\\n');
+  }
+});\n`,
+    );
+  };
+
+  // 1) INVALID_ARGUMENT 400: real error event + pending 'error', no assistant bubble, user message stays unread.
+  const errMsg = '⚠ INVALID_ARGUMENT (code 400): * GenerateContentRequest.tools[0].function_declarations[476].parameters.properties[values].items: missing field.';
+  const task1 = store.createTask({ prompt: 'p', cwd: work, model: 'gemini-4-neon', provider: p.id, owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  writeFakeAgy(unitForTask(task1.id), errMsg);
+  await send(task1.id, 'Bitte in die Queue stellen', 'wait');
+  const t1 = store.getTask(task1.id)!;
+  const evs1 = getEvents(task1.id);
+  assert.equal(t1.status, 'input');
+  assert.equal(t1.pending, 'error');
+  assert.equal(evs1.filter((e) => e.kind === 'assistant').length, 0, 'warning is not saved as an assistant reply');
+  const errEv = evs1.find((e) => e.kind === 'error');
+  assert.ok(errEv && errEv.kind === 'error' && errEv.text.includes('INVALID_ARGUMENT (code 400)'), 'error event carries the API failure');
+  assert.ok((t1.unread ?? []).some((u) => u.text.includes('Bitte in die Queue stellen')), 'user message is kept unread after a failed first call');
+
+  // 2) Verification Required: settles as a Google verification sign-out limit hold, not an assistant reply.
+  const task2 = store.createTask({ prompt: 'p', cwd: work, model: 'gemini-4-neon', provider: p.id, owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  writeFakeAgy(unitForTask(task2.id), '⚠ Verification Required');
+  await send(task2.id, 'Hallo', 'wait');
+  const t2 = store.getTask(task2.id)!;
+  const evs2 = getEvents(task2.id);
+  assert.equal(t2.status, 'input');
+  assert.equal(t2.pending, 'limit');
+  assert.equal(t2.limitSignedOut, true);
+  assert.ok(t2.googleVerificationAt, 'marks Google verification hold');
+  assert.equal(evs2.filter((e) => e.kind === 'assistant').length, 0, 'verification warning is not saved as an assistant reply');
 });

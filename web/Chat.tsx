@@ -33,7 +33,7 @@ import { pickName, splitPicks, type PickedShown } from "./picker.ts";
 import { ArtifactCards, artifactsIn, isArtifact, PICK_NOTE_EVENT, PICKED_EVENT, type PickedDetail, type PickNoteDetail } from "./Artifact.tsx";
 import { SHOT_EVENT, type ShotDetail } from "./shot.ts";
 import { I } from "./icons.tsx";
-import { Badge, Button, Chip, Dialog, IconButton, Kbd, Select } from "./ui.tsx";
+import { Badge, Button, Chip, Dialog, Dot, IconButton, Kbd, Select } from "./ui.tsx";
 import { ChatSkeleton } from "./skeletons.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
@@ -770,7 +770,7 @@ export function AskCard({
             o.kind === "remind" ? null : (
               <Fragment key={o.label + i}>
                 <div className={`past-opt${answer?.picked.includes(i) ? " picked" : ""}`}>
-                  {answer?.picked.includes(i) ? <I.check /> : <span className="past-dot" />}
+                  {answer?.picked.includes(i) ? <I.check /> : <Dot size="sm" />}
                   <span>{o.label}</span>
                 </div>
                 <QuestionThread qa={ev.qa} option={i} />
@@ -933,7 +933,7 @@ export function DoneCard({ ev, answer }: { ev: Ev<"done">; answer?: DoneAnswer }
           {steps.map((c, i) => (
             <Fragment key={c.label + i}>
               <div className={`past-opt${picked.includes(i) ? " picked" : ""}`}>
-                {picked.includes(i) ? <I.check /> : <span className="past-dot" />}
+                {picked.includes(i) ? <I.check /> : <Dot size="sm" />}
                 <span>
                   {c.label}
                   {c.kind === "new" && <span className="past-kind"> · {tr("new chat")}</span>}
@@ -3094,7 +3094,7 @@ export function Chat(props: {
             aria-expanded={props.botDetailsExpanded}
             aria-controls={props.botDetailsExpanded ? `bot-details-${task.id}` : undefined}
             tip={tr("Bot details")}>
-            <span className="title-face title-bot"><BotFace size={30} state={expression(task)} alert={botAlertOf(task)} face={titleBot.face} rowHover /></span>
+            <span className="title-face title-bot"><BotFace size={28} state={expression(task)} alert={botAlertOf(task)} face={titleBot.face} rowHover /></span>
             <span className="bot-title-name">{titleBot.name}</span>
             <I.chevronDown />
           </Button>
@@ -3123,24 +3123,24 @@ export function Chat(props: {
               variant="ghost"
               className={`title-btn${titleOpen ? " open" : ""}`}
               onClick={() => (props.onBack ? setTitleOpen((v) => !v) : canDo(task, "rename") && setRenaming(true))}
-              tip={tipFor(task, "rename", tr("Rename"))}
+              tip={tipFor(task, "rename", `${tr("Rename")} · ⌥R`)}
             >
-              {task.channel === "whatsapp" && <span className="title-face"><BotFace face="g:smile:green" /></span>}
-              {task.channel === "inbox" && task.title === "Inbox manager" && <span className="title-face"><BotFace face="g:inbox:blue" /></span>}
-              {!task.channel && task.bot && <span className="title-face title-bot"><BotFace size={34} state={expression(task)} alert={botAlertOf(task)} face={task.bot.face} /></span>}
+              {task.channel === "whatsapp" && <span className="title-face"><BotFace size={28} state={expression(task)} alert={botAlertOf(task)} face={task.bot?.face || "g:smile"} /></span>}
+              {task.channel === "inbox" && task.title === "Inbox manager" && <span className="title-face"><BotFace size={28} state={expression(task)} alert={botAlertOf(task)} face={task.bot?.face || "g:smile"} /></span>}
+              {!task.channel && task.bot && <span className="title-face title-bot"><BotFace size={28} state={expression(task)} alert={botAlertOf(task)} face={task.bot.face} /></span>}
               {task.channel === "whatsapp" ? tr("Personal Assistant") : task.channel === "inbox" && task.title === "Inbox manager" ? tr("Inbox manager") : botTitleText(serverText(task.title), task.bot)}
             </Button>
           )}
           {(() => {
             const nl = task.heavyWait ? nowLine(task) : null; // the plain Now line is not shown in the header
             return nl && (
-              <span className={`now-chip ${task.heavyWait ? "heavy-wait" : ""}`} title={nl.title ?? nl.text}>
-                <i className="now-dot" />
+              <Badge className="now-chip" title={nl.title ?? nl.text}>
+                <Dot size="sm" />
                 <span className="chip-text">
                   {nl.text}
                   {nl.of ? ` · ${tr("step {n} of {of}", { n: nl.step ?? "", of: nl.of })}` : ""}
                 </span>
-              </span>
+              </Badge>
             );
           })()}
           {task.placeWait && (
@@ -3246,7 +3246,7 @@ export function Chat(props: {
                   ]
                 : []),
               ...(props.onExport ? [{ icon: I.download, label: tr("Export as Markdown"), keys: "M", run: props.onExport }] : []),
-              { icon: I.pencil, label: tr("Rename"), run: () => setRenaming(true), off: !canDo(task, "rename") },
+              { icon: I.pencil, label: tr("Rename"), keys: "⌥R", run: () => setRenaming(true), off: !canDo(task, "rename") },
             ]}
           />
         </div>

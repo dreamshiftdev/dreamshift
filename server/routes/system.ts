@@ -27,11 +27,12 @@ import { saveVoice, voiceOf, voiceText } from '../voice.ts';
 import { openTerminal } from '../terminal.ts';
 import { botsShown, getSettings, userName } from '../settings.ts';
 import { systemFixPrompt } from '../prompts.ts';
-import { awakeStatus, sudoersReady } from '../awake.ts';
+import { awakeReady, awakeStatus } from '../awake.ts';
+import { lidHeld } from '../awakehold.ts';
 import { systemStatus, type SystemStatus } from '../system.ts';
 import { computerDir, loadHistory } from '../loadhistory.ts';
 import { macStatusOf } from '../macchannel.ts';
-import { MODE, caps, isServer } from '../mode.ts';
+import { MODE, caps, cloudAccountUrl, isServer } from '../mode.ts';
 import { serverLabel } from '../servername.ts';
 import { linkedServer } from '../linkedserver.ts';
 import { uiCaps } from '../caps.ts';
@@ -148,7 +149,8 @@ export function capsFor(ctx: Ctx) {
     voice: getSettings().voice,
     loginVaults: isServer() && hasVaults(mp ? (p?.id ?? '') : ''),
     vaultProviders: isServer() ? vaultProviders().length : 0,
-    sudoersReady,
+    sudoersReady: awakeReady,
+    awakeLid: lidHeld(process.platform),
     incognito: incognitoAvailable(),
     bots: botsShown(mp ? (p?.id ?? null) : null),
     mesh: meshConfig() !== null,
@@ -347,12 +349,14 @@ export function register(router: Router) {
       // computer, or a shared server); a single-user server takes them in its env file.
       // `tailscale`: this device came over Tailscale, the apps show the banner of the release before it goes (TAS-298).
       const tailscale = viaTailscale(req) ? { tailscale: true } : {};
-      if (!p) return json(res, 200, { ...tailscale, person: null, name: userName(), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, ...chatStepsMe(), caps: capsFor(ctx) });
+      const cloud = cloudAccountUrl();
+      const cloudField = cloud ? { cloudUrl: cloud } : {};
+      if (!p) return json(res, 200, { ...tailscale, ...cloudField, person: null, name: userName(), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, ...chatStepsMe(), caps: capsFor(ctx) });
       // The picture of the person's sign-in account, as `tailscale serve` names it (trusted like the login header: only
       // on serve's socket, only once): kept as a copy in the background; everyone's apps load the people again then.
       const pic = viaUnixSocket(req) ? singleHeader(req, PIC_HEADER) : null;
       if (pic) void noteSsoPicture(p.id, pic).then((changed) => changed && broadcast({ type: 'me' }));
-      return json(res, 200, { ...tailscale, person: p.id, name: p.name, admin: p.admin, avatar: avatarUrl(p.id), multiplayer: true, addsAccounts: true, people: withAvatars(publicPeople()), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, ...chatStepsMe(), caps: capsFor(ctx) });
+      return json(res, 200, { ...tailscale, ...cloudField, person: p.id, name: p.name, admin: p.admin, avatar: avatarUrl(p.id), multiplayer: true, addsAccounts: true, people: withAvatars(publicPeople()), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, ...chatStepsMe(), caps: capsFor(ctx) });
     }
     // Multiplayer: who is on this Taskdesk (names and colors for owners and authors); single-user: nobody.
     if (parts[1] === 'people' && parts.length === 2 && method === 'GET') {

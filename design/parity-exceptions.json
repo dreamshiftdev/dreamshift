@@ -13,7 +13,7 @@
       "refreshTasks("
     ],
     "decision": "Main interface review 2026-12-16, exc-touch / list.refresh",
-    "review": "Residential IP settings on iOS use pull-to-refresh. The web task list still updates over its live connection without a manual pull gesture. InboxView adds touch pull-to-refresh on iOS; the web still reloads over its live connection without a pull gesture. Moved the iOS Bots list .refreshable modifier into BotsBoardView. Checked 2026-12-16: .refreshable added only to the iOS ChatDetails sheet; the web list still reloads over its live connection with no manual refresh."
+    "review": "Residential IP settings on iOS use pull-to-refresh. The web task list still updates over its live connection without a manual pull gesture. InboxView adds touch pull-to-refresh on iOS; the web still reloads over its live connection without a pull gesture. Moved the iOS Bots list .refreshable modifier into BotsBoardView. Checked 2026-12-16: .refreshable added only to iOS ChatDetails and project files; the web list still reloads over its live connection with no manual refresh."
   },
   "interface.row.swipe": {
     "on": [
@@ -79,7 +79,7 @@
       "Use {sites}?"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.connector",
-    "review": "2026-12-16 Connectors icon columns (web/Logins.tsx): only the layout moved (level as an icon menu, the connseal comment moved with it). Unlinked phone grants still require the phone vault key; sealed credentials still offer shared approval."
+    "review": "Web now also shows retryable failed connector approvals on the card. Signing an unlinked phone grant still requires the phone vault key; sealed credentials still offer shared approval."
   },
   "interface.approval.sms": {
     "on": [
@@ -109,7 +109,7 @@
       "Pending.Mac"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.mac",
-    "review": "The chat card now includes guard requests. Denying one needs no signature. Approving still requires the paired signing key."
+    "review": "Web chat and global approval cards now show Computer guard requests with Approve on computer, Open on phone, Later, and Remove. Signing a guard grant still requires the phone key or the computer unlock dialog."
   },
   "interface.approval.ask-phone": {
     "on": [
@@ -138,7 +138,19 @@
       "longClick"
     ],
     "decision": "Main interface review 2026-12-16, exc-touch / browser.long-press",
-    "review": "Search unification across web, iOS and Android did not change browser touch gestures or desktop context clicks; the Android chat split moved the message long-press handler into its own file without a change; the exception still applies."
+    "review": "Search unification, the Android chat split, and moving group removal into the Android filter chip preserve the existing long-press handlers; browser touch gestures and desktop context clicks remain unchanged."
+  },
+  "interface.todos.beside": {
+    "on": [
+      "web"
+    ],
+    "why": "side-by-side to-dos beside an open chat need a wide screen; phones open to-dos in their own tab",
+    "reviewWhen": "iPad or Android tablets gain a side-by-side to-do split view beside an open chat.",
+    "watch": [
+      "Beside the chat",
+      "todosBeside"
+    ],
+    "decision": "Parity closeout 2026-12-17, exc-todos-beside"
   },
   "settings.passwords.bind-key": {
     "on": [

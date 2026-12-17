@@ -231,6 +231,7 @@ export const KEYMAP: KeyAction[] = [
   { id: 'task.newest', group: 'This chat', label: 'Go to the newest message', keys: ['⌘↓'] },
   { id: 'task.export', group: 'This chat', label: 'Export as Markdown', keys: ['M'] },
   { id: 'task.archive', group: 'This chat', label: 'Archive / unarchive', keys: ['E'] },
+  { id: 'task.rename', group: 'This chat', label: 'Rename the open chat', keys: ['⌥R'] },
   { id: 'task.undo', group: 'This chat', label: 'Undo archive or reminder', keys: ['Z'] },
   { id: 'task.remind', group: 'This chat', label: 'Remind me later…', keys: ['H'] },
   { id: 'task.stop', group: 'This chat', label: 'Stop the agent, or resume it when it stopped', keys: ['X'] },

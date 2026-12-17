@@ -257,19 +257,21 @@ export type UndoResult =
 
 /** Undo (or "change my answer") on a decided card. */
 export function undo(stack: Stack, cardId: string): UndoResult {
+  if (stack.closed) return { error: 'This stack is closed.', status: 409 };
   const c = stack.cards.find((x) => x.id === cardId);
   if (!c) return { error: 'No such card on the stack.', status: 404 };
+  if (c.state === 'withdrawn') return { error: 'This card was withdrawn.', status: 409 };
   if (!c.decision) return { error: 'This card is not decided.', status: 409 };
   const was = c.decision;
   if (c.state !== 'decided') return { stack, kind: 'ask', was };
   const { decision: _d, ...rest } = c;
-  const card: StackCard = { ...rest, state: 'open' };
+  const card: StackCard = { ...rest, state: 'open', rev: c.rev + 1 };
   const next = { ...stack, cards: stack.cards.map((x) => (x.id === c.id ? card : x)) };
   return was.sent ? { stack: next, kind: 'reopened', was } : { stack: next, kind: 'silent' };
 }
 
-/** Picks not handed to the agent yet. */
-export const unsent = (s: Stack) => s.cards.filter((c) => c.state === 'decided' && c.decision && !c.decision.sent);
+/** Picks not handed to the agent yet (a closed stack never flushes picks). */
+export const unsent = (s: Stack) => (s.closed ? [] : s.cards.filter((c) => c.state === 'decided' && c.decision && !c.decision.sent));
 
 /** When the picks waiting now go to the agent: GRACE_MS after the newest, but no later than BUNDLE_MAX_MS after the
  *  oldest (a person who clicks on and on still gets the work started). null: nothing waits. */

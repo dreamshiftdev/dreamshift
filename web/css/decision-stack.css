@@ -9,11 +9,14 @@
 .stack-title { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stack-meta { flex: 1; min-width: 0; color: var(--ink-faint); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.stack-dots { display: flex; flex-wrap: wrap; gap: 6px; padding-block: 2px; }
-.stack-dot { width: 12px; height: 12px; padding: 0; border: 0; border-radius: var(--radius-2xs); background: var(--line); cursor: pointer; }
+.stack-dots { display: flex; flex-wrap: wrap; gap: 6px; padding-block: 4px; }
+.stack-dot { position: relative; width: 12px; height: 12px; padding: 0; border: 0; border-radius: var(--radius-2xs); background: var(--line); cursor: pointer; }
+.stack-dot::after { content: ""; position: absolute; inset: -5px; }
 .stack-dot.open { background: var(--surface-strong); box-shadow: inset 0 0 0 1px var(--line); }
 .stack-dot.back { background: var(--warn); }
 .stack-dot.decided { background: var(--ink-muted); }
+.stack-dot.saving { background: var(--ink-muted); opacity: 0.55; }
+.stack-dot.sent { background: var(--info); opacity: 0.72; }
 .stack-dot.running { background: var(--info); }
 .stack-dot.done { background: var(--live); }
 .stack-dot.failed { background: var(--danger); }
@@ -21,6 +24,10 @@
 
 .stack-kicker { display: flex; align-items: center; gap: 6px; }
 .stack-id { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink-faint); }
+.stack-phase { font-size: var(--fs-xs); color: var(--ink-muted); }
+.stack-phase-line { font-size: var(--fs-xs); color: var(--ink-muted); }
+.stack-decided-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.card-ask-bar { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .stack-banner { padding: 6px 10px; border-radius: var(--radius-sm); font-size: var(--fs-sm); background: var(--surface-hover); color: var(--ink-muted); }
 .stack-banner.back { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--ink); }
 .stack-banner.changed { background: var(--info-soft); color: var(--ink); }

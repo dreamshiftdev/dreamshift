@@ -29,7 +29,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -81,11 +80,11 @@ class CardActions(
     val openBrowser: (String?) -> Unit = {},
     /** The card's form sent, or a card with several questions (`more`): the text as one answer to the card (MultiAsk.text). */
     val answer: (ChatEvent, String) -> Unit = { _, _ -> },
-    /** The decision stack (StackCards.kt): a pick (`failed` brings the card back when the server refuses it) and undo. */
-    val stackPick: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, option: Int, note: String?, skip: List<Int>, failed: () -> Unit) -> Unit = { _, _, _, _, _, _ -> },
-    val stackUndo: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard) -> Unit = { _, _ -> },
-    /** A question on a stack card (`index` null: the whole card); `done` says whether the server took it. */
-    val stackAsk: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, text: String, index: Int?, done: (Boolean) -> Unit) -> Unit = { _, _, _, _, _ -> },
+    /** The decision stack (StackCards.kt): a pick (reconciles 200/409 server snapshots) and undo. */
+    val stackPick: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, option: Int, note: String?, skip: List<Int>, done: (dev.taskdesk.mobile.Stacks.PickOutcome) -> Unit) -> Unit = { _, _, _, _, _, _ -> },
+    val stackUndo: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, done: (String?, String?) -> Unit) -> Unit = { _, _, _ -> },
+    /** A question on a stack card (`index` null: the whole card); `done` receives `(ok, error)`. */
+    val stackAsk: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, text: String, index: Int?, done: (Boolean, String?) -> Unit) -> Unit = { _, _, _, _, _ -> },
     /** Close a decision stack without deciding the rest (optimistic, rolls back on refusal). */
     val stackClose: (stack: ChatEvent) -> Unit = {},
     /** A card's tickbox (Report to Taskdesk on a blocked-site card): the person's tap. */
@@ -207,7 +206,7 @@ fun OpenAskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)? = n
             reminds.forEach { i ->
                 val o = opts[i]
                 val tag = RemindTimes.preview(o.at, o.atMs) ?: o.label
-                AssistChip(onClick = { a.remindOption(card, i) }, label = { Text(tag) }, leadingIcon = { Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp)) })
+                ActionChip(tag, onClick = { a.remindOption(card, i) }, icon = Icons.Filled.Notifications)
             }
         }
         card.commands.orEmpty().forEachIndexed { i, c ->
@@ -427,7 +426,7 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions) {
             chips.forEach { i ->
                 val st = steps[i]
                 val tag = RemindTimes.preview(st.at, st.atMs) ?: st.label
-                AssistChip(onClick = { a.remindStep(i) }, label = { Text(tag) }, leadingIcon = { Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp)) })
+                ActionChip(tag, onClick = { a.remindStep(i) }, icon = Icons.Filled.Notifications)
             }
         }
         // Wrap between buttons first. At large font sizes the reminder itself can grow taller.

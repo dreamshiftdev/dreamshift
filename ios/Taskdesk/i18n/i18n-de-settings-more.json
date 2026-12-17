@@ -501,7 +501,6 @@
   "may lock accounts signed in from a server": "kann Konten sperren, die sich vom Server anmelden",
   "often blocks servers": "blockiert oft Server",
   "Static residential (ISP) proxy": "Statischer Residential-Proxy (ISP)",
-  "Check and save": "Prüfen und speichern",
   "Open {name}": "{name} öffnen",
   "Residential IP": "Residential IP",
   "Residential IP, paced like a person": "Residential IP, im Tempo eines Menschen",
@@ -516,5 +515,6 @@
   "Recommended, taken off": "Empfohlen, abgeschaltet",
   "These go out the server's own way, and Taskdesk does not warn about them again.": "Diese laufen über den eigenen Weg des Servers, und Taskdesk warnt nicht mehr davor.",
   "Proxy": "Proxy",
-  "Sites": "Websites"
+  "Sites": "Websites",
+  "Rename {name}": "{name} umbenennen"
 }

@@ -391,6 +391,9 @@ data class ChatEvent(
     val qa: List<CardQuestion>? = null,
 )
 
+@Serializable data class StackSnapshot(val id: String? = null, val title: String? = null, val cards: List<StackCard> = emptyList(), val closed: String? = null)
+@Serializable data class StackActionReply(val ok: Boolean? = null, val error: String? = null, val kind: String? = null, val card: StackCard? = null, val stack: StackSnapshot? = null)
+
 /** A folder for a new task (GET /api/folders). */
 @Serializable data class Folder(val path: String = "", val recent: Boolean = false) {
     val name: String get() = path.trimEnd('/').substringAfterLast('/')

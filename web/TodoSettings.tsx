@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type CsvPreview, type IssueGroup, type IssueImportResult, type IssueList } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Button, Empty, Highlight, SearchEmpty, SearchField, Segmented, Select, Skeleton, SkeletonRows } from "./ui.tsx";
+import { Badge, Button, Dot, Empty, Highlight, SearchEmpty, SearchField, Segmented, Select, Skeleton, SkeletonRows } from "./ui.tsx";
 import { filterBy } from "./search.ts";
 import { Input } from "./components/ui/input.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
@@ -198,7 +198,7 @@ function GroupsBlock({ data, error, onReload, flash }: { data: IssueList | null;
         <div key={g.id} className="tds-group">
           {/* design-lint: allow a settings row that opens in place, like the section rows */}
           <button type="button" className="mrow set-row tds-group-head" aria-expanded={open === g.id} onClick={() => setOpen(open === g.id ? null : g.id)}>
-            <span className="tds-dot" style={{ background: g.color }} aria-hidden="true" />
+            <Dot color={g.color} />
             <span className="set-label">
               <span className="set-label-text">{g.name}</span>
               <span className="tds-meta">
@@ -206,7 +206,7 @@ function GroupsBlock({ data, error, onReload, flash }: { data: IssueList | null;
                 {multi && ` · ${g.shared ? tr("shared") : tr("only you")}`}
               </span>
             </span>
-            <span className="tds-count">{tr("{n} open", { n: openOf(g) })}</span>
+            <Badge size="sm">{tr("{n} open", { n: openOf(g) })}</Badge>
             <I.chevronDown />
           </button>
           {open === g.id && (
