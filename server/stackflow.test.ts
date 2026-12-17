@@ -224,7 +224,7 @@ test('adding new cards after every card of the previous stack finished starts a 
   assert.deepEqual(flow.stacksOf(t.id)[1].cards.map((c) => c.id), ['pr-2', 'pr-3']);
 });
 
-test('pickCard returns authoritative stack on 200 and 409; undoCard does not block on agent turn; closing stops pending flush', async () => {
+test('pickCard returns authoritative stack on 200 and 409; undoCard does not block on agent turn; closing sends decided picks and keeps undecided ones quiet', async () => {
   sent.length = 0;
   const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm' });
   flow.changeStack(t.id, { title: 'Two', add: cards });
@@ -236,16 +236,22 @@ test('pickCard returns authoritative stack on 200 and 409; undoCard does not blo
   const dup = flow.pickCard(t.id, st.id, { card: 'pr-1', option: 0, rev: 1, by: 'janik' }, now + 50);
   assert.ok(!dup.ok && dup.status === 409 && dup.card?.state === 'decided' && dup.stack?.cards.length === 2);
 
-  // Closing during the 5 s grace window cancels flushing so the agent is not woken on a closed stack
-  flow.closeStack(t.id, st.id, 'Janik');
+  // Closing during the 5 s grace window sends the pick that was already decided, but not the open card.
+  const closed = flow.closeStack(t.id, st.id, 'Janik');
+  assert.ok(closed.ok && closed.stack.closed);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /^Decisions: pr-1 Merge/);
+  assert.doesNotMatch(sent[0].text, /pr-2/);
+  assert.equal(closed.stack.cards[0].decision?.sent, true);
+  assert.equal(closed.stack.cards[1].state, 'open');
   assert.equal(store.getTask(t.id)!.stackDue, undefined);
   await flow.flushStacks(t.id, now + 20_000);
-  assert.equal(sent.length, 0);
+  assert.equal(sent.length, 1, 'no grace wake after close, and no duplicate of the pick');
 
-  // Reopen, flush, then undoCard must return immediately even if sender() hangs for an agent turn
+  // Reopen, flush, then undoCard must return immediately even if sender() hangs for an agent turn.
   flow.closeStack(t.id, st.id, 'Janik', true);
   await flow.flushStacks(t.id, now + 20_000);
-  assert.equal(sent.length, 1);
+  assert.equal(sent.length, 1, 'the card left undecided still waits');
   let release = () => {};
   flow.setStackSender((taskId, text) => {
     toSent(taskId, text);

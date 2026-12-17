@@ -219,6 +219,9 @@ export function closeStack(taskId: string, stackId: string, who: string, reopen 
     return { ok: true, reopened: true, stack: snapshot(stackById(taskId, ev.id) ?? { ...ev, closed: undefined }) };
   }
   if (ev.closed) return { ok: true, already: true, stack: snapshot(ev) };
+  // A pick decided in the grace window is still waiting in `unsent`. Send it before the close makes
+  // `unsent` drop it, so the person's answer reaches the agent and no grace timer fires later (#4512).
+  flushStackNow(taskId, stackId);
   patchEvent(taskId, ev.id, { closed: `Closed by ${who}`.slice(0, 200) });
   scheduleFlush(taskId);
   return { ok: true, stack: snapshot(stackById(taskId, ev.id) ?? ev) };
