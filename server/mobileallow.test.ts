@@ -227,6 +227,22 @@ test('the phone may compact a task (the iPhone\'s Compact session)', () => {
   assert.equal(ok('POST', '/api/tasks/abc12345/compact'), true);
 });
 
+test('the phone reads, adds, plays and removes shared notification sounds (Settings › Notifications)', async () => {
+  const { bodyLimitOf } = await import('./mobile.ts');
+  for (const [m, p] of [
+    ['GET', '/api/sounds'],
+    ['POST', '/api/sounds'],
+    ['GET', '/api/sounds/s-abc123'],
+    ['DELETE', '/api/sounds/s-abc123'],
+  ] as const) assert.equal(ok(m, p), true, `${m} ${p}`);
+  for (const [m, p] of [
+    ['DELETE', '/api/sounds'],
+    ['POST', '/api/sounds/s-abc123'],
+    ['GET', '/api/sounds/s-abc123/extra'],
+  ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
+  assert.ok(bodyLimitOf('/api/sounds') > 1_000_000);
+});
+
 test('the phone reads, adds and changes issues, manages groups and imports (Settings › To-dos), edits tags, deletes and restores', () => {
   assert.equal(ok('GET', '/api/issues'), true);
   assert.equal(ok('POST', '/api/issues'), true);

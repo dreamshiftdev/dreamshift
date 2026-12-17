@@ -174,10 +174,10 @@ internal fun ProfilePage(me: Me?, offline: Boolean, actions: SettingsActions, on
 
 /** Settings › Notifications: this phone's push (the switch, its status and a test) and the kinds that reach it. */
 @Composable
-internal fun NotificationsPage(demo: Boolean, onBack: () -> Unit) {
+internal fun NotificationsPage(demo: Boolean, offline: Boolean, api: (() -> dev.taskdesk.mobile.api.Api)?, onBack: () -> Unit) {
     SettingsPage(tr(SettingsTree.section("notifications").key), onBack) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-            item { NotificationsSection(demo) }
+            item { NotificationsSection(demo, offline, api) }
             item { Spacer8() }
         }
     }

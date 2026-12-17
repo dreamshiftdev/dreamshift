@@ -540,6 +540,28 @@ class Api(private val pairing: Pairing) {
     suspend fun upload(bytes: ByteArray, name: String): Upload =
         json.decodeFromString(Upload.serializer(), sendRaw("/api/upload?name=" + java.net.URLEncoder.encode(name, "UTF-8"), "POST", bytes.toRequestBody(OCTET), slow = true))
 
+    /** Shared sounds for Settings › Notifications › Sound (server/routes/sounds.ts). */
+    suspend fun sounds(): List<SharedSound> =
+        json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(SharedSound.serializer()), send("/api/sounds"))
+
+    suspend fun addSound(bytes: ByteArray, name: String): SharedSound =
+        json.decodeFromString(
+            SharedSound.serializer(),
+            sendRaw("/api/sounds?name=" + java.net.URLEncoder.encode(name, "UTF-8"), "POST", bytes.toRequestBody(OCTET), slow = true),
+        ).copy(mine = true, removable = true)
+
+    suspend fun soundBytes(id: String): ByteArray = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(base() + "/api/sounds/${enc(id)}").authorized().build()
+        client.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) throw ApiException(r.code, tr("Error {code}", "code" to r.code))
+            r.body?.bytes() ?: ByteArray(0)
+        }
+    }
+
+    suspend fun removeSound(id: String) {
+        send("/api/sounds/${enc(id)}", "DELETE")
+    }
+
     /** A voice message (16 kHz mono WAV), transcribed by Taskdesk after it was sent; its id goes with a reply or a new task.
      *  `key`: the recording's own Idempotency-Key (VoiceOutbox keeps one per recording), so a recording sent again is
      *  saved once. */

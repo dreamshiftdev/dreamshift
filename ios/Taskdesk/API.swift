@@ -863,6 +863,14 @@ struct PlaceItem: Codable, Hashable, Identifiable {
 
 /// A saved attachment (POST /api/upload).
 struct Upload: Codable { var path: String; var name: String; var size: Int }
+struct SharedSound: Codable, Identifiable, Equatable {
+    var id: String
+    var name: String
+    var by: String?
+    var at: Double
+    var mine: Bool?
+    var removable: Bool?
+}
 /// A saved voice recording (POST /api/voice).
 struct VoiceUpload: Codable { var id: String; var seconds: Double }
 
@@ -1872,6 +1880,38 @@ struct API {
             throw APIError.http(code, msg)
         }
         return try JSONDecoder().decode(Upload.self, from: data2)
+    }
+    /// Shared sounds for Settings › Notifications › Sound (server/routes/sounds.ts).
+    func sounds() async throws -> [SharedSound] {
+        try JSONDecoder().decode([SharedSound].self, from: await send("/api/sounds", timeout: 10))
+    }
+    func addSound(_ data: Data, name: String) async throws -> SharedSound {
+        let q = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+?#"))) ?? "sound"
+        if API.viewOnly { throw APIError.viewOnly }
+        let (data2, resp) = try await perform({
+            guard var r = request("/api/sounds?name=\(q)", method: "POST") else { return nil }
+            r.timeoutInterval = 30
+            r.setValue("application/octet-stream", forHTTPHeaderField: "content-type")
+            return r
+        }, key: API.newKey(), keyedAlways: true, timeout: 30) { try await API.session.upload(for: $0, from: data) }
+        let code = resp.statusCode
+        guard (200 ..< 300).contains(code) else {
+            let msg = (try? JSONSerialization.jsonObject(with: data2) as? [String: Any])?["error"] as? String ?? ""
+            ErrorLog.add("POST /api/sounds: \(code) \(msg)")
+            throw APIError.http(code, msg)
+        }
+        var s = try JSONDecoder().decode(SharedSound.self, from: data2)
+        s.mine = true
+        s.removable = true
+        return s
+    }
+    func soundBytes(_ id: String) async throws -> Data {
+        let q = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try await send("/api/sounds/\(q)", timeout: 20)
+    }
+    func removeSound(_ id: String) async throws {
+        let q = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        _ = try await send("/api/sounds/\(q)", method: "DELETE", timeout: 15)
     }
     // Settings › Maintenance: the version (both modes) and, on a server, its updates (routes/update.ts).
     func version() async throws -> VersionInfo { try JSONDecoder().decode(VersionInfo.self, from: await send("/api/version", timeout: 10)) }

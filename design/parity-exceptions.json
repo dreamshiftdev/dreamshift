@@ -237,5 +237,19 @@
       "Load it now"
     ],
     "decision": "Previously approved in settings.actions.json at 1d3cab0e2"
+  },
+  "settings.notifications.system-sound": {
+    "on": [
+      "ios",
+      "android"
+    ],
+    "why": "a push on the phone can play the phone's own notification sound; a browser or the desktop app has no such sound to pick",
+    "reviewWhen": "Desktop or browser notifications gain a selectable system notification sound.",
+    "watch": [
+      "System sound",
+      "PushSound.system",
+      "NeedsYouSoundRules.SYSTEM"
+    ],
+    "decision": "Parity closeout 2026-12-17, exc-system-sound"
   }
 }
