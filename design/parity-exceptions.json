@@ -151,7 +151,7 @@
       "todosBeside"
     ],
     "decision": "Parity closeout 2026-12-17, exc-todos-beside",
-    "review": "2026-12-17 (#4693): only the agents' prompt line about Settings and keyboard shortcuts changed (its words \"beside the chat\" are about the local browser); no to-do split view changed on any client."
+    "review": "2026-12-18 (#4738): only a CSS comment in the AI providers priority list says \"Settings beside the chat\" (the narrow row layout); no to-do split view changed on any client."
   },
   "settings.passwords.bind-key": {
     "on": [
