@@ -362,7 +362,7 @@ enum PwLevel {
     static let all = ["free", "approval", "never"]
     static func rank(_ l: String) -> Int { all.firstIndex(of: l) ?? 0 }
     static func name(_ l: String) -> String { l == "free" ? tr("Free for agents") : l == "approval" ? tr("Agents ask first") : tr("Never for agents") }
-    static func icon(_ l: String) -> String { l == "free" ? "lock.open" : l == "approval" ? "faceid" : "hand.raised" }
+    static func icon(_ l: String) -> String { LevelIcon.of(l) }
     static func detail(_ l: String) -> String {
         l == "free" ? tr("Agents fill its logins at once.") : l == "approval" ? tr("Agents ask, you approve here with {biometry}.", ["biometry": Biometry.name]) : tr("Only you, here and in Taskdesk; agents never get them.")
     }

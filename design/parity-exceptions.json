@@ -79,7 +79,7 @@
       "Use {sites}?"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.connector",
-    "review": "Web now also shows retryable failed connector approvals on the card. Signing an unlinked phone grant still requires the phone vault key; sealed credentials still offer shared approval."
+    "review": "2026-12-17 Web shows retryable failed connector approvals on the card, and phone Connectors icon columns only display sealed/unsealing status on rows. Signing an unlinked phone grant still requires the phone vault key; sealed credentials still offer shared approval."
   },
   "interface.approval.sms": {
     "on": [
@@ -138,7 +138,7 @@
       "longClick"
     ],
     "decision": "Main interface review 2026-12-16, exc-touch / browser.long-press",
-    "review": "Search unification, the Android chat split, and moving group removal into the Android filter chip preserve the existing long-press handlers; browser touch gestures and desktop context clicks remain unchanged."
+    "review": "2026-12-17 Phone settings list icon-column tooltips use long press alongside existing handlers; browser touch gestures and desktop context clicks remain unchanged."
   },
   "interface.todos.beside": {
     "on": [

@@ -495,7 +495,7 @@ struct MacPage: Decodable {
         /// What the computer said in its hello: its caps (`update-channel`: its channel can be switched from here;
         /// `update-now`: Update now from here), its own install's update channel, the step of an update that runs there
         /// (server/computerupdate.ts) and whether a newer version is out (nil: it cannot say).
-        struct Info: Decodable { var caps: [String]?; var channel: String?; var update: UpdateFeed?; var available: Bool? }
+        struct Info: Decodable { var caps: [String]?; var channel: String?; var update: UpdateFeed?; var available: Bool?; var cpuPct: Double? }
         var id: String
         var platform: String?
         var name: String?
@@ -504,9 +504,11 @@ struct MacPage: Decodable {
         var online: Bool?
         var primary: Bool?
         var info: Info?
+        /// Connected since (ms), while it is online.
+        var since: Double?
         /// Its display name (`label` on the wire): the only name shown.
         var displayName: String?
-        enum CodingKeys: String, CodingKey { case id, platform, name, hostName, host, online, primary, info, displayName = "label" }
+        enum CodingKeys: String, CodingKey { case id, platform, name, hostName, host, online, primary, info, since, displayName = "label" }
         var label: String { ComputerName.label(displayName, host, hostName, name) }
         var canSwitchChannel: Bool { online == true && info?.caps?.contains("update-channel") == true }
         var canUpdate: Bool { online == true && info?.caps?.contains("update-now") == true }
@@ -932,6 +934,11 @@ struct LoginConnector: Codable, Equatable, Identifiable {
     /// Its level (free, approval, never) and the levels it can have today (server/logins.ts `levelOf`).
     var level: String?
     var levels: [String]?
+    /// At "Asks you": its sign-in is sealed to the person's devices; on its way back to "Fills at once" until approved;
+    /// why "Asks you" is not open to it (no device yet) (server/connseal.ts, web/Logins.tsx).
+    var sealed: Bool?
+    var unsealing: Bool?
+    var levelWhy: String?
     var id: String { name }
     var levelNow: String { level ?? (group == "protected" ? "approval" : "free") }
     var levelChoices: [String] { levels ?? ["free", "never"] }
@@ -947,6 +954,14 @@ enum ConnectorLevels {
         case "free": return "Fills at once"
         case "approval": return "Asks you"
         default: return "Never for agents"
+        }
+    }
+    /// What a level means, in its menu (web/Logins.tsx `LEVELS`).
+    static func tip(_ l: String) -> String {
+        switch l {
+        case "free": return "Your agents use it without asking you"
+        case "approval": return "Each chat asks you first, on your phone (face or fingerprint)"
+        default: return "Turned off for agents: no chat gets it"
         }
     }
     /// Toward "Fills at once": agents get it with less asking (the phone asks for Face ID first).
@@ -971,6 +986,8 @@ struct LoginSecret: Codable, Equatable, Identifiable {
     var check: Check?
     /// false: no check is known for this kind of key (an OAuth client id, a webhook secret).
     var checkable: Bool?
+    /// Its level when the server says it (free, approval, never): a connector's key at another level shows in its row.
+    var level: String? = nil
     struct Check: Codable, Equatable { var ok: Bool?; var at: String; var detail: String? }
     var id: String { "\(service)/\(name)" }
     var label: String { service == "taskdesk" ? name : "\(service) / \(name)" }
