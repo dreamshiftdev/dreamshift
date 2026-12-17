@@ -193,6 +193,17 @@ test('tick: AI use never stops a Bot; it wakes up with its budget line', () => {
   assert.equal(store.getEvents(t.id).filter((e) => e.kind === 'ask').length, 0, 'no budget card');
 });
 
+test('tick: an AI usage limit skips a due run without advancing lastRunAt', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
+  const b = bots.botFrom({ name: 'Limited', job: 'j', aiLimit: { mode: 'subscription', pct: 1 } }, null, t.id);
+  if ('error' in b) throw new Error(b.error);
+  const lastRunAt = Date.now() - 86_400_000;
+  store.updateTask(t.id, { status: 'input', pending: null, bot: b, workflow: { jobs: [{ id: 'j1', cron: '0 9 * * *', prompt: 'x', nextRunAt: Date.now() - 1000, fresh: true, lastRunAt }] } });
+  fs.appendFileSync(path.join(process.env.TASKDESK_DATA!, 'usage', `${new Date().toISOString().slice(0, 10)}.jsonl`), JSON.stringify({ t: Date.now() - 60_000, task: t.id, k: 'workflow', m: 'claude-opus-4-1', i: 1_000_000, o: 100_000, cr: 0, cw: 0 }) + '\n');
+  tick();
+  assert.equal(store.getTask(t.id)!.workflow!.jobs[0].lastRunAt, lastRunAt);
+});
+
 test('botsOn: on by default, off for everyone, or only the people named', () => {
   assert.equal(bots.botsOn('alice', undefined), true);
   assert.equal(bots.botsOn('alice', ''), true);
