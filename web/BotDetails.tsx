@@ -1151,7 +1151,7 @@ function AiLimitView({
   onBack,
 }: {
   task: Task;
-  stats?: BotStats;
+  stats?: BotStats | null;
   onBack: () => void;
 }) {
   const tr = useT();

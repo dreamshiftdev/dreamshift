@@ -8809,9 +8809,18 @@ export function App() {
             <SidebarTasksSkeleton rows={6} label={tr("Loading")} />
           ) : botsMode && !query.trim() ? (
             activeBotTasks.length + fixedBotTasks.length === 0 ? (
-              <Empty className="side-empty">
-                {tr("No active Bots yet.")}
-              </Empty>
+              <div className="side-bots-empty">
+                <Button
+                  variant="ghost"
+                  size={phone ? "md" : "sm"}
+                  className="side-bots-btn"
+                  onClick={() => setHire({})}
+                  tip={`${tr("New Bot")} · ⇧N`}
+                >
+                  <I.plus />
+                  <span>{tr("New Bot")}</span>
+                </Button>
+              </div>
             ) : (
               (() => {
                 // One list: every Bot, pinned first, no folders.
