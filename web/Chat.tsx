@@ -2665,17 +2665,12 @@ export function Chat(props: {
     props.onLetGoComposer?.();
     // Only on a card change: typing into the box must not close it.
   }, [openCardId]);
-  const writeOpen = useRef<string | null>(null);
+  // The card's "Write your answer": opens the reply box and puts the cursor in it, on every click (esc or a decision
+  // can close the box in between).
   const onWrite = useCallback(() => {
-    // Once per card (it opens the reply box when it shows), and again on a click.
     onOpenComposer();
     requestAnimationFrame(() => composerRef.current?.focus());
   }, [onOpenComposer, composerRef]);
-  const onWriteOnce = useCallback(() => {
-    if (!focused || writeOpen.current === focused.id) return;
-    writeOpen.current = focused.id;
-    onWrite();
-  }, [focused, onWrite]);
   const thinkingRunning = useMemo(() => {
     if (!task.busy || !events?.length) return false;
     const since = task.turnStartedAt ?? 0;
@@ -3338,7 +3333,7 @@ export function Chat(props: {
                 props.onNextMany(idx, note);
               }}
               onTodo={props.onTodo}
-              onWrite={onWriteOnce}
+              onWrite={onWrite}
             />
           )}
           {task.pending === "limit" && task.status === "input" && (
