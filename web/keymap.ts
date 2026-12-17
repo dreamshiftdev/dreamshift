@@ -191,15 +191,17 @@ export function paletteKeys(text: string, map: CustomKeys = custom): string | nu
  *  and one that works everywhere may share a key: on that page the page's own wins (the remap below). */
 const overlap = (a: KeyAction, b: KeyAction) => (a.where ?? '') === (b.where ?? '');
 
+/** A single key clashes with a sequence starting with it. Two sequences may share their first step. */
+function keyClashes(q: Seq, key: string): boolean {
+  const other = parseSeq(key);
+  return !!other && (sameSeq(q, other) || (q.length !== other.length && sameStep(q[0], other[0])));
+}
+
 /** The other actions that use these keys where `a` works (Settings warns before it takes them over). */
 export function clashes(a: KeyAction, keys: string, map: CustomKeys = custom, list: KeyAction[] = KEYMAP): KeyAction[] {
   const q = parseSeq(keys);
   if (!q) return [];
-  return list.filter((b) => b.id !== a.id && overlap(a, b) && keysOf(b, map).some((k) => {
-    const bq = parseSeq(k);
-    // A sequence also clashes with its own first step ("G" against "G T").
-    return !!bq && (sameSeq(bq, q) || (bq.length !== q.length && sameStep(bq[0], q[0])));
-  }));
+  return list.filter((b) => b.id !== a.id && overlap(a, b) && keysOf(b, map).some((k) => keyClashes(q, k)));
 }
 
 /** The map after giving `a` these keys (null: back to the default; "": no key). Keys equal to the defaults are not kept. */
@@ -209,6 +211,23 @@ export function withKeys(a: KeyAction, keys: string | null, map: CustomKeys = cu
   if (norm === null || (a.keys.length === 1 && norm === normKeys(a.keys[0]))) delete next[a.id];
   else next[a.id] = norm;
   return next;
+}
+
+/** Settings asks again if a new action would lose a key. An action that no longer clashes keeps all its keys. */
+export function reassignKeys(a: KeyAction, keys: string | null, map: CustomKeys, confirmed: KeyAction[] = [], list: KeyAction[] = KEYMAP) {
+  const taken = keys ? clashes(a, keys, map, list) : [];
+  const agreed = new Set(confirmed.map((b) => b.id));
+  if (keys && taken.some((b) => !agreed.has(b.id))) return { ask: { action: a, keys, taken } };
+
+  let next = withKeys(a, keys, map);
+  const q = keys && parseSeq(keys);
+  if (q) {
+    for (const b of taken) {
+      const keep = keysOf(b, map).find((k) => !keyClashes(q, k));
+      next = withKeys(b, keep ?? '', next);
+    }
+  }
+  return { next };
 }
 
 // ---------- the listener in front of every key handler ----------

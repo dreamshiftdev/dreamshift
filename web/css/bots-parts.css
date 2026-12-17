@@ -1174,8 +1174,9 @@
   box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(var(--ink-rgb) / 0.04);
 }
 
-/* ================= Bento New Bot Modal (HireBot.tsx) ================= */
-.bento-hire-modal {
+/* ================= Bento New Bot Modal & Inline (HireBot.tsx) ================= */
+.bento-hire-modal,
+.bento-hire-inline {
   --bento-r: 12px;
   --bento-gap: 10px;
   --bento-ok: var(--live);
@@ -1183,8 +1184,6 @@
   --bento-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(var(--ink-rgb) / 0.04), 0 2px 6px -2px rgb(var(--ink-rgb) / 0.04);
   --bento-lift: 0 0 0 1px var(--line-soft), 0 12px 28px -12px rgb(var(--ink-rgb) / 0.22), 0 3px 8px -3px rgb(var(--ink-rgb) / 0.08);
   --bento-spring: cubic-bezier(0.2, 0.9, 0.25, 1.05);
-  width: min(500px, calc(100vw - 24px));
-  height: min(688px, calc(100dvh - 32px));
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -1192,6 +1191,17 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+.bento-hire-modal {
+  width: min(500px, calc(100vw - 24px));
+  height: min(688px, calc(100dvh - 32px));
+}
+.bento-hire-inline {
+  width: min(540px, 100%);
+  height: min(610px, calc(100dvh - 180px));
+  min-height: 440px;
+  margin: 0 auto;
+  box-shadow: 0 2px 10px -4px rgb(var(--ink-rgb) / 0.08), 0 0 0 1px var(--line-soft);
 }
 @media (prefers-reduced-motion: no-preference) {
   .bento-hire-modal {

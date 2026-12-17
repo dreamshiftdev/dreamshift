@@ -102,7 +102,7 @@ data class TaskItem(
         @Serializable data class Last(val at: Double = 0.0, val end: String = "report", val text: String = "")
     }
     /** A Bot: its name and, on a shared server, its team, manager and who it asks (`notify`: manager | team). */
-    @Serializable data class BotRef(val name: String? = null, val team: List<String>? = null, val manager: String? = null, val notify: String? = null)
+    @Serializable data class BotRef(val name: String? = null, val team: List<String>? = null, val manager: String? = null, val notify: String? = null, val face: String? = null)
     /** `text` in English; a step's line also has its label `key` with `vars` (+ `sub`), shown in the app's language. */
     @Serializable data class NowLine(val text: String = "", val step: Int? = null, val of: Int? = null, val key: String? = null, val vars: Map<String, String>? = null, val sub: LabelPart? = null) {
         /** The line in the app's language (web api.ts nowText): a step's key with its vars, else the text (a plan step's
@@ -234,6 +234,7 @@ data class ChatEvent(
     val links: List<Link>? = null,
     val commands: List<Command>? = null,
     val offer: Boolean? = null,
+    val shellBlocks: List<String>? = null,
     val browser: String? = null,
     val approval: Approval? = null,
     val proposal: Proposal? = null,
@@ -882,6 +883,9 @@ data class ChatEvent(
     val otherAgents: List<String> = emptyList(),
     val actual: Breakdown? = null,
     val plansPending: Boolean = false,
+    /** The vendors whose plans are still being read (server routes/usage.ts `plansLoading`): their subscriptions are
+     *  missing from this answer, so their rows, the totals and the paid splits show as loading. */
+    val plansLoading: List<String> = emptyList(),
 ) {
     @Serializable data class Breakdown(val perDay: List<Day>, val perPerson: List<Share>, val perTask: List<Share>)
 

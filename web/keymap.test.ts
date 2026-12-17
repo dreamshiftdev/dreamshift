@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clashes, eventInit, makeRemap, menuKeys, normKeys, parseSeq, seqText, setCustomKeys, shownKeys, stepOf, withKeys, type KeyAction } from "./keymap.ts";
+import { KEYMAP, actionById, clashes, eventInit, keysOf, makeRemap, menuKeys, normKeys, parseSeq, reassignKeys, seqText, setCustomKeys, shownKeys, stepOf, withKeys, type KeyAction } from "./keymap.ts";
 
 test("key texts: one written form, sequences, and what is no key", () => {
   assert.equal(normKeys("⌘⇧K"), "⇧⌘K");
@@ -61,11 +61,11 @@ const LIST: KeyAction[] = [
   { id: "reply.send", group: "Reply", label: "Send", keys: ["↵"], inText: true, where: "reply" },
 ] as KeyAction[];
 
-function harness(opts: { typing?: boolean; where?: string[] } = {}) {
+function harness(opts: { typing?: boolean; where?: string[]; actions?: KeyAction[] } = {}) {
   const sent: string[] = [];
   let now = 1000;
   const remap = makeRemap({
-    actions: LIST,
+    actions: opts.actions ?? LIST,
     mac: true,
     now: () => now,
     active: (a) => !a.where || (opts.where ?? []).includes(a.where),
@@ -159,6 +159,87 @@ test("recording: every key goes to Settings alone", () => {
   assert.deepEqual(h.sent, [], "no action runs while recording");
   assert.deepEqual(got, ["j"]);
   h.remap.recording(null);
+});
+
+test("Use it here gives G to All commands and clears every conflicting sequence", (t) => {
+  const palette = actionById("tasks.palette")!;
+  const { ask } = reassignKeys(palette, "G", {});
+  assert.ok(ask);
+  const { next } = reassignKeys(palette, "G", {}, ask.taken);
+  assert.ok(next);
+  assert.deepEqual(keysOf(actionById("tasks.todos")!, next), []);
+  assert.deepEqual(keysOf(actionById("tasks.inbox")!, next), []);
+  assert.deepEqual(keysOf(actionById("tasks.needs-you")!, next), ["⌘1"]);
+  assert.deepEqual(clashes(palette, "G", next), []);
+
+  t.after(() => setCustomKeys({}));
+  setCustomKeys(next);
+  const h = harness({ actions: KEYMAP });
+  assert.equal(h.press("G"), true);
+  assert.deepEqual(h.sent, ["⌘K"]);
+});
+
+test("taking G T clears G and the old G T, keeping G M and a page's own G", (t) => {
+  const archive = LIST[1];
+  const was = { "t.palette": "G", "t.new": "G M", "inbox.new": "G" };
+  const taken = clashes(archive, "G T", was, LIST);
+  const { next } = reassignKeys(archive, "G T", was, taken, LIST);
+  assert.ok(next);
+  assert.deepEqual(next, { ...was, "t.archive": "G T", "t.palette": "", "t.todos": "" });
+
+  t.after(() => setCustomKeys({}));
+  setCustomKeys(next);
+  const h = harness();
+  assert.equal(h.press("G"), true);
+  assert.deepEqual(h.sent, []);
+  assert.equal(h.press("T"), true);
+  assert.deepEqual(h.sent, ["E"]);
+  h.press("G");
+  h.press("M");
+  assert.deepEqual(h.sent, ["E", "C"]);
+});
+
+test("taking an exact match keeps the next alternative", () => {
+  const archive = LIST[1];
+  const taken = clashes(archive, "C", {}, LIST);
+  const { next } = reassignKeys(archive, "C", {}, taken, LIST);
+  assert.deepEqual(next, { "t.archive": "C", "t.new": "⌘N" });
+});
+
+test("Use it here keeps both New task defaults when restored before confirmation", () => {
+  const palette = actionById("tasks.palette")!;
+  const newTask = actionById("tasks.new")!;
+  const before = withKeys(newTask, "G X", {});
+  const taken = clashes(palette, "G", before);
+  assert.ok(taken.includes(newTask));
+
+  const restored = withKeys(newTask, null, before);
+  const { next } = reassignKeys(palette, "G", restored, taken);
+  assert.ok(next);
+  assert.deepEqual(keysOf(newTask, next), newTask.keys);
+  assert.deepEqual(clashes(palette, "G", next), []);
+});
+
+test("Use it here asks again when a new conflict replaces one in the prompt", () => {
+  const palette = actionById("tasks.palette")!;
+  const todos = actionById("tasks.todos")!;
+  const newTask = actionById("tasks.new")!;
+  const before = { "tasks.todos": "", "tasks.new": "G X" };
+  const shown = clashes(palette, "G", before);
+  assert.ok(shown.includes(newTask) && !shown.includes(todos));
+
+  // Both actions went back to their defaults while the prompt was open.
+  const restored = {};
+  const pending = reassignKeys(palette, "G", restored, shown);
+  assert.ok(pending.ask, "the number of conflicts stayed the same, but To-dos now needs confirmation");
+  assert.equal(pending.next, undefined);
+  assert.deepEqual(pending.ask.taken, clashes(palette, "G", restored));
+
+  const { next } = reassignKeys(palette, "G", restored, pending.ask.taken);
+  assert.ok(next);
+  assert.deepEqual(keysOf(todos, next), []);
+  assert.deepEqual(keysOf(newTask, next), newTask.keys);
+  assert.deepEqual(clashes(palette, "G", next), []);
 });
 
 test("clashes, withKeys, shownKeys and the menu's map", () => {

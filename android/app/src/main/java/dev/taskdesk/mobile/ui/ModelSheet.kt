@@ -51,7 +51,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.taskdesk.mobile.ModelOptions
 import dev.taskdesk.mobile.ModelRows
 import dev.taskdesk.mobile.SearchMatch
@@ -139,9 +138,9 @@ fun ModelSheet(
                 RailButton(on = tab == pr.id && !searching, label = label, dim = pr.ready == false, onClick = { q = ""; chosen = pr.id }) { on ->
                     Box {
                         ProviderLogo(ModelRows.logoKey(pr), 22, if (on) p.onInk else null)
-                        tags[pr.id]?.let { t ->
-                            Text(t, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = if (on) p.ink else p.onInk, // i18n-ignore: a number
-                                modifier = Modifier.align(Alignment.BottomEnd).offset(6.dp, 5.dp).background(if (on) p.onInk else p.ink, RoundedCornerShape(50)).padding(horizontal = 3.dp))
+                        tags[pr.id]?.toIntOrNull()?.let { n ->
+                            Count(n, if (on) CountTone.neutral else CountTone.strong,
+                                modifier = Modifier.align(Alignment.BottomEnd).offset(6.dp, 5.dp), size = CountSize.compact)
                         }
                     }
                 }
