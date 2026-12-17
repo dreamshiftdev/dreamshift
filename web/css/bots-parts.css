@@ -124,10 +124,10 @@
 @media (prefers-reduced-motion:no-preference) {
   .rim-gaze { transition:transform 75ms ease-out; }
   .rim-Idle .rim-eyes { animation:rim-blink 4.7s infinite; }
-  .rim-Working .rim-eyes { animation:rim-look 2.2s linear infinite; }
+  .rim-Working .rim-eyes { animation:rim-look var(--beat) linear infinite; }
   .rim-Asleep .rim-head { transform-origin:bottom; animation:rim-rest 4s ease-in-out infinite; }
   :is(.srow:hover, .title-btn:hover, .face-glyphs button:hover) .rim-detail, .rim-Working .rim-detail {
-    animation:rim-detail-bob 1.8s ease-in-out infinite;
+    animation:rim-detail-bob var(--beat) ease-in-out infinite;
   }
   :is(.srow:hover, .title-btn:hover, .face-glyphs button:hover) .rim[data-theme=banker] .rim-detail,
   .rim-Working[data-theme=banker] .rim-detail {
@@ -228,8 +228,8 @@
 @media (prefers-reduced-motion: no-preference) {
   .bot-zzz-1 { animation: bot-zzz-float 2.4s ease-in-out infinite; }
   .bot-zzz-2 { animation: bot-zzz-float 2.4s ease-in-out 0.65s infinite; }
-  .rim-Working.rim-v-c .rim-head { transform-box: fill-box; transform-origin: center; animation: bot-work-bob 2.2s linear infinite; }
-  .rim-c-halo { animation: bot-c-halo 1.8s ease-out infinite; }
+  .rim-Working.rim-v-c .rim-head { transform-box: fill-box; transform-origin: center; animation: bot-work-bob var(--beat) linear infinite; }
+  .rim-c-halo { animation: bot-c-halo var(--beat) ease-out infinite; }
 }
 .bot-settings-section { border-top: 1px solid var(--line); padding-block: 4px; }
 .bot-settings-section .bot-section-toggle { width: 100%; justify-content: flex-start; }
