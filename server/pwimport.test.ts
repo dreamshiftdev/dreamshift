@@ -178,6 +178,25 @@ test('Dashlane: the export zip as it is, credentials.csv read from it', () => {
   assert.throws(() => parseImport('x.zip', zip({ 'other.txt': 'hi' }), 'dashlane-csv'), /no credentials\.csv/);
 });
 
+test('Dashlane: the secure notes and payment cards of the export zip are imported', () => {
+  // File names and headers of Dashlane's CSV export zip (Bitwarden's samples dashlane-csv/securenotes.csv.ts, payments.csv.ts).
+  const r = read('dashlane-export.zip', zip({
+    'credentials.csv': lines('username,username2,username3,title,password,note,url,category,otpSecret', 'jdoe,,,example.com,fake-pw-9,,https://www.example.com,,'),
+    'securenotes.csv': lines('title,note', 'Safe combination,fake-12-34-56'),
+    'payments.csv': lines(
+      'type,account_name,account_holder,cc_number,code,expiration_month,expiration_year,routing_number,account_number,country,issuing_bank,note,name',
+      'payment_card,John Doe,,4111111111111111,123,01,2029,,,US,,,Test Credit Card',
+      'bank_account,Checking,John Doe,,,,,021000021,123456789,US,Test Bank,,',
+    ),
+  }), 'dashlane-csv');
+  assert.deepEqual(r.items.slice(1), [
+    { kind: 'note', title: 'Safe combination', urls: [], notes: 'fake-12-34-56' },
+    { kind: 'card', title: 'Test Credit Card', urls: [], card: { number: '4111111111111111', name: 'John Doe', expMonth: '01', expYear: '2029', cvc: '123' } },
+  ]);
+  assert.equal(r.skipped, 1);
+  assert.deepEqual(r.warnings, ['1 item left out: Dashlane bank accounts are not imported.']);
+});
+
 test('KeePassXC CSV: groups below the root as the folder, the recycle bin skipped', () => {
   const r = read('db.csv', lines(
     '"Group","Title","Username","Password","URL","Notes","TOTP","Icon","Last Modified","Created"',

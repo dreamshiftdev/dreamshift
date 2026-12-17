@@ -682,10 +682,35 @@ function countEntries(g: XNode): number {
 
 const extOf = (fileName: string) => (/\.([a-z0-9]+)$/i.exec(fileName)?.[1] ?? '').toLowerCase();
 
-/** The logins inside a Dashlane CSV export zip ("credentials.csv"; its other files hold no logins). */
+/** The logins inside a Dashlane CSV export zip ("credentials.csv"). */
 function dashlaneCsvIn(files: Map<string, Buffer>): Buffer | undefined {
   for (const [name, body] of files) if (/(^|\/)credentials\.csv$/i.test(name)) return body;
   return undefined;
+}
+
+/** The secure notes and payment cards inside a Dashlane CSV export zip ("securenotes.csv", "payments.csv"). */
+function parseDashlaneExtras(files: Map<string, Buffer>, out: Out) {
+  for (const [name, body] of files) {
+    if (/(^|\/)securenotes\.csv$/i.test(name)) {
+      for (const r of records(parseCsv(text(body)).filter((row, i) => i === 0 || !isBlankRow(row)))) {
+        out.add({ kind: 'note', title: r.title, notes: r.note, folder: r.category });
+      }
+    } else if (/(^|\/)payments\.csv$/i.test(name)) {
+      for (const r of records(parseCsv(text(body)).filter((row, i) => i === 0 || !isBlankRow(row)))) {
+        const type = (r.type ?? '').trim().toLowerCase();
+        if (type === 'payment_card' || type === 'credit_card') {
+          out.add({
+            kind: 'card',
+            title: r.name || r.account_name,
+            notes: r.note,
+            card: { name: r.account_name || r.account_holder, number: r.cc_number, cvc: r.code, expMonth: r.expiration_month, expYear: r.expiration_year },
+          });
+        } else {
+          out.skip('Dashlane bank accounts are not imported');
+        }
+      }
+    }
+  }
 }
 
 /** The JSON inside a Proton Pass zip ("Proton Pass/data.json"). */
@@ -757,9 +782,11 @@ export function parseImport(fileName: string, data: Buffer, format?: ImportForma
       break;
     case 'dashlane-csv':
       if (isZip(data)) {
-        const inner = dashlaneCsvIn(readZip(data));
+        const files = readZip(data);
+        const inner = dashlaneCsvIn(files);
         if (!inner) throw new Error('This Dashlane zip has no credentials.csv inside.');
         parseCsvFormat(f, inner, out);
+        parseDashlaneExtras(files, out);
         break;
       }
       parseCsvFormat(f, data, out);
