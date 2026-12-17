@@ -134,7 +134,9 @@ import {
   getTask,
   isPersonMessage,
   listTasks,
+  normalizeEvent,
   patchEvent,
+  rawEvents,
   syncAsking,
   updateTask,
 } from './store.ts';
@@ -7458,17 +7460,20 @@ export function cutBetweenTurns(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 
 
 /** After a service restart: tasks that were mid-turn go on. */
 export function recover() {
-  // A card changed while the service was down: the lists need Task.asking right.
-  for (const t of listTasks()) if (t.status !== 'archived') syncAsking(t.id);
-  // Voice messages the agent had not read yet (their transcript was not ready): they go out when it is.
-  const voiced = new Set<string>();
+  // A card changed while the service was down: the lists need Task.asking right. The same pass, while the task's chat
+  // is in memory, finds the voice messages the agent had not read yet (their transcript was not ready): a second pass
+  // would read every open chat from its file again, as the lists over EVENTS_BUDGET leave memory in between.
+  const voices: [string, Extract<ChatEvent, { kind: 'user' }>][] = [];
   for (const t of listTasks()) {
     if (t.status === 'archived') continue;
-    for (const ev of getEvents(t.id)) {
-      if (ev.kind !== 'user' || ev.voice?.state !== 'pending') continue;
-      voiced.add(t.id);
-      void resumeVoice(t.id, ev);
-    }
+    syncAsking(t.id);
+    for (const ev of rawEvents(t.id)) if (!ev.hidden && ev.kind === 'user' && ev.voice?.state === 'pending') voices.push([t.id, normalizeEvent(ev, t.owner) as Extract<ChatEvent, { kind: 'user' }>]);
+  }
+  // They go out when their transcript is ready.
+  const voiced = new Set<string>();
+  for (const [id, ev] of voices) {
+    voiced.add(id);
+    void resumeVoice(id, ev);
   }
   // Tasks that waited for the person's Mac: on when it connects (onMacReady), under Needs you after the wait.
   for (const t of listTasks())
