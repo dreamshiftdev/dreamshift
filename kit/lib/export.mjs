@@ -661,7 +661,7 @@ export function mergeMemoryIn(dir, incoming, now = new Date()) {
   const idx = files[INDEX]
   if (plan.index && idx) {
     const here = readMemory(dir, [INDEX])[INDEX]
-    const text = mergeIndex(Buffer.from(here?.content ?? '', 'base64').toString('utf8'), Buffer.from(idx.content, 'base64').toString('utf8'), !!here && idx.mtimeMs > here.mtimeMs)
+    const text = mergeIndex(Buffer.from(here?.content ?? '', 'base64').toString('utf8'), Buffer.from(idx.content, 'base64').toString('utf8'), !!here && idx.mtimeMs > here.mtimeMs, plan)
     writeMemory(dir, { files: [{ name: INDEX, content: Buffer.from(text).toString('base64'), mtimeMs: now.getTime(), expect: here?.sha ?? null }], backup })
   }
   // Notes only: the index (MEMORY.md) is not a note, as in the scan's count.
