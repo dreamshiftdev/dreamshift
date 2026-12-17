@@ -59,10 +59,11 @@ test('a context after ## picks the German but shows the plain English', () => {
   assert.equal(translate('de', 'Unknown##ctx'), 'Unknown');
 });
 
-test('langOf: only en, de and fr', () => {
+test('langOf: only en, de, es and fr', () => {
   assert.equal(langOf('de'), 'de');
+  assert.equal(langOf('es'), 'es');
   assert.equal(langOf('fr'), 'fr');
-  assert.equal(langOf('es'), 'en');
+  assert.equal(langOf('ja'), 'en');
   assert.equal(langOf(undefined), 'en');
 });
 
@@ -101,7 +102,10 @@ test('every UI text in web/ goes through t() (node scripts/i18n-scan.mjs lists t
   assert.deepEqual(hits.map((h) => `${h.file}:${h.line} ${h.text}`), []);
 });
 
-test('every key passed to t() has German', () => {
-  const missing = (keysUsed() as { file: string; key: string }[]).filter((k) => !(k.key in DE)).map((k) => `${k.file}: ${k.key}`);
-  assert.deepEqual(missing, []);
+test('every key passed to t() has German and French', () => {
+  const missingDe = (keysUsed() as { file: string; key: string }[]).filter((k) => !(k.key in DE)).map((k) => `${k.file}: ${k.key}`);
+  assert.deepEqual(missingDe, []);
+  const missingFr = (keysUsed() as { file: string; key: string }[]).filter((k) => !(k.key in FR)).map((k) => `${k.file}: ${k.key}`);
+  assert.deepEqual(missingFr, []);
+  assert.deepEqual(Object.keys(DE).filter((k) => !(k in FR)), []);
 });

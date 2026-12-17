@@ -8,7 +8,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-// The app's language, the same per-person setting the web uses (`language` in /api/me, web/i18n.ts): English, German or Spanish.
+// The app's language, the same per-person setting the web uses (`language` in /api/me, web/i18n.ts): English, German, Spanish or French.
 // English text is the key; each language lives in assets/i18n/<lang>-*.json (one file per area, merged at start).
 // Call tr("Settings") for every text a person reads; tr("Hi {name}", "name" to n) fills {marks}.
 // A key may carry a context after "##" when one English word needs two translations: tr("Archive##verb").
@@ -19,6 +19,7 @@ enum class Lang(val code: String, val native: String) {
     EN("en", "English"),
     DE("de", "Deutsch"),
     ES("es", "Español"),
+    FR("fr", "Français"),
 }
 
 object I18n {
@@ -29,6 +30,7 @@ object I18n {
         private set
     val german: Map<String, String> get() = dicts[Lang.DE].orEmpty()
     val spanish: Map<String, String> get() = dicts[Lang.ES].orEmpty()
+    val french: Map<String, String> get() = dicts[Lang.FR].orEmpty()
 
     /** At start: the saved language and every assets/i18n/<lang>-*.json. */
     fun init(ctx: Context) {
@@ -41,6 +43,7 @@ object I18n {
         dicts = mapOf(
             Lang.DE to load("de-"),
             Lang.ES to load("es-"),
+            Lang.FR to load("fr-"),
         )
     }
 
@@ -61,6 +64,7 @@ object I18n {
     val locale: java.util.Locale get() = when (lang) {
         Lang.DE -> java.util.Locale.GERMANY
         Lang.ES -> java.util.Locale.forLanguageTag("es-ES")
+        Lang.FR -> java.util.Locale.FRANCE
         Lang.EN -> java.util.Locale.UK
     }
 }

@@ -10,7 +10,7 @@ import { keysUsed } from '../scripts/i18n-scan.mjs';
 test('Spanish is a registered language', () => {
   assert.ok(LANGUAGES.some((l) => l.code === 'es' && l.native === 'Español'));
   assert.equal(langOf('es'), 'es');
-  assert.equal(langOf('fr'), 'en');
+  assert.equal(langOf('it'), 'en');
 });
 
 test('Spanish translates, fills placeholders and falls back to English', () => {

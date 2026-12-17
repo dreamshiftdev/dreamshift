@@ -27,5 +27,9 @@ class I18nTest {
         assertEquals("Ajustes", esAll.first { it.key == "Settings" }.value)
         assertEquals("Ajustes", translate(Lang.ES, "Settings", mapOf("Settings" to "Ajustes")))
         assertEquals("Archivar", translate(Lang.ES, "Archive##verb", mapOf("Archive##verb" to "Archivar")))
+        val frAll = dir.listFiles { f -> f.name.startsWith("fr-") && f.name.endsWith(".json") }!!.flatMap { I18n.parse(it.readText()).entries }
+        assertEquals("Paramètres", frAll.first { it.key == "Settings" }.value)
+        assertEquals("Paramètres", translate(Lang.FR, "Settings", mapOf("Settings" to "Paramètres")))
+        assertEquals("Archiver", translate(Lang.FR, "Archive##verb", mapOf("Archive##verb" to "Archiver")))
     }
 }
