@@ -18,7 +18,7 @@ import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, repor
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
 import { expandHome, json, jsonCached, jsonCachedBy, jsonVersioned, readBody, route } from './router.ts';
-import { archiveCounts, archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
+import { archiveCounts, archivePage, archiveQuery, forPhone, listOf, phoneTask, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
@@ -990,6 +990,12 @@ export function register(router: Router) {
         // An agent's list depends on what it may read: built each time. A person's is the same for all their windows
         // until a task changes (store.ts tasksVersion).
         if (ctx.actor.kind === 'agent') return jsonCached(req, res, listOf(listFor(ctx), url).map(slimTask));
+        if (forPhone(url)) {
+          return jsonCachedBy(req, res, `phone|${ctx.person ?? ''}|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => {
+            const now = Date.now();
+            return listOf(listFor(ctx), url).map((t) => phoneTask(t, now));
+          });
+        }
         return jsonCachedBy(req, res, `web|${ctx.person ?? ''}|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => listOf(listFor(ctx), url).map(slimTask));
       }
       if (method === 'POST') {
