@@ -91,6 +91,25 @@ final class ChatScenarioUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", needle)).firstMatch
     }
 
+    /// Waits for the initial server refresh to settle (globe icon appears, developer model strip hides, offline clears)
+    /// so SwiftUI layout does not shift mid-tap.
+    private func waitUntilSettled(_ app: XCUIApplication) {
+        _ = app.buttons["Server browser"].waitForExistence(timeout: 15)
+        Thread.sleep(forTimeInterval: 0.5)
+    }
+
+    /// Taps a text field, dismisses the simulator's first-run keyboard banner if shown, and types text.
+    private func typeInto(_ field: XCUIElement, in app: XCUIApplication, text: String) {
+        field.tap()
+        let cont = app.buttons["Continue"]
+        if cont.waitForExistence(timeout: 2) {
+            cont.tap()
+            Thread.sleep(forTimeInterval: 0.3)
+            field.tap()
+        }
+        field.typeText(text)
+    }
+
     /// Every scenario in `scripts/chat-canary.scenarios.json` must be covered here.
     func testCatalogCoverage() throws {
         let url = try XCTUnwrap(Bundle(for: ChatScenarioUITests.self).url(forResource: "chat-canary.scenarios", withExtension: "json"))
@@ -131,6 +150,7 @@ final class ChatScenarioUITests: XCTestCase {
         let app = launch(task: "canary-ask-single", pair: h.pair)
         let pear = findButton(app, containing: "Pear")
         XCTAssertTrue(pear.waitForExistence(timeout: 20), "ask-single option Pear visible")
+        waitUntilSettled(app)
         attach(app, "scenario-ask-single")
         pear.tap()
         try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-ask-single") { events in
@@ -149,6 +169,7 @@ final class ChatScenarioUITests: XCTestCase {
         let blue = findButton(app, containing: "Blue")
         XCTAssertTrue(red.waitForExistence(timeout: 20), "ask-multi Red visible")
         XCTAssertTrue(blue.waitForExistence(timeout: 10), "ask-multi Blue visible")
+        waitUntilSettled(app)
         red.tap()
         blue.tap()
         let send = findButton(app, containing: "Send 2")
@@ -171,12 +192,13 @@ final class ChatScenarioUITests: XCTestCase {
         let h = try harness()
         let app = launch(task: "canary-ask-input", pair: h.pair)
         XCTAssertTrue(findText(app, containing: "Canary: type the code").waitForExistence(timeout: 20), "ask-input card visible")
+        waitUntilSettled(app)
         attach(app, "scenario-ask-input")
-        let box = app.textViews.firstMatch
+        let box = app.textFields["composer-input"]
         XCTAssertTrue(box.waitForExistence(timeout: 10), "reply box visible")
-        box.tap()
-        box.typeText("TYPED-9931")
-        let send = app.buttons["Send"]
+        XCTAssertEqual(box.placeholderValue, "Code", "ask-input custom placeholder shown")
+        typeInto(box, in: app, text: "TYPED-9931")
+        let send = app.buttons["composer-send"]
         XCTAssertTrue(send.waitForExistence(timeout: 10), "Send button visible")
         send.tap()
         try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-ask-input") { events in
@@ -193,30 +215,34 @@ final class ChatScenarioUITests: XCTestCase {
         let h = try harness()
         let app = launch(task: "canary-ask-explain", pair: h.pair)
         XCTAssertTrue(findText(app, containing: "EXPLAIN-OK-62").waitForExistence(timeout: 20), "card_answer rendered inside open ask card")
+        waitUntilSettled(app)
         attach(app, "scenario-ask-explain")
 
-        // Tap "?" on the first option, send a question, verify the card stays open
+        // Tap "?" on the first option, send a question via AskField, verify the card stays open
         let askBtn = app.buttons["Ask about this option"].firstMatch
         XCTAssertTrue(askBtn.waitForExistence(timeout: 10), "explain ? button visible")
         askBtn.tap()
-        let field = app.textFields.firstMatch
+        let field = app.textFields["ask-field-input"]
         XCTAssertTrue(field.waitForExistence(timeout: 10), "AskField text field opened")
-        field.tap()
-        field.typeText("More details?")
-        let sendBtns = app.buttons.matching(identifier: "Send")
-        let sendField = sendBtns.element(boundBy: 0)
+        typeInto(field, in: app, text: "More details?")
+        let sendField = app.buttons["ask-field-send"]
         XCTAssertTrue(sendField.waitForExistence(timeout: 10), "AskField Send button visible")
         sendField.tap()
         try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-ask-explain") { events in
-            events.contains { ($0["kind"] as? String) == "user" && ($0["cardQ"] != nil || (($0["text"] as? String) ?? "").contains("More details?")) }
+            let hasCardQ = events.contains { ($0["kind"] as? String) == "user" && $0["cardQ"] != nil }
+            let stillOpen = events.contains { ($0["id"] as? String) == "ce2" && ($0["answered"] as? Bool) != true }
+            return hasCardQ && stillOpen
         }
 
         // Card is still open: pick Plan A
+        Thread.sleep(forTimeInterval: 0.5)
         let planA = findButton(app, containing: "Plan A")
         XCTAssertTrue(planA.waitForExistence(timeout: 10), "Plan A still hittable after explain")
         planA.tap()
         try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-ask-explain") { events in
-            events.contains { ($0["id"] as? String) == "ce2" && ($0["answered"] as? Bool) == true }
+            let answered = events.contains { ($0["id"] as? String) == "ce2" && ($0["answered"] as? Bool) == true }
+            let replied = events.contains { ($0["kind"] as? String) == "user" && $0["cardQ"] == nil && (($0["text"] as? String) ?? "").contains("Plan A") }
+            return answered && replied
         }
         app.terminate()
     }
@@ -227,6 +253,7 @@ final class ChatScenarioUITests: XCTestCase {
         let app = launch(task: "canary-done-next", pair: h.pair)
         let step = findButton(app, containing: "Send the code")
         XCTAssertTrue(step.waitForExistence(timeout: 20), "done-next step button visible")
+        waitUntilSettled(app)
         attach(app, "scenario-done-next")
         step.tap()
         try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-done-next") { events in
@@ -244,6 +271,7 @@ final class ChatScenarioUITests: XCTestCase {
         XCTAssertTrue(findText(app, containing: "media ok").waitForExistence(timeout: 20), "media-out done card visible")
         let img = app.descendants(matching: .any)["media-image"].firstMatch
         XCTAssertTrue(img.waitForExistence(timeout: 20), "card image loaded from /media")
+        waitUntilSettled(app)
         XCTAssertGreaterThan(img.frame.width, 20)
         XCTAssertGreaterThan(img.frame.height, 20)
         attach(app, "scenario-media-out")
