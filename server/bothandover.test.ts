@@ -481,3 +481,12 @@ test('a reminder’s follow-up ends with a handover; a follow-up names who set i
   assert.equal(sent.length, 1);
   assert.match(String(sent[0][1]), /^\[The reminder Bob set on this chat is due\.\]\nCheck again/);
 });
+
+test('a task waiting for the old owner’s computer stops for the new owner (#3722)', async () => {
+  const t = store.createTask({ prompt: 'Draft a release', cwd: dir, model: 'opus', owner: 'ann' });
+  store.updateTask(t.id, { status: 'working', macWait: Date.now(), busy: false });
+  assert.equal((await offerTask(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await take(ctx('bob'), t.id)).status, 200);
+  const moved = store.getTask(t.id)!;
+  assert.deepEqual([moved.owner, moved.macWait, moved.status, moved.pending], ['bob', null, 'input', 'stopped']);
+});

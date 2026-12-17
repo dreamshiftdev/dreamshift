@@ -69,6 +69,8 @@ const uploadOwner = (person: string | null): string | null => (isMultiplayer() &
 export const uploadsDir = (person: string | null): string => (uploadOwner(person) ? path.join(DATA_DIR, 'uploads', 'people', uploadOwner(person)!) : path.join(DATA_DIR, 'uploads'));
 
 const MEDIA_MIME: Record<string, string> = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
+/** The file types a card shows and a messenger sends. */
+export const MEDIA_TYPES = Object.keys(MEDIA_MIME);
 /** Where an agent puts card media in its home: the folders the `media` field of its tools names (tools.ts). */
 export const homeMediaRoots = (home: string) => [path.join(home, 'ui-walkthroughs'), path.join(home, '.taskdesk', 'uploads')];
 
@@ -186,10 +188,19 @@ export function openMedia(f: string, ctx: Ctx, maxBytes?: number): Opened | null
   return null;
 }
 
+const openMediaFor = (person: string | null, f: string, maxBytes?: number) => openMedia(f, person === null ? LOCAL_CTX : { person, actor: { kind: 'person', person } }, maxBytes);
+
+/** Whether `readMediaFor` gives this file. */
+export function mediaReadableFor(person: string | null, f: string, maxBytes?: number): boolean {
+  const o = openMediaFor(person, f, maxBytes);
+  if (o) fs.closeSync(o.fd);
+  return !!o;
+}
+
 /** The bytes of a media file a messenger sends to `person` (their chat's card media), read once (`openMedia`): only
  *  their own files or what a task they may read shows. Null when it may not go out. */
 export function readMediaFor(person: string | null, f: string, maxBytes?: number): Buffer<ArrayBuffer> | null {
-  const o = openMedia(f, person === null ? LOCAL_CTX : { person, actor: { kind: 'person', person } }, maxBytes);
+  const o = openMediaFor(person, f, maxBytes);
   if (!o) return null;
   try {
     return fs.readFileSync(o.fd);

@@ -560,5 +560,16 @@
   "Quick answer": "Schnelle Antwort",
   "Sent to {title}.": "An {title} gesendet.",
   "Linear ({n})": "Linear ({n})",
-  "Mode": "Modus"
+  "Mode": "Modus",
+  "Copy code": "Code kopieren",
+  "Add a reaction": "Reaktion hinzufügen",
+  "React with {emoji}": "Mit {emoji} reagieren",
+  "Read aloud": "Vorlesen",
+  "Stop reading": "Vorlesen stoppen",
+  "Open a link…": "Link öffnen…",
+  "This chat has no links yet.": "Dieser Chat hat noch keine Links.",
+  "1 reply": "1 Antwort",
+  "{n} replies": "{n} Antworten",
+  "Show the agent's answer": "Antwort des Agenten zeigen",
+  "Edit: back into the reply box, out of the queue": "Bearbeiten: zurück ins Antwortfeld, raus aus der Warteschlange"
 }

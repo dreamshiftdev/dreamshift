@@ -260,7 +260,10 @@ export function StackDock({ task, stack, onUndo, onClose }: { task: Task; stack:
       return;
     }
     setPlain(true);
-    if (!explainQ) void requestExplain();
+    // Only a card without plain words of its own asks the agent on opening: with them, Explain just shows them (and
+    // their risks), and "Ask the agent to explain more" is one click away (as on the phones). Asking every time cost a
+    // turn and showed "Asking the agent to explain…" for minutes over text that was already there.
+    if (!explainQ && !card.explain?.trim()) void requestExplain();
   };
   const skip = () => void pick(SKIP);
   const keys = useRef({ pick, navigate, skip, toggleComment, closeComment, commentOpen, plain: toggleExplain });

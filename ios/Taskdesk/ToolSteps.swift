@@ -259,7 +259,9 @@ struct ToolStepRow: View {
     let event: ChatEvent
     var live = false
     var developer = false
+    var taskId: String? = nil
     @State private var open = false
+    @State private var copiedInput = false
 
     var body: some View {
         let failed = ToolSteps.failed(event)
@@ -311,6 +313,24 @@ struct ToolStepRow: View {
 
     @ViewBuilder private var stepDetail: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if event.kind == "tool" {
+                HStack(spacing: 8) {
+                    if let name = event.name, !name.isEmpty {
+                        Text(name).font(.caption.monospaced()).foregroundStyle(Palette.inkFaint).lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Button(action: copyInput) {
+                        Image(systemName: copiedInput ? "checkmark" : "doc.on.doc")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(copiedInput ? Palette.live : Palette.inkFaint)
+                            .frame(width: 26, height: 26)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(copiedInput ? tr("Copied") : tr("Copy the input as JSON"))
+                    .help(tr("Copy the input as JSON"))
+                }
+            }
             ForEach(Array((event.kv ?? []).enumerated()), id: \.offset) { _, row in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(row.k).font(.caption).foregroundStyle(Palette.inkFaint)
@@ -340,6 +360,35 @@ struct ToolStepRow: View {
             }
         }
     }
+
+    private func copyInput() {
+        Haptics.light()
+        if let args = event.args, !args.isEmpty {
+            UIPasteboard.general.string = args
+            flashCopied()
+            return
+        }
+        let fallback = ToolInputJson.fallback(event)
+        if let taskId, let api = Store.live?.api {
+            let eid = event.id
+            Task {
+                let json = (try? await api.toolInput(taskId, eventId: eid)) ?? fallback
+                UIPasteboard.general.string = json
+                flashCopied()
+            }
+        } else {
+            UIPasteboard.general.string = fallback
+            flashCopied()
+        }
+    }
+
+    private func flashCopied() {
+        copiedInput = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            copiedInput = false
+        }
+    }
 }
 
 /// Tool calls in a row as one quiet line; tap to see each step. One step shows as that step.
@@ -347,12 +396,13 @@ struct ToolGroup: View {
     let tools: [ChatEvent]
     var live = false
     var developer = false
+    var taskId: String? = nil
     @State private var open = false
     @ObservedObject private var l10n = L10n.shared
 
     var body: some View {
         if tools.count == 1, let only = tools.first {
-            ToolStepRow(event: only, live: live, developer: developer)
+            ToolStepRow(event: only, live: live, developer: developer, taskId: taskId)
         } else {
             let added = tools.reduce(0) { $0 + ($1.added ?? 0) }
             let removed = tools.reduce(0) { $0 + ($1.removed ?? 0) }
@@ -373,7 +423,7 @@ struct ToolGroup: View {
                 if open {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(Array(tools.enumerated()), id: \.element.id) { i, t in
-                            ToolStepRow(event: t, live: live && i == tools.count - 1, developer: developer)
+                            ToolStepRow(event: t, live: live && i == tools.count - 1, developer: developer, taskId: taskId)
                         }
                     }
                     .padding(.leading, 15)
