@@ -376,10 +376,7 @@ function apply(f: File, i: Issue, set: Partial<Issue>, by: string) {
     const g = f.groups.find((x) => x.id === i.group);
     log(i, by, g ? `moved it to ${g.name}` : 'took it out of its group');
   }
-  if (set.text !== undefined && set.text !== i.text) {
-    i.text = set.text;
-    if (by !== 'taskdesk') delete i.auto;
-  }
+  if (set.text !== undefined && set.text !== i.text) i.text = set.text;
   if ('status' in set && set.status && set.status !== i.status) {
     log(i, by, `set the status to ${STATUS_NAME[set.status]}`);
     i.status = set.status;
