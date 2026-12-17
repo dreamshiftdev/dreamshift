@@ -69,3 +69,13 @@ test('a second drop during a sync asks from where the first one did', () => {
   finishSync('t', second, { events: [ev('b'), ev('c'), ev('d')], removed: [], version: 'p.4' });
   assert.deepEqual(chatOf('t')?.map((e) => e.id), ['a', 'b', 'c', 'd']);
 });
+
+test('a live message hidden again before the answer does not keep the missed ones below', () => {
+  resetChats();
+  setChat('t', [ev('a')]);
+  const sync = startSync('t', 'p.1');
+  liveEvent('t', ev('c'), 'p.3');
+  liveEvent('t', ev('d'), 'p.4'); // cancelled at p.5: the answer says so before its live event comes
+  finishSync('t', sync, { events: [ev('b'), ev('c')], removed: ['d'], version: 'p.5' });
+  assert.deepEqual(chatOf('t')?.map((e) => e.id), ['a', 'b', 'c']);
+});

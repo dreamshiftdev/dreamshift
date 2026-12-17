@@ -129,8 +129,8 @@ export function finishSync(taskId: string, sync: Sync, delta: { events: ChatEven
     if (!list) return list;
     const start = partStart(taskId);
     const newer = sync.live.filter((l) => newerVersion(l.rev, delta.version));
-    // The rows that came live at the chat's end go out and come in again, after the missed ones.
-    const again = new Set([...delta.events, ...newer.map((l) => l.ev)].map((e) => e.id));
+    // The rows that came live at the chat's end go out and come in again, after the missed ones (one hidden since: only out).
+    const again = new Set([...delta.events.map((e) => e.id), ...delta.removed, ...newer.map((l) => l.ev.id)]);
     const came = new Set(sync.live.filter((l) => l.added && again.has(l.ev.id)).map((l) => l.ev.id));
     let end = list.length;
     while (end && came.has(list[end - 1].id)) end--;
