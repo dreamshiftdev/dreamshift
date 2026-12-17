@@ -205,6 +205,9 @@ test('exitCodeOf, engineStatus and originOf', () => {
   assert.deepEqual(originOf({}), { kind: 'person' });
   assert.deepEqual(originOf({ by: 'system' }), { kind: 'taskdesk' });
   assert.deepEqual(originOf({ by: 'system', text: 'Setup with Tim: connect GitHub.' }), { kind: 'automation' });
+  assert.deepEqual(originOf({ by: 'system', text: '[Taskdesk: a scheduled run of the chat "Alerts".]\n\nCheck status.' }), { kind: 'automation' });
+  assert.deepEqual(originOf({ by: 'system', text: '[Taskdesk care: a scheduled job failed.]\n\nWhat failed: timeout.' }), { kind: 'automation' });
+  assert.deepEqual(originOf({ by: 'system', text: '[Taskdesk Inbox: a round of 2 conversations.] Work through each.' }), { kind: 'automation' });
   assert.deepEqual(originOf({ by: 'system', text: '[A note from the agent of the task "Deploy", not from Tim.]\nDone.' }), { kind: 'agent' });
   const notice = toItem({ id: 's1', at: 10, kind: 'status', text: 'The agent did not get your last message. Send it again.', action: { key: 'retry', arg: 'hello' } });
   assert.equal(notice?.type, 'notice');
@@ -339,4 +342,16 @@ test('withItems: computes keep on finished turns, keeps running subagents, skips
   assert.deepEqual(stub.files, ['src/a.ts']);
   const slice = foldSliceForWire(out, 'fold-a1', { live: true, liveSince: 5000 });
   assert.deepEqual(slice.map((e) => e.id), ['a1', 't1']);
+});
+
+test('Waiting for room status notice attaches prioritize action', () => {
+  const item = toItem({
+    id: 'w1',
+    at: 1000,
+    kind: 'status',
+    text: 'Waiting for room: the server is under high memory pressure. This chat starts automatically when memory pressure drops. You can also choose Start now in the chat.',
+  });
+  assert.ok(item && item.type === 'notice');
+  assert.equal(item.labelKey, 'Waiting for room: {reason}.');
+  assert.deepEqual(item.action, { key: 'prioritize' });
 });

@@ -80,7 +80,10 @@ function harness(opts: { typing?: boolean; where?: string[] } = {}) {
     remap.onKey(e);
     return stopped;
   };
-  return { sent, press, remap };
+  const advance = (ms: number) => {
+    now += ms;
+  };
+  return { sent, press, advance, remap };
 }
 
 test("the person's key sends the action's default key; the default key itself is stopped", () => {
@@ -171,4 +174,58 @@ test("clashes, withKeys, shownKeys and the menu's map", () => {
   assert.deepEqual(withKeys(pal, "", {}), { "t.palette": "" });
   assert.equal(typeof shownKeys("⌘K", {}), "string");
   assert.deepEqual(menuKeys({}), {});
+});
+
+test("flushing a held sequence prefix still blocks freed defaults", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    // 1. Rebound 2-step default sharing its first key (G T → G X): G T stays blocked on mismatch and after timeout flush.
+    setCustomKeys({ "t.todos": "G X" });
+    const h = harness();
+    assert.equal(h.press("G"), true);
+    assert.equal(h.press("T"), true, "freed G T must not leak after flushing held G");
+    assert.deepEqual(h.sent, ["G"]);
+    h.sent.length = 0;
+
+    assert.equal(h.press("G", 2000), true);
+    h.advance(900);
+    t.mock.timers.tick(900);
+    assert.deepEqual(h.sent, ["G"], "timeout flushes held G");
+    assert.equal(h.press("T", 50), true, "freed G T stays blocked right after timeout-flushed G");
+
+    // 2. Freed single-step default used as prefix of a custom sequence (E → E X, or E cleared + G T → E X).
+    setCustomKeys({ "t.archive": "E X" });
+    const h2 = harness();
+    assert.equal(h2.press("E"), true);
+    assert.equal(h2.press("J"), false, "non-matching key passes on");
+    assert.deepEqual(h2.sent, [], "freed E is not flushed on mismatch");
+    assert.equal(h2.press("E", 2000), true);
+    h2.advance(900);
+    t.mock.timers.tick(900);
+    assert.deepEqual(h2.sent, [], "freed E is not flushed on timeout");
+    assert.equal(h2.press("E", 2000), true);
+    assert.equal(h2.press("X"), true);
+    assert.deepEqual(h2.sent, ["E"], "matching E X still runs Archive");
+
+    // 3. When a page action still owns the prefix key, flushing keeps working on that page only.
+    setCustomKeys({ "t.new": "N", "t.todos": "C X" });
+    const inbox = harness({ where: ["inbox"] });
+    assert.equal(inbox.press("C"), true);
+    assert.equal(inbox.press("J"), false);
+    assert.deepEqual(inbox.sent, ["C"], "Inbox still uses C for New mail");
+    const home = harness();
+    assert.equal(home.press("C"), true);
+    assert.equal(home.press("J"), false);
+    assert.deepEqual(home.sent, [], "outside Inbox, freed C is suppressed on flush");
+
+    // 4. Holding the second key of a freed 2-step sequence (G T → ⇧T, E → T X): flushing T within 900ms suppresses it.
+    setCustomKeys({ "t.todos": "⇧T", "t.archive": "T X" });
+    const h3 = harness();
+    assert.equal(h3.press("G"), false);
+    assert.equal(h3.press("T"), true, "T held for T X");
+    assert.equal(h3.press("J"), false, "mismatch flushes held T, which completes freed G T");
+    assert.deepEqual(h3.sent, [], "flushed T is suppressed so freed G T cannot fire");
+  } finally {
+    setCustomKeys({});
+  }
 });

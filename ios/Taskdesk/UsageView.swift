@@ -409,7 +409,7 @@ struct AIModelsView: View {
         ScrollView {
             LazyVStack(spacing: 12) {
                 if let error {
-                    Label(error, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(Palette.danger)
+                    Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Palette.danger)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let note {
@@ -1721,26 +1721,12 @@ private struct ProviderEditFormView: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
                 }
 
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").font(.caption).foregroundStyle(Palette.inkMuted)
-                    TextField(tr("Search models or type an ID…"), text: $query)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .font(.subheadline)
-                        .onSubmit {
-                            if let cid = customId {
-                                selectedModels = ProviderModels.addCustom(selectedModels, raw: cid)
-                                query = ""
-                            }
-                        }
-                    if !query.isEmpty {
-                        Button { query = "" } label: {
-                            Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(Palette.inkMuted)
-                        }
-                        .accessibilityLabel(tr("Clear"))
+                SearchField(text: $query, prompt: tr("Search models, or type an ID")) {
+                    if let cid = customId {
+                        selectedModels = ProviderModels.addCustom(selectedModels, raw: cid)
+                        query = ""
                     }
                 }
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
 
                 if modelsLoading && catalog.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -1763,9 +1749,9 @@ private struct ProviderEditFormView: View {
                                             .opacity(opt.selected ? 1 : 0)
                                             .frame(width: 16)
                                         VStack(alignment: .leading, spacing: 1) {
-                                            Text(opt.label).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
+                                            Text(opt.label, highlighting: query).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
                                             if showId {
-                                                Text(opt.id).font(.caption2.monospaced()).foregroundStyle(Palette.inkMuted).lineLimit(1)
+                                                Text(opt.id, highlighting: query).font(.caption2.monospaced()).foregroundStyle(Palette.inkMuted).lineLimit(1)
                                             }
                                         }
                                         Spacer(minLength: 0)
@@ -1792,12 +1778,14 @@ private struct ProviderEditFormView: View {
                                 .buttonStyle(.plain)
                             }
                             if filtered.isEmpty && customId == nil {
-                                Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                     ? tr("Type a model ID above to add one.")
-                                     : tr("No matching models."))
-                                    .font(.caption).foregroundStyle(Palette.inkMuted)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(10)
+                                if SearchMatch.terms(query).isEmpty {
+                                    Text(tr("Type a model ID above to add one."))
+                                        .font(.caption).foregroundStyle(Palette.inkMuted)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(10)
+                                } else {
+                                    SearchEmptyView(query: query, things: tr("models")) { query = "" }
+                                }
                             }
                         }
                     }
@@ -2117,7 +2105,7 @@ struct AccountSwitchView: View {
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
                     }
                     if let error {
-                        Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Palette.danger)
+                        Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Palette.danger)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
                     }
                     if accounts == nil && error == nil {

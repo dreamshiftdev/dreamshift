@@ -16,12 +16,11 @@ import { isServerMode } from './mode.ts';
 import { isMine } from './team.ts';
 import { JobButtons, pausedTip } from './jobs.tsx';
 import { ArtifactsPanel } from './Artifacts.tsx';
-import { WorkPanel } from './WorkList.tsx';
 import { showPlan } from './plan.ts';
 import { StepsPanel } from './Steps.tsx';
 import { t, uiLocale, useT } from './i18n.ts';
-import { cronText } from './cron.ts';
-export { cronText };
+import { cronText, nextRunText } from './cron.ts';
+export { cronText, nextRunText };
 import { contextPct, loadFolded, loadOrder, moveBy, moveTo, saveFolded, saveOrder, type SectionId, toggleFold } from './panelorder.ts';
 import { Dot, Empty, Progress, Segmented, Badge, Button, IconButton, Skeleton } from "./ui.tsx";
 
@@ -559,7 +558,7 @@ export function Panel({ task, events, info, onConnectors, onPreview, fullContext
       {showPlan(steps) && <StepsPanel plan={steps} live={!!task.busy} />}
       <Movable
         sections={{
-          work: task.bot && !task.channel ? <WorkPanel key={`w${task.id}`} task={task} /> : <Scheduled task={task} />,
+          work: <Scheduled task={task} />,
           linear: <LinearRows key={`i${task.id}`} issues={linear} />,
           outputs: outputs.length > 0 && (
             <section>
@@ -584,17 +583,6 @@ export function Panel({ task, events, info, onConnectors, onPreview, fullContext
       />
     </aside>
   );
-}
-
-/** "in 5 min", "in 3h", "tomorrow 09:00": the next run of a scheduled job. */
-export function nextRunText(at: number, now = Date.now()) {
-  const left = at - now;
-  if (left <= 60_000) return t('now');
-  if (left < 3600_000) return t('in {n} min', { n: Math.round(left / 60_000) });
-  const d = new Date(at);
-  const time = d.toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit', hour12: false });
-  if (left < 12 * 3600_000) return t('at {time}', { time });
-  return `${d.toLocaleDateString(uiLocale() ?? [], { weekday: 'short', day: 'numeric', month: 'short' })} ${time}`;
 }
 
 /** A short name for a job: its prompt up to the first "run." or sentence end. */

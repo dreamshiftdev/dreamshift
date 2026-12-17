@@ -28,6 +28,7 @@ import { getSettings, saveSettings } from './settings.ts';
 import { isMultiplayer, listPeople } from './people.ts';
 import { isServer } from './mode.ts';
 import { getProvider } from './providers.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export const SCHEMA = 'taskdesk.bug-report/1';
 export const DEFAULT_REPORT_URL = 'https://reports.taskdesk.dev/api/taskdesk-reports';
@@ -92,8 +93,9 @@ const OCTET = '(?:25[0-5]|2[0-4]\\d|[01]?\\d\\d?)';
 const IPV4 = new RegExp(`(?<![A-Za-z0-9.])(?<![A-Za-z]/)(?:${OCTET}\\.){3}${OCTET}(?!\\.?[A-Za-z0-9])`, 'g');
 const IPV6 = /(?<![A-Za-z0-9:.])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![\w:])|(?<![A-Za-z0-9:.])(?:[0-9a-f]{1,4}:){1,6}:[0-9a-f]{0,4}(?::[0-9a-f]{1,4}){0,5}(?![\w:])/gi;
 /** A Windows home folder (C:\Users\<name>, d:/users/<name>, or JSON-escaped with doubled backslashes) or a WSL home
- *  seen from Windows (\\wsl.localhost\<distro>\home\<name>, \\wsl$\…): the drive or share goes too, so only ~ is left. */
-const WINDOWS_HOME = /\b[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+[^\\/\s'"]+|\\{2,}wsl(?:\.localhost|\$)\\+[^\\\s'"]+\\+home\\+[^\\\s'"]+/gi;
+ *  seen from Windows (\\wsl.localhost\<distro>\home\<name>, \\wsl$\…): the drive or share goes too, so only ~ is left.
+ *  A name may have spaces (a local account made with a full name, "Alice Smith") when a folder follows it. */
+const WINDOWS_HOME = /\b[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+(?:[^\\/\s'"]+(?: [^\\/\s'":]+){1,3}(?=[\\/])|[^\\/\s'"]+)|\\{2,}wsl(?:\.localhost|\$)\\+[^\\\s'"]+\\+home\\+[^\\\s'"]+/gi;
 const URL_PASSWORD = /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^:\s/@"']*:)(?!\[secret\])([^\s/@"']+)@/g;
 const AUTH_SCHEME = /\b((?:[Bb]earer|Basic)\s+)(?!\[secret\])([^\s"',;]{8,})/g;
 // A name that ends in _PWD / -PWD (MYSQL_PWD) is a password; a plain PWD or OLDPWD is the shell's folder.
@@ -375,9 +377,9 @@ export function buildReport(input: BuildInput): Report {
     created_at: new Date(now).toISOString(),
     kind: input.kind === 'idea' ? 'idea' : 'bug',
     source: input.source ?? 'manual',
-    text: m((input.text ?? '').trim()).slice(0, TEXT_MAX),
+    text: clip(m((input.text ?? '').trim()), TEXT_MAX),
   };
-  if (input.summary?.trim()) report.summary = m(input.summary.trim()).slice(0, 500);
+  if (input.summary?.trim()) report.summary = clip(m(input.summary.trim()), 500);
   const contact = input.contact?.trim();
   if (contact && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(contact) && contact.length <= 254) report.contact = contact;
   if (include.system) {
@@ -396,7 +398,7 @@ export function buildReport(input: BuildInput): Report {
       status: task.status,
       pending: task.pending ?? null,
       age_min: Math.round((now - task.createdAt) / 60_000),
-      ...(include.errors && lastError ? { error: m(lastError.text).slice(0, 4000) } : {}),
+      ...(include.errors && lastError ? { error: clip(m(lastError.text), 4000) } : {}),
       ...(include.steps ? { steps: trailOf(events, 40, m) } : {}),
     };
   }
@@ -448,7 +450,7 @@ export const reportsOf = (person: string | null) =>
   listStored()
     .filter((s) => (s.person ?? null) === (person ?? null) && s.status !== 'offered' && s.status !== 'declined')
     .slice(0, 30)
-    .map((s) => ({ id: s.id, at: s.at, kind: s.report.kind, source: s.report.source, status: s.status, text: s.report.text.slice(0, 140), summary: s.report.summary?.slice(0, 140) ?? null, task: s.task ?? null, githubTask: s.githubTask ?? null }));
+    .map((s) => ({ id: s.id, at: s.at, kind: s.report.kind, source: s.report.source, status: s.status, text: clip(s.report.text, 140), summary: s.report.summary ? clip(s.report.summary, 140) : null, task: s.task ?? null, githubTask: s.githubTask ?? null }));
 
 // ---------- sending ----------
 
@@ -558,7 +560,7 @@ export function offerReport(taskId: string, source: Exclude<ReportSource, 'manua
   offered.set(sig, now);
   const report = buildReport({ person, source, summary, task, kind: 'bug' });
   saveStored({ id: report.report_id, person, task: taskId, status: 'offered', at: now, tries: 0, report });
-  const short = summary.length > 220 ? `${summary.slice(0, 220)}…` : summary;
+  const short = summary.length > 220 ? `${clip(summary, 220)}…` : summary;
   addEvent(taskId, {
     kind: 'ask',
     question: 'Report this error to the Taskdesk team?',
@@ -588,8 +590,8 @@ export function offerDraft(taskId: string, kind: ReportKind, title: string, body
   const task = getTask(taskId);
   if (!task || task.incognito) return { ok: false, why: 'no task' };
   const known = knownWords();
-  const t = mask(title.replace(/\s+/g, ' ').trim(), known).slice(0, 200);
-  const b = mask(body.trim(), known).slice(0, TEXT_MAX);
+  const t = clip(mask(title.replace(/\s+/g, ' ').trim(), known), 200);
+  const b = clip(mask(body.trim(), known), TEXT_MAX);
   if (!t) return { ok: false, why: 'title: the issue title' };
   if (!b) return { ok: false, why: 'text: the issue text in Markdown' };
   const person = task.owner ?? null;
@@ -646,7 +648,7 @@ const firstLine = (s: string | undefined) => (s ?? '').split('\n').map((x) => x.
 export function issueOf(r: PreviewReport): { title: string; body: string } {
   const idea = r.kind === 'idea';
   const head = firstLine(r.text) || firstLine(r.summary) || (idea ? 'Idea' : 'Bug');
-  const title = head.length > 120 ? `${head.slice(0, 119)}…` : head;
+  const title = head.length > 120 ? `${clip(head, 119)}…` : head;
   const out: string[] = [];
   const section = (name: string, lines: (string | undefined | null | false)[], code = false) => {
     const l = lines.filter((x): x is string => !!x);
@@ -670,9 +672,10 @@ export function issueOf(r: PreviewReport): { title: string; body: string } {
 /** GitHub's "new issue" page with the title and body filled in. The address stays under GitHub's limit: the body is
  *  cut (with a note) when the address would get too long. */
 export function prefilledIssueUrl(repo: string, issue: { title: string; body: string }, max = 7000): string {
-  const base = `https://github.com/${repo}/issues/new?title=${encodeURIComponent(issue.title)}&body=`;
-  let body = issue.body;
+  // Half an emoji (a report kept from before, a cut below) makes encodeURIComponent throw: never into the address.
+  const base = `https://github.com/${repo}/issues/new?title=${encodeURIComponent(issue.title.toWellFormed())}&body=`;
+  let body = issue.body.toWellFormed();
   const note = '\n\n_(cut: the rest did not fit into the address)_';
-  while (body && base.length + encodeURIComponent(body).length > max) body = body.slice(0, Math.floor(body.length * 0.8));
-  return base + encodeURIComponent(body === issue.body ? body : body + note);
+  while (body && base.length + encodeURIComponent(body).length > max) body = clip(body, Math.floor(body.length * 0.8));
+  return base + encodeURIComponent(body === issue.body.toWellFormed() ? body : body + note);
 }

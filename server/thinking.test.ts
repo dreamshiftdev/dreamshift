@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './store.ts';
-import { THINK_MAX, capThought, thinkingEvent } from './thinking.ts';
+import { THINK_MAX, capThought, liveThought, runningThought, thinkingEvent } from './thinking.ts';
 import { THINKING_TOOL, toolArgs, toolItem } from '../web/toolitem.ts';
 
 const store = await import('./store.ts');
@@ -10,6 +10,17 @@ const { Updates } = await import('./antigravity.ts');
 const { thoughtText } = await import('./agentloop.ts');
 const { trailOf } = await import('./bugreport.ts');
 const { slimEvents } = await import('./mobile.ts');
+
+test('a thought that still runs is not a chat row; a finished one is', () => {
+  assert.equal(liveThought(runningThought()), true);
+  assert.equal(liveThought({ ...runningThought(), item: { type: 'reasoning', status: 'running' }, result: 'partial' }), true);
+  assert.equal(liveThought({ kind: 'tool', name: 'Thinking', act: 'think', running: true }), true, 'the phone says running while there is no result');
+  const done = thinkingEvent('Looked it up.', 3000)!;
+  assert.equal(liveThought(done), false);
+  assert.equal(liveThought(thinkingEvent('Ok.')!), false, 'a short finished thought stays');
+  assert.equal(liveThought({ ...runningThought(), status: 'interrupted' }), false);
+  assert.equal(liveThought({ kind: 'tool', name: 'Read', act: 'read', running: true }), false);
+});
 
 test('a thought is a step: "Thought for 3s" or "Thought", its text only opened, cut at the cap', () => {
   const ev = thinkingEvent('  Check the tests first.\n', 3200)!;
@@ -72,6 +83,25 @@ test("Codex: a reasoning item is a thinking step, timed from its start", () => {
   assert.equal(evs.length, 1, 'once per item; an empty one shows nothing');
   assert.equal(evs[0].result, '**Planning**\n\nRead the config.');
   assert.equal(evs[0].act, 'think');
+});
+
+test('Codex: a file change step runs until its item completes, then completes or fails', () => {
+  const t = store.createTask({ prompt: 'x', cwd: '/tmp', model: 'm' });
+  const ev = (type: string, item: unknown) => ({ type, item }) as never;
+  const row = (id: string) => (store.getEvents(t.id).find((e) => e.id === id) as Extract<ChatEvent, { kind: 'tool' }> | undefined)!;
+  const steps = new Map<string, string>();
+  const change = (id: string, status: string) => ({ id, type: 'file_change', status, changes: [{ path: 'a.ts', kind: 'update' }] });
+  // The app-server mapper gives a started fileChange the SDK's "completed" status; item.started is still running.
+  runner.handleCodexEvent(t.id, { id: 'codex' } as never, ev('item.started', change('fc1', 'completed')), {} as never, steps);
+  const first = store.getEvents(t.id).find((e) => e.kind === 'tool')!;
+  assert.deepEqual([row(first.id).status, row(first.id).isError], ['running', false]);
+  runner.handleCodexEvent(t.id, { id: 'codex' } as never, ev('item.completed', change('fc1', 'failed')), {} as never, steps);
+  assert.deepEqual([row(first.id).status, row(first.id).isError], ['failed', true]);
+  runner.handleCodexEvent(t.id, { id: 'codex' } as never, ev('item.started', change('fc2', 'completed')), {} as never, steps);
+  const second = store.getEvents(t.id).find((e) => e.kind === 'tool' && e.id !== first.id)!;
+  assert.equal(row(second.id).status, 'running');
+  runner.handleCodexEvent(t.id, { id: 'codex' } as never, ev('item.completed', change('fc2', 'completed')), {} as never, steps);
+  assert.deepEqual([row(second.id).status, row(second.id).isError], ['completed', false]);
 });
 
 test('ACP: thought chunks become one step before the text or step that follows', () => {
