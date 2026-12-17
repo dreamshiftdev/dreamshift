@@ -481,9 +481,9 @@ export function allowed(method: string, parts: string[]): boolean {
   // Tailscale pairing link (routes/mobile.ts, pairLink: the token of the person this phone's bearer token names, never
   // another's; agents never reach this listener and pairLink refuses them anyway). Only GET; POST /api/mobile/token stays off.
   if (parts[1] === 'mobile' && parts.length === 3 && parts[2] === 'pair') return method === 'GET';
-  // Settings › Environments › Load: the last 1 to 30 days of this server's (or the person's paired computer's)
-  // one-minute samples, read only (routes/system.ts). The rest of /api/system (fixes, folders) stays on the computer.
-  if (parts[1] === 'system' && parts.length === 3 && parts[2] === 'history') return method === 'GET';
+  // System health notice (GET /api/system, POST /api/system/fix — routes/system.ts lets only an admin start a fix)
+  // and Settings › Environments › Load (GET /api/system/history, read only).
+  if (parts[1] === 'system') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && ((parts[2] === 'history' && method === 'GET') || (parts[2] === 'fix' && method === 'POST')));
   if (parts[1] === 'mesh') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'shares' && method === 'GET') || (parts.length === 3 && (parts[2] === 'join' || parts[2] === 'shares') && method === 'POST') || (parts.length === 4 && (parts[2] === 'devices' || parts[2] === 'shares') && method === 'DELETE') || (parts.length === 5 && parts[2] === 'devices' && parts[4] === 'rename' && method === 'POST');
   // Settings › AI providers › Preferred AI model: the model new tasks start on, or Automatic (routes/accounts.ts).
   if (parts[1] === 'use' && parts.length === 2) return method === 'POST';

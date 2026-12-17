@@ -239,6 +239,9 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(newTask) { if (!newTask) newTaskProject = null }
                 var projectPage by rememberSaveable { mutableStateOf<String?>(null) }
                 val projectsInfo by store.projects.collectAsState()
+                val systemStatus by store.system.collectAsState()
+                val systemHiddenDay by store.systemHiddenDay.collectAsState()
+                val fixingSystem by store.fixingSystem.collectAsState()
                 val foldedProjects by store.foldedProjects.collectAsState()
                 val archiveSearchResults by store.archiveSearchResults.collectAsState()
                 val archiveSearchMore by store.archiveSearchMore.collectAsState()
@@ -420,6 +423,10 @@ class MainActivity : ComponentActivity() {
                         onRemindAt = store::remindRow,
                         pick = pick,
                         tailscaleNotice = ServerInfo.tailscaleNotice(pairing?.overTailscale == true),
+                        systemNotice = systemStatus?.takeIf { it.hasProblem && (!it.canHide || systemHiddenDay != Store.localDay()) },
+                        fixingSystem = fixingSystem,
+                        onFixSystem = if (!Viewer.of(listMe).shared || me?.admin == true) store::fixSystem else null,
+                        onHideSystem = store::hideSystemNotice,
                         // Two servers or more: the current one's name in the top bar, with the others to switch to.
                         servers = if (pick == null && servers.size >= 2) dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }) else null,
                         projects = projectsInfo, foldedProjects = foldedProjects, onFoldProject = store::toggleProject, onSort = store::setListSort,

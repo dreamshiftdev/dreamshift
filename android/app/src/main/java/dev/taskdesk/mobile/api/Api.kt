@@ -342,6 +342,10 @@ class Api(private val pairing: Pairing) {
     suspend fun meshJoin(kind: String): MeshJoin = json.decodeFromString(MeshJoin.serializer(), send("/api/mesh/join", "POST", mapOf("kind" to kind)))
     suspend fun meshRemove(id: String) { send("/api/mesh/devices/$id", "DELETE") }
     suspend fun meshRename(id: String, name: String) { send("/api/mesh/devices/$id/rename", "POST", mapOf("name" to name)) }
+    /** Server health (GET /api/system): disk, memory and CPU warning status. */
+    suspend fun system(): SystemStatus = json.decodeFromString(SystemStatus.serializer(), send("/api/system"))
+    /** Starts or opens the agent chat that frees up disk, memory or CPU (POST /api/system/fix). */
+    suspend fun fixSystem(): TaskItem = json.decodeFromString(TaskItem.serializer(), send("/api/system/fix", "POST", emptyMap<String, Any?>()))
     /** Settings › Environments › Load: `computer` for the paired computer's history. */
     suspend fun loadHistory(days: Int, computer: Boolean): LoadHistory =
         json.decodeFromString(LoadHistory.serializer(), send("/api/system/history?days=$days" + if (computer) "&machine=computer" else ""))

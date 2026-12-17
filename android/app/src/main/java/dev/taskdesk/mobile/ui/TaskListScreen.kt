@@ -230,6 +230,11 @@ fun TaskListScreen(
     /** Transition banner (ServerInfo.tailscaleNotice): the pairing is over Tailscale; null: none. Remove with the
      *  Tailscale code (TAS-298). */
     tailscaleNotice: String? = null,
+    /** Server health warning notice (GET /api/system, web/App.tsx SystemLine); null when healthy or hidden until tomorrow. */
+    systemNotice: dev.taskdesk.mobile.api.SystemStatus? = null,
+    fixingSystem: Boolean = false,
+    onFixSystem: (() -> Unit)? = null,
+    onHideSystem: (() -> Unit)? = null,
     /** Two saved servers or more: the current one's name under the title, a tap lists them to switch (or add one). */
     servers: ServerChoice? = null,
     /** The person's projects (Projects.kt): while they sort by projects, the rows go under a heading per project. */
@@ -392,6 +397,16 @@ fun TaskListScreen(
                         Text(w.label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
                     }
                 }
+            }
+            if (pick == null && systemNotice != null) {
+                val fixTask = tasks.firstOrNull { it.systemFix == true && it.status != "archived" }
+                SystemNoticeBanner(
+                    sys = systemNotice,
+                    fixTask = fixTask,
+                    fixing = fixingSystem,
+                    onFix = if (fixTask != null) ({ onOpen(fixTask.id) }) else onFixSystem,
+                    onHide = if (systemNotice.canHide) onHideSystem else null,
+                )
             }
             if (pick == null && tailscaleNotice != null) TailscaleNote(tailscaleNotice)
             // The first read after coming to the front (the iPhone's "Updating…"), else offline or the last error.
@@ -854,6 +869,70 @@ private fun ViewTiles(tiles: List<ViewTile>, onSegment: (Segment) -> Unit) {
 @Composable
 internal fun TailscaleNote(text: String) {
     Text(text, color = LocalPalette.current.inkMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+}
+
+/** Server health warning banner above the task list (matches web/App.tsx SystemLine and iOS SystemNoticeBanner).
+ *  Hides until the next calendar day via `onHide`; "Disk full: cannot save" never hides (`onHide == null`). */
+@Composable
+private fun SystemNoticeBanner(
+    sys: dev.taskdesk.mobile.api.SystemStatus,
+    fixTask: TaskItem?,
+    fixing: Boolean,
+    onFix: (() -> Unit)?,
+    onHide: (() -> Unit)?,
+) {
+    val p = LocalPalette.current
+    fun gb(bytes: Double): String {
+        val g = bytes / 1_073_741_824.0
+        return if (g >= 100) String.format(java.util.Locale.US, "%.0f GB", g) else String.format(java.util.Locale.US, "%.1f GB", g)
+    }
+    val diskBad = sys.low || !sys.saveError.isNullOrEmpty()
+    val title = listOfNotNull(
+        if (!sys.saveError.isNullOrEmpty()) tr("Disk full: cannot save") else if (sys.low) tr("Disk almost full") else null,
+        if (sys.memLow) tr("Memory almost full") else null,
+        if (sys.cpuHigh) tr("CPU busy for a minute") else null,
+    ).joinToString(" · ")
+    val meta = listOfNotNull(
+        if (diskBad) tr("{free} free of {total}", "free" to gb(sys.free), "total" to gb(sys.total)) else null,
+        if (sys.memLow) tr("{used} of {total} used", "used" to gb(sys.memUsed), "total" to gb(sys.memTotal)) else null,
+        if (sys.cpuHigh) tr("CPU {n}% over the last minute", "n" to kotlin.math.round(sys.cpuAvg).toInt()) else null,
+        fixTask?.let { if (it.status == "working") tr("An agent is on it") else tr("An agent waits for you") },
+    ).joinToString(" · ")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(p.dangerSoft)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = p.danger, style = MaterialTheme.typography.labelLarge)
+            if (meta.isNotEmpty()) Text(meta, color = p.danger.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
+        }
+        if (onFix != null) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .border(1.dp, p.danger, RoundedCornerShape(6.dp))
+                    .clickable(enabled = !fixing, role = Role.Button, onClick = onFix)
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    if (fixTask != null) tr("Open") else if (fixing) tr("Starting…") else tr("Fix it"),
+                    color = p.danger,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+        if (onHide != null) {
+            IconButton(onClick = onHide, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = tr("Hide until tomorrow"), tint = p.danger.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
+            }
+        }
+    }
 }
 
 /** The task list as "Share to…" (SharePickerScreen.kt): what was shared on top, New task (`onNew`), Close. */

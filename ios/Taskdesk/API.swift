@@ -161,6 +161,8 @@ struct TaskItem: Codable, Identifiable, Equatable {
     }
     /// A Bot's work list (web/worklist.ts): its one-off work, Backlog · In progress · Done; the routines are `workflow`.
     var work: [WorkItem]?
+    /// Started from the system health notice ("Fix it", POST /api/system/fix).
+    var systemFix: Bool?
     /// The pages an agent opened in the local browser (`ui` open_local_browser), newest first (LocalBrowser.swift).
     var localBrowserPages: [TaskPreview]?
     /// Legacy key from servers before `localBrowserPages`; kept so older servers still decode.
@@ -815,6 +817,24 @@ struct MeshShareItem: Decodable, Identifiable, Equatable { var id: String; var p
 struct MeshShareMade: Decodable { var share: Share; struct Share: Decodable { var id: String } }
 /// POST /api/mesh/join: the one-time code (valid once, until `expires`).
 struct MeshJoin: Decodable { var code: String; var expires: String }
+
+/// Server health (GET /api/system, server/system.ts; web/api.ts SystemStatus).
+struct SystemStatus: Decodable, Equatable {
+    var free: Double
+    var total: Double
+    var low: Bool
+    var saveError: String?
+    var cpu: Double
+    var cpuAvg: Double
+    var cpuHigh: Bool
+    var memUsed: Double
+    var memTotal: Double
+    var memLow: Bool
+
+    var hasProblem: Bool { low || !(saveError ?? "").isEmpty || memLow || cpuHigh }
+    /// "Disk full: cannot save" never hides.
+    var canHide: Bool { (saveError ?? "").isEmpty }
+}
 
 /// Settings › Environments › Load (GET /api/system/history, server/loadhistory.ts; web/Load.tsx's LoadHistory): the
 /// last 1, 7 or 30 days of one-minute samples as chart buckets, the stats and the verdict.
@@ -2065,6 +2085,14 @@ struct API {
     }
     /// `kind`: "desktop" (a code to paste into the desktop app) or "phone" (a QR code another phone app scans).
     func meshJoin(_ kind: String) async throws -> MeshJoin { try JSONDecoder().decode(MeshJoin.self, from: await send("/api/mesh/join", method: "POST", body: ["kind": kind], timeout: 20)) }
+    /// Server health (GET /api/system): disk, memory and CPU warning status.
+    func system() async throws -> SystemStatus {
+        try JSONDecoder().decode(SystemStatus.self, from: await send("/api/system", timeout: 10))
+    }
+    /// Starts or opens the agent chat that frees up disk, memory or CPU (POST /api/system/fix).
+    func fixSystem() async throws -> TaskItem {
+        try JSONDecoder().decode(TaskItem.self, from: await send("/api/system/fix", method: "POST", body: [:], timeout: 20))
+    }
     /// Settings › Environments › Load: `machine` "computer" for the paired computer's history.
     func loadHistory(days: Int, computer: Bool) async throws -> LoadHistory {
         try JSONDecoder().decode(LoadHistory.self, from: await send("/api/system/history?days=\(days)\(computer ? "&machine=computer" : "")", timeout: 20))

@@ -81,6 +81,8 @@ data class TaskItem(
     val createdAt: Double = 0.0,
     val channel: String? = null,
     val contextWindow: Int? = null,
+    /** Started from the system health notice ("Fix it", POST /api/system/fix). */
+    val systemFix: Boolean? = null,
 ) : ViewTask, PeopleTask, dev.taskdesk.mobile.ProjectChat {
     /** `to`: the person it is offered to; `from`: the owner who offered it; `at`: when (ms). */
     @Serializable data class OwnerOffer(val to: String = "", val from: String? = null, val at: Double? = null, val taken: Boolean? = null)
@@ -429,6 +431,24 @@ data class ChatEvent(
 @Serializable data class MeshDevice(val id: String = "", val name: String = "", val ip: String? = null, val online: Boolean = false, val lastSeen: String? = null, val place: String? = null, val kind: String? = null, val self: Boolean? = null)
 /** POST /api/mesh/join: a one-time code (valid once, until `expires`). */
 @Serializable data class MeshJoin(val code: String = "", val expires: String = "")
+/** Server health (GET /api/system, server/system.ts; web/api.ts SystemStatus). */
+@Serializable data class SystemStatus(
+    val free: Double = 0.0,
+    val total: Double = 0.0,
+    val low: Boolean = false,
+    val saveError: String? = null,
+    val cpu: Double = 0.0,
+    val cpuAvg: Double = 0.0,
+    val cpuHigh: Boolean = false,
+    val memUsed: Double = 0.0,
+    val memTotal: Double = 0.0,
+    val memLow: Boolean = false,
+) {
+    val hasProblem: Boolean get() = low || !saveError.isNullOrEmpty() || memLow || cpuHigh
+    /** "Disk full: cannot save" never hides. */
+    val canHide: Boolean get() = saveError.isNullOrEmpty()
+}
+
 /** Settings › Environments › Load (GET /api/system/history, server/loadhistory.ts; web/Load.tsx's LoadHistory): the last
  *  1, 7 or 30 days of one-minute samples as chart buckets, the stats and the verdict. */
 @Serializable data class LoadHistory(
