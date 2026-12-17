@@ -58,7 +58,7 @@ A forgotten note goes to `.trash/` (restore in Settings › Memory; the last 200
 
 Claude Code keeps memory of its own in `~/.claude/memory`, in `autoMemoryDirectory` and in every project's `~/.claude/projects/<project>/memory`. Taskdesk imports them into the store at start, every 6 hours, before every sync from the person's computer, and with Import the models' own memories (Settings › Memory, `POST /api/memory/import`), together with Codex's and Antigravity's (below):
 
-- a note that is new or changed since the last import comes in (`.imported.json` keeps what came in and which file each note came from); a note from a project's folder says which project in its `source` and is scoped to that folder (`project`, when the folder still exists), so it only shows there;
+- a note that is new or changed since the last import comes in (`.imported.json` keeps what came in and which file each note came from); an import that updates a note also updates its index line (keeping the line's title); a note from a project's folder says which project in its `source` and is scoped to that folder (`project`, when the folder still exists), so it only shows there;
 - two folders with a note of the same name (two projects' `user_role.md`) keep both: the second one comes in as `<name>--<project>`;
 - the newer copy wins when the store has the same name from the same place (the older one goes to the trash); a note the store forgot after it last changed stays forgotten;
 - a note with a secret (a key, token or password written out) never comes in: the store goes to every model, Claude Code's own folder only to Anthropic. `lint.secrets` names such notes in the store (Claude Code can write them natively), and the nightly run takes the secret out;
