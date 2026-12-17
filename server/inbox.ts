@@ -594,6 +594,16 @@ export function markMirrored(person: string | null, id: string, now = Date.now()
   save(person, data);
 }
 
+/** The conversation's snooze, set on its session as the same reminder (or removed with it). */
+export function snoozeSession(t: Pick<InboxThread, 'task' | 'snoozeUntil' | 'state'>) {
+  const task = t.task ? getTask(t.task) : undefined;
+  if (!task) return;
+  const until = t.snoozeUntil && t.snoozeUntil > Date.now() ? t.snoozeUntil : null;
+  if ((task.remindAt ?? null) === until) return;
+  if (until) updateTask(task.id, { remindAt: until, status: task.status === 'archived' ? 'input' : task.status });
+  else if (task.remindAt) updateTask(task.id, { remindAt: null });
+}
+
 /**
  * The Gmail inbox, mirrored: a conversation archived in Gmail is Done here, one moved back into the Gmail inbox opens
  * here again (a snooze ends with it), and read / unread follow Gmail. Not for a thread Taskdesk changed in Gmail a moment
@@ -616,13 +626,9 @@ export function applyMirror(person: string | null, sourceId: string, m: { inbox:
     const before = JSON.stringify([t.state, t.unread, t.snoozeUntil]);
     if (inbox.has(t.ext)) {
       if (t.state === 'done' || t.snoozeUntil) {
-        const snoozedUntil = t.snoozeUntil;
+        const snoozed = !!t.snoozeUntil;
         t.snoozeUntil = undefined;
-        // The snooze and its session's reminder are one: the mail back in the inbox ends both.
-        if (snoozedUntil && t.task) {
-          const task = getTask(t.task);
-          if (task?.remindAt === snoozedUntil) updateTask(task.id, { remindAt: null });
-        }
+        if (snoozed) snoozeSession(t); // the mail back in the inbox ends the session's reminder too (#4083)
         if (t.state === 'done') {
           t.state = t.draft ? 'draft' : 'needs';
           back.push(t);

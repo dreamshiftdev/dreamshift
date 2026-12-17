@@ -17,7 +17,6 @@ process.env.TASKDESK_KIT_SECRETS = 'file';
 
 const inbox = await import('./inbox.ts');
 const store = await import('./store.ts');
-const routes = await import('./routes/inbox.ts');
 
 test('a snoozed thread back in the Gmail inbox clears its session reminder too', () => {
   const src = inbox.addSource(null, { channel: 'email', account: 'me@example.com', connector: 'google-mirror' }).source;
@@ -27,7 +26,7 @@ test('a snoozed thread back in the Gmail inbox clears its session reminder too',
   inbox.linkThreadTask(null, t.id, task.id);
   const until = Date.now() + 6 * 3600_000;
   const afterSnooze = inbox.updateThread(null, t.id, { snoozeUntil: until, state: 'done' }, 'person');
-  routes.snoozeSession(afterSnooze);
+  inbox.snoozeSession(afterSnooze);
   assert.equal(store.getTask(task.id)?.remindAt, until, 'snoozing sets the session reminder');
 
   const r = inbox.applyMirror(null, src.id, { inbox: ['mirror1'], unread: [], complete: true }, Date.now() + 1000);
