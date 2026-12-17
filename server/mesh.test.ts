@@ -365,6 +365,8 @@ test('renameDevice: person can rename their own mesh device; removing clears the
   assert.equal(customDeviceName(alice, '2'), null);
   assert.deepEqual(await renameDevice(alice, '2', '   '), { ok: false, status: 400, error: 'The name is empty.' });
   assert.equal((await renameDevice(bob, '2', 'Not Bob')).ok, false, 'cannot rename another person’s device');
+  assert.equal((await renameDevice(aliceAgent, '2', 'By agent')).ok, false, 'an agent cannot rename a device');
+  assert.equal(customDeviceName(alice, '2'), null);
   assert.deepEqual(await renameDevice(alice, '2', '  Work MacBook  '), { ok: true, name: 'Work MacBook' });
   assert.equal(customDeviceName(alice, '2'), 'Work MacBook');
   assert.equal(customDeviceName(bob, '2'), null);
