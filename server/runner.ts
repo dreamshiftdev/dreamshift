@@ -1345,7 +1345,7 @@ type Run = {
   /** The turn is only the person's `/compact`: when it fails there is no work to go on with (settleTurn). A message that
    *  comes while it runs makes it an ordinary turn. */
   compactOnly?: boolean;
-  /** Taskdesk's own loop: the session file and the message it put in there before the model read it (settleTurn). */
+  /** Dreamshift's own loop: the session file and the message it put in there before the model read it (settleTurn). */
   loopMessage?: { file: string; text: string };
 };
 const running = new Map<string, Run>();

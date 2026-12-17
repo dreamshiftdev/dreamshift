@@ -298,7 +298,7 @@ test('re-import and move keep fields the source lacks, while manual clear remove
   assert.equal(pw.revealItem(P, v.slug, id).notes, undefined);
 });
 
-test('keep in sync: a password changed in Taskdesk stays until that field changes in the connected vault', async () => {
+test('keep in sync: a password changed in Dreamshift stays until that field changes in the connected vault', async () => {
   const { _setManager } = await import('./pwmanagers.ts');
   const meta = { id: 'a'.repeat(26), title: 'Shop', hosts: ['shop.example.com'] };
   const secrets: Record<string, string> = { username: 'ann', password: 'old' };

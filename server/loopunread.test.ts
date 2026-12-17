@@ -1,4 +1,4 @@
-// Taskdesk's own loop puts a message into its session before the model is asked. When that call fails, the message waits
+// Dreamshift's own loop puts a message into its session before the model is asked. When that call fails, the message waits
 // for the next turn (#3033) and must not stay in the session too: the agent read it again with every try, and still
 // read it after the person deleted it.
 import { after, test } from 'node:test';
@@ -22,7 +22,7 @@ let status = 200;
 let usage = true;
 /** Calls that still work before `status` counts. */
 let fine = 0;
-/** The person's and Taskdesk's messages in the last request the model answered. */
+/** The person's and Dreamshift's messages in the last request the model answered. */
 let read = '';
 const model = http.createServer((q, res) => {
   let body = '';
