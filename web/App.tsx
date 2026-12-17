@@ -4829,6 +4829,17 @@ export function App() {
     if (t) setSide(false);
     setPanel(!panel || besideSettings || side);
   }, [changePanel, panel, besideSettings, side, setPanel]);
+  const openBotGoal = useCallback((goalId: string) => {
+    const t = openTaskRef.current;
+    if (t && panelOpenRef.current) {
+      changePanel(t, hidePanel);
+      setLauncher(false);
+    }
+    if (t) setSide(false);
+    setSettings(null);
+    setBotInitialView({ view: "goal", param: goalId, nonce: Date.now() });
+    setPanel(true);
+  }, [changePanel, setPanel]);
   // The agent's `ui` panel action: the open task's Details tab on or off.
   const uiPanelRef = useRef((show: boolean) => void show);
   uiPanelRef.current = (show: boolean) => {
@@ -7875,6 +7886,7 @@ export function App() {
       key={task.id}
       task={botTask ?? task}
       onBotDetails={botId ? togglePanel : undefined}
+      onOpenBotGoal={botId ? openBotGoal : undefined}
       botDetailsExpanded={!!botId && (wideDetails ? detailsShown : panel)}
       setupSession={setupTaskOpen}
       events={events[task.id]}

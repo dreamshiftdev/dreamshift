@@ -849,12 +849,10 @@
 .bot-chat-graph-inner { max-width: var(--w-read); margin-inline: auto; padding: 10px var(--chat-gutter) 2px; }
 .bot-chat-graph-tile { position: relative; width: 100%; }
 .bot-chat-graph-tile .bento-go { right: 38px; }
-.bot-chat-graph-tile [aria-expanded=true] .bento-go svg { rotate: 180deg; }
 .bot-chat-graph-tile .bento-g-name { padding-right: 52px; }
 .bot-chat-graph-tile .bento-nav:hover { transform: none; }
 .bot-chat-graph-hide { position: absolute; top: 4px; right: 4px; }
 .bot-chat-graph-select { display: flex; width: fit-content; max-width: 100%; margin: 0 auto 6px; }
-.bot-chat-graph-detail[data-slot=card] { margin-top: 8px; }
 
 .bento-tile.bento-allgoals {
   flex-direction: row;

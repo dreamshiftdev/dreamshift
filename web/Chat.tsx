@@ -1770,6 +1770,7 @@ export function Chat(props: {
   /** Shown right under the header: channel tiles, schedule or side chats. */
   top?: ReactNode | (() => ReactNode);
   onBotDetails?: () => void;
+  onOpenBotGoal?: (goalId: string) => void;
   botDetailsExpanded?: boolean;
   /** A side chat in the side panel's Side chat tab (App.tsx): no header (the tab strip above names it), its own reply
    *  box, and the app's chat keys only while the person works in it (chatowner.ts). */
@@ -3244,7 +3245,7 @@ export function Chat(props: {
         </div>
       </header>}
       {handoverOpen && <TaskHandoverDialog task={task} onClose={() => setHandoverOpen(false)} />}
-      {showGoal && <ChatGraph key={task.id} task={task} graph={graph} />}
+      {showGoal && <ChatGraph key={task.id} task={task} graph={graph} onOpen={props.onOpenBotGoal} />}
       {!embedded && (typeof props.top === "function" ? props.top() : props.top)}
 
       <div className="chat-row">
