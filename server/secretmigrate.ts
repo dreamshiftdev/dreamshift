@@ -25,7 +25,7 @@ import { kitJson, kitText } from './kit.ts';
 import { caps } from './mode.ts';
 import { OWN_SERVICES, envSecrets } from './secrets.ts';
 import { purgeSecretsOf } from './pwstore.ts';
-import { getPerson } from './people.ts';
+import { getPerson, onPeopleReloaded } from './people.ts';
 import { providerKeyNames, readProviderKey } from './tokenstore.ts';
 import { dropLocalCopy, keychainRead, keychainWrite, localValues, secretBackend } from '../kit/lib/secrets.mjs';
 import { parseLink } from '../kit/lib/vaultlink.mjs';
@@ -133,9 +133,13 @@ export function startSecretMoves(port: number, delayMs = 20_000) {
       console.log(`[secrets] kit link: ${(e as Error).message}`);
     }
   } else {
-    void (async () => {
-      for (const p of listPeople()) await ensurePersonLink(p, port).catch((e) => console.log(`[secrets] ${p.id}: kit link: ${(e as Error).message}`));
-    })();
+    const link = (people: Person[]) =>
+      void (async () => {
+        for (const p of people) await ensurePersonLink(p, port).catch((e) => console.log(`[secrets] ${p.id}: kit link: ${(e as Error).message}`));
+      })();
+    link(listPeople());
+    // A person added while the service runs (Settings › Team): their kit gets its link now, not at the next start.
+    onPeopleReloaded(() => link(listPeople().filter((p) => !kitKeyHash(p.id))));
   }
   if (process.env.TASKDESK_SECRETS_MOVE === 'off') return;
   const t = setTimeout(() => {

@@ -326,3 +326,24 @@ test('Taskdesk\'s own services never become secrets; ones an earlier move put th
   assert.ok(!fs.readFileSync(path.join(data, 'passwords', 'ann', `${v.slug}.json`), 'utf8').includes('taskdesk-claude-tokens'), 'gone for good, not archived');
   assert.ok(s.findSecret('ann', 'LINEAR_API_KEY'), 'other secrets stay');
 });
+
+test('a person added while the service runs gets their kit link at once, not at the next start', async () => {
+  const mig = await import('./secretmigrate.ts');
+  const people = await import('./people.ts');
+  const { until } = await import('./testuntil.ts');
+  // A stand-in for sudo and the run-as wrapper: logs each kit run and answers like a kit without a link.
+  const log = path.join(data, 'kit-runs.log');
+  const sudo = path.join(data, 'fake-sudo');
+  fs.writeFileSync(sudo, `#!/bin/sh\necho "$*" >> ${log}\ncat >/dev/null\necho ""\n`, { mode: 0o755 });
+  Object.assign(process.env, { TASKDESK_RUNAS_SUDO: sudo, TASKDESK_KIT_LINK: 'on', TASKDESK_SECRETS_MOVE: 'off' });
+  try {
+    mig.startSecretMoves(5270);
+    // Settings › Team › Add: root writes cara into people.json, the service reads it again (invites.ts syncAddStatus).
+    fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('ann'), person('bob'), person('cara')] }));
+    assert.equal(people.reloadPeopleLive(), true);
+    await until('cara\'s kit gets its link', () => fs.existsSync(log) && / td-cara .*secret link --stdin/.test(fs.readFileSync(log, 'utf8')));
+    assert.ok(kl.kitKeyHash('cara'));
+  } finally {
+    for (const k of ['TASKDESK_RUNAS_SUDO', 'TASKDESK_KIT_LINK', 'TASKDESK_SECRETS_MOVE']) delete process.env[k];
+  }
+});

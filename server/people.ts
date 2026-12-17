@@ -155,6 +155,13 @@ export function reloadPeopleLive(): boolean {
   const next = load();
   if (state?.multiplayer && (!next.multiplayer || next.people.length === 0)) return false;
   state = next;
+  for (const fn of reloadedHooks) {
+    try {
+      fn();
+    } catch (e) {
+      console.error(`taskdesk: after reloading people: ${(e as Error).message}`);
+    }
+  }
   return true;
 }
 
@@ -234,6 +241,12 @@ export function setAdmin(id: PersonId, admin: boolean): Person | null {
     writePeopleFile(data);
   }
   return getPerson(id) ?? null;
+}
+
+/** Called after reloadPeopleLive reads a new people.json (secretmigrate.ts links the kit of an added person). */
+const reloadedHooks: (() => void)[] = [];
+export function onPeopleReloaded(fn: () => void): void {
+  reloadedHooks.push(fn);
 }
 
 /** Called with the id of a person just taken out of people.json (index.ts closes their open app windows). */
