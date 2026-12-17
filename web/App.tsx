@@ -3148,11 +3148,15 @@ export function App() {
   const [botPanel, setBotPanel] = useState<{ id: string; open: boolean } | null>(null);
   const [botInitialView, setBotInitialView] = useState<{ view: BentoViewKind; param?: string; nonce: number } | null>(null);
   useEffect(() => setBotPanel(null), [botId]);
-  const panel = botId ? (botPanel?.id === botId ? botPanel.open : wideDetails) : taskPanel;
+  const [detailSheet, setDetailSheet] = useState<string | null>(null);
+  const dockedDetails = wideDetails && !phone;
+  const panel = botId ? (botPanel?.id === botId ? botPanel.open : wideDetails) : dockedDetails ? taskPanel : detailSheet === task?.id;
   const setPanel = useCallback((show: boolean) => {
     if (botId) setBotPanel({ id: botId, open: show });
-    else setTaskPanel(show);
-  }, [botId]);
+    else if (dockedDetails) setTaskPanel(show);
+    else setDetailSheet(show ? task?.id ?? null : null);
+  }, [botId, dockedDetails, task?.id]);
+  useEffect(() => setDetailSheet(null), [task?.id]);
   // The open task's handlers act on it unless they get another one (the side chat in the side panel).
   const selTask = task;
   // An Inbox thread's session shows beside the thread: its chat is one of the chats App draws for (watchChats).
@@ -4694,6 +4698,8 @@ export function App() {
   // Details is a column of its own, shown while the tabbed side panel is closed (either one, never both): opening the
   // side panel hides it, closing the side panel brings it back while Details is on (`panel`, ⌘\\).
   const detailsShown = !!task && !creating && panel && panelOpen === null && wideDetails && !setupTaskOpen && !phone && !taskThread;
+  const showDetailSheet = !dockedDetails && !botId && !!task && panel && panelOpen === null && !besideSettings &&
+    !todosShown && !creating && !setupTaskOpen && !taskThread && (!phone || phoneChat);
   // Details and background jobs need little room: the details panel's own width (and divider), where there is room.
   const panelNarrow = isNarrow(panelActive) && wideDetails;
   const panelActiveRef = useRef(panelActive);
@@ -5535,7 +5541,7 @@ export function App() {
           ]),
       {
         id: "panel",
-        label: detailsShown ? tr("Hide details") : tr("Show details"),
+        label: detailsShown || showDetailSheet ? tr("Hide details") : tr("Show details"),
         group: "View",
         keys: "⌘ \\",
         run: togglePanel,
@@ -6480,6 +6486,7 @@ export function App() {
     setCollapsedProjects,
     servers,
     detailsShown,
+    showDetailSheet,
     toggleSidePanel,
     openLauncher,
     openTool,
@@ -7928,7 +7935,7 @@ export function App() {
       onRetryLoad={() => loadEvents(task.id, true, true)}
       onOlder={(all) => loadOlder(task.id, all)}
       info={info[task.id] ?? null}
-      panelOpen={detailsShown}
+      panelOpen={detailsShown || showDetailSheet}
       composerRef={composerRef}
       composing={composing || phone}
       onOpenComposer={openComposer}
@@ -9558,14 +9565,26 @@ export function App() {
           ask={askGoal}
         />
       )}
-      {detailsHere && !botId && task && (
+      {(detailsHere || (showDetailSheet && !pageView)) && !botId && task && (
         <Panel
+          key={task.id}
           task={task}
           events={events[task.id]}
-          fullContext={fullContext}
           info={info[task.id] ?? null}
-          onConnectors={() => setConnectors(true)}
-          onPreview={(l) => setPreviewFor(task.id, l)}
+          sheet={showDetailSheet}
+          fullContext={fullContext}
+          onCompact={!task.incognito && providerCan(task.provider, "compact") && canDo(task, "model") ? () => compactTask(task) : undefined}
+          onClose={() => setPanel(false)}
+          onPreview={(link) => {
+            if (showDetailSheet) setPanel(false);
+            setPreviewFor(task.id, link);
+          }}
+          onOpenFile={!task.incognito && (!task.place || task.place === "mac") && canDo(task, "terminal") ? (path) => {
+            if (showDetailSheet) setPanel(false);
+            const tab = instanceOf(task.id, "files");
+            openInFiles(instKey(task.id, tab), path);
+            openTool(tab);
+          } : undefined}
         />
       )}
       {railHere && <SetupRail

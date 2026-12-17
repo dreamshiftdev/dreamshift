@@ -3207,18 +3207,6 @@ export function Chat(props: {
           )}
         </div>
         <div className="chat-actions">
-          {(() => {
-            const n = (task.subagents ?? []).filter((a) => a.status === "running").length;
-            return n > 0 && !props.panelOpen ? (
-              <Chip
-                className="sub-chip"
-                onClick={props.onTogglePanel}
-                data-tip={tr("Show subagents in the details panel · ⌘\\")}
-              >
-                <span className="td-shimmer-text">{n === 1 ? tr("{n} subagent", { n }) : tr("{n} subagents", { n })}</span>
-              </Chip>
-            ) : null;
-          })()}
           {props.onServerBrowser && (
             <IconButton className="phone-only" onClick={props.onServerBrowser} label={tr("Server browser")}>
               <I.server />
@@ -3232,8 +3220,9 @@ export function Chat(props: {
             {laterArchive("")}
           </div>
           {/* Details and the side panel take turns in the right column: both buttons always show (also in a narrow header). */}
-          <div className="panel-toggles">
+          <div className={`panel-toggles${props.onBotDetails ? "" : " normal-details-toggles"}`}>
             <IconButton
+              className="chat-details-toggle"
               on={!!props.panelOpen}
               onClick={props.onTogglePanel}
               tip={tr("Details panel · ⌘\\")}

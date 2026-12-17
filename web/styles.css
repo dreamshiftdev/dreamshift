@@ -700,8 +700,6 @@ body.pane-dragging iframe, body.pane-dragging webview, body.pane-dragging .bp-st
 .psub-toggle { font-size: var(--fs-xs); margin-top: 4px; }
 .pmore { display: block; font-size: var(--fs-xs); margin-top: 6px; color: var(--ink-muted); }
 .pmore:hover { color: var(--ink); }
-.sub-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--live) 12%, transparent); color: var(--ink); font-size: var(--fs-xs); cursor: pointer; }
-.sub-chip:hover { background: color-mix(in srgb, var(--live) 20%, transparent); }
 .msg-user .media { margin-top: 8px; }
 .msg-user .media-item video, .msg-user .media-thumb { max-width: 360px; width: auto; }
 .msg-user .media-thumb img { max-height: 260px; width: auto; max-width: 100%; }
