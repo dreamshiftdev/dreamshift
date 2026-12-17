@@ -20,7 +20,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { Readable } from 'node:stream'
 import { GATEWAY_TOKEN, asksFirst, offForAgents, secretsOf } from './connectors.mjs'
-import { BIN, CONFIG_DIR, NODE, fill, readJson, writeJson } from './util.mjs'
+import { BIN, CONFIG_DIR, HOME, NODE, fill, readJson, writeJson } from './util.mjs'
 import { dropGrantFiles, grantDir, grantEnv, grantOf, isLoopback, readCache, readOnlyTool, writeCache } from './protected.mjs'
 import { signinState } from './signin.mjs'
 import { defOf, exportCred } from './credseal.mjs'
@@ -55,6 +55,28 @@ export function gatewayPort({ flag, env = process.env.TASKDESK_KIT_GATEWAY_PORT 
 }
 /** The gateway's own login store, in a person's folder (the kit's CONFIG_DIR when TASKDESK_KIT_HOME points there). */
 export const LOGINS = path.join(CONFIG_DIR, 'gateway-logins.json')
+
+/** An object file a caller is about to rewrite. No file is {}. A file that does not parse throws, so one bad
+ *  byte cannot replace every saved sign-in with the one just written. */
+function readObjectForWrite(file) {
+  let text
+  try {
+    text = fs.readFileSync(file, 'utf8')
+  } catch (err) {
+    if (err.code === 'ENOENT') return {}
+    throw err
+  }
+  if (!text.trim()) return {}
+  try {
+    const data = JSON.parse(text)
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new SyntaxError('not an object')
+    return data
+  } catch (err) {
+    const at = err instanceof SyntaxError ? err.message.match(/line \d+ column \d+/)?.[0] : null
+    const shown = file.startsWith(HOME) ? `~${file.slice(HOME.length)}` : file
+    throw Object.assign(new Error(`${shown} is not valid JSON${at ? ` (${at})` : ''}, so Taskdesk left it as it is.`), { code: 'BAD_JSON' })
+  }
+}
 export const validPerson = p => typeof p === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(p)
 const PROTOCOL = '2025-06-18'
 const IDLE_MS = 30 * 60_000
@@ -74,7 +96,7 @@ export function storeAt(dir, name) {
     secret: n => (n === APP_TOKEN_KEY ? appTokenAt(dir) : own ? getSecret(n) : (readJson(path.join(dir, 'secrets.json'), {})['taskdesk']?.[n] ?? null)),
     logins: () => readJson(logins, {}),
     saveLogin(n, entry) {
-      const all = readJson(logins, {})
+      const all = readObjectForWrite(logins)
       all[n] = entry
       writeJson(logins, all)
     },
@@ -84,7 +106,7 @@ export function storeAt(dir, name) {
 // The store of the folder this process runs for (TASKDESK_KIT_HOME): import and `gateway login` use it.
 export const loadLogins = () => readJson(LOGINS, {})
 export function saveLogin(name, entry) {
-  const all = loadLogins()
+  const all = readObjectForWrite(LOGINS)
   all[name] = entry
   writeJson(LOGINS, all)
 }
@@ -381,7 +403,7 @@ export async function startLogin(name, { redirect = LOCAL_REDIRECT, clientId: ho
   const state = crypto.randomBytes(16).toString('base64url')
   const u = new URL(m.authorization_endpoint)
   u.search = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirect, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, resource: m.resource, ...(m.scopes?.length ? { scope: m.scopes.join(' ') } : {}) }).toString()
-  const pending = Object.fromEntries(Object.entries(readJson(PENDING, {})).filter(([, p]) => p.expiresAt > now && p.connector !== name))
+  const pending = Object.fromEntries(Object.entries(readObjectForWrite(PENDING)).filter(([, p]) => p.expiresAt > now && p.connector !== name))
   pending[state] = { connector: name, serverUrl: c.url, redirectUri: redirect, verifier, clientId, ...(clientSecret ? { clientSecret } : {}), ...(c.oauthClient?.id && c.oauthClient.secret ? { ownSecret: true } : {}), tokenEndpoint: m.token_endpoint, resource: m.resource, expiresAt: now + PENDING_MS }
   writeJson(PENDING, pending)
   return { connector: name, url: u.toString(), redirectUri: redirect, state, expiresAt: new Date(now + PENDING_MS).toISOString() }
@@ -401,7 +423,7 @@ export async function finishLogin(callbackUrl, { name, f = fetch, now = Date.now
   if (name && p.connector !== name) throw new Error(`That address belongs to the login of ${p.connector}, not ${name}.`)
   // Read the file again: other sign-ins may have started or finished while the token request ran.
   const done = () => {
-    const cur = readJson(PENDING, {})
+    const cur = readObjectForWrite(PENDING)
     delete cur[q.get('state')]
     writeJson(PENDING, cur)
   }
