@@ -68,7 +68,7 @@ Connectors
   list [--json]              your connectors and whether their keys are set
   level <name> [free|approval|never]
                              its level: free (Fills at once, the default), approval (Asks you: a chat gets it
-                             only after you approve on your phone, through Taskdesk) or never (Never for agents:
+                             only after you approve on your phone, through Dreamshift) or never (Never for agents:
                              the gateway refuses it); without a level: prints it
   login <name> [--fresh]     log a connector in now and check it works (e.g. a Google account); --fresh:
                              through the browser again although the sign-in still works
@@ -77,7 +77,7 @@ Connectors
                              sign-in (deletes the token file, never a revoke); --signed-in-at: when it last was
   apply                      register all your connectors in Claude Code again
   export-to <ssh host> [--use-server] [--person p] [--user td-<person>] [--port n] [--no-agents] [--no-logins] [--force] [--restart] [--memory dir] [--dry-run]
-                             the same setup on a Taskdesk server, in that person's own Linux user td-<person>:
+                             the same setup on a Dreamshift server, in that person's own Linux user td-<person>:
                              connectors, keys, Google and connector logins, CLAUDE.md, skills, memory, settings,
                              and the person's connector gateway that owns them; keys only through ssh's stdin;
                              logins the server has are kept (--force: overwrite); --use-server: then switch this
@@ -95,7 +95,7 @@ Connectors
                              JSON (redirect: https, or http on localhost), --finish takes the address the browser
                              ended on and saves the login
 
-Keys: in your Taskdesk vaults (Settings › Passwords and keys › Keys) once Taskdesk linked this kit; before that, and as the kit's own
+Keys: in your Dreamshift vaults (Settings › Passwords and keys › Keys) once Dreamshift linked this kit; before that, and as the kit's own
 store, the macOS Keychain (service "taskdesk") or ~/.config/taskdesk/secrets.json (mode 600) elsewhere
   secret set <NAME>          store a key (hidden input;
                              --stdin reads it from a pipe)
@@ -106,22 +106,22 @@ store, the macOS Keychain (service "taskdesk") or ~/.config/taskdesk/secrets.jso
   secret import <file>       store a Google OAuth client file (client_secret_….json)
   secret rm <NAME>           delete a key kept on this computer (one in your vaults: Settings › Passwords and keys › Keys)
   secret where               where keys are kept now
-  secret link [--stdin|--hash]  the link to Taskdesk's vaults (Taskdesk sets it; --hash prints the key's hash and address)
-  secret migrate [--json]    move this computer's own keys into the vaults (Taskdesk runs it; again changes nothing)
-  secret tidy                delete old copies the vaults replaced, raised or deleted (Taskdesk runs it)
+  secret link [--stdin|--hash]  the link to Dreamshift's vaults (Dreamshift sets it; --hash prints the key's hash and address)
+  secret migrate [--json]    move this computer's own keys into the vaults (Dreamshift runs it; again changes nothing)
+  secret tidy                delete old copies the vaults replaced, raised or deleted (Dreamshift runs it)
   A read of a key that asks you waits for your approval in that chat; exit 3 when it is not given (yet) or never is.
 
-GitHub (Taskdesk's GitHub App: only the repositories you pick, lib/github.mjs)
+GitHub (Dreamshift's GitHub App: only the repositories you pick, lib/github.mjs)
   github login [--wait]      sign in with a one-time code (enough for bug reports), hand the token to gh and git;
                              agents code only in repositories you pick on GitHub (--wait: wait for that choice)
   github refresh [--quiet] [--only-app]  renew the 8-hour token when it ends within the hour (--force: now);
                              --only-app (a server, every 30 minutes): signs out any gh login not made through the app
-  github status              who is signed in, until when, and the repositories Taskdesk can use
+  github status              who is signed in, until when, and the repositories Dreamshift can use
   github logout [--json]     sign out: gh forgets its github.com logins and the app's token goes (git then has none)
-  github app [--json]        which GitHub App the sign-in uses (Taskdesk Agents, or your own)
+  github app [--json]        which GitHub App the sign-in uses (Dreamshift Agents, or your own)
   github app set --slug <slug> --client-id <Iv23…>   use your own GitHub App (device flow on, no secret);
                              another app signs you out: sign in again
-  github app reset           back to Taskdesk Agents
+  github app reset           back to Dreamshift Agents
 
 Accounts
   accounts                   saved terminal logins (* = active)
@@ -155,7 +155,7 @@ Accounts
                              where it syncs to (export-to sets it); memory: show the setting
   memory list|get|search|brief|save|forget|restore|reindex|lint|import [--adopt] [--json]
   sessions list [--days n] | sessions show <claude|codex|antigravity> <id>
-                             this computer's own Claude Code, Codex and Antigravity sessions as JSON (Taskdesk takes them over)
+                             this computer's own Claude Code, Codex and Antigravity sessions as JSON (Dreamshift takes them over)
                              the memory store every engine shares (~/.taskdesk/memory, docs/memory.md); input as JSON on stdin
 
 Setup
@@ -189,7 +189,7 @@ Setup
                              (default: "partner" in your personal profile); --no-partner-check: off
                              skills, connectors, settings, background sync, PATH (safe to repeat);
                              the choices are kept per Mac, so a plain setup repeats them
-  update                     the kit updates with Taskdesk (says how); it never pulls itself
+  update                     the kit updates with Dreamshift (says how); it never pulls itself
   profiles                   list the profiles (the kit's and those in profileDirs)
   dashboard [serve]          the dashboard's address (serve: run it in the foreground)
   doctor                     what is set up and what is missing
@@ -280,14 +280,14 @@ async function main() {
         if (!loadToken()) throw new Error('Sign in first: taskdesk github login (it adds the github connector).')
         const { adoptGithubConnector } = await import('../lib/connectors.mjs')
         adoptGithubConnector()
-        return console.log('GitHub connector "github" uses your Taskdesk GitHub App sign-in (only the repositories you picked).')
+        return console.log('GitHub connector "github" uses your Dreamshift GitHub App sign-in (only the repositories you picked).')
       }
       await addConnector(input, { name: opt('--name'), account: opt('--account'), email: opt('--email'), clientId: opt('--client-id'), clientSecretKey: opt('--client-secret-key') })
       return
     }
     case 'cred': {
-      // A connector's credential (lib/credseal.mjs), for Taskdesk only (server/connseal.ts): export prints it in the
-      // clear (null when there is nothing here), drop deletes the clear copies once Taskdesk sealed them (only while
+      // A connector's credential (lib/credseal.mjs), for Dreamshift only (server/connseal.ts): export prints it in the
+      // clear (null when there is nothing here), drop deletes the clear copies once Dreamshift sealed them (only while
       // they are what was sealed, --hash), import writes them back from stdin (the person chose "Fills at once").
       const [sub, name] = positional()
       const all = loadConnectors()
@@ -325,7 +325,7 @@ async function main() {
     }
     case 'protect': {
       // Phone-held accounts (lib/protected.mjs, until PHONE_ACCOUNTS_UNTIL): no new ones; `move` turns one into the
-      // server's own account connector at "Asks you" (Taskdesk runs it when the person signs it in again).
+      // server's own account connector at "Asks you" (Dreamshift runs it when the person signs it in again).
       const [sub, name] = positional()
       if (sub === 'move') {
         const { moveToServer } = await import('../lib/protected.mjs')
@@ -356,7 +356,7 @@ async function main() {
     case 'ls': {
       const registered = readJson(path.join(HOME, '.claude.json'), {}).mcpServers ?? {}
       if (flag('--json')) {
-        // For tools (Taskdesk): offline, names and states only, never a key.
+        // For tools (Dreamshift): offline, names and states only, never a key.
         const list = Object.entries(loadConnectors()).sort(([a], [b]) => a.localeCompare(b)).map(([name, c]) => {
           const missing = blockers(c)
           return { name, type: c.type, kind: c.type === 'stdio' ? 'local' : secretsOf(c).length ? 'key' : 'login', state: c.level === 'never' ? 'off' : missing.length ? 'waiting' : c.level === 'approval' && !c.protected ? 'asks' : registered[name] ? 'registered' : 'not registered', waitsFor: missing, describe: describe(c), ...(c.email ? { email: c.email } : {}), ...(c.protected ? { protected: c.protected } : {}), ...(c.level === 'never' || (c.level === 'approval' && !c.protected) ? { level: c.level } : {}) }
@@ -367,7 +367,7 @@ async function main() {
       if (!all.length) return console.log('No connectors yet. Try: taskdesk search slack')
       for (const [name, c] of all.sort()) {
         const missing = blockers(c)
-        const state = c.level === 'never' ? 'off for agents' : missing.length ? `waits for: ${missing.join(', ')}` : c.level === 'approval' && !c.protected ? 'asks you (through Taskdesk)' : registered[name] ? 'registered' : 'not registered'
+        const state = c.level === 'never' ? 'off for agents' : missing.length ? `waits for: ${missing.join(', ')}` : c.level === 'approval' && !c.protected ? 'asks you (through Dreamshift)' : registered[name] ? 'registered' : 'not registered'
         console.log(`${name.padEnd(20)} ${state.padEnd(15)} ${describe(c)}${c.email ? ` (${c.email})` : ''}`)
       }
       return
@@ -406,7 +406,7 @@ async function main() {
       const me = ownPerson()
       if (me && opt('--person') && opt('--person') !== me) throw new Error(`This user's gateway is ${me}'s, not ${opt('--person')}'s.`)
       if (sub === 'login' && (flag('--start') || opt('--finish'))) {
-        // Without a terminal (Taskdesk): JSON in, JSON out, errors too. No token in either.
+        // Without a terminal (Dreamshift): JSON in, JSON out, errors too. No token in either.
         try {
           if (flag('--start')) {
             if (!name) throw new Error('taskdesk gateway login <name> --start [--redirect url] [--client-id url]')
@@ -436,7 +436,7 @@ async function main() {
         const rows = Object.entries(loadConnectors()).sort(([a], [b]) => a.localeCompare(b)).map(([n, c]) => {
           // A sign-in made at another address than the connector's now is none (lib/gateway.mjs loginOf).
           const l = logins[n] && (!logins[n].serverUrl || sameUrl(logins[n].serverUrl, c.url)) ? logins[n] : undefined
-          // The GitHub connector signs in with the GitHub App login (lib/github.mjs), which Taskdesk renews itself:
+          // The GitHub connector signs in with the GitHub App login (lib/github.mjs), which Dreamshift renews itself:
           // a login row, never a key to replace.
           if (c.source === 'github-app') {
             const t = loadToken()
@@ -451,15 +451,15 @@ async function main() {
           const email = c.email ?? ms365EmailOf(c)
           const extra = { ...(keys.length ? { keys } : {}), ...(email ? { email } : {}), ...(c.protected ? { protected: c.protected.provider ?? true } : {}), ...(c.level === 'never' || (c.level === 'approval' && !c.protected) ? { level: c.level } : {}) }
           // A Google account (lib/signin.mjs): signed in while its token file is there; past its maximum age the
-          // file goes here. loginable: Taskdesk can sign it in again (taskdesk login in the server browser).
+          // file goes here. loginable: Dreamshift can sign it in again (taskdesk login in the server browser).
           const g = signinState(n, c)
           const ms = !g ? ms365SigninState(n, c) : null
           // Sealed (lib/credseal.mjs): its sign-in is in the person's vault that asks, not here; `clear`: a sign-in in
-          // the clear that Taskdesk seals next (a new sign-in, or one from before).
-          // A connector with keys only is "clear" until Taskdesk moved its keys and marked it sealed.
+          // the clear that Dreamshift seals next (a new sign-in, or one from before).
+          // A connector with keys only is "clear" until Dreamshift moved its keys and marked it sealed.
           const clear = c.level === 'approval' && sealable(c) && (!!exportCred(n, c) || (!c.sealed && secretsOf(c).length > 0))
           const sealedNow = !!c.sealed && !clear
-          // was: its names before a rename while sealed (lib/connectors.mjs renameConnector): Taskdesk moves the seal.
+          // was: its names before a rename while sealed (lib/connectors.mjs renameConnector): Dreamshift moves the seal.
           const seal = { ...(sealedNow ? { sealed: true } : {}), ...(clear ? { clear: true } : {}), ...(c.sealed && c.was?.length ? { was: c.was } : {}) }
           const account = g
             ? { loginable: true, signedIn: g.signedIn || sealedNow, ...(g.signedInAt ? { signedInAt: g.signedInAt } : {}), ...(g.maxAgeDays ? { maxAgeDays: g.maxAgeDays } : {}), ...(g.expiresAt ? { expiresAt: g.expiresAt } : {}) }
@@ -487,7 +487,7 @@ async function main() {
       return
     }
     case '_export-bundle': {
-      // Taskdesk's Import from your computer, on the computer (server/computerimport.ts reads it over the computer
+      // Dreamshift's Import from your computer, on the computer (server/computerimport.ts reads it over the computer
       // channel). --names: names and counts only, no key value read. --parts connectors,memory,claudeMd.
       const parts = (opt('--parts') ?? COMPUTER_PARTS.join(',')).split(',').filter(p => COMPUTER_PARTS.includes(p))
       process.stdout.write(JSON.stringify(computerBundle({ names: flag('--names'), parts })))
@@ -514,7 +514,7 @@ async function main() {
         // by accident: on a terminal it needs --show.
         if (!name) throw new Error('taskdesk secret get <NAME> [--service s]')
         checkItem(service, name)
-        // The link to Taskdesk and the gateway's key are the kit's own: a program gets a connector's key through
+        // The link to Dreamshift and the gateway's key are the kit's own: a program gets a connector's key through
         // `taskdesk headers`, never these two in the clear.
         if (service === DEFAULT_SERVICE && (name === LINK_NAME || name === TOKEN_NAME)) throw new Error(`${name} is the kit's own key: it is not handed out.`)
         let v
@@ -550,15 +550,15 @@ async function main() {
         setItem(service, name, value)
         return console.log(`Stored ${service}/${name}.`)
       }
-      if (sub === 'where') return console.log(vaultLink() ? `Taskdesk's vaults (Settings › Passwords and keys › Keys), through ${vaultLink().url}` : secretBackend() === 'keychain' ? 'macOS Keychain, service "taskdesk"' : path.join(CONFIG_DIR, 'secrets.json'))
+      if (sub === 'where') return console.log(vaultLink() ? `Dreamshift's vaults (Settings › Passwords and keys › Keys), through ${vaultLink().url}` : secretBackend() === 'keychain' ? 'macOS Keychain, service "taskdesk"' : path.join(CONFIG_DIR, 'secrets.json'))
       if (sub === 'link') {
-        // Taskdesk hands the kit its link (server/kitlink.ts): the address and the person's key, on stdin.
+        // Dreamshift hands the kit its link (server/kitlink.ts): the address and the person's key, on stdin.
         if (flag('--stdin')) {
           setLink(fs.readFileSync(0, 'utf8').trim())
-          return console.log('Linked to Taskdesk.')
+          return console.log('Linked to Dreamshift.')
         }
-        // Only the key's hash (Taskdesk checks whether the kit still has the key it gave), never the key.
-        // With the address it points at, so Taskdesk renews a link to another port.
+        // Only the key's hash (Dreamshift checks whether the kit still has the key it gave), never the key.
+        // With the address it points at, so Dreamshift renews a link to another port.
         if (flag('--hash')) {
           const l = vaultLink()
           return console.log(l ? `${crypto.createHash('sha256').update(l.key, 'utf8').digest('hex')} ${l.url}` : '')
@@ -566,21 +566,21 @@ async function main() {
         const l = vaultLink()
         if (!l) return console.log('Not linked: keys stay in this computer\'s own store.')
         const r = callLink(l, '/kitapi/ping', {})
-        return console.log(r.status === 200 ? `Linked to Taskdesk at ${l.url}: keys are in your vaults (Settings › Passwords and keys › Keys).` : `Linked to ${l.url}, but it ${r.status === 0 ? 'does not answer' : `answered ${r.status}`}: keys are read from this computer's old copies until it does.`)
+        return console.log(r.status === 200 ? `Linked to Dreamshift at ${l.url}: keys are in your vaults (Settings › Passwords and keys › Keys).` : `Linked to ${l.url}, but it ${r.status === 0 ? 'does not answer' : `answered ${r.status}`}: keys are read from this computer's old copies until it does.`)
       }
       if (sub === 'tidy') {
-        // Taskdesk runs it after a key changed in the vaults (another level, a new value, deleted): the old copy here goes.
+        // Dreamshift runs it after a key changed in the vaults (another level, a new value, deleted): the old copy here goes.
         const n = tidyNow()
         return console.log(n ? `Deleted ${n} old cop${n === 1 ? 'y' : 'ies'} on this computer.` : 'Nothing to tidy.')
       }
       if (sub === 'migrate') {
         // The one-time move of this store's keys into the vaults (server/secretmigrate.ts starts it; running it again
-        // changes nothing). The copies here stay, read only, until Taskdesk removes the old stores.
+        // changes nothing). The copies here stay, read only, until Dreamshift removes the old stores.
         const l = vaultLink()
-        if (!l) throw new Error('Not linked to Taskdesk yet (it links this kit when it starts).')
+        if (!l) throw new Error('Not linked to Dreamshift yet (it links this kit when it starts).')
         const items = localValues()
         const r = items.length ? callLink(l, '/kitapi/secret/import', { body: { items, from: secretBackend() === 'keychain' ? 'keychain' : 'kit' }, timeoutMs: 60_000 }) : { status: 200, body: { results: [] } }
-        if (r.status !== 200) throw new Error(r.body?.error ?? (r.status === 0 ? 'Taskdesk does not answer.' : `Taskdesk answered ${r.status}.`))
+        if (r.status !== 200) throw new Error(r.body?.error ?? (r.status === 0 ? 'Dreamshift does not answer.' : `Dreamshift answered ${r.status}.`))
         const results = r.body?.results ?? []
         if (flag('--json')) return console.log(JSON.stringify({ results: results.map(({ service, name, status, error }) => ({ service, name, status, ...(error ? { error } : {}) })) }))
         const n = (st) => results.filter((x) => x.status === st).length
@@ -602,7 +602,7 @@ async function main() {
       }
       if (!name) throw new Error('taskdesk secret set|rm <NAME>')
       checkItem(DEFAULT_SERVICE, name)
-      if (name === LINK_NAME) throw new Error(`${LINK_NAME} is Taskdesk's link: taskdesk secret link.`)
+      if (name === LINK_NAME) throw new Error(`${LINK_NAME} is Dreamshift's link: taskdesk secret link.`)
       if (sub === 'set' && rest.includes('--from-gh')) {
         // The GitHub CLI holds the GitHub App's 8-hour token now (lib/github.mjs); a copy as a key would stop working.
         throw new Error('GitHub needs no key: taskdesk github login signs in git, gh and the github connector together.')
@@ -636,7 +636,7 @@ async function main() {
       return login(name, { fresh: flag('--fresh') })
     }
     case 'github': {
-      // GitHub sign-in through Taskdesk's GitHub App (lib/github.mjs): only the repositories the person picks.
+      // GitHub sign-in through Dreamshift's GitHub App (lib/github.mjs): only the repositories the person picks.
       const [sub, action] = positional()
       return githubCommand(sub, { quiet: flag('--quiet'), force: flag('--force'), wait: flag('--wait'), onlyApp: flag('--only-app'), json: flag('--json'), action, slug: opt('--slug'), clientId: opt('--client-id') })
     }
@@ -767,13 +767,13 @@ async function main() {
       return
     }
     case 'inbox-sync':
-      // Taskdesk's Inbox: reads Gmail and Slack in code with this person's own sign-ins (lib/inboxsync.mjs), JSON in and out.
+      // Dreamshift's Inbox: reads Gmail and Slack in code with this person's own sign-ins (lib/inboxsync.mjs), JSON in and out.
       return inboxSyncCommand()
     case 'plans':
-      // Taskdesk's Usage page: the plan this person's own sign-ins are on (Google for now), as JSON.
+      // Dreamshift's Usage page: the plan this person's own sign-ins are on (Google for now), as JSON.
       return plansCommand()
     case 'sessions':
-      // Taskdesk's "Bring your sessions": this computer's Claude Code, Codex and Antigravity sessions (lib/sessions.mjs), JSON.
+      // Dreamshift's "Bring your sessions": this computer's Claude Code, Codex and Antigravity sessions (lib/sessions.mjs), JSON.
       return sessionsCommand(rest)
     case 'switch': {
       // Desktop app: run after logging in to the other account there, so it shows every session.
@@ -811,7 +811,7 @@ async function main() {
         console.log(`Memory syncs with ${host}${opt('--user') ? ` (${opt('--user')})` : ''} from now on (the sync job, every 10 minutes). Now: taskdesk memory sync --dry-run`)
         return
       }
-      // The store itself (lib/memstore.mjs), for Taskdesk's server (server/memory.ts) and by hand: JSON in, JSON out.
+      // The store itself (lib/memstore.mjs), for Dreamshift's server (server/memory.ts) and by hand: JSON in, JSON out.
       const OPS = ['list', 'get', 'search', 'brief', 'save', 'forget', 'restore', 'reindex', 'lint', 'import']
       if (OPS.includes(sub)) {
         let input = {}

@@ -306,13 +306,13 @@ test('export-to: the layout from --user, the port, the per-user unit', () => {
 
   assert.doesNotMatch(REMOTE.import, /people|TASKDESK_KIT_HOME/)
   const unit = gatewayInstall('td-alice', { port: 7392 })
-  assert.match(unit, /\[ -f \/etc\/systemd\/system\/taskdesk-gateway@\.service \] \|\| \{ echo .*install-server\.sh/, "Taskdesk's own unit; the Mac installs none")
+  assert.match(unit, /\[ -f \/etc\/systemd\/system\/taskdesk-gateway@\.service \] \|\| \{ echo .*install-server\.sh/, "Dreamshift's own unit; the Mac installs none")
   assert.match(unit, /sudo systemctl enable 'taskdesk-gateway@td-alice'/)
   assert.match(unit, /sudo systemctl restart 'taskdesk-gateway@td-alice'/)
   assert.match(unit, /127\.0\.0\.1:7392\/health/)
 })
 
-test("the server's kit is Taskdesk's (a link, never copied); kit skills become links; CLAUDE.md imports the addendum", async () => {
+test("the server's kit is Dreamshift's (a link, never copied); kit skills become links; CLAUDE.md imports the addendum", async () => {
   const { kitPath, SERVER_ADDENDUM } = await import('../lib/export.mjs')
   const home = fs.mkdtempSync(path.join(root, 'clone-'))
   assert.match(REMOTE.kit, /K=\/opt\/taskdesk\/kit; \[ -x "\$K\/bin\/taskdesk" \] \|\| \{ echo .*install-server\.sh/)

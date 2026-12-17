@@ -364,7 +364,7 @@ test('doctor budget lines in a fresh home: no crash, hooks off, MCP counted, mis
   fs.mkdirSync(proj, { recursive: true })
   fs.writeFileSync(path.join(proj, 'abcdef12-session.jsonl'), [assistant(100000), assistant(340000)].join('\n'))
   const code = `import('${path.join(KIT, 'lib', 'budget.mjs')}').then(m => console.log(m.budgetLines({ cwd: '/w' }).join('\\n')))`
-  // Not the compact window of the shell that runs the tests (a Claude Code or Taskdesk session sets it).
+  // Not the compact window of the shell that runs the tests (a Claude Code or Dreamshift session sets it).
   const { CLAUDE_CODE_AUTO_COMPACT_WINDOW, CLAUDE_CODE_DISABLE_1M_CONTEXT, ...env } = process.env
   const r = spawnSync(process.execPath, ['-e', code], { env: { ...env, HOME: home, TASKDESK_KIT_HOME: kitHome }, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)

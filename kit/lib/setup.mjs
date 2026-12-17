@@ -176,7 +176,7 @@ function linkSkills(profiles, extra = new Map()) {
 }
 
 // Shared global rules: <profile folder>/CLAUDE.md, imported into ~/.claude/CLAUDE.md with one @ line per
-// profile inside a marked block, so the rest of the file stays the user's own and Taskdesk's update
+// profile inside a marked block, so the rest of the file stays the user's own and Dreamshift's update
 // brings new rules without another setup. Without such a file nothing is touched.
 const BLOCK = /\n*<!-- taskdesk:start[^]*?<!-- taskdesk:end -->\n?/
 function sharedRules(profiles) {
@@ -242,7 +242,7 @@ function launchAgent() {
   if (process.platform !== 'darwin') {
     console.log('  - not a Mac, sync job skipped')
   } else {
-    // During Taskdesk's update (TASKDESK_KIT_UPDATE=1) it is reloaded only if its plist changed, and only after the
+    // During Dreamshift's update (TASKDESK_KIT_UPDATE=1) it is reloaded only if its plist changed, and only after the
     // job that runs this setup has finished (process.env.TASKDESK_KIT_JOB_PID).
     const err = installAgent(AGENT, ['sync', '--apply', '--quiet'], '<key>StartInterval</key><integer>600</integer>', LOG, {
       ifChanged: UPDATING,

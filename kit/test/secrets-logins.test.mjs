@@ -45,7 +45,7 @@ test("the kit's own services and bad names are refused", () => {
   assert.notEqual(kit(['secret', 'set', 'x', '--service', 'example']).status, 0, 'another service needs --stdin')
 })
 
-test("the link to Taskdesk and the gateway's key are not handed out by secret get", () => {
+test("the link to Dreamshift and the gateway's key are not handed out by secret get", () => {
   sec.setSecrets({ TASKDESK_KIT_VAULT: 'LINK-VALUE-not-json', TASKDESK_KIT_GATEWAY_TOKEN: 'GATEWAY-KEY-VALUE' })
   for (const name of ['TASKDESK_KIT_VAULT', 'TASKDESK_KIT_GATEWAY_TOKEN']) {
     const r = kit(['secret', 'get', name])

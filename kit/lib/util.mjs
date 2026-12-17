@@ -26,7 +26,7 @@ export const KIT = (() => {
 export const CONFIG_DIR = process.env.TASKDESK_KIT_HOME ?? path.join(HOME, '.config', 'taskdesk')
 export const CACHE_DIR = path.join(HOME, '.cache', 'taskdesk')
 export const BIN = path.join(KIT, 'bin', 'taskdesk')
-/** Set while Taskdesk's update runs setup (scripts/install.sh): setup then leaves running agents alone. */
+/** Set while Dreamshift's update runs setup (scripts/install.sh): setup then leaves running agents alone. */
 export const UPDATING = process.env.TASKDESK_KIT_UPDATE === '1'
 
 /** A node path that survives upgrades and restarts: a stable link (the AppImage's, Homebrew's, …) if it points to this node, else this node. */
