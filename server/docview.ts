@@ -497,8 +497,9 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   const sci = /E[+-]/i.test(bare);
   // Decimals: as many as the format has 0s after the point; `#`s after them are shown only when not zero ("0.0#":
   // 1.25 is 1.25, 1.5 is 1.5; "000.##": 5.5678 is 005.57, 5 is 005). Capped at 100: toFixed throws above, and one such
-  // cell would fail the whole workbook.
-  const frac = /\.([0#]+)/.exec(bare)?.[1] ?? '';
+  // cell would fail the whole workbook. A `?` counts as a `#` ("0.0??": 1.234 is 1.234, 1.5 is 1.5); Excel puts a space
+  // in place of a `?`'s zero, to line up the points, and that space is left out like `_x` padding.
+  const frac = /\.([0#?]+)/.exec(bare)?.[1] ?? '';
   const dec = Math.min(100, /^0+/.exec(frac)?.[0].length ?? 0);
   const maxDec = Math.min(100, Math.max(dec, frac.length));
   const thousands = /[#0],[#0]/.test(bare);

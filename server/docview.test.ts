@@ -109,6 +109,14 @@ test('number formats: dates, times, decimals, thousands, percent, currency', () 
   assert.equal(formatNumber(5.5678, '000.##'), '005.57');
   assert.equal(formatNumber(1234.5, '#,##0.##'), '1,234.5');
   assert.doesNotThrow(() => formatNumber(1.5, `0.${'0'.repeat(120)}`));
+  // A ? after the point is a decimal too (1.25 with "0.??" showed 1): shown when not zero, like a #.
+  assert.equal(formatNumber(1.25, '0.??'), '1.25');
+  assert.equal(formatNumber(1.234, '0.0??'), '1.234');
+  assert.equal(formatNumber(1.5, '0.0??'), '1.5');
+  assert.equal(formatNumber(2.71828, '0.0??'), '2.718');
+  assert.equal(formatNumber(1234.5, '#,##0.0?'), '1,234.5');
+  assert.equal(formatNumber(0.1234, '0.0?%'), '12.34%');
+  assert.equal(formatNumber(-1.25, '0.??;(0.??)'), '(1.25)');
 });
 
 test('Excel preview shows AM and PM for 12-hour clocks', () => {
