@@ -2634,6 +2634,7 @@ struct AskCard: View {
             if let c = event.context, !c.isEmpty {
                 Markdown(text: c).font(.subheadline).foregroundStyle(Palette.inkMuted)
             }
+            QuestionThread(qa: event.qa, option: nil)
             // The options as they were, the picked one ticked; the note or "answered below" after them.
             let opts = (event.options ?? []).enumerated().filter { !$0.element.isRemind }
             if !opts.isEmpty {
@@ -2645,6 +2646,7 @@ struct AskCard: View {
                                 .frame(width: 14).foregroundStyle(on ? Palette.ink : Palette.line)
                             Text(o.label).font(.subheadline.weight(on ? .semibold : .regular)).foregroundStyle(on ? Palette.ink : Palette.inkFaint)
                         }
+                        QuestionThread(qa: event.qa, option: i)
                     }
                 }
             }
@@ -2718,6 +2720,7 @@ struct DoneCard: View {
                     }
                 }
             }
+            QuestionThread(qa: event.qa, option: nil)
             // The next steps as they were offered, not tappable; the picked one(s) ticked (as AskCard's options).
             if !steps.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -2730,6 +2733,7 @@ struct DoneCard: View {
                             Text(c.label + (c.kind == "new" ? " · " + tr("new chat") : c.kind == "remind" ? " · " + tr("reminder") : ""))
                                 .font(.subheadline.weight(on ? .semibold : .regular)).foregroundStyle(on ? Palette.ink : Palette.inkFaint)
                         }
+                        QuestionThread(qa: event.qa, option: i)
                     }
                 }
             }

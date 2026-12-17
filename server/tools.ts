@@ -31,7 +31,7 @@ import { asPerson, getSettings, userName } from './settings.ts';
 import { clockLabel, personZone, timeLabel } from './cronzone.ts';
 import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
-import { type AskEv, answerFirst, commandNotShown, writeTextNow, leftOutOfCard, leftOutText, replacedUnseen, sudoCardError } from './asks.ts';
+import { type AskEv, answerFirst, commandNotShown, writeTextNow, leftOutOfCard, leftOutText, sudoCardError } from './asks.ts';
 import { watchPreview } from './previewwatch.ts';
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addLocalBrowserPage, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
@@ -530,14 +530,11 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         }
         outcome().ask = ev;
         updateTask(taskId, { status: 'input', pending: 'ask' });
-        // Only one card is open at a time: the new card replaces the earlier open ones. Not a card whose command waits for
-        // the computer: closing it would drop the job (it runs when the computer is back, then that card closes itself).
+        // Only one card is open at a time: the new card closes the earlier open ones, which stay folded in the chat
+        // with the reason ("Replaced by a newer card.") so nothing visible ever disappears. Not a card whose command
+        // waits for the computer: closing it would drop the job (it runs when the computer is back, then closes itself).
         const older = openAsks(taskId).filter((a) => a.id !== ev.id && !waitsForComputer(a));
-        const evs = getEvents(taskId);
-        for (const a of older) {
-          closeAsk(taskId, a.id, 'Replaced by a newer card.');
-          if (replacedUnseen(evs, a)) patchEvent(taskId, a.id, { hidden: 'replaced' });
-        }
+        for (const a of older) closeAsk(taskId, a.id, 'Replaced by a newer card.');
         const replaced = older.length
           ? `\nOnly one card is open at a time, so this card replaced your earlier open ${older.length === 1 ? 'card' : 'cards'}:\n${older.map((a) => `- ${a.question}`).join('\n')}\nIf ${n} must still answer one of them and this card does not ask it, call ask_user once more with everything on one card. Else end your turn.`
           : '';

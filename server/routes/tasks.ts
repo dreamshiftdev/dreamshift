@@ -1241,7 +1241,24 @@ export function register(router: Router) {
             const start = Math.max(0, end - limit);
             const slice = all.slice(start, end);
             const from = slice.length ? slice[0].id : undefined;
-            return { events: slice, older: start, version: eventsVersion(task.id), ...(from ? { from } : {}) };
+            let older = start;
+            if (!before && start > 0) {
+              const extra: number[] = [];
+              for (const kind of ['ask', 'done', 'stack'] as const) {
+                if (slice.some((e) => e.kind === kind)) continue;
+                for (let j = start - 1; j >= 0; j--) {
+                  if (all[j].kind !== kind) continue;
+                  extra.push(j);
+                  older--;
+                  break;
+                }
+              }
+              if (extra.length) {
+                extra.sort((a, b) => a - b);
+                slice.unshift(...extra.map((j) => all[j]));
+              }
+            }
+            return { events: slice, older, version: eventsVersion(task.id), ...(from ? { from } : {}) };
           }
           const page = eventsPage(task.id, { limit, before });
           return { ...page, events: withItems(page.events, opts) };

@@ -924,6 +924,11 @@ function storedEvents(taskId: string): ChatEvent[] {
       }
     }
   }
+  // Older chats may have ask cards marked hidden: 'replaced' when a newer card replaced them; keep them visible (folded
+  // with their closed reason) so every card that appeared in the chat stays traceable.
+  for (const ev of list) {
+    if (ev.kind === 'ask' && ev.hidden === 'replaced') delete ev.hidden;
+  }
   events.set(taskId, list);
   askIndex.set(taskId, list.filter((e) => e.kind === 'ask' || e.kind === 'stack'));
   lastAt.set(taskId, list.reduce((m, e) => Math.max(m, e.at), 0));
@@ -1200,7 +1205,7 @@ export function eventsPage(taskId: string, o: { limit: number; before?: string }
   let older = 0;
   for (let j = i; j >= 0; j--) if (!list[j].hidden) older++;
   if (!o.before && older) {
-    for (const kind of ['ask', 'done'] as const) {
+    for (const kind of ['ask', 'done', 'stack'] as const) {
       if (at.some((k) => list[k].kind === kind)) continue;
       for (let j = i; j >= 0; j--) {
         if (list[j].hidden || list[j].kind !== kind) continue;

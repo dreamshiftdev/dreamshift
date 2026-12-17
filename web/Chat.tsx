@@ -91,6 +91,7 @@ import { useOlder } from "./eventstore.ts";
 import { cachedRows, newRowCache, type RowCache } from "./chatrows.ts";
 import { useHasStream, useStream } from "./streamstore.ts";
 import { StackRow } from "./Stack.tsx";
+import { QuestionThread } from "./CardQA.tsx";
 import { EmbeddedChat, owns, useOwns } from "./chatowner.ts";
 
 /** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
@@ -762,18 +763,36 @@ export function AskCard({
       <Md text={ev.question} className="ask-q" />
       {ev.closed && <div className="ask-closed">{serverText(ev.closed)}</div>}
       {ev.context && <Md text={ev.context} className="ask-ctx" />}
+      <QuestionThread qa={ev.qa} option={null} />
       {ev.options.some((o) => o.kind !== "remind") && (
         <div className="past-opts">
           {ev.options.map((o, i) =>
             o.kind === "remind" ? null : (
-              <div key={o.label + i} className={`past-opt${answer?.picked.includes(i) ? " picked" : ""}`}>
-                {answer?.picked.includes(i) ? <I.check /> : <span className="past-dot" />}
-                <span>{o.label}</span>
-              </div>
+              <Fragment key={o.label + i}>
+                <div className={`past-opt${answer?.picked.includes(i) ? " picked" : ""}`}>
+                  {answer?.picked.includes(i) ? <I.check /> : <span className="past-dot" />}
+                  <span>{o.label}</span>
+                </div>
+                <QuestionThread qa={ev.qa} option={i} />
+              </Fragment>
             ),
           )}
         </div>
       )}
+      {!!ev.more?.length &&
+        ev.more.map((pg, pi) => (
+          <div key={pg.question + pi} className="past-opts">
+            <Md text={pg.question} className="ask-q" />
+            {pg.options
+              .filter((o) => o.kind !== "remind")
+              .map((o, oi) => (
+                <div key={o.label + oi} className="past-opt">
+                  <span className="past-dot" />
+                  <span>{o.label}</span>
+                </div>
+              ))}
+          </div>
+        ))}
       {ev.byOrchestrator && <AnsweredWith ev={ev} />}
       {answer && !ev.closed && (answer.picked.length ? answer.note && <div className="fold-answer flush"><span className="fold-note">{answer.note}</span></div> : <AnsweredWith ev={ev} answer={answer} />)}
       {ev.commands.length > 0 && (
@@ -906,19 +925,23 @@ export function DoneCard({ ev, answer }: { ev: Ev<"done">; answer?: DoneAnswer }
           ))}
         </div>
       )}
+      <QuestionThread qa={ev.qa} option={null} />
       {steps.length > 0 && (
         <div className="past-opts">
           <div className="next-head">{tr("Next steps")}</div>
           {/* The steps as they were offered, not clickable; the picked one(s) ticked (as AskCard's options). */}
           {steps.map((c, i) => (
-            <div key={c.label + i} className={`past-opt${picked.includes(i) ? " picked" : ""}`}>
-              {picked.includes(i) ? <I.check /> : <span className="past-dot" />}
-              <span>
-                {c.label}
-                {c.kind === "new" && <span className="past-kind"> · {tr("new chat")}</span>}
-                {c.kind === "remind" && <span className="past-kind"> · {tr("reminder")}</span>}
-              </span>
-            </div>
+            <Fragment key={c.label + i}>
+              <div className={`past-opt${picked.includes(i) ? " picked" : ""}`}>
+                {picked.includes(i) ? <I.check /> : <span className="past-dot" />}
+                <span>
+                  {c.label}
+                  {c.kind === "new" && <span className="past-kind"> · {tr("new chat")}</span>}
+                  {c.kind === "remind" && <span className="past-kind"> · {tr("reminder")}</span>}
+                </span>
+              </div>
+              <QuestionThread qa={ev.qa} option={i} />
+            </Fragment>
           ))}
         </div>
       )}
@@ -2948,12 +2971,12 @@ export function Chat(props: {
     case "ask":
       // A task takeover card is only for the person it is offered to (takeover.ts); the others see its activity rows.
       if (!proposalShown(ev.proposal, myId())) return null;
-      // An open card shows at the end of the chat (OpenCards); a past one stays here, whole.
-      // On an archived task only a takeover offered to me is open (dock.ts).
-      if ((live || ev.id === dock.proposal?.id) && askIsOpen(ev) && !byMsg.has(ev.id)) return null;
+      // Only the card currently open in OpenCards is omitted from the stream; every other card (answered, closed, or
+      // waiting behind a stack/newer card) stays visible here.
+      if (ev.id === dock.asks[0]?.id || ev.id === dock.proposal?.id) return null;
       return <AskCard key={ev.id} ev={ev} task={task} by={isMultiplayer() ? answeredBy(events ?? [], ev.id, task) : undefined} runs={cardRuns(events ?? [], ev)} answer={answers[ev.id]} />;
     case "stack":
-      return <StackRow key={ev.id} stack={ev} />;
+      return ev.id === dock.stack?.id ? null : <StackRow key={ev.id} stack={ev} />;
     case "done":
       return ev.id === dock.done?.id ? null : <DoneCard key={ev.id} ev={ev} answer={dones[ev.id]} />;
     case "orchestrator":
@@ -2990,14 +3013,14 @@ export function Chat(props: {
   const rowsEl = useMemo(
     () =>
       cachedRows(rowCache.current, shown, withMark, {
-        slow: [task.id, markKey, props.setupSession, canReact, replyArchiveId, dock.done?.id, tr, !!runBlock, !!props.onOpenTask],
+        slow: [task.id, markKey, props.setupSession, canReact, replyArchiveId, dock.asks[0]?.id, dock.proposal?.id, dock.stack?.id, dock.done?.id, tr, !!runBlock, !!props.onOpenTask],
         keep: (it) => it.type !== "event" || (REUSABLE.has(it.ev.kind) && !(it.ev as { queued?: boolean }).queued && !(it.ev as { local?: boolean }).local && !replies[it.ev.id] && !byMsg.has(it.ev.id)),
         // A row reads whether its own message was a pick and whether it can be quoted: part of its stamp, so a new
         // message redraws only the rows whose state changed (a joined key of all ids threw the whole cache away).
         stamp: (it) => (it.type === "event" ? `${it.ev.kind === "assistant" ? ago(it.ev.at) : ""}|${picks.has(it.ev.id) ? 1 : 0}${quoteIds.has(it.ev.id) ? 1 : 0}` : ""),
       }),
     // biome-ignore lint/correctness/useExhaustiveDependencies: everything the rows read except the handlers (`stable`)
-    [shown, markKey, task, lastItem, picks, props.setupSession, sendingNow, live, liveQueue, quotable, quoteIds, canReact, replies, events, replyArchiveId, byMsg, answers, dock.done?.id, dones, tr, minute, !!runBlock, !!props.onOpenTask],
+    [shown, markKey, task, lastItem, picks, props.setupSession, sendingNow, live, liveQueue, quotable, quoteIds, canReact, replies, events, replyArchiveId, byMsg, answers, dock.asks[0]?.id, dock.proposal?.id, dock.stack?.id, dock.done?.id, dones, tr, minute, !!runBlock, !!props.onOpenTask],
   );
 
   // Later and Archive as header buttons: in the quick actions while the header has room, else as `head-compact`.

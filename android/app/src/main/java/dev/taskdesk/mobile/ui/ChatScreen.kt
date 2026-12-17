@@ -125,6 +125,27 @@ fun shownEvents(events: List<ChatEvent>): List<ChatEvent> =
         }
     }
 
+/** Holds finished/closed decision stacks right above the reply that answered them (or at the end of the chat where
+ *  StackDock was), matching web/chatitems.ts and ios/Taskdesk/ChatModel.swift. */
+fun orderPastCards(events: List<ChatEvent>): List<ChatEvent> {
+    val out = ArrayList<ChatEvent>(events.size)
+    val held = ArrayList<ChatEvent>()
+    val isReply = { e: ChatEvent -> e.kind == "user" && e.by != "orchestrator" }
+    for (e in events) {
+        if (isReply(e) && held.isNotEmpty()) {
+            out.addAll(held)
+            held.clear()
+        }
+        if (e.kind == "stack" && (!e.closed.isNullOrEmpty() || e.cards.orEmpty().none(dev.taskdesk.mobile.Stacks::waiting))) {
+            held.add(e)
+        } else {
+            out.add(e)
+        }
+    }
+    out.addAll(held)
+    return out
+}
+
 /** What the chat menu does for the open task. */
 class TaskActions(
     val later: (Long) -> Unit,
@@ -272,7 +293,7 @@ fun ChatScreen(
     val picks = answers.values.filter { it.picked.isNotEmpty() }.map { it.evId }.toSet() + doneAnswers.values.map { it.evId }
     var cancelled by remember(taskId) { mutableStateOf(emptySet<String>()) }
     // A Bot takeover card is only for the person it is offered to (Cards.proposalShown); for everyone else it is not shown.
-    val rowsAll = shownEvents(events).filter { it.id != dockCardId && it.id !in picks && it.hidden == null && it.id !in cancelled && (it.kind != "ask" || Cards.proposalShown(it.proposal, me)) }
+    val rowsAll = orderPastCards(shownEvents(events).filter { it.id != dockCardId && it.id !in picks && it.hidden == null && it.id !in cancelled && (it.kind != "ask" || Cards.proposalShown(it.proposal, me)) })
     // Tool calls and commands in a row show as one group (ToolGroups.kt, ui/ToolSteps.kt): the run's first row stands for it.
     val toolRuns = remember(rowsAll) { ToolGroups.runs(rowsAll) }
     val rows = remember(rowsAll, toolRuns) { ToolGroups.collapse(rowsAll, toolRuns) }
@@ -1281,10 +1302,11 @@ private fun ChatEventItem(
     onEditQueued: (ChatEvent) -> Unit,
     onArchive: () -> Unit,
 ) {
+    val links = LocalUriHandler.current
     when (e.kind) {
-        "ask" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastAskCard(e, answers[e.id]); MediaList(Media.of(e)) }
-        "done" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastDoneCard(e, doneAnswers[e.id]); MediaList(Media.of(e)) }
-        "stack" -> StackRow(e)
+        "ask" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastAskCard(e, answers[e.id], openUrl = { links.openUri(it) }); MediaList(Media.of(e)) }
+        "done" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastDoneCard(e, doneAnswers[e.id], openUrl = { links.openUri(it) }); MediaList(Media.of(e)) }
+        "stack" -> StackRow(e, openUrl = { links.openUri(it) })
         "activity" -> LinkCard.of(e)?.let { LinkCardRow(e, it) } ?: ActivityRow(e, openTask)
         "tool", "command", "orchestrator" -> ToolGroup(toolRuns[e.id] ?: listOf(e), live = live && e.id == lastRowId, developer = developer, onCopyInput = copyStepInput)
         else -> {

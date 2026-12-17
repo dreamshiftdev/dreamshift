@@ -191,6 +191,7 @@
     {"id": "stack.plain", "what": "Plain words and risks", "find": {"web": "In plain words", "ios": "Plain words", "android": "Plain words"}, "on": ["web", "ios", "android"], "area": "stack"},
     {"id": "stack.explain-more", "what": "Ask the agent to explain more", "find": {"*": "Ask the agent to explain more"}, "route": "POST /api/tasks/x/stack-ask", "on": ["web", "ios", "android"], "area": "stack"},
     {"id": "stack.overview", "what": "Overview and moving between cards", "find": {"*": "Previous card"}, "on": ["web", "ios", "android"], "area": "stack"},
+    {"id": "stack.past", "what": "Inspect a past stack's cards in full", "find": {"*": "PastStackCard"}, "on": ["web", "ios", "android"], "area": "stack"},
     {"id": "proposal.merge", "what": "Merge or keep separate", "find": {"web": "Merged. This chat is archived", "ios": "case \"merge\"", "android": "proposalResult"}, "route": "POST /api/tasks/x/reply", "on": ["web", "ios", "android"], "area": "proposal"},
     {"id": "proposal.split", "what": "Split into a chat or do it here", "find": {"web": "DockSplit", "ios": "case \"split\"", "android": "proposalResult"}, "route": "POST /api/tasks/x/reply", "on": ["web", "ios", "android"], "area": "proposal"},
     {"id": "proposal.brief", "what": "See and copy a split's brief", "find": {"*": "Copy the brief"}, "on": ["web", "ios", "android"], "area": "proposal"},
