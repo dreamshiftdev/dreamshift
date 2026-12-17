@@ -736,13 +736,23 @@ struct TaskListView: View {
     }
 
     @ViewBuilder private var rows: some View {
-        // Transition banner while the pairing is over Tailscale; remove with the Tailscale code (TAS-298).
-        if let text = ServerInfo.tailscaleNotice(tailscale: store.pairing?.overTailscale == true) {
-            TailscaleNote(text: text)
-                .id("list-top-note")
-                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 6, trailing: 0))
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+        if let sys = store.shownSystem {
+            let fixTask = store.tasks.first { $0.systemFix == true && $0.status != "archived" }
+            let canFix = fixTask != nil || !store.multiplayer || store.me?.admin == true
+            SystemNoticeBanner(
+                sys: sys,
+                fixTask: fixTask,
+                fixing: store.fixingSystem,
+                onFix: canFix ? {
+                    if let t = fixTask { open(t.id) }
+                    else { Task { if let t = await store.fixSystem() { open(t.id) } } }
+                } : nil,
+                onHide: sys.canHide ? { withAnimation(.snappy) { store.hideSystemNotice() } } : nil
+            )
+            .id("list-system-notice")
+            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 8, trailing: 16))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
         if store.shadowing {
             // No list with a known viewer yet. A saved list stays visible while it updates.
@@ -955,7 +965,6 @@ struct TaskListView: View {
     /// The first row the list shows (what a tile page scrolls to when it opens), in the order of `rows`; nil while
     /// there is none (shadow rows, an empty page).
     private var topRow: String? {
-        if ServerInfo.tailscaleNotice(tailscale: store.pairing?.overTailscale == true) != nil { return "list-top-note" }
         if store.shadowing { return nil }
         if let t = offers.first { return t.id }
         if let t = pins.first { return t.id }
@@ -2476,5 +2485,73 @@ struct ArchiveSearchMore: View {
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 .onAppear { Task { await store.searchArchive(query, first: false) } }
         }
+    }
+}
+
+/// Server health warning banner above the list (matches web/App.tsx `SystemLine`).
+/// Hides until the next calendar day via `onHide`; "Disk full: cannot save" never hides (`onHide == nil`).
+private struct SystemNoticeBanner: View {
+    let sys: SystemStatus
+    let fixTask: TaskItem?
+    let fixing: Bool
+    let onFix: (() -> Void)?
+    let onHide: (() -> Void)?
+
+    private static func gb(_ bytes: Double) -> String {
+        let g = bytes / 1_073_741_824
+        return g >= 100 ? String(format: "%.0f GB", g) : String(format: "%.1f GB", g)
+    }
+
+    private var title: String {
+        [
+            !(sys.saveError ?? "").isEmpty ? tr("Disk full: cannot save") : sys.low ? tr("Disk almost full") : nil,
+            sys.memLow ? tr("Memory almost full") : nil,
+            sys.cpuHigh ? tr("CPU busy for a minute") : nil,
+        ].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private var meta: String {
+        let diskBad = sys.low || !(sys.saveError ?? "").isEmpty
+        return [
+            diskBad ? tr("{free} free of {total}", ["free": Self.gb(sys.free), "total": Self.gb(sys.total)]) : nil,
+            sys.memLow ? tr("{used} of {total} used", ["used": Self.gb(sys.memUsed), "total": Self.gb(sys.memTotal)]) : nil,
+            sys.cpuHigh ? tr("CPU {n}% over the last minute", ["n": Int(sys.cpuAvg.rounded())]) : nil,
+            fixTask.map { $0.status == "working" ? tr("An agent is on it") : tr("An agent waits for you") },
+        ].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.danger)
+                if !meta.isEmpty {
+                    Text(meta).font(.caption).foregroundStyle(Palette.danger.opacity(0.85))
+                }
+            }
+            Spacer(minLength: 4)
+            if let onFix {
+                Button(action: onFix) {
+                    Text(fixTask != nil ? tr("Open") : fixing ? tr("Starting…") : tr("Fix it"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Palette.danger)
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Palette.danger, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .disabled(fixing)
+            }
+            if let onHide {
+                Button(action: onHide) {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Palette.danger.opacity(0.8))
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tr("Hide until tomorrow"))
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .background(Palette.dangerSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }

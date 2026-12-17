@@ -239,6 +239,9 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(newTask) { if (!newTask) newTaskProject = null }
                 var projectPage by rememberSaveable { mutableStateOf<String?>(null) }
                 val projectsInfo by store.projects.collectAsState()
+                val systemStatus by store.system.collectAsState()
+                val systemHiddenDay by store.systemHiddenDay.collectAsState()
+                val fixingSystem by store.fixingSystem.collectAsState()
                 val foldedProjects by store.foldedProjects.collectAsState()
                 val archiveSearchResults by store.archiveSearchResults.collectAsState()
                 val archiveSearchMore by store.archiveSearchMore.collectAsState()
@@ -259,7 +262,7 @@ class MainActivity : ComponentActivity() {
                 // Something shared from another app: "Share to…" first (below), then New task opens with it when picked.
                 LaunchedEffect(shared) { if (shared != null && pairing != null) { store.loadNewTask(); newTask = true } }
                 LaunchedEffect(sharePick) { if (sharePick != null && pairing != null) store.setTab(Store.Tab.TASKS) }
-                // A pairing or invite link from outside: connect only after the person says so (Pairing.offer).
+                // An invite link from outside: connect only after the person says so (Pairing.offer).
                 // Keep each AlertDialog in its own unconditionally-called composable: Kotlin 2.1's Compose
                 // compiler omits the replace group around one-armed conditional AlertDialog calls, so
                 // rememberComposableLambda reads the next sibling's slot (ClassCastException on recomposition).
@@ -270,8 +273,7 @@ class MainActivity : ComponentActivity() {
                     onConnect = { link ->
                         linkOffer.value = null
                         // An invite link shows its progress and error in the pairing screen (Store.join).
-                        val ok = store.pair(link)
-                        if (link.startsWith("taskdesk://pair")) Toast.makeText(this@MainActivity, if (ok) tr("Connected.") else tr("Not a Taskdesk connection link."), Toast.LENGTH_LONG).show()
+                        store.pair(link)
                     },
                 )
                 // A new task that did not start (like the iPhone): its text and files go back into New task on a tap.
@@ -419,7 +421,10 @@ class MainActivity : ComponentActivity() {
                         onMoveProject = { t, pid -> store.moveTaskToProject(t.id, pid) },
                         onRemindAt = store::remindRow,
                         pick = pick,
-                        tailscaleNotice = ServerInfo.tailscaleNotice(pairing?.overTailscale == true),
+                        systemNotice = systemStatus?.takeIf { it.hasProblem && (!it.canHide || systemHiddenDay != Store.localDay()) },
+                        fixingSystem = fixingSystem,
+                        onFixSystem = if (!Viewer.of(listMe).shared || me?.admin == true) store::fixSystem else null,
+                        onHideSystem = store::hideSystemNotice,
                         // Two servers or more: the current one's name in the top bar, with the others to switch to.
                         servers = if (pick == null && servers.size >= 2) dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }) else null,
                         projects = projectsInfo, foldedProjects = foldedProjects, onFoldProject = store::toggleProject, onSort = store::setListSort,
@@ -959,6 +964,7 @@ class MainActivity : ComponentActivity() {
         stackPick = { st, c, k, note, skip, done -> store.stackPick(id, st, c, k, note, skip, done) },
         stackUndo = { st, c, done -> store.stackUndo(id, st, c, done) },
         stackAsk = { st, c, text, i, done -> store.stackAsk(id, st, c, text, i, done) },
+        stackFlush = { st, done -> store.stackFlush(id, st, done) },
         stackClose = { st -> store.stackClose(id, st) },
         tick = { card, on -> store.cardTick(id, card, on) },
     )
@@ -1048,11 +1054,14 @@ class MainActivity : ComponentActivity() {
             }
         }
         val data = intent?.dataString
-        // A pairing or invite link from outside (a web page, another app, a preview) never pairs by itself: "Connect to
-        // this Taskdesk?" names the server first (like the iPhone), so a link cannot switch the phone to another server.
-        if (data != null && (data.startsWith("taskdesk://pair") || data.startsWith("taskdesk://join"))) {
+        // An old pairing link (taskdesk://pair, a pairing over Tailscale): says how to get a phone code instead.
+        if (data != null && Pairing.isOldCode(data)) {
+            if (store.pairing.value == null) store.joinError.value = Pairing.OLD_CODE
+            else store.toast.value = Store.Toast(Pairing.OLD_CODE)
+        } else if (data != null && data.startsWith("taskdesk://join")) {
+            // An invite link from outside (a web page, another app, a preview) never pairs by itself: "Connect to
+            // this Taskdesk?" names the server first (like the iPhone), so a link cannot switch the phone to another server.
             if (Pairing.offer(data) != null) linkOffer.value = data
-            else if (data.startsWith("taskdesk://pair")) Toast.makeText(this, tr("Not a Taskdesk connection link."), Toast.LENGTH_LONG).show()
             else {
                 // Show the error in the pairing screen (or in-app ToastBar when already paired) instead of a system Toast,
                 // which Android truncates after two lines (#1358).

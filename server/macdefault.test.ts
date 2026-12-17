@@ -19,7 +19,7 @@ Object.assign(process.env, {
   TASKDESK_ACCOUNT_TEST_EMAIL: 'team@example.com', TASKDESK_ACCOUNT_TEST_SHARED: '*',
   TASKDESK_CLAUDE: path.join(dir, 'no-claude'), TASKDESK_MAC_GRACE_MS: '600000', // the chat waits until a test ends the grace
 });
-fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [{ id: 'ann', name: 'Ann', logins: ['ann@example.com'], linuxUser: 'td-ann', admin: true, git: { name: 'ann', email: 'ann@example.com' }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' }] }));
+fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [{ id: 'ann', name: 'Ann', linuxUser: 'td-ann', admin: true, git: { name: 'ann', email: 'ann@example.com' }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' }] }));
 const laptop = { id: 'nLap', name: 'anns-laptop', pairedAt: 1 };
 const desk = { id: 'nDesk', name: 'anns-desk', pairedAt: 2 };
 fs.writeFileSync(path.join(data, 'mac.json'), JSON.stringify({ macs: { ann: laptop }, all: { ann: [laptop, desk] }, primary: { ann: 'nLap' }, pending: {} }));
@@ -33,7 +33,7 @@ const { asPerson } = await import('./settings.ts');
 const { markSocketConn } = await import('./routes/router.ts');
 
 const ips: Record<string, typeof desk> = { '100.64.0.1': laptop, '100.64.0.2': desk };
-mc.setWhois(async (ip) => ({ node: { id: ips[ip].id, name: ips[ip].name }, os: 'macOS', login: 'ann@example.com' }));
+mc.setWhois(async (ip) => ({ node: { id: ips[ip].id, name: ips[ip].name }, os: 'macOS', login: 'ann@taskdesk.invalid' }));
 const server = http.createServer((_q, r) => r.end());
 server.on('connection', markSocketConn);
 server.on('upgrade', (req, socket, head) => {

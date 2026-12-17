@@ -170,6 +170,8 @@ object InterfaceActions {
         "stack.overview",
         "stack.past",
         "stack.back-to-open",
+        "stack.flush",
+        "stack.filter",
         "proposal.merge",
         "proposal.split",
         "proposal.brief",

@@ -193,6 +193,8 @@
     {"id": "stack.overview", "what": "Overview and moving between cards", "find": {"*": "Previous card"}, "on": ["web", "ios", "android"], "area": "stack"},
     {"id": "stack.past", "what": "Inspect a past stack's cards in full", "find": {"*": "PastStackCard"}, "on": ["web", "ios", "android"], "area": "stack"},
     {"id": "stack.back-to-open", "what": "Jump from a decided card back to the next open card", "find": {"*": "Back to next open"}, "on": ["web", "ios", "android"], "area": "stack"},
+    {"id": "stack.flush", "what": "Send queued decisions to the agent immediately", "find": "stack-flush", "route": "POST /api/tasks/x/stack-flush", "on": ["web", "ios", "android"], "area": "stack"},
+    {"id": "stack.filter", "what": "Filter stack overview and live monitor by open, active or done", "find": {"web": "filterStackCards", "ios": "Stacks.filterCards", "android": "Stacks.filterCards"}, "on": ["web", "ios", "android"], "area": "stack"},
     {"id": "proposal.merge", "what": "Merge or keep separate", "find": {"web": "Merged. This chat is archived", "ios": "case \"merge\"", "android": "proposalResult"}, "route": "POST /api/tasks/x/reply", "on": ["web", "ios", "android"], "area": "proposal"},
     {"id": "proposal.split", "what": "Split into a chat or do it here", "find": {"web": "DockSplit", "ios": "case \"split\"", "android": "proposalResult"}, "route": "POST /api/tasks/x/reply", "on": ["web", "ios", "android"], "area": "proposal"},
     {"id": "proposal.brief", "what": "See and copy a split's brief", "find": {"*": "Copy the brief"}, "on": ["web", "ios", "android"], "area": "proposal"},

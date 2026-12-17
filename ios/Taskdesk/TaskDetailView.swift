@@ -216,7 +216,7 @@ struct TaskChat: View {
         nonmutating set { model.repliedCards = newValue }
     }
 
-    private var task: TaskItem? { store.task(taskId) }
+    private var task: TaskItem? { model.chatTask }
     /// This task's voice messages that the chat from Taskdesk does not show yet.
     private var myVoice: [VoiceOutbox.Item] { d.myVoice }
 
@@ -848,6 +848,9 @@ struct TaskChat: View {
             if let api = store.api { SetupChecklistSheet(api: api) }
         }
         .sheet(isPresented: $showLinearSheet) { LinearIssuesSheet(issues: linearIssues) }
+        .task(id: model.seen.task == nil && model.seen.bot?.isFixed == true && !model.seen.offline) {
+            if model.seen.task == nil && !model.seen.offline { await model.loadIdleBot() }
+        }
         .task(id: taskId) {
             linearIssues = []
             setupOpen = await SetupChecklist.openCount(store.api, taskId: taskId)
@@ -1384,6 +1387,7 @@ struct TaskChat: View {
             StackDockCard(event: st, pick: { c, k, note, skip in try await stackPick(st, c, k, note: note, skip: skip) },
                           undo: { c in try await stackUndo(st, c) },
                           ask: { c, text, index in try await stackAsk(st, c, text, index) },
+                          flush: { try await stackFlush(st) },
                           close: { stackClose(st) },
                           keyPickSeq: stackKeyPickSeq,
                           keyPickIndex: stackKeyPickIndex)
@@ -1509,6 +1513,18 @@ struct TaskChat: View {
             store.show(tr("Asked the agent to undo {card}", ["card": c.id]), icon: "arrow.uturn.backward")
         }
         return kind
+    }
+
+    private func stackFlush(_ st: ChatEvent) async throws {
+        guard let api = store.api else { return }
+        if store.offline { throw APIError.viewOnly }
+        let (code, reply) = try await api.stackAction(taskId, "stack-flush", body: ["stack": st.id])
+        if let snap = reply.stack {
+            model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed))
+        } else {
+            _ = await load()
+        }
+        if code == 409 { throw APIError.http(409, reply.error ?? "") }
     }
 
     /// Close a decision stack without deciding the rest: patches the stack closed at once so it leaves the dock

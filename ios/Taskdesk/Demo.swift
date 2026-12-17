@@ -55,7 +55,7 @@ enum Demo {
         var bugOffers = true
         /// Settings › Profile › Profile picture (the team flavour only: a shared server): an upload, with a GitHub picture
         /// to go back to (ProfilePictureRow).
-        var profilePicture: Obj = ["mode": "upload", "sso": true, "from": "GitHub"]
+        var profilePicture: Obj = ["mode": "upload"]
         var reports: [Obj] = []
         // Approvals (Settings › Passwords and keys and the popup): the card payment of "Renew the domain" asks once its chat
         // is opened (askToPay), the same demo moment as Android's Demo.kt.
@@ -211,12 +211,25 @@ enum Demo {
         }
 
         /// The Bots with their stats, as GET /api/bots sends them (a demo has no spend).
+        // An idle assistant appears in Bots but is absent from the list returned by /api/tasks.
+        var assistant: Obj {
+            ["id": "demo-pa", "channel": "whatsapp", "title": "Personal Assistant chat", "cwd": Demo.dir,
+             "owner": "demo", "status": "input", "busy": false, "updatedAt": 1]
+        }
+
         var bots: [Obj] {
-            tasks.compactMap { t -> Obj? in
+            var rows = tasks.compactMap { t -> Obj? in
                 guard let bot = t["bot"] as? Obj else { return nil }
                 return ["id": t["id"] ?? "", "title": t["title"] ?? "", "bot": bot, "spent": 0, "budget": bot["budget"] ?? 0, "budgetState": "ok",
                         "shipped": 3, "needsYou": t["asking"] as? Bool == true, "working": t["busy"] as? Bool == true, "lastWake": t["updatedAt"] ?? 0] as Obj
             }
+            if UserDefaults.standard.bool(forKey: "demoAssistant") {
+                var row = assistant
+                row["bot"] = ["name": "Personal Assistant", "face": "🤖", "job": "Daily summary", "budget": 0, "level": 1] as Obj
+                row.merge(["spent": 0, "budget": 0, "budgetState": "ok", "shipped": 0, "needsYou": false, "working": false]) { _, new in new }
+                rows.insert(row, at: 0)
+            }
+            return rows
         }
 
         /// A Bot's offer ends: taken over (Alice owns it now) or declined; its card closes.
@@ -284,6 +297,7 @@ enum Demo {
         func q(_ name: String) -> String? { URLComponents(string: path)?.queryItems?.first { $0.name == name }?.value }
         if method == "GET" {
             switch url {
+            case "/api/tasks/demo-pa" where UserDefaults.standard.bool(forKey: "demoAssistant"): return encode(s.assistant)
             case "/api/tasks":
                 // A project's chats (the archived ones too): GET /api/tasks?project=<id>.
                 if let pid = q("project") {
@@ -342,7 +356,7 @@ enum Demo {
         switch url {
         case "/api/push", "/api/push/remove": return ok
         case "/api/profile-picture":
-            s.profilePicture["mode"] = b["mode"] as? String == "sso" ? "sso" : "upload"
+            s.profilePicture["mode"] = "upload"
             return encode(s.profilePicture)
         case "/api/settings/working-chip": s.me["workingChip"] = b["on"] as? Bool == true; return encode(["on": s.me["workingChip"]!])
         case "/api/settings/voice": return encode(["on": false])

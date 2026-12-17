@@ -6,6 +6,7 @@ import { botTitleText } from "./botface.ts";
 import { ChatGraph, useChatGraph } from "./BotGoal.tsx";
 import { botAlertOf, BotFace, followBotPointer, stopBotPointer } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
+import { splitForRestore } from "./restore.ts";
 import { dropRef, goneRefs, imageRef, insertRef, refParts, splitAttachments } from "./imagerefs.ts";
 import { DictationState, HoldBar, useDictationBox, useHoldMark, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceRetryKey } from "./Voice.tsx";
 import { around, dictate, takeWorking, type Dictated } from "./voicetext.ts";
@@ -558,7 +559,7 @@ function ChoiceChips({ links }: { links: Link[] }) {
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey) return; // opens on this device, as before
             e.preventDefault();
-            if (!e.altKey && previewLink(l)) return; // desktop app: a tailnet or localhost page opens next to the chat
+            if (!e.altKey && previewLink(l)) return; // desktop app: a share link or localhost page opens next to the chat
             const how = linkChoice();
             if (how && !e.altKey) openLinkAs(l.url, how);
             else ask(l, e.currentTarget);
@@ -609,10 +610,8 @@ export function usePicks(keys: boolean, onSend: (picked: number[]) => void, offs
   return { picked, toggle, send, clear: () => setPicked([]) };
 }
 
-/** One answer for several picked options: each option's reply as a list. */
-export function combineReplies(replies: string[]): string {
-  return replies.length === 1 ? replies[0] : `I pick several of the options:\n${replies.map((r) => `- ${r}`).join("\n")}`;
-}
+/** One answer for several picked options (web/dock.ts, shared with the chat canary). */
+export { combineReplies } from "./dock.ts";
 
 /** The tick box next to an option or a next step. Its name says which one it ticks (`label`): a screen reader moves
  *  from box to box and would otherwise hear the same sentence at each. */
@@ -2312,14 +2311,11 @@ export function Chat(props: {
   // A queued or rewound message comes back into the reply box, with its quote above the box and its files as tiles
   // (images renumbered after those already there); text in the box stays below.
   const restoreMessage = (raw: string, id?: string) => {
-    const { files: paths, refs } = splitAttachments(raw);
-    const images = [...refs.entries()].sort((a, b) => a[0] - b[0]).map(([, path]) => path);
-    const others = paths.filter((p) => !images.includes(p));
-    const before = paths.length ? files.restore([...images.map((path) => ({ path, image: true })), ...others.map((path) => ({ path, image: false }))]) : 0;
-    const { quote: q, body } = splitQuote(bodyOf(raw));
+    const { files: restored, quote: q, body } = splitForRestore(raw);
+    const before = restored.length ? files.restore(restored) : 0;
     if (q) setQuote({ ...q, id: sourceOf(quotable, q, id)?.id ?? "" });
-    const text = (q ? body.trim() : bodyOf(raw)).replace(/\[image[ \u00A0]#(\d+)\]/g, (_, n: string) => imageRef(Number(n) + before));
-    setDraft((cur) => (cur.trim() ? `${text}\n\n${cur}` : text));
+    const text = body.replace(/\[image[ \u00A0]#(\d+)\]/g, (_, n: string) => imageRef(Number(n) + before));
+    if (text) setDraft((cur) => (cur.trim() ? `${text}\n\n${cur}` : text));
     onOpenComposer();
   };
   // Edit a queued message (like Claude's desktop app): it leaves the queue and comes back into the reply box.

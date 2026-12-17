@@ -515,10 +515,11 @@ test('Settings › Maintenance parity: the phone reads every device version and 
   assert.equal(ok('POST', '/api/update-channel'), false);
 });
 
-test('Settings › Environments: Load (read only) and the pairing link (GET only); the rest of /api/system and /api/mobile stays off', () => {
+test('Settings › Environments: Load and system health notice (and admin fix); all of /api/mobile (phones add phones through the Taskdesk network) stays off', () => {
+  assert.equal(allowed('GET', ['api', 'system']), true);
+  assert.equal(allowed('POST', ['api', 'system', 'fix']), true);
   assert.equal(allowed('GET', ['api', 'system', 'history']), true);
-  assert.equal(allowed('GET', ['api', 'mobile', 'pair']), true);
-  for (const [m, p] of [['POST', 'system/history'], ['GET', 'system'], ['POST', 'system/fix'], ['GET', 'system/history/x'], ['POST', 'mobile/pair'], ['POST', 'mobile/token'], ['GET', 'mobile/token'], ['GET', 'mobile/pair/x']] as const) {
+  for (const [m, p] of [['POST', 'system'], ['POST', 'system/history'], ['GET', 'system/fix'], ['GET', 'system/history/x'], ['GET', 'mobile/pair'], ['POST', 'mobile/pair'], ['POST', 'mobile/token'], ['GET', 'mobile/token'], ['GET', 'mobile/pair/x']] as const) {
     assert.equal(allowed(m, ['api', ...p.split('/')]), false, `${m} ${p}`);
   }
 });
@@ -644,4 +645,11 @@ test('chat details are read-only, schedule editing excludes gates, and only a ta
   assert.equal(ok('GET', '/api/folders/sub'), true);
   assert.equal(ok('POST', '/api/folders/sub'), false);
   assert.equal(ok('GET', '/api/folders/sub/extra'), false);
+});
+
+test('Settings › Keybindings on the phone reads and changes the person’s shortcuts', () => {
+  assert.equal(ok('GET', '/api/keybindings'), true);
+  assert.equal(ok('POST', '/api/keybindings'), true);
+  assert.equal(ok('DELETE', '/api/keybindings'), false);
+  assert.equal(ok('GET', '/api/keybindings/extra'), false);
 });

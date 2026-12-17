@@ -85,6 +85,8 @@ class CardActions(
     val stackUndo: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, done: (String?, String?) -> Unit) -> Unit = { _, _, _ -> },
     /** A question on a stack card (`index` null: the whole card); `done` receives `(ok, error)`. */
     val stackAsk: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, text: String, index: Int?, done: (Boolean, String?) -> Unit) -> Unit = { _, _, _, _, _ -> },
+    /** Flush queued picks inside the 5 s grace window immediately (`stack-flush`). */
+    val stackFlush: (stack: ChatEvent, done: (Boolean, String?) -> Unit) -> Unit = { _, _ -> },
     /** Close a decision stack without deciding the rest (optimistic, rolls back on refusal). */
     val stackClose: (stack: ChatEvent) -> Unit = {},
     /** A card's tickbox (Report to Taskdesk on a blocked-site card): the person's tap. */

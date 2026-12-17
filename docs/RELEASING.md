@@ -336,6 +336,8 @@ Releases are verified in five layers so promoting a beta does not depend on one 
 4. **Phone connection tests (automated where possible):** iOS UI tests (`ios/TaskdeskUITests`) and Android instrumented tests covering pairing, new chat, reopen while a request runs, network switch, and notification tap.
 5. **Manual release checklist (short, below):** only what cannot be automated — fresh Mac first start with macOS permissions, TestFlight and Google Play installs, store review notes, and screen recording.
 
+**Chat canary (every night, real models):** `scripts/chat-canary.mjs` runs the chat scenarios (text, images and files in, every kind of card and click on a card, media on a card, a model switch in the middle of a chat) against the real models through a test instance of `master`, one chat per engine ([chat-canary.md](chat-canary.md)). It catches what the fakes of layer 1 cannot: a provider that changed its CLI, events, tool schemas or limits. A provider without capacity left is skipped, never red. A red night opens or updates one GitHub issue; its report is in `~/.taskdesk/chat-canary/latest` on the maintainers' server.
+
 **Rules:**
 - Every bug found in a beta gets a test before or with the fix; open issues with the `regression` label block promotion to stable.
 - A beta is promoted to stable only when layers 1 to 4 are green and the manual checklist below is ticked.
@@ -351,6 +353,7 @@ Releases are verified in five layers so promoting a beta does not depend on one 
 - [ ] Layer 2: server fresh-install and upgrade-from-stable smoke green
 - [ ] Layer 3: `Desktop smoke (Mac, Windows, Linux)` (`desktop-smoke.yml`) green on `desktop-beta`
 - [ ] Layer 4: iOS and Android connection tests green
+- [ ] Chat canary: the newest nightly report on the beta commit or later has no ❌ (skips are fine); link it
 
 **Manual — fresh start / onboarding**
 - [ ] Taskdesk Cloud path in the tour ("Create my server")
@@ -374,9 +377,11 @@ Use a disposable Ubuntu 24.04 VM with systemd for the upgrade check in the relea
 ```sh
 sudo git clone https://github.com/taskdeskdev/taskdesk.git /opt/taskdesk-deploy
 sudo git -C /opt/taskdesk-deploy checkout --detach v0.3.2
-sudo env TASKDESK_AUTO_UPDATE=0 SKIP_DOCKER=1 SKIP_TAILSCALE=1 WITH_DICTATION=0 \
+sudo env TASKDESK_AUTO_UPDATE=0 SKIP_DOCKER=1 SKIP_MESH_ENGINE=1 SKIP_TAILSCALE=1 WITH_DICTATION=0 \
   /opt/taskdesk-deploy/scripts/install-server.sh
 ```
+
+(`SKIP_MESH_ENGINE` is the newer name; releases before it read `SKIP_TAILSCALE`, which newer ones accept until 2027-03-31.)
 
 From a separate checkout containing the smoke test, pass the installed tag and the candidate tag or commit. If the candidate has just been published, fetch it into `/opt/taskdesk-deploy` first. For subsequent releases, use the previous stable tag in place of `v0.3.2`.
 
