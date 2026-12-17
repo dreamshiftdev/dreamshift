@@ -305,13 +305,27 @@ export async function importGithub(personId: string | null, repos: string[]): Pr
 
 // ---------- CSV ----------
 
+/** Separators outside quoted cells of the header line (RFC 4180: a quoted cell may hold , ; or tab). */
+function countSeparators(line: string, sep: string): number {
+  let n = 0;
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '"') {
+      if (quoted && line[i + 1] === '"') i++;
+      else quoted = !quoted;
+    } else if (!quoted && c === sep) n++;
+  }
+  return n;
+}
+
 /** RFC 4180 rows; the separator is the one of , ; or tab the header line has most of. A header with none of them is a
  * list of one column: each line is one cell, so a title with a comma ("Buy milk, eggs and bread") stays whole. */
 export function parseCsv(text: string): string[][] {
   const t = text.replace(/^﻿/, '');
   const head = t.slice(0, t.search(/\r?\n/) >>> 0 || t.length);
-  const [best, parts] = [',', ';', '\t'].map((s) => [s, head.split(s).length] as const).sort((a, b) => b[1] - a[1])[0];
-  const sep = parts > 1 ? best : null;
+  const [best, parts] = [',', ';', '\t'].map((s) => [s, countSeparators(head, s)] as const).sort((a, b) => b[1] - a[1])[0];
+  const sep = parts > 0 ? best : null;
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
