@@ -2875,11 +2875,6 @@ export function Chat(props: {
             {replies[ev.id].length === 1 ? tr("1 reply") : tr("{n} replies", { n: replies[ev.id].length })}
           </UiButton>
         )}
-        {ev.local && !ev.sendState && (
-          <div className="msg-actions show">
-            <span className="msg-queued" data-tip={tr("Shown now; it reaches the server in the background")}>{tr("Sending")}</span>
-          </div>
-        )}
         {ev.local && ev.sendState === "failed" && (
           <div className="msg-actions show msg-unsent" role="status">
             <Badge tone="bad" size="sm" tip={tr("It did not reach the server (the connection dropped or Taskdesk restarted). Retry sends it again.")}>{tr("Not sent")}</Badge>

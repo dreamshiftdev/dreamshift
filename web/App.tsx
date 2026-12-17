@@ -557,7 +557,7 @@ export function App() {
             // A change that came live while this load ran (a card answered meanwhile) can be missing from its answer:
             // ask for what changed since the answer's version.
             if (version && newerVersion(live, version)) syncChatRef.current(next);
-            // The chat as the service has it now: my messages still marked "Sending" settle against it (unsent.ts).
+            // The chat as the service has it now: my optimistic messages settle against it (unsent.ts).
             chatLoadedRef.current(next);
             q.tries.delete(next);
             if (evErrorsRef.current[next]) setEvErrors(({ [next]: _gone, ...rest }) => rest);
