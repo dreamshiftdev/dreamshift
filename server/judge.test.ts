@@ -21,11 +21,13 @@ process.env.TASKDESK_ACCOUNT_USAGE = 'off';
 process.env.TASKDESK_ACCOUNT_TEST_TOKEN = 'tok-test-123';
 process.env.TASKDESK_ACCOUNT_TEST_EMAIL = 'team@example.com';
 process.env.TASKDESK_ACCOUNT_TEST_SHARED = '*';
-process.env.TASKDESK_JUDGE_TIMEOUT_MS = '2000';
+process.env.TASKDESK_JUDGE_TIMEOUT_MS = '5000';
+process.env.TASKDESK_JUDGE_SECOND_MS = '500';
 fs.writeFileSync(path.join(dir, 'sudo'), `#!/bin/bash\n[ "$1" = -n ] || exit 1\nshift\nexec "$@"\n`, { mode: 0o755 });
 
 // Fake Claude Code. A turn answers with plain text and ends (the orchestrator then judges the stop). The judge
 // (unit td-judge-…) does what the file judge-mode says: "hang" never answers, "slow" answers "continue" after 1.5 s.
+// "first-hangs" and "first-late" treat the first judge apart from the second one asked beside it.
 const fake = path.join(dir, 'fake-claude.mjs');
 fs.writeFileSync(
   fake,
@@ -56,6 +58,14 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       return;
     }
     const mode = fs.readFileSync(L + '/judge-mode', 'utf8').trim();
+    const count = () => fs.readdirSync(L).filter((f) => f.startsWith('td-judge-') && f.endsWith('.events')).length - Number(fs.readFileSync(L + '/judges-before', 'utf8'));
+    const nth = count();
+    const escalate = (reason) => (out(result(JSON.stringify({ action: 'escalate', message: '', reason }))), setTimeout(() => process.exit(0), 100));
+    if (mode === 'first-hangs' && nth === 2) escalate('The second one decided.');
+    // Answers only once the second one runs, however slow the machine is.
+    if (mode === 'first-late' && nth === 1) {
+      const t = setInterval(() => count() > 1 && (clearInterval(t), escalate('The first one decided.')), 50);
+    }
     if (mode === 'card') setTimeout(() => out(result(JSON.stringify({ action: 'escalate', message: '', reason: 'Sam decides.', card: true }))), 200);
     if (mode === 'card') setTimeout(() => process.exit(0), 400);
     if (mode === 'bad-message') setTimeout(() => out(result(JSON.stringify({ action: 'continue', message: ['Go on'], reason: 'not done' }))), 200);
@@ -107,6 +117,7 @@ const until = (what: string, ok: () => boolean, ms = 10_000) =>
       return `${JSON.stringify(dump)} ${fs.readdirSync(log)}`;
     },
   });
+fs.writeFileSync(path.join(log, 'judges-before'), '0');
 const judgeUnits = () => fs.readdirSync(log).filter((f) => f.startsWith('td-judge-') && f.endsWith('.events')).map((f) => f.slice(0, -'.events'.length));
 const stops = () => (fs.existsSync(path.join(log, 'stop')) ? fs.readFileSync(path.join(log, 'stop'), 'utf8').trim().split('\n') : []);
 const newTask = () => store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
@@ -124,17 +135,48 @@ test('a judge that hangs ends after the timeout: the task waits for the person w
   await until('the judge starts', () => judgeUnits().some((u) => !before.has(u)));
   const unit = judgeUnits().find((u) => !before.has(u))!;
   assert.equal(store.getTask(task.id)!.status, 'working', 'Working while the orchestrator decides');
-  await until('the task waits for the person', () => store.getTask(task.id)!.status === 'input', 8000);
-  assert.ok(Date.now() - t0 >= 2000, 'not before the timeout');
+  await until('the task waits for the person', () => store.getTask(task.id)!.status === 'input', 12_000);
+  assert.ok(Date.now() - t0 >= 5000, 'not before the timeout');
   const t = store.getTask(task.id)!;
   // The agent's text is its reply: it waits under Needs you with the note, no card from Taskdesk.
   assert.equal(t.pending, 'reply');
   assert.equal(isRunning(task.id), false);
   const note = store.getEvents(task.id).filter((e) => e.kind === 'orchestrator').at(-1);
-  assert.ok(note && note.kind === 'orchestrator' && note.action === 'escalate' && /did not decide within 2 s/.test(note.reason ?? ''), JSON.stringify(note));
+  assert.ok(note && note.kind === 'orchestrator' && note.action === 'escalate' && /did not decide within 5 s/.test(note.reason ?? ''), JSON.stringify(note));
   assert.deepEqual(store.getEvents(task.id).filter((e) => e.kind === 'ask'), [], 'no question card from Taskdesk');
   await until('the judge unit is stopped', () => stops().includes(unit));
   assert.equal(turns(task.id), 1, 'no new turn started');
+});
+
+/** One turn whose judge runs in `mode`: the judges it started, in order, and the orchestrator's note. */
+async function judged(mode: string) {
+  fs.writeFileSync(path.join(log, 'judge-mode'), mode);
+  const before = new Set(judgeUnits());
+  fs.writeFileSync(path.join(log, 'judges-before'), String(before.size));
+  const started = () => judgeUnits().filter((u) => !before.has(u));
+  const task = newTask();
+  void send(task.id, 'look at it', 'continue', 'person', undefined, { person: 'sam' });
+  await until('the first judge starts', () => started().length > 0);
+  const [first] = started();
+  await until('a second judge starts beside it', () => started().length === 2);
+  const second = started().find((u) => u !== first)!;
+  await until('the task waits for the person', () => store.getTask(task.id)!.status === 'input', 8000);
+  const notes = store.getEvents(task.id).flatMap((e) => (e.kind === 'orchestrator' ? [e.reason] : []));
+  return { task, first, second, notes };
+}
+
+test('a judge that goes quiet: a second one is asked and decides, the quiet one is stopped (#4529)', async () => {
+  const { task, first, notes } = await judged('first-hangs');
+  assert.deepEqual(notes, ['The second one decided.'], 'one decision, not the timeout');
+  await until('the quiet judge is stopped', () => stops().includes(first));
+  assert.equal(turns(task.id), 1, 'no new turn started');
+});
+
+test('a judge that is slow but works still decides: the second one does not cut it off', async () => {
+  const { first, second, notes } = await judged('first-late');
+  assert.deepEqual(notes, ['The first one decided.']);
+  await until('the second judge is stopped', () => stops().includes(second));
+  assert.ok(!stops().slice(0, stops().indexOf(second)).includes(first), 'the first was never stopped before it answered');
 });
 
 test('a judge that returns a non-string message escalates: the task waits for the person instead of staying in Working', async () => {
@@ -168,7 +210,7 @@ test('Stop while the orchestrator decides wins: no orchestrator turn, the task i
   assert.equal(store.getTask(task.id)!.status, 'input');
   await until('the judge unit is stopped', () => stops().includes(unit));
   // Long enough for the slow judge's "continue" and the timeout: neither starts a turn or adds a note.
-  await wait(2500);
+  await wait(5500);
   const t = store.getTask(task.id)!;
   assert.equal(t.status, 'input');
   assert.equal(t.pending, 'stopped');

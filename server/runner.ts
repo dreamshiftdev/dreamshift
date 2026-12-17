@@ -151,6 +151,8 @@ export const claudeBin = () => resolveClaude() ?? 'claude';
 const MAX_AUTO_TURNS = 8;
 /** How long the orchestrator may think about one stop; after that the person decides (a hung judge never leaves a task in Working). */
 const JUDGE_TIMEOUT_MS = Number(process.env.TASKDESK_JUDGE_TIMEOUT_MS) || 3 * 60_000;
+/** A judge quiet for this long gets a second one beside it (#4529: usually 6 to 17 s, now and then never). */
+const JUDGE_SECOND_MS = Number(process.env.TASKDESK_JUDGE_SECOND_MS) || 45_000;
 /** The orchestrators thinking right now, per task: a stop ends them; drain aborts only post-turn stop checks. */
 const judging = new Map<string, { abort: AbortController; kind: 'ask' | 'done' | 'stop' }>();
 /** When the person last pressed Stop on a task: an orchestrator decision from before it is dropped. */
@@ -6383,15 +6385,35 @@ async function judge(task: Task, kind: 'ask' | 'done' | 'stop'): Promise<Decisio
   });
   const stopped = new Promise<never>((_, reject) => abort.signal.addEventListener('abort', () => reject(abort.signal.reason), { once: true }));
   stopped.catch(() => {});
+  const ask = async () => {
+    const p = providerOf(task);
+    const fast = p.kind === 'claude' ? '' : (await tierModelsFor(p, task.owner ?? null).catch(() => ({ fast: '' }))).fast;
+    return oneShot(task, { system: orchestratorSystem(n), prompt, readFiles: true, maxTurns: 10, abort, model: judgeModel(p.kind, task.model, fast) });
+  };
+  // Now and then a judge's process goes quiet while a new one answers in seconds. The first keeps running (it may only
+  // be slow, like a local model): the first answer wins, and one that fails leaves the decision to the other.
+  let second: NodeJS.Timeout | undefined;
+  const answer = new Promise<string>((resolve, reject) => {
+    let open = 0;
+    const start = () => {
+      open++;
+      ask().then(resolve, (err) => --open || reject(err));
+    };
+    start();
+    second = setTimeout(start, JUDGE_SECOND_MS);
+    second.unref();
+  });
   try {
-    text = await Promise.race([oneShot(task, { system: orchestratorSystem(n), prompt, readFiles: true, maxTurns: 10, abort, model: judgeModel(providerOf(task).kind, task.model, providerOf(task).kind === 'claude' ? '' : (await tierModelsFor(providerOf(task), task.owner ?? null).catch(() => ({ fast: '' }))).fast) }), timedOut, stopped]);
+    text = await Promise.race([answer, timedOut, stopped]);
   } catch (err) {
     if (err instanceof JudgeTimeout) return { action: 'escalate', message: '', reason: `The orchestrator did not decide within ${Math.round(JUDGE_TIMEOUT_MS / 1000)} s, so the chat waits for you.` };
     if (abort.signal.aborted) return { action: 'escalate', message: '', reason: 'Stopped while the orchestrator was deciding.' };
     return { action: 'escalate', message: '', reason: `Orchestrator failed: ${err instanceof Error ? err.message : String(err)}` };
   } finally {
     clearTimeout(timer);
+    clearTimeout(second);
     if (judging.get(task.id)?.abort === abort) judging.delete(task.id);
+    abort.abort(); // the judge that did not answer
   }
   return parseDecision(text);
 }
