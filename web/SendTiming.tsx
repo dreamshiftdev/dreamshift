@@ -530,7 +530,7 @@ export function ScheduledView({ sources, threads, onOpen, flash, badge }: { sour
       </div>
     );
   return (
-    <div className="ib-list" role="listbox" aria-label={tr("Scheduled sends")}>
+    <div className="ib-list snd-list" role="listbox" aria-label={tr("Scheduled sends")}>
       {rows.map((it, i) => {
         const s = sources.find((x) => x.id === it.source);
         const th = it.thread ? threads.find((x) => x.id === it.thread) : undefined;
