@@ -201,15 +201,15 @@ export function startBatch(person: string | null, ids: string[], now = Date.now(
   save(person, data);
 }
 
-/** The manager's turn ended: every conversation of its round counts as looked at (also one it left as it was). */
-export function endBatch(person: string | null, now = Date.now()): string[] {
+/** The manager's turn ended: every conversation of its round counts as looked at (also one it left as it was), unless read is false (researching clears either way). */
+export function endBatch(person: string | null, now = Date.now(), read = true): string[] {
   const data = readInbox(person);
   const ids = data.managerBatch ?? [];
   if (!ids.length) return [];
   const set = new Set(ids);
   for (const t of data.threads) if (set.has(t.id)) {
     t.researching = undefined;
-    looked(t, now);
+    if (read) looked(t, now);
   }
   data.managerBatch = undefined;
   save(person, data);

@@ -17,7 +17,7 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 const rules = await import('../web/inbox-rules.ts');
 const inbox = await import('./inbox.ts');
 const { sendNote, draftModel } = await import('./routes/inbox.ts');
-const { getTask, listTasks } = await import('./store.ts');
+const { getTask, listTasks, updateTask } = await import('./store.ts');
 const { callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 const { inboxThreadNote } = await import('./prompts.ts');
@@ -220,6 +220,21 @@ test('a new message from someone else: no session of its own; the Inbox manager 
   const quiet = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'a2', messages: [{ id: 'q', from: 'Bo', at: 3, text: 'hi' }] }, agentCtx)).body;
   assert.ok(!rules.managerQueue(inbox.readInbox(null), Date.now()).some((x) => x.id === quiet.id));
   await api('POST', `/api/inbox/sources/${src.id}`, { level: 1 });
+});
+
+test('a round that stops at the usage limit does not count as looked at: its conversations go out again after the reset', async () => {
+  const src = inbox.readInbox(null).sources[0];
+  const t = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'lim', messages: [{ id: 'l1', from: 'Ann', at: Date.now(), text: 'The invoice?' }] }, agentCtx)).body;
+  const mgr = inbox.readInbox(null).manager!;
+  await until('the manager is idle', () => !getTask(mgr)?.busy, 5000);
+  inbox.setAuto(null, { on: true });
+  inbox.startBatch(null, [t.id]);
+  const now = Date.now();
+  updateTask(mgr, { status: 'input', pending: 'limit', limitResetsAt: now + 3_600_000 });
+  assert.deepEqual(await manager.managerRound(null, now), [], 'no round before the reset');
+  assert.equal(inbox.findThread(null, t.id)!.sortedId, undefined);
+  assert.ok((await manager.managerRound(null, now + 3_600_001)).includes(t.id), 'after the reset: in the next round');
+  await api('POST', '/api/inbox/auto', { on: false });
 });
 
 test('the manager queue: open conversations with a newer message from someone else, newest first, at most a batch', () => {

@@ -113,7 +113,11 @@ export async function managerRound(person: string | null, now = Date.now()): Pro
     const cur = d.manager ? getTask(d.manager) : undefined;
     if (cur && busy(cur)) return [];
     // A round whose turn never reported its end (a restart): its conversations count as looked at once it is idle.
-    if (d.managerBatch?.length && (!cur || !busy(cur))) endBatch(person, now);
+    // One that stopped at a usage limit was not read: its conversations wait for the first sync after the reset (an
+    // hour when none is known, as in runner.ts).
+    const limited = cur?.pending === 'limit';
+    if (d.managerBatch?.length) endBatch(person, now, !limited);
+    if (limited && cur && now < (cur.limitResetsAt ?? cur.updatedAt + 3_600_000)) return [];
     const queue = managerQueue(readInbox(person), now);
     if (!queue.length) return [];
     const task = await ensureManager(person);
