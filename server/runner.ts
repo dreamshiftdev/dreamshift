@@ -134,7 +134,9 @@ import {
   getTask,
   isPersonMessage,
   listTasks,
+  normalizeEvent,
   patchEvent,
+  rawEvents,
   syncAsking,
   updateTask,
 } from './store.ts';
@@ -7634,18 +7636,23 @@ export function cutBetweenTurns(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 
 
 /** After a service restart: tasks that were mid-turn go on. */
 export function recover() {
-  // A card changed while the service was down: the lists need Task.asking right.
-  for (const t of listTasks()) if (t.status !== 'archived') syncAsking(t.id);
-  // Voice messages the agent had not read yet (their transcript was not ready): they go out when it is.
-  const voiced = new Set<string>();
+  // syncAsking loads the chat to restore its cards. Check for pending speech before the next
+  // chat can evict it, without rebuilding display labels for every tool call in the history.
+  const voiced = new Map<string, Extract<ChatEvent, { kind: 'user' }>[]>();
   for (const t of listTasks()) {
     if (t.status === 'archived') continue;
-    for (const ev of getEvents(t.id)) {
-      if (ev.kind !== 'user' || ev.voice?.state !== 'pending') continue;
-      voiced.add(t.id);
-      void resumeVoice(t.id, ev);
+    syncAsking(t.id);
+    for (const row of rawEvents(t.id)) {
+      if (row.hidden || row.kind !== 'user' || row.voice?.state !== 'pending') continue;
+      const ev = normalizeEvent(row, t.owner);
+      if (ev.kind !== 'user') continue;
+      const pending = voiced.get(t.id);
+      if (pending) pending.push(ev);
+      else voiced.set(t.id, [ev]);
     }
   }
+  // Restore every card before starting transcriptions, in each chat's original order.
+  for (const [id, messages] of voiced) for (const ev of messages) void resumeVoice(id, ev);
   // Tasks that waited for the person's Mac: on when it connects (onMacReady), under Needs you after the wait.
   for (const t of listTasks())
     if (t.macWait && !t.busy && t.status !== 'archived') {

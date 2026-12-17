@@ -10,7 +10,7 @@ import { readConfig, summary } from '../whatsapp.ts';
 import { chatTaskId, linkedLabels } from '../channels.ts';
 import { readChat } from '../chatlog.ts';
 import { inBotTeam } from '../../web/view.ts';
-import { costOf, loadLedgerRows, paidOf } from '../usagelog.ts';
+import { costOf, loadLedgerRows, paidOf, warmLedger } from '../usagelog.ts';
 import { botsShown } from '../settings.ts';
 import { autoOf, readInbox } from '../inbox.ts';
 import { managerStats } from '../inboxmanager.ts';
@@ -21,6 +21,7 @@ import { personZone } from '../cronzone.ts';
 import type { UsageRow } from '../usagelog.ts';
 
 export function register(router: Router) {
+  let firstRead: Promise<void> | undefined;
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     // Hire a Bot on a phone. Preparing the first message has no side effects. As on the web,
@@ -35,12 +36,29 @@ export function register(router: Router) {
     if (parts[1] !== 'bots' || parts.length !== 2 || method !== 'GET') return false;
     // Behind the feature flag (botsOn): without it, no Bots.
     if (!botsShown(ctx.person)) return json(res, 200, []);
+    // Share the cold read across reconnecting clients. Look up tasks and the cache version
+    // after the wait so a change of owner or permissions during the read takes effect.
+    firstRead ??= warmBotUsage().catch(() => {
+      // Only a failed read of a day this particular response needs should fail the request.
+      firstRead = undefined;
+    });
+    await firstRead;
     const everyone = isAdmin(ctx) && url.searchParams.get('all') === '1';
     // Built again only when a task changed (store.ts tasksVersion) or after CACHED_BODY_MS (15 s: the spend, chat and
     // inbox numbers that change without a task change), with an ETag: the phones read it with every 4-second list poll
     // and mostly get a 304, and the usage files are read once for all of them, not on every call.
     return jsonCachedBy(req, res, `bots|${ctx.person ?? ''}|${everyone ? 'all' : ''}`, tasksVersion(), () => botsFor(ctx.person, everyone));
   });
+}
+
+function ledgerStart(owners: Set<string | undefined>, now: number) {
+  return Math.min(...[...owners].flatMap((o) => [weekStart(now, personZone(o)), monthStart(now, personZone(o))]));
+}
+
+async function warmBotUsage() {
+  const owners = new Set(listTasks().filter((t) => (t.bot || t.channel) && (t.status !== 'archived' || t.workflow?.jobs?.length)).map((t) => t.owner));
+  const now = Date.now();
+  if (owners.size) await warmLedger(ledgerStart(owners, now), now);
 }
 
 /** The Bots of GET /api/bots, with their stats (`everyone`: an admin's ?all=1). */
@@ -57,8 +75,7 @@ function botsFor(person: string | null, everyone: boolean): BotStats[] {
   // (Two days before the server's Monday were not enough: on a Sunday evening in Los Angeles a UTC server is already
   // in its Monday, and the owner's week began six days before that.)
   const owners = new Set([...mine.map((t) => t.owner), ...(pa ? [getTask(pa.task.id)?.owner] : []), ...(im ? [getTask(im.task.id)?.owner] : [])]);
-  const earliest = owners.size ? Math.min(...[...owners].flatMap((o) => [weekStart(now, personZone(o)), monthStart(now, personZone(o))])) : now;
-  const ledger = owners.size ? loadLedgerRows(earliest, now) : [];
+  const ledger = owners.size ? loadLedgerRows(ledgerStart(owners, now), now) : [];
   const usageRows: UsageRow[] = ledger.filter((r): r is UsageRow => 'm' in r);
   // Once per owner, not once per Bot: a week of rows is tens of thousands, and every Bot of an owner reads the same.
   const weekLedgerOf = perOwner((owner) => {

@@ -38,7 +38,10 @@ test('a Bot’s week cost covers the owner’s whole week when the server is alr
     fs.appendFileSync(path.join(usage, `${new Date(at).toISOString().slice(0, 10)}.jsonl`), JSON.stringify(row) + '\n');
   }
   assert.ok(one > 0);
-  const r = await callApi(LOCAL_CTX, 'GET', '/api/bots');
+  const requests = [1, 2].map(() => callApi(LOCAL_CTX, 'GET', '/api/bots'));
+  const [r, concurrent] = await Promise.all(requests);
+  assert.equal(r.status, 200);
+  assert.deepEqual(concurrent.body, r.body);
   const bot = (r.body as { id: string; aiCost: number }[]).find((x) => x.id === t.id)!;
   // Before, only the server's Saturday and Sunday were read: 2 of the 7 days.
   assert.equal(bot.aiCost.toFixed(2), (7 * one).toFixed(2));
