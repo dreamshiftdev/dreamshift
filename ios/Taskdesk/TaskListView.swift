@@ -155,6 +155,60 @@ struct TaskListView: View {
     private var todosTab: MainTab { .todos }
 
     var body: some View {
+        withSheets
+        // A tapped to-do reminder: the To-dos list.
+        .onChange(of: push.openTodos, initial: true) { _, on in
+            guard on else { return }
+            push.openTodos = false
+            showNew = false; showSettings = false
+            tab = todosTab
+        }
+        // A tapped Mac guard request: Your Mac, where Face ID decides.
+        .onChange(of: push.openMac, initial: true) { _, on in
+            guard on else { return }
+            push.openMac = false
+            showNew = false; showSettings = false; showLogins = false; showVault = false
+            showMac = true
+        }
+        // A tapped protected-account request: Protected accounts, where Face ID decides.
+        .onChange(of: push.openVault, initial: true) { _, on in
+            guard on else { return }
+            push.openVault = false
+            showNew = false; showSettings = false; showLogins = false
+            showVault = true
+        }
+        // A tapped "login needs you" notification: Logins.
+        .onChange(of: push.openLogins, initial: true) { _, on in
+            guard on else { return }
+            push.openLogins = false
+            showNew = false; showSettings = false
+            showLogins = true
+        }
+        // A tapped notification: open its task (also when the tap started the app).
+        .onChange(of: push.openTask, initial: true) { _, id in
+            guard let id else { return }
+            push.openTask = nil
+            showNew = false; showSettings = false; showLogins = false
+            tab = .tasks
+            section = chipOf(store.task(id)?.view ?? .input)
+            open(id)
+        }
+        .alert(tr("Not allowed"), isPresented: Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(store.notice ?? "") }
+        // A new task that did not start (NewTaskView starts it in the background): its text waits in New task.
+        .alert(tr("Not started"), isPresented: Binding(get: { store.failure != nil }, set: { if !$0 { store.failure = nil } })) {
+            Button(tr("Open New chat")) { showNew = true }
+            Button(tr("Later"), role: .cancel) {}
+        } message: { Text(store.failure ?? "") }
+        // Where the person was (LastOpen): saved on every change, opened again on a cold start.
+        .modifier(LastOpenTracking(selected: selected, tab: tab, fetched: store.fetched, reopen: reopenLast, save: saveLast))
+        #if DEBUG
+        .onAppear(perform: demo)
+        #endif
+    }
+
+    private var rootTabs: some View {
         // The tab bar's own taps go through this binding (a tab switched in code does not): only they tick.
         // Tab icons stay outlined, also the picked one (iOS fills SF Symbols in a tab bar by itself; the Bots icon is drawn
         // and never filled, so the bar looked mixed): `.symbolVariants(.none)` on each tab's label.
@@ -251,6 +305,10 @@ struct TaskListView: View {
         .background { keyboardShortcuts }
         // The shortcut hint after a tap on a main action with a keyboard connected (PhoneKeys.swift).
         .overlay(alignment: .bottom) { KeyHintPill().padding(.bottom, 96) }
+    }
+
+    private var withSelectionSheets: some View {
+        rootTabs
         // The tab bar stays under an open chat, as in Apple's apps. It does not shrink on scroll
         // (`tabBarMinimizeBehavior`): on the closed iPhone Duo the bar lives in the side strip, and the shrunk bar left
         // two empty glass capsules under the reply box.
@@ -312,6 +370,10 @@ struct TaskListView: View {
                 .environmentObject(store)
             }
         }
+    }
+
+    private var withSheets: some View {
+        withSelectionSheets
         .modifier(ChatDelete(task: $deleting, store: store) { id in
             if selected == id { selected = nil }
         })
@@ -332,56 +394,6 @@ struct TaskListView: View {
         .sheet(isPresented: $showMac) { NavigationStack { MacView().toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { showMac = false } } } } }
         .sheet(item: $editingTodo) { e in TodoEditor(entry: e, openTask: { id in openFromTodo(id) }).environmentObject(store) }
         .sheet(isPresented: $newTodo) { TodoEditor(entry: nil, defaultGroup: todoFilter == "all" ? nil : todoFilter).environmentObject(store) }
-        // A tapped to-do reminder: the To-dos list.
-        .onChange(of: push.openTodos, initial: true) { _, on in
-            guard on else { return }
-            push.openTodos = false
-            showNew = false; showSettings = false
-            tab = todosTab
-        }
-        // A tapped Mac guard request: Your Mac, where Face ID decides.
-        .onChange(of: push.openMac, initial: true) { _, on in
-            guard on else { return }
-            push.openMac = false
-            showNew = false; showSettings = false; showLogins = false; showVault = false
-            showMac = true
-        }
-        // A tapped protected-account request: Protected accounts, where Face ID decides.
-        .onChange(of: push.openVault, initial: true) { _, on in
-            guard on else { return }
-            push.openVault = false
-            showNew = false; showSettings = false; showLogins = false
-            showVault = true
-        }
-        // A tapped "login needs you" notification: Logins.
-        .onChange(of: push.openLogins, initial: true) { _, on in
-            guard on else { return }
-            push.openLogins = false
-            showNew = false; showSettings = false
-            showLogins = true
-        }
-        // A tapped notification: open its task (also when the tap started the app).
-        .onChange(of: push.openTask, initial: true) { _, id in
-            guard let id else { return }
-            push.openTask = nil
-            showNew = false; showSettings = false; showLogins = false
-            tab = .tasks
-            section = chipOf(store.task(id)?.view ?? .input)
-            open(id)
-        }
-        .alert(tr("Not allowed"), isPresented: Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(store.notice ?? "") }
-        // A new task that did not start (NewTaskView starts it in the background): its text waits in New task.
-        .alert(tr("Not started"), isPresented: Binding(get: { store.failure != nil }, set: { if !$0 { store.failure = nil } })) {
-            Button(tr("Open New chat")) { showNew = true }
-            Button(tr("Later"), role: .cancel) {}
-        } message: { Text(store.failure ?? "") }
-        // Where the person was (LastOpen): saved on every change, opened again on a cold start.
-        .modifier(LastOpenTracking(selected: selected, tab: tab, fetched: store.fetched, reopen: reopenLast, save: saveLast))
-        #if DEBUG
-        .onAppear(perform: demo)
-        #endif
     }
 
     private func saveLast() {

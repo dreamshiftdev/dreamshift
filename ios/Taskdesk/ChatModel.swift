@@ -69,6 +69,10 @@ struct ChatDerived: Equatable {
     var turnStarting = true
     /// The person's messages after the open card (CardFold).
     var sentAfterCard = 0
+    /// Agent messages that cite each person message ("1 reply" / "{n} replies", web/cite.ts).
+    var replies: [String: [String]] = [:]
+    /// Parsed `[On: …]` and `[Replying to …]` cites above assistant messages (web/cite.ts).
+    var cites: [String: Cites.Resolved] = [:]
 
     /// The open card (the one the dock draws).
     var openCardId: String? { focusedAsk?.id ?? dockStack?.id ?? dockProposal?.id ?? dockDone?.id }
@@ -91,6 +95,8 @@ final class ChatModel: ObservableObject {
     @Published var repliedCards: Set<String> = [] { didSet { if repliedCards != oldValue { derive() } } }
     /// Decision stacks closed on this phone while `stack-close` is in flight: they leave the dock at once and roll back on refusal.
     @Published var closedStacks: [String: String] = [:] { didSet { if closedStacks != oldValue { derive() } } }
+    /// Optimistic emoji reactions in flight per event id, applied on top of server reactions until the next load settles.
+    @Published var pendingReacts: [String: [Reactions.Pending]] = [:]
     /// Bumped by the person's own send: the chat scrolls to it wherever it was.
     @Published private(set) var sent = 0
     /// Reply to one earlier message (Quote.swift): kept per task next to the draft.
@@ -614,6 +620,8 @@ final class ChatModel: ObservableObject {
         out.lastIsAssistant = events.last(where: { ["user", "ask", "done", "assistant"].contains($0.kind) })?.kind == "assistant"
         out.turnStarting = events.last(where: { ["user", "assistant", "ask", "done", "tool"].contains($0.kind) }).map { $0.kind == "user" } ?? true
         out.sentAfterCard = out.openCardId.map { CardFold.sentAfter(events, card: $0) } ?? 0
+        out.replies = Cites.repliesTo(events)
+        out.cites = Cites.resolveAll(events, me: me) { store.personName($0) ?? $0 }
         return out
     }
 }

@@ -330,10 +330,15 @@ data class ChatEvent(
      *  fields. Decoded only for now: the screens still read the older fields. An unknown or broken item reads as
      *  UnknownItem and never fails the chat. */
     val item: dev.taskdesk.mobile.gen.ChatItem? = null,
+    /** Emoji reactions on this message (web/reactions.ts): the person's and the agent's. */
+    val reactions: List<Reaction>? = null,
 )
 
 /** A part of a note (web/noteitem.ts NotePart): its key, vars and subs. */
 @Serializable data class NotePart(val key: String = "", val vars: Map<String, String>? = null, val subs: Map<String, NotePart>? = null)
+
+/** An emoji reaction on a chat message (web/reactions.ts). */
+@Serializable data class Reaction(val emoji: String = "", val by: String = "", val who: String? = null, val at: Double = 0.0)
 
 /** An i18n key with its vars (web/toolitem.ts LabelPart). */
 @Serializable data class LabelPart(val key: String = "", val vars: Map<String, String>? = null)
