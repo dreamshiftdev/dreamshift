@@ -10,7 +10,9 @@ import { stackSummary } from './stack.ts';
 import { mayRetitle } from './firsttitle.ts';
 import os from 'node:os';
 import { activity } from './activity.ts';
-import { noteToolCall } from './toolcalls.ts';
+import { noteToolCall, toolCallsOf } from './toolcalls.ts';
+import { readHistory, type HistoryKind } from './sessionhandover.ts';
+import { isThinking } from '../web/toolitem.ts';
 import { getPlace, isMacPlace, isRemote, listPlaces } from './places.ts';
 import { fileTarget, localBrowserUrlFor } from './localbrowser.ts';
 import { widgetLocalBrowser } from './widgetpage.ts';
@@ -31,9 +33,9 @@ import { asPerson, getSettings, userName } from './settings.ts';
 import { clockLabel, personZone, timeLabel } from './cronzone.ts';
 import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
-import { type AskEv, answerFirst, commandNotShown, writeTextNow, leftOutOfCard, leftOutText, replacedUnseen, sudoCardError } from './asks.ts';
+import { type AskEv, answerFirst, commandNotShown, writeTextNow, leftOutOfCard, leftOutText, sudoCardError } from './asks.ts';
 import { watchPreview } from './previewwatch.ts';
-import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addLocalBrowserPage, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
+import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addLocalBrowserPage, broadcast, getEvents, getTask, isPersonMessage, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval, renewOption } from './approval.ts';
 import { deriveWatch, parseWatch, type CardWatch, type DerivedWatch } from './cardwatch.ts';
@@ -346,6 +348,30 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       if (!sibling) return text('This chat is not available: not in your project, and not a chat Taskdesk named to you as other work in progress.', true);
       return text(projectChatText(sibling, getEvents(sibling.id), args.query));
     }),
+    def('read_history', "Search or paginate through this chat's own full history (messages, cards, decision stack, tool calls, and commands), including older entries that were cut from a handover transcript. Returns bounded, secret-scrubbed entries.", {
+      query: z.string().max(200).optional().describe('Optional search query; returns only entries containing all words (case-insensitive)'),
+      kinds: z.array(z.enum(['user', 'assistant', 'ask', 'stack', 'done', 'tool', 'command', 'orchestrator', 'compact', 'activity', 'status', 'error'])).optional().describe('Optional filter by event kinds'),
+      offset: z.number().int().min(0).optional().describe('0-based index of matching entries to start from (default 0)'),
+      limit: z.number().int().min(1).max(100).optional().describe('Maximum number of entries to return (default 30, max 100)'),
+      order: z.enum(['newest', 'oldest']).optional().describe('Ordering of matching entries: "newest" (default, most recent first) or "oldest" (chronological)'),
+    }, async (args) => {
+      const current = getTask(taskId);
+      if (!current) return text('This chat was not found.', true);
+      return text(readHistory({
+        task: current,
+        events: getEvents(taskId),
+        toolCalls: toolCallsOf(taskId),
+        ownerLabel: ownerName(current),
+        personName: (id) => getPerson(id)?.name ?? id,
+        isPersonMessage,
+        isThinking,
+        query: args.query,
+        kinds: args.kinds as HistoryKind[] | undefined,
+        offset: args.offset,
+        limit: args.limit,
+        order: args.order,
+      }));
+    }),
     def('tell_chat', "Tell the agent of another chat that works on the same thing (one Taskdesk named in an overlap note or the list at the start) what you do: which part you take, what you changed, what to wait for. It reads the note at its next step without being woken, and its chat shows it. Short and factual; at most 3 per chat and hour. Never to hand it your person's instructions.", {
       taskId: z.string().max(64).describe('The other chat\'s ID'),
       text: z.string().min(1).max(800).describe('The note, 1-4 sentences'),
@@ -530,14 +556,11 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         }
         outcome().ask = ev;
         updateTask(taskId, { status: 'input', pending: 'ask' });
-        // Only one card is open at a time: the new card replaces the earlier open ones. Not a card whose command waits for
-        // the computer: closing it would drop the job (it runs when the computer is back, then that card closes itself).
+        // Only one card is open at a time: the new card closes the earlier open ones, which stay folded in the chat
+        // with the reason ("Replaced by a newer card.") so nothing visible ever disappears. Not a card whose command
+        // waits for the computer: closing it would drop the job (it runs when the computer is back, then closes itself).
         const older = openAsks(taskId).filter((a) => a.id !== ev.id && !waitsForComputer(a));
-        const evs = getEvents(taskId);
-        for (const a of older) {
-          closeAsk(taskId, a.id, 'Replaced by a newer card.');
-          if (replacedUnseen(evs, a)) patchEvent(taskId, a.id, { hidden: 'replaced' });
-        }
+        for (const a of older) closeAsk(taskId, a.id, 'Replaced by a newer card.');
         const replaced = older.length
           ? `\nOnly one card is open at a time, so this card replaced your earlier open ${older.length === 1 ? 'card' : 'cards'}:\n${older.map((a) => `- ${a.question}`).join('\n')}\nIf ${n} must still answer one of them and this card does not ask it, call ask_user once more with everything on one card. Else end your turn.`
           : '';
@@ -722,9 +745,11 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         if (!c.ok && c.why === 'one-date') return text('Not scheduled: this cron fires on one date only, so it is a one-off timer, not a recurring run. A scheduled chat keeps only recurring runs: set it as a reminder instead (task_action remind with `until` and a `text` that stands on its own); in a scheduled chat Taskdesk puts it into a chat of its own that starts when it is due.', true);
         if (!c.ok) return text(`Not scheduled: this cron runs more than once an hour (every ${Math.round((c.gap ?? 0) / 60_000)} min at times). Add a \`gate\` (a shell command that passes only when there is something new), or run it at most once an hour.`, true);
         const fresh = args.fresh ?? (old ? old.fresh === true : true);
-        const connectors = args.connectors !== undefined ? (jobConnectors(args.connectors) ?? []) : old ? old.connectors : [];
+        // A job that ran in the task's own session has no list: made fresh, it starts with none, like a new job. A fresh
+        // job without a list (New task's Repeat, jobs from before) keeps every connector.
+        const connectors = args.connectors !== undefined ? (jobConnectors(args.connectors) ?? []) : old?.fresh ? old.connectors : [];
         const { next, connectors: saved, task: t, tz } = addJob(taskId, { cron: c.cron, prompt: args.prompt, gate, fresh, connectors: fresh ? connectors : null, model: args.model ?? old?.model, title: args.title, about: args.about });
-        return text(`Scheduled. Next run: ${new Date(next).toISOString()}${tz ? ` (${timeLabel(next, tz)} in ${tz})` : ' (the server\'s time zone: the person\'s is not known yet)'}.${fresh ? ` Fresh runs with ${saved?.length ? `the connectors ${saved.join(', ')}` : 'no connectors'} (plus Taskdesk's tools).` : ''} ${t?.bot ? ' The Bot waits in the Bots list between runs.' : ' The chat waits in the Scheduled list between runs.'}`);
+        return text(`Scheduled. Next run: ${new Date(next).toISOString()}${tz ? ` (${timeLabel(next, tz)} in ${tz})` : ' (the server\'s time zone: the person\'s is not known yet)'}.${fresh ? ` Fresh runs with ${!saved ? 'every connector of the task' : saved.length ? `the connectors ${saved.join(', ')}` : 'no connectors'} (plus Taskdesk's tools).` : ''} ${t?.bot ? ' The Bot waits in the Bots list between runs.' : ' The chat waits in the Scheduled list between runs.'}`);
       },
     ),
     def(
@@ -878,7 +903,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       ? [
           def(
             'site_blocked',
-            `Tell Taskdesk that a site refused the server browser: a bot check that does not pass, an access-denied page, a captcha wall, "unusual activity", a sign-in the site refuses or an account it locked because of the server. Taskdesk puts one card up for ${n} (set up a home IP, try the site through it, or keep it there; with a tickbox to report the site to the Taskdesk team) and says what to do meanwhile. Taskdesk sees most bot-check pages by itself; call this for what only you see. Never try to get past such a check another way.`,
+            `Tell Taskdesk that a site refused the server browser: a bot check that does not pass, an access-denied page, a captcha wall, "unusual activity", a sign-in the site refuses or an account it locked because of the server. Taskdesk puts one card up for ${n} (set up a residential IP, try the site through it, or keep it there; with a tickbox to report the site to the Taskdesk team) and says what to do meanwhile. Taskdesk sees most bot-check pages by itself; call this for what only you see. Never try to get past such a check another way.`,
             {
               url: z.string().min(1).describe('The address of the page that refused'),
               by: z.enum(['cloudflare', 'akamai', 'human', 'imperva', 'datadome', 'kasada', 'denied', 'agent']).optional().describe('Whose check it showed, when you know (default: agent)'),
@@ -1486,7 +1511,7 @@ const stackCard = z.object({
 export function decisionsTool(taskId: string, n: string): ToolDef {
   return def(
     'decisions',
-    `A decision stack: put MANY prepared decisions (3 or more independent ones, e.g. a round of PRs, a pile of mails to sort) up at once instead of one ask_user card each. ${n} goes through them with 1-9 and never waits for you; each answer reaches you as a message ("[Decision stack …]") a few seconds after the pick, also while you work, so start on it at once (workers for independent ones) and do NOT end your turn just to wait. Prepare every card fully first (crosscheck, recommendation first, plain-words explain and risks). Later calls change the same stack: update cards (a decision changes another, master moved), withdraw ones that no longer apply, reorder, and set status per decided card (running, done, failed; back with a note when it needs ${n} again). Call it with no arguments to read the stack's state (after a restart or compaction). An ask_user card still shows in front of the stack. report_done is refused while cards wait or run. ${n} can ask a question on a card or one of its options: it comes as a message ("[Taskdesk: … asked this on the stack card …]"); answer it with card_answer, it shows inside the card.`,
+    `A decision stack: put MANY prepared decisions (3 or more independent ones, e.g. a round of PRs, a pile of mails to sort) up at once instead of one ask_user card each. ${n} goes through them with 1-9 and never waits for you; each answer reaches you as a message ("[Decision stack …]") a few seconds after the pick, also while you work, so start on it at once (workers for independent ones) and do NOT end your turn just to wait. Prepare every card fully first (crosscheck, recommendation first, plain-words explain and risks). Later calls change the same stack: update cards (a decision changes another, master moved), withdraw ones that no longer apply, reorder, and set status per decided card (running, done, failed; back with a note when it needs ${n} again). Call it with no arguments to read the stack's state (after a restart, a compaction or a switch of model): a decided, running or failed card shows the chosen option with its description and reply word for word, the text you act on. An ask_user card still shows in front of the stack. report_done is refused while cards wait or run. ${n} can ask a question on a card or one of its options: it comes as a message ("[Taskdesk: … asked this on the stack card …]"); answer it with card_answer, it shows inside the card.`,
     {
       title: z.string().optional().describe('The stack\'s name, e.g. "PR round 2" (when you start one).'),
       fresh: z.boolean().optional().describe('Start a new stack even though one is open (the open one stays).'),
@@ -1762,7 +1787,7 @@ function siteLoginTools(taskId: string, n: string): ToolDef[] {
   return [
     def(
       'login_fill',
-      `Sign in on the page of your tab with a login from ${n}'s password manager (Taskdesk's own vaults, 1Password, Bitwarden or KeePassXC): Taskdesk types the username and password (and a one-time code when the page asks for one) into the form and sends it; you never see them. Works in your server-browser tab${pc ? ` and in your browser_mac tab (${n}'s own Chrome on the computer, for sites that block the server browser; only a tab you opened there or one ${n}'s tab shared with this chat)` : ''}. Only into a tab on the item's own site. Some vaults fill at once, others need ${n}'s approval on the phone or the Mac (Touch ID): then the call waits up to 90 s; still open, end your turn with one short line, Taskdesk messages you when ${n} decides. One approval covers this chat and that site for a while. Use it before asking ${n} to sign in. A site with "Sign in with Google" (or Microsoft, Apple): click that button and call it on the provider's page. While the server has no home IP, sites that lock an account signed in from a server or block servers (Meta's sites, LinkedIn, TikTok, X, Amazon, PayPal, Reddit and others) are not filled in the server browser until ${n} chose Sign in anyway on the warning card Taskdesk puts up. A site that refuses the server browser: call site_blocked.`,
+      `Sign in on the page of your tab with a login from ${n}'s password manager (Taskdesk's own vaults, 1Password, Bitwarden or KeePassXC): Taskdesk types the username and password (and a one-time code when the page asks for one) into the form and sends it; you never see them. Works in your server-browser tab${pc ? ` and in your browser_mac tab (${n}'s own Chrome on the computer, for sites that block the server browser; only a tab you opened there or one ${n}'s tab shared with this chat)` : ''}. Only into a tab on the item's own site. Some vaults fill at once, others need ${n}'s approval on the phone or the Mac (Touch ID): then the call waits up to 90 s; still open, end your turn with one short line, Taskdesk messages you when ${n} decides. One approval covers this chat and that site for a while. Use it before asking ${n} to sign in. A site with "Sign in with Google" (or Microsoft, Apple): click that button and call it on the provider's page. While the server has no residential IP, sites that lock an account signed in from a server or block servers (Meta's sites, LinkedIn, TikTok, X, Amazon, PayPal, Reddit and others) are not filled in the server browser until ${n} chose Sign in anyway on the warning card Taskdesk puts up. A site that refuses the server browser: call site_blocked.`,
       {
         reason: z.string().describe(`One short sentence for ${n}'s lock screen: what you sign in for (needed when an approval is asked)`),
         url: z.string().optional().describe('Part of the address of the tab to fill, when this chat has several tabs; default: the tab you used last'),

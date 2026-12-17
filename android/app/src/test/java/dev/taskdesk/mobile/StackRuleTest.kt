@@ -84,4 +84,15 @@ class StackRuleTest {
         // Rollback (empty closed map) restores the open stack.
         assertEquals("s1", Stacks.openStack(Stacks.applyingClosed(listOf(s1, s2), emptyMap()))?.id)
     }
+
+    @Test
+    fun askKeyAndCardExplain() {
+        assertEquals("c1||Why?", Stacks.askKey("c1", "  Why?  ", null))
+        assertEquals("c1|0|Why?", Stacks.askKey("c1", "Why?", 0))
+        assertTrue(Stacks.askKey("c1", "", null) != Stacks.askKey("c1", "", 0))
+        assertTrue(Stacks.isCardExplain("", null))
+        assertTrue(Stacks.isCardExplain("   ", null))
+        assertTrue(!Stacks.isCardExplain("Why?", null))
+        assertTrue(!Stacks.isCardExplain("", 0))
+    }
 }

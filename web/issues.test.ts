@@ -71,6 +71,16 @@ test('simple sections: open ones by due date, soonest first, empty sections left
   assert.equal(othersShown([{ assignee: 'me' }, { assignee: 'bob' }], 'me'), true);
 });
 
+test('simple sections follow the clock: the same list a minute past a due time, and past midnight, sorts as its labels read', () => {
+  // The page passes its own once-a-minute clock (Issues.tsx), so these moves show while it stays open.
+  const t = (n: string, due: string) => ({ n, due, status: 'todo', at: 1 });
+  const list = [t('day', '2026-12-16'), t('late', '2026-12-16T23:50'), t('tomorrow', '2026-12-17T09:00'), t('week', '2026-12-23')];
+  const at = (d: Date) => dueSections(list, d.getTime()).map((s) => [s.bucket, s.items.map((i) => i.n)]);
+  assert.deepEqual(at(new Date(2026, 11, 16, 23, 49)), [['Today', ['day', 'late']], ['Next 7 days', ['tomorrow']], ['Later', ['week']]]);
+  assert.deepEqual(at(new Date(2026, 11, 16, 23, 51)), [['Overdue', ['late']], ['Today', ['day']], ['Next 7 days', ['tomorrow']], ['Later', ['week']]]);
+  assert.deepEqual(at(new Date(2026, 11, 17, 0, 1)), [['Overdue', ['day', 'late']], ['Today', ['tomorrow']], ['Next 7 days', ['week']]]);
+});
+
 test('the sidebar count: my open ones only', () => {
   assert.equal(myOpenCount(items, 'me'), 1);
   assert.equal(myOpenCount(items, 'bob'), 1);

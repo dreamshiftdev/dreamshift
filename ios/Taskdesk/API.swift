@@ -34,6 +34,11 @@ enum ModelNames {
     static func name(_ id: String) -> String? { lock.lock(); defer { lock.unlock() }; return cache[id] }
 }
 
+struct ArchiveCounts: Decodable {
+    var total: Int?
+    var mine: Int?
+}
+
 /// A page of the archive (GET /api/tasks/archive).
 struct ArchivePage: Decodable {
     var tasks: [TaskItem]
@@ -566,6 +571,7 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var commands: [CommandItem]?
     var offer: Bool?
     var canDismissOffer: Bool { offer == true && (options?.count ?? 0) >= 2 && (commands ?? []).isEmpty }
+    var shellBlocks: [String]?
     /// A small form in the card (ask_user `fields`): values only the person has.
     var fields: [CardFieldItem]?
     /// Server mode: the sign-in page the agent wants signed in to, in the server browser (ask_user `browser`).
@@ -1003,6 +1009,7 @@ struct MeCaps: Codable, Equatable {
 /// What the list needs of a Bot task's `bot`: team, manager and who it asks (the rest is in BotStats).
 struct BotRef: Codable, Equatable {
     var name: String?
+    var face: String?
     var team: [String]?
     var manager: String?
     var notify: String?
@@ -1601,6 +1608,9 @@ struct API {
         if r.notModified { return (nil, r.etag ?? etag) }
         return (try Perf.interval("list decode") { try JSONDecoder().decode([TaskItem].self, from: r.data) }, r.etag)
     }
+    func archiveCounts() async throws -> ArchiveCounts {
+        try JSONDecoder().decode(ArchiveCounts.self, from: await send("/api/tasks/archive?counts=1&limit=1", timeout: 15))
+    }
     /// One page of the archive, newest first (`before`: the last page's `next`; nil `next`: no more).
     func archive(before: String? = nil) async throws -> ArchivePage {
         var path = "/api/tasks/archive"
@@ -2065,7 +2075,7 @@ struct API {
     /// `provider`/`model`: the model picked on New task (none: the default model; "auto": Automatic); `traits` its
     /// options (reasoning, speed, …), not for an incognito task.
     func newTask(prompt: String, cwd: String, place: String? = nil, id: String? = nil, incognito: Bool = false, voice: String? = nil, voiceText: Bool = false,
-                 provider: String? = nil, model: String? = nil, traits: ModelOptions.Traits? = nil, projectId: String? = nil) async throws -> TaskItem {
+                 provider: String? = nil, model: String? = nil, traits: ModelOptions.Traits? = nil, projectId: String? = nil, repeatCron: String? = nil) async throws -> TaskItem {
         var body: [String: Any] = ["prompt": prompt, "cwd": cwd]
         // In a project: the project's folder replaces Automatic (server routes/tasks.ts); an incognito task has none.
         if let projectId, !incognito { body["projectId"] = projectId }
@@ -2076,8 +2086,18 @@ struct API {
         if voice != nil, voiceText { body["voiceText"] = true }
         if incognito { body["incognito"] = true }
         if let place, !incognito { body["place"] = place }
+        if let repeatCron, !repeatCron.isEmpty, !incognito {
+            let schedule: [String: Any] = ["repeat": ["cron": repeatCron], "tz": TimeZone.current.identifier]
+            for (k, v) in schedule { body[k] = v }
+        }
         if let id { body["id"] = id }
         return try JSONDecoder().decode(TaskItem.self, from: await send("/api/tasks", method: "POST", body: body, key: id.map(API.newTaskKey)))
+    }
+
+    func subfolders(_ dir: String) async throws -> [String] {
+        struct Response: Decodable { let folders: [String] }
+        let query = dir.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        return try JSONDecoder().decode(Response.self, from: await send("/api/folders/sub?dir=\(query)")).folders
     }
 
     /// A new task's Idempotency-Key: from its id, the same on every try and after the app started again.

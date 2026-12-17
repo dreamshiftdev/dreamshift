@@ -19,7 +19,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,7 +43,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.Stacks
@@ -104,6 +109,10 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
     var pin by rememberSaveable(stack.id) { mutableStateOf<String?>(null) }
     // The question field of an option, by index; null closed.
     var asking by rememberSaveable(stack.id) { mutableStateOf<Int?>(null) }
+    // In-flight stack-ask keys so rapid taps do not send duplicate questions before the server update arrives.
+    var askingKeys by remember(stack.id) { mutableStateOf(emptySet<String>()) }
+    // Cards currently requesting the whole-card explanation ("Ask the agent to explain more").
+    var explaining by remember(stack.id) { mutableStateOf(emptySet<String>()) }
     // "Asked about x. It comes back with the answer.", shown on the next card (`first`: the card it was asked on).
     var info by rememberSaveable(stack.id) { mutableStateOf<Pair<String, String>?>(null) }
     val pinned = pin?.takeIf { id -> cards.any { it.id == id && Stacks.waiting(it) } }
@@ -158,7 +167,14 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
      *  the next card; this one comes back with the answer (Stacks.queue). */
     fun ask(text: String, index: Int?) {
         val c = card ?: return
+        val key = Stacks.askKey(c.id, text, index)
+        if (key in askingKeys) return
+        val isCardExplain = Stacks.isCardExplain(text, index)
+        askingKeys = askingKeys + key
+        if (isCardExplain) explaining = explaining + c.id
         a.ask(stack, c, text, index) { ok ->
+            askingKeys = askingKeys - key
+            if (isCardExplain) explaining = explaining - c.id
             if (!ok) return@ask
             val next = if (Stacks.waiting(c)) Stacks.next(cards, emptyList(), c.id) else null
             if (next != null && next != c.id) {
@@ -241,7 +257,7 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
                         }
                     }
                 }
-                if (plain) PlainWords(card) { ask("", null) }
+                if (plain) PlainWords(card, card.id in explaining) { ask("", null) }
                 if (waits) {
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(0.5.dp, p.line, RoundedCornerShape(10.dp))) {
                         card.options.forEachIndexed { k, o ->
@@ -319,13 +335,17 @@ private fun Banner(text: String, fill: Color) {
 }
 
 @Composable
-private fun PlainWords(card: StackCard, onExplain: () -> Unit) {
+private fun PlainWords(card: StackCard, explaining: Boolean, onExplain: () -> Unit) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth().background(p.bubble, RoundedCornerShape(10.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(if (card.explain == null) tr("The agent wrote no plain words for this card.") else tr("In plain words"), style = MaterialTheme.typography.labelMedium, color = p.inkMuted)
         card.explain?.let { Markdown(it, card = true) }
         if (card.qa.orEmpty().none { it.option == null && it.q == "Explain this card before I decide." }) {
-            TextButton(onClick = onExplain, enabled = !Stacks.asking(card)) { Text(tr("Ask the agent to explain more")) }
+            if (explaining) {
+                ShimmerText(tr("Asking the agent to explain…"), style = MaterialTheme.typography.bodySmall)
+            } else {
+                TextButton(onClick = onExplain, enabled = !Stacks.asking(card)) { Text(tr("Ask the agent to explain more")) }
+            }
         }
         card.risks?.takeIf { it.isNotEmpty() }?.let { r ->
             Text(tr("Risks"), style = MaterialTheme.typography.labelMedium, color = p.inkMuted, modifier = Modifier.padding(top = 4.dp))
@@ -336,11 +356,11 @@ private fun PlainWords(card: StackCard, onExplain: () -> Unit) {
 
 /** Every card with its state and answer: the dock's overview and, folded in the chat, the stack's row. */
 @Composable
-fun StackOverview(cards: List<StackCard>, onGo: ((String) -> Unit)? = null) {
+fun StackOverview(cards: List<StackCard>, allowWithdrawn: Boolean = false, onGo: ((String) -> Unit)? = null) {
     val p = LocalPalette.current
     Column {
         cards.forEach { c ->
-            val go = onGo != null && c.state != "withdrawn"
+            val go = onGo != null && (allowWithdrawn || c.state != "withdrawn")
             Row(
                 Modifier.fillMaxWidth().then(if (go) Modifier.clickable { onGo?.invoke(c.id) } else Modifier).padding(vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -350,23 +370,146 @@ fun StackOverview(cards: List<StackCard>, onGo: ((String) -> Unit)? = null) {
                     Text(c.question, color = p.ink, style = MaterialTheme.typography.bodyMedium)
                     c.note?.let { Text(it, color = p.inkMuted, style = MaterialTheme.typography.bodySmall) }
                 }
-                c.decision?.let { Text(it.label, color = p.inkMuted, style = MaterialTheme.typography.labelMedium) }
+                c.decision?.let { d ->
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(d.label, color = p.inkMuted, style = MaterialTheme.typography.labelMedium)
+                        d.note?.takeIf { it.isNotBlank() }?.let { Text(it, color = p.inkFaint, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
             }
             Box(Modifier.fillMaxWidth().background(p.line).heightIn(min = 0.5.dp, max = 0.5.dp))
         }
     }
 }
 
-/** Where the stack was put up in the chat: one line with the counts; a tap shows every card. */
+/** One card of a past decision stack, opened read-only from StackRow so every detail stays inspectable afterwards. */
 @Composable
-fun StackRow(e: ChatEvent) {
+private fun PastStackCard(cards: List<StackCard>, card: StackCard, openUrl: (String) -> Unit, onBack: () -> Unit, onGo: (String) -> Unit) {
+    val p = LocalPalette.current
+    val idx = cards.indexOfFirst { it.id == card.id }.coerceAtLeast(0)
+    val skipped = card.decision?.skip.orEmpty().toSet()
+    fun step(dir: Int) {
+        if (cards.size < 2) return
+        onGo(cards[(idx + dir + cards.size) % cards.size].id)
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.fillMaxWidth().background(p.line).heightIn(min = 0.5.dp, max = 0.5.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.clickable { onBack() }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, tint = p.inkMuted, modifier = Modifier.size(16.dp))
+                Text(tr("Overview"), color = p.inkMuted, style = MaterialTheme.typography.labelMedium)
+            }
+            Spacer(Modifier.weight(1f))
+            Text(tr("{n} of {of}", "n" to (idx + 1), "of" to cards.size), color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
+            if (cards.size > 1) {
+                IconButton(onClick = { step(-1) }, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, tr("Previous card"), tint = p.inkMuted, modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = { step(1) }, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr("Next card"), tint = p.inkMuted, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(card.id, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = p.inkFaint)
+            StackStateTag(card.state)
+        }
+        Markdown(card.question, card = true)
+        card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
+        card.media?.takeIf { it.isNotEmpty() }?.let { MediaList(it, card.captions) }
+        card.links.orEmpty().forEach { l ->
+            Text(l.label, color = p.ink, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clickable { openUrl(l.url) }.padding(vertical = 2.dp))
+        }
+        QuestionThread(card.qa, null)
+        card.items?.takeIf { it.isNotEmpty() }?.let { items ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items.forEachIndexed { i, it ->
+                    val leftOut = i in skipped
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (leftOut) Spacer(Modifier.size(IconSize.inline))
+                        else Icon(Icons.Filled.Check, null, Modifier.size(IconSize.inline), tint = p.ink)
+                        Text(
+                            it.label,
+                            color = if (leftOut) p.inkFaint else p.ink,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textDecoration = if (leftOut) TextDecoration.LineThrough else TextDecoration.None,
+                            modifier = if (it.url != null) Modifier.clickable { openUrl(it.url) } else Modifier,
+                        )
+                    }
+                }
+            }
+        }
+        if (card.options.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                card.options.forEachIndexed { k, o ->
+                    val picked = card.decision?.option == k
+                    IconLabel(icon = {
+                        if (picked) Icon(Icons.Filled.Check, tr("Selected"), Modifier.size(IconSize.inline), tint = p.ink)
+                        else Spacer(Modifier.size(IconSize.inline))
+                    }, style = MaterialTheme.typography.bodyMedium) {
+                        Text(
+                            o.label + (o.description?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                            color = if (picked) p.ink else p.inkFaint,
+                            fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    QuestionThread(card.qa, k)
+                }
+            }
+        }
+        if (card.decision?.option == Stacks.SKIP || !card.decision?.note.isNullOrBlank() || !card.note.isNullOrBlank() || card.link != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                card.decision?.takeIf { it.option == Stacks.SKIP }?.let {
+                    Text(tr("Your answer: {label}", "label" to it.label), color = p.ink, style = MaterialTheme.typography.bodyMedium)
+                }
+                card.decision?.note?.takeIf { it.isNotBlank() }?.let { Text(it, color = p.inkMuted, style = MaterialTheme.typography.bodySmall) }
+                card.note?.takeIf { it.isNotBlank() }?.let { Text(it, color = p.inkMuted, style = MaterialTheme.typography.bodySmall) }
+                card.link?.let { l ->
+                    Text(l.label, color = p.ink, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clickable { openUrl(l.url) })
+                }
+            }
+        }
+        if (!card.explain.isNullOrBlank() || !card.risks.isNullOrEmpty()) {
+            Column(Modifier.fillMaxWidth().background(p.bubble, RoundedCornerShape(10.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                card.explain?.takeIf { it.isNotBlank() }?.let {
+                    Text(tr("In plain words"), style = MaterialTheme.typography.labelMedium, color = p.inkMuted)
+                    Markdown(it, card = true)
+                }
+                card.risks?.takeIf { it.isNotEmpty() }?.let { r ->
+                    Text(tr("Risks"), style = MaterialTheme.typography.labelMedium, color = p.inkMuted, modifier = Modifier.padding(top = 4.dp))
+                    r.forEach { Text("• $it", color = p.ink, style = MaterialTheme.typography.bodyMedium) }
+                }
+            }
+        }
+    }
+}
+
+/** Where the stack stays in the chat once finished or closed: one line with the counts; a tap shows every card and lets
+ *  the person inspect each card in full. */
+@Composable
+fun StackRow(e: ChatEvent, openUrl: (String) -> Unit = {}) {
     val p = LocalPalette.current
     var open by rememberSaveable(e.id) { mutableStateOf(false) }
+    var selectedId by rememberSaveable(e.id) { mutableStateOf<String?>(null) }
+    val cards = e.cards.orEmpty()
+    val selected = selectedId?.let { id -> cards.firstOrNull { it.id == id } }
     Column(Modifier.fillMaxWidth().background(p.surface, RoundedCornerShape(12.dp)).border(0.5.dp, p.line, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp)) {
-        Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable {
+                if (open) selectedId = null
+                open = !open
+            },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Text(tr("Decisions") + " · " + e.title.orEmpty(), fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(Stacks.shownLine(e.cards.orEmpty()) + (e.closed?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1)
+            Text(Stacks.shownLine(cards) + (e.closed?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1)
+            Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, tint = p.inkFaint, modifier = Modifier.size(18.dp))
         }
-        if (open) StackOverview(e.cards.orEmpty())
+        if (open) {
+            if (selected != null) PastStackCard(cards, selected, openUrl, onBack = { selectedId = null }, onGo = { selectedId = it })
+            else StackOverview(cards, onGo = { selectedId = it }, allowWithdrawn = true)
+        }
     }
 }

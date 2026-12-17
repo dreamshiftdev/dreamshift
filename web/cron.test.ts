@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cronText } from "./cron.ts";
+import { cronText, nextRunText } from "./cron.ts";
 import { setLang } from "./i18n.ts";
 
 setLang("en");
@@ -11,6 +11,8 @@ const CASES: [string, string, string?][] = [
   ["0 * * * *", "Every hour"],
   ["20 * * * *", "Every hour", "Hourly at :20"],
   ["0 */2 * * *", "Every 2 hours"],
+  ["30 */2 * * *", "Every 2 hours", "Every 2 hours at :30"],
+  ["5 */3 * * 1-5", "Every 3 hours, weekdays", "Every 3 hours at :05, weekdays"],
   ["0 8 * * *", "Every day at 8:00"],
   ["30 7 * * *", "Every day at 7:30"],
   ["0 8,13 * * *", "Every day at 8:00 and 13:00"],
@@ -57,4 +59,14 @@ test("cronText: an uneven schedule is never described as a fixed interval", () =
     assert.equal(cronText(cron), cron);
     assert.equal(cronText(cron, true), cron);
   }
+});
+
+test("the next run counts whole minutes, like the Scheduled row", () => {
+  const now = Date.UTC(2026, 0, 5, 12, 0, 0);
+  const MIN = 60_000;
+  assert.equal(nextRunText(now + 30_000, now), "now");
+  assert.equal(nextRunText(now + MIN + 40_000, now), "in 1 min");
+  assert.equal(nextRunText(now + 25 * MIN + 50_000, now), "in 25 min");
+  assert.equal(nextRunText(now + 59 * MIN + 40_000, now), "in 59 min");
+  assert.match(nextRunText(now + 60 * MIN, now), /^at \d\d:\d\d$/);
 });

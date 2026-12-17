@@ -17,6 +17,12 @@ object Stacks {
     fun waiting(c: StackCard): Boolean = c.state == "open" || c.state == "back"
     fun shown(cards: List<StackCard>): List<StackCard> = cards.filter { it.state != "withdrawn" }
 
+    /** Key for an in-flight question on a card (card id, option index, trimmed text) so rapid taps never send duplicates. */
+    fun askKey(cardId: String, text: String, index: Int?): String = "$cardId|${index ?: ""}|${text.trim()}"
+
+    /** True when the question is the whole-card "Ask the agent to explain more" request (no option, empty text). */
+    fun isCardExplain(text: String, index: Int?): Boolean = index == null && text.isBlank()
+
     /** The stack that waits: the newest one not closed and not rewound, with a card that waits. */
     fun openStack(events: List<ChatEvent>): ChatEvent? =
         events.lastOrNull { it.kind == "stack" && it.hidden == null && it.closed.isNullOrEmpty() && it.cards.orEmpty().any(::waiting) }

@@ -567,6 +567,8 @@ final class ChatModel: ObservableObject {
                 rows[rows.count - 1] = .tools(list + [e])
             } else if e.kind == "ask", e.answered == true || replied.contains(e.id) || voiceAnswered.contains(e.id), (lastReply.map { $0 > i } ?? false) || !outbox.isEmpty || !myVoice.isEmpty {
                 held.append(.event(e))
+            } else if e.kind == "stack", !(e.closed ?? "").isEmpty || !(e.cards ?? []).contains(where: Stacks.waiting) {
+                held.append(.event(e))
             } else {
                 rows.append(ToolSteps.isStep(e) ? .tools([e]) : .event(e))
             }

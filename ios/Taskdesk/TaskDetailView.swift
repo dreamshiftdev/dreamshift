@@ -46,6 +46,13 @@ struct TaskChat: View {
     @State private var topicOpen = Self.demoTopicOpen
     /// The globe in the toolbar: the server browser's live view, on the tab it has open.
     @State private var showBrowser = false
+    @State private var showDetails = false
+    @State private var terminal: TerminalRequest?
+    private var canRunHere: Bool {
+        guard let t = task, own, t.status != "archived", t.incognito != true,
+              !store.offline, store.pairing?.isDemo == false else { return false }
+        return (t.place ?? "mac") == "mac"
+    }
     /// The pages the agent opened in the preview (Previews.swift): the one page, or their list.
     @State private var showPreviews = false
     /// Two pages on screen (TaskListView): the previews open on the right page, next to this chat.
@@ -108,7 +115,7 @@ struct TaskChat: View {
     /// Heights, the card's place, the paging (ChatLayout): read only by actions, never drawn, so not state that
     /// builds the chat again on each keyboard or scroll frame.
     @State private var layout = ChatLayout()
-    @State private var showHomeIp = false
+    @State private var showResidentialIp = false
     /// The chat is scrolled to its very bottom (ChatScroll): it follows new rows. Flips only, so scrolling never builds
     /// the chat again; `seenAtLeave` is how many rows there were when the person left the bottom (the pill counts on).
     @State private var atEnd = true
@@ -131,6 +138,9 @@ struct TaskChat: View {
     @State private var laterByKey = false
     /// The ⋯ menu's Model… (ModelPicker) and Rename (an alert with the title), as Android's chat menu.
     @State private var showModels = false
+    /// `@` folder reference picker in the reply box (`FolderRefPicker`).
+    @State private var showFolderRef = false
+    @State private var folderRefFromAt = false
     @State private var renaming = false
     @State private var newTitle = ""
     /// A decision moved the screen on to the next task (a late error then shows as an alert there).
@@ -348,7 +358,19 @@ struct TaskChat: View {
                       speaking: speaker.speakingId == e.id,
                       onSpeak: e.kind == "assistant" ? { speaker.toggle(id: e.id, text: cite?.body ?? e.text ?? "") } : nil)
             .equatable()
+            if canRunHere, e.kind == "assistant", let blocks = e.shellBlocks {
+                ShellButtons(blocks: blocks) { block in
+                    terminal = .init(body: ["kind": "block", "eventId": e.id, "block": block])
+                }
+            }
         case let .tools(list): ToolGroup(tools: list, live: isWorking && r.id == last, developer: store.developer, taskId: taskId)
+        case let .fileOverlaps(alerts):
+            TurnFoldLine(label: tr("File overlap"), open: unfolded.contains(r.id)) {
+                if unfolded.contains(r.id) { _ = unfolded.remove(r.id) }
+                else { _ = unfolded.insert(r.id) }
+            } content: {
+                ForEach(alerts, id: \.id) { ActivityRow(event: $0, details: true) }
+            }
         case .turn: EmptyView()
         }
     }
@@ -480,7 +502,7 @@ struct TaskChat: View {
                                     }
                                 }
                             } content: {
-                                ForEach(shownInner) { chatRow($0, last: last) }
+                                ForEach(TurnFold.groupFileOverlaps(shownInner)) { chatRow($0, last: last) }
                             }
                         default: chatRow(r, last: last)
                         }
@@ -741,6 +763,10 @@ struct TaskChat: View {
         .onAppear { visible = true }
         .onDisappear { visible = false }
         .modifier(ChatDelete(task: $deleting, store: store) { _ in if visible { close() } })
+        .modifier(ChatPanelSheets(store: store, taskId: taskId, task: task, own: own, showDetails: $showDetails, terminal: $terminal, showFolderRef: $showFolderRef, onPickFolder: { label in
+            draftBox.text = FolderRefRules.insertFolder(draftBox.text, label: label, replaceTrailingAt: folderRefFromAt)
+            folderRefFromAt = false
+        }))
         .sheet(item: $rewindTarget) { target in
             if let api = store.api {
                 RewindSheet(api: api, id: taskId, messages: target.messages, restored: restoreDraft)
@@ -761,10 +787,10 @@ struct TaskChat: View {
             }
         } message: { Text(tr("Start a new conversation in this chat (its messages stay)")) }
         .sheet(isPresented: $showAccounts) { AccountSwitchView(login: task?.limitLogin == true, taskId: taskId) }
-        .sheet(isPresented: $showHomeIp) {
+        .sheet(isPresented: $showResidentialIp) {
             NavigationStack {
-                HomeIpView().toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(tr("Done")) { showHomeIp = false } }
+                ResidentialIpView().toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button(tr("Done")) { showResidentialIp = false } }
                 }
             }.environmentObject(store)
         }
@@ -954,7 +980,12 @@ struct TaskChat: View {
         // Leaving the chat never ends a recording (VoiceRecorder): it goes on, and the RecordingPill shows it.
         .onDisappear { speaker.stop(); model.stopPoll(); DictationJobs.shared.hide(taskId); VoiceRecorder.shared.hide(taskId) }
         // A dictated text that is ready goes into the box while it shows (else into the saved draft, DictationJobs).
-        .onAppear { DictationJobs.shared.show(taskId) { said in draft = LiveSpeech.join(draft, said) }; VoiceRecorder.shared.show(taskId) }
+        .onAppear {
+            files.onImageAdded = { n in draftBox.text = ImageRefRules.insertRef(draftBox.text, n) }
+            files.onImageRemoved = { n in draftBox.text = ImageRefRules.dropRef(draftBox.text, n) }
+            DictationJobs.shared.show(taskId) { said in draft = LiveSpeech.join(draft, said) }
+            VoiceRecorder.shared.show(taskId)
+        }
         // Back in front (from the background or another app): the poll may have stopped or hung on the old network,
         // so it starts again and the chat loads at once (#1322).
         .onChange(of: phase) { _, p in
@@ -1315,6 +1346,10 @@ struct TaskChat: View {
                         explain: { i, text in explain(a.id, i, text) },
                         remindOption: own ? { i in let o = a.options?[safe: i]; remindFrom(["askId": a.id, "option": i], at: o?.at, atMs: o?.atMs) } : nil,
                         run: { i in try await runCommand(a, i) },
+                        runSecret: canRunHere ? { i in
+                            guard let command = a.commands?[safe: i] else { return }
+                            terminal = .init(body: ["kind": "secret", "askId": a.id, "index": i, "command": command.command])
+                        } : nil,
                         answer: { text in if send(text, askId: a.id, note: nil) { decided(tr("Sent")) } })
                 .id(a.id)
         } else if let st = d.dockStack {
@@ -1463,7 +1498,7 @@ struct TaskChat: View {
             do {
                 try await st.mutate(id, nil) { try await api.reply(id, text: o.reply ?? o.label, mode: "continue", askId: p.id) }
                 if ["risky-setup", "hard-setup", "block-setup"].contains(o.reply ?? "") {
-                    showHomeIp = true
+                    showResidentialIp = true
                 }
                 await load()
                 await st.refresh()
@@ -1654,7 +1689,16 @@ struct TaskChat: View {
                     .transition(.opacity)
             }
             // The files, typed text and live on-device dictation preview stay in view while recording and transcribing.
-            AttachmentChips(files: files)
+            AttachmentChips(files: files) { n in
+                draftBox.text = ImageRefRules.insertRef(draftBox.text, n)
+            }
+            if voice.phase == .idle, let t = task, t.status != "archived", t.incognito != true, store.developer {
+                HStack(spacing: 8) {
+                    ModelTrigger(task: t) { showModels = true }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 4)
+            }
             let pendingPreview = dictationJobs.preview(taskId)
             let liveNow = voice.phase != .idle ? dictation.live.trimmingCharacters(in: .whitespacesAndNewlines) : ""
             let livePreview = [pendingPreview, liveNow].filter { !$0.isEmpty }.joined(separator: " ")
@@ -1689,7 +1733,11 @@ struct TaskChat: View {
                     // One big reply box with the paperclip at its left end, then the mic (or send): nothing else
                     // sits in the bottom bar; archive and remind are in the top bar.
                     HStack(alignment: .bottom, spacing: 0) {
-                        AttachButton(files: files, api: store.api, inField: true)
+                        AttachButton(files: files, api: store.api, inField: true,
+                                     onFolderRef: (store.api != nil && !store.offline && task?.incognito != true) ? {
+                                         folderRefFromAt = false
+                                         showFolderRef = true
+                                     } : nil)
                         VStack(alignment: .leading, spacing: 2) {
                             ZStack(alignment: .topLeading) {
                                 if draft.isEmpty, !livePreview.isEmpty {
@@ -1699,7 +1747,14 @@ struct TaskChat: View {
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .allowsHitTesting(false)
                                 }
-                                TextField(livePreview.isEmpty ? placeholder : "", text: Binding(get: { draftBox.text }, set: { draftBox.text = $0 }), axis: .vertical)
+                                TextField(livePreview.isEmpty ? placeholder : "", text: Binding(get: { draftBox.text }, set: { next in
+                                    let grew = next.count == draftBox.text.count + 1
+                                    draftBox.text = next
+                                    if grew && FolderRefRules.atTrigger(next) && store.api != nil && !store.offline && task?.incognito != true {
+                                        folderRefFromAt = true
+                                        showFolderRef = true
+                                    }
+                                }), axis: .vertical)
                                     .lineLimit(1 ... 4)
                                     // Up to 4 lines always show before the box scrolls: the full card above gives way, not the box.
                                     .fixedSize(horizontal: false, vertical: true)
@@ -1788,7 +1843,7 @@ struct TaskChat: View {
                 if store.hasBrowser, let browserBeside {
                     Button(tr("Server browser"), systemImage: "globe") { browserBeside(nil) }
                 }
-                if store.me?.caps?.bots == true, own, let b = store.bot(taskId), !b.isFixed {
+                if store.me?.caps?.bots == true, own, store.bot(taskId) != nil {
                     Button(tr("Bot settings and routines"), systemImage: "person.crop.circle.badge.clock") { showBot = true }
                 }
                 if t.status != "archived", t.channel == nil {
@@ -1803,6 +1858,14 @@ struct TaskChat: View {
             if own { ownerActions(t) }
             Section {
                 Button(tr("Open a link…"), systemImage: "link") { showLinks = true }
+                if store.pairing?.isDemo == false {
+                    Button(tr("Chat details"), systemImage: "info.circle") { showDetails = true }.disabled(store.offline)
+                    if store.developer && canRunHere {
+                        Button(tr("Terminal in the chat folder"), systemImage: "terminal") {
+                            terminal = .init(body: ["kind": "shell"])
+                        }
+                    }
+                }
                 Button(tr("Export as Markdown"), systemImage: "square.and.arrow.up") { exportMarkdown(t) }
                 Button(tr("Report a bug"), systemImage: "ladybug") { openReport() }
             }
@@ -2370,12 +2433,14 @@ struct CompactRow: View {
 enum ChatRow: Identifiable, Equatable {
     case event(ChatEvent)
     case tools([ChatEvent])
+    case fileOverlaps([ChatEvent])
     /// A finished turn folded into one line "Worked for 2m 3s" (TurnFold.swift, the person's "Steps in the chat").
     indirect case turn(id: String, rows: [ChatRow], ms: Double?, stopped: Bool, foldId: String? = nil)
     var id: String {
         switch self {
         case let .event(e): return e.id
         case let .tools(list): return "tools-" + (list.first?.id ?? "")
+        case let .fileOverlaps(alerts): return alerts.first?.id ?? ""
         case let .turn(id, _, _, _, _): return id
         }
     }
@@ -2634,6 +2699,7 @@ struct AskCard: View {
             if let c = event.context, !c.isEmpty {
                 Markdown(text: c).font(.subheadline).foregroundStyle(Palette.inkMuted)
             }
+            QuestionThread(qa: event.qa, option: nil)
             // The options as they were, the picked one ticked; the note or "answered below" after them.
             let opts = (event.options ?? []).enumerated().filter { !$0.element.isRemind }
             if !opts.isEmpty {
@@ -2645,6 +2711,7 @@ struct AskCard: View {
                                 .frame(width: 14).foregroundStyle(on ? Palette.ink : Palette.line)
                             Text(o.label).font(.subheadline.weight(on ? .semibold : .regular)).foregroundStyle(on ? Palette.ink : Palette.inkFaint)
                         }
+                        QuestionThread(qa: event.qa, option: i)
                     }
                 }
             }
@@ -2718,6 +2785,7 @@ struct DoneCard: View {
                     }
                 }
             }
+            QuestionThread(qa: event.qa, option: nil)
             // The next steps as they were offered, not tappable; the picked one(s) ticked (as AskCard's options).
             if !steps.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -2730,6 +2798,7 @@ struct DoneCard: View {
                             Text(c.label + (c.kind == "new" ? " · " + tr("new chat") : c.kind == "remind" ? " · " + tr("reminder") : ""))
                                 .font(.subheadline.weight(on ? .semibold : .regular)).foregroundStyle(on ? Palette.ink : Palette.inkFaint)
                         }
+                        QuestionThread(qa: event.qa, option: i)
                     }
                 }
             }
@@ -3366,7 +3435,7 @@ struct BotTiles: View {
                 tile(tr("Spend"), b.budget > 0 ? "\(BotStats.money(b.spent)) / \(BotStats.money(b.budget))" : BotStats.money(b.spent), warn: b.budgetState != "ok" && b.budget > 0)
                 tile(tr("Next"), b.working ? tr("now") : b.nextWake.map(BotStats.when) ?? tr("none"))
             }
-            if more && !b.isFixed { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint) }
+            if more { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint) }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background {

@@ -191,7 +191,6 @@ export const DE_CHAT: Record<string, string> = {
   "Scrolling up shows them too": 'Hochscrollen zeigt sie auch',
   '1 reply': '1 Antwort',
   '{n} replies': '{n} Antworten',
-  'Shown now; it reaches the server in the background': 'Wird schon angezeigt; erreicht den Server im Hintergrund',
   'Sending': 'Wird gesendet',
   'Sending now…': 'Wird jetzt gesendet…',
   'Reads this at the next step.': 'Liest das im nächsten Schritt.',
@@ -495,6 +494,9 @@ export const DE_CHAT: Record<string, string> = {
   'Get the comments of a GitHub pull request': 'Die Kommentare eines GitHub-Pull-Requests holen',
 
   // New task (NewSession.tsx)
+  'Create type': 'Erstellungsart',
+  'New task': 'Neuer Chat',
+  'New bot': 'Neuer Bot',
   'A chat that repeats needs written words: type what it should do, or turn Repeat off.': 'Ein wiederholter Chat braucht geschriebenen Text: tippe, was er tun soll, oder schalte „Wiederholen“ aus.',
   'Voice message': 'Sprachnachricht',
   'Add instructions': 'Anweisungen hinzufügen',

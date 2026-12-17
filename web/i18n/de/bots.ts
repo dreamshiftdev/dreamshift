@@ -175,6 +175,7 @@ export const DE_BOTS: Record<string, string> = {
   'e.g. Deploys under 8 minutes': 'z. B. Deploys unter 8 Minuten',
   'e.g. Patch': 'z. B. Patch',
   'of ${cap} · {pct}%': 'von ${cap} · {pct} %',
+  'of ${cap}': 'von ${cap}',
   'of ${n}': 'von ${n}',
   'target': 'Zielwert',
   'this month': 'diesen Monat',
