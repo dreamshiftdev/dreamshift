@@ -108,8 +108,8 @@
 .settings .mflat-item > .pcard:hover { background: color-mix(in srgb, var(--surface-hover) 55%, var(--set-box)); }
 .settings .mflat-item:first-child > .pcard { border-top-left-radius: var(--radius-lg); border-top-right-radius: var(--radius-lg); }
 .settings .mflat-item:last-child > .pcard { border-bottom-left-radius: var(--radius-lg); border-bottom-right-radius: var(--radius-lg); }
-.settings .mflat-item + .mflat-item > .pcard { background: linear-gradient(var(--line), var(--line)) 52px 0 / calc(100% - 52px) 1px no-repeat, var(--set-box); }
-.settings .mflat-item + .mflat-item > .pcard:hover { background: linear-gradient(var(--line), var(--line)) 52px 0 / calc(100% - 52px) 1px no-repeat, color-mix(in srgb, var(--surface-hover) 55%, var(--set-box)); }
+.settings .mflat-item + .mflat-item > .pcard { background: linear-gradient(var(--line), var(--line)) 60px 0 / calc(100% - 60px) 1px no-repeat, var(--set-box); }
+.settings .mflat-item + .mflat-item > .pcard:hover { background: linear-gradient(var(--line), var(--line)) 60px 0 / calc(100% - 60px) 1px no-repeat, color-mix(in srgb, var(--surface-hover) 55%, var(--set-box)); }
 .settings .pcard.has-trailing .pcard-menu { right: 10px; gap: 4px; }
 .settings .pcard .pcard-pick > .acct-head { grid-column: 1; grid-row: 1; padding-right: 0; }
 .settings .pcard .acct-head > * { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -156,13 +156,10 @@
 /* The list's head (Priority of usage, Your order · Most room left) keeps its distance from the list (.pcards sets gap 0). */
 .settings .pcards.mflat-section { gap: 12px; }
 .settings .acct-line { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.settings .acct-line > span + span::before { content: " · "; color: var(--ink-faint); font-weight: 400; }
+.settings .acct-dot { color: var(--ink-faint); font-weight: 400; }
 .settings .acct-state { font-weight: 500; }
 .settings .acct-state.bad { color: var(--danger); }
 .settings .acct-state.warn { color: var(--warn); }
-/* Between rows the line starts at the name, like the system settings' lists. */
-.settings .mflat-item + .mflat-item > .pcard { background: linear-gradient(var(--line), var(--line)) 60px 0 / calc(100% - 60px) 1px no-repeat, var(--set-box); }
-.settings .mflat-item + .mflat-item > .pcard:hover { background: linear-gradient(var(--line), var(--line)) 60px 0 / calc(100% - 60px) 1px no-repeat, color-mix(in srgb, var(--surface-hover) 55%, var(--set-box)); }
 /* A narrow row (the phone, a small window, Settings beside the chat): the usage goes under the name, full width;
    Auto + ⋯ stay top right, beside the name. Below 620px wide the name column would get under ~170px: stacked
    reads better than a name cut to a few letters. */

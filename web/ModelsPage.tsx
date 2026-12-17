@@ -101,7 +101,6 @@ function NotReady({ status, onSignIn }: { status: string; onSignIn?: () => void 
   );
 }
 
-/** Shimmer placeholder matching a ProviderCard inside `.mcards` while its subsection loads. */
 /** A row's second line in the priority list: its state (limited, at its cap, skipped) first, in its colour, then the
  *  plan and the cap. A long state never sits next to the name: there it squeezed the name to one letter. */
 function SubLine({ state, parts }: { state?: { text: string; tone?: string }[]; parts: (string | null | undefined | false)[] }) {
@@ -110,16 +109,15 @@ function SubLine({ state, parts }: { state?: { text: string; tone?: string }[]; 
   const all = [...(state ?? []).map((s) => s.text), ...shown].join(' · ');
   return (
     <span className="acct-line" title={all}>
-      {(state ?? []).map((s, i) => (
-        <span key={i} className={`acct-state ${s.tone ?? ''}`}>{s.text}</span>
-      ))}
-      {shown.map((x, i) => (
-        <span key={`p${i}`}>{x}</span>
-      ))}
+      {[
+        ...(state ?? []).map((s, i) => <span key={i} className={`acct-state ${s.tone ?? ''}`}>{s.text}</span>),
+        ...shown.map((x, i) => <span key={`p${i}`}>{x}</span>),
+      ].map((el, i) => (i ? [<span key={`d${i}`} className="acct-dot" aria-hidden="true"> · </span>, el] : el))}
     </span>
   );
 }
 
+/** Shimmer placeholder matching a ProviderCard inside `.mcards` while its subsection loads. */
 function ProviderCardSkeleton({ count = 1, bar = true }: { count?: number; bar?: boolean }) {
   return (
     <>
