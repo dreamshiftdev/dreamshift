@@ -1836,7 +1836,7 @@ struct TaskChat: View {
                 if store.hasBrowser, let browserBeside {
                     Button(tr("Server browser"), systemImage: "globe") { browserBeside(nil) }
                 }
-                if store.me?.caps?.bots == true, own, let b = store.bot(taskId), !b.isFixed {
+                if store.me?.caps?.bots == true, own, store.bot(taskId) != nil {
                     Button(tr("Bot settings and routines"), systemImage: "person.crop.circle.badge.clock") { showBot = true }
                 }
                 if t.status != "archived", t.channel == nil {
@@ -3426,7 +3426,7 @@ struct BotTiles: View {
                 tile(tr("Spend"), b.budget > 0 ? "\(BotStats.money(b.spent)) / \(BotStats.money(b.budget))" : BotStats.money(b.spent), warn: b.budgetState != "ok" && b.budget > 0)
                 tile(tr("Next"), b.working ? tr("now") : b.nextWake.map(BotStats.when) ?? tr("none"))
             }
-            if more && !b.isFixed { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint) }
+            if more { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint) }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background {

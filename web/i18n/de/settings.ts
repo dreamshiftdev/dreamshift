@@ -1013,4 +1013,11 @@ export const DE_SETTINGS: Record<string, string> = {
   "Static residential (ISP) proxy": "Statischer Residential-Proxy (ISP)",
   "Check and save": "Prüfen und speichern",
   "Open {name}": "{name} öffnen",
+  "Kept in sync with {name} · the last copy failed": "Wird mit {name} synchron gehalten · die letzte Kopie ist fehlgeschlagen",
+  "Kept in sync with {name}": "Wird mit {name} synchron gehalten",
+  "Commands on a Windows or Linux computer ask you there once per chat, also with “Run on my computer without asking” on.": "Befehle auf einem Windows- oder Linux-Computer fragen dich dort einmal pro Chat, auch mit „Ohne Nachfrage auf meinem Computer ausführen“.",
+  "Remove {host}": "{host} entfernen",
+  "Linked with your phone": "Mit deinem Handy verbunden",
+  "On its own: link it on the phone (Settings › Your computer)": "Allein: am Handy verbinden (Einstellungen › Dein Computer)",
+  "Offline now": "Gerade offline",
 };
