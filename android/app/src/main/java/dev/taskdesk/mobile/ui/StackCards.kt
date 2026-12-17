@@ -104,6 +104,10 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
     var pin by rememberSaveable(stack.id) { mutableStateOf<String?>(null) }
     // The question field of an option, by index; null closed.
     var asking by rememberSaveable(stack.id) { mutableStateOf<Int?>(null) }
+    // In-flight stack-ask keys so rapid taps do not send duplicate questions before the server update arrives.
+    var askingKeys by remember(stack.id) { mutableStateOf(emptySet<String>()) }
+    // Cards currently requesting the whole-card explanation ("Ask the agent to explain more").
+    var explaining by remember(stack.id) { mutableStateOf(emptySet<String>()) }
     // "Asked about x. It comes back with the answer.", shown on the next card (`first`: the card it was asked on).
     var info by rememberSaveable(stack.id) { mutableStateOf<Pair<String, String>?>(null) }
     val pinned = pin?.takeIf { id -> cards.any { it.id == id && Stacks.waiting(it) } }
@@ -158,7 +162,14 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
      *  the next card; this one comes back with the answer (Stacks.queue). */
     fun ask(text: String, index: Int?) {
         val c = card ?: return
+        val key = Stacks.askKey(c.id, text, index)
+        if (key in askingKeys) return
+        val isCardExplain = Stacks.isCardExplain(text, index)
+        askingKeys = askingKeys + key
+        if (isCardExplain) explaining = explaining + c.id
         a.ask(stack, c, text, index) { ok ->
+            askingKeys = askingKeys - key
+            if (isCardExplain) explaining = explaining - c.id
             if (!ok) return@ask
             val next = if (Stacks.waiting(c)) Stacks.next(cards, emptyList(), c.id) else null
             if (next != null && next != c.id) {
@@ -241,7 +252,7 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
                         }
                     }
                 }
-                if (plain) PlainWords(card) { ask("", null) }
+                if (plain) PlainWords(card, card.id in explaining) { ask("", null) }
                 if (waits) {
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(0.5.dp, p.line, RoundedCornerShape(10.dp))) {
                         card.options.forEachIndexed { k, o ->
@@ -319,13 +330,17 @@ private fun Banner(text: String, fill: Color) {
 }
 
 @Composable
-private fun PlainWords(card: StackCard, onExplain: () -> Unit) {
+private fun PlainWords(card: StackCard, explaining: Boolean, onExplain: () -> Unit) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth().background(p.bubble, RoundedCornerShape(10.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(if (card.explain == null) tr("The agent wrote no plain words for this card.") else tr("In plain words"), style = MaterialTheme.typography.labelMedium, color = p.inkMuted)
         card.explain?.let { Markdown(it, card = true) }
         if (card.qa.orEmpty().none { it.option == null && it.q == "Explain this card before I decide." }) {
-            TextButton(onClick = onExplain, enabled = !Stacks.asking(card)) { Text(tr("Ask the agent to explain more")) }
+            if (explaining) {
+                ShimmerText(tr("Asking the agent to explain…"), style = MaterialTheme.typography.bodySmall)
+            } else {
+                TextButton(onClick = onExplain, enabled = !Stacks.asking(card)) { Text(tr("Ask the agent to explain more")) }
+            }
         }
         card.risks?.takeIf { it.isNotEmpty() }?.let { r ->
             Text(tr("Risks"), style = MaterialTheme.typography.labelMedium, color = p.inkMuted, modifier = Modifier.padding(top = 4.dp))

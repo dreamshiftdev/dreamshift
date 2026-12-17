@@ -47,6 +47,16 @@ enum Stacks {
     static func waiting(_ c: StackCard) -> Bool { c.state == "open" || c.state == "back" }
     static func shown(_ cards: [StackCard]) -> [StackCard] { cards.filter { $0.state != "withdrawn" } }
 
+    /// Key for an in-flight question on a card (card id, option index, trimmed text) so rapid taps never send duplicates.
+    static func askKey(cardId: String, text: String, index: Int?) -> String {
+        "\(cardId)|\(index.map(String.init) ?? "")|\(text.trimmingCharacters(in: .whitespacesAndNewlines))"
+    }
+
+    /// True when the question is the whole-card "Ask the agent to explain more" request (no option, empty text).
+    static func isCardExplain(text: String, index: Int?) -> Bool {
+        index == nil && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     /// The stack that waits: the newest one not closed, with a card that waits (rewound ones never reach the phone).
     static func openStack(_ events: [ChatEvent]) -> ChatEvent? {
         events.last { $0.kind == "stack" && ($0.closed ?? "").isEmpty && ($0.cards ?? []).contains(where: waiting) }
@@ -193,6 +203,10 @@ struct StackDockCard: View {
     /// place in the queue): the waiting card shown last, until the person moves on.
     @State private var pin: String?
     @State private var askOn: AskOn?
+    /// In-flight stack-ask keys so rapid taps do not send duplicate questions before the server update arrives.
+    @State private var askingKeys: Set<String> = []
+    /// Cards currently requesting the whole-card explanation ("Ask the agent to explain more").
+    @State private var explaining: Set<String> = []
     /// "Asked about b. It comes back with the answer.", shown on the next card.
     @State private var info: (card: String, text: String)?
     @State private var plain = false
@@ -407,8 +421,12 @@ struct StackDockCard: View {
             Text(c.explain == nil ? tr("The agent wrote no plain words for this card.") : tr("In plain words")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
             if let e = c.explain { Markdown(text: e).font(.callout) }
             if c.qa?.contains(where: { $0.option == nil && $0.q == "Explain this card before I decide." }) != true {
-                Button(tr("Ask the agent to explain more")) { askNow(c, "", nil) }
-                    .disabled(Stacks.asking(c))
+                if explaining.contains(c.id) {
+                    ShimmerText(tr("Asking the agent to explain…"), font: .caption)
+                } else {
+                    Button(tr("Ask the agent to explain more")) { askNow(c, "", nil) }
+                        .disabled(Stacks.asking(c))
+                }
             }
             if let r = c.risks, !r.isEmpty {
                 Text(tr("Risks")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted).padding(.top, 4)
@@ -438,9 +456,18 @@ struct StackDockCard: View {
     /// A question on the card or one of its options: it goes to the agent and the person goes on with the next card;
     /// this one comes back with the answer (Stacks.queue).
     private func askNow(_ c: StackCard, _ text: String, _ index: Int?) {
+        let key = Stacks.askKey(cardId: c.id, text: text, index: index)
+        guard !askingKeys.contains(key) else { return }
+        let isCardExplain = Stacks.isCardExplain(text: text, index: index)
+        askingKeys.insert(key)
+        if isCardExplain { explaining.insert(c.id) }
         error = nil
         let next = Stacks.waiting(c) ? Stacks.next(cards, skipped: [], from: c.id) : nil
         Task {
+            defer {
+                askingKeys.remove(key)
+                if isCardExplain { explaining.remove(c.id) }
+            }
             do {
                 try await ask(c, text, index)
                 if let next, next != c.id {

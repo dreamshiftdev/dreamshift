@@ -91,6 +91,7 @@
  "Copy the brief": "Auftrag kopieren",
  "Show the whole brief and why": "Ganzen Auftrag und Begründung zeigen",
  "Ask the agent to explain more": "Agenten um mehr Erklärung bitten",
+ "Asking the agent to explain…": "Frage den Agenten nach einer Erklärung…",
  "Not now": "Nicht jetzt",
  "Sent: {label}": "Gesendet: {label}",
  "Split into its own chat": "In einen eigenen Chat abgetrennt",
