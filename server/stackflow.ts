@@ -1,7 +1,7 @@
 // The decision stack's effects (pure rules in stack.ts): the stack event in a task's chat, the person's picks, and the
 // answers that go to the agent a few seconds after a pick (Undo in that time takes one back without a word). A pick
 // never waits for the agent: the next card shows at once, and the agent gets the answers while the person goes on.
-import { addEvent, getEvents, getTask, listTasks, patchEvent, setStackDue, type ChatEvent } from './store.ts';
+import { addEvent, getEvents, getTask, listTasks, onLeaveArchive, patchEvent, setStackDue, type ChatEvent } from './store.ts';
 import { applyChange, stackWaits, decisionsLine, decisionsText, decisionsTextMany, flushAt, pick, undo, unsent, type Change, type PickInput, type Stack, type StackCard } from './stack.ts';
 import { clip } from '../web/imagerefs.ts';
 
@@ -185,6 +185,9 @@ const whoOf = (task: { owner?: string }, cards: StackCard[]) => nameOf(cards.fin
 export function resumeStackFlushes() {
   for (const t of listTasks()) if (t.stackDue) scheduleFlush(t.id);
 }
+
+// Picks that waited while a task was archived (flushStacks dropped their timer) go out when the task comes back.
+onLeaveArchive((taskId) => scheduleFlush(taskId));
 
 /** A stack of the task still has cards that wait for the person. */
 export const stackWaitsIn = (taskId: string) => stacksOf(taskId).some((e) => stackWaits(asStack(e)));

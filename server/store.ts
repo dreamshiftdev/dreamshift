@@ -770,6 +770,13 @@ function rememberOwnSession(id: string) {
   } catch {}
 }
 
+/** Called when a task leaves Archive (stackflow.ts reschedules picks that waited while it was archived). */
+const leaveArchiveListeners = new Set<(taskId: string) => void>();
+export function onLeaveArchive(fn: (taskId: string) => void) {
+  leaveArchiveListeners.add(fn);
+  return () => leaveArchiveListeners.delete(fn);
+}
+
 export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   const task = getTask(id);
   if (!task) return undefined;
@@ -827,9 +834,12 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (followersMayChange) syncFollowersFrom(id);
   // A task that leaves Archive, by whatever way (unarchive, undo, a reply, a card answer, a reminder), takes back the
   // side chats that were put away with it: `archivedAt` is gone from the task now, so this is the one place that knows it.
-  if (wasArchived && task.status !== 'archived' && wasArchivedAt && !task.sideOf) {
-    for (const s of tasks) {
-      if (s.sideOf === id && s.status === 'archived' && (s.archivedAt ?? 0) >= wasArchivedAt) updateTask(s.id, { status: 'input', pending: null });
+  if (wasArchived && task.status !== 'archived') {
+    for (const fn of leaveArchiveListeners) fn(id);
+    if (wasArchivedAt && !task.sideOf) {
+      for (const s of tasks) {
+        if (s.sideOf === id && s.status === 'archived' && (s.archivedAt ?? 0) >= wasArchivedAt) updateTask(s.id, { status: 'input', pending: null });
+      }
     }
   }
   if (closing) {
