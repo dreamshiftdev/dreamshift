@@ -227,7 +227,9 @@ export function attemptKey(scope: string, what = ""): string {
   attempts.set(scope, { key, what });
   return key;
 }
-export const endAttempt = (scope: string): void => void attempts.delete(scope);
+export function endAttempt(scope: string, key?: string): void {
+  if (!key || attempts.get(scope)?.key === key) attempts.delete(scope);
+}
 
 /** The reply box when a send's text comes back (Undo, Edit of a send later, a failure): what is in the box now (a newer
  *  draft, or text typed since) stays under it, so neither is lost. The service keeps a newer draft too (inboxsend.ts). */
@@ -237,18 +239,12 @@ export function givenBackText(back: string, now: string): string {
   return `${back.trimEnd()}\n\n${now.trimStart()}`;
 }
 
-/**
- * Undo of a send whose POST has not answered yet: cancel it on the service by its send key at once, so a slow answer
- * cannot let it go out after the undo window. A cancel that fails (the service may not have the send yet) is tried once
- * more after the send's own request settled; a send whose request failed went nowhere. Rejects when it could not be
- * cancelled, so Undo never says "undone" while the mail still goes out.
- */
-export async function cancelInFlight(cancel: () => Promise<unknown>, pending: Promise<unknown>): Promise<void> {
+/** Cancel immediately by key. If that raced creation, try once after the POST settles.
+ *  Even a rejected POST may have reached the service. Only a confirmed cancel resolves. */
+export async function cancelInFlight<T>(cancel: () => Promise<T>, pending: Promise<unknown>): Promise<T> {
   try {
-    await cancel();
-    return;
+    return await cancel();
   } catch {}
-  const held = await pending.then(() => true, () => false);
-  if (!held) return;
-  await cancel();
+  await pending.catch(() => {});
+  return cancel();
 }

@@ -3,6 +3,8 @@
 // Not translated on purpose: 'Type a time: tomorrow 3pm, fri 9, in 2 days, 24.12.' lists example words that
 // web/when.ts must understand in Spanish first; until then it shows the English hint.
 export const ES_SENDTIME: Record<string, string> = {
+  "Cancellation unconfirmed": "Cancelación sin confirmar",
+  "Cancellation unconfirmed. Check the conversation before sending again.": "Cancelación sin confirmar. Revisa la conversación antes de volver a enviar.",
   "Delivery unconfirmed": "Entrega sin confirmar",
   "Delivery unconfirmed. Check the conversation before sending again.": "Entrega sin confirmar. Revisa la conversación antes de volver a enviar.",
   "No reply yet": "Sin respuesta aún",

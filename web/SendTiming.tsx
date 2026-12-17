@@ -67,12 +67,12 @@ const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math
 
 /** What the compose looked like at Send (the page's own state), so Undo puts it back exactly. */
 export type Snapshot = Record<string, unknown>;
-type SnapEntry = { item?: OutItem; snap?: Snapshot; kind: OutKind; thread?: string; source?: string; body: OutBody };
+type SnapEntry = { scope?: string; item?: OutItem; snap?: Snapshot; kind: OutKind; thread?: string; source?: string; body: OutBody };
 const snaps = new Map<string, SnapEntry>();
 /** POST /api/inbox/outbox requests still in flight, keyed by the send's idempotency key. */
 const inflight = new Map<string, Promise<unknown>>();
 /** Sends the person undid before the initial POST even returned: cancelled on the server as soon as it lands. */
-const cancelledEarly = new Set<string>();
+const cancelledEarly = new Map<string, Promise<OutItem>>();
 /** Optional hook called when a reply send is undone or fails, so the Inbox list stops hiding its thread. */
 let onRestoreThread: ((thread: string) => void) | null = null;
 export function setRestoreThreadHook(fn: ((thread: string) => void) | null) {
@@ -114,16 +114,26 @@ async function undoHeld(id: string) {
   dismiss(id);
   const entry = snaps.get(id);
   const pending = inflight.get(id);
-  if (pending) {
-    cancelledEarly.add(id);
-    await cancelInFlight(() => api.inboxOutCancel(id), pending);
-    if (entry) giveBackEntry(entry);
+  const cancel = async () => {
+    const { item } = await api.inboxOutCancel(id);
+    if (item?.id !== id || item.state !== "cancelled") throw new Error(t("Cancellation unconfirmed"));
+    return item;
+  };
+  try {
+    if (pending) {
+      const cancellation = cancelInFlight(cancel, pending);
+      cancelledEarly.set(id, cancellation);
+      await cancellation;
+      if (entry?.scope) endAttempt(entry.scope, id);
+      if (entry) giveBackEntry(entry);
+    } else {
+      giveBack(await cancel());
+    }
+  } catch {
+    throw new Error(t("Cancellation unconfirmed. Check the conversation before sending again."));
+  } finally {
     loadOutbox();
-    return;
   }
-  const r = await api.inboxOutCancel(id);
-  giveBack(r.item);
-  loadOutbox();
 }
 
 /**
@@ -133,7 +143,7 @@ async function undoHeld(id: string) {
  */
 export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string; source?: string; body: OutBody; sendAt?: number; remind?: Remind | null; what: string; snapshot?: Snapshot; key?: string; scope?: string }): Promise<{ item: OutItem; thread?: InboxThread }> {
   const key = o.key ?? (o.scope ? attemptKey(o.scope, JSON.stringify(o.body)) : newKey());
-  const entry: SnapEntry = { snap: o.snapshot, kind: o.kind, thread: o.thread, source: o.source, body: o.body };
+  const entry: SnapEntry = { scope: o.scope, snap: o.snapshot, kind: o.kind, thread: o.thread, source: o.source, body: o.body };
   snaps.set(key, entry);
   let step: UndoStep | null = null;
   if (!o.sendAt) {
@@ -150,22 +160,29 @@ export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string;
     r = await req;
   } catch (e) {
     inflight.delete(key);
-    const wasCancelled = cancelledEarly.delete(key);
+    const cancellation = cancelledEarly.get(key);
+    cancelledEarly.delete(key);
     if (step) history.drop(step);
     dismiss(key);
-    if (!wasCancelled) giveBackEntry(entry);
+    // A confirmed cancel is authoritative even when the original POST response was lost.
+    // Wait for that result before returning the draft or reporting a competing send error.
+    if (cancellation) {
+      const item = await cancellation.catch(() => null);
+      if (item) return { item };
+    }
+    giveBackEntry(entry);
     if (isNetworkError(e)) throw Object.assign(new Error(failureText({ network: true })), { network: true });
-    if (o.scope) endAttempt(o.scope);
+    if (o.scope) endAttempt(o.scope, key);
     throw e;
   }
   inflight.delete(key);
-  if (o.scope) endAttempt(o.scope);
+  if (o.scope) endAttempt(o.scope, key);
   const it = r.item;
   snaps.set(it.id, { ...entry, item: it, body: it.body, thread: it.thread ?? entry.thread, source: it.source });
   if (cancelledEarly.has(key)) {
     cancelledEarly.delete(key);
-    if (it.state === "waiting") void api.inboxOutCancel(it.id).then(loadOutbox, loadOutbox);
-    else loadOutbox();
+    // undoHeld owns both cancellation attempts, including the retry after this response.
+    loadOutbox();
     return r;
   }
   loadOutbox();
@@ -204,7 +221,7 @@ export function cancelHeld(item: OutItem, edit: boolean, quietly = false): Promi
 
 // ---- The toast: "Sending… Undo (Z)" with the seconds left ----
 
-type Shown = { id: string; what: string; step: UndoStep | null; sendAt: number };
+type Shown = { cancelError?: string; id: string; what: string; step: UndoStep | null; sendAt: number };
 let shown: Shown | null = null;
 const toastSubs = new Set<() => void>();
 const show = (s: Shown) => ((shown = s), toastSubs.forEach((f) => f()));
@@ -230,7 +247,7 @@ export function SendingToast({ onOpen }: { onOpen: (thread: string) => void }) {
     return () => window.clearInterval(iv);
   }, [s]);
   const item = s ? outbox?.items.find((i) => i.id === s.id) : undefined;
-  const state = item?.state ?? (s?.step ? "waiting" : "sending");
+  const state = item?.state === "cancelled" ? "cancelled" : s?.cancelError ? "failed" : item?.state ?? (s?.step ? "waiting" : "sending");
   // Sent or failed: the toast says so a moment, then goes. Cancelled: the app's own toast says "Undone".
   useEffect(() => {
     if (!s) return;
@@ -241,14 +258,17 @@ export function SendingToast({ onOpen }: { onOpen: (thread: string) => void }) {
       return () => window.clearTimeout(h);
     }
     // No word from the service long after the time: stop counting.
-    if (now > s.sendAt + 30_000) dismiss(s.id);
-  }, [s, state, now]);
+    const h = window.setTimeout(() => dismiss(s.id), Math.max(0, s.sendAt + 30_000 - Date.now()));
+    return () => window.clearTimeout(h);
+  }, [s, state]);
   if (!s) return null;
   const curNow = Math.max(now, Date.now());
   const left = secondsLeft(s.sendAt, curNow);
   const undo = () => {
     if (s.step) history.drop(s.step);
-    void undoHeld(s.id).catch((e: Error) => show({ ...s, what: e.message }));
+    void undoHeld(s.id).catch((e: Error) => {
+      if (!shown || shown.id === s.id) show({ ...s, step: null, cancelError: e.message });
+    });
   };
   const total = Math.max(1, Math.round((s.sendAt - (item?.createdAt ?? s.sendAt - 10_000)) / 1000));
   return (
@@ -258,7 +278,7 @@ export function SendingToast({ onOpen }: { onOpen: (thread: string) => void }) {
           <I.check /> {tr("Sent")}
         </span>
       ) : state === "failed" ? (
-        <span className="snd-text snd-err">{failureText(item ?? {})}</span>
+        <span className="snd-text snd-err">{s.cancelError ?? failureText(item ?? {})}</span>
       ) : (
         <>
           <span className="snd-text">{left > 0 ? tr("Sending in {n} s…", { n: left }) : tr("Sending…")}</span>

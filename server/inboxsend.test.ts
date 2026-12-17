@@ -439,3 +439,23 @@ test('a failed cancel leaves the send waiting, so the retry saves the cancellati
   out.resetOutboxCache();
   assert.equal(out.readOut(null).items.find((i) => i.id === key)?.state, 'cancelled');
 });
+
+test('Undo after lost acceptance cannot claim success when neither cancellation reaches the service', async () => {
+  const { cancelInFlight } = await import('../web/sendlater.ts');
+  const { makeHistory, undoLast } = await import('../web/undo.ts');
+  const key = 'lost-acceptance';
+  const id = await thread(key);
+  await out.createSend(null, { key, kind: 'reply', thread: id, body: { text: 'Still waiting.' }, sendAt: now + 60_000 });
+  const h = makeHistory();
+  let calls = 0;
+  h.push({ what: 'Send', undo: () => cancelInFlight(async () => {
+    calls++;
+    throw new TypeError('offline');
+  }, Promise.reject(new TypeError('response lost'))) });
+  const result = await undoLast(h);
+  assert.equal(out.readOut(null).items.find((i) => i.id === key)?.state, 'waiting');
+  assert.equal(result.ok, false);
+  assert.doesNotMatch(result.text, /^Undone/);
+  assert.equal(calls, 2);
+  await out.cancelSend(null, key);
+});

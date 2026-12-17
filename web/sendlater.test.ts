@@ -152,5 +152,24 @@ test("Undo while the send is in flight cancels at once, retries once after the s
   assert.deepEqual(await run(["ok"], true), { r: "undone", calls: 1 });
   assert.deepEqual(await run(["no", "ok"], true), { r: "undone", calls: 2 });
   assert.deepEqual(await run(["no", "no"], true), { r: "No such send", calls: 2 });
-  assert.deepEqual(await run(["no"], false), { r: "undone", calls: 1 });
+  assert.deepEqual(await run(["no", "no"], false), { r: "No such send", calls: 2 });
+});
+
+test("lost send response: retry the same cancellation once, even after an initial miss", async () => {
+  let calls = 0;
+  await cancelInFlight(async () => {
+    if (++calls === 1) throw new Error("No such send");
+  }, Promise.reject(new TypeError("lost")));
+  assert.equal(calls, 2);
+  await assert.rejects(cancelInFlight(async () => { throw new Error("No such send"); }, Promise.reject(new Error("HTTP 502"))));
+});
+
+test("late cancellation leaves a newer send's retry key alone", async () => {
+  const { attemptKey, endAttempt } = await import("./sendlater.ts");
+  const old = attemptKey("late", "one");
+  const current = attemptKey("late", "two");
+  endAttempt("late", old);
+  assert.equal(attemptKey("late", "two"), current);
+  endAttempt("late", current);
+  assert.equal(await cancelInFlight(async () => "confirmed", new Promise(() => {})), "confirmed");
 });
