@@ -227,9 +227,8 @@ struct ModelPicker: View {
                     railButton(id: p.id, label: p.ready == false ? tr("{name}: Not ready", ["name": p.name]) : p.name, dim: p.ready == false) { on in
                         ProviderLogo(key: ModelRows.logoKey(p), size: 22, tint: on ? Palette.onInk : nil)
                             .overlay(alignment: .bottomTrailing) {
-                                if let t = tags[p.id] {  // i18n-ignore: a number
-                                    Text(t).font(.system(size: 9, weight: .bold)).foregroundStyle(on ? Palette.ink : Palette.onInk)
-                                        .padding(.horizontal, 3).background(on ? Palette.onInk : Palette.ink, in: Capsule()).offset(x: 6, y: 5)
+                                if let t = tags[p.id], let n = Int(t) {
+                                    Count(n, strong: !on, size: .compact).offset(x: 6, y: 5)
                                 }
                             }
                     }

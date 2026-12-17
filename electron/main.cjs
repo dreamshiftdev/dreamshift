@@ -2059,12 +2059,12 @@ function menu() {
     {
       label: L('Go'),
       submenu: [
-        // Same names and order as the tabs of the web app (TABS in web/App.tsx), so ⌘1 to ⌘5 open the same view.
-        item('Needs You', 'tab-input', 'Cmd+1'),
-        item('Working', 'tab-working', 'Cmd+2'),
-        item('Archived', 'tab-archived', 'Cmd+3'),
-        item('Later', 'tab-reminders', 'Cmd+4'),
-        item('Scheduled', 'tab-workflows', 'Cmd+5'),
+        // Same names and order as the views of the web app (TABS in web/App.tsx); ⌘1–⌘9 jump to chats/Bots in the sidebar.
+        item('Needs You', 'tab-input', 'G I', true),
+        item('Working', 'tab-working', 'G W', true),
+        item('Archived', 'tab-archived', 'G A', true),
+        item('Later', 'tab-reminders', 'G R', true),
+        item('Scheduled', 'tab-workflows', 'G F', true),
         { type: 'separator' },
         item('Next Chat', 'next', 'J', true),
         item('Previous Chat', 'prev', 'K', true),

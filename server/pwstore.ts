@@ -944,8 +944,12 @@ export function importItems(person: string, slug: unknown, items: ImportedItem[]
   let failed = 0;
   let kept = 0;
   const moved = new Set(v.movedSources ?? []);
+  const seen = new Map<string, number>();
   for (const it of items) {
-    const key = it.sourceId ? sourceKey(origin, [it.sourceId]) : sourceKey('file', [it.kind, it.title, ...it.urls, it.username ?? '', it.card?.number.slice(-4) ?? '']);
+    const base = it.sourceId ? sourceKey(origin, [it.sourceId]) : sourceKey('file', [it.kind, it.title, ...it.urls, it.username ?? '', it.card?.number.slice(-4) ?? '']);
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    const key = n === 1 ? base : `${base}#${n}`;
     if (moved.has(key)) {
       kept++;
       continue;

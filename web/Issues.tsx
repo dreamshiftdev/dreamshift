@@ -520,10 +520,17 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   // Simple: the open to-dos by due date (a just ticked one keeps its place), and the done ones of the window, last done
   // first, in their own section at the bottom (folded until opened, this device).
   const closedOf = (i: Issue) => i.status === "done" || i.status === "canceled";
+  // The clock the sections read (like YourTodos in Todos.tsx): once a minute, so a to-do whose time or day passes while the
+  // page stays open moves to Overdue (or Today, at midnight) with its label, not only at the next change of the list.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(tick);
+  }, []);
   const simpleSecs = useMemo(() => {
     const keep = new Set(justDone);
-    return dueSections(shown.filter((i) => !closedOf(i) || keep.has(i.id)).map((i) => (keep.has(i.id) ? { ...i, status: "todo" as const } : i)));
-  }, [shown, justDone]);
+    return dueSections(shown.filter((i) => !closedOf(i) || keep.has(i.id)).map((i) => (keep.has(i.id) ? { ...i, status: "todo" as const } : i)), now);
+  }, [shown, justDone, now]);
   const simpleDone = useMemo(() => shown.filter((i) => closedOf(i) && !justDone.includes(i.id) && recentDone(i)).sort(byDone), [shown, justDone, doneWindow]);
   const searching = terms(q).length > 0;
   const doneKey = searching ? "simple:search:done" : "simple:done";

@@ -29,6 +29,7 @@ import { doneTodosOf, isPlanTool, nowOf, openTodosOf, planOf, type Now, type Pla
 import type { SessionCommand } from '../web/slash.ts';
 import { fromDisk, intern, keepOnly, listsKey, TaskFileCache } from './taskfile.ts';
 import { setAside } from './setaside.ts';
+import { forgetToolCalls } from './toolcalls.ts';
 
 export const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
 import type { Reaction } from '../web/reactions.ts';
@@ -124,7 +125,7 @@ export type Task = {
   /** The place the current session belongs to; another place starts a new session. */
   sessionPlace?: string | null;
   /** Multiplayer: a task or Bot its owner offered to someone (handover.ts); it changes hands only when they take it. */
-  ownerOffer?: { to: string; from: string; at: number; /** taken with its Bot while it worked: moves when its turn ends */ taken?: boolean; /** the Bot itself was taken while it worked */ bot?: boolean } | null;
+  ownerOffer?: { to: string; from: string; at: number; /** taken with its Bot while it worked: moves when its turn ends */ taken?: boolean; /** the Bot itself was taken while it worked */ bot?: boolean; /** whether Bot questions move to the new owner or stay as before */ routeQuestions?: 'owner' | 'keep' } | null;
   /** Multiplayer: who handed this task over to its owner, and its folder then. Its next turn starts a new session as
    *  the new owner's user, with the conversation so far (runner.ts); then it is cleared. */
   ownerFrom?: { person: string; cwd: string } | null;
@@ -352,7 +353,7 @@ import type { SiteBlockedProposal } from './siteblock.ts';
 
 /** The cards of hardsites.ts: a sign-in that waits (risky-login) or a hint (hard-site). */
 export type HardSiteProposal =
-  | { kind: 'risky-login'; site: string; host: string; /** the person chose Sign in anyway */ ok?: boolean; /** the person chose Set up a home IP (homeip.ts messages the task once it is ready) */ setup?: boolean; /** that message went out */ told?: boolean }
+  | { kind: 'risky-login'; site: string; host: string; /** the person chose Sign in anyway */ ok?: boolean; /** the person chose Set up a residential IP (homeip.ts messages the task once it is ready) */ setup?: boolean; /** that message went out */ told?: boolean }
   | { kind: 'hard-site'; site: string; host: string; ok?: boolean; setup?: boolean; told?: boolean };
 
 /** Where a user message sits in the Claude Code session, for rewind: `uuid` is the message's own id in the session,
@@ -822,6 +823,7 @@ export function deleteTask(id: string) {
   }
   for (const m of [askIndex, lastAt, revs]) m.delete(id);
   taskFile.forget(id);
+  forgetToolCalls(id);
   // Its published pages (publish.ts) go with it: their links stop working.
   try {
     unpublishTask(path.join(DATA_DIR, 'published'), id);
@@ -923,6 +925,11 @@ function storedEvents(taskId: string): ChatEvent[] {
         seen.set(rec.id, rec);
       }
     }
+  }
+  // Older chats may have ask cards marked hidden: 'replaced' when a newer card replaced them; keep them visible (folded
+  // with their closed reason) so every card that appeared in the chat stays traceable.
+  for (const ev of list) {
+    if (ev.kind === 'ask' && ev.hidden === 'replaced') delete ev.hidden;
   }
   events.set(taskId, list);
   askIndex.set(taskId, list.filter((e) => e.kind === 'ask' || e.kind === 'stack'));
@@ -1200,7 +1207,7 @@ export function eventsPage(taskId: string, o: { limit: number; before?: string }
   let older = 0;
   for (let j = i; j >= 0; j--) if (!list[j].hidden) older++;
   if (!o.before && older) {
-    for (const kind of ['ask', 'done'] as const) {
+    for (const kind of ['ask', 'done', 'stack'] as const) {
       if (at.some((k) => list[k].kind === kind)) continue;
       for (let j = i; j >= 0; j--) {
         if (list[j].hidden || list[j].kind !== kind) continue;
