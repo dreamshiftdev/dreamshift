@@ -2366,7 +2366,8 @@ function switchServer(id) {
 /**
  * Forget a saved server after the person's yes (servers.ts removeServer rule: the current one hands over to the next,
  * the last one leaves the start page). A server on the Taskdesk network: this computer's node leaves that network and
- * its folder goes (best effort). This computer's own entry stays (the app carries that service).
+ * its folder goes (best effort). What its page stored in this app goes too (drafts, an unsent mail, the device id), so
+ * the same address added again starts empty. This computer's own entry stays (the app carries that service).
  */
 async function removeSavedServer(id) {
   const saved = server.savedServers(SERVER_FILE, serversOpts());
@@ -2397,6 +2398,14 @@ async function removeSavedServer(id) {
     try {
       mesh.removeDir(state);
     } catch {}
+  }
+  if (r.origin) {
+    // The page still open writes unsent messages back as drafts when it leaves (pagehide, web/optimistic.ts): it goes first.
+    if (s.current) await win?.loadURL('about:blank').catch(() => {});
+    // No cookies here: they belong to the host, not the port, and every server on the Taskdesk network is at 127.0.0.1.
+    await session.defaultSession
+      .clearStorageData({ origin: r.origin, storages: ['localstorage', 'indexdb', 'cachestorage', 'serviceworkers', 'filesystem'] })
+      .catch((err) => console.log('[servers] page storage not cleared:', err?.message || err));
   }
   if (r.switched) {
     leaving = true;

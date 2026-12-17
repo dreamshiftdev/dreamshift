@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { runInNewContext } = require('node:vm');
 const S = require('./servers.cjs');
 const server = require('./server.cjs');
 
@@ -128,4 +129,82 @@ test('server.json: a created server keeps its cloud entry only while it is the s
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('server.json: a removed server names the address whose page storage goes, unless another one still has it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-servers-'));
+  const file = path.join(dir, 'server.json');
+  try {
+    server.write(file, 'https://a.example.com');
+    server.write(file, 'https://b.example.com');
+    assert.equal(server.removeSaved(file, 'https://a.example.com').origin, 'https://a.example.com');
+    assert.equal(server.removeSaved(file, 'https://a.example.com').origin, null, 'not in the list any more');
+
+    // Saved by its proxy address too: the page storage is the same one, so it goes only with the last of the two.
+    server.write(file, 'http://127.0.0.1:41234');
+    server.writeMesh(file, NET);
+    assert.equal(server.removeSaved(file, 'net:192.0.2.10').origin, null);
+    assert.equal(server.removeSaved(file, 'http://127.0.0.1:41234').origin, 'http://127.0.0.1:41234');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Remove This Server clears what its page stored in the app, and only that', async (t) => {
+  // removeSavedServer of main.cjs without Electron: a page per address that writes a draft back as it leaves (pagehide).
+  const main = fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
+  const fn = main.match(/^async function removeSavedServer\([\s\S]*?^}/m);
+  assert.ok(fn, 'main.cjs defines removeSavedServer');
+  const [A, B] = ['https://a.example.com', 'https://b.example.com'];
+
+  const remove = async (id, { answer = 0 } = {}) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-servers-'));
+    const file = path.join(dir, 'server.json');
+    const stored = { [A]: ['new-draft'], [B]: ['new-draft'] };
+    const cleared = [];
+    let restarts = 0;
+    let open = B;
+    const leave = () => {
+      if (open) stored[open].push('draft:unsent');
+      open = null;
+    };
+    try {
+      server.write(file, A);
+      server.write(file, B);
+      await runInNewContext(`let leaving = false; ${fn[0]}; removeSavedServer(${JSON.stringify(id)})`, {
+        server, SERVER_FILE: file, serversOpts: () => ({}), joining: false, MESH: null, console,
+        L: (text) => text, dialog: { showMessageBox: async () => ({ response: answer }) },
+        stopWatcher: async () => {}, stopAllWatchers: async () => {}, syncWatchers: async () => {}, menu: () => {},
+        win: { loadURL: async () => leave(), webContents: { send: () => {} } },
+        session: { defaultSession: { clearStorageData: async (o) => {
+          cleared.push(o);
+          stored[o.origin] = [];
+        } } },
+        restart: () => {
+          leave();
+          restarts++;
+        },
+      });
+      return { stored, cleared, restarts };
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  await t.test('the current server: its page leaves before the clear, so nothing is written back', async () => {
+    const r = await remove(B);
+    assert.deepEqual(r.stored, { [A]: ['new-draft'], [B]: [] });
+    assert.equal(r.restarts, 1);
+    assert.ok(!r.cleared[0].storages.includes('cookies'), 'cookies are shared by every port of a host');
+  });
+  await t.test('another server: the open page stays', async () => {
+    const r = await remove(A);
+    assert.deepEqual(r.stored, { [A]: [], [B]: ['new-draft'] });
+    assert.equal(r.restarts, 0);
+  });
+  await t.test('Cancel clears nothing', async () => {
+    const r = await remove(B, { answer: 1 });
+    assert.deepEqual(r.stored, { [A]: ['new-draft'], [B]: ['new-draft'] });
+    assert.equal(r.cleared.length, 0);
+  });
 });
