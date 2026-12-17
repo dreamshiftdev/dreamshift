@@ -524,3 +524,16 @@ test('agentTodos: server guard and prompt rules for auto, ask (default) and off'
   assert.match(askPrompt, /tick it yourself/);
   assert.match(askPrompt, /only when Ann tells you to/);
 });
+
+test('agentTodos: an agent that assigns a to-do by display name meets that person\'s setting', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { saveSettings } = await import('./settings.ts');
+  saveSettings({ agentTodos: 'off' }, 'ann');
+  const task = store.createTask({ prompt: 'agent todos', cwd: dir, model: 'm', owner: 'bob' } as Parameters<typeof store.createTask>[0]);
+  const ctx = { person: 'bob', actor: { kind: 'agent' as const, taskId: task.id, person: 'bob' }, via: task.id };
+  try {
+    assert.equal((await callApi(ctx, 'POST', '/api/issues', { title: 'Call Ann', assignee: 'Ann' })).status, 403);
+  } finally {
+    saveSettings({ agentTodos: 'ask' }, 'ann');
+  }
+});

@@ -25,7 +25,11 @@ import { tidyLater } from '../issuetidy.ts';
 import { getSettings } from '../settings.ts';
 
 /** A person's agentTodos setting is off ('me': the single person of this install). */
-const agentTodosOff = (id: string) => getSettings(id === 'me' ? null : id).agentTodos === 'off';
+const agentTodosOff = (id: string) => {
+  if (id === 'me') return getSettings(null).agentTodos === 'off';
+  if (!getPerson(id)) return false;
+  return getSettings(id).agentTodos === 'off';
+};
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {

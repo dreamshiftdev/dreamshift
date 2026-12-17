@@ -416,11 +416,19 @@ export function todoOwnerOf(assignee: string | null | undefined, me: string): st
  *  without an assignee goes to the person (addIssue), so it counts as theirs. `offFor` reads a person's setting. */
 export function agentTodoRefusal(me: string, before: Pick<Issue, 'assignee'> | undefined, body: Record<string, unknown> | undefined, offFor: (person: string) => boolean): string | null {
   const owners = new Set<string>();
-  const was = before ? todoOwnerOf(before.assignee, me) : null;
+  // fieldsOf accepts a teammate's id or display name: check the person behind either against their setting.
+  const ownerOf = (assignee: string | null | undefined): string | null => {
+    const raw = todoOwnerOf(assignee, me);
+    if (!raw) return null;
+    const people = isMultiplayer() ? listPeople() : [];
+    const p = people.find((x) => x.id === raw) ?? people.find((x) => x.name.trim().toLowerCase() === raw.trim().toLowerCase());
+    return p?.id ?? raw;
+  };
+  const was = before ? ownerOf(before.assignee) : null;
   if (was) owners.add(was);
   const to = body && 'assignee' in body ? body.assignee : before ? undefined : me;
   if (typeof to === 'string') {
-    const o = todoOwnerOf(to === 'me' ? me : to, me);
+    const o = ownerOf(to === 'me' ? me : to);
     if (o) owners.add(o);
   }
   for (const o of owners) if (offFor(o)) return 'This person turned off agent edits of their to-dos (Settings › To-dos › AI agents). Tell them in your message instead.';
