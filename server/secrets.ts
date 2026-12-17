@@ -84,8 +84,8 @@ export function putSecret(person: string, input: { name: unknown; service?: unkn
   const had = findSecret(person, name, service);
   if (had) {
     putItem(person, had.vault.slug, { id: had.item.id, value: input.value, ...(typeof input.title === 'string' && input.title.trim() ? { title: input.title } : {}) });
-    // A new value: an old copy on the kit's computer is stale from now on, and a conflict of the move is settled.
-    noteSecret(person, had.vault.slug, had.item.id, { replaced: Date.now(), conflict: null });
+    // A new value: an old copy on the kit's computer is stale from now on, a conflict of the move is settled, and the old value's check no longer applies.
+    noteSecret(person, had.vault.slug, had.item.id, { replaced: Date.now(), conflict: null, check: null });
     oldCopyChanged(person, service, name, 'replaced');
     const item = findSecret(person, name, service)!.item;
     return { vault: had.vault, item, created: false };

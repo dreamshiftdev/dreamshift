@@ -1153,14 +1153,16 @@ export function purgeSecretsOf(person: string, services: Set<string>): number {
 }
 
 /** Notes a use or a check of a secret (metadata only). */
-export function noteSecret(person: string, slug: string, id: string, patch: { lastUse?: SecretMeta['lastUse']; check?: SecretMeta['check']; replaced?: number; conflict?: SecretMeta['conflict'] | null }) {
+export function noteSecret(person: string, slug: string, id: string, patch: { lastUse?: SecretMeta['lastUse']; check?: SecretMeta['check'] | null; replaced?: number; conflict?: SecretMeta['conflict'] | null }) {
   const v = read(person, slug);
   const it = v?.items.find((i) => i.id === id && i.kind === 'secret' && i.secret);
   if (!v || !it) return;
-  const { conflict, ...rest } = patch;
+  const { conflict, check, ...rest } = patch;
   it.secret = { ...it.secret!, ...rest };
   if (conflict === null) delete it.secret.conflict;
   else if (conflict) it.secret.conflict = conflict;
+  if (check === null) delete it.secret.check;
+  else if (check) it.secret.check = check;
   write(person, v);
 }
 
