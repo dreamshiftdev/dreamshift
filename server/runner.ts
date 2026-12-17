@@ -524,7 +524,7 @@ export const CRASH_RETRIES = Number(process.env.TASKDESK_CRASH_RETRIES ?? 3);
 export const SESSION_LOST = /No conversation found with session ID/i;
 /** Errors of the API or the network that pass by themselves. */
 export const TRANSIENT_ERROR =
-  /\b(overloaded(_error)?|API Error: (5\d\d|529)|Internal server error|Bad Gateway|Service Unavailable|Gateway Time-?out|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|fetch failed|Connection error|Request timed out)\b|\b(?:INTERNAL|UNAVAILABLE|DEADLINE_EXCEEDED|UNKNOWN)\s*\(code\s+(?:5\d\d|529)\)/i;
+  /\b(overloaded(_error)?|API Error: (5\d\d|529)|Internal server error|Bad Gateway|Service Unavailable|Gateway Time-?out|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|fetch failed|Connection error|Request timed out|not your usage limit)\b|\b(?:INTERNAL|UNAVAILABLE|DEADLINE_EXCEEDED|UNKNOWN)\s*\(code\s+(?:5\d\d|529)\)/i;
 export function crashRetryDelay(error: string | undefined, tries: number, max = CRASH_RETRIES): number | null {
   if (!error || tries > max) return null;
   const e = error.trim();
@@ -592,7 +592,7 @@ export const MAC_WAIT_MS = 15 * 60_000;
 export { macGraceMs };
 export function macWentAway(error: string | null | undefined, connected: boolean): boolean {
   if (!error) return false;
-  if (/The (Mac|computer) is not connected|Could not reach the Mac|The Mac went offline/i.test(error)) return true;
+  if (/The (Mac|computer) is not connected|Could not reach the Mac|The (Mac|computer) went offline/i.test(error)) return true;
   // The channel's own last words may come in as stderr (stderrtail.ts): still the Mac going away.
   return !connected && /^Claude Code process (exited with code \d+|terminated by signal \w+)(\.?$|\. stderr: )/.test(error.trim());
 }
@@ -3001,7 +3001,10 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
       run.idle = true;
       // The step a Send now stopped is over, but the session stays open (background work): no reason to wait for
       // the session's end, the messages sent now go in at once.
-      if (run.sendNow && (run.live.size || run.inbox.unread.size)) deliverSentNow(run);
+      if (run.sendNow && (run.live.size || run.inbox.unread.size)) {
+        run.outcome.error = null; // stopped on purpose: no failed turn
+        deliverSentNow(run);
+      }
     }
     else if (m.type === 'assistant' || m.type === 'stream_event') {
       run.idle = false;
@@ -3015,6 +3018,12 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
     // A turn ended. Close the session unless a message is still unread or a background subagent still works
     // (its result starts another turn).
     if (m.type === 'result') {
+      // At a usage limit no new turn can work: the background tasks end too, or they keep the session open and the
+      // limit is never shown or handled.
+      if (m.is_error && run.outcome.limit && !run.inbox.unread.size) {
+        for (const id of run.live) q.stopTask(id).catch(() => {});
+        run.live.clear();
+      }
       closeWhenSettled(run);
       checkRestored(task.id, run);
     }
@@ -3275,7 +3284,7 @@ async function codexAwayFor(task: Task, op: string): Promise<CodexAway | null> {
   if (isMacPlace(place)) {
     const person = task.owner ?? null;
     const info = macStatus(person).info;
-    if (!info) throw new Error(`${place.name} is not connected.`);
+    if (!info) throw new Error('The computer is not connected.');
     if (!info.caps.includes('mcp-relay') || !info.port) throw new Error(`Update Taskdesk on ${place.name}: its version cannot pass Codex's Taskdesk tools to the server yet.`);
     const cwd = op === 'turn' ? await prepareMacFolder(person, task.id, task.cwd, log) : macCwd(person, task.cwd);
     const base = `http://127.0.0.1:${info.port}/servermcp/${task.id}`;
@@ -3831,6 +3840,8 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
       const threadId = runSessionId(task.id, run);
       if (run.outcome.codexStarted && threadId) await completedCodexTurn(task, provider, history, threadId, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', { metered: eng.metered, replay: true });
       if (failure) throw new Error(failure);
+      // The turn ended well: Codex read what the service before the restart steered into it, as at the end of a live turn.
+      if (!stopped && !run.outcome.error && !run.outcome.limit) for (const p of run.inbox.takeRestored()) markTaken(task.id, p);
     } finally {
       run.abort.signal.removeEventListener('abort', onAbort);
       if (live) endCodexLive(live, run);
@@ -4217,7 +4228,15 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
         patchEvent(taskId, t.ev, step ? { input: step.input, result: step.result, status: 'completed' } : { input: JSON.stringify(ms ? { ms: Math.round(ms) } : {}), result: '', status: 'completed' });
         return;
       }
-      if (known) return;
+      if (known) {
+        // A running thought from before a service restart is in toolEvents (the snapshot) but not in this process's
+        // live.thoughts: complete that saved step too. A duplicate completion of an already completed thought stays.
+        const prev = getEvents(taskId).find((e) => e.id === known);
+        if (prev?.kind === 'tool' && prev.result === undefined && prev.status === 'running' && isThinking(prev)) {
+          patchEvent(taskId, known, step ? { input: step.input, result: step.result, status: 'completed' } : { input: JSON.stringify(ms ? { ms: Math.round(ms) } : {}), result: '', status: 'completed' });
+        }
+        return;
+      }
       if (step) toolEvents.set(item.id, addEvent(taskId, step).id);
       return;
     }
@@ -4378,7 +4397,7 @@ function agentCommand(task: Task, flavor: AcpFlavor, provider: Provider) {
 async function computerAcp(task: Task, place: Place, flavor: AcpFlavor, provider: Provider) {
   const person = task.owner ?? null;
   const info = macStatus(person).info;
-  if (!info) throw new Error(`${place.name} is not connected.`);
+  if (!info) throw new Error('The computer is not connected.');
   if (!info.caps.includes('mcp-relay') || !info.port) throw new Error(`Update Taskdesk on ${place.name}: its version cannot pass ${flavor.name}'s Taskdesk tools to the server yet.`);
   const log = (text: string) => addEvent(task.id, { kind: 'status', text });
   const cwd = await prepareMacFolder(person, task.id, task.cwd, log);
@@ -4921,10 +4940,12 @@ async function acpReattach(task: Task, run: Run, provider: Provider, snap: Relay
           activeSteered.delete(id);
           lastSteered = sr;
           if (flavor === AGY && sr?.usage?.totalTokens && !run.parked) observeAntigravityTurn(task.owner, sr.usage.totalTokens, task.id, task.model);
+          return true;
         },
         (err) => {
           activeSteered.delete(id);
           if (!run.abort.signal.aborted && !run.parked && !isAcpSteerDeclined(err)) steerError ??= err;
+          return false;
         },
       ),
     );
@@ -4941,15 +4962,13 @@ async function acpReattach(task: Task, run: Run, provider: Provider, snap: Relay
             },
     };
     await acpTurnEnd(task, run, provider, flavor, { child: () => child, acp: () => acp, updates, sessionId: () => eng.sessionId, compactBefore: eng.compactBefore }, async () => {
-      if (prompt) {
-        const res = await prompt;
-        await Promise.all(adoptedSteered);
-        if (steerError) throw steerError;
-        return res;
-      }
-      await Promise.all(adoptedSteered);
+      const res = prompt ? await prompt : null;
+      const read = (await Promise.all(adoptedSteered)).every(Boolean);
       if (steerError) throw steerError;
-      return { stopReason: lastSteered?.stopReason ?? 'end_turn' };
+      // The agent read what the service before the restart steered in, as at the end of a live turn. One it refused goes
+      // into the next turn.
+      if (read && !run.abort.signal.aborted) for (const p of run.inbox.takeRestored()) markTaken(task.id, p);
+      return res ?? { stopReason: lastSteered?.stopReason ?? 'end_turn' };
     });
   } finally {
     if (!run.parked) endEngineTurn(task, run);
@@ -5322,7 +5341,8 @@ export function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvent
     // Claude Code marks its own limit with an error; a spend limit does not always say rate_limit, so its words count
     // too. Without an error the same words are the answer ("Stripe says usage limit reached …").
     const limitText = m.message.content.flatMap((b) => (b.type === 'text' && LIMIT_TEXT.test(b.text) && b.text.length < 300 ? [{ text: b.text }] : []))[0];
-    if (m.error === 'rate_limit' || (m.error && limitText)) {
+    const busy = m.message.content.some((b) => b.type === 'text' && /not your usage limit/i.test(b.text));
+    if (!busy && (m.error === 'rate_limit' || (m.error && limitText))) {
       // Not a chat message: the task shows the limit state instead.
       broadcast({ type: 'delta-clear', taskId });
       outcome.limit = { text: limitText?.text ?? outcome.limit?.text ?? 'Usage limit reached.', resetsAt: outcome.limit?.resetsAt ?? null, ...(outcome.limit?.partial ? { partial: true } : {}) };
@@ -7337,7 +7357,7 @@ type RunSnap = {
   live: string[];
   idle: boolean;
   account: string | null;
-  outcome: TurnOutcome;
+  outcome: Omit<TurnOutcome, 'shellCalls'> & { shellCalls?: string[] };
   toolEvents: [string, string][];
   unread: [string, Pushed][];
   scheduled: boolean;
@@ -7363,7 +7383,7 @@ export function snapshotRun(taskId: string, run: Run): RunSnap {
     live: [...run.live],
     idle: run.idle,
     account: run.account ?? null,
-    outcome: run.outcome,
+    outcome: { ...run.outcome, shellCalls: run.outcome.shellCalls && [...run.outcome.shellCalls] },
     toolEvents: [...(run.toolEvents ?? new Map<string, string>())],
     unread: [...run.inbox.unread],
     scheduled: scheduledRuns.has(taskId),
@@ -7385,7 +7405,8 @@ export function runFromSnap(taskId: string, s: RunSnap): Run {
   const run: Run = {
     abort: new AbortController(),
     inbox: new Inbox(taskId),
-    outcome: s.outcome,
+    // Older snapshots wrote a Set as {}. Those ids are lost, but the next shell call must still work.
+    outcome: { ...s.outcome, shellCalls: Array.isArray(s.outcome.shellCalls) ? new Set(s.outcome.shellCalls) : undefined },
     mode: s.mode,
     live: new Set(s.live),
     idle: s.idle,

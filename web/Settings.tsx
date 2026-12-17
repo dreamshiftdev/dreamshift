@@ -3,7 +3,7 @@ import { PHONE_QUERY, useMedia } from "./useMedia.ts";
 // iPhone's Settings. Left the sections, right the open one. The heavy sections are the existing dialogs
 // (accounts, connectors, Your Mac, places, iPhone pairing, Taskdesk Chrome), drawn inside <Embedded> so they keep
 // their own state and calls; App passes them in `panes`. The small switches live here and call App's toggles.
-import { ariaKeys, keyText } from "./keys.ts";
+import { ariaKeys, keyText, onlyModKey } from "./keys.ts";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { t as tt, useT } from "./i18n.ts";
 import { api, type ProfilePicture } from "./api.ts";
@@ -306,7 +306,8 @@ export function Settings({
         setQ("");
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+      // ⌘F (Ctrl+F), never ⌃⌘F: that one is the Mac's full screen (`onlyModKey`).
+      if (onlyModKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
         if (outside()) return;
         e.preventDefault();
         e.stopImmediatePropagation();

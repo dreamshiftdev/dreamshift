@@ -7,17 +7,17 @@ import { afterPrevious } from "./sendorder.ts";
 import { isMultiplayer, myId } from "./team.ts";
 import { isEcho, isLost, settle, type PendingMsg, type SendState } from "./unsent.ts";
 
-export type TaskPatch = Partial<Pick<Task, "status" | "pending" | "remindAt" | "busy" | "title" | "workflow" | "archivedAt" | "bot">> & { deleted?: true };
+export type TaskPatch = Partial<Pick<Task, "status" | "pending" | "remindAt" | "remindThen" | "busy" | "title" | "workflow" | "archivedAt" | "bot">> & { deleted?: true };
 type Local = { patch: TaskPatch; at: number; seq: number };
 
 const KEEP_MS = 15_000;
 
 /** The local change and what an action does on the service (server/index.ts), in one place. */
 export const patches = {
-  archive: (): TaskPatch => ({ status: "archived", pending: null, remindAt: null, archivedAt: Date.now() }),
+  archive: (): TaskPatch => ({ status: "archived", pending: null, remindAt: null, remindThen: null, archivedAt: Date.now() }),
   unarchive: (): TaskPatch => ({ status: "input", pending: "reply", remindAt: null }),
   remind: (t: Task, until: number): TaskPatch => ({ remindAt: until, ...(t.status === "archived" ? { status: "input" } : {}) }),
-  unremind: (): TaskPatch => ({ remindAt: null }),
+  unremind: (): TaskPatch => ({ remindAt: null, remindThen: null }),
   stop: (): TaskPatch => ({ busy: false, status: "input", pending: "stopped" }),
   resume: (): TaskPatch => ({ status: "working", pending: null }),
   unschedule: (): TaskPatch => ({ workflow: null }),

@@ -45,8 +45,9 @@ function ownedPlace(s: string, lang: Exclude<Lang, 'en'>): string | null {
   if (!m) return null;
   const word = (Object.keys(DEVICE_WORDS.en) as (keyof (typeof DEVICE_WORDS)['en'])[]).find((k) => DEVICE_WORDS.en[k] === m[2]);
   if (lang === 'es') {
-    const model = m[2] === 'server' ? 'Servidor' : word ? DEVICE_WORDS.es[word] : m[2];
-    return `${model.charAt(0).toUpperCase()}${model.slice(1)} de ${m[1]}${m[3] ?? ''}`;
+    const base = m[2] === 'server' ? 'servidor' : word ? DEVICE_WORDS.es[word] : m[2];
+    const model = /^[a-zà-öø-ÿ][a-zà-öø-ÿ]/.test(base) ? base.charAt(0).toUpperCase() + base.slice(1) : base;
+    return `${model} de ${m[1]}${m[3] ?? ''}`;
   }
   if (lang === 'fr') {
     const model = m[2] === 'server' ? 'Serveur' : word ? DEVICE_WORDS.fr[word] : m[2];

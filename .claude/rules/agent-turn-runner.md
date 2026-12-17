@@ -13,7 +13,7 @@ paths:
 
 Codex reports errors and exhausted workspace credits via JSONL. Its process can then exit with only a prompt-reading notice on stderr. The runner keeps the structured failure and sends quota failures through the subscription fallback. After a restart, it also reads failure events from the already displayed portion of the relay output to recover that outcome. When Codex finishes with `turn.completed`, both live and after a restart, the runner drops any error or limit Codex sent earlier in the turn.
 
-Claude Code's own usage limit is a message with an `error`. Without one, the same words ("Stripe says usage limit reached") are the agent's answer: it shows in the chat and the account stays in use. Test: `questionturn.test.ts`.
+Claude Code's own usage limit is a message with an `error`. Without one, the same words ("Stripe says usage limit reached") are the agent's answer: it shows in the chat and the account stays in use. Test: `questionturn.test.ts`. When a Claude turn ends at the usage limit with no unread message, the runner stops the session's background tasks so the session closes and the limit is handled at once (`sendnow.test.ts`).
 
 A turn that ends without an error is at a limit only when the agent says so on its last line, with its own mark (`limitNote`/`limitMarkOf` in `server/fallback.ts`, an ACP agent's `limitMark` in `server/acpagents.ts`); otherwise a quota in its text is its answer. Tests: `fallback.test.ts`.
 

@@ -47,6 +47,10 @@ struct TaskListView: View {
     @State private var tab: MainTab = .tasks
     @ObservedObject private var push = Push.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var botBlinking = false
     /// Where the person was is opened again once per launch (LastOpen), not each time this view comes back.
     private static var reopenTried = false
     @State private var section: Section4 = .input
@@ -172,6 +176,7 @@ struct TaskListView: View {
     private var hiddenSections: Set<SideRow> { SideHide.read(hiddenSectionsRaw) }
     private func sideShown(_ row: SideRow) -> Bool { SideHide.isShown(hiddenSections, row) }
     private var showBotsTab: Bool { botsOn }
+    private var animateBotsTab: Bool { showBotsTab && !reduceMotion && scenePhase == .active }
     @State private var showInboxChannels = false
     private var showInboxTab: Bool { store.inboxOn && store.pairing?.isDemo == false }
     private var showTodosTab: Bool { sideShown(.todos) }
@@ -231,17 +236,20 @@ struct TaskListView: View {
 
     private var rootTabs: some View {
         // The tab bar's own taps go through this binding (a tab switched in code does not): only they tick.
-        // Tab icons stay outlined, also the picked one (iOS fills SF Symbols in a tab bar by itself; the Bots icon is drawn
-        // and never filled, so the bar looked mixed): `.symbolVariants(.none)` on each tab's label.
+        // Keep the SF Symbols outlined even when selected. The Bots mascot supplies its own colors.
         TabView(selection: Binding(get: { tab }, set: { t in if t != tab { Haptics.selection() }; tab = t })) {
             tasksPage
-                .tabItem { Label { Text(tr("Chats")) } icon: { ChatTabIcons.chats } }
+                .tabItem { Label { Text(tr("Chats")) } icon: { ChatTabIcon.image } }
                 .badge(store.needsInput.count)
                 .tag(MainTab.tasks)
             // Bots (docs/bots.md): the folder tree of the Bots, only while Bots are on for the person and not hidden on this device.
             if showBotsTab {
                 NavigationStack { botsPage }
-                    .tabItem { Label { Text(tr("Bots")) } icon: { ChatTabIcons.bots } }
+                    .tabItem {
+                        Label { Text(tr("Bots")) } icon: {
+                            BotTabIcon.image(for: colorScheme, blinking: animateBotsTab && botBlinking)
+                        }
+                    }
                     .tag(MainTab.bots)
             }
             // To-dos: one stable NavigationStack and tab tag so loading `store.issueList` never swaps tab controllers
@@ -269,6 +277,20 @@ struct TaskListView: View {
                 .tabItem { Label(tr("Settings"), systemImage: "gearshape").environment(\.symbolVariants, .none) }
                 .badge(store.brokenLogins > 0 ? Text("!") : nil)
                 .tag(MainTab.settings)
+        }
+        .task(id: animateBotsTab) {
+            botBlinking = false
+            guard animateBotsTab else { return }
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .seconds(4.5))
+                    botBlinking = true
+                    try await Task.sleep(for: .milliseconds(150))
+                    botBlinking = false
+                } catch {
+                    return
+                }
+            }
         }
         // A priority task that needs me while I look elsewhere: a banner at the top, on every tab.
         // Below it, a voice recording whose box is not on screen (another task, the list, New task closed): it goes on,
@@ -2212,30 +2234,45 @@ struct RobotMark: View {
     }
 }
 
-/// Render both tab icons as outline templates so the system can tint them without changing their size.
-@MainActor
-enum ChatTabIcons {
-    static let chats = template(Image(systemName: "bubble.left").resizable().scaledToFit(), fallback: "bubble.left")
-
-    static let bots: Image = {
-        let view = Canvas { ctx, size in
-            let k = min(size.width, size.height) / 24
-            var p = Path()
-            p.move(to: CGPoint(x: 12 * k, y: 8 * k)); p.addLine(to: CGPoint(x: 12 * k, y: 4 * k)); p.addLine(to: CGPoint(x: 8 * k, y: 4 * k))
-            p.addRoundedRect(in: CGRect(x: 4 * k, y: 8 * k, width: 16 * k, height: 12 * k), cornerSize: CGSize(width: 2 * k, height: 2 * k))
-            for (x1, y1, x2, y2) in [(2.0, 14.0, 4.0, 14.0), (20.0, 14.0, 22.0, 14.0), (15.0, 13.0, 15.0, 15.0), (9.0, 13.0, 9.0, 15.0)] {
-                p.move(to: CGPoint(x: x1 * k, y: y1 * k)); p.addLine(to: CGPoint(x: x2 * k, y: y2 * k))
-            }
-            ctx.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: 1.9 * k, lineCap: .round, lineJoin: .round))
-        }
-        return template(view, fallback: "face.smiling")
-    }()
-
-    private static func template(_ view: some View, fallback: String) -> Image {
-        let renderer = ImageRenderer(content: view.frame(width: ChatIcon.size, height: ChatIcon.size))
+/// Render the Chats tab at the shared phone size while retaining the system tint.
+@MainActor private enum ChatTabIcon {
+    static let image: Image = {
+        let view = Image(systemName: "bubble.left").resizable().scaledToFit()
+            .frame(width: ChatIcon.size, height: ChatIcon.size)
+        let renderer = ImageRenderer(content: view)
         renderer.scale = 3
-        guard let image = renderer.uiImage else { return Image(systemName: fallback) }
-        return Image(uiImage: image.withRenderingMode(.alwaysTemplate))
+        guard let icon = renderer.uiImage else { return Image(systemName: "bubble.left") }
+        return Image(uiImage: icon.withRenderingMode(.alwaysTemplate))
+    }()
+}
+
+/// A native tab item takes an image, so render the mascot's two blink frames once per appearance.
+@MainActor private enum BotTabIcon {
+    private static let light = Frames(scheme: .light)
+    private static let dark = Frames(scheme: .dark)
+
+    static func image(for scheme: ColorScheme, blinking: Bool) -> Image {
+        let frames = scheme == .dark ? dark : light
+        return blinking ? frames.closed : frames.open
+    }
+
+    private struct Frames {
+        let open: Image
+        let closed: Image
+
+        @MainActor init(scheme: ColorScheme) {
+            open = Self.render(scheme: scheme, blinking: false)
+            closed = Self.render(scheme: scheme, blinking: true)
+        }
+
+        @MainActor private static func render(scheme: ColorScheme, blinking: Bool) -> Image {
+            let face = BotFaceView(face: BotGlyph.defaultFace, size: ChatIcon.size, blinking: blinking)
+                .environment(\.colorScheme, scheme)
+            let renderer = ImageRenderer(content: face)
+            renderer.scale = 3
+            guard let icon = renderer.uiImage else { return Image(systemName: "face.smiling") }
+            return Image(uiImage: icon.withRenderingMode(.alwaysOriginal)).renderingMode(.original)
+        }
     }
 }
 

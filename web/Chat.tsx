@@ -6,6 +6,7 @@ import { botTitleText } from "./botface.ts";
 import { ChatGraph, useChatGraph } from "./BotGoal.tsx";
 import { botAlertOf, BotFace, followBotPointer, stopBotPointer } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
+import { splitForRestore } from "./restore.ts";
 import { dropRef, goneRefs, imageRef, insertRef, refParts, splitAttachments } from "./imagerefs.ts";
 import { DictationState, HoldBar, useDictationBox, useHoldMark, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceRetryKey } from "./Voice.tsx";
 import { around, dictate, takeWorking, type Dictated } from "./voicetext.ts";
@@ -1771,6 +1772,7 @@ export function Chat(props: {
   /** Shown right under the header: channel tiles, schedule or side chats. */
   top?: ReactNode | (() => ReactNode);
   onBotDetails?: () => void;
+  onOpenBotGoal?: (goalId: string) => void;
   botDetailsExpanded?: boolean;
   /** A side chat in the side panel's Side chat tab (App.tsx): no header (the tab strip above names it), its own reply
    *  box, and the app's chat keys only while the person works in it (chatowner.ts). */
@@ -2312,14 +2314,11 @@ export function Chat(props: {
   // A queued or rewound message comes back into the reply box, with its quote above the box and its files as tiles
   // (images renumbered after those already there); text in the box stays below.
   const restoreMessage = (raw: string, id?: string) => {
-    const { files: paths, refs } = splitAttachments(raw);
-    const images = [...refs.entries()].sort((a, b) => a[0] - b[0]).map(([, path]) => path);
-    const others = paths.filter((p) => !images.includes(p));
-    const before = paths.length ? files.restore([...images.map((path) => ({ path, image: true })), ...others.map((path) => ({ path, image: false }))]) : 0;
-    const { quote: q, body } = splitQuote(bodyOf(raw));
+    const { files: restored, quote: q, body } = splitForRestore(raw);
+    const before = restored.length ? files.restore(restored) : 0;
     if (q) setQuote({ ...q, id: sourceOf(quotable, q, id)?.id ?? "" });
-    const text = (q ? body.trim() : bodyOf(raw)).replace(/\[image[ \u00A0]#(\d+)\]/g, (_, n: string) => imageRef(Number(n) + before));
-    setDraft((cur) => (cur.trim() ? `${text}\n\n${cur}` : text));
+    const text = body.replace(/\[image[ \u00A0]#(\d+)\]/g, (_, n: string) => imageRef(Number(n) + before));
+    if (text) setDraft((cur) => (cur.trim() ? `${text}\n\n${cur}` : text));
     onOpenComposer();
   };
   // Edit a queued message (like Claude's desktop app): it leaves the queue and comes back into the reply box.
@@ -3247,7 +3246,7 @@ export function Chat(props: {
         </div>
       </header>}
       {handoverOpen && <TaskHandoverDialog task={task} onClose={() => setHandoverOpen(false)} />}
-      {showGoal && <ChatGraph key={task.id} task={task} graph={graph} />}
+      {showGoal && <ChatGraph key={task.id} task={task} graph={graph} onOpen={props.onOpenBotGoal} />}
       {!embedded && (typeof props.top === "function" ? props.top() : props.top)}
 
       <div className="chat-row">

@@ -183,7 +183,8 @@ export function awakeStatus() {
 
 let lastWant: boolean | null = null;
 
-export function startAwake(): void {
+/** `tickMs`: how often to re-check without a task change (tests make it short). */
+export function startAwake({ tickMs = TICK_MS }: { tickMs?: number } = {}): void {
   if (!supported()) return;
   // Task changes come often (every event); only a change of "any task working" needs an update at once.
   onChange((msg) => {
@@ -195,7 +196,10 @@ export function startAwake(): void {
       recheckAwake();
     }
   });
-  if (process.platform === 'darwin') setInterval(recheckAwake, TICK_MS).unref();
+  // Every minute, on every platform: macOS touches its marker; Linux and Windows start the holder again when it ended
+  // by itself (refused before the polkit rule, killed, crashed) while chats still work (#4507). Holder.set(true) does
+  // nothing while it runs.
+  setInterval(recheckAwake, tickMs).unref();
   recheckAwake();
   // Never leave the computer unable to sleep after Taskdesk stops (on macOS the kit also drops a stale marker;
   // on Windows/Linux closing stdin ends the holder even if Taskdesk is killed).

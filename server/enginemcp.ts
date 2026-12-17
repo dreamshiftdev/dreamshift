@@ -154,8 +154,9 @@ export async function handleEngineMcp(taskId: string, server: string, msg: Rpc):
 
 /**
  * Whether a JSON Schema regex is valid in Go's RE2 engine (used by Antigravity's draft-07 schema validator).
- * Rejects Perl/ECMA features RE2 refuses (lookahead/lookbehind, atomic groups, numeric backreferences, possessive
- * quantifiers) while respecting escapes and character classes `[...]`.
+ * Rejects Perl/ECMA features RE2 refuses (lookaround, atomic/branch-reset/comment/recursion groups, numeric/named
+ * backreferences, possessive quantifiers, unsupported escapes like \Z \G \K \k \C \R \X \h \H \N, unclosed classes or
+ * a trailing escape) while respecting escapes and character classes `[...]`.
  */
 export function re2SafePattern(pattern: string): boolean {
   let inClass = false;
@@ -165,7 +166,9 @@ export function re2SafePattern(pattern: string): boolean {
     const ch = pattern[i];
     if (ch === '\\') {
       const next = pattern[i + 1] ?? '';
+      if (!next) return false;
       if (!inClass && next >= '1' && next <= '9') return false;
+      if ('ZGKkCRXhHN'.includes(next)) return false;
       i++;
       prev = '';
       classStart = false;
@@ -186,13 +189,15 @@ export function re2SafePattern(pattern: string): boolean {
     if (ch === '(' && pattern[i + 1] === '?') {
       const n2 = pattern[i + 2] ?? '';
       const n3 = pattern[i + 3] ?? '';
-      if (n2 === '=' || n2 === '!' || n2 === '>' || n2 === '(') return false;
+      if (!':imsU-<P'.includes(n2)) return false;
       if (n2 === '<' && (n3 === '=' || n3 === '!')) return false;
+      // (?P<name>...) is the only named-group form Go's RE2 accepts; (?P=name) is a backreference.
+      if (n2 === 'P' && n3 !== '<') return false;
     }
     if (ch === '+' && (prev === '*' || prev === '+' || prev === '?' || prev === '}')) return false;
     prev = ch;
   }
-  return true;
+  return !inClass;
 }
 
 /**

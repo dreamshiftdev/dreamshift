@@ -155,6 +155,7 @@ test('Bitwarden CSV: several URIs, notes, other types skipped', () => {
   assert.equal(r.items[0].folder, 'Work');
   assert.equal(r.items[1].kind, 'note');
   assert.equal(r.skipped, 1);
+  assert.deepEqual(r.warnings, ['1 item left out: the Bitwarden type "identity" is not imported.']);
 });
 
 test('Dashlane CSV: otpSecret, and older exports with otpUrl', () => {
@@ -406,6 +407,15 @@ test('1Password 1PUX: logins, passwords, notes, cards, TOTP; archived items skip
   assert.match(r.warnings[0], /archived/);
 });
 
+test('1Password 1PUX: an API Credential keeps its key', () => {
+  const item = (uuid: string, fields: object[]) => ({ uuid, state: 'active', categoryUuid: '112', overview: { title: uuid }, details: { loginFields: [], notesPlain: '', sections: [{ title: '', fields }] } });
+  const credential = { title: 'credential', id: 'credential', value: { concealed: 'fake-api-key' } };
+  const items = [item('With user', [{ title: 'username', id: 'username', value: { string: 'apiuser' } }, credential]), item('Key only', [credential])];
+  const r = read('x.1pux', zip({ 'export.data': JSON.stringify({ accounts: [{ vaults: [{ attrs: { name: 'Private' }, items }] }] }) }), 'onepassword-1pux');
+  assert.deepEqual(r.items.map((i) => [i.kind, i.title, i.username, i.password]), [['login', 'With user', 'apiuser', 'fake-api-key'], ['login', 'Key only', undefined, 'fake-api-key']]);
+  assert.equal(r.skipped, 0);
+});
+
 // ---------- KeePass XML ----------
 
 test('KeePass XML: nested groups as folders, entities, TOTP, the recycle bin and history skipped', () => {
@@ -514,6 +524,17 @@ test('big files stop at 20,000 items with a warning', () => {
 test('warnings and errors never carry a value of the file', () => {
   const r = parseImport('x.csv', lines('Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes', 'T,https://e.example,alice,SECRET-PW,,false,true,,'));
   assert.ok(!r.warnings.join(' ').includes('SECRET-PW'));
+  const bw = parseImport('x.csv', lines(
+    'folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp',
+    ',,SECRET-PW,Example,,,0,,,,',
+    ',,ANOTHER-SECRET,Second,,,0,,,,',
+  ));
+  assert.equal(bw.skipped, 2);
+  assert.ok(!bw.warnings.join(' ').includes('SECRET'));
+  assert.deepEqual(bw.warnings, ['2 items left out: other Bitwarden types are not imported.']);
+  const bwExplicit = parseImport('other.csv', lines('type,value', 'SECRET-CELL,1'), 'bitwarden-csv');
+  assert.ok(!bwExplicit.warnings.join(' ').includes('SECRET'));
+  assert.deepEqual(bwExplicit.warnings, ['1 item left out: other Bitwarden types are not imported.']);
   for (const f of ['bitwarden-json', 'enpass-json', 'protonpass-json'] as const) {
     assert.throws(() => parseImport('x.json', buf('{"password": "SECRET-PW"'), f), (e: Error) => !e.message.includes('SECRET') && /not valid JSON/.test(e.message));
   }

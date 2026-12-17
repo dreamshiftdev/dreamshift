@@ -427,10 +427,16 @@ function parseCsvFormat(format: ImportFormat, data: Buffer, out: Out) {
         out.add({ kind: note ? 'note' : 'login', title: r.name, urls: note ? [] : [r.url], username: r.username, password: r.password, totp: r.totp, notes: r.extra, folder: r.grouping });
         break;
       }
-      case 'bitwarden-csv':
-        if (r.type && !['login', 'note'].includes(r.type.trim().toLowerCase())) { out.skip(`the Bitwarden type "${r.type.trim().slice(0, 20)}" is not imported`); break; }
+      case 'bitwarden-csv': {
+        const type = (r.type ?? '').trim().toLowerCase();
+        if (type && type !== 'login' && type !== 'note') {
+          const known = type === 'card' || type === 'identity' || type === 'sshkey';
+          out.skip(known ? `the Bitwarden type "${type}" is not imported` : 'other Bitwarden types are not imported');
+          break;
+        }
         out.add({ title: r.name, urls: splitUrls(r.login_uri), username: r.login_username, password: r.login_password, totp: r.login_totp, notes: r.notes, folder: r.folder || r.collections });
         break;
+      }
       case 'dashlane-csv':
         out.add({ title: r.title, urls: [r.url], username: r.username || r.username2 || r.username3, password: r.password, totp: r.otpsecret || r.otpurl, notes: r.note, folder: r.category });
         break;
@@ -608,7 +614,7 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
             else if (key === 'address' && !card.zip) card.zip = str(obj(value).zip);
             else if (/zip|postal/i.test(id) && !card.zip) card.zip = str(value);
             else if (!username && key === 'string' && /^username$/i.test(id + '')) username = str(value);
-            else if (!password && key === 'concealed' && /^password$/i.test(id)) password = str(value);
+            else if (!password && key === 'concealed' && /^(password|credential)$/i.test(id)) password = str(value);
           }
         }
         const isCard = it.categoryUuid === '002' || !!card.number;
