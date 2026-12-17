@@ -358,7 +358,7 @@ export type ProviderStatus = {
   /** Its own docs (the add-provider wizard's "Open docs"). */
   docs?: string;
   /** The plan's limits where the provider reports them (Antigravity, Codex, OpenRouter resetting cap): `pct` used, `resetsAt` ms or null. */
-  usage?: { group: string; window: '5h' | 'day' | 'week' | 'month'; pct: number; resetsAt: number | null }[];
+  usage?: { group: string; window: '5h' | 'day' | 'week' | 'month'; pct: number; resetsAt: number | null; oneModel?: boolean }[];
   /** The provider hit its usage or rate limit; tasks skip it until then (ms). */
   limitedUntil?: number | null;
 };

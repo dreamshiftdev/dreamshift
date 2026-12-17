@@ -891,6 +891,7 @@ export function parseCodexRateLimits(raw: unknown): UsageWindow[] {
   };
   const out: UsageWindow[] = [];
   const seen = new Set<string>();
+  const hasCodex = entries.some(([x]) => x === 'codex');
   for (const [id, snap] of entries) {
     if (!snap || typeof snap !== 'object') continue;
     const rawName = typeof snap.limitName === 'string' && snap.limitName.trim() ? snap.limitName.trim() : '';
@@ -904,7 +905,7 @@ export function parseCodexRateLimits(raw: unknown): UsageWindow[] {
       const k = `${group}\u0000${window}`;
       if (seen.has(k)) continue;
       seen.add(k);
-      out.push({ group, window, pct: Math.max(0, Math.min(100, Math.round(w.usedPercent))), resetsAt: toMs(w.resetsAt) });
+      out.push({ group, window, pct: Math.max(0, Math.min(100, Math.round(w.usedPercent))), resetsAt: toMs(w.resetsAt), ...(id !== 'codex' && hasCodex ? { oneModel: true } : {}) });
     }
   }
   return out;
