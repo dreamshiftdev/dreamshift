@@ -47,7 +47,9 @@ export function register(router: Router) {
 function botsFor(person: string | null, everyone: boolean): BotStats[] {
   const all = listTasks();
   // An archived Bot whose wake-ups go on is still at work (Archive only clears it from Needs you): it stays here.
-  const mine = all.filter((t) => t.bot && (t.status !== 'archived' || !!t.workflow?.jobs?.length) && (person === null || inBotTeam(t, person) || everyone));
+  // Fixed Bots (the Personal Assistant's WhatsApp chat and the Inbox manager, channel tasks) are appended below by
+  // assistantOf/managerOf; leaving them out of `mine` keeps one row even after their bot settings were edited.
+  const mine = all.filter((t) => !t.channel && t.bot && (t.status !== 'archived' || !!t.workflow?.jobs?.length) && (person === null || inBotTeam(t, person) || everyone));
   const now = Date.now();
   const pa = assistantOf(person);
   const im = managerOf(person);

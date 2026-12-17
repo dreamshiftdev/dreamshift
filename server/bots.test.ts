@@ -416,3 +416,14 @@ test('managerStats: the Inbox manager reports its own monthly budget and spend',
   assert.equal(stats.budget, 10);
   assert.equal(stats.budgetState, 'over');
 });
+
+test('GET /api/bots: editing a fixed Bot keeps one row', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { LOCAL_CTX } = await import('./ctx.ts');
+  const chat = store.createTask({ prompt: 'whatsapp', cwd: dir, model: 'm', channel: 'whatsapp', title: 'Personal Assistant' });
+  fs.mkdirSync(path.join(process.env.TASKDESK_DATA!, 'assistant'), { recursive: true });
+  fs.writeFileSync(path.join(process.env.TASKDESK_DATA!, 'assistant', 'local.json'), JSON.stringify({ taskId: chat.id, via: 'whatsapp' }));
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${chat.id}/bot`, { aiLimit: { mode: 'spend', usd: 25 } });
+  const rows = (await callApi(LOCAL_CTX, 'GET', '/api/bots')).body as { id: string }[];
+  assert.equal(rows.filter((b) => b.id === chat.id).length, 1);
+});
