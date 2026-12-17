@@ -126,6 +126,11 @@ export type AgyWarning = {
 
 const AGY_GRPC_ERROR = /^[A-Z][A-Z0-9_]{2,}\s*\(code\s+\d{3}\)\s*:/;
 const AGY_RUNTIME_ERROR = /^(?:(?:agent executor error|model error|api error|request failed|internal error|stream error|connection error)\s*:|Error\s+\d{3}\b)/i;
+// Anchored at the start of the warning text so ordinary assistant prose ending in a `⚠ …` line that mentions
+// tracking, quota or sign-in words is not mistaken for an Antigravity failure.
+const AGY_QUOTA = /^(?:(?:Individual|Third[- ]party)\s+)?quota\s+(?:reached|exceeded|exhausted)\b|^(?:You(?:'ve| have)?\s+)?(?:ran|run)?\s*out of (?:credits|quota)\b|^RESOURCE_EXHAUSTED\b|^Please upgrade your (?:subscription|plan) to increase/i;
+const AGY_VERIFICATION = /^(?:verification required\b|VALIDATION_REQUIRED\b|verify your (?:google )?account\b|reauth required by Google Workspace\b)/i;
+const AGY_SIGNED_OUT = /^(?:UNAUTHENTICATED\s*\(code\s+\d{3}\)|not (?:logged|signed) in(?:\s*[.!:—-]|$)|authentication required(?:\s*[.!:—-]|$)|(?:Please\s+)?sign in to (?:continue|use|view|access|get started)\b|log in to\b)/i;
 
 export function parseAgyWarning(text: string | undefined): AgyWarning | null {
   const t = (text ?? '').trim();
@@ -139,9 +144,9 @@ export function parseAgyWarning(text: string | undefined): AgyWarning | null {
   const raw = t.slice(idx);
   const message = raw.slice(2).trim();
   if (!message) return null;
-  if (quotaText(raw) || quotaText(message)) return { before, message, kind: 'limit' };
-  if (GOOGLE_VERIFICATION.test(message) || /^verification required\b/i.test(message)) return { before, message, kind: 'verification' };
-  if (NOT_SIGNED_IN.test(message) || /^UNAUTHENTICATED\s*\(code\s+\d{3}\)/.test(message)) return { before, message, kind: 'signed_out' };
+  if (AGY_QUOTA.test(message) || (AGY_RUNTIME_ERROR.test(message) && quotaText(message))) return { before, message, kind: 'limit' };
+  if (AGY_VERIFICATION.test(message)) return { before, message, kind: 'verification' };
+  if (AGY_SIGNED_OUT.test(message)) return { before, message, kind: 'signed_out' };
   if (AGY_GRPC_ERROR.test(message) || AGY_RUNTIME_ERROR.test(message)) return { before, message, kind: 'error' };
   return null;
 }

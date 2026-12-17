@@ -519,8 +519,16 @@ test('parseAgyWarning classifies Antigravity API, executor, quota and verificati
 
   // Ordinary assistant messages — even ones using the warning sign — are not mistaken for agy failures.
   assert.equal(parseAgyWarning('⚠ Please review the migration before deploying.'), null);
+  assert.equal(parseAgyWarning('⚠ Users who are not signed in see a blank page.'), null);
+  assert.equal(parseAgyWarning('Done.\n⚠ Note: the docs say log in to continue.'), null);
+  assert.equal(parseAgyWarning("⚠ The bucket's quota exceeded its 5 GB."), null);
+  assert.equal(parseAgyWarning('⚠ The service hit its quota exceeded? No, it recovered.'), null);
   assert.equal(parseAgyWarning('Done! No issues found.'), null);
   assert.equal(parseAgyWarning(''), null);
+  // Real agy warning shapes still classify.
+  assert.equal(parseAgyWarning('⚠ Not signed in: run agy login.')?.kind, 'signed_out');
+  assert.equal(parseAgyWarning('⚠ Third-party quota reached. Resets in 4h55m16s.')?.kind, 'limit');
+  assert.equal(parseAgyWarning('⚠ agent executor error: generating and executing: Error 429, Message: Individual quota reached. Resets in 4h55m16s., Status: RESOURCE_EXHAUSTED')?.kind, 'limit');
 });
 
 test('Updates.replaceHeld strips a trailing warning before flush without emitting an empty assistant message', () => {
