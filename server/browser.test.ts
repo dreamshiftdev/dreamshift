@@ -276,7 +276,8 @@ async function extensionNavigation(agent: Awaited<ReturnType<typeof cdpClient>>,
   const { result } = await agent.call('Target.attachToTarget', { targetId, flatten: true });
   assert.ok(result?.sessionId);
   const sid = result.sessionId as string;
-  assert.ok((await agent.call('Runtime.evaluate', { expression: '1+1', returnByValue: true }, sid)).result);
+  // Chrome drops a page's own navigation while the tab's first load is still under way.
+  assert.ok(await until(async () => (await agent.call('Runtime.evaluate', { expression: 'location.href', returnByValue: true }, sid)).result?.result.value === pageUrl), 'the tab did not load');
   await agent.call('Runtime.evaluate', { expression: `location.href=${JSON.stringify(war)}` }, sid);
   let last: any = null;
   assert.ok(await until(async () => {
