@@ -18,7 +18,7 @@ import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, repor
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
 import { expandHome, json, jsonCached, jsonCachedBy, jsonVersioned, readBody, route } from './router.ts';
-import { archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
+import { archiveCounts, archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
@@ -667,10 +667,10 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     const ok = choice === 'risky-yes';
     patchEvent(task.id, card.id, { answered: true, proposal: { ...p, ok, setup } });
     if (setup) {
-      // homeip.ts messages this task again once a home IP is set up (homeIpReady).
+      // homeip.ts messages this task again once a residential IP is set up (homeIpReady).
       void send(task.id, p.kind === 'risky-login'
-        ? `[Taskdesk: ${userName()} chose to set up a home IP before signing in to ${p.host}. Do not sign in there now; Taskdesk messages you once the home IP is ready. End your turn with one short line.]`
-        : `[Taskdesk: ${userName()} is setting up a home IP for sites like ${p.host}. Go on with your work; Taskdesk messages you once it is ready.]`, 'continue', 'system');
+        ? `[Taskdesk: ${userName()} chose to set up a residential IP before signing in to ${p.host}. Do not sign in there now; Taskdesk messages you once the residential IP is ready. End your turn with one short line.]`
+        : `[Taskdesk: ${userName()} is setting up a residential IP for sites like ${p.host}. Go on with your work; Taskdesk messages you once it is ready.]`, 'continue', 'system');
     } else if (p.kind === 'risky-login') {
       void send(task.id, ok
         ? `[Taskdesk: ${userName()} chose Sign in anyway for ${p.host} after the warning. Call login_fill again now.]`
@@ -701,9 +701,9 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     }
     const name = userName();
     const say = {
-      setup: `[Taskdesk: ${name} is setting up a home IP for ${p.host}. Go on with other steps; Taskdesk messages you once it is ready.]`,
-      try: `[Taskdesk: ${name} chose to try ${p.host} through the home IP: ${p.site} goes through it for the next 2 hours. Reload the page now and go on.]`,
-      always: `[Taskdesk: ${name} put ${p.site} on the home IP for good. Reload the page now and go on.]`,
+      setup: `[Taskdesk: ${name} is setting up a residential IP for ${p.host}. Go on with other steps; Taskdesk messages you once it is ready.]`,
+      try: `[Taskdesk: ${name} chose to try ${p.host} through the residential IP: ${p.site} goes through it for the next 2 hours. Reload the page now and go on.]`,
+      always: `[Taskdesk: ${name} put ${p.site} on the residential IP for good. Reload the page now and go on.]`,
       no: `[Taskdesk: ${name} chose not now for ${p.host}. Do not try to get past its check another way; use browser_mac when you have it, or ask ${name} with ask_user to do that step in their own browser.]`,
     }[pick];
     if (say) void send(task.id, say, 'continue', 'system');
@@ -1175,8 +1175,10 @@ export function register(router: Router) {
     }
     // One page of the archive, newest first (tasklist.ts archivePage): `before` (the last page's `next`), `limit`, `q`.
     if (parts[1] === 'tasks' && parts[2] === 'archive' && parts.length === 3 && method === 'GET') {
-      const page = archivePage(listFor(ctx), archiveQuery(url));
-      return jsonCached(req, res, { tasks: page.tasks.map(slimTask), next: page.next });
+      const list = listFor(ctx);
+      if (url.searchParams.get('counts') === '1') return jsonCached(req, res, archiveCounts(list, ctx.person, isAdmin(ctx)));
+      const page = archivePage(list, archiveQuery(url));
+      return jsonCached(req, res, { tasks: page.tasks.map(slimTask), next: page.next, total: page.total });
     }
     if (parts[1] === 'tasks' && parts[2]) {
       const task = getTask(parts[2]);
@@ -1441,6 +1443,7 @@ export function register(router: Router) {
             void sendAs(ctx, task.id, ex.text, 'wait', undefined, ex.note);
             return json(res, 200, { ok: true });
           }
+          if (asked.existing) return json(res, 200, { ok: true, question: asked.question });
           if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
           void send(task.id, asked.chat, 'wait', 'person', undefined, { person: actorPerson(ctx) ?? null, explain: asked.note, cardQ: asked.ref });
           return json(res, 200, { ok: true, question: asked.question });

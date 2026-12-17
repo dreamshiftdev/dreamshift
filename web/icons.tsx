@@ -680,6 +680,28 @@ export const I = {
       <path d="M2 19h20" />
     </Svg>
   ),
+  // Free memory of a machine (Places: the memory column).
+  memory: () => (
+    <Svg>
+      <path d="M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v1.1a2 2 0 0 0 0 3.8V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5.1a2 2 0 0 0 0-3.8zM2 15h20M6 19v-2M10 19v-2M14 19v-2M18 19v-2M8 11V9M12 11V9M16 11V9" />
+    </Svg>
+  ),
+  // A connector that needs an app of your own at the service (the catalog's "Own app").
+  apps: () => (
+    <Svg>
+      <rect x="3" y="3" width="7" height="7" rx="1" />
+      <rect x="14" y="3" width="7" height="7" rx="1" />
+      <rect x="3" y="14" width="7" height="7" rx="1" />
+      <rect x="14" y="14" width="7" height="7" rx="1" />
+    </Svg>
+  ),
+  // Nothing needed (the catalog's "No sign-in").
+  ban: () => (
+    <Svg>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m5.6 5.6 12.8 12.8" />
+    </Svg>
+  ),
   play: () => (
     <Svg size={13}>
       <path d="M7 5v14l11-7z" />
