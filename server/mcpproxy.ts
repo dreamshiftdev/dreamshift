@@ -4,7 +4,7 @@
 // One upstream connection per connector serves every session (started when first needed, closed when idle);
 // the answers to initialize and the */list calls are cached, so a new session does not start every server.
 // Multiplayer: a person's own connectors never go through here (their session reaches their taskdesk gateway
-// itself, mcp.ts personSessionMcp); this proxy only shares Taskdesk's own servers (the server browser), and never
+// itself, mcp.ts personSessionMcp); this proxy only shares Dreamshift's own servers (the server browser), and never
 // with the service's connector logins.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -170,7 +170,7 @@ export function keychainAuth(name: string, url: string): OAuthClientProvider {
       }
     },
     redirectToAuthorization() {
-      throw new Error(isServer() ? `${name} needs a new login on the server: in Taskdesk ⇧M → Sign in to a connector, pick ${name}.` : `${name} needs a new login on the Mac: open Claude Code there, run /mcp and pick ${name}.`);
+      throw new Error(isServer() ? `${name} needs a new login on the server: in Dreamshift ⇧M → Sign in to a connector, pick ${name}.` : `${name} needs a new login on the Mac: open Claude Code there, run /mcp and pick ${name}.`);
     },
     saveCodeVerifier() {},
     codeVerifier() {

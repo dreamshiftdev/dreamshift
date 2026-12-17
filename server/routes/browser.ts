@@ -1,4 +1,4 @@
-// The server browser (server mode), the Chrome extension bridge, and the Taskdesk Chrome profile on the Mac.
+// The server browser (server mode), the Chrome extension bridge, and the Dreamshift Chrome profile on the Mac.
 import type { Router } from './router.ts';
 import { json, meshName, readBody, requestHost, route } from './router.ts';
 import { linkedServer, meshHeaders } from '../linkedserver.ts';
@@ -71,8 +71,8 @@ export function register(router: Router) {
                 await applyBrowserNetwork();
               }
               void send(w.task, w.kind === 'risky-login'
-                ? `[Taskdesk: a residential IP is set up now, so ${w.host} goes through a residential internet address and agents act at a person's pace there. Call login_fill again now.]`
-                : `[Taskdesk: a residential IP is set up now: ${w.host} and similar sites go through a residential internet address. Reload the tab if a page there did not work.]`, 'continue', 'system');
+                ? `[Dreamshift: a residential IP is set up now, so ${w.host} goes through a residential internet address and agents act at a person's pace there. Call login_fill again now.]`
+                : `[Dreamshift: a residential IP is set up now: ${w.host} and similar sites go through a residential internet address. Reload the tab if a page there did not work.]`, 'continue', 'system');
             }
             return json(res, 200, { ...homeIpStatus(true), ip, added: added.length });
           }
@@ -246,18 +246,18 @@ export function register(router: Router) {
         return json(res, 200, { ok: true, status: chromeBridgeStatus(ctx.person) });
       }
     }
-    // The same Taskdesk Chrome from the phone app on a server: each call runs on the person's own paired Mac over the
+    // The same Dreamshift Chrome from the phone app on a server: each call runs on the person's own paired Mac over the
     // computer channel (macchannel.ts macBrowserOnMac, macagent.ts macBrowserOp). The person only, never an agent.
     // Changing the server or SSH address stays on the computer itself.
     if (parts[1] === 'macbrowser' && isServer()) {
-      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can use the Taskdesk Chrome, in Settings › Agent browser.' });
+      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can use the Dreamshift Chrome, in Settings › Agent browser.' });
       const call = async (op: MacBrowserOp, args: { site?: string; on?: boolean } = {}) => {
         const r = await macBrowserOnMac(ctx.person, op, args);
         if (r.exitCode !== 0) return json(res, r.offline ? 409 : 400, { error: r.error || 'The computer could not do it.' });
         try {
           return json(res, 200, JSON.parse(r.output));
         } catch {
-          return json(res, 502, { error: 'The computer answered something else. Update Taskdesk on your computer.' });
+          return json(res, 502, { error: 'The computer answered something else. Update Dreamshift on your computer.' });
         }
       };
       if (method === 'GET' && parts.length === 2) return call('status');
@@ -269,13 +269,13 @@ export function register(router: Router) {
         if (parts[2] === 'send') return call('send', { site: String(body.site ?? '') });
         return call('share', { on: body.on === true });
       }
-      if (method === 'POST' && parts[2] === 'settings' && parts.length === 3) return json(res, 400, { error: 'Change the server and the SSH address in Taskdesk on your computer: Settings › Agent browser.' });
+      if (method === 'POST' && parts[2] === 'settings' && parts.length === 3) return json(res, 400, { error: 'Change the server and the SSH address in Dreamshift on your computer: Settings › Agent browser.' });
     }
-    // The Taskdesk Chrome profile (Mac mode): send one site's login to the server, share it over a tunnel.
+    // The Dreamshift Chrome profile (Mac mode): send one site's login to the server, share it over a tunnel.
     // The person only, never an agent, as on a server above: it holds the person's sign-ins, and an agent that set
     // the server and pressed Send would carry a site's login cookies to an address it chose (macbrowseragent.test.ts).
     if (parts[1] === 'macbrowser' && caps.chromeLocal) {
-      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can use the Taskdesk Chrome, in Settings › Agent browser.' });
+      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can use the Dreamshift Chrome, in Settings › Agent browser.' });
       // appServer: the desktop app shows a server, so the address may stay empty (sendTarget).
       const mbStatus = async () => ({ ...(await macBrowserStatus()), appServer: !!linkedServer() });
       try {
@@ -300,7 +300,7 @@ export function register(router: Router) {
         if (method === 'GET' && parts[2] === 'preview') return json(res, 200, await previewLogin(url.searchParams.get('site') ?? ''));
         if (method === 'POST' && parts[2] === 'send') {
           const body = await readBody(req);
-          // The server set here, else the one the desktop app shows (its Taskdesk network proxy with its secret too).
+          // The server set here, else the one the desktop app shows (its Dreamshift network proxy with its secret too).
           const target = sendTarget(macBrowserConf(), linkedServer(), meshHeaders);
           return json(res, 200, await sendToServer(String(body.site ?? ''), typeof body.profile === 'string' && body.profile ? body.profile : 'default', fetch, target));
         }

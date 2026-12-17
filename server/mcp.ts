@@ -175,9 +175,9 @@ export function sessionServers<T>(cwd: string, pick: McpPick, remote: boolean, s
 //
 // A person's Claude session runs as their Linux user and reads their own ~/.claude.json, where their taskdesk
 // registers their connectors (local ones as `taskdesk run <name>`, or every one as http to their gateway). When
-// Taskdesk names the connectors itself (a folder limit, a fresh scheduled run) it points them at the gateway with
+// Dreamshift names the connectors itself (a folder limit, a fresh scheduled run) it points them at the gateway with
 // `taskdesk headers <name> --gateway` as the headersHelper (run as them), which prints the gateway's key for every
-// kind of connector. Taskdesk adds no connector of its own there (only its task tools and the server browser). The person's folder rules live in
+// kind of connector. Dreamshift adds no connector of its own there (only its task tools and the server browser). The person's folder rules live in
 // <DATA_DIR>/people/<id>/mcp.json; a folder with a limit gets exactly those connectors of the person's gateway.
 
 const rulesFile = (person: string) => path.join(DATA_DIR, 'people', person, 'mcp.json');

@@ -136,7 +136,7 @@ test('summary: shares per person, kind and category, top items with a reason, bi
   assert.equal(s.total.calls, 4);
   assert.deepEqual(s.people.map((p) => p.id).sort(), ['alice', 'bob']);
   assert.ok(Math.abs(s.people.reduce((a, p) => a + p.share, 0) - 1) < 1e-9);
-  assert.equal(s.kinds.find((k) => k.id === 'outside')?.label, 'Outside Taskdesk');
+  assert.equal(s.kinds.find((k) => k.id === 'outside')?.label, 'Outside Dreamshift');
   assert.ok(s.categories.find((c) => c.id === 'coding')!.share > 0.4);
   assert.ok(s.categories.some((c) => c.id === 'unsorted'));
   assert.equal(s.top[0].title, 'Build it');
@@ -248,7 +248,7 @@ test('what you pay, split: per provider; the work per day, person and task (plan
     const unused = u.costSplit([], [{ vendor: 'openai', inPeriod: 0 }], { from: t - 3 * 86_400_000, to: t });
     assert.deepEqual(unused.providers.map((p) => [p.kind, p.paidAs, p.cost]), [['codex', 'subscription', 0]]);
     assert.equal(unused.perDay.length, 4);
-    // Codex with an API key Taskdesk supplied and a plan: both.
+    // Codex with an API key Dreamshift supplied and a plan: both.
     const mixed = u.costSplit([{ t, k: 'task', m: 'gpt-x', v: 'codex', metered: true, i: 0, o: 0, cr: 0, cw: 0 }], [{ vendor: 'openai', inPeriod: 5 }], { from: t - 1000, to: t });
     assert.equal(mixed.providers[0].paidAs, 'mixed');
     assert.equal(u.providerOfRow({ m: 'claude-opus-5-5' }), 'claude');

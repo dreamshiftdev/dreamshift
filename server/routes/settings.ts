@@ -391,7 +391,7 @@ export function register(router: Router) {
         if (typeof body.memory === 'string' && Object.keys(body).length === 1) {
           if (!['taskdesk', 'native', 'off'].includes(body.memory)) return json(res, 400, { error: 'memory must be taskdesk, native or off' });
           const saved = saveSettings({ memory: memoryModeOf(body.memory) });
-          // Claude Code outside Taskdesk follows at once (adopt or its own folder back).
+          // Claude Code outside Dreamshift follows at once (adopt or its own folder back).
           void applyMode(isMultiplayer() ? (actingPerson(ctx)?.id ?? null) : null);
           return json(res, 200, saved);
         }

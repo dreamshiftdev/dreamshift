@@ -1,4 +1,4 @@
-// Place "auto": Taskdesk picks where a new task runs. Every place has the same account, connectors and logins,
+// Place "auto": Dreamshift picks where a new task runs. Every place has the same account, connectors and logins,
 // so the only questions are: does the task need the person's Mac (screen, browser to sign in or look at, local-only
 // files, uncommitted work, Xcode / iPhone / macOS apps), and how much memory does the Mac have left.
 import { GIT_STATUS_CAP, runCapped } from './capout.ts';
@@ -21,7 +21,7 @@ async function gitState(cwd: string): Promise<{ origin: boolean; changed: number
 
 // Server mode: "mac" is this server itself (no screen, no person's browser), so it is the default place.
 const SERVER_RULES = (n: string) => `You decide where a coding agent runs a new chat. The places:
-- "mac": this server (${hubName()}), where Taskdesk runs around the clock. No screen and no browser of ${n}'s; headless browsers only. Pick it by default.
+- "mac": this server (${hubName()}), where Dreamshift runs around the clock. No screen and no browser of ${n}'s; headless browsers only. Pick it by default.
 - a remote place: another machine with the same Claude account and connectors. Pick it only when this server is low on memory (under a fifth of its memory free, at least 1 GB) or the chat needs that machine.
 Reply with JSON only: {"place": "<id>", "reason": "<max 12 words, plain English, no he/she: use the name>"}`;
 
@@ -33,8 +33,8 @@ Reply with JSON only: {"place": "<id>", "reason": "<max 12 words, plain English,
 
 /** Where a new task runs, and why (one short line for the chat). */
 export async function choosePlace(prompt: string, cwd: string): Promise<{ place: Place; reason: string }> {
-  // A shared Taskdesk runs every task on this server, as its owner (runner.ts).
-  if (isMultiplayer()) return { place: MAC, reason: 'other places are not available on a shared Taskdesk yet' };
+  // A shared Dreamshift runs every task on this server, as its owner (runner.ts).
+  if (isMultiplayer()) return { place: MAC, reason: 'other places are not available on a shared Dreamshift yet' };
   const remotes = listPlaces().filter(isRemote);
   const statuses = await Promise.all(remotes.map(async (p) => ({ p, s: await placeStatus(p) })));
   const ok = statuses.filter((x) => x.s.ok);

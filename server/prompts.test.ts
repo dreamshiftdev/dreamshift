@@ -139,7 +139,7 @@ test('systemFixPrompt: the cleanup tips and the ps options fit the system, a ser
   assert.doesNotMatch(linux, macOnly);
   for (const text of [mac, linux]) {
     assert.match(text, server ? /^This server \(.+\) is near its limit: disk 97% full\./ : /^This computer is near its limit: disk 97% full\./);
-    assert.match(text, server ? /Do not quit the Taskdesk service/ : /Do not quit Ada's own apps/);
+    assert.match(text, server ? /Do not quit the Dreamshift service/ : /Do not quit Ada's own apps/);
   }
   assert.equal(systemFixPrompt('Ada', ['disk 97% full']), !server && process.platform === 'darwin' ? mac : linux);
 });

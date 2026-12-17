@@ -1,10 +1,10 @@
 // Keep awake: while at least one task is in Working (not Needs input, Workflows or Reminders), the computer
-// does not sleep. With no working task sleep is allowed again. Off in the settings (⇧W) = Taskdesk never holds
+// does not sleep. With no working task sleep is allowed again. Off in the settings (⇧W) = Dreamshift never holds
 // the computer awake.
 //
 // - macOS: `pmset disablesleep 1` (lid closed and on battery too). Shares taskdesk's awake markers
-//   (`~/.claude/awake`, hooks/lid-awake.sh): Taskdesk keeps one marker `taskdesk-<port>.busy` with its own PID and
-//   start time, and lets the kit script decide, so the two never fight. Without taskdesk Taskdesk switches pmset
+//   (`~/.claude/awake`, hooks/lid-awake.sh): Dreamshift keeps one marker `taskdesk-<port>.busy` with its own PID and
+//   start time, and lets the kit script decide, so the two never fight. Without taskdesk Dreamshift switches pmset
 //   itself. Both need the sudoers rule for `pmset -a disablesleep 1|0` (`taskdesk setup --awake` / sudoersCommand()).
 // - Linux & Windows: a small holder process (server/awakehold.ts): `systemd-inhibit` on Linux (lid closed too;
 //   works out of the box in an active desktop session, one-time polkit rule otherwise) and Windows PowerShell
@@ -23,7 +23,7 @@ import { viewOf } from '../web/view.ts';
 const KIT_DIR = path.resolve(import.meta.dirname, '..', 'kit');
 
 const DIR = path.join(os.homedir(), '.claude', 'awake');
-// One marker per Taskdesk instance (a test instance on another port has its own).
+// One marker per Dreamshift instance (a test instance on another port has its own).
 const MARKER = path.join(DIR, `taskdesk-${process.env.TASKDESK_PORT ?? '5270'}.busy`);
 const SUDOERS = '/etc/sudoers.d/pmset-awake';
 const TICK_MS = 60_000; // the kit drops busy markers without activity after 45 min: touch it each minute
@@ -60,7 +60,7 @@ export function setChannelBusy(n: number, tools = 0): void {
 const run = (cmd: string, args: string[]) =>
   new Promise<boolean>((resolve) => execFile(cmd, args, { timeout: 15_000 }, (err) => resolve(!err)));
 
-/** Taskdesk's lid-awake.sh (kit/hooks). */
+/** Dreamshift's lid-awake.sh (kit/hooks). */
 function kitScript(): string | null {
   const p = path.join(KIT_DIR, 'hooks', 'lid-awake.sh');
   try {
@@ -117,7 +117,7 @@ function platformState() {
   });
 }
 
-/** Whether this computer lets Taskdesk prevent sleep right now (pmset sudoers on macOS, systemd-inhibit on Linux, PowerShell on Windows). */
+/** Whether this computer lets Dreamshift prevent sleep right now (pmset sudoers on macOS, systemd-inhibit on Linux, PowerShell on Windows). */
 export function awakeReady(): boolean {
   return platformState().ready;
 }
@@ -203,8 +203,8 @@ export function startAwake({ tickMs = TICK_MS }: { tickMs?: number } = {}): void
   // nothing while it runs.
   setInterval(recheckAwake, tickMs).unref();
   recheckAwake();
-  // Never leave the computer unable to sleep after Taskdesk stops (on macOS the kit also drops a stale marker;
-  // on Windows/Linux closing stdin ends the holder even if Taskdesk is killed).
+  // Never leave the computer unable to sleep after Dreamshift stops (on macOS the kit also drops a stale marker;
+  // on Windows/Linux closing stdin ends the holder even if Dreamshift is killed).
   const release = () => {
     if (holder) {
       holder.set(false);

@@ -1,11 +1,11 @@
 // GET /api/server-update: how this server updates itself (serverupdate.ts) and how far it is behind the newest
-// Taskdesk (serverversion.ts, `version`). POST: update now (everyone of the server), switch the channel or automatic updates (an
+// Dreamshift (serverversion.ts, `version`). POST: update now (everyone of the server), switch the channel or automatic updates (an
 // admin, or their agent through the `api` tool). Server mode only.
 // GET /api/version: the code this service runs and how far it is behind (both modes; the desktop app asks it to tell
 // an old server apart: a server without this route predates it), and its update channel.
 // GET /api/track?platform=ios|android&build=<n>&source=store|testflight: one track, SERVER = DESKTOP = MOBILE (track.ts):
 // the server's channel, whether that phone build can be on it, and what to do when it can not.
-// GET /api/devices: the Taskdesk version and channel of this server (or computer) and of every device of the person
+// GET /api/devices: the Dreamshift version and channel of this server (or computer) and of every device of the person
 // heard from in 30 days (devices.ts). POST /api/devices/seen {kind: desktop, id, name, version, build, channel}: a
 // desktop app's own report.
 // POST /api/update-channel {channel}: a computer's own channel (Mac mode; the file update-mac.sh follows). A server
@@ -138,7 +138,7 @@ export function register(router: Router) {
       return json(res, 200, { ...serverDictation(), admin: true });
     }
     if (parts[1] !== 'server-update' || parts.length !== 2) return false;
-    if (!isServer()) return json(res, 404, { error: 'Only a server updates this way. On a Mac: Taskdesk › Update Now.' });
+    if (!isServer()) return json(res, 404, { error: 'Only a server updates this way. On a Mac: Dreamshift › Update Now.' });
     if (method === 'GET') {
       const s = serverUpdate();
       const admin = isAdmin(ctx);
@@ -156,7 +156,7 @@ export function register(router: Router) {
     const s = serverUpdate();
     if (!s.installed) {
       return json(res, 409, {
-        error: 'Automatic updates are not set up on this server yet. Run once as root: sudo /opt/taskdesk-deploy/scripts/update-server.sh (or the install-server.sh of your checkout); after that every update goes through Taskdesk.',
+        error: 'Automatic updates are not set up on this server yet. Run once as root: sudo /opt/taskdesk-deploy/scripts/update-server.sh (or the install-server.sh of your checkout); after that every update goes through Dreamshift.',
       });
     }
     requestUpdate(r);

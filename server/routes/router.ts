@@ -36,7 +36,7 @@ const socketConns = new WeakSet<net.Socket>();
 export const markSocketConn = (conn: net.Socket) => void socketConns.add(conn);
 export const viaSocket = (req: http.IncomingMessage) => socketConns.has(req.socket);
 
-/** The host name a request was sent to, without the port. On the unix socket the proxy in front (the Taskdesk network
+/** The host name a request was sent to, without the port. On the unix socket the proxy in front (the Dreamshift network
  * node's serve) sends Host: localhost and the real name in X-Forwarded-Host, so that one counts there (missing = no host). */
 export function requestHost(req: http.IncomingMessage): string {
   const raw = viaSocket(req) ? req.headers['x-forwarded-host'] : req.headers.host;
@@ -48,7 +48,7 @@ export const allowedHost = (req: http.IncomingMessage) => {
   const host = requestHost(req);
   return LOCAL_HOSTS.includes(host) || PUBLIC_HOSTS.includes(host.toLowerCase());
 };
-/** The server's name on its Taskdesk network (docs/mesh.md), when it has one. */
+/** The server's name on its Dreamshift network (docs/mesh.md), when it has one. */
 const MESH_NAME = meshName();
 export function meshName(env = process.env): string | null {
   const name = env.TASKDESK_MESH_NAME?.trim().toLowerCase();
@@ -66,7 +66,7 @@ export function loopbackPorts(env = process.env, server = isServer()): string[] 
 const LOOPBACK_PORTS = loopbackPorts();
 /**
  * Pages served from this service, the whole origin compared: localhost on its own port (`loopbackPorts`), (server
- * mode) the public names over https on the default port, and the server's name on its Taskdesk network over plain
+ * mode) the public names over https on the default port, and the server's name on its Dreamshift network over plain
  * http (no port): the desktop app's helper (mesh/meshclient) turns its own page's Origin into that one, and the network
  * itself is encrypted end to end. Without it the page's WebSocket is refused and the app stays "offline · view only".
  */
@@ -93,7 +93,7 @@ export function json(res: http.ServerResponse, status: number, body: unknown): t
 const gzip = promisify(zlib.gzip);
 
 /** Like `json`, but gzips a large body when the client accepts it. A long chat is several MB of JSON; over the
- *  Taskdesk network from a server that is the wait before a task opens (about 10x smaller with gzip). */
+ *  Dreamshift network from a server that is the wait before a task opens (about 10x smaller with gzip). */
 export async function jsonGz(req: http.IncomingMessage, res: http.ServerResponse, status: number, body: unknown): Promise<true> {
   const text = toWire(body);
   if (text.length < 16 * 1024 || !/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) {

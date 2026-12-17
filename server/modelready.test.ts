@@ -1,4 +1,4 @@
-// Taskdesk without a Claude account: which providers count as ready, which one a new task starts on, and how a Claude
+// Dreamshift without a Claude account: which providers count as ready, which one a new task starts on, and how a Claude
 // Code provider runs on another place (endpoint in the settings, key as a session secret, a guard against the place's
 // own Claude login). Each case runs in its own process (server mode, an empty HOME: no real Claude login is seen).
 import test from 'node:test';

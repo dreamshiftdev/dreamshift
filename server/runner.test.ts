@@ -401,7 +401,7 @@ test('a reply while a Codex turn works waits for the next turn: no second sessio
     // Switching the task's provider to Claude mid-turn must not fool deliver() into starting a second turn
     // alongside the running Codex turn when a phone approval or reply arrives.
     store.updateTask(cx.id, { provider: undefined });
-    await send(cx.id, '[Taskdesk: Sam approved read only access to google-x. Call its tools again now.]', 'continue', 'system');
+    await send(cx.id, '[Dreamshift: Sam approved read only access to google-x. Call its tools again now.]', 'continue', 'system');
     await new Promise((r) => setTimeout(r, 300));
     assert.equal(starts().length, 1, 'no second turn after provider switch while Codex still works');
     assert.ok(!fs.existsSync(path.join(log, 'stop')) || !fs.readFileSync(path.join(log, 'stop'), 'utf8').includes(unitForTask(cx.id)), 'the running Codex turn was still not stopped');
@@ -497,7 +497,7 @@ test('/compact on a Codex task compacts and starts no normal turn (#3375)', asyn
   assert.equal(starts(task.id, 'codex'), 0);
 });
 
-test('the startup retry window uses the Taskdesk process uptime', async () => {
+test('the startup retry window uses the Dreamshift process uptime', async () => {
   const { inRestartWindow } = await import('./runner.ts');
   assert.equal(inRestartWindow(30_000), true);
   assert.equal(inRestartWindow(120_000), true);
@@ -535,7 +535,7 @@ test('a bare Codex exit shortly after startup retries once on the same provider'
 
       const events = store.getEvents(task.id);
       assert.equal(fs.readFileSync(prefix + '.codex-starts', 'utf8').trim().split('\n').length, starts);
-      assert.equal(events.filter(e => e.kind === 'status' && e.text === 'Codex stopped shortly after Taskdesk started. Trying again.').length, retries);
+      assert.equal(events.filter(e => e.kind === 'status' && e.text === 'Codex stopped shortly after Dreamshift started. Trying again.').length, retries);
       if (scenario === 'recovers on retry') {
         assert.match(fs.readFileSync(prefix + '.codex-stdin', 'utf8'), /Original test instruction\./);
         assert.ok(events.some(e => e.kind === 'assistant' && e.text === 'Recovered.'));
@@ -1401,7 +1401,7 @@ test('a bare Claude Code crash is tried again twice, an error with a cause is no
   assert.equal(d('Claude Code process exited with code 1. stderr: [claude-code:unrecognized_model] {"model":"x"}', 1), null);
   assert.equal(d('ENOSPC: no space left on device, write', 1), null);
   assert.equal(d(undefined, 1), null);
-  // The stderr Taskdesk adds to its own spawned sessions (stderrtail.ts): a cause is not retried, a passing one is.
+  // The stderr Dreamshift adds to its own spawned sessions (stderrtail.ts): a cause is not retried, a passing one is.
   assert.equal(d('Claude Code process exited with code 1. stderr: Error: EACCES: permission denied', 1), null);
   assert.equal(d('Claude Code process exited with code 1. stderr: API Error: 529 overloaded_error', 1), 30);
   assert.equal(d('Claude Code process exited with code 1. stderr: Failed to start transient service unit: Unit td-x.service was already loaded or has a fragment file.', 1), 30, 'the unit is stopped, the next try is free');
@@ -1418,7 +1418,7 @@ test('a missing or too old engine reads as one plain sentence: no retry, no bug 
   for (const [sdk, start] of [
     ['Claude Code native binary not found at claude. Please ensure Claude Code is installed via native installer.', /^Claude Code is not installed/],
     ['Unable to locate Codex CLI binaries for aarch64-unknown-linux-musl. Ensure @openai/codex is installed.', /^The Codex CLI is not installed/],
-    ['This Claude Code is too old to read MCP servers over stdin, which is how this SDK sends them by default.', /^Claude Code is too old, Taskdesk needs 2\.1\.326/],
+    ['This Claude Code is too old to read MCP servers over stdin, which is how this SDK sends them by default.', /^Claude Code is too old, Dreamshift needs 2\.1\.326/],
   ] as const) {
     const text = turnErrorText(sdk, null);
     assert.match(text, start);
@@ -1483,7 +1483,7 @@ test('a task on the Mac waits for it when the session ended because the Mac was 
   assert.ok(macWentAway('Could not reach the Mac: no answer', true));
   assert.ok(macWentAway('Claude Code process terminated by signal SIGTERM', false), 'the channel dropped with the session');
   assert.ok(!macWentAway('Claude Code process terminated by signal SIGTERM', true), 'a crash while connected: the crash retry');
-  assert.ok(macWentAway('Claude Code process exited with code 1. stderr: channel closed', false), 'with the stderr Taskdesk adds');
+  assert.ok(macWentAway('Claude Code process exited with code 1. stderr: channel closed', false), 'with the stderr Dreamshift adds');
   assert.ok(!macWentAway('ENOSPC: no space left on device', false));
   assert.ok(!macWentAway(undefined, false));
   assert.ok(macWentAway('Could not create /Users/sam/Source on the Mac: The Mac went offline while it ran.', true), 'the folder step on the Mac');
@@ -1495,7 +1495,7 @@ test('a task on the Mac waits for it when the session ended because the Mac was 
 test('failOverAllowed: only a task on the Mac place of a server, never incognito or when turned off', async () => {
   const { failOverAllowed, macFailoverIn } = await import('./runner.ts');
   assert.ok(failOverAllowed({ place: 'my-mac' }, true, {}));
-  assert.ok(!failOverAllowed({ place: 'my-mac' }, false, {}), "a Mac's own Taskdesk never moves a task");
+  assert.ok(!failOverAllowed({ place: 'my-mac' }, false, {}), "a Mac's own Dreamshift never moves a task");
   assert.ok(!failOverAllowed({ place: 'my-mac', incognito: true }, true, {}));
   assert.ok(!failOverAllowed({ place: 'my-mac' }, true, { TASKDESK_MAC_FAILOVER: '0' }));
   assert.ok(!failOverAllowed({ place: undefined }, true, {}), 'already on the server');
@@ -1637,7 +1637,7 @@ test('canResumeJudge: repeats only a recent interrupted stop-check and leaves ma
   assert.equal(store.getTask(t.id)!.judgingStop, undefined);
 });
 
-test('an incognito task runs in its box: no Taskdesk prompt, tools or name; Taskdesk\'s own messages become one neutral line', async () => {
+test('an incognito task runs in its box: no Dreamshift prompt, tools or name; Taskdesk\'s own messages become one neutral line', async () => {
   const { boxFor, incognitoAvailable, INCOGNITO_CONTINUE } = await import('./incognito.ts');
   assert.equal(incognitoAvailable(), true);
   // A normal task for comparison: it reads the person's settings (CLAUDE.md, memory, skills).
@@ -1654,13 +1654,13 @@ test('an incognito task runs in its box: no Taskdesk prompt, tools or name; Task
   const raw = fs.readFileSync(path.join(log, `${unit}.args`), 'utf8');
   const args = raw.split('\n');
   assert.deepEqual(args.slice(0, 7), ['td-sam', 'incognito', unit, '--cwd', '/home/user', '--box', boxFor(task.id)]);
-  assert.ok(!/report_done|ask_user|Taskdesk|taskdesk|Sam\b/.test(args.slice(7).join('\n').replace(/TASKDESK_|taskdesk-as/g, '')), 'nothing of Taskdesk or the person on the command line');
+  assert.ok(!/report_done|ask_user|Dreamshift|taskdesk|Sam\b/.test(args.slice(7).join('\n').replace(/TASKDESK_|taskdesk-as/g, '')), 'nothing of Dreamshift or the person on the command line');
   assert.ok(!raw.includes(work), 'not the folder of the task on the server');
   assert.ok(!/setting-sources=\w/.test(raw), 'no settings, CLAUDE.md or memory of the person');
   assert.equal(fs.readFileSync(path.join(log, 'box', uploadCopyName(path.join(up, 'note.txt'))), 'utf8'), 'file text', 'the upload went into the box');
   assert.equal(fs.readFileSync(path.join(log, `${unit}.secrets`), 'utf8'), 'CLAUDE_CODE_OAUTH_TOKEN=tok-test-123\n');
-  // What Taskdesk says by itself: one neutral line in the chat (and so to the agent).
-  await send(task.id, 'The Taskdesk service restarted while you were working. Check where you stopped and continue.', 'continue', 'system');
+  // What Dreamshift says by itself: one neutral line in the chat (and so to the agent).
+  await send(task.id, 'The Dreamshift service restarted while you were working. Check where you stopped and continue.', 'continue', 'system');
   const users = store.getEvents(task.id).filter((e) => e.kind === 'user');
   assert.equal(users.at(-1)?.kind === 'user' && users.at(-1)?.text, INCOGNITO_CONTINUE);
   // No place, terminal, command or fork: the task has no folder on the server.
@@ -1751,7 +1751,7 @@ test('an answer and a message sent while no Claude account is usable reach the a
   const unit = unitForTask(task.id);
   fs.writeFileSync(path.join(log, 'read-stdin'), '');
   try {
-    assert.equal(resumeLimited({ provider: 'claude', model: 'opus' }, false, 'Taskdesk can go on with a Claude account again. Continue where you stopped.', true), 1);
+    assert.equal(resumeLimited({ provider: 'claude', model: 'opus' }, false, 'Dreamshift can go on with a Claude account again. Continue where you stopped.', true), 1);
     for (let i = 0; i < 100 && (store.getTask(task.id)!.busy || !fs.existsSync(path.join(log, `${unit}.stdin`))); i++) await new Promise((r) => setTimeout(r, 50));
   } finally {
     fs.rmSync(path.join(log, 'read-stdin'), { force: true });
@@ -2093,9 +2093,9 @@ test('instant fallback: transient probe failure is retried once and noteProvider
 
 test('Codex leaves out the connectors the person\'s own Codex loads, listed once per session', async () => {
   const { codexConnectors, cachedServerNames } = await import('./runner.ts');
-  // Given: the person's Codex loads playwright and names Taskdesk's own servers too.
+  // Given: the person's Codex loads playwright and names Dreamshift's own servers too.
   const own = new Set(['playwright', 'connectors', 'taskdesk']);
-  // Then: playwright stays theirs, Taskdesk's own always go in; without a list, all go in.
+  // Then: playwright stays theirs, Dreamshift's own always go in; without a list, all go in.
   assert.deepEqual(codexConnectors(['connectors', 'playwright', 'github', 'browser'], own), ['connectors', 'github', 'browser']);
   assert.deepEqual(codexConnectors(['playwright'], null), ['playwright']);
   // And: the list read before the first turn holds for that session, not for a new one.

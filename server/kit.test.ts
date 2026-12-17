@@ -276,7 +276,7 @@ test('logins: the page, a key of another service on stdin, checks, and a sign-in
   assert.equal(again.location, '/?connectorLogin=notion&ok=1', 'the app return is used once');
 });
 
-test('a desktop app on the Taskdesk network signs in through its own loopback listener', async () => {
+test('a desktop app on the Dreamshift network signs in through its own loopback listener', async () => {
   // A mesh-only server (the install script's default): no name a browser can come back to.
   const hosts = process.env.TASKDESK_PUBLIC_HOSTS;
   process.env.TASKDESK_PUBLIC_HOSTS = '';
@@ -284,7 +284,7 @@ test('a desktop app on the Taskdesk network signs in through its own loopback li
     const none = await call('alice', 'POST', '/api/logins/login', { name: 'notion' });
     assert.equal(none.status, 400);
     assert.match(String(none.json.error), /sign in from the desktop app/i);
-    // Only http://127.0.0.1:<port>/oauth/cb, never Taskdesk's own ports or another host.
+    // Only http://127.0.0.1:<port>/oauth/cb, never Dreamshift's own ports or another host.
     for (const redirect of ['https://evil.example.com/oauth/cb', 'http://127.0.0.1:5270/oauth/cb', 'http://localhost:43210/oauth/cb', 'http://127.0.0.1:43210/x'])
       assert.equal((await call('alice', 'POST', '/api/logins/login', { name: 'notion', redirect })).status, 400, redirect);
     const redirect = 'http://127.0.0.1:43210/oauth/cb';

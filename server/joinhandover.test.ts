@@ -76,7 +76,7 @@ test('Bug B: Settings › name works for a person who is not an admin too; a bad
   assert.equal(nameIn('kim').name, 'Kimberly');
   assert.equal(((await callApi(ctx('kim'), 'GET', '/api/me')).body as { name: string }).name, 'Kimberly');
   assert.equal((await callApi(ctx('kim'), 'POST', '/api/settings', { name: 'two\nlines' })).status, 400);
-  // Not another person's name (in any case or with invisible characters), not one that reads like Taskdesk, not by an agent.
+  // Not another person's name (in any case or with invisible characters), not one that reads like Dreamshift, not by an agent.
   assert.equal((await callApi(ctx('kim'), 'POST', '/api/settings', { name: 'SI\u200bNA' })).status, 400);
   assert.equal((await callApi(ctx('kim'), 'POST', '/api/settings', { name: 'Admin' })).status, 400);
   assert.equal((await callApi(agent('kim', 'x1'), 'POST', '/api/settings', { name: 'Kim Agent' })).status, 403);
@@ -95,7 +95,7 @@ const bundle = (over: Record<string, unknown> = {}) => ({
   onboardedAt: 3,
   items: { done: { model: { by: 'person', at: 2 }, place: { by: 'agent', at: 4 } }, skipped: { whatsapp: 5 }, declined: {} },
   task: {
-    title: 'Set up Taskdesk',
+    title: 'Set up Dreamshift',
     events: [
       { kind: 'user', text: 'I want agents for my web shop.' },
       { kind: 'tool', name: 'Bash', input: { command: 'ls /Users/sina' } },
@@ -215,7 +215,7 @@ test('pure: events, settings, items, the note', () => {
   // #1282: the first person of a new server is "Admin" until they say their name: the note never calls them that.
   const admin = j.movedNote({ name: 'Admin', from: 'laptop', result: { moved: [], signIn: [], failed: [] }, claudeReady: true, githubReady: false, security: false });
   assert.doesNotMatch(admin, /Admin/);
-  assert.match(admin, /the person set up Taskdesk on laptop/);
+  assert.match(admin, /the person set up Dreamshift on laptop/);
 });
 
 test('connectors, memory and CLAUDE.md go through the kit as the person; its report becomes the lines', async () => {
@@ -248,7 +248,7 @@ test('connectors, memory and CLAUDE.md go through the kit as the person; its rep
 });
 
 test('pure: Taskdesk\'s own cards (a bug report offer) stay on the computer', () => {
-  const ev = j.movedEvents([{ kind: 'user', text: 'hi' }, { kind: 'ask', question: 'Report this error to the Taskdesk team?', options: [], proposal: { kind: 'bug', report: 'br_1' } }, { kind: 'ask', question: 'Create your server?', options: [] }] as never);
+  const ev = j.movedEvents([{ kind: 'user', text: 'hi' }, { kind: 'ask', question: 'Report this error to the Dreamshift team?', options: [], proposal: { kind: 'bug', report: 'br_1' } }, { kind: 'ask', question: 'Create your server?', options: [] }] as never);
   assert.deepEqual(ev.map((e) => e.kind), ['user', 'ask']);
 });
 

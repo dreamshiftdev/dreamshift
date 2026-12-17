@@ -30,7 +30,7 @@ export function formatOption(o: Option): string {
 
 function askStatus(ev: AskEv): string {
   if (ev.closed) return `closed: ${ev.closed}`;
-  if (ev.answered) return ev.byOrchestrator ? 'answered by Taskdesk' : 'answered';
+  if (ev.answered) return ev.byOrchestrator ? 'answered by Dreamshift' : 'answered';
   return 'pending';
 }
 
@@ -347,7 +347,7 @@ export function composeHandover(
   if (summary) parts.push(summary);
   if (instructions) parts.push(instructions);
   if (conversation) parts.push(`The conversation so far (oldest first, long parts cut):\n${conversation}`);
-  return `[Taskdesk: ${parts.join('\n\n')}\n]\n\n${userMessage}`;
+  return `[Dreamshift: ${parts.join('\n\n')}\n]\n\n${userMessage}`;
 }
 
 // ---- read_history MCP tool ----

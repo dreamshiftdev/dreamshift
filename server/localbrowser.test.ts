@@ -235,7 +235,7 @@ test('more secret names; ordinary design files pass', () => {
   for (const n of ['design-tokens.json', 'tokens.css', 'report.json']) assert.ok(!pv.secretName(n), n);
 });
 
-test('fileTarget: path, file:// and a bare absolute path are files; web and Taskdesk addresses are not', async () => {
+test('fileTarget: path, file:// and a bare absolute path are files; web and Dreamshift addresses are not', async () => {
   const { fileTarget } = await import('./localbrowser.ts');
   assert.equal(fileTarget(undefined, '/x/a.html'), '/x/a.html');
   assert.equal(fileTarget('https://example.com', '/x/a.html'), '/x/a.html');

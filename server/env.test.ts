@@ -42,7 +42,7 @@ test("a Mac without Apple's Command Line Tools: the git wrappers' folder stays b
   }
 });
 
-test("Windows: the machine's own PATH, one entry under the name the code reads, Taskdesk's tools first", { skip: process.platform !== 'win32' ? 'Windows hands out `Path`' : false }, () => {
+test("Windows: the machine's own PATH, one entry under the name the code reads, Dreamshift's tools first", { skip: process.platform !== 'win32' ? 'Windows hands out `Path`' : false }, () => {
   const savedPath = process.env.PATH;
   const savedTools = process.env.TASKDESK_TOOLS;
   try {

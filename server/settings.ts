@@ -1,4 +1,4 @@
-// Settings of the person who uses this Taskdesk: their name (the agents and the orchestrator use it) and
+// Settings of the person who uses this Dreamshift: their name (the agents and the orchestrator use it) and
 // whether they went through the welcome tour. Stored in ~/.taskdesk/settings.json.
 //
 // Multiplayer (people.json exists): every person has their own file, <DATA_DIR>/people/<id>/settings.json (migrate.ts
@@ -70,10 +70,10 @@ export type McpSettings = { rules: McpRule[]; default: string[] | null };
  *  routes/issues.ts, docs/todos.md): `auto` add and edit them on their own (report_done's `open_todos`, POST /api/issues);
  *  `ask` (the default) only when the person tells them to or says yes on a card; `off` never (the server refuses an
  *  agent's write to them). Ticking a to-do the work finished counts as editing. Each person's own. */
-/** bugOffers: Taskdesk offers to send a bug report to the Taskdesk team when it hits an error (bugreport.ts). Each person's
+/** bugOffers: Dreamshift offers to send a bug report to the Dreamshift team when it hits an error (bugreport.ts). Each person's
  *  own, on by default; the card's "Never ask" and ⌘K turn it off. Manual reports always work. */
 /** careRepair: the first failure of a scheduled job starts a repair turn in its task at once (care.ts). Each person's
- *  own, on by default. careReports: failures whose cause is in Taskdesk go upstream as a GitHub issue (`issue`,
+ *  own, on by default. careReports: failures whose cause is in Dreamshift go upstream as a GitHub issue (`issue`,
  *  default), or off (`off`) (care.ts, docs/care.md). Each person's own. */
 export type GithubStar = 'dismissed' | 'starred' | null;
 /** timeZone: the person's current time zone ("America/Los_Angeles"), as their app reports it on start (web/App.tsx):
@@ -91,7 +91,7 @@ export const macTasksOf = (v: unknown): number | null => (v === null ? null : ty
  *  else that fails there and the agent suspects it will work on the person's paired computer while it is online,
  *  agents retry it on the computer first before asking the person. Each person's own, on by default. */
 
-/** memory: whose memory the agents use (memory.ts, docs/memory.md): Taskdesk's one store for every engine (default),
+/** memory: whose memory the agents use (memory.ts, docs/memory.md): Dreamshift's one store for every engine (default),
  *  each engine its own (native), or none (off). Each person's own. */
 export type MemoryMode = 'taskdesk' | 'native' | 'off';
 export const memoryModeOf = (v: unknown): MemoryMode => (v === 'native' || v === 'off' ? v : 'taskdesk');
@@ -207,7 +207,7 @@ export function getSettings(person: string | null = currentPerson()): Settings {
     // first start
   }
   const name = (person && getPerson(person)?.name) || saved.name?.trim() || guessName();
-  // The welcome tour's "How will you use Taskdesk?" is the Developer switch. Its step saves the switch here too
+  // The welcome tour's "How will you use Dreamshift?" is the Developer switch. Its step saves the switch here too
   // (routes/setup.ts); a person whose answer is only in onboarding.json (an older server, a move from the computer)
   // gets it from there, and the next save keeps it in this file.
   const features = featuresOf(saved.features);

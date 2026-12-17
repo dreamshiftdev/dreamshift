@@ -38,7 +38,7 @@ test('offer with text: a card with the exact, masked text and Send; it replaces 
   assert.doesNotMatch(card.context ?? '', /alice@example\.com/, 'masked as it will be posted');
   assert.deepEqual(card.options.map((o) => o.reply), ['report-send', 'report-email', 'report-no']);
   assert.deepEqual(card.options.map((o) => o.label), ['Report it (via GitHub)', 'Report it (via Email)', 'Not now']);
-  assert.match(card.context ?? '', /support@taskdesk\.dev/);
+  assert.match(card.context ?? '', /support@dreamshift\.dev/);
   const older = store.getEvents(t.id).find((e): e is Ask => e.kind === 'ask' && e.question === 'Older question?')!;
   assert.ok(older.closed, 'one open card at a time');
   assert.equal(store.getTask(t.id)?.pending, 'ask');

@@ -299,7 +299,7 @@ test("the server browser: an agent can attach to no extension's worker or page, 
   const { LIVE_VIDEO_DIR } = await import('./livevideo.ts');
   const own = await m.caller();
   const { id } = await own.cdp.call<{ id: string }>('Extensions.loadUnpacked', { path: LIVE_VIDEO_DIR });
-  // One of its pages open as a tab too (only Taskdesk may open it).
+  // One of its pages open as a tab too (only Dreamshift may open it).
   const { targetId: extTab } = await own.cdp.call<{ targetId: string }>('Target.createTarget', { url: `chrome-extension://${id}/offscreen.html`, background: true });
   const ep = await startEndpoint('default', () => browser!.mux, TMP, null);
   const agent = await cdpClient(`ws://127.0.0.1:${ep.port}/devtools/browser/${ep.token}`);

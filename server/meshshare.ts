@@ -1,8 +1,8 @@
-// Network-only share links for the Taskdesk network (#1240):
-// Publishes a local TCP port on the server (127.0.0.1:<port>) behind Taskdesk's authenticated network surface on its
+// Network-only share links for the Dreamshift network (#1240):
+// Publishes a local TCP port on the server (127.0.0.1:<port>) behind Dreamshift's authenticated network surface on its
 // own per-share origin (`<id>.share.localhost:<port>` / `<id>.share.<meshname>`, with deep link
 // `taskdesk://netshare/<id>`; the older `taskdesk://share/<id>` is still read, and never collides with the iPhone share
-// extension's `taskdesk://share?id=…`, which has no id in its path). Giving each share its own origin keeps untrusted page scripts isolated from Taskdesk's
+// extension's `taskdesk://share?id=…`, which has no id in its path). Giving each share its own origin keeps untrusted page scripts isolated from Dreamshift's
 // `/api` and `/ws` and lets apps that expect to live at `/` (Vite, HMR, root redirects) work unchanged.
 // Only devices on the server's network with an allowed person's identity can open it; unauthenticated or outside
 // callers never reach it.
@@ -43,7 +43,7 @@ const HOP_BY_HOP = new Set([
 ]);
 
 const STRIP_CREDENTIALS = new Set([
-  // Never forward Taskdesk identity / auth credentials to an upstream local dev server.
+  // Never forward Dreamshift identity / auth credentials to an upstream local dev server.
   'authorization',
   'cookie',
 ]);
@@ -79,7 +79,7 @@ function save(list: MeshShare[]) {
   fs.renameSync(tmp, FILE());
 }
 
-/** Ports allowed to be shared: non-privileged TCP ports (1024..65535), never Taskdesk's own ports. */
+/** Ports allowed to be shared: non-privileged TCP ports (1024..65535), never Dreamshift's own ports. */
 export function validSharePort(port: unknown, blocked: number[] = []): port is number {
   const n = typeof port === 'number' ? port : Number(port);
   if (!Number.isInteger(n) || n < 1024 || n > 65535) return false;
@@ -116,7 +116,7 @@ export function parseSharePath(pathname: string): { id: string; rest: string } |
 
 /**
  * Extracts the share id from a per-share Host header (`<id>.share.localhost` or `<id>.share.<meshName>`).
- * Returns null for Taskdesk's own hosts or any other hostname.
+ * Returns null for Dreamshift's own hosts or any other hostname.
  */
 export function parseShareHost(rawHost: string, mesh: string | null = null): string | null {
   const host = String(rawHost || '').trim().toLowerCase().replace(/:\d+$/, '');
@@ -273,7 +273,7 @@ export function createShare(opts: {
   now?: number;
 }): MeshShare {
   if (!validSharePort(opts.port, opts.blockedPorts ?? [])) {
-    throw new Error(`Invalid share port: ${opts.port} (must be 1024–65535 and not a Taskdesk service port).`);
+    throw new Error(`Invalid share port: ${opts.port} (must be 1024–65535 and not a Dreamshift service port).`);
   }
   if (opts.multi) {
     if (!opts.owner) throw new Error('Forbidden: sign in to share a port.');
@@ -318,7 +318,7 @@ export function deleteShare(id: string, person: string | null | undefined, multi
   return 'deleted';
 }
 
-/** Builds clean upstream headers, stripping hop-by-hop and Taskdesk credential/identity headers. */
+/** Builds clean upstream headers, stripping hop-by-hop and Dreamshift credential/identity headers. */
 export function forwardHeaders(
   inHeaders: http.IncomingHttpHeaders,
   port: number,
@@ -364,7 +364,7 @@ export function shareUpstreamError(port: number, err: unknown): { status: number
  * - `prefix: false` (default on `<id>.share.*` origins): forwards paths directly at `/`.
  * - `prefix: true` (fallback `/s/<id>/`): rewrites root-relative redirects under `/s/<id>/`.
  * - `sandbox: true` (same-origin fallback on hosts without share subdomains): applies a strict CSP sandbox without
- *   `allow-same-origin` so scripts run in an opaque origin and cannot access Taskdesk's API or WebSocket.
+ *   `allow-same-origin` so scripts run in an opaque origin and cannot access Dreamshift's API or WebSocket.
  */
 export function proxyShare(
   req: http.IncomingMessage,
@@ -403,7 +403,7 @@ export function proxyShare(
         headers.location = `${SHARE_PREFIX}${share.id}${headers.location}`;
       }
       if (opts.sandbox) {
-        // Same-origin fallback: isolate in an opaque origin so the page can never reach Taskdesk's /api or /ws.
+        // Same-origin fallback: isolate in an opaque origin so the page can never reach Dreamshift's /api or /ws.
         headers['content-security-policy'] = 'sandbox allow-forms allow-scripts';
       }
       headers['cache-control'] = headers['cache-control'] ?? 'no-store';
@@ -487,7 +487,7 @@ export function proxyShareUpgrade(
 /**
  * A share in the phone app's preview, through the phone listener (mobile.ts): the app's loader (iOS `taskdesk-share://`,
  * Android `https://<id>.share.taskdesk.invalid`) gives each share an origin of its own and asks for `/s/<id>/<page>`
- * with the phone's bearer token. The page is served at its root (no prefix, no sandbox: it never runs on Taskdesk's
+ * with the phone's bearer token. The page is served at its root (no prefix, no sandbox: it never runs on Dreamshift's
  * origin), only to the people who may open the share.
  */
 export function servePhoneShare(req: http.IncomingMessage, res: http.ServerResponse, url: URL, person: string | null, multi: boolean) {

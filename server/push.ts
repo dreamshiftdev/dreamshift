@@ -8,7 +8,7 @@
 //   TASKDESK_APNS_KEY_ID    the key's id (10 characters)
 //   TASKDESK_APNS_TEAM_ID   the Apple developer team id
 //   TASKDESK_APNS_TOPIC     optional, the app's bundle id (default dev.taskdesk.mobile)
-// Without that key, the public iPhone app (TestFlight / App Store) gets its notifications through the Taskdesk push
+// Without that key, the public iPhone app (TestFlight / App Store) gets its notifications through the Dreamshift push
 // relay, end to end encrypted with a key only the phone and this server know (pushrelay.ts, push-relay/README.md).
 // The same for the public Android app (Google Play) without the Firebase key of its project (fcm.ts).
 // Browsers get the same notifications through Web Push (webpush.ts), for people who use only the web UI.
@@ -309,7 +309,7 @@ export function message(task: Task, events = getEvents(task.id)): { title: strin
     body = `${n} decision${n === 1 ? '' : 's'} wait${n === 1 ? 's' : ''}: ${stack.title}`;
   }
   body = body.replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
-  return { title: task.title || 'Taskdesk', body: body.length > 240 ? `${clip(body, 239)}…` : body };
+  return { title: task.title || 'Dreamshift', body: body.length > 240 ? `${clip(body, 239)}…` : body };
 }
 
 /** What a task's notification is about: a reminder that came due, else by why the task waits. */
@@ -333,7 +333,7 @@ export function cardOf(task: Pick<Task, 'pending' | 'asking'>, events: ReturnTyp
     const first = open.options.find((o) => o.kind !== 'remind');
     // A card that asks for a written answer gets no one-tap answer: its options are only suggestions.
     // Nor a card with several questions: one tap would answer only the first.
-    // Nor a merge, split or Mac proposal: Taskdesk's own question, never answered blind from the lock screen.
+    // Nor a merge, split or Mac proposal: Dreamshift's own question, never answered blind from the lock screen.
     // Nor an approval card: only the passkey on its page answers it.
     return first && !open.input && !open.more?.length && !open.proposal && !open.approval ? { kind: 'ask', askId: open.id, answer: first.reply ?? first.label, answerLabel: first.label } : { kind: 'ask', askId: open.id };
   }
@@ -544,7 +544,7 @@ export function inLang(person: string | null, text: string): string {
 
 /**
  * The `aps` of a task's push to an iPhone. `mutable-content` runs the app's notification service extension also on a
- * direct push (the relay sets it on every alert): it plays the phone's own "Sound when a task needs you" (Taskdesk's
+ * direct push (the relay sets it on every alert): it plays the phone's own "Sound when a task needs you" (Dreamshift's
  * sound, the system's or none; ios PushSound.swift), so the server need not know it; `default` stays for an app
  * without the extension. content-available: the push also wakes the app in the background, so it loads the newest
  * list before it opens (ios Push.swift AppDelegate). The push relay builds its own aps and leaves it out.
@@ -680,7 +680,7 @@ export async function notifyTodo(n: { person: string | null; key: string; title:
   return sent;
 }
 
-/** clipboard_set (clipboard.ts) while the person uses no Taskdesk window or open phone app: to their phones (single-user:
+/** clipboard_set (clipboard.ts) while the person uses no Dreamshift window or open phone app: to their phones (single-user:
  *  every phone) with a Copy action (category td-clipboard); the push carries the clip's id, never its text: the app reads it
  *  when the action opens it. Browsers get a plain notification; the window offers Copy when it opens. */
 export async function notifyClipboard(person: string | null, title: string, body: string, clipId: string): Promise<number> {
@@ -715,7 +715,7 @@ export async function notifyTest(person: string | null): Promise<{ sent: number;
   const body = inLang(person, 'Notifications work.');
   let sent = 0;
   for (const d of devices) {
-    if (await sendTo(d, { aps: { alert: { title: 'Taskdesk', body }, sound: 'default' } }, 'test')) sent++;
+    if (await sendTo(d, { aps: { alert: { title: 'Dreamshift', body }, sound: 'default' } }, 'test')) sent++;
   }
   return { sent, devices: devices.length, configured: true };
 }

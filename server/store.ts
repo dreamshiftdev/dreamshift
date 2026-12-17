@@ -131,7 +131,7 @@ export type Task = {
   ownerFrom?: { person: string; cwd: string } | null;
   /** Claude Code could not resume the session: the next turn starts a new one with a handover (runner.ts). */
   lostSession?: boolean | null;
-  /** A session the person ran outside Taskdesk and brought in (sessionimport.ts): its engine, its id there and the
+  /** A session the person ran outside Dreamshift and brought in (sessionimport.ts): its engine, its id there and the
    *  computer it came from. The task resumes it when it is on this machine with that engine, else hands it over. */
   imported?: { engine: string; id: string; from: string; at: number } | null;
   status: Status;
@@ -158,7 +158,7 @@ export type Task = {
    *  `judgeStop`). If the service restarts while this is set and recent, `recover()` runs that check again instead of
    *  leaving the chat waiting. Cleared once the check finishes, or when a turn starts or the task leaves Working. */
   judgingStop?: number | null;
-  /** Taskdesk's notes for the agent's next turn (streams.ts: a part was split off while it was idle). */
+  /** Dreamshift's notes for the agent's next turn (streams.ts: a part was split off while it was idle). */
   notes?: string[];
   /** Messages no session read: a turn found no usable Claude account (all at their limit), so none started. The next
    *  turn (the one after the limit) hands them to the agent first (runner.ts runTurn). `evIds`: their chat events. */
@@ -207,7 +207,7 @@ export type Task = {
   /** What happens when the reminder is due, besides coming back: the agent goes on with `reply` (a "remind" step or
    *  option of a card that has one; `askId`: the question card it answers). Null: the task only comes back. */
   remindThen?: { reply: string; askId?: string; by?: string } | null;
-  /** Recurring runs Taskdesk starts itself (a Workflow). */
+  /** Recurring runs Dreamshift starts itself (a Workflow). */
   workflow?: Workflow | null;
   /** Routines ended by End Bot: filled by `archive` (`endJobs: true`) and emptied by Undo (`restore`, `jobs: true`). */
   endedJobs?: WorkflowJob[] | null;
@@ -223,7 +223,7 @@ export type Task = {
   freshCards?: FreshRun[] | null;
   /** Fresh runs happened since the task's own session last ran: its next turn gets what they did (since this time). */
   freshSince?: number | null;
-  /** A scheduled run in the task's own session (a job without `fresh`) that Taskdesk goes on with by itself: a retry,
+  /** A scheduled run in the task's own session (a job without `fresh`) that Dreamshift goes on with by itself: a retry,
    *  another account or provider, the end of a limit. Its job and where the task was before the run, until the turn
    *  that goes on starts (runner.ts; a fresh run keeps its job in freshRun). Kept across a restart. */
   runOn?: { jobId: string; prior?: { status: Status; pending: Pending } } | null;
@@ -233,7 +233,7 @@ export type Task = {
    *  turn (resumeAfterRestart): back where the task was, with no orchestrator. */
   questionTurn?: { mode: 'wait' | 'continue'; before?: { status: Status; pending: Pending }; askedIds?: string[] } | null;
   /** A card waits for the person (a question, a Mac command): the task shows in Needs input, also while its agent still
-   *  works. A suggestion of Taskdesk (merge, split, bug report, …) counts only while the agent does not work, so a working
+   *  works. A suggestion of Dreamshift (merge, split, bug report, …) counts only while the agent does not work, so a working
    *  task stays in Working (waitsOnCard). Kept by addEvent/patchEvent (syncAsking) and updateTask. */
   asking?: boolean;
   /** The label of the open approval card (a passkey OK, approval.ts): the lists show "Passkey". Kept by syncAsking. */
@@ -271,7 +271,7 @@ export type Task = {
   parentTaskId?: string | null;
   /** A side chat (sidechats.ts): the main task it belongs to. It shows as a tab of that task, not in the lists. */
   sideOf?: string | null;
-  /** The last entry of the session's conversation Taskdesk saw (a Claude Code message uuid): the parent of the next message. */
+  /** The last entry of the session's conversation Dreamshift saw (a Claude Code message uuid): the parent of the next message. */
   lastUuid?: string | null;
   /** Rewound: the next turn resumes the session at this entry (`resumeSessionAt`), dropping what came after. */
   resumeAt?: string | null;
@@ -305,7 +305,7 @@ export type Subagent = {
  * `fresh`: the run starts a new short session with only the prompt and a state file, not the task's whole chat; its
  *   cards and done report still land in this task. `model`: the Claude model for the run (e.g. "haiku", "sonnet").
  * `connectors`: fresh runs only: the connectors the run gets (names as in Connectors; "browser" for the server browser,
- *   "cua_mac" for computer use on the Mac). Absent: every connector (jobs from before). `[]`: none but Taskdesk's tools.
+ *   "cua_mac" for computer use on the Mac). Absent: every connector (jobs from before). `[]`: none but Dreamshift's tools.
  * `lastCheckAt`, `skips`: when the gate last ran, how many runs it skipped in a row.
  * `failures`: runs in a row that ended with "Failed:" or an error; at FAIL_PAUSE the job pauses (`paused`: since when).
  */
@@ -331,7 +331,7 @@ export type Command = { label: string; command: string; cwd?: string; secret?: b
 /** An option of a question card. `kind: 'remind'`: a reminder the agent suggests (`at`: when, see remindAtOf in
  *  web/when.ts); picking it hides the task until then, and `reply`, if set, goes to the agent when it is due. `title`:
  *  the task's new title while it waits in Later (why to look at it again; laterTitle in runner.ts writes one without). */
-/** `more`: a rare choice of a "Taskdesk suggests" card; the web shows it in the card's ⋯ menu (its key 1–9 still works). */
+/** `more`: a rare choice of a "Dreamshift suggests" card; the web shows it in the card's ⋯ menu (its key 1–9 still works). */
 /** A question on a card (cardqa.ts): the event (an ask or done card, or a decision stack) and, on a stack, the card. */
 export type CardQRef = { card: string; stackCard?: string; q: string };
 export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string; atMs?: number; title?: string; more?: boolean };
@@ -346,11 +346,11 @@ export type Todo = { text: string; done?: boolean; doneAt?: number; due?: string
 export type OpenTodo = { i: number; text: string; due?: string; remind?: number[]; group?: string; agentTask?: string };
 
 /** Who wrote a user message. A person typed it ('person', with `person` in multiplayer), the orchestrator or
- *  Taskdesk itself ('system', also a note from another task's agent). 'coordinator': the removed Coordinator session
+ *  Dreamshift itself ('system', also a note from another task's agent). 'coordinator': the removed Coordinator session
  *  wrote it (old chats only). An old stored `by: 'agent'` reads as 'system' (normalizeEvent). */
 export type UserBy = 'person' | 'orchestrator' | 'system' | 'coordinator';
 
-/** A card Taskdesk itself shows (streams.ts), answered by Taskdesk and not by the agent: merge this task into
+/** A card Dreamshift itself shows (streams.ts), answered by Dreamshift and not by the agent: merge this task into
  *  another one (`other`), or split a part off into its own task. */
 export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'level'; level: Bot['level']; from: Bot['level'] } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string } | HardSiteProposal | SiteBlockedProposal;
 
@@ -377,7 +377,7 @@ export type CardField = { label: string; placeholder?: string; value?: string; k
 
 /** The one item model of a tool call (web/toolitem.ts): set by addEvent, filled in for old events by normalizeEvent. */
 export type ToolItemFields = Partial<ToolItem>;
-/** The item model of a status line, an error or Taskdesk's message in the person's place (web/noteitem.ts): set by
+/** The item model of a status line, an error or Dreamshift's message in the person's place (web/noteitem.ts): set by
  *  addEvent, the key filled in for old events by normalizeEvent. */
 /** web/stepnote.ts: the item of an orchestrator note, a command and a compaction (set by addEvent, filled in on read). */
 export type StepNoteFields = Partial<StepNote>;
@@ -385,12 +385,12 @@ export type NoteFields = Partial<NoteItem>;
 
 export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled' | 'replaced'; /** emoji reactions (web/reactions.ts) */ reactions?: Reaction[] } & (
   /** Events written before multiplayer say `by: 'tim'` for 'person'; getEvents reads them through normalizeEvent. */
-  | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; /** engines without file checkpoints: the git snapshot of the task's checkout from before the turn this message started (gitsnap.ts), for a code rewind */ snapshot?: { commit: string; top: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; /** who or what made it, finer than `by` (a scheduled job, another task's agent); chatitem.ts */ origin?: Origin; /** an "Explain this option" click (asks.ts explainText): answers no card */ explain?: boolean; /** a question on a card (cardqa.ts): the card shows it with the answer, the chat leaves the bubble out */ cardQ?: CardQRef; /** the turn it started only answered a question (runner.ts: asked): the open done card stays, as after an Explain */ asks?: boolean; /** Taskdesk's note of a person's act that hands this task new work (a merge, streams.ts mergeMessage): it moves the work on like the person's own message, so an open done card closes (web/dock.ts movesOn) */ handover?: boolean; /** Taskdesk's note that only resumes a turn a limit, a sign-in, a provider switch or a failed request stopped ("Continue where you stopped"): it gives no new work, so the message before it still started the turn (handover.ts recipientsTurn) */ resume?: boolean; /** a voice message (voice.ts): text is the typed part plus the transcript once it is ready */ voice?: VoiceMeta } & SessionRef & NoteFields)
+  | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; /** engines without file checkpoints: the git snapshot of the task's checkout from before the turn this message started (gitsnap.ts), for a code rewind */ snapshot?: { commit: string; top: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; /** who or what made it, finer than `by` (a scheduled job, another task's agent); chatitem.ts */ origin?: Origin; /** an "Explain this option" click (asks.ts explainText): answers no card */ explain?: boolean; /** a question on a card (cardqa.ts): the card shows it with the answer, the chat leaves the bubble out */ cardQ?: CardQRef; /** the turn it started only answered a question (runner.ts: asked): the open done card stays, as after an Explain */ asks?: boolean; /** Dreamshift's note of a person's act that hands this task new work (a merge, streams.ts mergeMessage): it moves the work on like the person's own message, so an open done card closes (web/dock.ts movesOn) */ handover?: boolean; /** Dreamshift's note that only resumes a turn a limit, a sign-in, a provider switch or a failed request stopped ("Continue where you stopped"): it gives no new work, so the message before it still started the turn (handover.ts recipientsTurn) */ resume?: boolean; /** a voice message (voice.ts): text is the typed part plus the transcript once it is ready */ voice?: VoiceMeta } & SessionRef & NoteFields)
   | { kind: 'assistant'; text: string; /** Claude: `commentary` (a text before more tool calls), `final_answer` (the turn's last text); chatitem.ts */ phase?: Phase }
   | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; /** where the call stands, as the engine said (shared/items/chatitem.ts); none: from result and isError */ status?: ItemStatus; /** a shell command's exit code, as the engine said */ exitCode?: number; file?: string; added?: number; removed?: number; /** a subagent's step: its progress, copied from task.subagents (web/stepsub.ts) */ sub?: StepSub; /** edits: the branch the file's checkout was on at the edit (null: detached or unknown; streams.ts) */ branch?: string | null } & ToolItemFields
   /** A decision stack (stack.ts, docs/cards.md "Decision stack"): many prepared decisions the person goes through one after the other. */
   | ({ kind: 'stack' } & Stack)
-  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options and send them together (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (web/multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below as suggestions */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; /** questions on the card and their answers (cardqa.ts) */ qa?: CardQuestion[]; answered?: boolean; /** the orchestrator answered it, not the person (they never saw it): the card says "Answered by Taskdesk" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the live view */ browser?: string; /** a passkey OK on a page of another site, opened in-app (approval.ts) */ approval?: Approval; /** Taskdesk checks by itself whether the step worked and then answers the card (cardwatch.ts) */ watch?: CardWatch; proposal?: Proposal; /** A tickbox under the options (a blocked-site card's Report to Taskdesk, siteblock.ts): the person's own click sets it (`card-tick`) */ tick?: { label: string; on: boolean; hint?: string }; /** An agent's issue text for GitHub (bugreport.ts offerDraft): Taskdesk answers its Send (the person's approval) */ report?: string; /** ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet */ deciding?: boolean; /** The agent closed it because it no longer applies (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done: index → queued (waits for the Mac) or running */ mac?: Record<number, { state: 'queued' | 'running'; by: string }>; /** run_on_mac's "Waits for your computer" card: its one job's result answers it, whatever the exit code */ macJob?: boolean; /** Put up by a fresh scheduled run (WorkflowJob.fresh): its session; an answer goes on there (Task.freshCards) */ freshSession?: string; /** The sign-ins Taskdesk itself started after the move from the person's computer (movedsignin.ts): the card's text field takes Claude's code, GitHub finishes by itself */ signIn?: MovedSignIn }
+  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options and send them together (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (web/multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below as suggestions */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; /** questions on the card and their answers (cardqa.ts) */ qa?: CardQuestion[]; answered?: boolean; /** the orchestrator answered it, not the person (they never saw it): the card says "Answered by Dreamshift" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the live view */ browser?: string; /** a passkey OK on a page of another site, opened in-app (approval.ts) */ approval?: Approval; /** Dreamshift checks by itself whether the step worked and then answers the card (cardwatch.ts) */ watch?: CardWatch; proposal?: Proposal; /** A tickbox under the options (a blocked-site card's Report to Dreamshift, siteblock.ts): the person's own click sets it (`card-tick`) */ tick?: { label: string; on: boolean; hint?: string }; /** An agent's issue text for GitHub (bugreport.ts offerDraft): Dreamshift answers its Send (the person's approval) */ report?: string; /** ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet */ deciding?: boolean; /** The agent closed it because it no longer applies (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done: index → queued (waits for the Mac) or running */ mac?: Record<number, { state: 'queued' | 'running'; by: string }>; /** run_on_mac's "Waits for your computer" card: its one job's result answers it, whatever the exit code */ macJob?: boolean; /** Put up by a fresh scheduled run (WorkflowJob.fresh): its session; an answer goes on there (Task.freshCards) */ freshSession?: string; /** The sign-ins Dreamshift itself started after the move from the person's computer (movedsignin.ts): the card's text field takes Claude's code, GitHub finishes by itself */ signIn?: MovedSignIn }
   | { kind: 'done'; summary: string; links: Link[]; media?: string[]; /** questions on the next steps and their answers (cardqa.ts) */ qa?: CardQuestion[]; nextSteps?: NextStep[]; todos?: Todo[]; chosen?: number; /** Remind steps (indices) already set from this card: they are not offered again and a second click makes no second reminder. */ reminded?: number[]; /** Several next steps picked at once (chosen is the first of them). */ chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string }
   | ({ kind: 'orchestrator'; action: 'continue' | 'answer' | 'escalate'; text: string; reason?: string } & StepNoteFields)
   /** `askId`/`index`: the question card and the command on it that this run belongs to. */
@@ -404,7 +404,7 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
    *  names (a split, a merge, the task whose agent did it); `who`: who did it, when it was not the task's own agent. */
   | ({ kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string; url?: string; label?: string; where?: 'local-browser' | 'preview' | 'browser'; title?: string; html?: string; folded?: boolean; /** widget: the shape a whole page shows in (web/widget.ts) */ aspect?: '16:9' | '4:3' | '2:1' | '1:1' } & Partial<ActivityItem>)
   | ({ kind: 'error'; text: string } & NoteFields)
-  /** The printed result of a slash command Taskdesk answers itself (/context, /status, /usage, /todos, /agents; server/slashout.ts). */
+  /** The printed result of a slash command Dreamshift answers itself (/context, /status, /usage, /todos, /agents; server/slashout.ts). */
   | { kind: 'slash'; name: string; text: string }
   /** A message between two tasks' agents: 'out' in the sender's chat, 'in' in the receiver's. */
 );
@@ -750,7 +750,7 @@ function newId(): string {
   }
 }
 
-// Every session id a task of this install ever had (sessionimport.ts leaves them out: they are Taskdesk's own, also
+// Every session id a task of this install ever had (sessionimport.ts leaves them out: they are Dreamshift's own, also
 // after the task moved on to a new session). Newest last, at most 20 000.
 const OWN_SESSIONS = path.join(DATA_DIR, 'own-sessions.json');
 let ownSessions: string[] | null = null;
@@ -1471,7 +1471,7 @@ function syncPlan(taskId: string) {
 /** Whether a card of the task waits for the person: not answered, not closed, not still with the orchestrator. */
 export const hasOpenCard = (taskId: string) => askEvents(taskId).some((e) => e.kind === 'ask' && !e.hidden && !e.answered && !e.closed && !e.deciding);
 
-/** A card Taskdesk itself suggests (a merge, split or move, a bug report, a budget, a level, a security or dictation step),
+/** A card Dreamshift itself suggests (a merge, split or move, a bug report, a budget, a level, a security or dictation step),
  *  not one that holds the agent: a Mac command card (`mac`) waits for the person like a question. */
 export const isSuggestion = (e: { proposal?: Proposal }) => !!e.proposal && e.proposal.kind !== 'mac';
 /** A task takeover card (handover.ts): it is only for the recipient, so it puts the task in nobody's Needs you and
@@ -1479,7 +1479,7 @@ export const isSuggestion = (e: { proposal?: Proposal }) => !!e.proposal && e.pr
 export const isTakeover = (e: ChatEvent): boolean => e.kind === 'ask' && e.proposal?.kind === 'takeover';
 
 /** Whether the task waits on a card of the person (Task.asking): a question card always; a suggestion only once its
- *  agent stopped, so a task whose agent still works stays in Working with "Taskdesk suggests" below its chat. */
+ *  agent stopped, so a task whose agent still works stays in Working with "Dreamshift suggests" below its chat. */
 export function waitsOnCard(taskId: string, working: boolean): boolean {
   return askEvents(taskId).some((e) => (e.kind === 'ask' && !e.hidden && !e.answered && !e.closed && !e.deciding && !isTakeover(e) && (!working || !isSuggestion(e))) || (e.kind === 'stack' && !e.hidden && stackWaits(e)));
 }
@@ -1546,7 +1546,7 @@ function withCurrentActivity(ev: Extract<ChatEvent, { kind: 'activity' }>): Chat
   return { ...out, ...c.item } as unknown as ChatEvent;
 }
 
-/** A status line, an error or a message Taskdesk sent in the person's place: it carries a note item. */
+/** A status line, an error or a message Dreamshift sent in the person's place: it carries a note item. */
 function isNoteInput(e: { kind: string; by?: unknown }): boolean {
   return e.kind === 'status' || e.kind === 'error' || (e.kind === 'user' && e.by === 'system');
 }
@@ -1628,7 +1628,7 @@ export function normalizeEvent(ev: ChatEvent, owner?: string): ChatEvent {
   // the item model have none, and a stored label from older rules (web/toolitem.ts got better since) is not kept. A plan
   // tool stored with an item from before `quiet` gets it too, so no app shows it as a step.
   if (ev.kind === 'tool') return withCurrentItem(ev);
-  // A note of another task's agent from an early version (`by: 'agent'`): Taskdesk's message, as such notes are now.
+  // A note of another task's agent from an early version (`by: 'agent'`): Dreamshift's message, as such notes are now.
   if (ev.kind === 'user' && (ev.by as string) === 'agent') {
     const { fromTask: _t, fromOwner: _o, hop: _h, ...rest } = ev as typeof ev & { fromTask?: string; fromOwner?: string; hop?: number };
     return withCurrentNote({ ...rest, by: 'system' } as ChatEvent);

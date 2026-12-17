@@ -191,7 +191,7 @@ test('claudeSpawnerFor: fits the SDK, only allowed env goes along, tokens move t
   assert.ok(!read('td-task-echo.args').includes('--secrets'));
 });
 
-test('incognito: the box goes to the wrapper; a box only with the incognito modes; no GitHub token and no Taskdesk env in it', async () => {
+test('incognito: the box goes to the wrapper; a box only with the incognito modes; no GitHub token and no Dreamshift env in it', async () => {
   const cmd = runAsCommand(person, 'incognito', ['--version'], { cwd: '/home/user', unit: 'td-task-box1', box: 'task-box1' });
   assert.deepEqual(cmd.args.slice(2), ['start', 'td-alice', 'incognito', 'td-task-box1', '--cwd', '/home/user', '--box', 'task-box1', '--', '--version']);
   assert.throws(() => runAs(person, 'incognito', [], { cwd: '/home/user' }), /needs a box/);
@@ -231,7 +231,7 @@ test('a refusal of the wrapper (exit 2) keeps its reason, and the turn error nam
   assert.equal(wrapperRefusal(err), '--cwd does not exist: /home/td-alice/gone');
   const error = withRefusal('Claude Code process exited with code 2', wrapperRefusal(err));
   assert.equal(error, "Claude Code process exited with code 2: the server's run-as wrapper refused to start it (--cwd does not exist: /home/td-alice/gone).");
-  // Not a bare crash any more: Taskdesk does not try the same refusal again.
+  // Not a bare crash any more: Dreamshift does not try the same refusal again.
   const { crashRetryDelay } = await import('./runner.ts');
   assert.equal(crashRetryDelay('Claude Code process exited with code 2', 1, 2), 30);
   assert.equal(crashRetryDelay(error, 1, 2), null);

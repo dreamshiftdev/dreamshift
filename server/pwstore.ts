@@ -1,4 +1,4 @@
-// Taskdesk's own password manager (docs/passwords.md): vaults of logins, cards and notes that live on this server.
+// Dreamshift's own password manager (docs/passwords.md): vaults of logins, cards and notes that live on this server.
 // The default way to keep website logins; 1Password, Bitwarden and KeePassXC stay as connected managers
 // (pwmanagers.ts), and their vaults can be copied in once or kept in sync.
 //
@@ -61,17 +61,17 @@ export const KIT_OWN: ReadonlySet<string> = new Set(['TASKDESK_KIT_VAULT', 'TASK
 /** Services the kit and the app keep for themselves (kit/lib/secrets.mjs OWN: accounts, backups, Chrome cookies, the
  *  vaults' own keys, the Claude logins the app adds, server/accounts.ts LOCAL_TOKENS): never a secret in a vault. */
 export const OWN_SERVICES: ReadonlySet<string> = KIT_OWN_SERVICES;
-/** A sealed connector's sign-in (connseal.ts): an item in the person's vault that asks, but no key: only Taskdesk
+/** A sealed connector's sign-in (connseal.ts): an item in the person's vault that asks, but no key: only Dreamshift
  *  writes it, no program or agent reads, lists, sets or deletes it. */
 export const CRED_SERVICE = 'taskdesk-connector';
 
-/** Why a secret may not have this name and service, or null. `own`: Taskdesk itself writes a connector's sign-in.
+/** Why a secret may not have this name and service, or null. `own`: Dreamshift itself writes a connector's sign-in.
  *  Every way a secret gets its name runs it (secrets.ts checkName, and putItem for an item from the API), so an item
  *  saved as a password can never pose as one of these. */
 export function reservedSecret(name: string, service: string, own = false): string | null {
   if (service === DEFAULT_SERVICE && KIT_OWN.has(name)) return `${name} is the kit's own and stays on its computer.`;
-  if (OWN_SERVICES.has(service)) return `${service} is Taskdesk's own and stays on its computer.`;
-  if (service === CRED_SERVICE && !own) return `${service} holds connector sign-ins: Taskdesk keeps them (Settings › Connectors).`;
+  if (OWN_SERVICES.has(service)) return `${service} is Dreamshift's own and stays on its computer.`;
+  if (service === CRED_SERVICE && !own) return `${service} holds connector sign-ins: Dreamshift keeps them (Settings › Connectors).`;
   return null;
 }
 /** What the server keeps in the clear about a secret (never its value). */
@@ -308,7 +308,7 @@ const tokenOf = (person: string, slug: string, priv: Buffer) => encodeToken('tas
 /** The person, vault and private key in a vault token, checked against the vault's public key. */
 function keyOfToken(token: string): { person: string; vault: StoredVault; priv: Buffer } {
   const c = decodeToken(token.trim(), 'taskdesk');
-  if (!c || typeof c.p !== 'string' || typeof c.v !== 'string' || typeof c.k !== 'string') throw new Error('Not a Taskdesk vault token.');
+  if (!c || typeof c.p !== 'string' || typeof c.v !== 'string' || typeof c.k !== 'string') throw new Error('Not a Dreamshift vault token.');
   // Tokens made before the padding may hold 31 bytes.
   const priv = key32(Buffer.from(c.k, 'base64url'));
   const vault = c.p && !/^[a-z0-9][a-z0-9-]{0,62}$/.test(c.p) ? null : SLUG.test(c.v) ? read(c.p, c.v) : null;
@@ -388,7 +388,7 @@ export function cleanPasskey(v: unknown): Passkey {
   return { v: 1, rpId, credentialId: b('credentialId', 16, 1366), userHandle: b('userHandle', 1, 86), userName, ...(display ? { userDisplayName: display } : {}), key, alg: -7, createdAt: typeof o.createdAt === 'number' ? o.createdAt : Date.now() };
 }
 
-/** A secret's metadata as given (name, service; a check or a use only from Taskdesk itself), merged into what it had. */
+/** A secret's metadata as given (name, service; a check or a use only from Dreamshift itself), merged into what it had. */
 function cleanSecretMeta(v: unknown, had?: SecretMeta, own = false): SecretMeta {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   const name = typeof o.name === 'string' ? o.name.trim() : had?.name;
@@ -1012,7 +1012,7 @@ export function importItems(person: string, slug: unknown, items: ImportedItem[]
 
 // ---------- copying in a connected vault ----------
 
-/** Copies every login of a connected free vault (1Password, Bitwarden, KeePassXC on this server) into a Taskdesk
+/** Copies every login of a connected free vault (1Password, Bitwarden, KeePassXC on this server) into a Dreamshift
  *  vault; `sync` copies it again every few hours. Only free connected vaults: an on-request or item vault has no
  *  token here, so it is imported from a file instead. */
 export async function copyConnected(person: string, from: unknown, to: unknown, sync: boolean): Promise<{ added: number; updated: number; failed: number }> {
@@ -1105,10 +1105,10 @@ function itemOf(token: string, id: string) {
   return { person, vault, priv, it };
 }
 
-/** Taskdesk's own vaults as a password manager: the token is the vault's key, the scope its name. */
+/** Dreamshift's own vaults as a password manager: the token is the vault's key, the scope its name. */
 export const taskdeskManager: Manager = {
   id: 'taskdesk',
-  label: 'Taskdesk',
+  label: 'Dreamshift',
   async listItems(token) {
     const { person, vault, priv } = keyOfToken(token);
     return indexOf(person, vault, priv);
@@ -1211,11 +1211,11 @@ export function noteSecret(person: string, slug: string, id: string, patch: { la
   write(person, v);
 }
 
-// ---------- agents (login_change on a Taskdesk vault) ----------
+// ---------- agents (login_change on a Dreamshift vault) ----------
 
 export const isOwnVault = (person: string, slug: unknown) => typeof slug === 'string' && SLUG.test(slug) && !!read(person, slug);
 
-/** An agent's change in a Taskdesk vault, made at once: nothing is lost (a change keeps the old values in the
+/** An agent's change in a Dreamshift vault, made at once: nothing is lost (a change keeps the old values in the
  *  history, a delete goes to the archive) and nothing is shown (the agent gets the item id, never a secret). So it
  *  needs no approval; the task's activity row tells the person. A move goes only out of a free vault (the server can
  *  read only those) and never into a less protected one. */

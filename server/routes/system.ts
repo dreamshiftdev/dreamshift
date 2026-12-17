@@ -125,7 +125,7 @@ const gbText = (b: number) => `${(b / GB).toFixed(1)} GB`;
 /** What is near its limit, in words for the fix prompt. */
 function systemProblems(s: SystemStatus): string[] {
   const out: string[] = [];
-  if (s.saveError) out.push(`the disk is full and Taskdesk cannot save (${s.saveError})`);
+  if (s.saveError) out.push(`the disk is full and Dreamshift cannot save (${s.saveError})`);
   else if (s.low) out.push(`the disk is almost full (${gbText(s.free)} free of ${gbText(s.total)})`);
   if (s.memLow) out.push(`memory is almost full (${gbText(s.memUsed)} of ${gbText(s.memTotal)} used)`);
   if (s.cpuHigh) out.push(`the CPU is at ${s.cpuAvg}% on average over the last minute`);
@@ -304,7 +304,7 @@ export function register(router: Router) {
         if (size > 30 * 1024 * 1024) return json(res, 413, { error: 'The recording is too long.' });
         chunks.push(chunk as Buffer);
       }
-      if (!dictationStatus(ctx.person).installed) return json(res, 503, { error: 'Speech to text is not set up on this Taskdesk.' });
+      if (!dictationStatus(ctx.person).installed) return json(res, 503, { error: 'Speech to text is not set up on this Dreamshift.' });
       if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Voice).' });
       try {
         // `before`/`after`: the box's text around the cursor (dictation into a box), for the clean-up.
@@ -356,7 +356,7 @@ export function register(router: Router) {
       if (!p) return json(res, 200, { ...cloudField, person: null, name: userName(), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, ...chatStepsMe(), caps: capsFor(ctx) });
       return json(res, 200, { ...cloudField, person: p.id, name: p.name, admin: p.admin, avatar: avatarUrl(p.id), multiplayer: true, addsAccounts: true, people: withAvatars(publicPeople()), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, ...chatStepsMe(), caps: capsFor(ctx) });
     }
-    // Multiplayer: who is on this Taskdesk (names and colors for owners and authors); single-user: nobody.
+    // Multiplayer: who is on this Dreamshift (names and colors for owners and authors); single-user: nobody.
     if (parts[1] === 'people' && parts.length === 2 && method === 'GET') {
       return json(res, 200, isMultiplayer() ? withAvatars(listPeople().map((p) => ({ id: p.id, name: p.name, ...(p.color ? { color: p.color } : {}) }))) : []);
     }

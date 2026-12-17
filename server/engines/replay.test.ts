@@ -217,7 +217,7 @@ test('claude: live SDK envelope events (message_*, status, rate_limit_event, com
   assert.equal(msgs[0].text, 'Envelope ok.');
 });
 
-test('codex exec: the hook-trust warning Taskdesk causes makes no row; other error items stay red', () => {
+test('codex exec: the hook-trust warning Dreamshift causes makes no row; other error items stay red', () => {
   const r = replayFile(codexAdapter, path.join(FIXTURES_DIR, 'codex', 'exec-hook-trust.ndjson'), 'completed');
   const errors = [...r.finalItems.values()].filter((i) => i.type === 'error');
   assert.deepEqual(errors.map((e) => (e as { text?: string }).text), ['Model metadata for gpt-x not found.']);

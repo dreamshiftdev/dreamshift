@@ -1,7 +1,7 @@
-// Which models a person can run: the setup check (/api/setup `models`) and the provider of a new task. Taskdesk works
+// Which models a person can run: the setup check (/api/setup `models`) and the provider of a new task. Dreamshift works
 // without a Claude account too: Codex, OpenRouter, local models (Ollama, LM Studio) or any Anthropic-compatible
 // endpoint each count, and Google Antigravity. Claude runs on the Claude Code binary, which must be installed (no Claude login
-// needed); OpenRouter, local models and custom endpoints run on it too, or on Taskdesk's own agent loop without it (ownLoop).
+// needed); OpenRouter, local models and custom endpoints run on it too, or on Dreamshift's own agent loop without it (ownLoop).
 import fs from 'node:fs';
 import { execFile, execFileSync } from 'node:child_process';
 import { claudeConfigured } from './accounts.ts';
@@ -87,7 +87,7 @@ export const hasApiKey = (p: Provider, person: string | null) => !!readSharedKey
 /** Is this provider one of the person's subscriptions (Claude, ChatGPT plan, Google plan; fallback.ts)? */
 export const subscriptionOf = (p: Provider, person: string | null) => isSubscription(p, hasApiKey(p, person));
 
-/** May Taskdesk move a task to this provider by itself (the person's switch per account; default: subscriptions auto, the rest ask first)? */
+/** May Dreamshift move a task to this provider by itself (the person's switch per account; default: subscriptions auto, the rest ask first)? */
 export const switchModeFor = (p: Provider, person: string | null, providers: Provider[] = listProviders()): SwitchMode => {
   const fb = getSettings(person).fallback;
   const head = headIdOf(p.id, providers);
@@ -157,7 +157,7 @@ export function providersInOrder(person: string | null, providers: Provider[] = 
   return expanded.map((id) => byId.get(id)!);
 }
 
-/** The providers Taskdesk may move a task to by itself (switch `auto`), in the person's order. Not checked for readiness. */
+/** The providers Dreamshift may move a task to by itself (switch `auto`), in the person's order. Not checked for readiness. */
 export function subscriptionsFor(person: string | null, providers: Provider[] = listProviders()): Provider[] {
   return providersInOrder(person, providers).filter((a) => autoSwitchOf(a, person, providers));
 }

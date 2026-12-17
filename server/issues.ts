@@ -3,7 +3,7 @@ import { applyDueFields } from './duefields.ts';
 // One file for the whole server, <data>/issues.json: every issue, the groups and the labels. Before it each person had
 // their own to-do file (<data>/todos.json, <data>/people/<id>/todos.json); `migrate` moves them in once and keeps the old
 // files. An issue has a status (backlog → done), a priority, labels, a due date with reminders (todos.ts sends them),
-// a group and who does it: nobody yet, a person, or an agent (then `agentTask` is its Taskdesk task). Groups are the
+// a group and who does it: nobody yet, a person, or an agent (then `agentTask` is its Dreamshift task). Groups are the
 // projects: one key each (TD, LIN), shared with everyone of the server or private to one person; a Bot's company is a
 // group too (`ensureGroup`). A task a person starts gets its own issue, owned by its agent (`issueForTask`), and the
 // issue follows its task: title, Done with report_done or Archive (`syncFromTask`). The old to-do calls (/api/todos,
@@ -49,11 +49,11 @@ export type Issue = {
   taskId?: string | null;
   /** The task an agent does it in. */
   agentTask?: string | null;
-  /** Made for a task by Taskdesk: its title follows the task's until someone renames it. */
+  /** Made for a task by Dreamshift: its title follows the task's until someone renames it. */
   auto?: boolean;
   /** Its place in a board column (smaller first); new ones go on top. */
   order: number;
-  /** Where it came from outside Taskdesk (the imports, server/issueimport.ts): one id per source, its link, and the
+  /** Where it came from outside Dreamshift (the imports, server/issueimport.ts): one id per source, its link, and the
    *  status it had there at the last import (`state`), so a run again follows only what changed there. */
   ext?: IssueExt;
   /** A to-do of a done card (report_done's `open_todos`): its task, the card (event id) and its place on it. Ticking
@@ -708,7 +708,7 @@ export function issuesDone(taskId: string) {
   for (const i of done) pushToCard(i);
 }
 
-/** Keeps the issues in step with their task: the title of an issue Taskdesk made, Done on Archive, the folder's group,
+/** Keeps the issues in step with their task: the title of an issue Dreamshift made, Done on Archive, the folder's group,
  *  and what happens when the task goes away. */
 export function syncFromTask(task: Task) {
   const f = load();
@@ -746,7 +746,7 @@ export function syncFromTask(task: Task) {
   for (const i of pushed) pushToCard(i);
 }
 
-/** The task is gone: an issue Taskdesk made for it goes too; one handed to it goes back to the list, undone. */
+/** The task is gone: an issue Dreamshift made for it goes too; one handed to it goes back to the list, undone. */
 export function taskGone(taskId: string) {
   const f = load();
   let changed = false;

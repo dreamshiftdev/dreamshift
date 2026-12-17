@@ -9,10 +9,10 @@ import { DATA_DIR } from './store.ts';
 
 export type StepId = 'hello' | 'use' | 'model' | 'github' | 'computer' | 'access' | 'intro';
 /** Every step the tour knows, in the setup wizard's order (web/setupflow.ts, docs/setup-flow.md): the person's name and
- *  how they use Taskdesk (one screen in the app: hello + use; the setup session picks its items by that), then the AI
+ *  how they use Dreamshift (one screen in the app: hello + use; the setup session picks its items by that), then the AI
  *  setup. (The app's keyboard practice comes before them and is no step here: an agent cannot do it for the person. An old tour file that still names a `practice` step reads without it, `loadTour`.) */
 export const ALL_STEPS: StepId[] = ['hello', 'use', 'model', 'github', 'computer', 'access', 'intro'];
-/** Steps the tour had once and no longer has. 'install' ("Install what Taskdesk needs") is gone: Claude Code installs on
+/** Steps the tour had once and no longer has. 'install' ("Install what Dreamshift needs") is gone: Claude Code installs on
  *  the AI account step when the person picks Claude, the GitHub CLI on the GitHub step. An agent that still posts one
  *  gets the tour back unchanged with a note (`retiredNote`), never an error; a tour file or an app's list that names
  *  one reads without it. */
@@ -62,7 +62,7 @@ export function cleanSteps(v: unknown, mac: boolean, server = false): StepId[] |
 
 export const TITLES: Record<StepId, string> = {
   hello: 'Your name',
-  use: 'How you use Taskdesk',
+  use: 'How you use Dreamshift',
   model: 'Connect your AI account (Claude, ChatGPT, Google Gemini, OpenRouter or a local model)',
   github: 'GitHub (optional)',
   computer: 'Computer use on this computer (optional)',
@@ -72,7 +72,7 @@ export const TITLES: Record<StepId, string> = {
 
 /** For agents: which calls do a step (besides `POST /api/onboarding`). */
 export const HOW: Record<StepId, string> = {
-  hello: 'POST /api/onboarding {step: "hello", action: "done", value: "<first name>"} saves the name (as POST /api/settings {name}). Skip keeps the name Taskdesk has.',
+  hello: 'POST /api/onboarding {step: "hello", action: "done", value: "<first name>"} saves the name (as POST /api/settings {name}). Skip keeps the name Dreamshift has.',
   use: 'POST /api/onboarding {step: "use", action: "done", value: {everyday: true, dev: true}}: dev sets Settings › App › Developer tools (POST /api/settings {features: {developer}}). Skip leaves it automatic.',
   model:
     'Connect a model first: Claude (on a computer it needs Claude Code: GET /api/install says whether it is there, POST /api/install {only: ["claude"]} installs it, no admin rights; then `claude auth login` in a terminal, or on a server POST /api/accounts/add), or another provider (GET /api/providers, POST /api/providers {kind, key?, baseUrl?}). GET /api/setup says models.ready. Then {step: "model", action: "done"}; it is refused while no model is ready. Skip marks the setup item "model" as Later.',
@@ -149,7 +149,7 @@ export function usesOf(v: unknown): { everyday: boolean; dev: boolean } | null {
   return u && (u.everyday || u.dev) ? u : null;
 }
 
-/** The tour's answer to "How will you use Taskdesk?" as Settings › App › Developer tools: true or false when the 'use'
+/** The tour's answer to "How will you use Dreamshift?" as Settings › App › Developer tools: true or false when the 'use'
  *  step was answered (done with a readable value), undefined when it was skipped or is still open. settings.ts reads it
  *  when the person's settings have no Developer switch yet, so the setup task never asks the same question again. */
 export function tourDeveloper(t: Tour): boolean | undefined {

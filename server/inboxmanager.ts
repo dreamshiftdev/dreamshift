@@ -11,7 +11,7 @@
 //
 // No conversation gets a session of its own any more unless the person opens one (its first message in the chat view next to the conversation): the
 // thread's `task`. A conversation with such a chat still gets its Send through that chat; everything else that used to
-// start a session per conversation (Draft it for me, a Send on a channel Taskdesk cannot send in code, a style study)
+// start a session per conversation (Draft it for me, a Send on a channel Dreamshift cannot send in code, a style study)
 // goes to the manager.
 //
 // Its task is an Inbox task (`channel: 'inbox'`, hidden from the task lists, no push, no orchestrator, no cards) whose id
@@ -93,7 +93,7 @@ export function roundLine(t: Pick<InboxThread, 'id' | 'subject' | 'people' | 'st
 /** The round's message. Pure. */
 export function roundText(threads: Pick<InboxThread, 'id' | 'subject' | 'people' | 'state' | 'source'>[], channelOf: (source: string) => string | undefined): string {
   return [
-    `[Taskdesk Inbox: a round of ${threads.length} conversation${threads.length === 1 ? '' : 's'} with new messages.] Work through each as your instructions say (read, sort, summary, a draft where it makes sense), then one line each here.`,
+    `[Dreamshift Inbox: a round of ${threads.length} conversation${threads.length === 1 ? '' : 's'} with new messages.] Work through each as your instructions say (read, sort, summary, a draft where it makes sense), then one line each here.`,
     ...threads.map((t) => roundLine(t, channelOf(t.source))),
   ].join('\n');
 }

@@ -189,7 +189,7 @@ test('checkWatches: after a handover the command never runs as the new owner', a
   assert.equal(ok.done.length, 1);
 });
 
-// ---- Derived watches: cards without `watch` that wait for a step Taskdesk can check ----
+// ---- Derived watches: cards without `watch` that wait for a step Dreamshift can check ----
 
 const card = (over: Partial<Parameters<typeof deriveWatch>[0]> = {}) => ({ question: 'Run this', links: [], commands: [], ...over });
 
@@ -218,7 +218,7 @@ test('deriveWatch: a secret command, connector and provider sign-ins, sign-in li
   assert.deepEqual(deriveWatch(card({ commands: [{ command: 'taskdesk login linear' }] }), { server: true })?.connectors, ['linear']);
   // Where nothing reads connector states (a computer for one person): no connector watch.
   assert.equal(deriveWatch(card({ commands: [{ command: 'taskdesk login linear' }] }), { server: true, connectors: false }), null);
-  // Providers: by a non-Taskdesk command or a link to Settings › AI providers, not by sign-in words alone.
+  // Providers: by a non-Dreamshift command or a link to Settings › AI providers, not by sign-in words alone.
   assert.equal(deriveWatch(card({ commands: [{ command: 'codex login' }] }), { server: false })?.providers, true);
   assert.equal(deriveWatch(card({ question: 'Set it up', links: [{ label: 'AI providers', url: '#/settings/accounts' }] }), { server: false })?.providers, true);
   assert.equal(deriveWatch(card({ question: 'Sign in to OpenAI Codex' }), { server: false, connectors: false }), null);

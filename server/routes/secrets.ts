@@ -54,7 +54,7 @@ export type SecretRow = {
   lastUse?: { at: number; by: string; task?: string; taskTitle?: string };
   usedBy: { kind: string; label: string; to: string; id?: string }[];
   checkable: boolean;
-  /** Taskdesk itself uses it (a provider, voice, a messenger) and cannot open it at this level. */
+  /** Dreamshift itself uses it (a provider, voice, a messenger) and cannot open it at this level. */
   serverCannot?: true;
   from?: string;
   /** The move found another value for it in an older store (`from`): the person picks one (a new value settles it). */
@@ -104,7 +104,7 @@ export async function rowsOf(person: string): Promise<SecretRow[]> {
 
 /** The shared count of what needs the person (Passwords, Secrets, Connectors), each thing once: a connector that broke
  *  (also for a key it misses) counts under Connectors; a secret counts when it needs the person itself (its check
- *  failed, Taskdesk uses it at a level it cannot open, or the move found another value for it) and no broken connector counts it already. */
+ *  failed, Dreamshift uses it at a level it cannot open, or the move found another value for it) and no broken connector counts it already. */
 export async function needsOf(person: string): Promise<{ secrets: number; connectors: number; total: number }> {
   const rows = await rowsOf(person).catch(() => [] as SecretRow[]);
   const broken = new Set((lastLogins(person)?.broken ?? []).filter((b) => b.kind === 'connector').map((b) => b.name));

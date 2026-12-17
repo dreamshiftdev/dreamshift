@@ -5,8 +5,8 @@
 //     (ws://127.0.0.1:<random port>/devtools/browser/<token>; Host checked, no Origin allowed) and a 0600 Unix socket;
 //   - the live view in the web UI (WebSocket /browser/<profile> on the service's own port, behind the Host/Origin checks
 //     and a one-time ticket from the API), where the person clicks, types, pastes keys and signs in;
-//   - "Send login to server": cookies and local storage of one site from the Mac's Taskdesk Chrome profile.
-// Optional: the Mac's Taskdesk Chrome profile, when the person shares it over an SSH reverse tunnel to a Unix socket
+//   - "Send login to server": cookies and local storage of one site from the Mac's Dreamshift Chrome profile.
+// Optional: the Mac's Dreamshift Chrome profile, when the person shares it over an SSH reverse tunnel to a Unix socket
 // (macbrowser.ts starts it on the Mac). Agents reach it as `browser_mac` through the same loopback endpoint.
 // Nothing here logs typed text, pasted keys, cookie values or storage values.
 import { hide, suggestFor } from './browserhistory.ts';
@@ -173,10 +173,10 @@ export class ServerBrowser {
       '--disable-smooth-scrolling',
       // navigator.webdriver stays false, as in a normal Chrome (bot checks look at it).
       '--disable-blink-features=AutomationControlled',
-      // Lets Taskdesk load its live video extension over the pipe (livevideo.ts; Chrome ignores --load-extension).
+      // Lets Dreamshift load its live video extension over the pipe (livevideo.ts; Chrome ignores --load-extension).
       // Agents cannot use it: cdpmux.ts refuses Extensions.* from them.
       '--enable-unsafe-extension-debugging',
-      // The live view's video: Taskdesk's own extension may capture the viewed tab without a click (livevideo.ts).
+      // The live view's video: Dreamshift's own extension may capture the viewed tab without a click (livevideo.ts).
       ...liveVideoArgs(),
       ...(this.version ? [`--user-agent=${desktopUA(this.version)}`] : []),
       // Where the browser appears to be: a proxy (VPN exit), language (browsernet.ts).
@@ -509,7 +509,7 @@ function attachAgent(ws: WebSocket, getMux: () => CdpMux | null) {
 }
 
 /** Pipes a WebSocket to the Mac's Chrome over the tunnel's Unix socket (a real DevTools endpoint: one connection each). */
-/** Agents' plain DevTools pipes to the shared Taskdesk Chrome profile (the tunnel), and whose they are. Nothing on them
+/** Agents' plain DevTools pipes to the shared Dreamshift Chrome profile (the tunnel), and whose they are. Nothing on them
  *  is scrubbed, so they end when that person's Chrome extension connects: login fills go through the extension then
  *  (chromebridge.ts), and an older pipe must not see the values. */
 const tunnelAgents = new Map<WebSocket, string>();
@@ -526,7 +526,7 @@ async function attachMac(ws: WebSocket, sock: string, person: PersonId | null = 
   const early: string[] = [];
   // The agents' rules on the person's Chrome (macrules.ts): no file:, chrome: or extension pages, no local files, no
   // download folder, never its window to the front, and never a session on an extension's worker or page (a password
-  // manager's, Taskdesk's own: MacTunnelGuard). A second connection of the tunnel's own (`watch`, target discovery)
+  // manager's, Dreamshift's own: MacTunnelGuard). A second connection of the tunnel's own (`watch`, target discovery)
   // knows every target's url; an attach waits for its answer, so the messages go in order, each after the one before.
   const guard = new MacTunnelGuard();
   let watch: CdpCaller | null = null;
@@ -726,7 +726,7 @@ type Viewer = {
 };
 /** A question of a page (Page.javascriptDialogOpening) that holds it until someone answers. */
 type PageDialog = { id: string; session: string; type: 'alert' | 'confirm' | 'prompt' | 'beforeunload'; message: string; url: string; defaultPrompt: string };
-/** How long after Taskdesk's own reload (the phone layout) the page's "Leave site?" gets Stay without asking. */
+/** How long after Dreamshift's own reload (the phone layout) the page's "Leave site?" gets Stay without asking. */
 const QUIET_LEAVE_MS = 3_000;
 /** A page's question text and a prompt's answer: at most this long. */
 const DIALOG_TEXT_MAX = 2_000;
@@ -739,7 +739,7 @@ export function dialogView(d: PageDialog) {
   } catch {}
   return { id: d.id, type: d.type, message: d.type === 'beforeunload' ? '' : d.message, origin, defaultPrompt: d.type === 'prompt' ? d.defaultPrompt : '' };
 }
-/** Frames on their way to a viewer that confirms them: the link's buffers (the Taskdesk network, TCP) never fill with old pictures. */
+/** Frames on their way to a viewer that confirms them: the link's buffers (the Dreamshift network, TCP) never fill with old pictures. */
 const FRAMES_IN_FLIGHT = 2;
 /** A viewer gets the next frame only when less than this is still on its way (one frame in flight, little lag). */
 const FRAME_BUFFER = 48_000;
@@ -1029,7 +1029,7 @@ export class LiveView {
   /** Steps waiting for the page's answer (a navigation held by "Leave site?"): they end when a question opens. */
   private dialogWaiters = new Set<() => void>();
   /**
-   * Taskdesk itself reloads this session (the phone layout): its "Leave site?" until then is answered Stay, the text
+   * Dreamshift itself reloads this session (the phone layout): its "Leave site?" until then is answered Stay, the text
    * stays. A time, since Page.reload answers before the page asks.
    */
   private quietLeave: { session: string; until: number } | null = null;
@@ -1646,7 +1646,7 @@ export class LiveView {
     const w = v?.picW ?? this.lastFrame?.w ?? this.metaW;
     return this.cssW > 0 && w > 0 ? this.cssW / w : 1 / this.scale;
   }
-  /** The file input that asked for files (headless Chrome shows no dialog; Taskdesk asks the viewers instead). */
+  /** The file input that asked for files (headless Chrome shows no dialog; Dreamshift asks the viewers instead). */
   private chooser: { session: string; backendNodeId: number; multiple: boolean; accept: string } | null = null;
   /**
    * How Chrome maps input points in the phone layout right now (clientX / x sent). After some tab switches Chrome
@@ -1981,7 +1981,7 @@ export class LiveView {
   /** The viewed page asks a question that holds it (Page.javascriptDialogOpening). */
   private openDialog(session: string, params: any) {
     const type: PageDialog['type'] = ['alert', 'confirm', 'prompt', 'beforeunload'].includes(params?.type) ? params.type : 'alert';
-    // Taskdesk's own reload (the phone layout) on a page with unsaved text: Stay, the text stays, nobody is asked.
+    // Dreamshift's own reload (the phone layout) on a page with unsaved text: Stay, the text stays, nobody is asked.
     const quiet = this.quietLeave;
     if (quiet && (quiet.session !== session || Date.now() > quiet.until)) this.quietLeave = null;
     if (type === 'beforeunload' && quiet?.session === session && Date.now() <= quiet.until) {
@@ -2546,7 +2546,7 @@ export async function importLogin(mux: CdpMux, body: ImportBody): Promise<Import
   // browser and IP, and here they only make the site's check loop (the server earns its own, cfsolve.ts).
   const cookies = cookiesForSite(raw, site).filter((c) => !isCloudflareCookie(c.name));
   const storage = storageForSite(Array.isArray(body.storage) ? (body.storage as StorageEntry[]) : [], site);
-  if (!cookies.length && !storage.length) throw new Error(`Nothing for ${site} came along: sign in to ${site} first (the Taskdesk Chrome on the Mac, or the Taskdesk app on the phone), then send again.`);
+  if (!cookies.length && !storage.length) throw new Error(`Nothing for ${site} came along: sign in to ${site} first (the Dreamshift Chrome on the Mac, or the Dreamshift app on the phone), then send again.`);
   const { client, cdp } = await mux.caller();
   try {
     if (cookies.length) {
@@ -3448,7 +3448,7 @@ export async function importInto(profile: string, body: ImportBody): Promise<Imp
   return importLogin(mux, body);
 }
 
-/** Taskdesk's own connection to a person's server browser (googlesignin.ts drives Google's sign-in pages in it);
+/** Dreamshift's own connection to a person's server browser (googlesignin.ts drives Google's sign-in pages in it);
  *  null when the person has no profile. Starts the browser when it is not running. */
 export async function personCaller(person: PersonId | null): Promise<{ cdp: CdpCaller; close: () => void } | null> {
   const name = profileFor(person);
@@ -3594,7 +3594,7 @@ export function setSensitive(ctx: Ctx | undefined, change: { sites?: unknown }) 
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Website logins (sitelogins.ts): the agent's own tab, and Taskdesk typing a login into it (loginfill.ts).
+// Website logins (sitelogins.ts): the agent's own tab, and Dreamshift typing a login into it (loginfill.ts).
 
 /** `where`: the server browser (default) or the person's own Chrome on their computer (the extension bridge; then
  *  `profile` is the bridge's person and `taskId` the task whose browser_mac connection holds the tab). `at`: when the
@@ -3655,10 +3655,10 @@ export async function fillCardIn(profile: string, targetId: string, req: CardReq
   }
 }
 
-/** Why Taskdesk does not fill into the Taskdesk Chrome profile shared over the SSH tunnel (macbrowser.ts): an agent's
+/** Why Dreamshift does not fill into the Dreamshift Chrome profile shared over the SSH tunnel (macbrowser.ts): an agent's
  *  browser_mac there is a plain DevTools connection to that Chrome, with no scrub and no tabs per task. */
 export const TUNNEL_NO_FILL =
-  "Taskdesk fills logins on the computer only in Chrome connected with the Taskdesk extension (Settings › Agent browser › Your Chrome). The Chrome profile shared over the tunnel cannot keep the password from agents, so nothing is filled there. Connect Chrome with the extension, or sign in in the server browser.";
+  "Dreamshift fills logins on the computer only in Chrome connected with the Dreamshift extension (Settings › Agent browser › Your Chrome). The Chrome profile shared over the tunnel cannot keep the password from agents, so nothing is filled there. Connect Chrome with the extension, or sign in in the server browser.";
 
 /**
  * The task's tab for login_fill / login_otp / card_fill: `where` "server" (the server browser), "computer" (the
@@ -3674,7 +3674,7 @@ export async function loginTab(person: PersonId | null, taskId: string, hint?: s
     const t = await bridgeTaskTab(key, taskId, hint).catch(() => null);
     if (t) computer = { profile: key ?? '', targetId: t.targetId, url: t.url, title: t.title, where: 'computer', taskId, at: t.at };
   } else if (where === 'computer' || !server) {
-    // The shared Taskdesk profile: refused (TUNNEL_NO_FILL). Asked for the computer with nothing connected: say so.
+    // The shared Dreamshift profile: refused (TUNNEL_NO_FILL). Asked for the computer with nothing connected: say so.
     if ((await macOnline(key)).online) throw new Error(TUNNEL_NO_FILL);
     if (where === 'computer') throw new Error('Chrome on the computer is not connected (Settings › Agent browser › Your Chrome).');
   }

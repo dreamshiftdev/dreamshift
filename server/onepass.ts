@@ -17,7 +17,7 @@ export type ItemMeta = { id: string; title: string; hosts: string[]; user?: stri
 /** The secrets of one item: memory only. `otp` is the otpauth URI or base32 secret of its one-time-password field. */
 export type ItemSecrets = { username?: string; password?: string; otp?: string };
 
-/** Taskdesk's id for a vault (file names, the sealed token's AAD): "Server Prod (Freigabe)" → server-prod-freigabe, "Privat · geschützt" → privat-geschutzt. */
+/** Dreamshift's id for a vault (file names, the sealed token's AAD): "Server Prod (Freigabe)" → server-prod-freigabe, "Privat · geschützt" → privat-geschutzt. */
 export const slugOf = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'vault';
 /** Whether a vault set up as `had` is the one named `name` again, not another whose name only gives the same id
  *  (every name in Cyrillic, Japanese, … gives "vault"). Pure. */

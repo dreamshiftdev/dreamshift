@@ -8,14 +8,14 @@ import { isServer } from './mode.ts';
 
 const DROP = /^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_AGENT_SDK_|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_AUTOCOMPACT|CLAUDE_PREVIEW|ANTHROPIC_BASE_URL|MCP_|USE_LOCAL_OAUTH|USE_STAGING_OAUTH|AI_AGENT|DISABLE_MICROCOMPACT|DISABLE_AUTOUPDATER|API_TIMEOUT_MS|BAGGAGE|TASKDESK_SECRET_|TASKDESK_ACCOUNT_|TASKDESK_(?:ADMIN_)?SOCKET$)/i;
 
-/** Taskdesk's own tools on this computer (the GitHub CLI the welcome tour installs, installer.ts; the Mac's Touch ID
+/** Dreamshift's own tools on this computer (the GitHub CLI the welcome tour installs, installer.ts; the Mac's Touch ID
  *  helpers): on the PATH of every session, terminal and command through cleanEnv. `TASKDESK_TOOLS` for a test instance. */
 export const TOOLS_DIR = () => process.env.TASKDESK_TOOLS || `${os.homedir()}/.taskdesk/bin`;
 
 /** The system folders a server's PATH puts first. */
 const SERVER_SYSTEM_BINS = ['/usr/local/bin', '/usr/bin', '/bin'];
 
-/** The folder of the Node that runs this service, when it is not one of the system folders (#3429). Taskdesk's own
+/** The folder of the Node that runs this service, when it is not one of the system folders (#3429). Dreamshift's own
  *  `.ts` launchers (codexas.ts, codexlocal.ts: `#!/usr/bin/env node`) must find this Node, not an older one or one
  *  without TypeScript support in /usr/bin. A server set up with install-server.sh runs /usr/bin/node: nothing changes. */
 export function serviceNodeDir(execPath = process.execPath): string[] {
@@ -29,7 +29,7 @@ export function cleanEnv(extra: Record<string, string> = {}): Record<string, str
   if (process.platform === 'win32') {
     // Windows hands its folders out under `Path`, and the code reads `PATH` (a child that gets both names gets the
     // first one in the block only, so the second would be dead weight). `;` is the separator here, and the folders a
-    // Mac or a server puts in front of a session's PATH do not exist on Windows — only Taskdesk's own tools (the
+    // Mac or a server puts in front of a session's PATH do not exist on Windows — only Dreamshift's own tools (the
     // pinned gh) and the machine's own PATH, tools first.
     const own = env.PATH ?? env.Path ?? '';
     delete env.Path;
@@ -39,7 +39,7 @@ export function cleanEnv(extra: Record<string, string> = {}): Record<string, str
   const home = os.homedir();
   env.PATH = isServer()
     ? [`${home}/.local/bin`, ...serviceNodeDir(), ...SERVER_SYSTEM_BINS, env.PATH ?? ''].filter(Boolean).join(':')
-    : // Taskdesk's own tools (the pinned gh) last: only a fallback when the person has none of their own.
+    : // Dreamshift's own tools (the pinned gh) last: only a fallback when the person has none of their own.
       [`${home}/.local/bin`, '/opt/homebrew/bin', '/usr/local/bin', env.PATH ?? '/usr/bin:/bin', TOOLS_DIR()].join(':');
   return { ...env, ...extra };
 }
