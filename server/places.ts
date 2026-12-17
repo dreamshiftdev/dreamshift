@@ -484,7 +484,6 @@ export async function fetchFiles(p: Place, files: string[], taskId: string, pers
     files.map(
       (f) =>
         new Promise<string>((resolve) => {
-          if (fs.existsSync(f)) return resolve(f);
           // The name is taken before the copy starts: files of one name are copied at the same time.
           let to: string;
           try {
