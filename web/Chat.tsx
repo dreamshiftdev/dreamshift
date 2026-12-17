@@ -1863,10 +1863,15 @@ export function Chat(props: {
   // Text that was not sent comes back into the box (keepDraft in App.tsx), in front of what was typed since.
   const openComposerRef = useRef(props.onOpenComposer);
   openComposerRef.current = props.onOpenComposer;
+  const restoreMessageRef = useRef<(raw: string) => void>(() => {});
   useEffect(() => {
     const on = (e: Event) => {
-      const d = (e as CustomEvent).detail as { taskId: string; text: string };
+      const d = (e as CustomEvent).detail as { taskId: string; text: string; message?: boolean };
       if (d?.taskId !== task.id || !d.text) return;
+      if (d.message) {
+        restoreMessageRef.current(d.text);
+        return;
+      }
       setDraft((cur) => (cur.includes(d.text) ? cur : cur.trim() ? `${d.text}\n\n${cur}` : d.text));
       openComposerRef.current(); // the box opens again, so the text is in view
     };
@@ -2354,6 +2359,7 @@ export function Chat(props: {
     if (text) setDraft((cur) => (cur.trim() ? `${text}\n\n${cur}` : text));
     onOpenComposer();
   };
+  restoreMessageRef.current = restoreMessage;
   // Edit a queued message (like Claude's desktop app): it leaves the queue and comes back into the reply box.
   const editQueued = async (ev: Extract<ChatEvent, { kind: "user" }>) => {
     if (ev.local) {
