@@ -114,7 +114,7 @@ import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoning
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
 import { blocksReloginProvider, codexReloginTargets, reloginRunner, requestCodexRelogin } from './relogin.ts';
-import { LimitBook, byRoom, cappedUntil, exhaustedUntil, limitMarkOf, limitNote, moveUpTarget, walkOrder, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
+import { LimitBook, firstLive, replacementsFor, byRoom, cappedUntil, exhaustedUntil, limitMarkOf, limitNote, moveUpTarget, walkOrder, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
 import { autoSwitchOf, looksReady, providersInOrder, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
   type ChatEvent,
@@ -5787,9 +5787,16 @@ async function settleTurn(taskId: string, run: Run) {
   }
   // The task's provider was removed in Settings (providerOf): a setup state, not a Taskdesk bug (#1369). Plain
   // hint like a task without a model; the task waits (no error state, no retry, no report offer) until the person
-  // picks another model. Never moved by itself (resumeOnFallback skips a removed provider).
+  // picks another model, unless a close replacement exists (replaceRemoved).
   if (outcome.error && REMOVED_PROVIDER.test(outcome.error)) {
     crashTries.delete(taskId);
+    if (await replaceRemoved(taskId)) {
+      if (turnSuperseded(taskId, run)) return;
+      const text = 'Your provider was removed, so Taskdesk moved this chat to the closest one. Continue where you stopped.';
+      addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+      await runTurn(getTask(taskId) ?? task, text, 'continue', 'system');
+      return;
+    }
     addEvent(taskId, { kind: 'error', text: outcome.error });
     updateTask(taskId, { status: 'input', pending: 'limit', limitRemoved: task.provider ?? null });
     return;
@@ -7881,6 +7888,36 @@ export function returnFromLimit(): number {
   return n;
 }
 
+/**
+ * The task's provider was removed in Settings: it moves to the closest provider that works now (another account of the
+ * same kind, then the same engine where the person lets Taskdesk switch by itself) and goes on. Its effort (route,
+ * traits) stays; the model stays when the new provider can run it. Nothing close left: false, the task waits for the
+ * person's pick as before (#1369).
+ */
+async function replaceRemoved(taskId: string): Promise<boolean> {
+  const task = getTask(taskId);
+  if (!task || task.incognito || !task.provider || getProvider(task.provider).id === task.provider) return false;
+  const person = task.owner ?? null;
+  const removedId = task.provider;
+  const cands = providersInOrder(person)
+    .filter((p) => fitsTask(p, task) && !isDuplicateSlot(p, person) && !skips(task, p.id) && !providerLimits.limited(accountSource(p, person), p.id))
+    .map((p) => ({ id: p.id, kind: p.kind, engine: engineOf(p), usable: p.kind === 'claude' ? claudeReadyFor(person) : looksReady(p, person), auto: autoSwitchOf(p, person) }));
+  const ids = replacementsFor(removedId, KINDS, cands);
+  const id = await firstLive(ids, async (i) => {
+    const p = getProvider(i);
+    if (p.kind === 'claude') return true;
+    const s = await providerStatus(p, person);
+    return s.ready;
+  });
+  const cur = getTask(taskId);
+  if (!id || !cur || cur.provider !== removedId || running.has(taskId)) return false;
+  const to = getProvider(id);
+  const model = to.models.includes(cur.model) ? cur.model : await modelOn(to, cur);
+  updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitRemoved: null, limitFrom: null, ...(cur.pending === 'limit' ? { pending: null } : {}) });
+  activity(taskId, 'provider', `Moved from ${removedId} to ${to.name}${model ? ` (${model})` : ''}: ${removedId} was removed`);
+  return true;
+}
+
 /** Tasks waiting at a usage limit move to another subscription of their owner as soon as one has room (e.g. after a
  * reset or after a restart). Never onto a pay-per-use provider or a local model: this runs by itself on a timer. */
 const fallbackChecking = new Set<string>();
@@ -7889,8 +7926,19 @@ export async function resumeOnFallback(): Promise<number> {
   for (const t of listTasks()) {
     if (!t.limitFailed && isServer() && !autoSwitchOn()) continue;
     if (t.pending !== 'limit' || t.status === 'archived' || t.incognito || t.limitLogin || running.has(t.id) || transientTries.has(t.id) || fallbackChecking.has(t.id)) continue;
-    // A task whose provider was removed waits for the person to pick another model (#1369): never moved by itself.
-    if (t.provider && getProvider(t.provider).id !== t.provider) continue;
+    // A task whose provider was removed moves to the closest replacement; with none close it waits for the person's pick (#1369).
+    if (t.provider && getProvider(t.provider).id !== t.provider) {
+      fallbackChecking.add(t.id);
+      try {
+        if (await replaceRemoved(t.id)) {
+          void send(t.id, 'Your provider was removed, so Taskdesk moved this chat to the closest one. Continue where you stopped.', 'continue', 'system', undefined, { resume: true });
+          n++;
+        }
+      } finally {
+        fallbackChecking.delete(t.id);
+      }
+      continue;
+    }
     fallbackChecking.add(t.id);
     try {
       const provider = t.provider || 'claude';
