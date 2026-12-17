@@ -9,6 +9,8 @@ paths:
   - "web/where.tsx"
   - "web/tourresume.ts"
   - "web/tourresume.test.ts"
+  - "web/tourfollow.ts"
+  - "web/tourfollow.test.ts"
   - "web/css/setup-wizard.css"
   - "scripts/setup-flow-doc.mjs"
   - "docs/setup-flow.md"
@@ -58,3 +60,5 @@ Cua Driver's Install button in `web/AllowMac.tsx` shows progress from the Cua it
 See also (notes that name the same files; read them before you change shared rules): `setup-without-ssh`, `whatsapp`, `setup-checklist`, `store-terminal-env`, `web-shell`, `web-misc`.
 
 The phone apps: `phone-setup` (the same first question, Create my server in a web view, the tour and the checklist on the phone).
+
+**Following the server's tour** (`follow` in `web/tourfollow.ts`, tested): the open wizard moves on from a step that is done or skipped only when that happened while its screen was open (an agent, another window), or at the server's first answer after a restart. Back onto a done screen stays. It only goes to a screen that applies (GitHub only for code).

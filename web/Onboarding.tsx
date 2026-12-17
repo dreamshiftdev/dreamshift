@@ -20,6 +20,7 @@ import { isMultiplayer } from './team.ts';
 import { ConnectModel, type ModelFoot } from './TourModel.tsx';
 import { AllowMac, canAllowMac } from './AllowMac.tsx';
 import { forgetFlow, keepFlow, savedFlow } from './tourresume.ts';
+import { follow, stepMark } from './tourfollow.ts';
 import { ImportComputer, type ImportControls } from './ImportComputer.tsx';
 import { ImportSessions } from './ImportSessions.tsx';
 import { tourButton } from './importcomputer.ts';
@@ -34,7 +35,7 @@ import { SetupFrame, WizardScreen, footKey, type Foot } from './SetupShell.tsx';
 import { ServerWizard } from './ServerWizard.tsx';
 import { setupApp } from './setupapp.ts';
 import { isServerMode } from './mode.ts';
-import { END, menuTourContext, back as flowBack, begin, forward, isScreen, isShown, jump as flowJump, phaseStates, screenDef, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
+import { END, menuTourContext, back as flowBack, begin, forward, isShown, jump as flowJump, phaseStates, screenDef, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
 const onMac = /Mac/.test(navigator.platform || navigator.userAgent);
@@ -147,13 +148,10 @@ export function Onboarding({
   // there (POST /api/onboarding), and the open tour follows it. `remote` false: an older server without it.
   const remote = useRef<boolean | null>(null);
   const last = useRef<OnboardingState | null>(null);
-  const base = useRef<{ screen: string; mark: string } | null>(null);
-  const markOf = (st: OnboardingState | null, s: string) => {
-    const m = st?.steps.find((x) => x.id === s);
-    return m ? `${m.state}:${m.at ?? ''}` : '';
-  };
+  // The screen shown and its step when it came up (null: before the server's first answer, so the tour resumes there).
+  const base = useRef<{ screen: string; mark: string | null } | null>(null);
   useEffect(() => {
-    if (at) base.current = { screen: at, mark: markOf(last.current, at) };
+    if (at) base.current = { screen: at, mark: last.current && stepMark(last.current.steps, at) };
   }, [at]);
   const record = useCallback(
     (step: string, action: 'done' | 'skip', value?: unknown) => {
@@ -162,7 +160,7 @@ export function Onboarding({
         .onboardingStep(step as never, action, value)
         .then((st) => {
           last.current = st;
-          if (base.current?.screen === step) base.current = { screen: step, mark: markOf(st, step) };
+          if (base.current?.screen === step) base.current = { screen: step, mark: stepMark(st.steps, step) };
         })
         .catch(() => {});
     },
@@ -318,6 +316,8 @@ export function Onboarding({
   // checks again: a step an outside agent did or skipped moves the tour on, and a tour the agent finished closes.
   const flowRef = useRef(flow);
   flowRef.current = flow;
+  const ctxRef = useRef(ctx);
+  ctxRef.current = ctx;
   const close = useRef(onFinish);
   close.current = onFinish;
   const endRef = useRef(end);
@@ -333,8 +333,7 @@ export function Onboarding({
   useEffect(() => {
     if (!registered) return;
     let gone = false;
-    const screenOf = (step: string | null): ScreenId | null => (step === 'use' ? 'hello' : isScreen(step) ? step : null);
-    const apply = (st: OnboardingState, start: boolean) => {
+    const apply = (st: OnboardingState) => {
       last.current = st;
       if (st.finished) {
         forgetFlow(store);
@@ -344,24 +343,19 @@ export function Onboarding({
       const f = flowRef.current;
       const cur = f?.at;
       if (!f || !cur || cur === END || screenDef(cur).phase === 'server') return;
-      const target = screenOf(st.current);
+      if (base.current?.screen !== cur) return;
+      const to = follow(f, ctxRef.current!, st.steps, base.current.mark);
+      if (!to) return;
       const own = st.steps.find((x) => x.id === cur);
-      if (start) {
-        // Resumed on a screen someone already did or skipped: on to the server's next open step.
-        if (target && own && own.state !== 'open' && target !== cur) jumpTo(target);
-        return;
-      }
-      if (!own || own.state === 'open' || base.current?.screen !== cur || base.current.mark === markOf(st, cur)) return;
-      // Someone else (an agent, another window) did or skipped the screen shown: on to the first open step, or the end.
-      if (cur === 'computer') setCu(own.state === 'done' && own.value === 'on');
-      if (target) jumpTo(target);
-      else if (!st.steps.some((x) => x.state === 'open')) endRef.current();
+      if (cur === 'computer') setCu(own?.state === 'done' && own.value === 'on');
+      if (to.at === END) endRef.current();
+      else setFlow((now) => (now === f ? to : now));
     };
     api
       .onboardingSteps(registered as never)
       .then((st) => {
         remote.current = true;
-        if (!gone) apply(st, true);
+        if (!gone) apply(st);
       })
       .catch(() => {
         remote.current = false;
@@ -370,14 +364,14 @@ export function Onboarding({
       if (remote.current !== true) return;
       api
         .onboarding()
-        .then((st) => !gone && apply(st, false))
+        .then((st) => !gone && apply(st))
         .catch(() => {});
     }, 3000);
     return () => {
       gone = true;
       clearInterval(tm);
     };
-  }, [registered, jumpTo]);
+  }, [registered]);
 
   const importBtn = tourButton({ ticked: importCtl?.ticked ?? 0, busy: importCtl?.busy ?? false, reading: importCtl?.reading, unread: importCtl?.unread, failed: importCtl?.failed, results: importCtl?.results ?? null });
   const importPrimary = useCallback(() => {
