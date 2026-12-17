@@ -64,6 +64,7 @@ internal fun KeybindingsPage(
     var error by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<KeybindingAction?>(null) }
     var draft by remember { mutableStateOf("") }
+    var initialDraft by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
 
     LaunchedEffect(call, demo) {
@@ -167,7 +168,7 @@ internal fun KeybindingsPage(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .then(if (canEdit) Modifier.clickable { draft = a.keys.firstOrNull().orEmpty(); error = null; editing = a } else Modifier)
+                                    .then(if (canEdit) Modifier.clickable { initialDraft = a.keys.firstOrNull().orEmpty(); draft = initialDraft; error = null; editing = a } else Modifier)
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -233,7 +234,13 @@ internal fun KeybindingsPage(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { saveKey(active.id, draft.trim()) }, enabled = !saving) { Text(tr("Save")) }
+                TextButton(onClick = {
+                    val trimmed = draft.trim()
+                    // An action with several default keys shows them as alternatives; saving the prefilled first key
+                    // unchanged must keep all its defaults, not replace them with a single custom key.
+                    val keepDefaults = !active.changed && active.keys.size > 1 && trimmed == initialDraft.trim()
+                    saveKey(active.id, if (keepDefaults) null else trimmed)
+                }, enabled = !saving) { Text(tr("Save")) }
             },
             dismissButton = {
                 TextButton(onClick = { editing = null }, enabled = !saving) { Text(tr("Cancel")) }

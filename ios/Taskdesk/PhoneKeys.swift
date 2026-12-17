@@ -242,6 +242,7 @@ struct KeybindingsView: View {
     @State private var error: String? = nil
     @State private var editing: KeybindingAction? = nil
     @State private var draft = ""
+    @State private var initialDraft = ""
     @State private var saving = false
 
     private var hasChanged: Bool { actions.contains(where: \.changed) }
@@ -360,7 +361,10 @@ struct KeybindingsView: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(tr("Save")) {
                             let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                            Task { await save(id: a.id, keys: trimmed) }
+                            // An action with several default keys shows them as alternatives; saving the prefilled first
+                            // key unchanged must keep all its defaults, not replace them with a single custom key.
+                            let keepDefaults = !a.changed && a.keys.count > 1 && trimmed == initialDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                            Task { await save(id: a.id, keys: keepDefaults ? nil : trimmed) }
                         }
                         .disabled(saving)
                     }
@@ -388,7 +392,8 @@ struct KeybindingsView: View {
         }
         if a.fixed == nil && !store.offline {
             Button {
-                draft = a.keys.first ?? ""
+                initialDraft = a.keys.first ?? ""
+                draft = initialDraft
                 error = nil
                 editing = a
             } label: { content }
