@@ -34,6 +34,11 @@ enum ModelNames {
     static func name(_ id: String) -> String? { lock.lock(); defer { lock.unlock() }; return cache[id] }
 }
 
+struct ArchiveCounts: Decodable {
+    var total: Int?
+    var mine: Int?
+}
+
 /// A page of the archive (GET /api/tasks/archive).
 struct ArchivePage: Decodable {
     var tasks: [TaskItem]
@@ -1602,6 +1607,9 @@ struct API {
         let r = try await exchange("/api/tasks?archived=none", timeout: 10, ifNoneMatch: etag)
         if r.notModified { return (nil, r.etag ?? etag) }
         return (try Perf.interval("list decode") { try JSONDecoder().decode([TaskItem].self, from: r.data) }, r.etag)
+    }
+    func archiveCounts() async throws -> ArchiveCounts {
+        try JSONDecoder().decode(ArchiveCounts.self, from: await send("/api/tasks/archive?counts=1&limit=1", timeout: 15))
     }
     /// One page of the archive, newest first (`before`: the last page's `next`; `query`: server-side search).
     func archive(before: String? = nil, query: String? = nil) async throws -> ArchivePage {

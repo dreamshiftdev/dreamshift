@@ -78,7 +78,7 @@
       "Use {sites}?"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.connector",
-    "review": "Web now supports local Later dismissal for approval prompts. Unlinked phone grants still require the phone vault key; sealed credentials still offer shared approval."
+    "review": "2026-12-16 Connectors icon columns (web/Logins.tsx): only the layout moved (level as an icon menu, the connseal comment moved with it). Unlinked phone grants still require the phone vault key; sealed credentials still offer shared approval."
   },
   "interface.approval.sms": {
     "on": [
@@ -150,7 +150,8 @@
       "bind-key",
       "bindKey"
     ],
-    "decision": "Previously approved in settings.actions.json at 1d3cab0e2"
+    "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
+    "review": "2026-12-16 Passwords icon columns (web/PasswordVaults.tsx): Bind key stays a button on the computer's device row; still bound by the signed helper with Touch ID on that computer."
   },
   "settings.browser.chrome-download": {
     "on": [

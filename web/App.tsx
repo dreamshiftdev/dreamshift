@@ -79,7 +79,7 @@ import { TerminalPane } from "./TerminalLazy.tsx";
 import type { TermSpec } from "./Terminal.tsx";
 import { ChangesView, FilesView, dropFiles, focusChangeFile, openFilesOf, openInFiles, useOpenFiles } from "./SidePane.tsx";
 import { LocalBrowserList } from "./LocalBrowserList.tsx";
-import { localBrowserKind, localBrowserName, localBrowserTabName, mergeSeen, pageToOpen } from "./localbrowser.ts";
+import { localBrowserKind, localBrowserMoved, localBrowserName, localBrowserTabName, mergeSeen, pageToOpen } from "./localbrowser.ts";
 import { OPEN_FILE_EVENT, chatPath, type OpenFileDetail } from "./filetree.ts";
 import { baseName } from "./sidepane.ts";
 import { RightPanel, useChangeCounts, type LauncherItem, type PanelTab } from "./RightPanel.tsx";
@@ -151,7 +151,7 @@ import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { archivedBots, botsBehind } from "./botlist.ts";
 import type { BuildExtra } from "./HireBot.tsx";
-import { Badge, Button, CloseX, Count, Dot, Empty, Highlight, IconButton, Notice, SearchEmpty, SearchField, Segmented, Select, SetRowsSkeleton, SidebarRow, StatusMark, Kbd } from "./ui.tsx";
+import { Badge, Button, CloseX, Count, Dot, Empty, Highlight, IconButton, Notice, SearchEmpty, SearchField, Segmented, Select, SetRowsSkeleton, Shimmer, Skeleton, SidebarRow, StatusMark, Kbd } from "./ui.tsx";
 import { ChatSkeleton, SidebarDrawersSkeleton, SidebarTasksSkeleton } from "./skeletons.tsx";
 import { CHAT_STEPS, chatStepsMode, chatStepsOf, type ChatSteps } from "./turnfold.ts";
 import { Input } from "./components/ui/input.tsx";
@@ -1675,9 +1675,15 @@ export function App() {
   const [srvUpdate, setSrvUpdate] = useState<ServerUpdate | null>(null);
   const srvUpdateRef = useRef<ServerUpdate | null>(null);
   srvUpdateRef.current = srvUpdate;
+  // Whether the server's update state was read at least once: before that (or when it can't be read) the Updates row
+  // claims nothing, instead of "Up to date".
+  const [srvUpdateRead, setSrvUpdateRead] = useState<"loading" | "ok" | "failed">("loading");
   const loadSrvUpdate = useCallback(() => {
     if (!server) return;
-    api.serverUpdate().then(setSrvUpdate).catch(() => setSrvUpdate(null));
+    api
+      .serverUpdate()
+      .then((s) => (setSrvUpdate(s), setSrvUpdateRead("ok")))
+      .catch(() => (setSrvUpdate(null), setSrvUpdateRead("failed")));
   }, [server]);
   useEffect(() => {
     if (!server) return;
@@ -3133,8 +3139,23 @@ export function App() {
   // scrolls to its end (`ArchiveMore`), and a search there asks the server, which knows the whole archive.
   // `archiveNext`: undefined until the first page, then the cursor of the next one (null at the end).
   const [archiveNext, setArchiveNext] = useState<string | null | undefined>(undefined);
-  // Draft: how many tasks the archive holds (the first page's `total`), for the folded Archive section's number.
-  const [archiveTotal, setArchiveTotal] = useState(0);
+  // Refresh the tile independently of paging. Only a change to the archive membership needs another count.
+  const archiveMembership = useMemo(() => tasks
+    .filter((t) => t.status === "archived")
+    .map((t) => [t.id, t.owner, viewFor(t, mp ? myId() : null), !!t.bot].join(":"))
+    .sort().join(","), [tasks, mp]);
+  const [archiveCounts, setArchiveCounts] = useState<Awaited<ReturnType<typeof api.archiveCounts>> | null>(null);
+  useEffect(() => {
+    if (!loaded) return;
+    let live = true;
+    setArchiveCounts(null);
+    api.archiveCounts().then((c) => live && setArchiveCounts(c), () => live && setArchiveCounts({}));
+    return () => { live = false; };
+  }, [loaded, archiveMembership]);
+  const readingArchive = archiveCounts === null;
+  const onlyMyArchive = mp && who === "mine";
+  const archiveTotal = (onlyMyArchive ? archiveCounts?.mine : archiveCounts?.total) ?? null;
+  const archivedChats = (onlyMyArchive ? archiveCounts?.myChats : archiveCounts?.chats) ?? null;
   const archiveBusy = useRef(false);
   const loadArchive = useCallback((before: string | null) => {
     if (archiveBusy.current) return;
@@ -3144,7 +3165,6 @@ export function App() {
       .then((page) => {
         setTasks((live) => mergeSome(live, page.tasks));
         setArchiveNext(page.next);
-        if (before === null && typeof page.total === "number") setArchiveTotal(page.total);
       })
       .catch(() => {})
       .finally(() => {
@@ -3247,12 +3267,17 @@ export function App() {
   // chat counts too (a person with only the Personal Assistant).
   const botKey = !botsShown ? "" : tasksAll.filter((t) => t.bot || t.channel).map((t) => `${t.id}:${t.status}:${t.pending ?? ""}:${t.asking ? 1 : 0}:${t.busy ? 1 : 0}:${t.bot?.metric?.at ?? 0}:${t.bot?.face ?? ""}:${t.bot?.name ?? ""}`).join(",");
   // A Bot unarchived, archived or hired is read at once: until then All Bots would miss it (#1365).
+  const [botsRead, setBotsRead] = useState<string | null>(null);
+  const statsOf = (id: string) => bots.find((b) => b.id === id) ?? (!botKey || botsRead === botKey ? null : undefined);
   const botsLag = useRef(false);
   botsLag.current = botsBehind(tasksAll, bots, mp ? myBot : undefined);
   useEffect(() => {
     if (!botKey) return setBots([]);
     let live = true;
-    const load = () => api.bots().then((b) => live && setBots(b), () => {});
+    const load = () => api.bots().then(
+      (b) => { if (live) { setBots(b); setBotsRead(botKey); } },
+      () => { if (live) setBotsRead(botKey); },
+    );
     const soon = window.setTimeout(load, botsLag.current ? 0 : 1500);
     const iv = window.setInterval(load, 60_000);
     return () => {
@@ -7075,7 +7100,9 @@ export function App() {
                 const versions = [running && (server ? tr("Server {version}", { version: running }) : tr("Taskdesk {version}", { version: running })), app && tr("Desktop app {version}", { version: app })].filter(Boolean).join(" · ");
                 const srv = server && srvUpdate ? updateLabel(srvUpdate) : null;
                 const line = care ? updateLine(care.update) : null;
-                const badge = updateReady ? { tone: "now" as const, text: tr("New version ready") } : updBusy ? { tone: "now" as const, text: tr("Updating…") } : appUpdate ? { tone: "now" as const, text: tr("Update ready") } : srv ? srv : line?.warn ? { tone: "warn" as const, text: line.text.split(/[;:]/)[0] } : { tone: "ok" as const, text: tr("Up to date") };
+                // A server whose update state isn't read yet (or can't be read) is not "Up to date": that is unknown.
+                const unread = server && !srvUpdate && !line?.warn ? srvUpdateRead : null;
+                const badge = updateReady ? { tone: "now" as const, text: tr("New version ready") } : updBusy ? { tone: "now" as const, text: tr("Updating…") } : appUpdate ? { tone: "now" as const, text: tr("Update ready") } : srv ? srv : line?.warn ? { tone: "warn" as const, text: line.text.split(/[;:]/)[0] } : unread ? null : { tone: "ok" as const, text: tr("Up to date") };
                 const canUpdate = updateReady || appUpdate || updBusy || macUpdater() || !!(server && srvUpdate?.installed);
                 const waiting = srvUpdate?.state === "waiting";
                 // Says in words that nobody has to update by hand (a new person saw "Update now" and thought they had
@@ -7085,9 +7112,9 @@ export function App() {
                 const lastUpdate = server && srvUpdate?.updatedAt ? agoText(srvUpdate.updatedAt, Date.now()) : null;
                 const autoLine = selfUpdates ? (lastUpdate ? tr("Updates itself · last update {t}", { t: lastUpdate }) : tr("Updates itself")) : undefined;
                 return (
-                  <SetRow label={tr("Updates")} status={line?.warn && badge.text === line.text.split(/[;:]/)[0] ? line.text.slice(badge.text.length + 1).trim().replace(/^./, (c) => c.toUpperCase()) || undefined : line?.warn ? line.text : autoLine} tip={[versions, server ? tr("This server updates itself every 5 minutes on its channel") : macUpdater() ? tr("This computer looks for a new version of its channel every 5 minutes") : tr("Taskdesk loads a new version by itself")].filter(Boolean).join("\n")}>
+                  <SetRow label={tr("Updates")} status={line?.warn && badge?.text === line.text.split(/[;:]/)[0] ? line.text.slice((badge?.text.length ?? 0) + 1).trim().replace(/^./, (c) => c.toUpperCase()) || undefined : line?.warn ? line.text : autoLine} tip={[versions, server ? tr("This server updates itself every 5 minutes on its channel") : macUpdater() ? tr("This computer looks for a new version of its channel every 5 minutes") : tr("Taskdesk loads a new version by itself")].filter(Boolean).join("\n")}>
                     {running && <code className="set-upd-ver">{running}</code>}
-                    <Badge tone={badge.tone}>{badge.text}</Badge>
+                    {badge ? <Badge tone={badge.tone}>{badge.text}</Badge> : unread === "loading" ? <Shimmer>{tr("Checking…")}</Shimmer> : <Badge tone="neutral" tip={tr("The server's update state can't be read right now.")}>{tr("Unknown")}</Badge>}
                     {canUpdate && (
                       <Button size="sm" variant={updateReady || waiting || (appUpdate && !updBusy) ? "primary" : "outline"} onClick={server && srvUpdate?.installed && !updateReady && !appUpdate ? updateServerNow : updateNow} tip={updBusy ? tr("Show the update's progress · ⇧U") : appUpdate && !updateReady ? tr("Restart the desktop app into the new version · ⇧U") : selfUpdates ? tr("Not needed: it updates itself. Update now skips the wait · ⇧U") : tr("Update now · ⇧U")}>
                         {updateReady ? tr("Load it now") : updBusy ? tr("Show progress") : appUpdate ? tr("Restart to update") : tr("Update now")}
@@ -7787,7 +7814,7 @@ export function App() {
         const botTop = botId && !wideDetails && !detailsHere ? (
           <BotTopBento
             task={task}
-            stats={bots.find((x) => x.id === task.id)}
+            stats={statsOf(task.id)}
             onExpand={(view, param) => {
               setBotInitialView(view ? { view, param, nonce: Date.now() } : null);
               setPanel(true);
@@ -7969,7 +7996,7 @@ export function App() {
     // A Local browser tab is named by the page it shows, short like a browser tab ("Google", "report"; previewTabName), with a
     // globe for a web page; its list of pages keeps the tool's name.
     const shown = tool === "local-browser" && previews[key] && !previews[key].closed && !previewLists[key] ? previews[key] : null;
-    const moved = shown && previewWhere[key] && previewWhere[key].split("#")[0] !== shown.url.split("#")[0] ? previewWhere[key] : "";
+    const moved = shown ? localBrowserMoved(shown.url, previewWhere[key], location.origin) : "";
     const page = shown ? localBrowserTabName(moved ? { url: moved, label: "" } : shown) : "";
     const file = tool === "files" && key ? openFilesOf(key).active : null;
     // A Files tab open in several tabs: each is named by its file, else numbered ("Files 2"); one alone keeps the tool's name.
@@ -8890,7 +8917,7 @@ export function App() {
             {([
               ["reminders", "Later", "clock", byTab.reminders.length], // i18n-ignore
               ["workflows", "Scheduled", "calendar", byTab.workflows.length], // i18n-ignore
-              ["archived", "Archived", "archive", Math.max(archiveTotal, byTab.archived.length)], // i18n-ignore
+              ["archived", "Archived", "archive", archiveTotal], // i18n-ignore
             ] as const).map(([id, label, icon, n]) => {
               const Ic = I[icon];
               return (
@@ -8899,7 +8926,7 @@ export function App() {
                   <Ic />
                   <span className="phone-tile-text">
                     <span className="phone-tile-label">{tr(label)}</span>
-                    {n > 0 && <span className="phone-tile-n">{n}</span>}
+                    {n === null && readingArchive ? <Skeleton className="sk-archive-count" /> : n !== null && n > 0 && <span className="phone-tile-n">{n}</span>}
                   </span>
                 </button>
               );
@@ -8909,14 +8936,14 @@ export function App() {
         {!loaded && (botsMode || !phone) && <SidebarDrawersSkeleton botsMode={botsMode} />}
         {loaded && !query.trim() && (botsMode || !phone) && (() => {
           const nonBotArchived = byTab.archived.filter((t) => !t.bot);
-          const groups: { id: string; label: string; rows: Task[]; keys?: string; more?: boolean; count?: number; thin?: boolean }[] = botsMode
+          const groups: { id: string; label: string; rows: Task[]; keys?: string; more?: boolean; /** null: not known yet */ count?: number | null; thin?: boolean }[] = botsMode
             ? [
                 { id: "archived-bots", label: "Ended Bots", rows: archivedBotTasks, count: archivedBotTasks.length, thin: true }, // i18n-ignore
               ]
             : [
                 { id: "reminders", label: "Later", rows: byTab.reminders, keys: "G R" }, // i18n-ignore
                 { id: "workflows", label: "Scheduled", rows: flowTasks, keys: "G F" }, // i18n-ignore
-                { id: "archived", label: "Archived", rows: nonBotArchived, keys: "G A", more: true, count: Math.max(archiveTotal - archivedBotTasks.length, nonBotArchived.length), thin: true }, // i18n-ignore
+                { id: "archived", label: "Archived", rows: nonBotArchived, keys: "G A", more: true, count: archivedChats, thin: true }, // i18n-ignore
               ];
           return (
             <div className={`side-drawers${listCutBottom ? " cut" : ""}`}>
@@ -8932,7 +8959,7 @@ export function App() {
                       kbd={g.keys}
                       trailing={
                         g.thin ? (
-                          <span className="side-drawer-n">{g.count ?? g.rows.length}</span>
+                          g.count === null && readingArchive ? <Skeleton className="sk-archive-count" /> : g.count !== null && <span className="side-drawer-n">{g.count ?? g.rows.length}</span>
                         ) : (
                           g.rows.length > 0 && <span className="side-drawer-n">{g.rows.length}</span>
                         )
@@ -9293,7 +9320,7 @@ export function App() {
         <BotDetails
           key={task.id}
           task={task}
-          stats={bots.find((b) => b.id === task.id)}
+          stats={statsOf(task.id)}
           sheet={!wideDetails}
           initialView={botInitialView}
           onClose={() => {
@@ -9595,7 +9622,7 @@ function sidebarHosts(places: Place[], mac: MacPage | null): Place[] {
       mac: true,
       default: m.primary,
       tasks: 0,
-      status: { ok: m.online, ...(m.online ? {} : { error: "not connected" }), memTotalMb: i?.memTotalMb, memAvailableMb: i?.memAvailableMb, cpus: i?.cpus, cpuPct: i?.cpuPct, diskFree: i?.diskFree, diskTotal: i?.diskTotal, checkedAt: Date.now() },
+      status: { ok: m.online, ...(m.online ? {} : { error: "not connected" }), memTotalMb: i?.memTotalMb, memAvailableMb: i?.memAvailableMb, cpus: i?.cpus, cpuPct: i?.cpuPct, diskFree: i?.diskFree, diskTotal: i?.diskTotal, checkedAt: i?.statsAt ?? 0 },
     };
   });
   return [...places.filter((p) => !p.mac), ...rows];
@@ -9606,16 +9633,18 @@ function sidebarHosts(places: Place[], mac: MacPage | null): Place[] {
 function HostLine({ host }: { host: Place }) {
   const s = host.status;
   const mb = 1024 ** 2;
-  const memPct = s.memTotalMb ? Math.round((100 * (s.memTotalMb - (s.memAvailableMb ?? 0))) / s.memTotalMb) : null;
+  // Without the free memory (an older computer's stats) its use is not known: no "RAM 100%".
+  const memPct = s.memTotalMb && s.memAvailableMb != null ? Math.round((100 * (s.memTotalMb - s.memAvailableMb)) / s.memTotalMb) : null;
   const unreachable = !s.memTotalMb;
   const tip = unreachable
     ? s.error ? tr("{name}: not reachable ({error})", { name: host.name, error: s.error }) : tr("{name}: not reachable", { name: host.name })
     : [
         host.name,
         s.cpuPct != null ? (s.cpus ? tr("CPU {pct}% of {n} cores", { pct: s.cpuPct, n: s.cpus }) : `CPU ${s.cpuPct}%`) : "",
-        tr("Memory {used} of {total} used", { used: gb((s.memTotalMb! - (s.memAvailableMb ?? 0)) * mb), total: gb(s.memTotalMb! * mb) }),
+        s.memAvailableMb != null ? tr("Memory {used} of {total} used", { used: gb((s.memTotalMb! - s.memAvailableMb) * mb), total: gb(s.memTotalMb! * mb) }) : "",
         s.diskFree != null && s.diskTotal ? tr("Disk {free} free of {total}", { free: gb(s.diskFree), total: gb(s.diskTotal) }) : "",
-        tr("checked {time}", { time: new Date(s.checkedAt).toLocaleTimeString(uiLocale() ?? [], { hour: "2-digit", minute: "2-digit" }) }),
+        // 0: a computer (older version) that doesn't say when its numbers came: no time is made up for them.
+        s.checkedAt ? tr("checked {time}", { time: new Date(s.checkedAt).toLocaleTimeString(uiLocale() ?? [], { hour: "2-digit", minute: "2-digit" }) }) : "",
       ]
         .filter(Boolean)
         .join(" · ");

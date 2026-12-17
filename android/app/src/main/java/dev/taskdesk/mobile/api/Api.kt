@@ -254,6 +254,9 @@ class Api(private val pairing: Pairing) {
     /** A notification may reference an archived task outside the pages loaded on this phone. */
     suspend fun task(id: String): TaskItem = json.decodeFromString(TaskItem.serializer(), send("/api/tasks/${enc(id)}"))
 
+    suspend fun archiveCounts(): ArchiveCounts =
+        json.decodeFromString(ArchiveCounts.serializer(), send("/api/tasks/archive?counts=1&limit=1"))
+
     /** One page of the archive, newest first (`before`: the last page's `next`; `query`: server-side search). */
     suspend fun archive(before: String? = null, query: String? = null): ArchivePage {
         val q = query?.trim().orEmpty()

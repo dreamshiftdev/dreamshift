@@ -139,3 +139,7 @@
 
 /* Design gallery skeleton showcase */
 .dg-skel-card { width: 100%; max-width: 520px; }
+.sk-bot-spent { width: 88px; height: 30px; margin: 0 auto; }
+.sk-bot-spent-sm { width: 48px; height: 16px; margin: 0 auto; }
+.sk-bot-shipped { width: 56px; height: 28px; }
+.sk-archive-count { width: 24px; height: 12px; }

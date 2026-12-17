@@ -18,7 +18,7 @@ import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, repor
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
 import { expandHome, json, jsonCached, jsonCachedBy, jsonVersioned, readBody, route } from './router.ts';
-import { archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
+import { archiveCounts, archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
@@ -1175,8 +1175,10 @@ export function register(router: Router) {
     }
     // One page of the archive, newest first (tasklist.ts archivePage): `before` (the last page's `next`), `limit`, `q`.
     if (parts[1] === 'tasks' && parts[2] === 'archive' && parts.length === 3 && method === 'GET') {
-      const page = archivePage(listFor(ctx), archiveQuery(url));
-      return jsonCached(req, res, { tasks: page.tasks.map(slimTask), next: page.next });
+      const list = listFor(ctx);
+      if (url.searchParams.get('counts') === '1') return jsonCached(req, res, archiveCounts(list, ctx.person, isAdmin(ctx)));
+      const page = archivePage(list, archiveQuery(url));
+      return jsonCached(req, res, { tasks: page.tasks.map(slimTask), next: page.next, total: page.total });
     }
     if (parts[1] === 'tasks' && parts[2]) {
       const task = getTask(parts[2]);
@@ -1441,6 +1443,7 @@ export function register(router: Router) {
             void sendAs(ctx, task.id, ex.text, 'wait', undefined, ex.note);
             return json(res, 200, { ok: true });
           }
+          if (asked.existing) return json(res, 200, { ok: true, question: asked.question });
           if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
           void send(task.id, asked.chat, 'wait', 'person', undefined, { person: actorPerson(ctx) ?? null, explain: asked.note, cardQ: asked.ref });
           return json(res, 200, { ok: true, question: asked.question });

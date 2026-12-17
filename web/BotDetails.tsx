@@ -44,7 +44,7 @@ import { toggleAllJobs, toggleJob } from "./jobs.tsx";
 import { ago } from "./md.tsx";
 import { cronText, nextRunText, schedTitle } from "./Panel.tsx";
 import { amAdmin, getMe, initial, isMine, isMultiplayer, myId, personColor, personName } from "./team.ts";
-import { Button, Chip, Dialog, IconButton, Select, Switch } from "./ui.tsx";
+import { Button, Chip, Dialog, IconButton, Select, Skeleton, Switch } from "./ui.tsx";
 import { record, undoable } from "./undo.ts";
 import { safeHref } from "./links.ts";
 import { STATUS_LABEL, type WorkStatus } from "./worklist.ts";
@@ -52,7 +52,8 @@ import { WORK_EVENT, type WorkEvent } from "./WorkList.tsx";
 
 type BotDetailsProps = {
   task: Task;
-  stats?: BotStats;
+  /** undefined while loading, null if the server has no statistics for this Bot. */
+  stats?: BotStats | null;
   sheet: boolean;
   onClose: () => void;
   ask: AskGoal;
@@ -989,10 +990,12 @@ function PermissionView({ task }: { task: Task }) {
   );
 }
 
-function BudgetView({ task, stats, onBack }: { task: Task; stats?: BotStats; onBack: () => void }) {
+function BudgetView({ task, stats, onBack }: { task: Task; stats?: BotStats | null; onBack: () => void }) {
   const tr = useT();
   const bot = task.bot!;
   const mine = isMine(task);
+  // The spend comes with the Bots' stats (GET /api/bots); until they are in it is not known, so nothing says $0.
+  const known = !!stats;
   const spent = stats?.spent ?? 0;
   const [cap, setCap] = useState(bot.budget);
   const [busy, setBusy] = useState(false);
@@ -1042,21 +1045,23 @@ function BudgetView({ task, stats, onBack }: { task: Task; stats?: BotStats; onB
     <div className="bento-dv">
       <div className="bento-tile bento-static bento-budget-hero">
         <span className="bento-ring">
-          <BentoSpendRing spent={spent} cap={cap} size={156} stroke={14} />
+          <BentoSpendRing spent={known ? spent : 0} cap={cap} size={156} stroke={14} />
           <span className="bento-ring-center">
-            <b className="bento-ring-big">{money(spent)}</b>
-            <span>{cap > 0 ? tr("of ${cap} · {pct}%", { cap, pct }) : tr("this month")}</span>
+            {known ? <b className="bento-ring-big">{money(spent)}</b> : stats === null ? "–" : <Skeleton shape="block" className="sk-bot-spent" />}
+            <span>{cap > 0 ? (known ? tr("of ${cap} · {pct}%", { cap, pct }) : tr("of ${cap}", { cap })) : tr("this month")}</span>
           </span>
         </span>
-        <div className="bento-hero-badges bento-center-badges">
+        {known && <div className="bento-hero-badges bento-center-badges">
           <span className="bento-badge bento-outline">
             <I.trendChart />≈ {money(projected)} {tr("by {month} {day}", { month: monthShort, day: daysInMonth })}
           </span>
-          <span className={`bento-badge ${overBudget || nearBudget ? "off" : "ok"}`}>
-            {overBudget || nearBudget ? <I.warn /> : <I.check />}
-            {overBudget ? tr("Over budget") : nearBudget ? tr("Near budget") : tr("Within budget")}
-          </span>
-        </div>
+          {cap > 0 && (
+            <span className={`bento-badge ${overBudget || nearBudget ? "off" : "ok"}`}>
+              {overBudget || nearBudget ? <I.warn /> : <I.check />}
+              {overBudget ? tr("Over budget") : nearBudget ? tr("Near budget") : tr("Within budget")}
+            </span>
+          )}
+        </div>}
       </div>
 
       {mine && (
@@ -1299,7 +1304,7 @@ function WorkView({ task, autoAdd }: { task: Task; autoAdd?: boolean }) {
   );
 }
 
-function ShippedView({ task, stats }: { task: Task; stats?: BotStats }) {
+function ShippedView({ task, stats }: { task: Task; stats?: BotStats | null }) {
   const tr = useT();
   const shipped = stats?.shipped ?? 0;
   const doneItems = (task.work ?? []).filter((w) => w.status === "done");
@@ -1311,12 +1316,16 @@ function ShippedView({ task, stats }: { task: Task; stats?: BotStats }) {
         <span className="bento-ico purple bento-ico-lg">
           <I.pr />
         </span>
-        <span className="bento-big bento-big-sm">
-          {shipped}
-          <small>
-            {tr(shipped === 1 ? "PR" : "PRs")} · {monthShort}
-          </small>
-        </span>
+        {stats ? (
+          <span className="bento-big bento-big-sm">
+            {shipped}
+            <small>
+              {tr(shipped === 1 ? "PR" : "PRs")} · {monthShort}
+            </small>
+          </span>
+        ) : stats === null ? "–" : (
+          <Skeleton shape="block" className="sk-bot-shipped" />
+        )}
       </div>
       <div className="bento-tile bento-static">
         {doneItems.length > 0 ? (
@@ -1339,6 +1348,8 @@ function ShippedView({ task, stats }: { task: Task; stats?: BotStats }) {
               );
             })}
           </div>
+        ) : stats === null ? "–" : !stats ? (
+          <Skeleton className="sk-bot-spent" />
         ) : (
           <span className="bento-helper-text">
             {shipped > 0
@@ -2120,7 +2131,7 @@ export function BotDetails({ task, stats, sheet, onClose, ask, initialView }: Bo
               variant="ghost"
               className="bento-tile bento-nav bento-budget bento-row2"
               data-bento-key="budget"
-              aria-label={tr("Spend {spent}", { spent: money(spent) })}
+              aria-label={stats ? tr("Spend {spent}", { spent: money(spent) }) : tr("Spend")}
               onClick={handleTileClick("budget", undefined, "budget")}
             >
               <GoArrow />
@@ -2131,14 +2142,14 @@ export function BotDetails({ task, stats, sheet, onClose, ask, initialView }: Bo
                 <span className="bento-t-label">{tr("Spend")}</span>
               </span>
               <span className="bento-ring">
-                <BentoSpendRing spent={spent} cap={budget} size={104} stroke={11} />
+                <BentoSpendRing spent={stats ? spent : 0} cap={budget} size={104} stroke={11} />
                 <span className="bento-ring-center">
-                  <b>{money(spent)}</b>
+                  {stats ? <b>{money(spent)}</b> : stats === null ? "–" : <Skeleton className="sk-bot-spent-sm" />}
                   <span>{budget > 0 ? tr("of ${n}", { n: budget }) : tr("this month")}</span>
                 </span>
               </span>
               <span className="bento-budget-foot">
-                {budget > 0 && <span className="bento-badge sm">{spendPct}%</span>}
+                {budget > 0 && !!stats && <span className="bento-badge sm">{spendPct}%</span>}
                 <span>{monthShort}</span>
               </span>
             </Button>
@@ -2186,7 +2197,7 @@ export function BotDetails({ task, stats, sheet, onClose, ask, initialView }: Bo
               variant="ghost"
               className="bento-tile bento-nav bento-small"
               data-bento-key="shipped"
-              aria-label={tr("Shipped {n} PRs", { n: shipped })}
+              aria-label={stats ? tr("Shipped {n} PRs", { n: shipped }) : tr("Shipped")}
               onClick={handleTileClick("shipped", undefined, "shipped")}
             >
               <GoArrow />
@@ -2197,10 +2208,14 @@ export function BotDetails({ task, stats, sheet, onClose, ask, initialView }: Bo
                 <span className="bento-t-label">{tr("Shipped")}</span>
               </span>
               <span className="bento-small-bottom">
-                <span className="bento-big">
-                  {shipped}
-                  <small>{tr(shipped === 1 ? "PR" : "PRs")}</small>
-                </span>
+                {stats ? (
+                  <span className="bento-big">
+                    {shipped}
+                    <small>{tr(shipped === 1 ? "PR" : "PRs")}</small>
+                  </span>
+                ) : stats === null ? "–" : (
+                  <Skeleton shape="block" className="sk-bot-shipped" />
+                )}
                 <span className="bento-bars" aria-hidden="true">
                   <i className="bento-bar" style={{ height: "30%" }} />
                   <i className="bento-bar" style={{ height: "55%" }} />
@@ -2332,7 +2347,7 @@ export function BotTopBento({
   onExpand,
 }: {
   task: Task;
-  stats?: BotStats;
+  stats?: BotStats | null;
   onExpand: (view?: BentoViewKind, param?: string) => void;
 }) {
   const tr = useT();
@@ -2373,13 +2388,13 @@ export function BotTopBento({
       <Button
         variant="ghost"
         className="bento-top-tile"
-        aria-label={tr("Spend {spent}", { spent: money(spent) })}
+        aria-label={stats ? tr("Spend {spent}", { spent: money(spent) }) : tr("Spend")}
         onClick={() => onExpand("budget")}
       >
         <span className="bento-ico blue bento-ico-xs">
           <I.wallet />
         </span>
-        <span className="bento-top-val">{money(spent)}</span>
+        {stats ? <span className="bento-top-val">{money(spent)}</span> : stats === null ? "–" : <Skeleton className="sk-bot-spent-sm" />}
         {budget > 0 && <span className="bento-top-sub">/${budget}</span>}
       </Button>
 

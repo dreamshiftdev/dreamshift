@@ -78,4 +78,14 @@ final class StackTests: XCTestCase {
         // Rollback (removing from closed map) restores the open stack.
         XCTAssertEqual(Stacks.openStack(Stacks.applyingClosed([s1, s2], closed: [:]))?.id, "s1")
     }
+
+    func testAskKeyAndCardExplain() {
+        XCTAssertEqual(Stacks.askKey(cardId: "c1", text: "  Why?  ", index: nil), "c1||Why?")
+        XCTAssertEqual(Stacks.askKey(cardId: "c1", text: "Why?", index: 0), "c1|0|Why?")
+        XCTAssertNotEqual(Stacks.askKey(cardId: "c1", text: "", index: nil), Stacks.askKey(cardId: "c1", text: "", index: 0))
+        XCTAssertTrue(Stacks.isCardExplain(text: "", index: nil))
+        XCTAssertTrue(Stacks.isCardExplain(text: "   ", index: nil))
+        XCTAssertFalse(Stacks.isCardExplain(text: "Why?", index: nil))
+        XCTAssertFalse(Stacks.isCardExplain(text: "", index: 0))
+    }
 }

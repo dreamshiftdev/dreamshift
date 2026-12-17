@@ -306,6 +306,16 @@ class MainActivity : ComponentActivity() {
                 val listMe = me ?: savedMe
                 val listTasks = remember(listMe, tasks) { if (listMe == null) emptyList() else ChatHistory.rollUp(tasks) }
                 val listLoaded = loaded && listMe != null
+                // The tile needs the whole archive count, even when none of its pages have been opened.
+                val archiveKey = remember(listTasks) { listTasks.filter { it.status == "archived" }.associate { it.id to it.owner } }
+                var counts by remember(pairing, archiveKey, offline) { mutableStateOf<dev.taskdesk.mobile.api.ArchiveCounts?>(null) }
+                LaunchedEffect(pairing, listLoaded, archiveKey, offline) {
+                    val p = pairing ?: return@LaunchedEffect
+                    if (!listLoaded || offline || p.isDemo) return@LaunchedEffect
+                    counts = try { Api(p).archiveCounts() }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { dev.taskdesk.mobile.api.ArchiveCounts() }
+                }
                 val needs = TeamRule.needsMe(listTasks, Viewer.of(listMe)).size
                 // To-dos: the board (IssuesScreen) when this Taskdesk has it for the phone (GET /api/issues answers), else the plain list.
                 val todosTab = if (issues != null) Store.Tab.ISSUES else Store.Tab.TODOS
@@ -398,7 +408,11 @@ class MainActivity : ComponentActivity() {
                         whoShown = personal.whoShown(Viewer.of(listMe).shared), smartOrder = personal.smartOrder, botsOn = botsOn,
                         hidden = hiddenRows, updating = updating, refreshing = refreshing,
                         onRefresh = store::pullRefresh, onRowAction = store::listAction, onPin = store::setPin, onSeen = store::markSeen,
-                        archiveMore = archiveMore, onArchiveMore = store::loadArchive,
+                        archiveMore = archiveMore,
+                        archiveLoading = counts == null && pairing?.isDemo == false,
+                        archiveTotal = if (pairing?.isDemo == true) archiveKey.size else counts?.total,
+                        archiveMine = if (pairing?.isDemo == true) archiveKey.size else counts?.mine,
+                        onArchiveMore = store::loadArchive,
                         archiveSearchResults = archiveSearchResults, archiveSearchMore = archiveSearchMore, archiveSearchLoading = archiveSearchLoading,
                         onArchiveSearch = store::searchArchive,
                         onRename = store::renameRow,

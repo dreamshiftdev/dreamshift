@@ -1767,6 +1767,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val page = Api(p).archive(if (first) null else archiveCursor)
+                if (p != pairing.value) return@launch
                 archiveStarted = true
                 tasks.value = TaskListMerge.some(tasks.value, page.tasks)
                 archiveCursor = page.next

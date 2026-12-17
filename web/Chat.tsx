@@ -79,7 +79,7 @@ import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, excerptOfEvent, sour
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
 const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, action) ? tip : onlyText(task, action));
 
-import { foldItems, toItems, turnFilesOf, type ChatItem, type Ev, type Item } from "./chatitems.ts";
+import { foldItems, groupFileOverlaps, toItems, turnFilesOf, type ChatItem, type Ev, type Item } from "./chatitems.ts";
 import { filesChangedLabel, foldLabel, type ChatSteps } from "./turnfold.ts";
 import { ToolGroup } from "./ToolSteps.tsx";
 import type { Action as NoticeAction } from "../shared/contracts/chatitem.gen.ts";
@@ -1089,7 +1089,7 @@ function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; o
   return <ActivityLine ev={ev} onOpenTask={onOpenTask} />;
 }
 
-function ActivityLine({ ev, onOpenTask }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void }) {
+function ActivityLine({ ev, onOpenTask, details = false }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void; details?: boolean }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   // The server's item (web/activityitem.ts); an event it sent before it had one gets it here.
@@ -1098,8 +1098,8 @@ function ActivityLine({ ev, onOpenTask }: { ev: Ev<"activity">; onOpenTask?: (id
   const t = (k: string, v?: Record<string, string>) => tr(k, v);
   const text = it.labelKey ? partText({ key: it.labelKey, vars: it.labelVars, subs: it.labelSubs }, t) : serverText(ev.text);
   const who = it.whoKey ? tr(it.whoKey, it.whoVars) : ev.who && serverText(ev.who);
-  const [textRef, over] = useLineOverflow(`${text}|${who ?? ""}|${ev.ref?.title ?? ""}`, !open);
-  const expandable = over || open;
+  const [textRef, over] = useLineOverflow(`${text}|${who ?? ""}|${ev.ref?.title ?? ""}`, !open && !details);
+  const expandable = !details && (over || open);
   const content = (
     <>
       <span className="act-ico" aria-hidden><Icon /></span>
@@ -1122,7 +1122,7 @@ function ActivityLine({ ev, onOpenTask }: { ev: Ev<"activity">; onOpenTask?: (id
   );
   if (!expandable) {
     return (
-      <div className="act-row" data-act={ev.act}>
+      <div className={`act-row${details ? " open" : ""}`} data-act={ev.act}>
         {content}
       </div>
     );
@@ -1143,6 +1143,21 @@ function ActivityLine({ ev, onOpenTask }: { ev: Ev<"activity">; onOpenTask?: (id
         {content}
         <span className="chev" aria-hidden><I.chevron /></span>
       </CollapsibleTrigger>
+    </Collapsible>
+  );
+}
+
+function FileOverlapGroup({ alerts, onOpenTask }: { alerts: Ev<"activity">[]; onOpenTask?: (id: string) => boolean | void }) {
+  const tr = useT();
+  return (
+    <Collapsible className="tgroup turn-fold file-overlap-group">
+      <CollapsibleTrigger className="tgroup-line">
+        <span>{tr("File overlap")}</span>
+        <span className="chev"><I.chevron /></span>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="tgroup-body turn-fold-body">
+        {alerts.map((ev) => <ActivityLine key={ev.id} ev={ev} onOpenTask={onOpenTask} details />)}
+      </CollapsibleContent>
     </Collapsible>
   );
 }
@@ -2812,7 +2827,7 @@ export function Chat(props: {
   };
   /** `after`: a row that belongs under an agent text (its turn's "N files changed"), before the text's Archive button. */
   const renderItem = (it: ChatItem, after?: ReactNode): ReactNode => {
-  if (it.type === "turn") return <TurnFold key={it.id} turn={it} taskId={task.id} setupSession={props.setupSession}>{(inner) => inner.map((x) => renderItem(x))}</TurnFold>;
+  if (it.type === "turn") return <TurnFold key={it.id} turn={it} taskId={task.id} setupSession={props.setupSession}>{(inner) => groupFileOverlaps(inner).map((x) => renderItem(x))}</TurnFold>;
   if (it.type === "tools")
     return (
       <ToolGroup
@@ -2821,6 +2836,7 @@ export function Chat(props: {
         live={task.busy && it === lastItem}
       />
     );
+  if (it.overlaps) return <FileOverlapGroup key={it.ev.id} alerts={it.overlaps} onOpenTask={props.onOpenTask ? stable.onOpenTask : undefined} />;
   const ev = it.ev;
   switch (ev.kind) {
     case "user":

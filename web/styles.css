@@ -623,7 +623,6 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .cc-bar .cc-search { flex: 1; height: 32px; }
 .cc-bar .cc-search input { width: auto; flex: 1; min-width: 0; }
 .cc-group-pick { max-width: 40%; }
-.cc-how { flex: none; min-width: 76px; justify-content: center; }
 .cc-n { color: var(--ink-faint); margin-left: 4px; }
 .cc-mine { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0; }
 .cc-mine-label { font-size: var(--fs-xs); color: var(--ink-faint); margin-right: 2px; }

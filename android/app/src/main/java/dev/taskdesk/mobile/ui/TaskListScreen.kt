@@ -209,6 +209,9 @@ fun TaskListScreen(
     onSeen: ((TaskItem, Boolean) -> Unit)? = null,
     /** The archive comes in pages (Store.loadArchive): more wait, and how to load the next one. */
     archiveMore: Boolean = false,
+    archiveLoading: Boolean = false,
+    archiveTotal: Int? = null,
+    archiveMine: Int? = null,
     onArchiveMore: () -> Unit = {},
     /** Server-side archive search (GET /api/tasks/archive?q=). */
     archiveSearchResults: List<TaskItem> = emptyList(),
@@ -580,7 +583,14 @@ fun TaskListScreen(
                             listOfNotNull(
                                 if (showLater) ViewTile(Segment.LATER, Glyphs.Schedule, count(Segment.LATER)) else null,
                                 if (showScheduled) ViewTile(Segment.FLOWS, Glyphs.Event, count(Segment.FLOWS)) else null,
-                                ViewTile(Segment.ARCHIVE, Glyphs.Archive, count(Segment.ARCHIVE)),
+                                ViewTile(Segment.ARCHIVE, Glyphs.Archive,
+                                    when {
+                                        offline -> null
+                                        viewer.shared && !everyone -> archiveMine
+                                        else -> archiveTotal
+                                    },
+                                    loading = !offline && archiveTotal == null && archiveLoading,
+                                ),
                             ),
                             onSegment,
                         )
@@ -803,7 +813,7 @@ private fun subTitle(s: Segment): String = when (s) {
     else -> tr("Chats")
 }
 
-private class ViewTile(val segment: Segment, val icon: androidx.compose.ui.graphics.vector.ImageVector, val count: Int)
+private class ViewTile(val segment: Segment, val icon: androidx.compose.ui.graphics.vector.ImageVector, val count: Int?, val loading: Boolean = false)
 
 /** Later · Scheduled · Archived under the chats: three equal tiles in one rounded card (the Settings cards' look),
  *  each with its icon, label and count (none at 0). */
@@ -822,13 +832,14 @@ private fun ViewTiles(tiles: List<ViewTile>, onSegment: (Segment) -> Unit) {
             Column(
                 Modifier.weight(1f).heightIn(min = 68.dp).clickable(role = Role.Button, onClickLabel = label) { onSegment(t.segment) }
                     .padding(vertical = 10.dp, horizontal = 4.dp)
-                    .semantics(mergeDescendants = true) { contentDescription = if (t.count > 0) "$label, ${t.count}" else label },
+                    .semantics(mergeDescendants = true) { contentDescription = if ((t.count ?: 0) > 0) "$label, ${t.count}" else label },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(t.icon, null, tint = p.inkMuted, modifier = Modifier.size(20.dp))
-                    if (t.count > 0) Text("${t.count}", style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(start = 6.dp))
+                    if (t.loading) Skeleton(Modifier.padding(start = 6.dp), width = 24.dp, height = 12.dp)
+                    else if ((t.count ?: 0) > 0) Text("${t.count}", style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(start = 6.dp))
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
