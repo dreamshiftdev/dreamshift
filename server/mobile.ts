@@ -484,7 +484,7 @@ export function allowed(method: string, parts: string[]): boolean {
   // Settings › Environments › Load: the last 1 to 30 days of this server's (or the person's paired computer's)
   // one-minute samples, read only (routes/system.ts). The rest of /api/system (fixes, folders) stays on the computer.
   if (parts[1] === 'system' && parts.length === 3 && parts[2] === 'history') return method === 'GET';
-  if (parts[1] === 'mesh') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'shares' && method === 'GET') || (parts.length === 3 && (parts[2] === 'join' || parts[2] === 'shares') && method === 'POST') || (parts.length === 4 && (parts[2] === 'devices' || parts[2] === 'shares') && method === 'DELETE');
+  if (parts[1] === 'mesh') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'shares' && method === 'GET') || (parts.length === 3 && (parts[2] === 'join' || parts[2] === 'shares') && method === 'POST') || (parts.length === 4 && (parts[2] === 'devices' || parts[2] === 'shares') && method === 'DELETE') || (parts.length === 5 && parts[2] === 'devices' && parts[4] === 'rename' && method === 'POST');
   // Settings › AI providers › Preferred AI model: the model new tasks start on, or Automatic (routes/accounts.ts).
   if (parts[1] === 'use' && parts.length === 2) return method === 'POST';
   // Settings › Passwords and keys: the person's own vaults as the web lists them (no secrets: those stay sealed), a
@@ -561,9 +561,10 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'dictate') return (method === 'POST' || (method === 'GET' && parts.length === 2)) && (parts.length === 2 || (parts.length === 3 && parts[2] === 'cleanup'));
   // GET: only a project's chats (`?project=`, the list itself is answered above); POST: a new task (in a project too).
   if (parts[1] === 'tasks' && parts.length === 2) return method === 'POST' || method === 'GET';
-  // Projects (web/projects.ts): the person's projects and which chat is in which, read only (changing them stays on the
-  // computer's app).
+  // The person's own projects and reference files. Only individual project changes, never the full settings route.
   if (parts[1] === 'projects' && parts.length === 2) return method === 'GET';
+  if (parts[1] === 'projects' && parts.length === 3 && parts[2] === 'change') return method === 'POST';
+  if (parts[1] === 'projects' && parts.length === 4 && /^[\w-]{1,300}$/.test(parts[2]) && parts[3] === 'files') return method === 'GET' || method === 'POST';
   // The list's filter menu: one list or by projects (only the sort, never the projects).
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'sidebar-sort') return method === 'POST';
   // The phone can write specific personal settings through their dedicated routes.
@@ -675,7 +676,7 @@ export function allowed(method: string, parts: string[]): boolean {
   // Settings › Webhooks (routes/webhooks.ts): the list, a new one (its URL shown once, as on the web), replies on or
   // off, revoke. The route refuses agents.
   if (parts[1] === 'webhooks') return parts.length === 2 ? method === 'GET' || method === 'POST' : parts.length === 3 && (method === 'PATCH' || method === 'DELETE');
-  // Settings › Agent browser (server mode): the home IP, network exit per site and the sites signed out after each task
+  // Settings › Agent browser (server mode): the residential IP, network exit per site and the sites signed out after each task
   // (the route checks admin for writes; reads are for everyone).
   if (parts[1] === 'browser' && parts.length === 3 && (parts[2] === 'routes' || parts[2] === 'sensitive' || parts[2] === 'home-ip')) return method === 'GET' || method === 'POST';
   // Settings › Team (routes/peopleadmin.ts): the people of a shared server, adding one, a person's role (POST /:id) and

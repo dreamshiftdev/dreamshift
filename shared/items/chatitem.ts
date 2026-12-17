@@ -511,7 +511,7 @@ function foldRowsOf(list: ItemEvent[], items: (ChatItem | null)[]): { visibleIdx
       at: num(ev.at),
       by: kind === 'command' ? 'you' : str(ev.by),
       act: activity ? str(ev.act) : undefined,
-      ...((activity && ev.act === 'stop') || kind === 'assistant' || kind === 'status' ? { text: str(ev.text) } : {}),
+      ...((activity && (ev.act === 'stop' || ev.act === 'overlap')) || kind === 'assistant' || kind === 'status' ? { text: str(ev.text) } : {}),
       queued: ev.queued === true,
       cardQ: !!ev.cardQ,
       ...(tone ? { tone } : {}),

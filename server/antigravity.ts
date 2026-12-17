@@ -529,8 +529,11 @@ export class Updates {
         }
         const name = str(u.name);
         const ev = toolEvent(u, this.servers);
+        // The text before any tool call goes into the chat first, also before a taskdesk tool, which has no row of its
+        // own (toolEvent null): ask_user and report_done read the chat to see whether the agent answered (asks.ts
+        // cardBeforeAnswer, cardWithoutText), and their card belongs after that text.
+        this.flush();
         if (ev) {
-          this.flush();
           const status = str(u.status);
           this.sink.tool(str(u.toolCallId), ev, status === 'completed' || status === 'failed');
         }

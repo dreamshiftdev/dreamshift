@@ -709,12 +709,12 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
   // An approved Mac command waits or runs: its buttons are done.
   const opts = ask.proposal?.kind === "mac" && ask.mac?.[0] ? [] : ask.options;
   const { sending, run } = useSending();
-  // "Set up a home IP" on a hard-site or blocked-site card (server/hardsites.ts, siteblock.ts) also opens Settings ›
-  // Agent browser › Home IP.
+  // "Set up a residential IP" on a hard-site or blocked-site card (server/hardsites.ts, siteblock.ts) also opens
+  // Settings › Agent browser › Residential IP.
   const pick = (o: (typeof opts)[number]) =>
     run(o.reply || o.label, async () => {
       await p.onProposal(o.reply || o.label, ask.id);
-      if (/^(risky|hard|block)-setup$/.test(o.reply || "")) location.hash = "#/settings/home-ip";
+      if (/^(risky|hard|block)-setup$/.test(o.reply || "")) location.hash = "#/settings/residential-ip";
     });
   // The card's tickbox (Report to Taskdesk): its key is the one after the last option.
   const [ticked, setTicked] = useState(ask.tick?.on ?? false);

@@ -62,8 +62,9 @@ const keyOf = (person: string | null) => person ?? '';
  *  (`computerLabel` in web/device.ts; CLAUDE.md "Rules"). Never used to tell computers apart. */
 export type MacNode = { id: string; name: string; platform?: ComputerPlatform; hostName?: string; label?: string };
 /** `sameAs`: the paired computer this one is under another name (it joined the Taskdesk network with the person's own
- *  code and was that computer by host name): whichever of the two is online is the default. */
-export type PairedMac = MacNode & { pairedAt: number; sameAs?: string };
+ *  code and was that computer by host name): whichever of the two is online is the default.
+ *  `customName`: a name the person gave this computer in Settings › Environments; shown ahead of its reported label. */
+export type PairedMac = MacNode & { pairedAt: number; sameAs?: string; customName?: string };
 export type PendingMac = MacNode & { at: number };
 type Saved = {
   /** Legacy single paired Mac per person (kept in sync with the primary Mac). */
@@ -678,7 +679,7 @@ function addPaired(d: Saved, key: string, node: MacNode) {
   if (d.quiet?.[key]) delete d.quiet[key][node.id];
   const entry: PairedMac = { id: node.id, name: node.name, pairedAt: Date.now(), ...(node.hostName ? { hostName: node.hostName } : {}), ...(node.label ? { label: node.label } : {}), ...(node.platform ? { platform: node.platform } : {}) };
   const existing = list.findIndex((m) => m.id === node.id);
-  if (existing >= 0) list[existing] = { ...entry, ...(list[existing].sameAs ? { sameAs: list[existing].sameAs } : {}) };
+  if (existing >= 0) list[existing] = { ...entry, ...(list[existing].sameAs ? { sameAs: list[existing].sameAs } : {}), ...(list[existing].customName ? { customName: list[existing].customName } : {}) };
   else list.push(entry);
   (d.all ??= {})[key] = list;
   if (!d.primary?.[key]) (d.primary ??= {})[key] = node.id;
@@ -1112,6 +1113,19 @@ export type PairedMacStatus = Omit<PairedMac, 'label'> & {
   info: MacInfo | null;
 };
 
+const macShownLabel = (m: PairedMac, c?: Conn | null) =>
+  m.customName || computerLabel({ label: (c?.ready ? c.label : null) ?? m.label, hostName: (c?.ready ? c.host : null) ?? m.hostName, name: m.name });
+
+/** The person's own custom name for a paired computer (default: the primary one), or null if never renamed. */
+export function macCustomName(person: string | null, macId?: string | null): string | null {
+  const d = load();
+  const key = keyOf(person);
+  const list = pairedList(d, key);
+  const pid = primaryIdOf(d, key);
+  const target = macId ? list.find((m) => m.id === macId) : list.find((m) => m.id === pid) ?? list[0];
+  return target?.customName ?? null;
+}
+
 /** Every paired computer of `person` with what Settings › Passwords and keys › Your devices needs: its name, platform, whether it
  *  is connected and its caps (which can make a logins key, which can bind it). */
 export function pairedComputers(person: string | null): { id: string; name: string; label: string; platform: ComputerPlatform; online: boolean; primary: boolean; caps: string[] }[] {
@@ -1121,7 +1135,7 @@ export function pairedComputers(person: string | null): { id: string; name: stri
   return pairedList(d, key).map((m) => {
     const c = conns.get(key)?.get(m.id);
     const online = !!c?.ready;
-    return { id: m.id, name: (online ? c?.host : null) ?? m.name, label: computerLabel({ label: (online ? c?.label : null) ?? m.label, hostName: (online ? c?.host : null) ?? m.hostName, name: m.name }), platform: m.platform ?? 'mac', online, primary: m.id === pid, caps: online ? [...c!.info.caps] : [] };
+    return { id: m.id, name: (online ? c?.host : null) ?? m.name, label: macShownLabel(m, c), platform: m.platform ?? 'mac', online, primary: m.id === pid, caps: online ? [...c!.info.caps] : [] };
   });
 }
 
@@ -1139,7 +1153,7 @@ export function macStatusOf(person: string | null, macId?: string | null) {
     paired: target,
     online,
     host: online ? c!.host : null,
-    label: computerLabel({ label: (online ? c!.label : null) ?? target.label, hostName: (online ? c!.host : null) ?? target.hostName, name: target.name }),
+    label: macShownLabel(target, c),
     since: online ? c!.since : null,
     info: online ? c!.info : null,
   };
@@ -1165,7 +1179,7 @@ export function macStatus(person: string | null) {
         primary: m.id === pid,
         online,
         host: online ? c!.host : null,
-        label: computerLabel({ label: (online ? c!.label : null) ?? m.label, hostName: (online ? c!.host : null) ?? m.hostName, name: m.name }),
+        label: macShownLabel(m, c),
         since: online ? c!.since : null,
         info: online ? shownInfo(c!.info) : null,
       };
@@ -1252,7 +1266,7 @@ export function setPrimaryMac(person: string | null, macId: string) {
   changed(person);
 }
 
-/** Give a paired computer a name of the person's own (the list shows it; a live connection still shows its host name). */
+/** Give a paired computer a name of the person's own (shown in Environments, the sidebar and Your computer). */
 export function renameMac(person: string | null, macId: string, name: string) {
   const clean = name.trim().slice(0, 80);
   if (!clean) throw new Error('The name is empty.');
@@ -1260,7 +1274,7 @@ export function renameMac(person: string | null, macId: string, name: string) {
   const key = keyOf(person);
   const m = pairedList(d, key).find((x) => x.id === macId);
   if (!m) throw new Error('That computer is not paired.');
-  m.name = clean;
+  m.customName = clean;
   syncLegacy(d, key);
   save(d);
   changed(person);
