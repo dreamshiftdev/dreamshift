@@ -939,7 +939,7 @@ class MainActivity : ComponentActivity() {
             store.pick(card, indices) {
                 store.open(null)
                 store.setTab(Store.Tab.SETTINGS)
-                dev.taskdesk.mobile.ui.SettingsNav.page = "home-ip"
+                dev.taskdesk.mobile.ui.SettingsNav.page = "residential-ip"
             }
         },
         openApproval = { card -> openApproval(id, card) },

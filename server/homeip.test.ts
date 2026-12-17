@@ -1,4 +1,4 @@
-// The home IP (homeip.ts): set up in the app or by the server's own settings, the recommended list of hardsites.ts on it
+// The residential IP (homeip.ts): set up in the app or by the server's own settings, the recommended list of hardsites.ts on it
 // once, the admin's choices kept, "Every site", and the local proxy's login to the upstream (browserproxy.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -65,7 +65,7 @@ test('the admin takes a site off: it stays off when the list goes on again; Ever
   noteRouteChoice('example.com', null, env); // not on the list: nothing to remember
   assert.equal(homeIpStatus(true, env).sites.find((s) => s.site === 'linkedin.com')?.on, false);
 
-  // A new home IP (or a longer list) puts the list on again, without linkedin.com.
+  // A new residential IP (or a longer list) puts the list on again, without linkedin.com.
   saveUpstream('http://ann:y@isp.example.com:2', 'ann', env);
   assert.equal(loadSiteRoutes(env)['linkedin.com'], undefined);
   assert.equal(loadSiteRoutes(env)['tiktok.com'], 'careful');
@@ -83,7 +83,7 @@ test('the admin takes a site off: it stays off when the list goes on again; Ever
 
   removeUpstream(env);
   assert.equal(homeIpSet(env), false);
-  assert.throws(() => setAlways(true, env), /Set up a home IP first/);
+  assert.throws(() => setAlways(true, env), /Set up a residential IP first/);
 });
 
 test('a careful exit from the server\'s own settings (Taskdesk Cloud) counts as set up and gets the list once', () => {

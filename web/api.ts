@@ -1273,7 +1273,7 @@ const rawApi = {
   browserRoutes: () => call<{ defaultExit: string; exits: string[]; sites: Record<string, string>; careful: string[] }>('GET', '/api/browser/routes'),
   /** Server mode: move a site to a named exit ("careful": residential IP and paced agents), or back with exit "default". Restarts the caller's server browser (tabs come back). */
   browserRoute: (site: string, exit: string) => call<{ defaultExit: string; exits: string[]; sites: Record<string, string>; careful: string[]; applied: boolean; note: string }>('POST', '/api/browser/routes', { site, exit }),
-  /** Server mode: the home IP (server/homeip.ts): a residential proxy as the careful exit, the recommended sites on it. */
+  /** Server mode: the residential IP (server/homeip.ts): a residential proxy as the careful exit, the recommended sites on it. */
   homeIp: () => call<HomeIpStatus>('GET', '/api/browser/home-ip'),
   /** Server mode, admins: set it up (the proxy with its login, the person's own hand), remove it, Every site, one site on or off. */
   setHomeIp: (body: { upstream: string } | { remove: true } | { always: boolean } | { site: string; on: boolean }) => call<HomeIpStatus & { ip?: string; added?: number }>('POST', '/api/browser/home-ip', body),
@@ -1690,7 +1690,7 @@ export type LinearIssue = { identifier: string; title: string; url: string; stat
 export type FilesPreview = { canRewind: boolean; error?: string; filesChanged?: string[]; insertions?: number; deletions?: number };
 export type RewindPreview = { files: FilesPreview; conversation: { ok: boolean; error?: string; later: number } };
 
-/** The home IP (server/homeip.ts): never its login, only host:port. */
+/** The residential IP (server/homeip.ts): never its login, only host:port. */
 export type HomeIpStatus = {
   set: boolean;
   source: 'app' | 'server' | null;

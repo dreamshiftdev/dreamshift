@@ -191,7 +191,6 @@ export const DE_CHAT: Record<string, string> = {
   "Scrolling up shows them too": 'Hochscrollen zeigt sie auch',
   '1 reply': '1 Antwort',
   '{n} replies': '{n} Antworten',
-  'Shown now; it reaches the server in the background': 'Wird schon angezeigt; erreicht den Server im Hintergrund',
   'Sending': 'Wird gesendet',
   'Sending now…': 'Wird jetzt gesendet…',
   'Reads this at the next step.': 'Liest das im nächsten Schritt.',

@@ -115,7 +115,7 @@ struct TaskChat: View {
     /// Heights, the card's place, the paging (ChatLayout): read only by actions, never drawn, so not state that
     /// builds the chat again on each keyboard or scroll frame.
     @State private var layout = ChatLayout()
-    @State private var showHomeIp = false
+    @State private var showResidentialIp = false
     /// The chat is scrolled to its very bottom (ChatScroll): it follows new rows. Flips only, so scrolling never builds
     /// the chat again; `seenAtLeave` is how many rows there were when the person left the bottom (the pill counts on).
     @State private var atEnd = true
@@ -833,10 +833,10 @@ struct TaskChat: View {
             }
         } message: { Text(tr("Start a new conversation in this chat (its messages stay)")) }
         .sheet(isPresented: $showAccounts) { AccountSwitchView(login: task?.limitLogin == true, taskId: taskId) }
-        .sheet(isPresented: $showHomeIp) {
+        .sheet(isPresented: $showResidentialIp) {
             NavigationStack {
-                HomeIpView().toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(tr("Done")) { showHomeIp = false } }
+                ResidentialIpView().toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button(tr("Done")) { showResidentialIp = false } }
                 }
             }.environmentObject(store)
         }
@@ -1543,7 +1543,7 @@ struct TaskChat: View {
             do {
                 try await st.mutate(id, nil) { try await api.reply(id, text: o.reply ?? o.label, mode: "continue", askId: p.id) }
                 if ["risky-setup", "hard-setup", "block-setup"].contains(o.reply ?? "") {
-                    showHomeIp = true
+                    showResidentialIp = true
                 }
                 await load()
                 await st.refresh()

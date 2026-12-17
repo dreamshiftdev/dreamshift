@@ -2891,11 +2891,6 @@ export function Chat(props: {
             {replies[ev.id].length === 1 ? tr("1 reply") : tr("{n} replies", { n: replies[ev.id].length })}
           </UiButton>
         )}
-        {ev.local && !ev.sendState && (
-          <div className="msg-actions show">
-            <span className="msg-queued" data-tip={tr("Shown now; it reaches the server in the background")}>{tr("Sending")}</span>
-          </div>
-        )}
         {ev.local && ev.sendState === "failed" && (
           <div className="msg-actions show msg-unsent" role="status">
             <Badge tone="bad" size="sm" tip={tr("It did not reach the server (the connection dropped or Taskdesk restarted). Retry sends it again.")}>{tr("Not sent")}</Badge>
@@ -3067,9 +3062,10 @@ export function Chat(props: {
     </>
   );
 
+  const showGoal = !embedded && graph.goal && !graph.hidden;
   return (
     <EmbeddedChat.Provider value={embedded}>
-    <div className={`chat${embedded ? " chat-embedded" : ""}`} {...files.dropProps}>
+    <div className={`chat${embedded ? " chat-embedded" : ""}${showGoal ? " chat-with-goal" : ""}`} {...files.dropProps}>
       {rewindAt !== null && (
         <RewindDialog
           task={task}
@@ -3256,7 +3252,7 @@ export function Chat(props: {
         </div>
       </header>}
       {handoverOpen && <TaskHandoverDialog task={task} onClose={() => setHandoverOpen(false)} />}
-      {!embedded && <ChatGraph graph={graph} />}
+      {showGoal && <ChatGraph key={task.id} task={task} graph={graph} />}
       {!embedded && (typeof props.top === "function" ? props.top() : props.top)}
 
       <div className="chat-row">

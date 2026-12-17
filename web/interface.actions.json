@@ -199,7 +199,7 @@
     {"id": "proposal.takeover", "what": "Take it over or say no", "find": {"web": "takeover", "ios": "Takeover", "android": "takeover"}, "on": ["web", "ios", "android"], "area": "proposal"},
     {"id": "proposal.bug", "what": "An offered bug report: send, see it first, not now", "find": {"web": "bug-look", "ios": "bug-look", "android": "bug-look"}, "on": ["web", "ios", "android"], "area": "proposal"},
     {"id": "proposal.tick", "what": "Blocked site: Report to Taskdesk", "find": "card-tick", "route": "POST /api/tasks/x/card-tick", "on": ["web", "ios", "android"], "area": "proposal"},
-    {"id": "proposal.home-ip", "what": "Set up a home IP opens its settings", "find": {"web": "settings/home-ip", "ios": "HomeIpView", "android": "HomeIpPage"}, "route": "GET /api/browser/home-ip", "on": ["web", "ios", "android"], "area": "proposal"},
+    {"id": "proposal.home-ip", "what": "Set up a residential IP opens its settings", "find": {"web": "settings/residential-ip", "ios": "ResidentialIpView", "android": "ResidentialIpPage"}, "route": "GET /api/browser/home-ip", "on": ["web", "ios", "android"], "area": "proposal"},
     {"id": "approval.deny-card", "what": "Deny (X) on the approval card in the chat", "find": {"web": "siteLoginsDeny", "ios": "denyFromCard", "android": "denyFromCard"}, "route": "POST /api/vault/grants/x/deny", "on": ["web", "ios", "android"], "area": "approval"},
     {"id": "approval.deny", "what": "Deny in the approval", "find": {"web": "siteLoginsDeny", "ios": "/deny", "android": "/deny"}, "on": ["web", "ios", "android"], "area": "approval"},
     {"id": "approval.sealed", "what": "Approve use of a sealed credential (Asks you)", "find": "Use \\{sites\\}\\?", "on": ["web", "ios", "android"], "area": "approval"},

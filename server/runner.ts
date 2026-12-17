@@ -1243,6 +1243,9 @@ type Run = {
   askedIds?: string[];
   /** ask_user refused a card once in this turn because the person's question had no answer yet (`askBeforeAnswer`). */
   answerFirst?: boolean;
+  /** ACP turns: puts the text the agent wrote since its last tool call into the chat now (Updates.flush). A taskdesk
+   *  tool's own call can reach the server before the agent's tool_call update does; the card tools call this first. */
+  flushText?: () => void;
   /** A scheduled run: the task's state before it (a quiet run keeps a reply or done card that still waits). */
   prior?: { status: Task['status']; pending: Task['pending'] };
   /** The Claude Code session (cancel a queued message). */
@@ -4588,6 +4591,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   const toolEvents = new Map<string, string>();
   run.toolEvents = toolEvents;
   const updates = acpUpdates(task, names, toolEvents, run.outcome);
+  run.flushText = () => updates.flush();
   let loading = false;
   const guard = acpGuard(task, !!away);
   let acp = acpClient(child, updates, flavor.name, () => loading, guard);
@@ -7145,6 +7149,7 @@ export function isRunning(taskId: string) {
  *  turn, so a card the agent really needs goes up on its second try. */
 export function askBeforeAnswer(taskId: string): boolean {
   const run = running.get(taskId);
+  run?.flushText?.();
   if (!run?.asked || run.answerFirst || !run.askedIds?.length) return false;
   if (!cardBeforeAnswer(getEvents(taskId), run.askedIds)) return false;
   run.answerFirst = true;
@@ -7156,6 +7161,7 @@ export function askBeforeAnswer(taskId: string): boolean {
  *  differ. */
 export function cardNeedsText(taskId: string): boolean {
   const run = running.get(taskId);
+  run?.flushText?.();
   const task = getTask(taskId);
   if (!run || !task || run.fresh || task.freshRun || isChat(task)) return false;
   return cardWithoutText(getEvents(taskId));

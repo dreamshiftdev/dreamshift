@@ -169,7 +169,7 @@ test("Use it here gives G to All commands and clears every conflicting sequence"
   assert.ok(next);
   assert.deepEqual(keysOf(actionById("tasks.todos")!, next), []);
   assert.deepEqual(keysOf(actionById("tasks.inbox")!, next), []);
-  assert.deepEqual(keysOf(actionById("tasks.needs-you")!, next), ["⌘1"]);
+  assert.deepEqual(keysOf(actionById("tasks.needs-you")!, next), []);
   assert.deepEqual(clashes(palette, "G", next), []);
 
   t.after(() => setCustomKeys({}));
