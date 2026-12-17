@@ -83,6 +83,7 @@ test('Spanish owned device names keep their brand casing: iPhone stays iPhone, n
   assert.equal(serverTextIn('es', "Moved to Alex's iPhone 17"), 'Movido a iPhone 17 de Alex');
   assert.equal(serverTextIn('es', "Moved to Bea's iPhone 17 (2)"), 'Movido a iPhone 17 de Bea (2)');
   assert.equal(serverTextIn('es', "Moved to Alex's iPhone"), 'Movido a iPhone de Alex');
+  assert.equal(serverTextIn('es', "Moved to Bea's Android phone"), 'Movido a Móvil Android de Bea');
   assert.equal(serverTextIn('es', "Moved to Alice's server"), 'Movido a Servidor de Alice');
   assert.equal(serverTextIn('es', "Moved to Anna's computer"), 'Movido a Ordenador de Anna');
 });
