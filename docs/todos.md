@@ -14,7 +14,7 @@ One to-do system. Every to-do is an issue (like Linear's), shared with the team 
 ## Done-card to-dos
 
 - A done card's open to-dos (report_done's `open_todos`) become issues assigned to the chat's person, with `taskId` (the row names the chat and opens it) and `card` (chat, card, place on it). `syncCardTodos` in `server/issues.ts`: once at start for every chat with open card to-dos, then on every new, changed or rewound done card (`watchTasks`). Idempotent: one issue per card to-do. A ticked to-do never seen open makes none.
-- **Both ways.** Ticking the issue (done or "won't do") ticks the card; ticking the card (the `todo` action) ticks the issue; text, due date, reminders and group follow too (`pushToCard`). Deleting the issue ticks the card, so it does not come back.
+- **Both ways.** Ticking the issue (done or "won't do") ticks the card; ticking the card (the `todo` action) ticks the issue; text, due date, reminders and group follow too (`pushToCard`). Deleting the issue ticks the card, so it does not come back. This holds for everyone who sees the to-do: a teammate's tick, edit or delete reaches the card in the owner's chat too, also from a private chat (WhatsApp and the other messengers), which the teammate still cannot open or read.
 - **A newer card.** The same open to-do (same text) keeps its issue, with its due date. An open one the newer card no longer lists becomes "won't do", unless an agent or another person took it.
 - **Reminders** come from the issue only (`checkTodoReminders`).
 - **The phone apps** still read card to-dos from the chat's `openTodos`, so `GET /api/todos` leaves them out by default; `GET /api/todos?cards=1` has them. A phone app that moves to `?cards=1` drops its `openTodos` rows.

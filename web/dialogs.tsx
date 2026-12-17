@@ -130,7 +130,7 @@ export function UsageBars({ usage }: { usage: NonNullable<Account['usage']> }) {
  *  a quiet "No … limit" in the other column, so every row's week sits under every other row's week. Each bar says when
  *  it resets on a line of its own, also while the account is far from its limit; every window with its reset time is
  *  the tooltip of both. Nothing when it reports none. */
-export function LimitBars({ wins, noFiveHour }: { wins: Win[]; noFiveHour?: boolean }) {
+export function LimitBars({ wins, noFiveHour, checkedAt }: { wins: Win[]; noFiveHour?: boolean; checkedAt?: number }) {
   const tr = useT();
   const fullest = (list: Win[]) => list.reduce<Win | null>((best, x) => (!best || x.pct > best.pct ? x : best), null);
   const short = fullest(wins.filter((x) => !x.long));
@@ -143,6 +143,7 @@ export function LimitBars({ wins, noFiveHour }: { wins: Win[]; noFiveHour?: bool
     <span className="acct-bars">
       {short ? bar(short) : noFiveHour ? <span className="ubar-nolimit">{tr('No 5-hour limit')}</span> : <span aria-hidden="true" />}
       {long ? bar(long) : null}
+      {checkedAt ? <UsageTime at={checkedAt} /> : null}
     </span>
   );
 }
@@ -158,15 +159,23 @@ export function claudeWins(usage: NonNullable<Account['usage']>): Win[] {
 
 /** A provider's usage windows as bars (Antigravity per model group, Codex 5 h and week), each with its reset time under
  *  it; nothing when it reports none. */
-export function WinBars({ wins }: { wins: Win[] }) {
+export function WinBars({ wins, checkedAt }: { wins: Win[]; checkedAt?: number }) {
   if (!wins.length) return null;
   return (
     <span className="acct-bars">
       {wins.map((w) => (
         <Bar key={w.name} label={w.name[0].toUpperCase() + w.name.slice(1)} w={{ pct: w.pct, resetsAt: w.resetsAt }} resetBelow />
       ))}
+      {checkedAt ? <UsageTime at={checkedAt} /> : null}
     </span>
   );
+}
+
+function UsageTime({ at }: { at: number }) {
+  const tr = useT();
+  const d = new Date(at);
+  const when = d.toLocaleString(uiLocale(), { ...(d.toDateString() === new Date().toDateString() ? {} : { dateStyle: 'short' }), timeStyle: 'short' });
+  return <span className="ubar-reset usage-checked">{tr('checked {when}', { when })}</span>;
 }
 
 const minutesAgo = (at: number) => {
@@ -817,7 +826,7 @@ export function AccountSwitch({
                   sub={[p.email, sub].filter(Boolean).join(' · ')}
                   note={!p.ready && checkingIds.includes(p.id) ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? serverText(p.status) : undefined}
                   noteBad={!p.ready && !checkingIds.includes(p.id)}
-                  bars={<WinBars wins={wins} />}
+                  bars={<WinBars checkedAt={p.checkedAt} wins={wins} />}
                   keys={[
                     ...(p.ready ? [['↵', tr('choose a model')] as KeyHint] : []),
                     ...(p.loginCommand ? [['S', loginLabel] as KeyHint] : []),
@@ -1020,6 +1029,12 @@ export function CommandPalette({ commands, extra, onRun, onClose, placeholder }:
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  // Dismissing the palette over another dialog returns the keyboard to that dialog's field.
+  const [before] = useState(() => document.activeElement);
+  const dismiss = () => {
+    onClose();
+    if (before instanceof HTMLElement && before.closest('.dialog')) before.focus({ preventScroll: true });
+  };
   const searchRef = useRef<HTMLInputElement>(null);
   const shown = useMemo(() => {
     const query = q.trim();
@@ -1048,7 +1063,7 @@ export function CommandPalette({ commands, extra, onRun, onClose, placeholder }:
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing || e.defaultPrevented) return;
+      if (keyAway(listRef.current) || e.isComposing || e.defaultPrevented) return;
       const down = e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n');
       const up = e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p');
       if (down) setActive((i) => Math.max(0, Math.min(shown.length - 1, i + 1)));
@@ -1057,7 +1072,7 @@ export function CommandPalette({ commands, extra, onRun, onClose, placeholder }:
       else if (e.key === 'Escape' && q) {
         setQ('');
         searchRef.current?.focus();
-      } else if (e.key === 'Escape' || (modKey(e) && e.key.toLowerCase() === 'k')) onClose();
+      } else if (e.key === 'Escape' || (modKey(e) && e.key.toLowerCase() === 'k')) dismiss();
       else return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -1068,7 +1083,7 @@ export function CommandPalette({ commands, extra, onRun, onClose, placeholder }:
 
   let lastGroup = '';
   return (
-    <Surface className="palette" onClose={onClose} aria-label={tr('Command palette')}>
+    <Surface className="palette" onClose={dismiss} aria-label={tr('Command palette')}>
         <SearchField ref={searchRef} className="pal-search" value={q} onChange={setQ} placeholder={placeholder ?? tr('Search commands')}
           role="combobox" aria-expanded={shown.length > 0} aria-controls="palette-list" aria-activedescendant={shown[active] ? `palette-row-${active}` : undefined} aria-autocomplete="list" />
         <div className="pick-list pal-list" ref={listRef} id="palette-list" role={shown.length > 0 ? 'listbox' : undefined} aria-label={placeholder ?? tr('Search commands')}>
@@ -1172,7 +1187,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
   useEffect(() => inputRef.current?.focus(), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway()) return;
+      if (keyAway(inputRef.current)) return;
       if (picker.current?.contains(e.target as Node) && e.key !== 'Escape') return;
       if (e.key === 'Tab' && !e.shiftKey && e.target === inputRef.current) {
         e.preventDefault();

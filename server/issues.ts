@@ -462,7 +462,7 @@ export function updateIssue(actor: Actor, ref: string, body: Record<string, unkn
   if (error) throw new Error(error);
   apply(f, i, set, byOf(actor));
   save(f);
-  pushToCard(i, actor.person);
+  pushToCard(i);
   return i;
 }
 
@@ -480,7 +480,7 @@ export function removeIssue(person: string | null, ref: string) {
   removed.set(i.id, { issue: structuredClone(i), by: meOf(person), at: now });
   save(f);
   // A done card's to-do that is deleted is no longer open on its card either (else the card would bring it back).
-  if (i.card) pushToCard({ ...i, status: 'canceled' }, person);
+  if (i.card) pushToCard({ ...i, status: 'canceled' });
 }
 
 /** Puts a removed issue back (Undo): `ref` is its id (or the issue the client still has, by its id). */
@@ -497,9 +497,12 @@ export function restoreIssue(person: string | null, ref: string | { id?: unknown
   const back: Issue = { ...issue, group: g && seesGroup(me, g) ? g.id : null, updatedAt: Date.now() };
   if (!back.group) delete back.group;
   if (f.issues.some((x) => x.key === back.key)) back.key = nextKey(f, back.group);
+  // Opened again on the card meanwhile: that to-do has its own issue now, which this person may not even see.
+  const c = back.card;
+  if (c && f.issues.some((x) => x.card?.task === c.task && x.card.event === c.event && x.card.i === c.i)) delete back.card;
   f.issues.push(back);
   save(f);
-  pushToCard(back, person);
+  pushToCard(back);
   return back;
 }
 
@@ -923,14 +926,11 @@ export function syncCardTodos(taskId: string): boolean {
   return changed;
 }
 
-/** An issue of a done card changed here: its to-do on the card follows (ticked when the issue is done or won't do). */
-function pushToCard(i: Issue, person?: string | null) {
+/** An issue of a done card changed here, by anyone who sees it: its to-do on the card follows (ticked when the issue is
+ *  done or won't do), else the next `syncCardTodos` would undo a teammate's change. */
+function pushToCard(i: Issue) {
   const c = i.card;
   if (!c) return;
-  // Only the card task's own person (or Taskdesk itself) changes its card: a teammate who sees the issue in a shared
-  // group must not rewrite another person's chat.
-  const owner = getTask(c.task)?.owner;
-  if (person && owner && owner !== person) return;
   const ev = getEvents(c.task).find((e): e is DoneEv => e.id === c.event && e.kind === 'done');
   const t = ev?.todos?.[c.i];
   if (!ev || !t) return;

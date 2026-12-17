@@ -158,6 +158,8 @@ export type NewTask = {
   projectId?: string;
   /** its uploaded files: a failed or undone start brings them back with the text */
   files?: Promise<DraftFile[]>;
+  /** The repeat choice of this start (not of the next New task). */
+  repeat?: Repeat;
 };
 
 export type BotBuilderProps = {
@@ -226,7 +228,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
   const [info, setInfo] = useState<(GitInfo & { exists: boolean; instructions?: boolean }) | null>(null);
   const [picker, setPicker] = useState<'folder' | 'model' | 'place' | 'repeat' | 'project' | null>(() => (repeatNext ? ((repeatNext = false), 'repeat') : null));
   // Repeat (web/repeat.ts): the task starts now and runs again on this schedule (a job the service adds, server/addjob.ts).
-  const [repeat, setRepeat] = useState<Repeat>(REPEAT_OFF);
+  const [repeat, setRepeat] = useState<Repeat>(draft.repeat ?? REPEAT_OFF);
   const tr = useT();
   const { places } = usePlaces();
   // The place of the last task; else the default for new tasks (⇧P).
@@ -273,7 +275,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
   }, []);
   // A draft that waits from a start that may have gone through keeps its task id while its text is unchanged.
   const sameStart = draft.id && prompt.trim() === draft.text.trim() ? draft.id : undefined;
-  useEffect(() => saveDraft(prompt, project, folder, sameStart), [prompt, project, folder, sameStart]);
+  useEffect(() => saveDraft(prompt, project, folder, sameStart, incognito ? undefined : repeat), [prompt, project, folder, sameStart, incognito, repeat]);
   useEffect(() => {
     if (waiting.includes(draft)) onTake(draft);
   }, [draft, waiting, onTake]);
@@ -419,13 +421,12 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     const about = cutLine(firstLine, 120);
     const projectId = projects.find((p) => p.name === project)?.id;
     const body = incognito ? { cwd: '', ...modelFields, incognito: true, id } : { cwd, ...modelFields, place: placeId, id, ...(projectId ? { projectId } : {}), ...(cron ? { repeat: { cron, about }, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } : {}) };
-    setRepeat(REPEAT_OFF);
     files.clear();
     if (!incognito) {
       write('last-place', placeId);
     }
     saveDraft();
-    const start = { task, text, folder, files: sentFiles, ...(project && !incognito ? { project, projectId } : {}) };
+    const start = { task, text, folder, files: sentFiles, ...(cron ? { repeat } : {}), ...(project && !incognito ? { project, projectId } : {}) };
     if (take) {
       setPrompt('');
       onStart({

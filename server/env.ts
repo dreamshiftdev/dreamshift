@@ -26,6 +26,16 @@ export function serviceNodeDir(execPath = process.execPath): string[] {
 export function cleanEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !DROP.test(k)) env[k] = v;
+  if (process.platform === 'win32') {
+    // Windows hands its folders out under `Path`, and the code reads `PATH` (a child that gets both names gets the
+    // first one in the block only, so the second would be dead weight). `;` is the separator here, and the folders a
+    // Mac or a server puts in front of a session's PATH do not exist on Windows — only Taskdesk's own tools (the
+    // pinned gh) and the machine's own PATH, tools first.
+    const own = env.PATH ?? env.Path ?? '';
+    delete env.Path;
+    env.PATH = [TOOLS_DIR(), own].filter(Boolean).join(';');
+    return { ...env, ...extra };
+  }
   const home = os.homedir();
   env.PATH = isServer()
     ? [`${home}/.local/bin`, ...serviceNodeDir(), ...SERVER_SYSTEM_BINS, env.PATH ?? ''].filter(Boolean).join(':')
