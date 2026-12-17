@@ -61,6 +61,9 @@ test('an address opens, words search', () => {
   // A number or a version is searched: a site's last label has a letter (3.14 is no address, 10.0.0.1 is).
   for (const w of ['3.14', '1.2.3', 'v1.2.3', '2.0.1-beta.4', '1.2.3.4.5', '3.14/2']) assert.ok(!looksLikeUrl(w), w);
   assert.equal(addressOrSearch('3.14'), 'https://www.google.com/search?q=3.14');
+  // Short loopback addresses are addresses, not numbers; other numbers that look like one stay words.
+  for (const u of ['127.1', '127.0.1', '127.1:5173', '127.0.1/x']) assert.ok(looksLikeUrl(u), u);
+  for (const w of ['12.7', '1.27', '127.1.2.3.4', '127.1234']) assert.ok(!looksLikeUrl(w), w);
   assert.equal(addressOrSearch('192.168.1.1:8080/x'), 'http://192.168.1.1:8080/x');
 });
 
@@ -107,6 +110,12 @@ test('the preview bar opens an address, else searches Google for the words', () 
   assert.equal(addressOrSearch('localhost.run'), 'https://localhost.run');
   assert.equal(addressOrSearch('localhosting.com:8443'), 'https://localhosting.com:8443');
   assert.equal(addressOrSearch('10.0.0.1:80/x'), 'http://10.0.0.1:80/x');
+  // A short loopback address is this computer too (#4563): 127.1 is 127.0.0.1, 127.0.1 too.
+  assert.equal(addressOrSearch('127.1'), 'http://127.1');
+  assert.equal(addressOrSearch('127.0.1:5173'), 'http://127.0.1:5173');
+  assert.equal(addressOrSearch('127.0.0.1:5173'), 'http://127.0.0.1:5173');
+  // A site whose name only starts with 127 is a site like any other.
+  assert.equal(addressOrSearch('127.example.com'), 'https://127.example.com');
   assert.equal(addressOrSearch('https://x.y/z'), 'https://x.y/z');
   assert.equal(addressOrSearch('what is 1.5'), 'https://www.google.com/search?q=what%20is%201.5');
   assert.equal(addressOrSearch(' taskdesk '), 'https://www.google.com/search?q=taskdesk');

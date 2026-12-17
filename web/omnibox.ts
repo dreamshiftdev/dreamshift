@@ -123,11 +123,17 @@ export function inlineFor(top: HistEntry | undefined, q: string): string {
   return typed + addr.slice(typed.length);
 }
 
+/** An IPv4 address: four numbers ("10.0.0.1"), or a loopback one in the short form browsers accept too ("127.1",
+ *  "127.0.1": 127.0.0.1). */
+export function ipv4Like(host: string): boolean {
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || /^127(\.\d{1,3}){1,2}$/.test(host);
+}
+
 /** A number or a version ("3.14", "1.2.3", "v2.0.1"): dotted, its last label digits only, and no IPv4 address. A site's
  *  last label has a letter, so this is words to search for, not an address. */
 export function numberLike(q: string): boolean {
   const host = q.trim().split(/[:/?#]/)[0];
-  return /^[\w-]+(\.[\w-]+)+$/.test(host) && /\.\d+$/.test(host) && !/^\d{1,3}(\.\d{1,3}){3}$/.test(host);
+  return /^[\w-]+(\.[\w-]+)+$/.test(host) && /\.\d+$/.test(host) && !ipv4Like(host);
 }
 
 /** Does the input look like an address (opens it) rather than words to search for? */
@@ -165,12 +171,13 @@ export function searchUrl(q: string): string {
 }
 
 /** What ↵ in the local browser's address bar opens, like a browser's: an address as it is (http for localhost, its
- *  subdomains (app.localhost, which browsers send to this computer too) and IPs, else https), anything else as a
+ *  subdomains (app.localhost, which browsers send to this computer too) and IPs, also the short loopback ones like
+ *  127.1, else https), anything else as a
  *  Google search. The whole host decides: localhost.run or localhosting.com is a site like any other. */
 export function addressOrSearch(q: string): string {
   const s = q.trim();
   if (!looksLikeUrl(s)) return searchUrl(s);
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
   const host = /^(\[[^\]]*\]|[^:/?#]*)/.exec(s)?.[1] ?? '';
-  return /^(?:(?:[\w-]+\.)*localhost|\[::1\]|\d{1,3}(?:\.\d{1,3}){3})$/i.test(host) ? `http://${s}` : `https://${s}`;
+  return /^(?:(?:[\w-]+\.)*localhost|\[::1\])$/i.test(host) || ipv4Like(host) ? `http://${s}` : `https://${s}`;
 }

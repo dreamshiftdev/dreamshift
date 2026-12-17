@@ -63,6 +63,9 @@ test('address bar: http(s) only', () => {
   assert.equal(navUrl('localhost:3000?tab=1'), 'http://localhost:3000/?tab=1');
   assert.equal(navUrl('localhost:5173#/x'), 'http://localhost:5173/#/x');
   assert.equal(navUrl('[::1]:3000?tab=1'), 'http://[::1]:3000/?tab=1');
+  // A short loopback address opens this computer, not a search (#4563).
+  assert.equal(navUrl('127.1:5173'), 'http://127.0.0.1:5173/');
+  assert.equal(navUrl('127.0.1'), 'http://127.0.0.1/');
   assert.equal(navUrl('javascript:alert(1)'), null);
   assert.equal(navUrl('file:///etc/passwd'), null);
   assert.equal(navUrl('chrome://settings'), null);
