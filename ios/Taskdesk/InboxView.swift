@@ -1292,7 +1292,7 @@ private struct InboxChannelSection: View {
             }
             Button(tr("Cancel"), role: .cancel) {}
         } message: {
-            Text(tr("Remove this channel and all its conversations from Taskdesk?"))
+            Text(tr("Remove this channel and all its conversations from Dreamshift?"))
         }
     }
 }

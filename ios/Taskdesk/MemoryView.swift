@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings › Memory, as the web's (web/Memory.tsx): the person's Taskdesk memory (server/memory.ts, docs/memory.md),
+/// Settings › Memory, as the web's (web/Memory.tsx): the person's Dreamshift memory (server/memory.ts, docs/memory.md),
 /// one store every model shares. The mode, the notes with search, each note to read, edit or forget (to the trash, with
 /// Undo), the trash, and the import of Claude Code's own memory. The same calls as the web; the mode through
 /// /api/settings/personal.
@@ -72,8 +72,8 @@ extension API {
 
 enum MemoryWords {
     static let modes: [(id: String, label: String, tip: String)] = [
-        ("taskdesk", "Taskdesk memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"), // i18n-ignore: tr() where shown
-        ("native", "Each model its own", "Each agent keeps its own memory, if it has one; Taskdesk adds none"), // i18n-ignore: tr() where shown
+        ("taskdesk", "Dreamshift memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"), // i18n-ignore: tr() where shown
+        ("native", "Each model its own", "Each agent keeps its own memory, if it has one; Dreamshift adds none"), // i18n-ignore: tr() where shown
         ("off", "Off", "No memory: agents start every chat without notes"), // i18n-ignore: tr() where shown
     ]
     static let types = ["user", "feedback", "project", "reference"] // i18n-ignore: ids, tr() where shown
@@ -126,7 +126,7 @@ struct MemoryView: View {
                         }
                     }
                 } footer: {
-                    Text(tr(MemoryWords.modes.first { $0.id == state.setting }?.tip ?? "") + ". " + tr("Taskdesk memory: one store in your home folder (~/.taskdesk/memory) that every model reads and writes through Taskdesk."))
+                    Text(tr(MemoryWords.modes.first { $0.id == state.setting }?.tip ?? "") + ". " + tr("Dreamshift memory: one store in your home folder (~/.taskdesk/memory) that every model reads and writes through Dreamshift."))
                 }
                 if adding {
                     Section(tr(M.newNote)) {

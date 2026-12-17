@@ -315,7 +315,7 @@ struct ModelPicker: View {
         let name = providers.first { $0.id == r.provider }?.name ?? r.provider
         // On ♥ and in a search the provider's name says where a model is from; on ♥ also why it shows.
         let why = r.recent == true ? tr("Last used") : r.isDefault == true ? tr("Recommended") : nil
-        let sub: String? = isAuto ? tr("Taskdesk picks per turn") : r.typed == true ? nil
+        let sub: String? = isAuto ? tr("Dreamshift picks per turn") : r.typed == true ? nil
             : inFav ? [name, why].compactMap { $0 }.joined(separator: " · ") : searching ? name : nil
         let provider = shown.first { $0.id == r.provider }
         return HStack(spacing: 10) {

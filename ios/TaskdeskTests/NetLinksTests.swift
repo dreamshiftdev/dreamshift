@@ -1,7 +1,7 @@
 import XCTest
 @testable import Taskdesk
 
-/// Where a link opens on a phone paired over the Taskdesk network: every case of web/netlinks.cases.json, the same
+/// Where a link opens on a phone paired over the Dreamshift network: every case of web/netlinks.cases.json, the same
 /// cases web/netlinks.test.ts and the Android app's NetLinksTest run.
 final class NetLinksTests: XCTestCase {
     struct Cases: Decodable {

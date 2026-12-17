@@ -16,10 +16,10 @@ final class PerfTests: XCTestCase {
 
     func testKeepsTheLastThreeHangsOnce() {
         var r = PerfRecord()
-        for i in 0 ..< 5 { r.take(PerfHang(at: t0.addingTimeInterval(Double(i)), ms: 300, stack: ["Taskdesk +0x\(i)"])) }
-        r.take(PerfHang(at: t0.addingTimeInterval(4), ms: 300, stack: ["Taskdesk +0x4"]))
+        for i in 0 ..< 5 { r.take(PerfHang(at: t0.addingTimeInterval(Double(i)), ms: 300, stack: ["Dreamshift +0x\(i)"])) }
+        r.take(PerfHang(at: t0.addingTimeInterval(4), ms: 300, stack: ["Dreamshift +0x4"]))
         XCTAssertEqual(r.hangs.count, PerfRecord.maxHangs)
-        XCTAssertEqual(r.hangs.map(\.stack), [["Taskdesk +0x2"], ["Taskdesk +0x3"], ["Taskdesk +0x4"]])
+        XCTAssertEqual(r.hangs.map(\.stack), [["Dreamshift +0x2"], ["Dreamshift +0x3"], ["Dreamshift +0x4"]])
     }
 
     func testLines() {
@@ -29,10 +29,10 @@ final class PerfTests: XCTestCase {
         d.hangs = [.init(fromMs: 0, toMs: 250, count: 0), .init(fromMs: 250, toMs: 500, count: 3)]
         d.launchMs = PerfDay.mean([.init(fromMs: 0, toMs: 1000, count: 1), .init(fromMs: 1000, toMs: 2000, count: 1)])
         r.take(d)
-        r.take(PerfHang(at: t0, ms: 1250, stack: ["Taskdesk +0x1a", "SwiftUI +0x2b"]))
+        r.take(PerfHang(at: t0, ms: 1250, stack: ["Dreamshift +0x1a", "SwiftUI +0x2b"]))
         XCTAssertEqual(r.lines.count, 2)
         XCTAssertTrue(r.lines[0].contains("build 42: scroll hitches 4.2 ms/s, launch 1000 ms, hangs 250–500 ms ×3"), r.lines[0])
-        XCTAssertTrue(r.lines[1].hasSuffix(" 1250 ms: Taskdesk +0x1a < SwiftUI +0x2b"), r.lines[1])
+        XCTAssertTrue(r.lines[1].hasSuffix(" 1250 ms: Dreamshift +0x1a < SwiftUI +0x2b"), r.lines[1])
         XCTAssertNil(PerfDay.mean([]))
     }
 
@@ -47,8 +47,8 @@ final class PerfTests: XCTestCase {
                 {"binaryName": "libdyld.dylib", "offsetIntoBinaryTextSegment": 10, "sampleCount": 8}]}]}]}]}
         """
         let frames = PerfRecord.frames(Data(json.utf8))
-        XCTAssertEqual(frames, ["Taskdesk +0xff", "UIKitCore +0x1000", "libdyld.dylib +0xa"])
-        XCTAssertEqual(PerfRecord.frames(Data(json.utf8), max: 1), ["Taskdesk +0xff"])
+        XCTAssertEqual(frames, ["Dreamshift +0xff", "UIKitCore +0x1000", "libdyld.dylib +0xa"])
+        XCTAssertEqual(PerfRecord.frames(Data(json.utf8), max: 1), ["Dreamshift +0xff"])
         XCTAssertEqual(PerfRecord.frames(Data("not json".utf8)), [])
     }
 }

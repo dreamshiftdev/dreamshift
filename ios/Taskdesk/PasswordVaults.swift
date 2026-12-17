@@ -2,7 +2,7 @@ import CryptoKit
 import LocalAuthentication
 import SwiftUI
 
-/// Taskdesk's own vaults on the phone (server/pwstore.ts, docs/passwords.md): Settings › Passwords and keys › Your vaults
+/// Dreamshift's own vaults on the phone (server/pwstore.ts, docs/passwords.md): Settings › Passwords and keys › Your vaults
 /// (OwnVaultsSection in PasswordSettings.swift). One Face ID
 /// opens this phone's keep copy of every vault's key; then the vaults read and change here, and the secrets never pass
 /// the server in the clear (the phone seals every changed field itself). A lower level needs the vault's key, so only
@@ -48,7 +48,7 @@ import SwiftUI
         let ctx = LAContext()
         ctx.touchIDAuthenticationAllowableReuseDuration = 10
         do {
-            try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: tr("Open your Taskdesk vaults"))
+            try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: tr("Open your Dreamshift vaults"))
         } catch {
             // Cancelled by the person: nothing to say. Anything else (no passcode, biometry locked) must show, or the
             // button looks dead.
@@ -378,7 +378,7 @@ enum PwLevel {
     static func name(_ l: String) -> String { l == "free" ? tr("Free for agents") : l == "approval" ? tr("Agents ask first") : tr("Never for agents") }
     static func icon(_ l: String) -> String { LevelIcon.of(l) }
     static func detail(_ l: String) -> String {
-        l == "free" ? tr("Agents fill its logins at once.") : l == "approval" ? tr("Agents ask, you approve here with {biometry}.", ["biometry": Biometry.name]) : tr("Only you, here and in Taskdesk; agents never get them.")
+        l == "free" ? tr("Agents fill its logins at once.") : l == "approval" ? tr("Agents ask, you approve here with {biometry}.", ["biometry": Biometry.name]) : tr("Only you, here and in Dreamshift; agents never get them.")
     }
 }
 
@@ -592,7 +592,7 @@ struct PwItemEditor: View {
                 if kind == "passkey" {
                     Section {
                         LabeledContent(tr("Account"), value: canRead ? (s.value(vault, item!, "username") ?? "") : "••••")
-                    } footer: { Text(tr("A passkey for {site}. Taskdesk signs in with it when the site asks (Settings › General › AutoFill & Passwords › Taskdesk). Agents never use it.", ["site": item?.hosts.first ?? tr("this site")])) }
+                    } footer: { Text(tr("A passkey for {site}. Dreamshift signs in with it when the site asks (Settings › General › AutoFill & Passwords › Dreamshift). Agents never use it.", ["site": item?.hosts.first ?? tr("this site")])) }
                 } else if kind == "card" && secrets {
                     Section {
                         HStack {
@@ -643,7 +643,7 @@ struct PwItemEditor: View {
                         } label: { Label(tr("Move to…"), systemImage: "folder") }
                     }
                 }
-                if let n = item?.versions, n > 0 { Section { Text(n == 1 ? tr("1 earlier version kept in Taskdesk.") : tr("{n} earlier versions kept in Taskdesk.", ["n": n])).font(.caption).foregroundStyle(.secondary) } }
+                if let n = item?.versions, n > 0 { Section { Text(n == 1 ? tr("1 earlier version kept in Dreamshift.") : tr("{n} earlier versions kept in Dreamshift.", ["n": n])).font(.caption).foregroundStyle(.secondary) } }
             }
             .navigationTitle(item == nil ? tr("Add item") : item!.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -866,7 +866,7 @@ struct PwCodeChip: View {
 
 extension PwShared {
     /// The app's half of saving from other apps: sends the saves that waited (the extension cannot reach the server:
-    /// the Taskdesk network goes through the app's node). Each time the app opens.
+    /// the Dreamshift network goes through the app's node). Each time the app opens.
     @MainActor static func sendSaves(_ api: API) async {
         let p = api.pairing
         guard !pending().isEmpty, !p.isDemo else { return }

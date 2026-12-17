@@ -325,7 +325,7 @@ final class Store: ObservableObject {
 
     /// Switches to a saved server (Settings › Environments › Connection › Your servers, the switcher in the task list, a tap on another server's
     /// notification). Every saved server keeps sending notifications; the new one is told again (a server on the
-    /// Taskdesk network is registered only while the app is on it).
+    /// Dreamshift network is registered only while the app is on it).
     func switchServer(_ id: String) {
         guard id != pairing?.id, let p = Pairing.load(id: id) else { return }
         let old = pairing
@@ -349,7 +349,7 @@ final class Store: ObservableObject {
         }
     }
 
-    /// A server on the Taskdesk network the app leaves while its node still runs: it is told once more (now with
+    /// A server on the Dreamshift network the app leaves while its node still runs: it is told once more (now with
     /// `badgeSum` when a second server was added; nothing goes out when nothing changed), at most 4 s, then its node
     /// ends. It keeps sending notifications (every saved server does, docs/multi-server-push.md).
     private func leaveOld(_ old: Pairing, mesh m: MeshServer) async {
@@ -404,7 +404,7 @@ final class Store: ObservableObject {
         listIn = false
     }
 
-    /// Pairs with any Taskdesk code: a phone code at once (`pair`), a computer's join code (`needsToken`) after the
+    /// Pairs with any Dreamshift code: a phone code at once (`pair`), a computer's join code (`needsToken`) after the
     /// phone joined the network with it (target :80, the web UI, where the network names the person) and asked for its
     /// own phone-listener token (`POST /api/mobile/token`, PhoneJoin). The node's state folder is per control host, so
     /// the node keeps its keys when it starts again for the phone listener's `target`. Throws what went wrong.
@@ -517,7 +517,7 @@ final class Store: ObservableObject {
     /// A person's name by id (the id itself when the server does not list them).
     func personName(_ id: String?) -> String? { id.map { people[$0]?.name ?? $0.prefix(1).uppercased() + $0.dropFirst() } }
 
-    /// The owner of a teammate's task (nil for my own tasks and in single-user Taskdesk).
+    /// The owner of a teammate's task (nil for my own tasks and in single-user Dreamshift).
     func teammate(_ t: TaskItem) -> PersonItem? {
         guard isTeammates(t), let o = t.owner else { return nil }
         return people[o] ?? PersonItem(id: o, name: personName(o) ?? o)
@@ -599,7 +599,7 @@ final class Store: ObservableObject {
     nonisolated static let quickReturn: TimeInterval = 30
 
     /// A wake-up in the background (a notification, a silent push, iOS's background refresh): the newest list into
-    /// the app and its cache, so the app opens on a current list. Ends the Taskdesk network again when the app is
+    /// the app and its cache, so the app opens on a current list. Ends the Dreamshift network again when the app is
     /// still in the background.
     func backgroundRefresh() async -> Bool {
         guard let p = pairing, !p.isDemo else { return false }
@@ -1219,7 +1219,7 @@ final class Store: ObservableObject {
         withAnimation(.snappy) { publish() }
     }
 
-    /// A task shown before Taskdesk had it, whose create failed: out of the list again.
+    /// A task shown before Dreamshift had it, whose create failed: out of the list again.
     func drop(_ id: String) {
         starting.removeValue(forKey: id)
         startedAt.removeValue(forKey: id)
@@ -1272,7 +1272,7 @@ final class Store: ObservableObject {
 }
 
 /// The task list as last loaded, on disk (Caches, not backed up): the app opens on it, also after iOS ended it. With
-/// the time it was last current (`touch`: a 304 means the list is still right). One list, for the paired Taskdesk.
+/// the time it was last current (`touch`: a 304 means the list is still right). One list, for the paired Dreamshift.
 enum ListCache {
     /// `me`: who the app acted as (nil in a file from before it), so the next start filters Mine before /api/me answers.
     struct Saved: Codable { var key: String; var at: Date; var tasks: [TaskItem]; var me: Me? }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Visual activity state for a Bot's round Taskdesk avatar (matches web/BotFace.tsx).
+/// Visual activity state for a Bot's round Dreamshift avatar (matches web/BotFace.tsx).
 enum BotAvatarState: Equatable {
     case idle
     case working
@@ -34,7 +34,7 @@ enum BotAvatarState: Equatable {
 }
 
 /// A Bot's face format ("g:<glyph>:<color>", color optional; default onboarding mint "g:smile").
-/// Matches web/BotFace.tsx: round circle with the 3/4 Taskdesk ring, expressive eyes/mouth,
+/// Matches web/BotFace.tsx: round circle with the 3/4 Dreamshift ring, expressive eyes/mouth,
 /// and status icons in the 10-o'clock gap.
 enum BotGlyph {
     static let defaultFace = "g:smile"
@@ -99,7 +99,7 @@ enum BotGlyph {
     static func title(_ face: String, _ name: String) -> String { [text(face), name].filter { !$0.isEmpty }.joined(separator: " ") }
 }
 
-/// Round onboarding-style Taskdesk Bot avatar with 3/4 ring, expressive eyes/mouth,
+/// Round onboarding-style Dreamshift Bot avatar with 3/4 ring, expressive eyes/mouth,
 /// on-Bot status indicator in the 10-o'clock gap, and subtle orbital motion while working.
 struct BotFaceView: View {
     let face: String
@@ -145,7 +145,7 @@ struct BotFaceView: View {
             let faceRect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
             ctx.fill(Path(ellipseIn: faceRect), with: .color(fill))
 
-            // 2. Open 3/4 Taskdesk ring (gap centered near 10 o'clock ~ 215 deg)
+            // 2. Open 3/4 Dreamshift ring (gap centered near 10 o'clock ~ 215 deg)
             var ring = Path()
             ring.addArc(
                 center: CGPoint(x: cx, y: cy),

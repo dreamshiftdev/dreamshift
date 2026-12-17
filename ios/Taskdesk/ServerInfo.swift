@@ -19,7 +19,7 @@ struct ServerUpdate: Codable, Equatable {
     var version: VersionInfo?
 }
 
-/// GET /api/version (server/serverversion.ts): the code this Taskdesk runs and how far it is behind its channel.
+/// GET /api/version (server/serverversion.ts): the code this Dreamshift runs and how far it is behind its channel.
 struct VersionInfo: Codable, Equatable {
     struct Behind: Codable, Equatable {
         var commits: Int
@@ -29,7 +29,7 @@ struct VersionInfo: Codable, Equatable {
     }
     var mode: String?
     var channel: String?
-    /// The Taskdesk version (package.json), the same name on every platform (docs/RELEASING.md, "Version names").
+    /// The Dreamshift version (package.json), the same name on every platform (docs/RELEASING.md, "Version names").
     var version: String?
     var commit: String?
     var at: Double?
@@ -101,7 +101,7 @@ enum ServerInfo {
         return tr("Connected")
     }
 
-    /// An app's version as every app shows it (web/serverinfo.ts appVersionLabel): the Taskdesk version, the same on
+    /// An app's version as every app shows it (web/serverinfo.ts appVersionLabel): the Dreamshift version, the same on
     /// every platform, and the build that counts up: "0.3.3 (build 2120)".
     static func appVersion(_ version: String?, build: String?) -> String? {
         guard let version, !version.isEmpty else { return nil }
@@ -109,7 +109,7 @@ enum ServerInfo {
         return tr("{version} (build {build})", ["version": version, "build": build])
     }
 
-    /// The server's version (web/serverinfo.ts serverVersionLabel): the Taskdesk version and the commit it runs.
+    /// The server's version (web/serverinfo.ts serverVersionLabel): the Dreamshift version and the commit it runs.
     static func serverVersion(_ version: String?, commit: String?) -> String? {
         let c = commit.map { String($0.prefix(7)) } ?? ""
         guard let version, !version.isEmpty else { return c.isEmpty ? nil : c }
@@ -149,6 +149,6 @@ enum ServerInfo {
     static var channels: [(id: String, label: String, tip: String)] { [
         ("stable", "Stable", tr("Releases only, the safest choice")), // i18n-ignore: the channel names stay English, as on the web
         ("beta", "Beta", tr("Tested builds a few days before stable")), // i18n-ignore
-        ("edge", "Edge", tr("Every change as it is merged, for the people who build Taskdesk")), // i18n-ignore
+        ("edge", "Edge", tr("Every change as it is merged, for the people who build Dreamshift")), // i18n-ignore
     ] }
 }

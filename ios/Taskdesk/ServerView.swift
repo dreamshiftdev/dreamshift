@@ -172,7 +172,7 @@ struct ServerUpdatesSections: View {
         }
     }
 
-    /// Update settings › Your computers: the update channel of Taskdesk on each paired computer (a Mac's service, the
+    /// Update settings › Your computers: the update channel of Dreamshift on each paired computer (a Mac's service, the
     /// desktop app on Windows and Linux); the person picks it here, the computer switches it itself.
     @ViewBuilder private var computersSection: some View {
         if Host.isServer, !computers.isEmpty {
@@ -189,13 +189,13 @@ struct ServerUpdatesSections: View {
                     } else {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(m.label)
-                            Text(m.online == true ? tr("Taskdesk there is too old to switch its channel from here: update it there first") : tr("Offline: open Taskdesk there to switch its channel"))
+                            Text(m.online == true ? tr("Dreamshift there is too old to switch its channel from here: update it there first") : tr("Offline: open Dreamshift there to switch its channel"))
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
                 }
             } header: { Text(tr("Your computers")) } footer: {
-                Text(tr("The update channel of Taskdesk on each of your computers; the computer switches it itself"))
+                Text(tr("The update channel of Dreamshift on each of your computers; the computer switches it itself"))
             }
         }
     }
@@ -215,7 +215,7 @@ struct ServerUpdatesSections: View {
                         if let d = v.detail, !d.isEmpty { Text(d).font(.caption).foregroundStyle(.secondary) }
                     }
                 } else if upToDate {
-                    Text(tr("Taskdesk there is up to date")).font(.subheadline).foregroundStyle(.secondary)
+                    Text(tr("Dreamshift there is up to date")).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button {
@@ -244,9 +244,9 @@ struct ServerUpdatesSections: View {
         do {
             let state = try await api.updateComputer(mac: m.id)
             switch state {
-            case "latest": note = (true, tr("Taskdesk on {computer} is up to date", ["computer": m.label]))
-            case "package": note = (true, tr("Taskdesk on {computer} is updated by its system's package manager (sudo apt upgrade or sudo dnf upgrade)", ["computer": m.label]))
-            default: note = (true, tr("Updating Taskdesk on {computer}…", ["computer": m.label]))
+            case "latest": note = (true, tr("Dreamshift on {computer} is up to date", ["computer": m.label]))
+            case "package": note = (true, tr("Dreamshift on {computer} is updated by its system's package manager (sudo apt upgrade or sudo dnf upgrade)", ["computer": m.label]))
+            default: note = (true, tr("Updating Dreamshift on {computer}…", ["computer": m.label]))
             }
             computers = (try? await api.mac())?.macs ?? computers
         } catch {
@@ -254,7 +254,7 @@ struct ServerUpdatesSections: View {
         }
     }
 
-    /// Update settings › Versions: which Taskdesk version runs where, and on which channel (the web's Versions list).
+    /// Update settings › Versions: which Dreamshift version runs where, and on which channel (the web's Versions list).
     @ViewBuilder private var versionsSection: some View {
         if let list = devices, !list.isEmpty {
             let rows = CareRules.deviceRows(list)
@@ -275,7 +275,7 @@ struct ServerUpdatesSections: View {
                     }
                 }
             } header: { Text(tr("Versions")) } footer: {
-                Text(rows.contains { $0.mismatch } ? tr("The Taskdesk version and update channel of each of your devices that talked to this server in the last 30 days") + " " + tr("Not on the server's channel: keep server, desktop app and phone on one channel (Settings › Maintenance)") : tr("The Taskdesk version and update channel of each of your devices that talked to this server in the last 30 days"))
+                Text(rows.contains { $0.mismatch } ? tr("The Dreamshift version and update channel of each of your devices that talked to this server in the last 30 days") + " " + tr("Not on the server's channel: keep server, desktop app and phone on one channel (Settings › Maintenance)") : tr("The Dreamshift version and update channel of each of your devices that talked to this server in the last 30 days"))
             }
         }
     }
@@ -356,7 +356,7 @@ struct ServerUpdatesSections: View {
             }
         }
         if let b = v?.behind, b.commits > 0, let latest = b.latest {
-            parts.append(tr("Compared with the newest Taskdesk of its channel on GitHub ({latest}).", ["latest": latest]))
+            parts.append(tr("Compared with the newest Dreamshift of its channel on GitHub ({latest}).", ["latest": latest]))
         }
         return parts.joined(separator: " ")
     }
@@ -397,7 +397,7 @@ struct ServerUpdatesSections: View {
             }
         } footer: {
             if !u.installed {
-                Text(tr("Automatic updates are not set up on this server yet. Once as root on the server: sudo /opt/taskdesk-deploy/scripts/update-server.sh. After that every update goes through Taskdesk."))
+                Text(tr("Automatic updates are not set up on this server yet. Once as root on the server: sudo /opt/taskdesk-deploy/scripts/update-server.sh. After that every update goes through Dreamshift."))
             } else if u.admin != true {
                 Text(tr("Everyone of the server can update it now."))
             }

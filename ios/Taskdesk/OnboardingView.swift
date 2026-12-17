@@ -184,7 +184,7 @@ struct OnboardingView: View {
         }
     }
 
-    /// P1: the first name and what Taskdesk is for (neither ticked at first).
+    /// P1: the first name and what Dreamshift is for (neither ticked at first).
     private var hello: some View {
         VStack(alignment: .leading, spacing: 14) {
             heading(tr("What should your agents call you?"), nil)
@@ -192,7 +192,7 @@ struct OnboardingView: View {
             TextField(tr("First name"), text: $name)
                 .textContentType(.givenName).submitLabel(.continue)
                 .padding(12).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line))
-            Text(tr("What will you use Taskdesk for? Pick one or both.")).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            Text(tr("What will you use Dreamshift for? Pick one or both.")).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
             SetupChoiceRow(selected: everyday, title: tr("Everyday work"), subtitle: tr("Email, documents, research, websites."), multi: true) { everyday.toggle() }
             SetupChoiceRow(selected: dev, title: tr("Also for code"), subtitle: tr("Agents work in your GitHub repositories. Turns on the developer view; Settings › App can change it."), multi: true) { dev.toggle() }
             SetupPrimaryButton(title: tr("Continue"), busy: busy) { Task { await sendHello() } }
@@ -204,8 +204,8 @@ struct OnboardingView: View {
         let choice = Self.choices.first { $0.id == pick } ?? Self.choices[0]
         return VStack(alignment: .leading, spacing: 14) {
             heading(modelReady ? tr("Your AI account is connected") : tr("Connect your AI account"),
-                    modelReady ? tr("That is the one thing Taskdesk needs. Then an agent sets up the rest with you: your apps and the phone.")
-                        : tr("Your agents think with an AI subscription you already have. Sign in once; Taskdesk uses it for every chat."))
+                    modelReady ? tr("That is the one thing Dreamshift needs. Then an agent sets up the rest with you: your apps and the phone.")
+                        : tr("Your agents think with an AI subscription you already have. Sign in once; Dreamshift uses it for every chat."))
             if modelReady {
                 Label(tr("Ready"), systemImage: "checkmark.circle").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.live)
                 SetupPrimaryButton(title: tr("Continue"), busy: busy) { Task { await modelDone() } }
@@ -253,7 +253,7 @@ struct OnboardingView: View {
                         }
                     }
                     .font(.subheadline.weight(.semibold))
-                    Text(tr("Finish signing in on GitHub. Taskdesk continues automatically.")).font(.footnote).foregroundStyle(Palette.inkMuted)
+                    Text(tr("Finish signing in on GitHub. Dreamshift continues automatically.")).font(.footnote).foregroundStyle(Palette.inkMuted)
                 } else if gh != nil {
                     ShimmerText(tr("Starting…"), font: .footnote)
                 } else {
@@ -273,8 +273,8 @@ struct OnboardingView: View {
         let first = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return VStack(alignment: .leading, spacing: 14) {
             Text(tr("You’re ready")).font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkMuted)
-            heading(first.isEmpty ? tr("Nice work. Now let’s make Taskdesk yours.") : tr("Nice work, {name}. Now let’s make Taskdesk yours.", ["name": first]),
-                    tr("Finish setting up and customizing Taskdesk with your agent, in a chat: it asks what you work on and walks you through each step. Every step can be skipped."))
+            heading(first.isEmpty ? tr("Nice work. Now let’s make Dreamshift yours.") : tr("Nice work, {name}. Now let’s make Dreamshift yours.", ["name": first]),
+                    tr("Finish setting up and customizing Dreamshift with your agent, in a chat: it asks what you work on and walks you through each step. Every step can be skipped."))
             SetupPrimaryButton(title: tr("Start setup with my agent"), busy: busy) { Task { await finish(then: "agent") } }
             Button(tr("Look around first")) { Task { await finish(then: "none") } }
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.inkMuted)
