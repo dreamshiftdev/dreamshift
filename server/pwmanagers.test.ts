@@ -158,6 +158,37 @@ test('Bitwarden: a vault is copied in with one sign-in, because servers refuse t
   }
 });
 
+test('copy: a vault renamed in 1Password is read by its new name through getItems too (byName)', async () => {
+  const op = path.join(tmp, 'op');
+  fs.writeFileSync(op, `#!${process.execPath}\nprocess.stdout.write(JSON.stringify([{ name: 'New' }]));\n`, { mode: 0o755 });
+  const reads: string[] = [];
+  const fake: import('./pwmanagers.ts').Manager = {
+    id: 'onepassword',
+    label: '1Password',
+    listItems: async () => [],
+    getItem: async () => ({ meta: null, secrets: {} }),
+    getItems: async (_t, scope) => {
+      reads.push(scope);
+      if (scope !== 'New') throw new Error(`"${scope}" isn't a vault`);
+      return [{ meta: { id: U(1), title: 'GitHub', hosts: ['github.com'] }, secrets: { username: 'bot@example.com', password: PASSWORD } }];
+    },
+    listCards: async () => [],
+    getCard: async () => ({ meta: null, secrets: null }),
+  };
+  pwm._setManager('onepassword', fake);
+  process.env.TASKDESK_OP_BIN = op;
+  try {
+    const src = sl.putVault('renamed', { name: 'Old', account: 'my.1password.com', tier: 'free', token: `ops_${'A'.repeat(60)}` });
+    const to = pw.createVault('renamed', { name: 'Copied', level: 'free' });
+    assert.deepEqual(await pw.copyConnected('renamed', src.slug, to.slug, false), { added: 1, updated: 0, failed: 0 });
+    assert.deepEqual(reads, ['Old', 'New']);
+    assert.equal(sl.vaultsOf('renamed').find((x) => x.slug === src.slug)?.name, 'New');
+  } finally {
+    pwm._setManager('onepassword', null);
+    delete process.env.TASKDESK_OP_BIN;
+  }
+});
+
 const kxml = (b: string) => `<?xml version="1.0" encoding="utf-8" standalone="yes"?><KeePassFile><Meta><RecycleBinEnabled>True</RecycleBinEnabled><RecycleBinUUID>${b}</RecycleBinUUID></Meta><Root>`;
 const uuid = (hex: string) => Buffer.from(hex, 'hex').toString('base64');
 const entry = (hex: string, f: Record<string, string>) => `<Entry><UUID>${uuid(hex)}</UUID>${Object.entries(f).map(([k, v]) => `<String><Key>${k}</Key><Value>${v}</Value></String>`).join('')}<History><Entry><UUID>${uuid(hex)}</UUID><String><Key>Password</Key><Value>old</Value></String></Entry></History></Entry>`;

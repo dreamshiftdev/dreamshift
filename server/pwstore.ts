@@ -982,9 +982,10 @@ export async function copyConnected(person: string, from: unknown, to: unknown, 
   if (!token) throw new Error(`The token of ${src.name} is missing on the server.`);
   const m = await managerFor(src.manager);
   let failed = 0;
-  const logins = m.getItems ? await m.getItems(token, src.name) : [];
-  if (!m.getItems) {
-    // A vault renamed in its password manager: the read finds it by its new name (and keeps it).
+  // A vault renamed in its password manager: the read finds it by its new name (and keeps it).
+  const getItems = m.getItems?.bind(m);
+  const logins = getItems ? await byName(person, src, token, undefined, (name) => getItems(token, name)) : [];
+  if (!getItems) {
     const list = await byName(person, src, token, undefined, (name) => m.listItems(token, name));
     for (const meta of list.slice(0, 5000)) {
       try {
