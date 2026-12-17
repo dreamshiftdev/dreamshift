@@ -138,14 +138,19 @@ test('Antigravity detach after primary prompt resolves while steered prompt stay
   execFileSync(process.execPath, ['--input-type=module', '-e', `
     import fs from 'node:fs';
     import { send, drain } from './runner.ts';
+    import * as store from './store.ts';
     import { until } from './testuntil.ts';
     const L = ${JSON.stringify(log)};
-    void send(${JSON.stringify(t.id)}, 'primary hold', 'continue', 'person', undefined, { person: 'sam' });
+    const id = ${JSON.stringify(t.id)};
+    void send(id, 'primary hold', 'continue', 'person', undefined, { person: 'sam' });
     await until('primary prompt sent', () => fs.existsSync(L + '/primary-ready'), 15_000);
-    await send(${JSON.stringify(t.id)}, 'steered hold', 'continue', 'person', undefined, { person: 'sam' });
+    await send(id, 'steered hold', 'continue', 'person', undefined, { person: 'sam' });
     await until('steered prompt open and primary resolved', () => fs.existsSync(L + '/steered-open'), 15_000);
-    // Give the primary response a tick to settle in acpTurn before drain().
-    await new Promise((r) => setTimeout(r, 150));
+    // ackAll() clears queued on the steered message right after primary prompt settles and promptId is cleared.
+    await until('primary settled in acpTurn', () => {
+      const ev = store.getEvents(id).find((e) => e.kind === 'user' && e.text === 'steered hold');
+      return !!ev && ev.kind === 'user' && !ev.queued;
+    }, 15_000);
     const res = await drain(5000);
     if (res.detached !== 1) throw new Error('expected 1 detached, got ' + JSON.stringify(res));
     process.exit(0);
@@ -198,23 +203,24 @@ test('Antigravity second detach during acpReattach drops primary promptId once p
   });
   store.flushTasks();
 
-  // First reattach resolves primary id 4 and leaves steered id 5 open.
+  // First reattach resolves primary id 4, then emits a tool update (processed strictly in order after id 4) while leaving steered id 5 open.
   fs.writeFileSync(
     path.join(log, 'attach-script.json'),
     JSON.stringify({
-      emit: [{ jsonrpc: '2.0', id: 4, result: { stopReason: 'end_turn' } }],
-      marker: 'reattach-primary-done',
+      emit: [
+        { jsonrpc: '2.0', id: 4, result: { stopReason: 'end_turn' } },
+        { jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'agy-double-1', update: { sessionUpdate: 'tool_call', toolCallId: 'tc-after-4', title: 'after-primary', status: 'in_progress' } } },
+      ],
     }),
   );
 
   execFileSync(process.execPath, ['--input-type=module', '-e', `
-    import fs from 'node:fs';
     import { recover, drain } from './runner.ts';
+    import * as store from './store.ts';
     import { until } from './testuntil.ts';
-    const L = ${JSON.stringify(log)};
+    const id = ${JSON.stringify(t.id)};
     recover();
-    await until('attach emitted primary completion', () => fs.existsSync(L + '/reattach-primary-done'), 15_000);
-    await new Promise((r) => setTimeout(r, 150));
+    await until('primary completion processed before second drain', () => store.getEvents(id).some((e) => e.kind === 'tool'), 15_000);
     const res = await drain(5000);
     if (res.detached !== 1) throw new Error('expected 1 detached on second restart, got ' + JSON.stringify(res));
     process.exit(0);
