@@ -1,5 +1,6 @@
 // "Remind me" on cards: the quick picks and the agent's own "remind" steps and options set the task's reminder; when
 // it is due the task comes back, or the agent goes on with the step's reply.
+import { createECDH, randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -392,4 +393,19 @@ test("an error after the same turn's done report still ends the agent's own remi
   assert.equal(store.getTask(t.id)!.remindAt, until);
   store.updateTask(t.id, { status: 'input', busy: false, pending: 'error' });
   assert.equal(store.getTask(t.id)!.remindAt, null);
+});
+
+test('a reminder that came due while Taskdesk was off still notifies', async (ctx) => {
+  const { startPush } = await import('./push.ts');
+  const { addWebSub } = await import('./webpush.ts');
+  const pushed: string[] = [];
+  ctx.mock.method(globalThis, 'fetch', async (url: string) => (pushed.push(url), new Response(null, { status: 201 })));
+  const key = createECDH('prime256v1').generateKeys();
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/abc';
+  addWebSub({ endpoint, keys: { p256dh: key.toString('base64url'), auth: randomBytes(16).toString('base64url') } }, null);
+  store.updateTask(newTask().id, { remindAt: Date.now() - H });
+  startPush();
+  fireReminders();
+  await new Promise((r) => setTimeout(r, 2500)); // startPush waits 2 s before it notifies
+  assert.deepEqual(pushed, [endpoint]);
 });

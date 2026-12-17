@@ -727,7 +727,8 @@ export function startPush() {
   }
   if (!fcm() && relayUrl()) console.log(`[push] no Firebase key: the public Android app gets its notifications through the push relay (${relayUrl()}), end to end encrypted.`);
   const views = new Map<string, View>();
-  for (const t of listTasks()) views.set(t.id, viewOf(t));
+  // Time 0: a reminder that came due while the service was off still counts as waiting, so it notifies when it fires.
+  for (const t of listTasks()) views.set(t.id, viewOf(t, 0));
   const due = new Map<string, NodeJS.Timeout>();
   const gone = new Map<string, NodeJS.Timeout>();
   onMintEvent((g, change) => {
