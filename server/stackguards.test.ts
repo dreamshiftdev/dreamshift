@@ -40,22 +40,15 @@ test('agents cannot pick, undo, close or ask on stack cards; the person still ca
   assert.equal((await callApi(person, 'POST', `/api/tasks/${task.id}/stack-ask`, { stack: stack.id, card: 'nope', text: 'Why?' })).status, 400);
 });
 
-test('a duplicate stack-ask returns the stack snapshot and still unarchives and clears a reminder', async () => {
+test('a duplicate stack-ask still unarchives, clears a reminder and returns the stack, without a second question', async () => {
   const { askOnCard } = await import('./cardqaflow.ts');
-  const cwd = path.join(dir, 'work');
-  fs.mkdirSync(cwd, { recursive: true });
-  const task = store.createTask({ prompt: 'Review PRs', cwd, model: 'opus', title: 'Review' });
-  sf.changeStack(task.id, { title: 'My stack', add: [{ id: 'c1', question: 'Merge PR #1?', options: [{ label: 'Merge' }, { label: 'Decline' }] }] });
+  const task = store.createTask({ prompt: 'Review PRs', cwd: dir, model: 'opus', title: 'Review' });
+  sf.changeStack(task.id, { title: 'My stack', add: [{ id: 'c1', question: 'Merge PR #1?', options: [{ label: 'Merge' }] }] });
   const stack = sf.currentStack(task.id)!;
   askOnCard(task.id, { stack: stack.id, card: 'c1' }, 'Why merge?', 'You');
   store.updateTask(task.id, { status: 'archived', archivedAt: Date.now(), remindAt: Date.now() + 60_000 });
-  const person = { person: null as string | null, actor: { kind: 'system' as const } };
-  const r = await callApi(person, 'POST', `/api/tasks/${task.id}/stack-ask`, { stack: stack.id, card: 'c1', text: 'Why merge?' });
-  assert.equal(r.status, 200);
+  const r = await callApi({ person: null, actor: { kind: 'system' } }, 'POST', `/api/tasks/${task.id}/stack-ask`, { stack: stack.id, card: 'c1', text: 'Why merge?' });
   assert.equal((r.body as { stack?: { id: string } }).stack?.id, stack.id);
-  const after = store.getTask(task.id)!;
-  assert.equal(after.status, 'input');
-  assert.equal(after.remindAt, null);
-  const card = store.getEvents(task.id).find((e) => e.kind === 'stack' && e.id === stack.id) as { cards: { qa?: unknown[] }[] } | undefined;
-  assert.equal(card?.cards[0].qa?.length, 1, 'the open question was not duplicated');
+  assert.deepEqual([store.getTask(task.id)!.status, store.getTask(task.id)!.remindAt], ['input', null]);
+  assert.equal(sf.currentStack(task.id)!.cards[0].qa?.length, 1);
 });
