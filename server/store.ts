@@ -29,6 +29,7 @@ import { doneTodosOf, isPlanTool, nowOf, openTodosOf, planOf, type Now, type Pla
 import type { SessionCommand } from '../web/slash.ts';
 import { fromDisk, intern, keepOnly, listsKey, TaskFileCache } from './taskfile.ts';
 import { setAside } from './setaside.ts';
+import { forgetToolCalls } from './toolcalls.ts';
 
 export const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
 import type { Reaction } from '../web/reactions.ts';
@@ -124,7 +125,7 @@ export type Task = {
   /** The place the current session belongs to; another place starts a new session. */
   sessionPlace?: string | null;
   /** Multiplayer: a task or Bot its owner offered to someone (handover.ts); it changes hands only when they take it. */
-  ownerOffer?: { to: string; from: string; at: number; /** taken with its Bot while it worked: moves when its turn ends */ taken?: boolean; /** the Bot itself was taken while it worked */ bot?: boolean } | null;
+  ownerOffer?: { to: string; from: string; at: number; /** taken with its Bot while it worked: moves when its turn ends */ taken?: boolean; /** the Bot itself was taken while it worked */ bot?: boolean; /** whether Bot questions move to the new owner or stay as before */ routeQuestions?: 'owner' | 'keep' } | null;
   /** Multiplayer: who handed this task over to its owner, and its folder then. Its next turn starts a new session as
    *  the new owner's user, with the conversation so far (runner.ts); then it is cleared. */
   ownerFrom?: { person: string; cwd: string } | null;
@@ -208,6 +209,8 @@ export type Task = {
   remindThen?: { reply: string; askId?: string; by?: string } | null;
   /** Recurring runs Taskdesk starts itself (a Workflow). */
   workflow?: Workflow | null;
+  /** Routines ended by End Bot: filled by `archive` (`endJobs: true`) and emptied by Undo (`restore`, `jobs: true`). */
+  endedJobs?: WorkflowJob[] | null;
   /** A Bot (bots.ts, docs/bots.md): this task has a job instead of an end; its workflow's runs are its wake-ups. */
   bot?: Bot | null;
   /** A Bot's work list (worklist.ts): its one-off items with Backlog / In progress / Done. */
@@ -344,7 +347,7 @@ export type UserBy = 'person' | 'orchestrator' | 'system' | 'coordinator';
 
 /** A card Taskdesk itself shows (streams.ts), answered by Taskdesk and not by the agent: merge this task into
  *  another one (`other`), or split a part off into its own task. */
-export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string } | HardSiteProposal | SiteBlockedProposal;
+export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'level'; level: Bot['level']; from: Bot['level'] } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string } | HardSiteProposal | SiteBlockedProposal;
 
 /** The card of siteblock.ts: a site refused the server browser. */
 export type { SiteBlockedProposal } from './siteblock.ts';
@@ -352,7 +355,7 @@ import type { SiteBlockedProposal } from './siteblock.ts';
 
 /** The cards of hardsites.ts: a sign-in that waits (risky-login) or a hint (hard-site). */
 export type HardSiteProposal =
-  | { kind: 'risky-login'; site: string; host: string; /** the person chose Sign in anyway */ ok?: boolean; /** the person chose Set up a home IP (homeip.ts messages the task once it is ready) */ setup?: boolean; /** that message went out */ told?: boolean }
+  | { kind: 'risky-login'; site: string; host: string; /** the person chose Sign in anyway */ ok?: boolean; /** the person chose Set up a residential IP (homeip.ts messages the task once it is ready) */ setup?: boolean; /** that message went out */ told?: boolean }
   | { kind: 'hard-site'; site: string; host: string; ok?: boolean; setup?: boolean; told?: boolean };
 
 /** Where a user message sits in the Claude Code session, for rewind: `uuid` is the message's own id in the session,
@@ -415,6 +418,41 @@ export function followersOf(owner: string | undefined, createdBy: CreatedBy | un
   if (!owner || !createdBy || createdBy.kind === 'person' || !parent) return [];
   const all = [...(parent.bot ? [parent.bot.manager ?? '', ...(parent.bot.team ?? [])] : []), ...(parent.followers ?? [])];
   return [...new Set(all)].filter((p) => p && p !== owner);
+}
+
+/** The Bot fields that decide who follows the tasks it starts. */
+const followerSource = (b: Task['bot']) => JSON.stringify([b?.manager ?? '', ...(b?.team ?? [])]);
+
+/** Recomputes the followers of the tasks a task started, and theirs: a Bot's new manager/team (or a new owner)
+ *  applies to the tasks it already started too. Stops at tasks whose followers did not change. */
+function syncFollowersFrom(id: string): void {
+  const children = new Map<string, Task[]>();
+  for (const t of tasks) {
+    const by = t.createdBy;
+    if (!by || by.kind === 'person') continue;
+    const list = children.get(by.taskId);
+    if (list) list.push(t);
+    else children.set(by.taskId, [t]);
+  }
+  const seen = new Set([id]);
+  const queue = [id];
+  while (queue.length) {
+    const parentId = queue.shift()!;
+    const parent = byId.get(parentId);
+    if (!parent) continue;
+    for (const child of children.get(parentId) ?? []) {
+      if (seen.has(child.id)) continue;
+      seen.add(child.id);
+      const f = followersOf(child.owner, child.createdBy, parent);
+      const old = child.followers ?? [];
+      if (old.length === f.length && old.every((p, i) => p === f[i])) continue;
+      if (f.length) child.followers = f;
+      else delete child.followers;
+      save(child.id);
+      emit({ type: 'task', task: child });
+      queue.push(child.id);
+    }
+  }
 }
 
 // Tasks Bots started before followers existed: their followers from the Bot, once.
@@ -738,6 +776,8 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   const now = Date.now();
   const wasArchived = task.status === 'archived';
   const wasArchivedAt = task.archivedAt;
+  const wasOwner = task.owner;
+  const wasFollowerSource = followerSource(task.bot);
   // When clearing a due reminder, compare with the view just before it expired.
   const before = 'remindAt' in patch && task.remindAt && !patch.remindAt ? Math.min(now, task.remindAt - 1) : now;
   const viewBefore = viewOf(task, before);
@@ -754,6 +794,16 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if ('pending' in patch && result(patch.pending) && isNew && task.remindAt && task.remindAt > now && !('remindAt' in patch) && !followUp) patch = { ...patch, remindAt: null };
   if (Array.isArray(patch.commands) && patch.commands.length) patch = { ...patch, commands: intern(patch.commands) };
   Object.assign(task, patch, { updatedAt: now });
+  const followersMayChange = wasOwner !== task.owner || wasFollowerSource !== followerSource(task.bot);
+  // The task itself may follow its parent (a sub-task of a Bot): its new owner or its parent's Bot decides.
+  if (followersMayChange && task.createdBy && task.createdBy.kind !== 'person') {
+    const parent = byId.get(task.createdBy.taskId);
+    if (parent) {
+      const f = followersOf(task.owner, task.createdBy, parent);
+      if (f.length) task.followers = f;
+      else delete task.followers;
+    }
+  }
   if (typeof patch.sessionId === 'string' && patch.sessionId) rememberOwnSession(patch.sessionId);
   // The agent starts or stops: an open suggestion card no longer (or again) counts for Needs input (waitsOnCard).
   if (('busy' in patch || 'status' in patch) && !('asking' in patch) && task.status !== 'archived') task.asking = waitsOnCard(id, agentWorks(task));
@@ -774,6 +824,7 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (closing && task.asking) task.asking = false;
   save(id);
   emit({ type: 'task', task });
+  if (followersMayChange) syncFollowersFrom(id);
   // A task that leaves Archive, by whatever way (unarchive, undo, a reply, a card answer, a reminder), takes back the
   // side chats that were put away with it: `archivedAt` is gone from the task now, so this is the one place that knows it.
   if (wasArchived && task.status !== 'archived' && wasArchivedAt && !task.sideOf) {
@@ -822,6 +873,7 @@ export function deleteTask(id: string) {
   }
   for (const m of [askIndex, lastAt, revs]) m.delete(id);
   taskFile.forget(id);
+  forgetToolCalls(id);
   // Its published pages (publish.ts) go with it: their links stop working.
   try {
     unpublishTask(path.join(DATA_DIR, 'published'), id);
@@ -923,6 +975,11 @@ function storedEvents(taskId: string): ChatEvent[] {
         seen.set(rec.id, rec);
       }
     }
+  }
+  // Older chats may have ask cards marked hidden: 'replaced' when a newer card replaced them; keep them visible (folded
+  // with their closed reason) so every card that appeared in the chat stays traceable.
+  for (const ev of list) {
+    if (ev.kind === 'ask' && ev.hidden === 'replaced') delete ev.hidden;
   }
   events.set(taskId, list);
   askIndex.set(taskId, list.filter((e) => e.kind === 'ask' || e.kind === 'stack'));
@@ -1200,7 +1257,7 @@ export function eventsPage(taskId: string, o: { limit: number; before?: string }
   let older = 0;
   for (let j = i; j >= 0; j--) if (!list[j].hidden) older++;
   if (!o.before && older) {
-    for (const kind of ['ask', 'done'] as const) {
+    for (const kind of ['ask', 'done', 'stack'] as const) {
       if (at.some((k) => list[k].kind === kind)) continue;
       for (let j = i; j >= 0; j--) {
         if (list[j].hidden || list[j].kind !== kind) continue;
@@ -1363,7 +1420,7 @@ function syncPlan(taskId: string) {
 /** Whether a card of the task waits for the person: not answered, not closed, not still with the orchestrator. */
 export const hasOpenCard = (taskId: string) => askEvents(taskId).some((e) => e.kind === 'ask' && !e.hidden && !e.answered && !e.closed && !e.deciding);
 
-/** A card Taskdesk itself suggests (a merge, split or move, a bug report, a budget, a security or dictation step),
+/** A card Taskdesk itself suggests (a merge, split or move, a bug report, a budget, a level, a security or dictation step),
  *  not one that holds the agent: a Mac command card (`mac`) waits for the person like a question. */
 export const isSuggestion = (e: { proposal?: Proposal }) => !!e.proposal && e.proposal.kind !== 'mac';
 /** A task takeover card (handover.ts): it is only for the recipient, so it puts the task in nobody's Needs you and

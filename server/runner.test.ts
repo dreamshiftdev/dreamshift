@@ -930,13 +930,13 @@ test('only a pay-per-use provider besides the failed one: the error card with it
   assert.ok(errors[0].kind === 'error' && errors[0].text.includes('no claude here'));
 });
 
-for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh'] as const) test(`Codex records each model response from the turn's own account (${scenario})`, async (t) => {
+for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh', 'compact'] as const) test(`Codex records each model response from the turn's own account (${scenario})`, async (t) => {
   const { flushUsage, loadRows } = await import('./usagelog.ts');
   const { sharedSourceUser } = await import('./providers.ts');
   const { providerShares } = await import('./providersharing.ts');
   const shared = scenario === 'switch' || scenario === 'restart';
   const id = scenario === 'primary' ? 'codex-usage' : 'codex-2';
-  const provider = { id, kind: 'codex' as const, name: 'Codex', models: [''] };
+  const provider = { id, kind: 'codex' as const, name: 'Codex', models: [''], ...(scenario === 'compact' && { key: 'OPENAI_API_KEY' }) };
   const providersFile = path.join(data, 'providers.json');
   const previousProviders = fs.existsSync(providersFile) ? fs.readFileSync(providersFile) : undefined;
   fs.writeFileSync(providersFile, JSON.stringify([provider]));
@@ -957,6 +957,16 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh'] as co
   process.env.TASKDESK_RUNAS_WRAPPER = wrapper;
   t.after(() => { process.env.TASKDESK_RUNAS_WRAPPER = previousWrapper; });
 
+  if (scenario === 'compact') {
+    const { writeProviderKey } = await import('./tokenstore.ts');
+    const previousSecrets = process.env.TASKDESK_SECRETS_DIR;
+    process.env.TASKDESK_SECRETS_DIR = path.join(fixture, 'secrets');
+    t.after(() => {
+      if (previousSecrets === undefined) delete process.env.TASKDESK_SECRETS_DIR;
+      else process.env.TASKDESK_SECRETS_DIR = previousSecrets;
+    });
+    writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
+  }
   if (shared) {
     providerShares.observe(id, 'kim');
     assert.equal(sharedSourceUser(provider, 'sam'), 'td-kim');
@@ -987,6 +997,7 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh'] as co
   if (scenario === 'fresh') store.updateTask(task.id, { sessionId: mainThread, sessionProvider: id, freshRun: { jobId: 'job-1', sessionId: null, lastUuid: null, startedAt: started } });
   for (const responses of shared || scenario === 'fresh' ? turns.slice(0, 1) : turns) {
     const turnId = randomUUID();
+    const compact = scenario === 'compact' && input > 0; // the second turn is a /compact: Codex runs it as a turn of its own
     for (const [model, input_tokens, cached_input_tokens, cache_write_input_tokens, output_tokens] of responses) {
       input += input_tokens;
       cached += cached_input_tokens;
@@ -996,7 +1007,7 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh'] as co
       const payload = { thread_id: threadId, turn_id: turnId, response_id: randomUUID(), model, usage };
       fs.appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'token_usage_record', payload }) + '\n');
     }
-    fs.writeFileSync(path.join(log, `${unitForTask(task.id)}.next-app-server`), `
+    fs.writeFileSync(compact ? path.join(home, 'app-server.cjs') : path.join(log, `${unitForTask(task.id)}.next-app-server`), `
       const reply = (data) => console.log(JSON.stringify(data));
       require('node:readline').createInterface({input: process.stdin}).on('line', line => {
         const {id, method, params} = JSON.parse(line);
@@ -1010,6 +1021,12 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh'] as co
           reply({method: 'thread/tokenUsage/updated', params: {threadId: params.threadId, tokenUsage: {last: {totalTokens: 10}, modelContextWindow: 100}}});
         }
         if (method === 'thread/turns/list') reply({id, result: {data: [{id: ${JSON.stringify(turnId)}, status: 'completed'}]}});
+        if (method === 'thread/compact/start') {
+          const turn = {id: ${JSON.stringify(turnId)}, status: 'completed'};
+          reply({method: 'turn/started', params: {threadId: params.threadId, turn}});
+          reply({method: 'thread/tokenUsage/updated', params: {threadId: params.threadId, tokenUsage: {last: {totalTokens: 4}, modelContextWindow: 100}}});
+          reply({method: 'turn/completed', params: {threadId: params.threadId, turn}});
+        }
       });
     `);
     // Codex exec prints cumulative thread totals, so these cannot stand in for individual responses.
@@ -1058,7 +1075,7 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh'] as co
       recover();
       await until('Codex replay ended', () => !store.getTask(task.id)?.busy, 10_000);
     } else {
-      const turn = send(task.id, 'hello', 'wait');
+      const turn = send(task.id, compact ? '/compact' : 'hello', 'wait');
       if (shared) {
         await until('Codex started its thread', () => store.getTask(task.id)?.sessionId === threadId, 10_000);
         switchSignIn();
@@ -1068,7 +1085,8 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh'] as co
     }
     assert.equal(store.getTask(task.id)?.sessionId, threadId);
   }
-  assert.deepEqual(store.getTask(task.id)?.reportedContext, { provider: id, used: 10, capacity: 100 });
+  assert.deepEqual(store.getTask(task.id)?.reportedContext, { provider: id, used: scenario === 'compact' ? 4 : 10, capacity: 100 });
+  assert.deepEqual(store.getEvents(task.id).flatMap(e => e.kind === 'compact' ? [[e.before, e.after, e.trigger]] : []), scenario === 'compact' ? [[10, 4, 'manual']] : []);
   const rows = loadRows(started).filter(r => r.task === task.id);
   const expected = [
     ['sam', 'task', 'codex', 'gpt-test', 65, 30, 5, 8],
@@ -1076,7 +1094,8 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh'] as co
     ['sam', 'task', 'codex', 'gpt-test', 40, 20, 0, 4],
   ];
   assert.deepEqual(rows.map(r => [r.p, r.k, r.v, r.m, r.i, r.cr, r.cw, r.o]), shared ? expected.slice(0, 2) : expected);
-  for (const op of shared ? ['', 'context-', 'completed-'] : ['', 'boundary-', 'context-', 'completed-']) {
+  assert.ok(rows.every(r => !!r.metered === (scenario === 'compact')), 'paid per use only with a key');
+  for (const op of shared ? ['', 'context-', 'completed-'] : scenario === 'compact' ? ['', 'context-', 'compact-', 'completed-'] : ['', 'boundary-', 'context-', 'completed-']) {
     const args = fs.readFileSync(path.join(log, `${unitForTask(op + task.id)}.args`), 'utf8');
     const account = shared && op ? 'shared-td-kim-codex-2' : id;
     assert.equal(args.includes(`--account\n${account}\n`), id === 'codex-2', op || 'exec');
@@ -1329,7 +1348,7 @@ test('back on Claude from another provider: a new session with a handover, never
   assert.ok(!argv.includes('5e551014-0000-4000-8000-000000000a6e'), 'no --resume of the other engine\'s session');
 });
 
-test('a terminal of a task runs as its owner through the wrapper (no token)', async () => {
+test('a terminal of a task runs as its owner through the wrapper (no token)', { skip: process.platform === 'win32' ? 'the owner wrapper is POSIX (runAs on a server, the Mac app): one person on Windows' : false }, async () => {
   const { openTerminal, terminalOwner } = await import('./terminal.ts');
   const task = ownTask('kim');
   const out = await new Promise<{ code: number; output: string }>((resolve) => {
@@ -1480,7 +1499,8 @@ test('the Mac went offline during a turn: the task waits the grace, then moves t
     const evs = store.getEvents(task.id);
     assert.ok(evs.some((e) => e.kind === 'activity' && /Moved to .*computer went offline/.test(e.text)));
     assert.ok(evs.some((e) => e.kind === 'status' && /moved to .* and goes on there/.test(e.text)));
-    assert.ok(evs.some((e) => e.kind === 'user' && e.by === 'system' && /Your computer went offline/.test(e.text)));
+    const offline = evs.find((e) => e.kind === 'user' && e.by === 'system' && /Your computer went offline/.test(e.text));
+    assert.ok(offline && offline.kind === 'user' && offline.resume === true, 'the failover continuation is marked as a resume');
   } finally {
     delete process.env.TASKDESK_MAC_GRACE_MS;
   }
@@ -1704,6 +1724,8 @@ test('an answer and a message sent while no Claude account is usable reach the a
   assert.ok(keep >= 0, 'the agent gets the answer');
   assert.ok(told.indexOf('and also check the logs') > keep, 'and the message after it');
   assert.ok(told.indexOf('Continue where you stopped') > keep, 'before the note that it goes on');
+  const resumeNote = store.getEvents(task.id).find((e) => e.kind === 'user' && e.by === 'system' && /Claude account again/.test(e.text));
+  assert.ok(resumeNote && resumeNote.kind === 'user' && resumeNote.resume === true, 'the server-account resume note is marked as a resume');
   // The fake session exits without acknowledging them (it never read them): they wait again, once each (#3033).
   const again = store.getTask(task.id)!.unread ?? [];
   const ids = again.flatMap((u) => u.evIds);
@@ -2130,4 +2152,50 @@ test('Google can list models throughout verification: wait for a successful prom
   } finally {
     removeProvider(p.id);
   }
+});
+
+test('shared limit: admin Check again clears a colleague\x27s limit; non-admin gets 403', async (t) => {
+  const { checkProviderAgain, providerLimitedUntil } = await import('./runner.ts');
+  const { invalidateProviderStatus } = await import('./providers.ts');
+  const { providerShares } = await import('./providersharing.ts');
+  const { getPerson, listPeople } = await import('./people.ts');
+  const { saveSettings } = await import('./settings.ts');
+  const { Router } = await import('./routes/router.ts');
+  const { Readable } = await import('node:stream');
+  codexFallback(t);
+  providerShares.observe('codex-fb', 'kim', 'kim@example.com');
+  const grant = providerShares.list('codex-fb', getPerson('sam')!, listPeople()).find((g) => g.source === 'kim')!;
+  saveSettings({ providerAccountOrder: { 'codex-fb': [grant.id] } }, 'sam');
+  invalidateProviderStatus('codex-fb');
+  t.after(() => {
+    checkProviderAgain('kim', 'codex-fb');
+    providerShares.forget('codex-fb');
+    saveSettings({ providerAccountOrder: {} }, 'sam');
+    invalidateProviderStatus('codex-fb');
+  });
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-fb', owner: 'sam' });
+  const prefix = path.join(log, unitForTask(task.id));
+  fs.writeFileSync(prefix + '.events', JSON.stringify({ type: 'turn.failed', error: { message: 'Your workspace is out of credits.' } }) + '\n');
+  fs.writeFileSync(prefix + '.failure', '');
+  await send(task.id, 'hello', 'wait');
+  assert.ok(providerLimitedUntil('kim', 'codex-fb'));
+  const router = new Router();
+  (await import('./routes/accounts.ts')).register(router);
+  const call = async (who: string, method: string, at: string, body?: unknown) => {
+    const req = Object.assign(Readable.from(body ? [JSON.stringify(body)] : []), { method, headers: {} });
+    let status = 0, text = '';
+    const res = { setHeader() {}, writeHead: (c: number) => { status = c; }, end: (d?: string) => { text = d ?? ''; } };
+    await router.handle({ person: who, actor: { kind: 'person', person: who } } as never, req as never, res as never, new URL('http://x/api/providers/codex-fb/' + at));
+    return { status, body: JSON.parse(text) };
+  };
+  // Admin clears colleague limit; non-admin cannot clear another colleague's shared limit.
+  const ok = await call('sam', 'POST', 'check', {});
+  assert.equal(ok.status, 200);
+  assert.equal(providerLimitedUntil('kim', 'codex-fb'), null);
+  providerShares.observe('codex-fb', 'sam', 'sam@example.com');
+  const samGrant = providerShares.list('codex-fb', getPerson('kim')!, listPeople()).find((g) => g.source === 'sam')!;
+  saveSettings({ providerAccountOrder: { 'codex-fb': [samGrant.id] } }, 'kim');
+  invalidateProviderStatus('codex-fb');
+  t.after(() => saveSettings({ providerAccountOrder: {} }, 'kim'));
+  assert.equal((await call('kim', 'POST', 'check', {})).status, 403);
 });

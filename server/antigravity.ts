@@ -86,6 +86,19 @@ export function parseUsage(out: string): UsageWindow[] {
  * Antigravity's plan also offers Claude and GPT models (and their own usage group). Taskdesk runs Claude through
  * its own accounts, so the Antigravity provider shows and uses only Google's models and the Gemini limits.
  */
+/**
+ * Antigravity sometimes fails a turn at its very start, before the model ran, and only says so as the turn's last text
+ * ("⚠ agent executor error: generating and executing: serializing trajectory: maxMessageTokens must be positive, got 0",
+ * agy 1.5.21). The turn then ends normally. The same session works at the next try, so the runner tries again at once
+ * instead of leaving the chat with the error. Only these start failures count, never other text of the agent.
+ */
+export const AGY_START_FAILURE = /^⚠\s*agent executor error:.*maxMessageTokens must be positive/i;
+export function agyStartFailure(lastText: string | undefined): string | null {
+  const t = (lastText ?? '').trim();
+  const line = t.slice(t.lastIndexOf('\n') + 1).trim();
+  return AGY_START_FAILURE.test(line) ? line.replace(/^⚠\s*/, '') : null;
+}
+
 export const isGoogleModel = (id: string) => /^gemini-/i.test(id);
 export const googleModels = <T extends { id: string }>(list: T[]): T[] => list.filter((m) => isGoogleModel(m.id));
 export const googleUsage = (list: UsageWindow[]): UsageWindow[] => list.filter((u) => /gemini/i.test(u.group));
@@ -529,8 +542,11 @@ export class Updates {
         }
         const name = str(u.name);
         const ev = toolEvent(u, this.servers);
+        // The text before any tool call goes into the chat first, also before a taskdesk tool, which has no row of its
+        // own (toolEvent null): ask_user and report_done read the chat to see whether the agent answered (asks.ts
+        // cardBeforeAnswer, cardWithoutText), and their card belongs after that text.
+        this.flush();
         if (ev) {
-          this.flush();
           const status = str(u.status);
           this.sink.tool(str(u.toolCallId), ev, status === 'completed' || status === 'failed');
         }

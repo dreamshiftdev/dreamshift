@@ -3,7 +3,7 @@
 // service and start it themselves when no server is set (localservice.cjs); a server stays the second choice on the
 // start page. Windows has no local service and no AppleScript: the app shows a Taskdesk server (its address on the
 // start page or `--server=…`).
-const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeTheme, net, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences } = require('electron');
+const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeTheme, net, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, session, shell, systemPreferences } = require('electron');
 const updater = require('./updater.cjs');
 // Squirrel gives the shortcut hook 15 seconds. Handle it before loading the normal desktop startup modules.
 if (process.platform === 'win32' && updater.handleSquirrelEvent(app)) return;
@@ -20,7 +20,7 @@ const netcheck = require('./netcheck.cjs');
 const dictation = require('./dictation.cjs');
 const lifecycle = require('./lifecycle.cjs');
 const server = require('./server.cjs');
-const { mainWindowOptions, showMainWindow, windowBackground } = require('./window.cjs');
+const { mainWindowOptions, showMainWindow, windowBackground, markFullScreen } = require('./window.cjs');
 const approval = require('./approval.cjs');
 const launchd = require('./launchd.cjs');
 const perms = require('./permissions.cjs');
@@ -1525,6 +1525,7 @@ function createWindow() {
   // The page loaded but drew nothing (a script that failed, a stuck start): check a while after each load.
   // Also when it drew its frame but never reached the server (no internet at start): watchPage.
   win.webContents.on('did-finish-load', watchPage);
+  markFullScreen(win);
   // Back from sleep or from a hidden window, Chromium sometimes keeps a blank surface: paint again.
   win.on('show', () => win?.webContents.invalidate());
   win.on('restore', () => win?.webContents.invalidate());
@@ -1774,6 +1775,18 @@ const role = (r, en, extra = {}) => (i18n.getLang() === 'en' ? { role: r, ...ext
 // "Run on your computer" on Windows and Linux (computeragent.cjs): this app is the computer's end of the server's
 // channel while it shows a server. The Mac's local service does this on a Mac (server/macagent.ts).
 let computer = null;
+let awakeBlockId = null;
+function setComputerAwake(busy) {
+  if (busy && awakeBlockId === null) awakeBlockId = powerSaveBlocker.start('prevent-app-suspension');
+  else if (!busy && awakeBlockId !== null) {
+    try {
+      if (powerSaveBlocker.isStarted(awakeBlockId)) powerSaveBlocker.stop(awakeBlockId);
+    } catch {
+      // already stopped
+    }
+    awakeBlockId = null;
+  }
+}
 function computerLabel() {
   const s = computer?.status().state;
   const word = s === 'connected' ? L('connected') : s === 'waiting-for-ok' ? L('waiting for your OK in Settings › Your computer') : s === 'connecting' ? L('connecting…') : L('offline');
@@ -1943,6 +1956,7 @@ function startComputer() {
     // The Chrome relay's port on the Taskdesk network: the phone app makes a connect code for this Chrome with it.
     chromePort: () => relayPort,
     log: (...a) => console.log('[computer]', ...a),
+    onBusy: setComputerAwake,
     onStatus: (s) => (console.log(`[computer] ${s.state}${s.error ? `: ${s.error}` : ''}`), menu()),
   });
   computer.start();
@@ -2059,12 +2073,12 @@ function menu() {
     {
       label: L('Go'),
       submenu: [
-        // Same names and order as the tabs of the web app (TABS in web/App.tsx), so ⌘1 to ⌘5 open the same view.
-        item('Needs You', 'tab-input', 'Cmd+1'),
-        item('Working', 'tab-working', 'Cmd+2'),
-        item('Archived', 'tab-archived', 'Cmd+3'),
-        item('Later', 'tab-reminders', 'Cmd+4'),
-        item('Scheduled', 'tab-workflows', 'Cmd+5'),
+        // Same names and order as the views of the web app (TABS in web/App.tsx); ⌘1–⌘9 jump to chats/Bots in the sidebar.
+        item('Needs You', 'tab-input', 'G I', true),
+        item('Working', 'tab-working', 'G W', true),
+        item('Archived', 'tab-archived', 'G A', true),
+        item('Later', 'tab-reminders', 'G R', true),
+        item('Scheduled', 'tab-workflows', 'G F', true),
         { type: 'separator' },
         item('Next Chat', 'next', 'J', true),
         item('Previous Chat', 'prev', 'K', true),
@@ -3236,6 +3250,7 @@ function startLocalService() {
     version: app.getVersion(),
     home: os.homedir(),
     appPath: MAC ? path.resolve(process.execPath, '..', '..', '..') : null,
+    appImage: !!APPIMAGE,
     uid: process.getuid?.(),
     deps: {
       spawn,
@@ -3397,7 +3412,7 @@ app.whenReady().then(async () => {
     openProtocol(linux.protocolUrl(process.argv));
   }
 });
-app.on('before-quit', () => (quitGuard.begin('quit'), stopOauthWait(), dict?.quit(), cua?.stop(), computer?.stop(), stopMesh(), killWatchers(), local?.stop(), allowProc?.kill('SIGTERM')));
+app.on('before-quit', () => (quitGuard.begin('quit'), stopOauthWait(), dict?.quit(), cua?.stop(), computer?.stop(), setComputerAwake(false), stopMesh(), killWatchers(), local?.stop(), allowProc?.kill('SIGTERM')));
 // app.exit() (a restart on the Mac and Windows: a join, a server switch, a new port; Linux's fallback) skips before-quit: the helper gets its SIGTERM here, so
 // it never outlives the app holding its port and node (the app that starts again needs both).
 process.on('exit', () => {

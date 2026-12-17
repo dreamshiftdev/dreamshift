@@ -121,6 +121,15 @@ test('Updates: text collects into one message per step, tools and context go to 
   assert.deepEqual(context, [[1234, 1048576], [0, 1048576]]);
 });
 
+test('Updates: the text before a taskdesk tool call goes into the chat before the call (ask_user reads it)', () => {
+  const order: string[] = [];
+  const u = new Updates({ text: (t) => order.push(`text:${t}`), tool: (id) => order.push(`tool:${id}`), context: () => {} });
+  u.on({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Die Antwort steht hier.' } });
+  u.on({ sessionUpdate: 'tool_call', toolCallId: 't1', name: 'mcp_taskdesk_ask_user', status: 'in_progress', rawInput: { question: 'Weiter?' } });
+  assert.deepEqual(order, ['text:Die Antwort steht hier.']);
+  assert.equal(u.held, '');
+});
+
 /** A fake `agy acp`: answers initialize, session/new, session/prompt (with updates and a permission request first). */
 const FAKE_AGENT = `
 const rl=require('node:readline').createInterface({input:process.stdin});
@@ -446,4 +455,16 @@ test('Updates tracks active tools and fires onStepBoundary when the last tool fi
   u.on({ sessionUpdate: 'tool_call_update', toolCallId: 't2', status: 'completed' });
   assert.equal(u.busy, false);
   assert.equal(boundaries, 1);
+});
+
+test('agyStartFailure: only the start failure on the last line counts', async () => {
+  const { agyStartFailure } = await import('./antigravity.ts');
+  assert.equal(
+    agyStartFailure('⚠ agent executor error: generating and executing: serializing trajectory: maxMessageTokens must be positive, got 0'),
+    'agent executor error: generating and executing: serializing trajectory: maxMessageTokens must be positive, got 0',
+  );
+  assert.ok(agyStartFailure('Some text.\n⚠ agent executor error: x: maxMessageTokens must be positive, got 0'));
+  assert.equal(agyStartFailure('⚠ agent executor error: building toolbox: tool "x" advertises an invalid parameter schema'), null);
+  assert.equal(agyStartFailure('The log said maxMessageTokens must be positive, got 0.'), null);
+  assert.equal(agyStartFailure(undefined), null);
 });
