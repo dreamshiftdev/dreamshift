@@ -71,10 +71,13 @@ const AUDIO_LIMIT = 30 * 1024 * 1024;
 const UPLOAD_LIMIT = 50 * 1024 * 1024;
 /** A password manager's export file (Settings › Passwords and keys › Import, base64 in JSON): routes/passwords.ts reads up to 45 MB. */
 const IMPORT_LIMIT = 45 * 1024 * 1024;
+/** Shared notification sounds (routes/sounds.ts enforces exact 1 MB SOUND_MAX with a friendly message). */
+const SOUND_LIMIT = 2 * 1024 * 1024;
 /** The largest request body the listener takes for a path (exported for tests). */
 export function bodyLimitOf(pathname: string): number {
   if (pathname === '/api/dictate' || pathname === '/api/voice') return AUDIO_LIMIT;
   if (pathname === '/api/upload') return UPLOAD_LIMIT;
+  if (pathname === '/api/sounds') return SOUND_LIMIT;
   if (pathname === '/api/passwords/import' || pathname === '/api/passwords/preview') return IMPORT_LIMIT;
   return BODY_LIMIT;
 }
@@ -583,6 +586,8 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'profile-picture' && parts.length === 2) return method === 'GET' || method === 'POST';
   // The favourite models of the model picker (the same list on every device): read and save the whole list.
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'favorites') return method === 'GET' || method === 'POST';
+  // Settings › Notifications › Sound (routes/sounds.ts): list, add, fetch and remove shared notification sounds.
+  if (parts[1] === 'sounds') return (parts.length === 2 && (method === 'GET' || method === 'POST')) || (parts.length === 3 && (method === 'GET' || method === 'DELETE'));
   // clipboard_set (clipboard.ts): the phone takes the newest clip while it is open, or the one a notification's Copy names.
   if (parts[1] === 'clipboard') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && method === 'GET') || (parts.length === 4 && parts[3] === 'copied' && method === 'POST');
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'clipboard') return method === 'POST';
