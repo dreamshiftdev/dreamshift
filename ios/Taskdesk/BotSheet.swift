@@ -184,7 +184,8 @@ struct BotSheet: View {
                 Button(tr("Start tracking")) { Task { await startTracking(prompt) } }
                 Button(tr("Cancel"), role: .cancel) {}
             } message: { prompt in
-                Text(prompt.goal.metric + "\n" + tr("First check") + " · " + prompt.preview.firstCheckText + "\n" + tr("Daily") + "\n\n" + tr("Each check uses AI to measure and update the chart. Improvement attempts require separate approval."))
+                let detail = "\(prompt.goal.metric)\n\(tr("First check")) · \(prompt.preview.firstCheckText)\n\(tr("Daily"))\n\n\(tr("Each check uses AI to measure and update the chart. Improvement attempts require separate approval."))"
+                Text(detail)
             }
             .onAppear(perform: fill)
             // Opened before the Bots were loaded (the app just started): fill once they are there.
@@ -199,7 +200,7 @@ struct BotSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(goal.metric).font(.body.weight(.medium))
                     if let value = goal.latestValue {
-                        Text(value.formatted() + " / " + goal.target.formatted() + " " + goal.unit)
+                        Text("\(value.formatted()) / \(goal.target.formatted()) \(goal.unit)")
                             .foregroundStyle(Palette.inkMuted)
                     } else {
                         Text(tr("Measure the baseline before starting tracking.")).foregroundStyle(Palette.inkMuted)
@@ -607,7 +608,7 @@ private struct BotAILimitSection: View {
                 if let current = stats.bot.aiLimit, let cap = current.cap, cap > 0 {
                     let subscription = current.mode == "subscription"
                     let used = (subscription ? stats.aiSubPct : stats.aiPaid) ?? 0
-                    let summary = subscription ? used.formatted() + "% / " + cap.formatted() + "%" : BotStats.money(used) + " / " + BotStats.money(cap)
+                    let summary = subscription ? "\(used.formatted())% / \(cap.formatted())%" : "\(BotStats.money(used)) / \(BotStats.money(cap))"
                     LabeledContent(subscription ? tr("Weekly") : tr("Resets 1st"), value: summary)
                     ProgressView(value: min(1, max(0, used / cap)))
                     if stats.aiLimitState == "over" || stats.aiLimitState == "near" {
