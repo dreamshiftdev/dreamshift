@@ -90,6 +90,7 @@ import dev.taskdesk.mobile.ChatLinks
 import dev.taskdesk.mobile.ChatScroll
 import dev.taskdesk.mobile.Cites
 import dev.taskdesk.mobile.Drafts
+import dev.taskdesk.mobile.FileNames
 import dev.taskdesk.mobile.Media
 import dev.taskdesk.mobile.PlanRules
 import dev.taskdesk.mobile.Priority
@@ -312,7 +313,9 @@ fun ChatScreen(
     // One scroll state per chat, never kept from another task or an earlier visit: a chat always opens at its bottom.
     val list = remember(taskId) { LazyListState() }
     // The draft and its quote are kept per task on this phone (Drafts.kt): leaving the task or the app keeps them.
-    var draft by remember(taskId) { mutableStateOf(if (taskId != null) Drafts.get(ctx, taskId) else "") }
+    // A fork's draft lists the message's files (Store `branch`): they show as tiles.
+    val opened = remember(taskId) { Attachments.restore(if (taskId != null) Drafts.get(ctx, taskId) else "") }
+    var draft by remember(taskId) { mutableStateOf(opened.first) }
     LaunchedEffect(taskId, draft) { if (taskId != null) Drafts.set(ctx, taskId, draft) }
     var menu by remember { mutableStateOf(false) }
     var details by remember(boxId) { mutableStateOf(false) }
@@ -348,7 +351,7 @@ fun ChatScreen(
         limitOffers = loader(t.provider, away)
     }
     var showLinks by remember { mutableStateOf(false) }
-    var files by remember(taskId) { mutableStateOf<List<android.net.Uri>>(emptyList()) }
+    var files by remember(taskId) { mutableStateOf(opened.second.map(FileNames::serverUri)) }
     val speaker = rememberMessageSpeaker()
     var pendingReacts by remember(taskId) { mutableStateOf<Map<String, List<Reactions.Pending>>>(emptyMap()) }
     var editingQueued by remember(taskId) { mutableStateOf(emptySet<String>()) }
@@ -468,6 +471,14 @@ fun ChatScreen(
             }
         }
     }
+    /** A message on its way back into the reply box: its files become tiles and its quote shows above the box. Returns its text. */
+    fun takeBack(raw: String, eventId: String): String {
+        val back = QueuedEdit.restore(raw, events, eventId)
+        if (back.quote != null) setQuote(back.quote, back.sourceId)
+        val (text, sent) = Attachments.restore(back.text + back.files, files.count { isImageUri(ctx, it) })
+        files = files + sent.map(FileNames::serverUri)
+        return text
+    }
     fun editQueuedMessage(e: ChatEvent) {
         if (offline || taskId == null || e.id in editingQueued) return
         editingQueued = editingQueued + e.id
@@ -475,10 +486,9 @@ fun ChatScreen(
             editingQueued = editingQueued - e.id
             if (ok) {
                 cancelled = cancelled + e.id
-                val restored = QueuedEdit.restore(e.text.orEmpty(), events, e.id)
-                if (restored.quote != null) setQuote(restored.quote, restored.sourceId)
-                if (restored.text.isNotEmpty()) {
-                    draft = if (draft.isBlank()) restored.text else restored.text + "\n\n" + draft
+                val text = takeBack(e.text.orEmpty(), e.id)
+                if (text.isNotEmpty()) {
+                    draft = if (draft.isBlank()) text else text + "\n\n" + draft
                 }
                 focusAsk++
             }
@@ -926,7 +936,7 @@ fun ChatScreen(
         rewind = rewind,
         onDismissRewind = { rewind = null },
         onRewound = { text ->
-            if (text != null) { draft = Drafts.merge(text, draft); focusAsk++ }
+            if (text != null) { draft = Drafts.merge(takeBack(text, ""), draft); focusAsk++ }
             rewind = null
             onRetryLoad()
         },

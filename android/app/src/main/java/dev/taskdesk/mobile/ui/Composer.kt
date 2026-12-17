@@ -66,6 +66,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import dev.taskdesk.mobile.FileNames
+import dev.taskdesk.mobile.Media
 import dev.taskdesk.mobile.Recorder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -137,6 +139,7 @@ fun FileChips(
     if (files.isEmpty()) return
     val p = LocalPalette.current
     val ctx = LocalContext.current
+    val media = LocalMedia.current
     val imageNums = remember(files) {
         var n = 0
         files.map { u -> if (isImageUri(ctx, u)) ++n else null }
@@ -145,8 +148,13 @@ fun FileChips(
         files.forEachIndexed { idx, u ->
             val label = remember(u) { displayName(ctx, u) }
             val imgNum = imageNums[idx]
+            val sent = remember(u) { FileNames.serverPath(u) }
             val thumb by produceState<ImageBitmap?>(null, u) {
-                value = withContext(Dispatchers.IO) { dev.taskdesk.mobile.FileNames.thumbnail(ctx, u, 96)?.asImageBitmap() }
+                value = when {
+                    sent == null -> withContext(Dispatchers.IO) { FileNames.thumbnail(ctx, u, 96)?.asImageBitmap() }
+                    Media.isImage(sent) -> media.image(sent)
+                    else -> null
+                }
             }
             Row(
                 Modifier.background(p.surfaceStrong, RoundedCornerShape(8.dp)).padding(start = if (thumb != null) 4.dp else 10.dp),
