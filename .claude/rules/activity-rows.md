@@ -3,6 +3,7 @@ paths:
   - "server/activity.ts"
   - "server/activity.test.ts"
   - "shared/items/activityitem.ts"
+  - "shared/items/infosummary.ts"
   - "ios/Taskdesk/ActivityRow.swift"
   - "android/app/src/main/java/dev/taskdesk/mobile/Activities.kt"
   - "android/app/src/main/java/dev/taskdesk/mobile/ui/ActivityRow.kt"
@@ -23,3 +24,5 @@ The row's item (`shared/items/activityitem.ts`, pure, the chat's one item model 
 A title cut at its limit (rename, `set_title`, a reminder's or scheduled run's title, a WhatsApp task, an Inbox conversation's session, a brought-in session) uses `clip` of `web/imagerefs.ts`: never half an emoji, which Node writes as a lone `\ud83d` that the iPhone's JSON decoder refuses for the whole answer. Test in `server/activity.test.ts`.
 
 Pages and visuals (`act` `page`: a page the agent opened, `url`, `label`, `where`; `widget`: a visual it made, `title`, `html`, `url` its page in the task's preview, `widgetpreview.ts`) are cards, not pills. Web `PageCard` in `Chat.tsx` and `WidgetCard` in `Widget.tsx` (the visual drawn in the chat). The phone apps draw a card from `web/linkcard.ts` `linkCardOf` (icon, title, "{host}, opened in the browser/preview" or "Visual made by the agent", the time, and Open: a page opens like any link in the chat, the in-app browser or the preview; a visual opens its page in the preview; a page without a web address stays a pill): iOS `LinkCard.swift` (`LinkCardRow`), Android `LinkCard.kt` + `ui/LinkCardRow.kt`; all three run `web/linkcard.cases.json`. The phones get a visual without its HTML (`slimEvents`).
+
+The wire item carries an optional `summaryKey` from `shared/items/infosummary.ts`. Model selection, upgrades and other detailed activity rows show a short translated label. The chevron reveals the original description, links, actor and time. File overlap and link cards use their own rows.

@@ -1092,28 +1092,48 @@ function ActivityLine({ ev, onOpenTask, details = false }: { ev: Ev<"activity">;
   const t = (k: string, v?: Record<string, string>) => tr(k, v);
   const text = it.labelKey ? partText({ key: it.labelKey, vars: it.labelVars, subs: it.labelSubs }, t) : serverText(ev.text);
   const who = it.whoKey ? tr(it.whoKey, it.whoVars) : ev.who && serverText(ev.who);
-  const [textRef, over] = useLineOverflow(`${text}|${who ?? ""}|${ev.ref?.title ?? ""}`, !open && !details);
+  const summaryKey = !details && ev.item?.type === "activity" ? ev.item.summaryKey : undefined;
+  const [textRef, over] = useLineOverflow(`${text}|${who ?? ""}|${ev.ref?.title ?? ""}`, !open && !details && !summaryKey);
   const expandable = !details && (over || open);
+  const description = (
+    <>
+      {text}
+      {ev.ref && (
+        <>
+          {" "}
+          <UiButton type="button" variant="link" size="sm" className="act-link" data-tip={tr("Open this chat")} onClick={() => onOpenTask?.(ev.ref!.id)}>
+            {serverText(ev.ref.title)}
+          </UiButton>
+        </>
+      )}
+      {who && <span className="act-who"> {who}</span>}
+      <time className="act-time" dateTime={new Date(ev.at).toISOString()} title={new Date(ev.at).toLocaleString(uiLocale())}>
+        {actTime(ev.at)}
+      </time>
+    </>
+  );
   const content = (
     <>
       <span className="act-ico" aria-hidden><Icon /></span>
-      <span className="act-text" ref={textRef}>
-        {text}
-        {ev.ref && (
-          <>
-            {" "}
-            <UiButton type="button" variant="link" size="sm" className="act-link" data-tip={tr("Open this chat")} onClick={() => onOpenTask?.(ev.ref!.id)}>
-              {serverText(ev.ref.title)}
-            </UiButton>
-          </>
-        )}
-        {who && <span className="act-who"> {who}</span>}
-        <time className="act-time" dateTime={new Date(ev.at).toISOString()} title={new Date(ev.at).toLocaleString(uiLocale())}>
-          {actTime(ev.at)}
-        </time>
-      </span>
+      <span className="act-text" ref={textRef}>{description}</span>
     </>
   );
+  if (summaryKey) {
+    return (
+      <Collapsible open={open} onOpenChange={setOpen} className={`note-row${open ? " open" : ""}`} data-act={ev.act}>
+        <div className="note-head">
+          <CollapsibleTrigger className="note-trigger">
+            <span className="note-ico" aria-hidden><Icon /></span>
+            <span className="note-text">{tr(summaryKey)}</span>
+            <span className="chev" aria-hidden><I.chevron /></span>
+          </CollapsibleTrigger>
+        </div>
+        <CollapsibleContent className="note-detail">
+          {description}
+        </CollapsibleContent>
+      </Collapsible>
+    );
+  }
   if (!expandable) {
     return (
       <div className={`act-row${details ? " open" : ""}`} data-act={ev.act}>
@@ -1265,8 +1285,12 @@ function NoteRow({ ev, canAct = false, onAction }: { ev: Ev<"status"> | Ev<"erro
   const tone = ev.tone ?? fallback.tone;
   const Icon = NOTE_ICON[ev.icon ?? fallback.icon] ?? I.info;
   const raw = ev.labelKey ? noteText(ev, (k, v) => tr(k, v)) : serverText(ev.text);
-  const fullText = ev.kind === "user" ? raw.split("\n")[0] : raw;
-  const foldedText = ev.kind === "error" && !ev.labelKey ? errorSummary(fullText) || fullText : fullText.split("\n")[0];
+  const item = ev.item;
+  const note = item?.type === "notice" || item?.type === "user_message" ? item : undefined;
+  const summaryKey = note?.summaryKey ?? (item?.type === "error" ? item.summaryKey : undefined);
+  const label = ev.kind === "user" ? raw.split("\n")[0] : raw;
+  const fullText = note?.detail ? serverText(note.detail) : label;
+  const foldedText = summaryKey ? tr(summaryKey) : ev.kind === "error" && !ev.labelKey ? errorSummary(label) || label : label.split("\n")[0];
   const hasDetail = foldedText !== fullText;
   const [textRef, over] = useLineOverflow(foldedText, !open);
   const expandable = hasDetail || over || open;

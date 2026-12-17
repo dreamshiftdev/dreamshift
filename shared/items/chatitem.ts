@@ -8,11 +8,12 @@
 import type { Action, ChatItem, ItemStatus, Origin, OriginKind, Part, Phase, RequestStatus, Tone } from '../contracts/chatitem.gen.ts';
 import { ACTION_KEY_VALUES, ITEM_STATUS_VALUES, ORIGIN_KIND_VALUES, PHASE_VALUES, TONE_VALUES } from '../contracts/chatitem.gen.ts';
 import { parseInput, splitMcp, toolArgs, toolItem, type ToolItem } from './toolitem.ts';
-import { noteDef, noteItem, pickNoteVars, type NotePart } from './noteitem.ts';
+import { fillNoteEnglish, noteDef, noteItem, pickNoteVars, type NotePart } from './noteitem.ts';
 import { stepNote } from './stepnote.ts';
 import { actIcon, activityItem } from './activityitem.ts';
 import { foldTurns, type FoldRow } from '../feed/turnfold.ts';
 import { shownRows } from './hiddenrows.ts';
+import { infoSummary } from './infosummary.ts';
 
 /** What toItem reads: any stored (or served) event. Every field is checked before use. */
 export type ItemEvent = { id?: unknown; at?: unknown; kind?: unknown } & Record<string, unknown>;
@@ -239,6 +240,16 @@ function noteLabel(ev: ItemEvent) {
   return { tone, label: clean({ labelKey: n.labelKey, vars: n.labelVars && Object.keys(n.labelVars).length ? n.labelVars : undefined, subs: partMap(n.labelSubs as Record<string, NotePart> | undefined), label: text || undefined, icon }) };
 }
 
+function noticePresentation(kind: string, text: string, label: ReturnType<typeof noteLabel>['label'], tone: Tone) {
+  const { labelKey, vars, subs } = label;
+  const detail = kind === 'user' ? text.split('\n')[0].trim() : text.trim();
+  const shown = labelKey ? fillNoteEnglish(labelKey, vars, subs) : detail;
+  return {
+    summaryKey: infoSummary(kind, kind === 'user' ? shown : detail, { labelKey, tone }),
+    detail: shown !== detail && detail ? detail : undefined,
+  };
+}
+
 /** A notice's optional button action, validated against the contract. */
 function actionOf(x: unknown): Action | undefined {
   if (!isObj(x)) return undefined;
@@ -286,8 +297,10 @@ function itemOf(ev: ItemEvent, o: ToItemOptions): ChatItem | null {
   switch (ev.kind) {
     case 'user': {
       const origin = originOf(ev);
-      const note = origin.kind === 'taskdesk' ? noteLabel(ev).label : {};
-      return clean({ ...base(ev, 'user_message', ev.queued === true ? 'pending' : 'completed'), ...note, label: undefined, text: str(ev.text) ?? '', origin, queued: ev.queued === true || undefined });
+      const note = origin.kind === 'taskdesk' ? noteLabel(ev) : undefined;
+      const text = str(ev.text) ?? '';
+      const presentation = note ? noticePresentation('user', text, note.label, note.tone) : undefined;
+      return clean({ ...base(ev, 'user_message', ev.queued === true ? 'pending' : 'completed'), ...note?.label, ...presentation, label: undefined, text, origin, queued: ev.queued === true || undefined });
     }
     case 'assistant':
       return clean({ ...base(ev, 'assistant_message', 'completed'), text: str(ev.text) ?? '', phase: valid<Phase>(PHASE_VALUES, ev.phase) });
@@ -321,12 +334,14 @@ function itemOf(ev: ItemEvent, o: ToItemOptions): ChatItem | null {
     }
     case 'status': {
       const n = noteLabel(ev);
-      const action = actionOf(ev.action) ?? (n.label.labelKey === 'Waiting for room: {reason}.' ? { key: 'prioritize' as const } : undefined);
-      return clean({ ...base(ev, 'notice', 'completed'), ...n.label, tone: n.tone, text: str(ev.text) ?? '', action });
+      const text = str(ev.text) ?? '';
+      const presentation = noticePresentation('status', text, n.label, n.tone);
+      const action = actionOf(ev.action) ?? (presentation.summaryKey === 'Waiting for room' ? { key: 'prioritize' as const } : undefined);
+      return clean({ ...base(ev, 'notice', 'completed'), ...n.label, ...presentation, tone: n.tone, text, action });
     }
     case 'error': {
       const n = noteLabel(ev);
-      return clean({ ...base(ev, 'error', 'completed'), ...n.label, text: str(ev.text) ?? '', failure: str(ev.failure), retry: typeof ev.retry === 'boolean' ? ev.retry : undefined });
+      return clean({ ...base(ev, 'error', 'completed'), ...n.label, summaryKey: infoSummary('error', str(ev.text) ?? '', { labelKey: n.label.labelKey }), text: str(ev.text) ?? '', failure: str(ev.failure), retry: typeof ev.retry === 'boolean' ? ev.retry : undefined });
     }
     case 'compact': {
       const step = typeof ev.labelKey === 'string' ? { labelKey: ev.labelKey, icon: str(ev.icon), sizeKey: str(ev.sizeKey), sizeVars: strMap(ev.sizeVars) } : stepNote(ev as Parameters<typeof stepNote>[0]);
@@ -352,6 +367,7 @@ function itemOf(ev: ItemEvent, o: ToItemOptions): ChatItem | null {
       return clean({
         ...base(ev, 'activity', 'completed'),
         labelKey: a.labelKey,
+        summaryKey: infoSummary('activity', str(ev.text) ?? '', { act: str(ev.act) }),
         vars: a.labelVars && Object.keys(a.labelVars).length ? a.labelVars : undefined,
         subs: partMap(a.labelSubs),
         icon: a.icon,
