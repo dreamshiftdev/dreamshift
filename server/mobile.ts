@@ -23,6 +23,8 @@ import { fixedBotShown } from './fixedbots.ts';
 import { archivePage, archiveQuery, listOf, slimTask } from './tasklist.ts';
 import { can } from './authz.ts';
 import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
+import { tcpFromThisMachine } from './identity.ts';
+import { mobileCtx } from './localctx.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
 import { isLocalBrowserPath, LEGACY_PREVIEW_PREFIX, localBrowserAccess, serveLocalBrowser } from './localbrowser.ts';
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
@@ -219,14 +221,20 @@ const sameToken = (given: string, want: string) => {
 };
 
 /**
- * Who a phone request acts as, or null (401). Single-user: the shared token, as the local person. Multiplayer: the
- * person whose own token it carries; when whois knows the peer, its login must be that person too. A request from
- * this machine itself (loopback) has no Tailscale login: the token alone counts.
+ * Who a phone request acts as, or null (401). Single-user: the shared token; a request from this machine is judged by
+ * the local-caller rule (the person's own process, else an agent), while a phone on the tailnet is the local person.
+ * Multiplayer: the person whose own token it carries; when whois knows the peer, its login must be that person too.
+ * A request from this machine itself has no Tailscale login: the token identifies the person (whois is skipped).
  */
-export async function mobileCtxFor(req: http.IncomingMessage, whois: Whois = tailscaleWhois): Promise<Ctx | null> {
+export async function mobileCtxFor(req: http.IncomingMessage, whois: Whois = tailscaleWhois, localCtx = mobileCtx): Promise<Ctx | null> {
   const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? '');
   if (!m) return null;
-  if (!isMultiplayer()) return sameToken(m[1], mobileToken()) ? LOCAL_CTX : null;
+  if (!isMultiplayer()) {
+    if (!sameToken(m[1], mobileToken())) return null;
+    // A local process using the shared token (the desktop app, or an agent that read mobile-token) is judged like any
+    // local caller (localcaller.ts), never automatically the person; a phone on the tailnet is not from this machine.
+    return tcpFromThisMachine(req) ? localCtx(req, LOCAL_CTX) : LOCAL_CTX;
+  }
   const person = listPeople().find((p) => {
     const t = readToken(path.join(TOKENS_DIR, p.id));
     return t !== null && sameToken(m[1], t);
@@ -926,7 +934,7 @@ export async function localBrowserCtx(req: http.IncomingMessage, whois: Whois): 
 }
 
 /** The listener's request handler (exported for tests). */
-export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = tailscaleWhois): http.RequestListener {
+export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = tailscaleWhois, localCtx = mobileCtx): http.RequestListener {
   return (req, res) => {
     if (!fromTailnet(req)) return void req.socket.destroy();
     // Before anything awaits: the body's hash, so a repeated send with another body is told apart (idempotency.ts).
@@ -945,7 +953,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
       });
       return;
     }
-    mobileCtxFor(req, whois)
+    mobileCtxFor(req, whois, localCtx)
       .then((ctx) => {
         if (!ctx) return json(res, 401, { error: 'Unauthorized' });
         // Tells the phone this server dedups repeated sends (idempotency.ts), so it may send a lost one again.
@@ -1018,7 +1026,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         if (url.pathname === '/api/stream' && method === 'GET') {
           // At every heartbeat the token is checked again like a new request: a revoked one or a removed person ends it.
           watchTokens();
-          return void openStream(ctx, req, res, url, async () => (await mobileCtxFor(req, whois))?.person === ctx.person);
+          return void openStream(ctx, req, res, url, async () => (await mobileCtxFor(req, whois, localCtx))?.person === ctx.person);
         }
         // A send the app repeats after it lost the answer (same Idempotency-Key) gets the first answer again instead of
         // running twice (idempotency.ts; docs/mesh.md "Requests and the connection").
@@ -1048,7 +1056,7 @@ const refuse = (socket: Duplex, status: string) => socket.end(`HTTP/1.1 ${status
  * one-time ticket from /api/browser/ticket (checked by handleLiveView). A browser page cannot set the Authorization
  * header on a WebSocket; one with an Origin is refused anyway. Everything else (the app's /ws, terminals) stays off.
  */
-export function mobileUpgrade(liveView: LiveViewUpgrade, whois: Whois = tailscaleWhois) {
+export function mobileUpgrade(liveView: LiveViewUpgrade, whois: Whois = tailscaleWhois, localCtx = mobileCtx) {
   return (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
     // A phone that drops while whois runs: without a listener that error ends the whole service.
     socket.on('error', () => {});
@@ -1057,7 +1065,7 @@ export function mobileUpgrade(liveView: LiveViewUpgrade, whois: Whois = tailscal
     if (!url) return void socket.destroy();
     const parts = url.pathname.split('/').filter(Boolean);
     if (parts[0] !== 'browser' || parts.length !== 2 || req.headers.origin || !isServer()) return void refuse(socket, '404 Not Found');
-    mobileCtxFor(req, whois)
+    mobileCtxFor(req, whois, localCtx)
       .then((ctx) => {
         if (!ctx) return refuse(socket, '401 Unauthorized');
         let profile = '';

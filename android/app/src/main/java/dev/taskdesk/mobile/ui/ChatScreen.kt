@@ -635,6 +635,7 @@ fun ChatScreen(
             topBar = {
                 ChatTopBar(
                     task = task,
+                    bot = bot,
                     archived = archived,
                     offline = offline,
                     owner = owner,
@@ -656,7 +657,7 @@ fun ChatScreen(
                     linearIssues = linearIssues,
                     onShowLinear = { showLinear = true },
                     onOpenLink = ::openLink,
-                    hasBotSheet = bot?.channel == null && botSheet != null,
+                    hasBotSheet = (task?.isBot == true || bot != null) && botSheet != null,
                     onOpenBotSheet = { working = true },
                     canAdd = canAdd,
                     editable = editable,
@@ -1004,6 +1005,7 @@ private fun isThinkingNow(events: List<ChatEvent>, task: TaskItem): Boolean {
 @Composable
 private fun ChatTopBar(
     task: TaskItem?,
+    bot: dev.taskdesk.mobile.api.BotStats?,
     archived: Boolean,
     offline: Boolean,
     owner: dev.taskdesk.mobile.api.PersonItem?,
@@ -1053,22 +1055,31 @@ private fun ChatTopBar(
     Column {
         TopAppBar(
             title = {
-                Column {
-                    Text(task?.title ?: "", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium.copy(lineHeight = 20.sp))
-                    if (task != null) {
-                        val v = ViewRule.viewOf(task)
-                        val waiting = task.placeWait
-                        Text(
-                            when {
-                                waiting != null -> tr("Waiting for room")
-                                v == View.WORKING -> task.now?.shown() ?: tr("Working")
-                                else -> owner?.let { tr("{name}'s chat · {folder}", "name" to it.name, "folder" to task.folderName) } ?: task.folderName
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (waiting != null) p.inkMuted else if (v == View.WORKING) p.live else p.inkFaint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (task != null && (bot != null || task.bot != null)) {
+                        BotFace(
+                            face = bot?.bot?.face ?: task.bot?.face ?: dev.taskdesk.mobile.BotRules.DEFAULT_FACE,
+                            state = bot?.let { BotAvatarState.from(it) } ?: BotAvatarState.from(dev.taskdesk.mobile.RowStatus.mark(dev.taskdesk.mobile.RowStatus.input(task, ViewRule.viewOf(task)))),
+                            size = 28.dp,
                         )
+                    }
+                    Column {
+                        Text(task?.title ?: "", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium.copy(lineHeight = 20.sp))
+                        if (task != null) {
+                            val v = ViewRule.viewOf(task)
+                            val waiting = task.placeWait
+                            Text(
+                                when {
+                                    waiting != null -> tr("Waiting for room")
+                                    v == View.WORKING -> task.now?.shown() ?: tr("Working")
+                                    else -> owner?.let { tr("{name}'s chat · {folder}", "name" to it.name, "folder" to task.folderName) } ?: task.folderName
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (waiting != null) p.inkMuted else if (v == View.WORKING) p.live else p.inkFaint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             },
@@ -1198,7 +1209,7 @@ private fun ChatOverflowMenu(
         }
         if (ChatMenu.stops(task)) DropdownMenuItem(text = { Text(tr("Stop")) }, onClick = { onDismiss(); actions.stop() })
         else if (task.pending in setOf("stopped", "error", "limit")) DropdownMenuItem(text = { Text(tr("Resume")) }, onClick = { onDismiss(); actions.resume() })
-        if (task.isBot && hasBotSheet) DropdownMenuItem(text = { Text(tr("Bot settings")) }, onClick = { onDismiss(); onOpenBotSheet() })
+        if (hasBotSheet) DropdownMenuItem(text = { Text(tr("Bot settings")) }, onClick = { onDismiss(); onOpenBotSheet() })
         if (canAdd) DropdownMenuItem(text = { Text(tr("New side chat")) }, onClick = { onDismiss(); onBranch() })
         if (editable) {
             if (task.incognito != true && (task.provider ?: "claude") == "claude") {

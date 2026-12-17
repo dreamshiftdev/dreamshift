@@ -1004,6 +1004,7 @@ struct MeCaps: Codable, Equatable {
 /// What the list needs of a Bot task's `bot`: team, manager and who it asks (the rest is in BotStats).
 struct BotRef: Codable, Equatable {
     var name: String?
+    var face: String?
     var team: [String]?
     var manager: String?
     var notify: String?

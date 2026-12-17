@@ -169,21 +169,12 @@ struct BotFaceEdit: View {
                 Section {
                     HStack {
                         Spacer()
-                        BotFaceView(face: face, size: 36)
+                        BotFaceView(face: face, size: 48)
                         Spacer()
                     }
                     .padding(.vertical, 6)
                     BotFacePicker(face: $face)
                         .padding(.vertical, 6)
-                }
-                Section(tr("Emoji")) {
-                    TextField("🤖", text: Binding(
-                        get: { BotGlyph.parse(face) == nil ? face : "" },
-                        set: { v in
-                            let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if !t.isEmpty { face = t }
-                        }
-                    ))
                 }
             }
             .navigationTitle(tr("Change face"))

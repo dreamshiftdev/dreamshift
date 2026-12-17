@@ -196,14 +196,7 @@ struct TaskListView: View {
             section = chipOf(store.task(id)?.view ?? .input)
             open(id)
         }
-        .alert(tr("Not allowed"), isPresented: Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(store.notice ?? "") }
-        // A new task that did not start (NewTaskView starts it in the background): its text waits in New task.
-        .alert(tr("Not started"), isPresented: Binding(get: { store.failure != nil }, set: { if !$0 { store.failure = nil } })) {
-            Button(tr("Open New chat")) { showNew = true }
-            Button(tr("Later"), role: .cancel) {}
-        } message: { Text(store.failure ?? "") }
+        .modifier(TaskListNoticeAlerts(store: store, showNew: $showNew))
         // Where the person was (LastOpen): saved on every change, opened again on a cold start.
         .modifier(LastOpenTracking(selected: selected, tab: tab, fetched: store.fetched, reopen: reopenLast, save: saveLast))
         #if DEBUG
@@ -1591,10 +1584,12 @@ struct TaskRow: View, Equatable {
         let text = task.rowText
         let title = task.rowTitle
         let since = task.busy && task.placeWait == nil ? task.turnStartedAt : nil
-        // One line, like the desktop sidebar: the icon, the title, a robot glyph for a Bot, then the run time while it works.
+        // One line, like the desktop sidebar: the icon (or round Bot face with on-Bot status), the title, then the run time while it works.
         HStack(alignment: .center, spacing: 12) {
             if offerFrom != nil {
                 StatusMark(.handover)
+            } else if let bot = task.bot {
+                BotFaceView(face: bot.face ?? BotGlyph.defaultFace, size: 24, state: BotAvatarState.from(mark: RowStatus.mark(task.rowInput)))
             } else {
                 RowMark(mark: RowStatus.mark(task.rowInput))
             }
@@ -1617,7 +1612,6 @@ struct TaskRow: View, Equatable {
             if let since {
                 RunTime(since: since).frame(width: 58, alignment: .trailing)
             }
-            if task.bot != nil { RobotMark().frame(width: 20, alignment: .trailing) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(rowLabel)
@@ -2031,20 +2025,15 @@ struct SafariView: UIViewControllerRepresentable {
     func updateUIViewController(_ vc: SFSafariViewController, context: Context) {}
 }
 
-/// One Bot in the list: face, name, status line (its metric, else its state), the state dot and the spend.
+/// One Bot in the list: round Bot face with on-Bot status, name, status line (its metric, else its state), and spend.
 struct BotRow: View {
     let b: BotStats
     var searchQuery = ""
-    private var dot: DotTone { b.stuck != nil ? .bad : b.needsYou ? .info : b.working ? .ok : .muted }
     var body: some View {
-        // The icon lines up with the name (first line), is never clipped and has no tile.
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            BotFaceView(face: b.bot.face, size: 20)
+        HStack(alignment: .center, spacing: 10) {
+            BotFaceView(face: b.bot.face, size: 28, state: BotAvatarState.from(bot: b))
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Dot(tone: dot)
-                    Text(b.bot.name, highlighting: searchQuery).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
-                }
+                Text(b.bot.name, highlighting: searchQuery).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                 Text((b.isFixed && b.stuck != nil) ? b.stateText : b.bot.metric?.text ?? b.stateText).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(1)
                 Text(b.isAssistant ? tr("In WhatsApp") : b.isInboxManager ? tr("In your Inbox · {n} waiting", ["n": b.ib?.waiting ?? 0]) : "\(b.levelText) · \(b.spendText)").font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
             }
@@ -2253,6 +2242,31 @@ private struct ServerSwitchEffects: ViewModifier {
         content
             .sheet(isPresented: $addServer) { NavigationStack { PairView(onClose: { addServer = false }) }.environmentObject(store) }
             .onChange(of: current) { _, _ in onSwitch() }
+    }
+}
+
+private struct TaskListNoticeAlerts: ViewModifier {
+    @ObservedObject var store: Store
+    @Binding var showNew: Bool
+
+    private var hasNotice: Binding<Bool> {
+        Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })
+    }
+
+    private var hasFailure: Binding<Bool> {
+        Binding(get: { store.failure != nil }, set: { if !$0 { store.failure = nil } })
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .alert(tr("Not allowed"), isPresented: hasNotice) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(store.notice ?? "") }
+            // A new task that did not start (NewTaskView starts it in the background): its text waits in New task.
+            .alert(tr("Not started"), isPresented: hasFailure) {
+                Button(tr("Open New chat")) { showNew = true }
+                Button(tr("Later"), role: .cancel) {}
+            } message: { Text(store.failure ?? "") }
     }
 }
 
