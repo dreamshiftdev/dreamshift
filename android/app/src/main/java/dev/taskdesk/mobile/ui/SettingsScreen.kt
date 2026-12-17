@@ -186,7 +186,7 @@ fun SettingsScreen(
             "todos" -> actions.call?.let { TodosSettingsPage(it, me?.multiplayer == true, offline, actions, onImport = { SettingsNav.page = "todo-import" }, onBack = close) } ?: close()
             // Import to-dos: a page inside To-dos (the spec's `parent`); back goes to To-dos.
             "todo-import" -> actions.call?.let { TodoImportPage(it, offline) { SettingsNav.page = "todos" } } ?: close()
-            "notifications" -> NotificationsPage(demo, close)
+            "notifications" -> NotificationsPage(demo, offline, actions.api, close)
             "voice" -> VoicePage(me, serverState?.isServer ?: (me?.multiplayer == true), offline, actions, close)
             "app" -> AppPage(offline, demo, actions, close)
             "keybindings" -> KeybindingsPage(close)

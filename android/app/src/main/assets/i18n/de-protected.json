@@ -917,5 +917,18 @@
   "Ask first": "Zuerst fragen",
   "Auto": "Auto",
   "Asks first before it is used. Click to let Taskdesk switch to it automatically.": "Fragt, bevor er benutzt wird. Tippen, damit Taskdesk automatisch darauf wechselt.",
-  "Taskdesk switches to it automatically. Click to ask first instead.": "Taskdesk wechselt automatisch darauf. Tippen, damit es stattdessen zuerst fragt."
+  "Taskdesk switches to it automatically. Click to ask first instead.": "Taskdesk wechselt automatisch darauf. Tippen, damit es stattdessen zuerst fragt.",
+  "Agents use these logins without asking you. The key is on this server.": "Agenten nutzen diese Logins, ohne dich zu fragen. Der Schlüssel liegt auf diesem Server.",
+  "Kept in sync with {name} · the last copy failed": "Wird mit {name} synchron gehalten · die letzte Kopie ist fehlgeschlagen",
+  "Kept in sync with {name}": "Wird mit {name} synchron gehalten",
+  "Free: agents use these logins without asking you": "Frei: Agenten nutzen diese Logins, ohne dich zu fragen",
+  "On request: you approve on your phone or computer (fingerprint or face)": "Auf Anfrage: du gibst am Handy oder Computer frei (Fingerabdruck oder Gesicht)",
+  "Not set up: open Passwords in the phone app": "Nicht eingerichtet: Öffne Passwörter in der Handy-App",
+  "Set up: opens your vaults with Face ID and approves": "Eingerichtet: öffnet deine Tresore mit Face ID und gibt frei",
+  "No computer yet": "Noch kein Computer",
+  "Windows PC": "Windows-PC",
+  "Linked with your phone": "Mit deinem Handy verbunden",
+  "On its own: link it on the phone (Settings › Your computer)": "Allein: am Handy verbinden (Einstellungen › Dein Computer)",
+  "Offline now": "Gerade offline",
+  "Remove {host}": "{host} entfernen"
 }

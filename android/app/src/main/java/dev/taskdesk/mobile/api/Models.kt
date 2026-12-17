@@ -835,6 +835,16 @@ data class ChatEvent(
 
 @Serializable data class ArchiveCounts(val total: Int? = null, val mine: Int? = null)
 
+/** A shared notification sound (server/routes/sounds.ts). */
+@Serializable data class SharedSound(
+    val id: String = "",
+    val name: String = "",
+    val by: String? = null,
+    val at: Long = 0,
+    val mine: Boolean = false,
+    val removable: Boolean = false,
+)
+
 /** One page of the archive (GET /api/tasks/archive, server/tasklist.ts): newest first; `next` null at the end. */
 @Serializable data class ArchivePage(val tasks: List<TaskItem> = emptyList(), val next: String? = null)
 @Serializable data class VoiceUpload(val id: String = "", val seconds: Double = 0.0)
