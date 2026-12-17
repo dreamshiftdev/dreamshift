@@ -1704,7 +1704,7 @@ class Store(app: Application) : AndroidViewModel(app) {
      * text and files back to New task and says "Not started". A voice task goes through the voice outbox
      * (`newVoiceTask`). `provider`/`model`: the picked model ("auto": Automatic; null: the default).
      */
-    fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, files: List<Uri> = emptyList(), voice: ByteArray? = null, incognito: Boolean = false, traits: Map<String, kotlinx.serialization.json.JsonPrimitive>? = null, projectId: String? = null, done: () -> Unit) {
+    fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, files: List<Uri> = emptyList(), voice: ByteArray? = null, incognito: Boolean = false, traits: Map<String, kotlinx.serialization.json.JsonPrimitive>? = null, projectId: String? = null, repeatCron: String? = null, done: () -> Unit) {
         val p = pairing.value ?: return
         if ((prompt.isBlank() && voice == null && files.isEmpty()) || (cwd.isBlank() && !incognito)) return
         val project = projectId?.takeIf { !incognito }
@@ -1726,7 +1726,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             try {
                 val api = Api(p)
                 val paths = files.map { upload(api, it) }
-                api.newTask(Attachments.compose(text, paths), cwd, place, provider = provider, model = model, id = id, incognito = incognito, traits = traits, projectId = project)
+                api.newTask(Attachments.compose(text, paths), cwd, place, provider = provider, model = model, id = id, incognito = incognito, traits = traits, projectId = project, repeatCron = repeatCron)
                 starting.remove(id)
                 refreshNow()
             } catch (e: Exception) {

@@ -703,6 +703,7 @@ export const DE_APP: Record<string, string> = {
   'Show the changes': 'Änderungen zeigen',
   'Hide the changes': 'Änderungen ausblenden',
   'New folder': 'Neuer Ordner',
+  'New Folder': 'Neuer Ordner',
   'Command palette': 'Befehlspalette',
   'Type a time': 'Zeit eingeben',
   'Open a tool in the side panel…': 'Ein Werkzeug im Seitenbereich öffnen…',

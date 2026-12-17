@@ -753,7 +753,7 @@ export function register(router: Router) {
       try {
         if (parts[3] === 'delete') {
           if (!editsProviders(ctx)) return json(res, 403, { error: PROVIDERS_ADMIN });
-          removeProvider(p.id);
+          await removeProvider(p.id);
           clearProviderTracking(p.id);
           if (getSettings(ctx.person).providerEmails?.[p.id]) saveAccountEmail(p.id, ctx.person, '');
           for (const who of isMultiplayer() ? listPeople().map((x) => x.id) : [null]) if (getSettings(who).use?.provider === p.id) saveSettings({ use: null }, who);
