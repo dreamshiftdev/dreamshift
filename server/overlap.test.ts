@@ -90,6 +90,7 @@ test('similar titles: two shared words that say what it is about, more than half
   assert.equal(o.similarTitles('Server browser live view on Android', 'Server update timer and Android build'), null);
   // Versioned batch items, German ß, non-Latin words and identical CJK titles.
   assert.equal(o.similarTitles('Fix v2 login page', 'Fix v3 login page'), null);
+  assert.deepEqual(o.similarTitles('Fix oauth2 login redirect loop', 'Login redirect loop with http2')?.sort(), ['login', 'loop', 'redirect']);
   assert.deepEqual(o.similarTitles('Straße kaputt', 'Strasse kaputt')?.sort(), ['kaputt', 'strasse']);
   assert.deepEqual(o.similarTitles('東京 渋谷', '東京 渋谷')?.sort(), ['東京', '渋谷']);
   assert.ok(o.titleWords('Straße æther øre').has('strasse'));
