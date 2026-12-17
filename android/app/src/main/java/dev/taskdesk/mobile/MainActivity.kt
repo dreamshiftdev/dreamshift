@@ -239,7 +239,13 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(newTask) { if (!newTask) newTaskProject = null }
                 var projectPage by rememberSaveable { mutableStateOf<String?>(null) }
                 val projectsInfo by store.projects.collectAsState()
+                val systemStatus by store.system.collectAsState()
+                val systemHiddenDay by store.systemHiddenDay.collectAsState()
+                val fixingSystem by store.fixingSystem.collectAsState()
                 val foldedProjects by store.foldedProjects.collectAsState()
+                val archiveSearchResults by store.archiveSearchResults.collectAsState()
+                val archiveSearchMore by store.archiveSearchMore.collectAsState()
+                val archiveSearchLoading by store.archiveSearchLoading.collectAsState()
                 // A page of a task's preview: beside the chat when the window has room (a foldable, two screens, a
                 // tablet: ui/Beside.kt), else full screen over the chat.
                 // Kept across folding and unfolding (the activity starts again), so the page stays open.
@@ -256,7 +262,7 @@ class MainActivity : ComponentActivity() {
                 // Something shared from another app: "Share to…" first (below), then New task opens with it when picked.
                 LaunchedEffect(shared) { if (shared != null && pairing != null) { store.loadNewTask(); newTask = true } }
                 LaunchedEffect(sharePick) { if (sharePick != null && pairing != null) store.setTab(Store.Tab.TASKS) }
-                // A pairing or invite link from outside: connect only after the person says so (Pairing.offer).
+                // An invite link from outside: connect only after the person says so (Pairing.offer).
                 // Keep each AlertDialog in its own unconditionally-called composable: Kotlin 2.1's Compose
                 // compiler omits the replace group around one-armed conditional AlertDialog calls, so
                 // rememberComposableLambda reads the next sibling's slot (ClassCastException on recomposition).
@@ -267,8 +273,7 @@ class MainActivity : ComponentActivity() {
                     onConnect = { link ->
                         linkOffer.value = null
                         // An invite link shows its progress and error in the pairing screen (Store.join).
-                        val ok = store.pair(link)
-                        if (link.startsWith("taskdesk://pair")) Toast.makeText(this@MainActivity, if (ok) tr("Connected.") else tr("Not a Taskdesk connection link."), Toast.LENGTH_LONG).show()
+                        store.pair(link)
                     },
                 )
                 // A new task that did not start (like the iPhone): its text and files go back into New task on a tap.
@@ -410,13 +415,25 @@ class MainActivity : ComponentActivity() {
                         archiveTotal = if (pairing?.isDemo == true) archiveKey.size else counts?.total,
                         archiveMine = if (pairing?.isDemo == true) archiveKey.size else counts?.mine,
                         onArchiveMore = store::loadArchive,
+                        archiveSearchResults = archiveSearchResults, archiveSearchMore = archiveSearchMore, archiveSearchLoading = archiveSearchLoading,
+                        onArchiveSearch = store::searchArchive,
+                        onRename = store::renameRow,
+                        onMoveProject = { t, pid -> store.moveTaskToProject(t.id, pid) },
+                        onRemindAt = store::remindRow,
                         pick = pick,
-                        tailscaleNotice = ServerInfo.tailscaleNotice(pairing?.overTailscale == true),
+                        systemNotice = systemStatus?.takeIf { it.hasProblem && (!it.canHide || systemHiddenDay != Store.localDay()) },
+                        fixingSystem = fixingSystem,
+                        onFixSystem = if (!Viewer.of(listMe).shared || me?.admin == true) store::fixSystem else null,
+                        onHideSystem = store::hideSystemNotice,
                         // Two servers or more: the current one's name in the top bar, with the others to switch to.
                         servers = if (pick == null && servers.size >= 2) dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }) else null,
                         projects = projectsInfo, foldedProjects = foldedProjects, onFoldProject = store::toggleProject, onSort = store::setListSort,
                         onOpenProject = { pid -> newTask = false; store.open(null); projectPage = pid },
                         onNewInProject = { pid -> store.loadNewTask(pid); newTaskProject = pid; newTaskRepeat = false; newTask = true },
+                        onCreateProject = store::createProject,
+                        onEditProject = store::editProject,
+                        onRemoveProject = store::removeProject,
+                        folders = folders,
                         onBrowser = if (pick == null && hasBrowser) ({ liveUrl = "" }) else null,
                         showLater = showLaterTile,
                         showScheduled = showScheduledTile,
@@ -524,6 +541,9 @@ class MainActivity : ComponentActivity() {
                                 vault = if (pairing!!.isDemo) null else store.vault,
                                 onGithub = if (pairing!!.isDemo) null else ({ subpage.value = null; dev.taskdesk.mobile.ui.SettingsNav.page = "connector-github" }),
                             ) { subpage.value = null }
+                            else if (sub == "keys") dev.taskdesk.mobile.ui.SecretsPage(
+                                { path, method, body -> Api(pairing!!).call(path, method, body) }, offline,
+                            ) { subpage.value = null }
                             else dev.taskdesk.mobile.ui.ProtectedScreen(store.vault, isServer = macPage?.side == "server" || me?.multiplayer == true, offline = offline) { subpage.value = null }
                         }
                         // "Share to…": what another app shared, for New task or any session I may write into (like
@@ -543,9 +563,11 @@ class MainActivity : ComponentActivity() {
                                 onBack = close,
                                 onDictate = store::dictate,
                                 hireApi = if (me?.caps?.bots == true && pairing != null && !pairing!!.isDemo) dev.taskdesk.mobile.api.Api(pairing!!) else null, bots = bots,
-                                onStart = { n -> store.newTask(n.prompt, n.cwd, n.place, n.provider, n.modelId, n.files, n.voice, n.incognito, n.traits, n.projectId, n.repeatCron) { newTask = false; newTaskRepeat = false } },
+                                onStart = { n -> store.newTask(n.prompt, n.cwd, n.place, n.provider, n.modelId, n.files, n.voice, n.incognito, n.traits, n.projectId, n.repeatCron, n.tz) { newTask = false; newTaskRepeat = false } },
                                 onOpenTask = { tid -> close(); store.refresh(); store.open(tid) },
                                 project = (newTaskProject ?: shared?.projectId)?.let { pid -> projectsInfo?.projects?.firstOrNull { it.id == pid } },
+                                projects = projectsInfo?.projects.orEmpty(),
+                                onCreateProject = store::createProject,
                                 moreWaiting = waitingDrafts.isNotEmpty(),
                                 loading = newTaskLoading,
                                 modelsLoaded = modelsLoaded,
@@ -673,6 +695,12 @@ class MainActivity : ComponentActivity() {
                             dev.taskdesk.mobile.ui.ProjectScreen(
                                 projectsInfo!!.projects.first { it.id == pid },
                                 load = { api.projectTasks(pid) },
+                                loadFiles = { api.projectFiles(pid) },
+                                onAddFile = { name, text -> api.addProjectFile(pid, name, text) },
+                                onRemoveFile = { fileId -> api.removeProjectFile(pid, fileId) },
+                                onEdit = { cwd, instructions, icon, color -> store.editProject(pid, cwd, instructions, icon, color) },
+                                onRemove = { store.removeProject(pid) },
+                                folders = folders,
                                 offline = offline,
                                 person = Viewer.of(me).person ?: "",
                                 onBack = { projectPage = null },
@@ -933,9 +961,10 @@ class MainActivity : ComponentActivity() {
         openUrl = { url -> LinkOpening.open(this, url) },
         openBrowser = openBrowser,
         answer = store::answer,
-        stackPick = { st, c, k, note, skip, failed -> store.stackPick(id, st, c, k, note, skip, failed) },
-        stackUndo = { st, c -> store.stackUndo(id, st, c) },
+        stackPick = { st, c, k, note, skip, done -> store.stackPick(id, st, c, k, note, skip, done) },
+        stackUndo = { st, c, done -> store.stackUndo(id, st, c, done) },
         stackAsk = { st, c, text, i, done -> store.stackAsk(id, st, c, text, i, done) },
+        stackFlush = { st, done -> store.stackFlush(id, st, done) },
         stackClose = { st -> store.stackClose(id, st) },
         tick = { card, on -> store.cardTick(id, card, on) },
     )
@@ -1025,11 +1054,14 @@ class MainActivity : ComponentActivity() {
             }
         }
         val data = intent?.dataString
-        // A pairing or invite link from outside (a web page, another app, a preview) never pairs by itself: "Connect to
-        // this Taskdesk?" names the server first (like the iPhone), so a link cannot switch the phone to another server.
-        if (data != null && (data.startsWith("taskdesk://pair") || data.startsWith("taskdesk://join"))) {
+        // An old pairing link (taskdesk://pair, a pairing over Tailscale): says how to get a phone code instead.
+        if (data != null && Pairing.isOldCode(data)) {
+            if (store.pairing.value == null) store.joinError.value = Pairing.OLD_CODE
+            else store.toast.value = Store.Toast(Pairing.OLD_CODE)
+        } else if (data != null && data.startsWith("taskdesk://join")) {
+            // An invite link from outside (a web page, another app, a preview) never pairs by itself: "Connect to
+            // this Taskdesk?" names the server first (like the iPhone), so a link cannot switch the phone to another server.
             if (Pairing.offer(data) != null) linkOffer.value = data
-            else if (data.startsWith("taskdesk://pair")) Toast.makeText(this, tr("Not a Taskdesk connection link."), Toast.LENGTH_LONG).show()
             else {
                 // Show the error in the pairing screen (or in-app ToastBar when already paired) instead of a system Toast,
                 // which Android truncates after two lines (#1358).
@@ -1039,6 +1071,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         // `am start … --ez demo true --es open devices` (CI screenshots): the in-app demo, straight to Settings › Environments.
+        if (intent?.getBooleanExtra("demoLists", false) == true) Demo.lists = true
         if (intent?.getBooleanExtra("demo", false) == true && store.pairing.value == null) store.tryDemo()
         // A connector's sign-in page is done (server googlesignin.ts / oauthcallback: taskdesk://logins?connectorLogin=…&ok=1
         // or &error=…): bringing the app back closed the in-app tab; the Connectors page says how it went.
@@ -1074,6 +1107,9 @@ class MainActivity : ComponentActivity() {
             "clipboard" -> intent?.getStringExtra(EXTRA_CLIP)?.let { store.copyClip(it) }
             // Settings › Connectors (with Connect a service), e.g. for screenshots: `am start … --es open connectors`.
             "connectors" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "connectors" }
+            "keys" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "keys" }
+            "computer" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "mac" }
+            "passwords" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "vault" }
             // Settings › Environments (the map; for screenshots too). The old pages Network, Updates and system and the
             // phone app's page land here too (their blocks are on Environments now).
             "devices", "places", "network", "general", "server", "phone" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "devices" }

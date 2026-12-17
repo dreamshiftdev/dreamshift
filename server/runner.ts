@@ -1,6 +1,7 @@
 import { metrics, metricFields } from './goaltypes.ts';
 import { goalRun } from './botgoal.ts';
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
+import { LANGUAGE_NAMES } from './settings.ts';
 import { resumeStackFlushes, setStackNames, setStackSender, stackWaitsIn } from './stackflow.ts';
 import { parseDecision, type Decision } from './decision.ts';
 import { SESSION_FILE_CAP, capOutput } from './capout.ts';
@@ -22,9 +23,9 @@ import { can, capsOf, foreignSession, unsupported, type Engine } from './engines
 import { execFileSync } from 'node:child_process';
 import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type McpServerConfig, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { loadRows, observeAntigravityTurn, observeUsage, recordCodexUsage, type UsageKind } from './usagelog.ts';
+import { loadLedgerRows, loadRows, observeAntigravityTurn, observeUsage, recordCodexUsage, type UsageKind } from './usagelog.ts';
 import { codexUsageRows, type CodexUsageRow } from '../kit/lib/codexusage.mjs';
-import { botChatNote, botTitle, botNote, budgetLine, familyOf, spentOf, statsOf, weekStart } from './bots.ts';
+import { aiLimitText, botChatNote, botTitle, botNote, budgetLine, familyOf, monthStart, paidSpentOf, spentOf, statsOf, subscriptionPctOf, weekStart } from './bots.ts';
 import { nonBotScheduleNote } from './straycron.ts';
 import { agentAppend, engineWords, type EngineWords, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxManagerNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, STEP_LIST_NOTE, stepListReminder, whatsappNote } from './prompts.ts';
 import { planOf } from '../web/plan.ts';
@@ -101,18 +102,18 @@ import { LoopHttpError, askOnce, lineCount, runLoop, type ExternalTool, type Loo
 import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
 import { loopGuard } from './loophooks.ts';
 import { codexHooks } from './codexhooks.ts';
-import { kitDir } from './github.ts';
-import { limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
+import { kitDir } from './kitcmd.ts';
+import { cachedClaudeSubPct, limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
 import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, sq, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
 import { serverLabel } from './servername.ts';
 import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
 import { highMemoryPressure, MEMORY_WAIT, busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { Acp, Updates, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agySupportsSteer, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
+import { Acp, Updates, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agyStartFailure, agySupportsSteer, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, parseAgyWarning, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
-import { type Provider, KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, knownAccountEmails, orderedAccountsOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
+import { type Provider, KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
 import { blocksReloginProvider, codexReloginTargets, reloginRunner, requestCodexRelogin } from './relogin.ts';
 import { LimitBook, byRoom, cappedUntil, exhaustedUntil, limitMarkOf, limitNote, moveUpTarget, walkOrder, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
 import { autoSwitchOf, looksReady, providersInOrder, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
@@ -277,10 +278,11 @@ export function noteProviderStatus(person: string | null | undefined, st: Provid
   if (waiting) void resumeOnFallback();
 }
 
-/** "Check again" on a Codex or Antigravity account (like a Claude account's): forget its runtime limit and the last
- *  probe, so the next status check and turn decide afresh; tasks that wait for an account go on. */
-export function checkProviderAgain(person: string | null | undefined, id: string): void {
-  const who = person ?? null;
+/** "Check again" on a Codex, Antigravity or Grok Build account (like a Claude account's): forget its runtime limit and
+ *  the last probe, so the next status check and turn decide afresh; tasks that wait for an account go on. `source` is
+ *  the person whose sign-in the account is (a colleague's on a shared account, `status.limitOn ?? person`). */
+export function checkProviderAgain(source: string | null | undefined, id: string): void {
+  const who = source ?? null;
   providerLimits.clear(who, id);
   probeExhausted.clear(who, id);
   void resumeOnFallback();
@@ -523,7 +525,7 @@ export const CRASH_RETRIES = Number(process.env.TASKDESK_CRASH_RETRIES ?? 3);
 export const SESSION_LOST = /No conversation found with session ID/i;
 /** Errors of the API or the network that pass by themselves. */
 export const TRANSIENT_ERROR =
-  /\b(overloaded(_error)?|API Error: (5\d\d|529)|Internal server error|Bad Gateway|Service Unavailable|Gateway Time-?out|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|fetch failed|Connection error|Request timed out)\b/i;
+  /\b(overloaded(_error)?|API Error: (5\d\d|529)|Internal server error|Bad Gateway|Service Unavailable|Gateway Time-?out|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|fetch failed|Connection error|Request timed out)\b|\b(?:INTERNAL|UNAVAILABLE|DEADLINE_EXCEEDED|UNKNOWN)\s*\(code\s+(?:5\d\d|529)\)/i;
 export function crashRetryDelay(error: string | undefined, tries: number, max = CRASH_RETRIES): number | null {
   if (!error || tries > max) return null;
   const e = error.trim();
@@ -540,6 +542,9 @@ export function inRestartWindow(uptimeMs = process.uptime() * 1000): boolean {
   return uptimeMs >= 0 && uptimeMs <= RESTART_WINDOW_MS;
 }
 const retryingRestart = new Set<string>();
+/** Antigravity start failures in a row per task (agyStartFailure); cleared by a turn without one. */
+const agyStartTries = new Map<string, number>();
+const AGY_START_RETRIES = 2;
 const crashTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** A provider other than Claude's own login (a custom Anthropic-compatible endpoint, OpenRouter, …) refused the key.
@@ -648,7 +653,7 @@ export function macFailover(taskId: string) {
 /** The turn after a move away from a computer that went offline. */
 function goOnAt(taskId: string, place: string) {
   macResuming.add(taskId);
-  void send(taskId, `Your computer went offline, so this chat moved to ${place}. Files that were not committed and pushed there are not here. Check where you stopped and continue.`, 'continue', 'system').finally(() => macResuming.delete(taskId));
+  void send(taskId, `Your computer went offline, so this chat moved to ${place}. Files that were not committed and pushed there are not here. Check where you stopped and continue.`, 'continue', 'system', undefined, { resume: true }).finally(() => macResuming.delete(taskId));
 }
 
 /** The person moved a task that waits for their computer (routes/tasks.ts, action "place"): the wait ends and it goes on there. */
@@ -722,7 +727,7 @@ function resumeAfterMac(taskId: string) {
   if (timer) clearTimeout(timer);
   failoverTimers.delete(taskId);
   macResuming.add(taskId);
-  void send(taskId, 'Your computer was not connected for a moment (a restart, sleep or a network drop), so the session there stopped. Check where you stopped and continue.', 'continue', 'system').finally(() => macResuming.delete(taskId));
+  void send(taskId, 'Your computer was not connected for a moment (a restart, sleep or a network drop), so the session there stopped. Check where you stopped and continue.', 'continue', 'system', undefined, { resume: true }).finally(() => macResuming.delete(taskId));
 }
 
 onMacReady((person) => {
@@ -739,7 +744,7 @@ const placeStarts = new Map<string, Start>();
 const placeOk = new Set<string>();
 /** Each placement owns its slot until the caller starts the turn or drops it. During a retry,
  *  later messages still go to holdStart, so only a new turn collects them here. */
-type Placement = { more?: Start[]; reserved?: boolean };
+type Placement = { first?: Start; more?: Start[]; reserved?: boolean };
 const placing = new Map<string, Placement>();
 /** A turn of the task waits for its place (being placed now, or waiting for room): it has not started yet. */
 export const isPlacing = (taskId: string): boolean => placing.has(taskId) || placeStarts.has(taskId) || !!getTask(taskId)?.placeWait;
@@ -800,6 +805,18 @@ function moveToMac(taskId: string, reason: string): Task | undefined {
   return getTask(taskId);
 }
 
+/** The messages a turn is made of, one by one (`note`: Taskdesk's own). */
+const partsOf = (s: Start): Pushed[] => s.parts ?? [{ text: s.text, evIds: s.evIds, note: s.by === 'system' }];
+
+/** What the person wrote for a turn that has not started (being placed, or waiting for room): a Stop keeps it. */
+function waitingMessages(taskId: string): Pushed[] {
+  const t = getTask(taskId);
+  const attempt = placing.get(taskId);
+  const held = placeStarts.get(taskId) ?? (t && fromPlaceWait(t));
+  const starts = [...(held ? [held] : []), ...(attempt?.first ? [attempt.first] : []), ...(attempt?.more ?? [])];
+  return starts.flatMap((s) => [...(s.explain ? [] : partsOf(s)), ...(s.after ?? [])]).filter((p) => !p.note);
+}
+
 /** The turn waits for room: kept (merged with what came before) until `retryPlaceWaits` or Start now starts it. */
 function holdStart(task: Task, start: Start, reason?: string) {
   const prev = placeStarts.get(task.id) ?? fromPlaceWait(task);
@@ -808,9 +825,9 @@ function holdStart(task: Task, start: Start, reason?: string) {
   let s = start;
   if (prev) {
     if (prev.redelivered || prev.explain || prev.by !== 'person' || prev.after?.length) {
-      s = { ...prev, after: [...(prev.after ?? []), { text: start.text, evIds: start.evIds }, ...(start.after ?? [])] };
+      s = { ...prev, after: [...(prev.after ?? []), ...partsOf(start), ...(start.after ?? [])] };
     } else {
-      s = { ...prev, after: start.after, text: `${prev.text}\n\n${start.text}`, mode: start.mode, askId: start.askId ?? prev.askId, evIds: [...prev.evIds, ...start.evIds] };
+      s = { ...prev, after: start.after, text: `${prev.text}\n\n${start.text}`, mode: start.mode, askId: start.askId ?? prev.askId, evIds: [...prev.evIds, ...start.evIds], parts: [...partsOf(prev), ...partsOf(start)] };
     }
   }
   placeStarts.set(task.id, s);
@@ -843,7 +860,7 @@ export function startHeld(taskId: string, toMac: string | null = null, note?: st
   return true;
 }
 
-/** Stop or archive of a waiting task: the turn is dropped. */
+/** Stop or archive of a waiting task: the turn is dropped (its messages: `waitingMessages`, kept by `stop`). */
 export function dropHeld(taskId: string) {
   if (getTask(taskId)?.placeWait?.jobId) {
     scheduledRuns.delete(taskId);
@@ -1005,7 +1022,7 @@ async function closeOne(taskId: string, person: string | null, peers: Peer[]): P
   const now = getTask(taskId);
   if (now && now.status !== 'archived' && !running.has(taskId) && (working || held.length)) {
     const note = working ? continueNote(name, server, wipLines(wip), stopped) : '';
-    const noteEv = note ? addEvent(taskId, { kind: 'user', text: note, by: 'system', mode: 'continue' }) : null;
+    const noteEv = note ? addEvent(taskId, { kind: 'user', text: note, by: 'system', mode: 'continue', resume: true }) : null;
     const text = [note, ...held.map((h) => h.text)].filter(Boolean).join('\n\n');
     const last = held[held.length - 1];
     const by: UserBy = held.some((h) => h.by === 'person') ? 'person' : 'system';
@@ -1962,7 +1979,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   if (placeStarts.has(task0.id) || task0.placeWait) return holdStart(task0, start());
   if (!admission && by === 'person' && !redelivered && !explain && !placeOk.delete(task0.id)) {
     const more: Start[] = [];
-    const attempt = { more };
+    const attempt = { first: start(), more };
     placing.set(task0.id, attempt);
     // The decision can take seconds (a clone on the computer): the task shows at work meanwhile, as the turn will set
     // it, never still as the stop before (a "Done" row right after the person sent something).
@@ -1971,6 +1988,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     if (placing.get(task0.id) !== attempt) return; // stopped or restarted meanwhile
     placing.delete(task0.id);
     if (more.length) {
+      parts = [start(), ...more].flatMap(partsOf);
       text = [text, ...more.map((m) => m.text)].join('\n\n');
       evIds = [...evIds, ...more.flatMap((m) => m.evIds)];
       mode = more[more.length - 1].mode;
@@ -4468,11 +4486,32 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
   try {
     const r = await body();
     if (flavor === AGY && !run.parked) observeAntigravityTurn(task.owner, r?.usage?.totalTokens, task.id);
+    // Antigravity emits API/executor/quota/verification failures as a trailing `⚠ …` assistant chunk with stopReason
+    // "end_turn". Strip that warning before flushing so it does not become an ordinary assistant reply (or mark the
+    // person's message as read when nothing else ran) and settle it as a real turn error / limit / verification hold.
+    const heldWarn = flavor === AGY ? parseAgyWarning(t.updates.held) : null;
+    if (heldWarn) t.updates.replaceHeld(heldWarn.before);
     t.updates.flush();
     run.outcome.lastText = t.updates.last;
+    const warn = heldWarn ?? (flavor === AGY ? parseAgyWarning(t.updates.last) : null);
     if (r.stopReason === 'cancelled' || run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
     else if (r.stopReason === 'refusal') run.outcome.error = `${flavor.name} refused to go on with this request.`;
-    else if (t.compactBefore !== undefined && r.stopReason === 'end_turn') {
+    else if (warn && !run.outcome.ask && !run.outcome.done) {
+      if (warn.kind === 'limit') {
+        const ms = resetsIn(warn.message);
+        run.outcome.limit = { text: warn.message.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
+      } else if (warn.kind === 'verification' || warn.kind === 'signed_out') {
+        const place = placeOf(task);
+        if (isMacPlace(place)) {
+          run.outcome.placeSetup = true;
+          run.outcome.error = `${provider.name} is not signed in on ${place.name}. Install it and sign in on that computer, then press Resume, or move this chat to ${hubName()} (⌘K → Run this chat on…).`;
+        } else {
+          run.outcome.googleVerification = warn.kind === 'verification';
+          const keyOnly = task.incognito && flavor.spec?.keyEnv;
+          run.outcome.error = keyOnly ? `${provider.name} is not signed in for this incognito chat: its sign-in stays out of the box, so it runs there only with an API key (⇧A → ${provider.name} → API key).` : agySignedOut(provider, ownerName(task));
+        }
+      } else run.outcome.error = warn.message;
+    } else if (t.compactBefore !== undefined && r.stopReason === 'end_turn') {
       // ACP reports the tokens used to generate the summary. The next normal turn reports the compacted context.
       const row = addEvent(task.id, { kind: 'compact', before: t.compactBefore, trigger: 'manual' });
       run.compact = { before: t.compactBefore, manual: true, row: row.id };
@@ -4792,7 +4831,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
           if (steerer) await steerer.betweenTurns();
         }
         if (steerError) throw steerError;
-        if (res.stopReason === 'cancelled' || res.stopReason === 'refusal' || run.abort.signal.aborted) return res;
+        if (res.stopReason === 'cancelled' || res.stopReason === 'refusal' || run.abort.signal.aborted || (flavor === AGY && parseAgyWarning(updates.held))) return res;
         // Reuse this live ACP process for queued next-turn messages if task settings, provider, and cards are unchanged.
         const latest = canReuseProcess(task, run, provider, compact);
         if (!latest) return res;
@@ -4956,7 +4995,12 @@ async function acpOneShot(task: Task, prompt: string, flavor: AcpFlavor, signal?
       if (flavor === AGY) observeAntigravityTurn(task.owner, retry?.usage?.totalTokens, task.id);
     }
     await acp.request('session/close', { sessionId: s.sessionId }).catch(() => null);
-    return text.trim();
+    const out = text.trim();
+    if (flavor === AGY) {
+      const warn = parseAgyWarning(out);
+      if (warn && !warn.before) throw new Error(warn.message);
+    }
+    return out;
   } finally {
     signal?.removeEventListener('abort', kill);
     child.stdin?.end();
@@ -5769,6 +5813,27 @@ async function settleTurn(taskId: string, run: Run) {
     }
     return;
   }
+  // Antigravity failed the turn at its start, before the model ran (agyStartFailure): the same session goes on at the
+  // next try. Try again at once, at most AGY_START_RETRIES times in a row, before the orchestrator sees the error.
+  const startFailure = !outcome.aborted && !outcome.ask && !outcome.done && !run.compactOnly && engineOf(provider) === 'antigravity'
+    ? (agyStartFailure(outcome.error ? `⚠ ${outcome.error}` : undefined) ?? (!outcome.error ? agyStartFailure(outcome.lastText) : null))
+    : null;
+  if (!startFailure) agyStartTries.delete(taskId);
+  else if ((agyStartTries.get(taskId) ?? 0) < AGY_START_RETRIES) {
+    const n = (agyStartTries.get(taskId) ?? 0) + 1;
+    agyStartTries.set(taskId, n);
+    run.keepFresh = true;
+    const freshInput = run.fresh && run.first ? [run.first.text] : [];
+    const note = `${provider.name} failed before it answered (${startFailure}). Answer the last message now.`;
+    addEvent(taskId, { kind: 'status', text: `${provider.name} failed before it answered. Trying again (${n}/${AGY_START_RETRIES}).` });
+    updateTask(taskId, { status: 'working', pending: null });
+    goOn();
+    await send(taskId, freshInput.length ? [...freshInput, note].join('\n\n') : note, mode, 'system');
+    return;
+  } else {
+    agyStartTries.delete(taskId);
+    outcome.error = startFailure;
+  }
   // Keep the existing session/image/model-refusal handling for failures we can fix on this engine (or that the person must fix).
   const modelRefused = !!(outcome.error && /^Claude Code cannot run the model /.test(outcome.error));
   // A failed /compact left no work for another provider: it ends with its error (#3386).
@@ -5937,7 +6002,7 @@ async function settleTurn(taskId: string, run: Run) {
   const now = getTask(taskId);
   if (now && now.sessionId && (now.sessionPlace ?? 'mac') !== (now.place ?? 'mac')) {
     const text = `You are now on ${getPlace(now.place).name}. Continue the task where you stopped.`;
-    addEvent(taskId, { kind: 'user', text, by: 'orchestrator', mode: 'continue' });
+    addEvent(taskId, { kind: 'user', text, by: 'orchestrator', mode: 'continue', resume: true });
     await runTurn(now, text, 'continue', 'orchestrator');
     return;
   }
@@ -6337,7 +6402,7 @@ const briefing = new Set<string>();
  *  the app's language", else none (the task's own language). */
 function nameLanguage(task: Task): string | undefined {
   const s = getSettings(task.owner ?? null);
-  return s.namesInAppLanguage ? (s.language === 'de' ? 'German' : 'English') : undefined;
+  return s.namesInAppLanguage ? LANGUAGE_NAMES[s.language ?? 'en'] : undefined;
 }
 
 /**
@@ -6428,10 +6493,11 @@ function stoppedRow(taskId: string) {
 }
 
 export function stop(taskId: string, by?: ActBy) {
+  const waiting = waitingMessages(taskId);
   dropHeld(taskId);
   // Messages the agent has not read stay "Queued" (Task.unread, #3032): the next message or Resume hands them to the
   // agent first; Cancel and Send now work on them as on every held message.
-  const after = queuedAfter.get(taskId) ?? [];
+  const after = [...waiting, ...(queuedAfter.get(taskId) ?? [])];
   queuedAfter.delete(taskId);
   if (by) stoppedBy.set(taskId, by);
   else stoppedBy.delete(taskId);
@@ -6447,6 +6513,7 @@ export function stop(taskId: string, by?: ActBy) {
     crashTimers.delete(taskId);
   }
   crashTries.delete(taskId);
+  agyStartTries.delete(taskId);
   const activeJudge = judging.get(taskId);
   activeJudge?.abort.abort();
   if (draining && (getTask(taskId)?.busy || getTask(taskId)?.judgingStop || activeJudge?.kind === 'stop')) return stopInDrain(taskId, after);
@@ -7255,6 +7322,7 @@ function stopInDrain(taskId: string, after: Pushed[] = []) {
 type RunSnap = {
   mode: Mode;
   lastUuid: string | null | undefined;
+  firstUuid?: string | null;
   tools: string[];
   live: string[];
   idle: boolean;
@@ -7280,6 +7348,7 @@ export function snapshotRun(taskId: string, run: Run): RunSnap {
   return {
     mode: run.mode,
     lastUuid: run.lastUuid,
+    firstUuid: run.firstUuid ?? null,
     tools: [...run.tools],
     live: [...run.live],
     idle: run.idle,
@@ -7312,6 +7381,7 @@ export function runFromSnap(taskId: string, s: RunSnap): Run {
     idle: s.idle,
     account: s.account,
     lastUuid: s.lastUuid,
+    firstUuid: s.firstUuid ?? null,
     tools: new Set(s.tools),
     toolEvents: new Map(s.toolEvents),
     before: s.before,
@@ -7523,7 +7593,8 @@ export function recover() {
       void asPerson(t.owner ?? null, () => reattach(t, snap, queued, asked)).catch((e) => console.error(`[${t.id}] reattach: ${String(e)}`));
       continue;
     }
-    resumeAfterRestart(t, queued, asked);
+    const unread = (snap?.run.unread ?? []).filter(([uuid]) => uuid !== snap?.run.firstUuid).map(([, p]) => p);
+    resumeAfterRestart(t, [...waitingQueue(t.id, unread, snap?.run.mode ?? 'continue'), ...queued], asked);
   }
 }
 
@@ -7582,6 +7653,14 @@ function reattachable(t: Task, snap: RelaySnap): boolean {
   return Date.now() - snap.at < 30 * 60_000 && Number.isSafeInteger(snap.offset);
 }
 
+/** Messages no engine read, as queue entries for a fresh resume; hidden ones (Cancel, rewind) and blanks are dropped. */
+function waitingQueue(taskId: string, msgs: Pushed[], mode: Mode): Task['queue'] {
+  const shown = shownIds(taskId);
+  return msgs
+    .filter((m) => m.text.trim() && (!m.evIds.length || m.evIds.some((id) => shown.has(id))))
+    .map((m) => ({ text: m.text, mode, evIds: m.evIds }));
+}
+
 /** After a restart: the task's session ended with the old service; a new turn resumes it with a note. */
 function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
   // On a computer the service ends together with its sessions (no drain: server/index.ts), so a message Claude Code
@@ -7602,8 +7681,8 @@ function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
     // The agent never got the message that started the turn: it gets that message now, not the note.
     if (unsent) void deliver(t, unsent, unsent.text, unsent.text + whileWorked(t, queued), unsent.mode ?? 'continue', 'person', undefined, unsent.person ?? null, {});
     // Incognito: only the person's own words (or one neutral line) reach the agent.
-    else if (t.incognito) void send(t.id, queued.length ? queued.join('\n\n') : INCOGNITO_CONTINUE, 'continue', 'system', undefined, { verbatim: true });
-    else void send(t.id, note + whileWorked(t, queued), 'continue', 'system');
+    else if (t.incognito) void send(t.id, queued.length ? queued.join('\n\n') : INCOGNITO_CONTINUE, 'continue', 'system', undefined, { verbatim: true, resume: true });
+    else void send(t.id, note + whileWorked(t, queued), 'continue', 'system', undefined, { resume: true });
     // Its open question still waits for the person: keep the task under Needs input while it works.
     if (asked) updateTask(t.id, { status: 'input', pending: 'ask' });
   });
@@ -7670,7 +7749,7 @@ async function reattach(t: Task, snap: RelaySnap, queued: Task['queue'], asked: 
   if (fellBack) {
     // The relay never delivered this turn. The restart prompt starts a separate turn, still the job's run if this one was.
     updateTask(t.id, { busy: false });
-    resumeAfterRestart(getTask(t.id) ?? t, queued, asked);
+    resumeAfterRestart(getTask(t.id) ?? t, waitingQueue(t.id, run.inbox.left(snap.run.firstUuid ?? undefined), run.mode), asked);
   }
 }
 
@@ -7734,7 +7813,7 @@ export function resumeLimited(to: { provider: string; model: string }, move = fa
     updateTask(t.id, { limitResetsAt: null, ...(same ? {} : { provider: p.id, model, limitFrom: from }) });
     // No model was connected at all (#1361): no usage limit to name.
     const why = t.limitNoModel ? '' : ' after the usage limit';
-    void send(t.id, same && note ? note : same ? `The ${p.kind === 'claude' ? 'Claude account' : 'provider'} was switched${why}. Continue where you stopped.` : `${ownerName(t)} moved this chat to ${p.name}${why}. Continue where you stopped.`, 'continue', 'system', undefined, same && note ? {} : { resume: true });
+    void send(t.id, same && note ? note : same ? `The ${p.kind === 'claude' ? 'Claude account' : 'provider'} was switched${why}. Continue where you stopped.` : `${ownerName(t)} moved this chat to ${p.name}${why}. Continue where you stopped.`, 'continue', 'system', undefined, { resume: true });
     n++;
   }
   return n;
@@ -7974,6 +8053,10 @@ export function tick() {
     const next = jobs.map((j) => (j.nextRunAt <= now && !j.paused && !waits(j) ? { ...j, nextRunAt: nextCron(j.cron, Math.max(now, now + MIN_GAP - 60_000), jobZone(t, j)) ?? now + 3_600_000, lastRunAt: free && !j.gate ? now : j.lastRunAt } : j));
     updateTask(t.id, { workflow: { jobs: next } });
     if (!free) continue;
+    if (t.bot?.aiLimit && botAiLimitReached(t, now)) {
+      noteAiLimitPaused(t, now);
+      continue;
+    }
     if (!job.gate) {
       bumpTally(t.id, job.id, 'checks');
       // Nightly care on a quiet night (nothing new, no open failure, the update fine): no model call (retro.ts).
@@ -8179,6 +8262,35 @@ function noteLast(taskId: string, jobId: string, lastText: string) {
 /** A Bot's and its workers' AI use this week (dollars, list-price equivalent): shown, never capped. */
 export function botSpent(taskId: string, now = Date.now()): number {
   return spentOf(familyOf(taskId, listTasks()), loadRows(weekStart(now, personZone(getTask(taskId)?.owner)), now));
+}
+
+const aiLimitNotedPeriod = new Map<string, number>();
+
+/** True when a Bot has an optional AI usage limit set (% of weekly subscription or $ actual monthly spend) and has reached it. */
+export function botAiLimitReached(t: Pick<Task, 'id' | 'owner' | 'bot'>, now = Date.now()): boolean {
+  const limit = t.bot?.aiLimit;
+  if (!limit) return false;
+  const tz = personZone(t.owner);
+  const fam = familyOf(t.id, listTasks());
+  if (limit.mode === 'subscription') {
+    const start = weekStart(now, tz);
+    const planPct: Partial<Record<string, number>> = { ...cachedProviderSubPcts(t.owner, now) };
+    const claude = cachedClaudeSubPct(t.owner, now);
+    if (claude !== null) planPct.claude = claude;
+    return subscriptionPctOf(fam, loadLedgerRows(start, now), { owner: t.owner, planPct }) >= limit.pct;
+  }
+  const start = monthStart(now, tz);
+  return paidSpentOf(fam, loadRows(start, now)) >= limit.usd;
+}
+
+function noteAiLimitPaused(t: Task, now: number) {
+  const limit = t.bot?.aiLimit;
+  if (!limit) return;
+  const tz = personZone(t.owner);
+  const start = limit.mode === 'subscription' ? weekStart(now, tz) : monthStart(now, tz);
+  if (aiLimitNotedPeriod.get(t.id) === start) return;
+  aiLimitNotedPeriod.set(t.id, start);
+  activity(t.id, 'schedule', `Scheduled runs paused: AI usage limit (${aiLimitText(limit)}) reached`);
 }
 
 /** Starts a scheduled run: in the task's own session, or (fresh) in a new short one of its own. */

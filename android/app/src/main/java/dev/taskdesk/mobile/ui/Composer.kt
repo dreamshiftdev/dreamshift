@@ -172,7 +172,7 @@ fun FileChips(
                 IconButton(onClick = {
                     onFiles(files - u)
                     if (imgNum != null) onRemoveImage?.invoke(imgNum)
-                }, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.Close, tr("Remove"), Modifier.size(16.dp)) }
+                }) { Icon(Icons.Filled.Close, tr("Remove"), Modifier.size(IconSize.inline)) }
             }
         }
     }
@@ -203,7 +203,7 @@ fun RecordingBar(recorder: Recorder, level: Float, onCancel: () -> Unit, onText:
     val secs = recordSeconds(started)
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { recorder.cancel(); onCancel() }) { Icon(Icons.Filled.Close, tr("Cancel")) }
-        Box(Modifier.size(10.dp).background(p.danger, CircleShape))
+        Dot(DotTone.bad)
         Text("%d:%02d".format(secs / 60, secs % 60), color = p.ink, modifier = Modifier.padding(horizontal = 8.dp))
         // The loudness of the last moment.
         Box(Modifier.weight(1f).height(6.dp).background(p.surfaceStrong, RoundedCornerShape(3.dp))) {
@@ -298,7 +298,7 @@ fun RecordingPill(title: (String) -> String, modifier: Modifier = Modifier, onOp
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = { Recordings.cancel() }) { Icon(Icons.Filled.Close, tr("Delete recording")) }
-        Box(Modifier.size(10.dp).background(p.danger, CircleShape))
+        Dot(DotTone.bad)
         Text("%d:%02d".format(secs / 60, secs % 60), color = p.ink, modifier = Modifier.padding(horizontal = 8.dp))
         Text(title(box), color = p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(end = 4.dp))
         if (send != null && box != dev.taskdesk.mobile.RecordOwner.NEW_TASK) IconButton(onClick = { Recordings.stop()?.let { send(box, it) } }) {

@@ -25,7 +25,7 @@ import QRCode from 'qrcode';
 import type { Ctx } from './ctx.ts';
 import { DATA_DIR, type ChatEvent } from './store.ts';
 import { backfill } from './chatlog.ts';
-import { chatTaskId, inbound, inOrder, newChat as newChatCore, outgoingMd, registerChannel, saveFile, say, startChannels, toChatText, type Channel } from './channels.ts';
+import { chatTaskId, inbound, inOrder, newChat as newChatCore, outgoingMd, ownWords, registerChannel, saveFile, say, startChannels, toChatText, type Channel } from './channels.ts';
 import { MEDIA_MAX, readMediaFor, uploadsDir } from './routes/media.ts';
 import { getPerson } from './people.ts';
 import { setAside } from './setaside.ts';
@@ -387,7 +387,10 @@ async function connect(person: string | null, opts: { pair?: string | null; fres
     if (!conn.stopped) void saveCreds();
   });
   let asked = false;
+  let settled = () => {};
+  const open = new Promise<void>((ok) => (settled = ok));
   sock.ev.on('connection.update', (u) => {
+    if (u.connection === 'open' || u.connection === 'close') settled();
     if (conn.stopped) return;
     if (u.qr) {
       conn.qr = u.qr;
@@ -453,9 +456,12 @@ async function connect(person: string | null, opts: { pair?: string | null; fres
       conn.retry.unref();
     }
   });
-  sock.ev.on('messages.upsert', ({ messages, type }) => {
-    if (conn.stopped || type !== 'notify') return;
-    for (const m of messages) void inOrder(key, () => incoming(person, sock, m)).catch((e) => console.error(`[whatsapp] ${key}: ${(e as Error).message}`));
+  const told = new Set<string>();
+  // Every type: a message that waited at WhatsApp while Taskdesk was away comes as 'append', a live one as 'notify'.
+  sock.ev.on('messages.upsert', ({ messages }) => {
+    if (conn.stopped) return;
+    // Waiting messages can come before the connection is open, when nothing can be sent yet.
+    for (const m of messages) void inOrder(key, () => open.then(() => incoming(person, sock, m, told))).catch((e) => console.error(`[whatsapp] ${key}: ${(e as Error).message}`));
   });
 }
 
@@ -505,7 +511,11 @@ export function quotedText(raw: WAMessage['message']): string | undefined {
 
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'application/pdf': 'pdf' };
 
-async function incoming(person: string | null, sock: Socket, m: WAMessage) {
+/** A message that waited longer than this does not run. */
+const MISSED_MAX = 24 * 3_600_000;
+
+/** `told`: the chats that got the line about messages too old to run, once per connection. */
+async function incoming(person: string | null, sock: Socket, m: WAMessage, told: Set<string>) {
   const B = await load();
   const k = m.key as WAMessage['key'] & { remoteJidAlt?: string; senderPn?: string };
   if (!isDirect(k) || !m.message) return;
@@ -543,6 +553,12 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage) {
   person = who.person;
   const cfg = readConfig(person);
   if (cfg.replyTo !== jid || (person !== line && cfg.line !== line)) writeConfig(person, { replyTo: jid, ...(person !== line ? { line } : {}) });
+
+  if (Date.now() - Number(m.messageTimestamp) * 1000 > MISSED_MAX) {
+    if (told.has(jid)) return;
+    told.add(jid);
+    return say(person, ownWords(person, 'Taskdesk was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.'), [], { via: whatsappChannel });
+  }
 
   const text = messageText(msg);
   const quoted = quotedText(m.message);

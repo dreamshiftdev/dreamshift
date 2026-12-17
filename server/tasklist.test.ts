@@ -4,7 +4,7 @@ import http from 'node:http';
 import zlib from 'node:zlib';
 import { parseBriefTitle } from './firsttitle.ts';
 import { nowOf } from './now.ts';
-import { ARCHIVED_TEXT, archiveCounts, archivePage, matches, parseCursor, slimTask } from './tasklist.ts';
+import { ARCHIVED_TEXT, PHONE_FULL_PROMPT, archiveCounts, archivePage, matches, parseCursor, phoneTask, slimTask } from './tasklist.ts';
 import { CACHED_BODY_MS, jsonCached, jsonCachedBy } from './routes/router.ts';
 
 const task = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: `Task ${id}`, prompt: 'p', cwd: '/w', status: 'input' as const, updatedAt: 1, createdAt: 1, ...extra });
@@ -31,10 +31,28 @@ test('a text cut for the list never ends in half an emoji (the iPhone refuses th
   const cuts: [string, string | undefined, string][] = [
     ['archived prompt', old.prompt, 'a'.repeat(599)],
     ['archived brief', old.brief, 'a'.repeat(599)],
+    ['phone prompt', phoneTask(task('a', { prompt: at(600), createdAt: 0 }), 10 * PHONE_FULL_PROMPT).prompt, 'a'.repeat(599)],
     ['summary', parseBriefTitle(at(300)).brief, 'a'.repeat(299)],
     ['plan step', nowOf([{ id: '1', content: at(120), status: 'in_progress' }], null)?.text, 'a'.repeat(119)],
   ];
   for (const [what, text, want] of cuts) assert.equal(text, want, what);
+});
+
+test('phoneTask: leaves out what the phone never reads, keeps what its rows and chat use', () => {
+  const t = task('a', { sessionId: 's', lastUuid: 'u', account: 'acc', prs: [1], commands: [], workflow: { jobs: [] }, now: { text: 'x' }, busy: true });
+  const s = phoneTask(t) as Record<string, unknown>;
+  for (const k of ['sessionId', 'lastUuid', 'account', 'prs', 'commands']) assert.equal(k in s, false, k);
+  assert.deepEqual(s.workflow, { jobs: [] });
+  assert.deepEqual(s.now, { text: 'x' });
+  assert.equal(s.busy, true);
+  assert.ok('sessionId' in t, 'the stored task is not changed');
+});
+
+test('phoneTask: a new task keeps its whole prompt, an older one only its start', () => {
+  const long = 'x'.repeat(ARCHIVED_TEXT * 3);
+  const now = 10 * PHONE_FULL_PROMPT;
+  assert.equal(phoneTask(task('a', { prompt: long, createdAt: now - 60_000 }), now).prompt.length, long.length);
+  assert.equal(phoneTask(task('a', { prompt: long, createdAt: now - 2 * PHONE_FULL_PROMPT }), now).prompt.length, ARCHIVED_TEXT);
 });
 
 test('archive totals follow Mine and Everyone across pages and separate ended Bots from chats', () => {

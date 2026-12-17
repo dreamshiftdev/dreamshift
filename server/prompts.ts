@@ -1,5 +1,6 @@
 // Text the agents and the orchestrator read. Server mode (TASKDESK_MODE=server) swaps the Mac-only parts:
 // no Mac, no Cua Driver, no person's Chrome; the server browser (browser.ts), headless Playwright and the server's env file instead.
+import { LANGUAGE_NAMES } from './settings.ts';
 import { desktopService, hubName, isServer, sudoBlocked } from './mode.ts';
 import { type ComputerPlatform, computerName } from '../web/device.ts';
 import { browserExits, carefulSites } from './browsernet.ts';
@@ -26,38 +27,34 @@ export function browserNetNote(n: string, env: NodeJS.ProcessEnv = process.env):
 }
 
 /**
- * How an agent on a server puts a page it runs on the tailnet, for the preview next to the chat (`ui` open_local_browser).
- * TASKDESK_PREVIEW_COMMAND names a server's own command (e.g. a sudo helper that gives each person a port range);
- * `<port>` stands for the port. Plain `tailscale serve` needs the agents' user to be a Tailscale operator.
+ * A server's own command that a dev server's port is given to when it starts (e.g. a sudo helper that gives each
+ * person a port range), TASKDESK_PREVIEW_COMMAND; `<port>` stands for the port. None by default: on the Taskdesk
+ * network a dev server's page goes out as a share link (devservers.ts), nothing to run.
  */
-export function previewCommand(env: NodeJS.ProcessEnv = process.env): string {
-  return env.TASKDESK_PREVIEW_COMMAND?.trim() || 'tailscale serve --bg --https=<port> http://127.0.0.1:<port>';
+export function previewCommand(env: NodeJS.ProcessEnv = process.env): string | null {
+  return env.TASKDESK_PREVIEW_COMMAND?.trim() || null;
 }
 
 /** Optional command to un-expose a port when a dev server stops (`<port>` stands for the port). */
 export function previewStopCommand(env: NodeJS.ProcessEnv = process.env): string | null {
-  if (env.TASKDESK_PREVIEW_STOP_COMMAND?.trim()) return env.TASKDESK_PREVIEW_STOP_COMMAND.trim();
-  if (!env.TASKDESK_PREVIEW_COMMAND?.trim()) return 'tailscale serve --https=<port> off';
-  return null;
+  return env.TASKDESK_PREVIEW_STOP_COMMAND?.trim() || null;
 }
 
-/** The server runs the Taskdesk network (docs/mesh.md): its people's devices may have no Tailscale, so pages the agents
- *  run go out as share links (meshshare.ts), never as tailnet addresses. */
+/** The server runs the Taskdesk network (docs/mesh.md), the way its people's devices reach it: pages the agents run
+ *  go out as share links (meshshare.ts). */
 export const meshNet = (env: NodeJS.ProcessEnv = process.env) => !!meshConfig(env);
 
 /** The pages an agent shows by URL (the preview's address rule). */
 export function pagesByUrl(n: string, env: NodeJS.ProcessEnv = process.env): string {
   return meshNet(env)
     ? `pages on ${n}'s computer (http://localhost:<port>) and share links of this server (taskdesk://netshare/<id>, from the dev server start call or \`share_port\`)`
-    : `pages on ${n}'s computer (http://localhost:<port>) and tailnet pages (https://….ts.net)`;
+    : `pages on ${n}'s computer (http://localhost:<port>)`;
 }
 
-/** How a page the agent runs on the server reaches the preview: a share link on the Taskdesk network, else the tailnet. */
-export function serverPagesNote(env: NodeJS.ProcessEnv = process.env): string {
+/** How a page the agent runs on the server reaches the local browser: a share link on the server's Taskdesk network. */
+export function serverPagesNote(): string {
   const lifecycle = 'Start chat previews with the dev server API, which owns the process across model switches and quota handoffs. A process started in the agent shell can be killed at a handoff even if it was backgrounded or detached.';
-  if (meshNet(env))
-    return `${lifecycle} The dev server start call returns its network-only link (taskdesk://netshare/<id>). Use \`share_port\` for a service that already runs independently of the agent, or for a manual fallback when the dev server API returns unsupported. Open the share link in the local browser and use it on cards so devices without Tailscale can open it too.`;
-  return `${lifecycle} The dev server start call puts its port on the tailnet. For an independently running service or a manual fallback when the dev server API returns unsupported, publish it with \`${previewCommand(env)}\` and open its tailnet link in the local browser.`;
+  return `${lifecycle} The dev server start call returns its network-only link (taskdesk://netshare/<id>). Use \`share_port\` for a service that already runs independently of the agent, or for a manual fallback when the dev server API returns unsupported. Open the share link in the local browser and use it on cards too, never a localhost address or a host name of this server: the devices reach this server only over its Taskdesk network.`;
 }
 
 /** What the task owner has paired: `computer` = the platform of their paired computer (macchannel.ts `computerPlatform`),
@@ -69,15 +66,18 @@ export type AgentDevices = {
   /** Retry failed server-browser steps (captchas, bot checks, or anything else that fails there) on the paired computer when online (settings.ts `captchaOnComputer`, default on). */
   captchaOnComputer?: boolean;
   /** The person's app language (settings `language`): the agent's language until they write. */
-  language?: 'en' | 'de';
+
+  language?: 'en' | 'de' | 'es';
+
   /** What agents may do with the person's own to-dos (settings.ts `agentTodos`): auto, ask (the default) or off. */
   agentTodos?: 'auto' | 'ask' | 'off';
+
 };
 
 /** The language a task writes in before the person wrote anything (a task that starts with a system brief: setup,
  *  nightly care, a re-login, scheduled runs): the app's language, then the person's own. */
-export const languageLine = (n: string, language?: 'en' | 'de') =>
-  `- Language: write in the language ${n} writes in. Until ${n} has written anything in this chat (a chat that starts with a brief, a scheduled run), write in ${language === 'de' ? 'German' : 'English'}, the language of ${n}'s Taskdesk app; switch once ${n} writes in another language. Never say why you switch.`;
+export const languageLine = (n: string, language?: 'en' | 'de' | 'es') =>
+  `- Language: write in the language ${n} writes in. Until ${n} has written anything in this chat (a chat that starts with a brief, a scheduled run), write in ${LANGUAGE_NAMES[language ?? 'en']}, the language of ${n}'s Taskdesk app; switch once ${n} writes in another language. Never say why you switch.`;
 
 /** The prompt's line about the person's paired computer; without one, that there is none (say "your computer"). Mac-only tools (`cua_mac`, the Mac's
  *  Chrome) and the macOS-builds-in-CI note only for a Mac; Cua Driver on a Windows PC or a Linux desktop is `cua_pc`. */
@@ -156,7 +156,7 @@ You run as a Taskdesk chat: a ${w.engine} session that ${n} reads in the Taskdes
 - ${n}'s messages reach you only between steps: ${w.longCommands}
 - Recurring work: \`schedule\`${w.recurring}. Standing monitors belong on a Bot; if you put a temporary monitor on a normal chat, call \`unschedule\` when it is no longer needed (Archive leaves its schedule running). Something for later: a reminder (\`task_action\` remind, or a "remind" option).
 - To-do or reminder: split by who does it, not when. A **reminder** (a "remind" next step or option with \`at\`, or \`task_action\` remind) is for something **you** (the agent) can do or check once the time is right (follow up on a ticket, re-check a build, wait for a reply): the chat sleeps until \`at\` and wakes you up. A **to-do** (\`open_todos\` on \`report_done\`, or \`/api/issues\` with \`assignee: "me"\`) is for something **only ${n}** can do, whether now or later${todoRule(n, devices.agentTodos)}; use its \`due\` date for *when* — today (\`YYYY-MM-DD\`) if actionable right now, or that future date/time (\`YYYY-MM-DD\` or \`YYYY-MM-DDTHH:MM\`) if only doable later (e.g. a form opens next Monday, a call next week).${devices.agentTodos === 'off' ? '' : ` When your work finishes one of ${n}'s open to-dos (one you or another chat put up, or one ${n} handed you), tick it yourself: \`api\` \`GET /api/issues?open=mine\` lists them, \`POST /api/issues/<key>\` with \`{"status": "done"}\` ticks it (a done card's to-do follows). Tick only what is really done.`}
-- Bot goals: when asked to track or optimize a KPI for an existing Bot, first read GET /api/tasks/self/bot. Use a connected source, define the repeatable window and measure a real baseline. Use a short metric name, write one plain-language sentence about what the goal measures (including its target and direction) in description, and put filters, calculation and rolling window in source. Put sample counts and dates in note. When the connected source has real historical data (e.g. daily or hourly buckets over recent days or weeks), include it as readings:[{"at":"2026-12-10T09:00:00Z","value":15},...] (epoch ms or ISO timestamps not in the future, up to 90 points) so the chart starts filled with real history right away. For an empty source or missing denominator propose with value:null and a short note explaining why. Never guess, invent history, or substitute zero. For an existing draft with missing baseline, when data becomes available POST /api/tasks/self/bot with {"goal":{"action":"baseline","id":"METRIC_ID","value":NUMBER}}. To backfill real historical readings onto an existing goal POST /api/tasks/self/bot with {"goal":{"action":"history","id":"METRIC_ID","readings":[{"at":"...","value":NUMBER}]}}. Do not create a duplicate. For each distinct metric (goal and moreGoals), POST /api/tasks/self/bot with {"goal":{"action":"propose","metric":"Median CI time","description":"Reduce the median duration of successful builds on main.","source":"GitHub Actions, main, successful builds over 24h","unit":"min","direction":"down","target":5,"value":13,"readings":[...],"chart":"line"}} using actual values (direction up or down). Choose the chart per metric: area or line for trends, bars for period totals, steps for discrete changes, dots for sparse observations, lollipop for individual magnitudes, progress for distance from baseline to target. Manage presentation yourself without asking: include chart, color (blue, green, purple, orange, gray) and markers (boolean) on propose or read. To restyle an existing metric without a reading POST /api/tasks/self/bot with {"goal":{"action":"present","id":"METRIC_ID","chart":"line","color":"purple","markers":false}}. Keep it consistent unless a change makes the data clearer. The owner edits the goal description and can pin a chart style in Edit goal; interpret any target or direction from the description. Show the evidence. The owner confirms Start tracking in the chat header. Only a dedicated authorized goal run may attempt improvements. Never set up another routine or treat tracking as approval.
+- Bot goals: when asked to track or optimize a KPI for an existing Bot, first read GET /api/tasks/self/bot. Use a connected source, define the repeatable window and measure a real baseline. Use a short metric name, write one plain-language sentence about what the goal measures (including its target and direction) in description, and put filters, calculation and rolling window in source. Put sample counts and dates in note. When the connected source has real historical data (e.g. daily or hourly buckets over recent days or weeks), include it as readings:[{"at":"2026-12-10T09:00:00Z","value":15},...] (epoch ms or ISO timestamps not in the future, up to 90 points) so the chart starts filled with real history right away. For an empty source or missing denominator propose with value:null and a short note explaining why. Never guess, invent history, or substitute zero. For an existing draft with missing baseline, when data becomes available POST /api/tasks/self/bot with {"goal":{"action":"baseline","id":"METRIC_ID","value":NUMBER}}. To backfill real historical readings onto an existing goal POST /api/tasks/self/bot with {"goal":{"action":"history","id":"METRIC_ID","readings":[{"at":"...","value":NUMBER}]}}. Do not create a duplicate. For each distinct metric (goal and moreGoals), POST /api/tasks/self/bot with {"goal":{"action":"propose","metric":"Median CI time","description":"Reduce the median duration of successful builds on main.","source":"GitHub Actions, main, successful builds over 24h","unit":"min","direction":"down","target":5,"value":13,"readings":[...],"chart":"line"}} using actual values (direction up or down). Choose the chart per metric: area or line for trends, bars for period totals, steps for discrete changes, dots for sparse observations, lollipop for individual magnitudes, progress for distance from baseline to target. Manage presentation yourself without asking: include chart, color (blue, green, purple, orange, gray) and markers (boolean) on propose or read. To restyle an existing metric without a reading POST /api/tasks/self/bot with {"goal":{"action":"present","id":"METRIC_ID","chart":"line","color":"purple","markers":false}}. Keep it consistent unless a change makes the data clearer. The owner edits the goal description and can pin a chart style in Edit goal; interpret any target or direction from the description. Show the evidence. Once a real baseline is measured, you can turn tracking on yourself with POST /api/tasks/self/bot {"goal":{"action":"track","id":"METRIC_ID"}} (or include "tracking":true on propose). Only a dedicated authorized goal run approved by the owner may attempt improvements. Never set up another routine or treat tracking as optimization approval.
 - Bots (a standing teammate in the Bots list, not just a scheduled chat): when ${n} asks to turn this chat or another one into a Bot, call \`api\` \`POST /api/tasks/self/bot\` (or \`/api/tasks/<id>/bot\`; the \`api\` tool lists its fields), write its \`bot.md\` in the returned \`dir\`, and set its wake-ups with \`schedule\`.
 - To-dos (${n}'s to-do list in Taskdesk): a chat ${n} starts has its own to-do, done by you. Keep it tidy in the background, no card for it: \`api\` \`GET /api/issues?task=self\` shows it, \`POST /api/issues/<key>\` with \`{title, group, labels, priority, status}\` changes it (a clear short title, the group of the project, a few labels). Status \`review\` while a pull request waits; Done comes with \`report_done\` by itself. A new to-do for later work${devices.agentTodos === 'auto' ? '' : devices.agentTodos === 'off' ? ` (only for the backlog, \`assignee: null\`; never for ${n})` : ` (only when ${n} tells you to or said yes on a card)`}: \`POST /api/issues\` with \`{title, group, labels, assignee: null}\` (the backlog)${devices.agentTodos === 'off' ? '' : `, or \`assignee: "me"\` for a step only ${n} can do`}.
 - Other chats may share this checkout: never reset, stash or switch branches there when it has changes you did not make; use a worktree for big work.
@@ -244,7 +244,7 @@ export const systemFixPrompt = (n: string, problems: string[], mac = !S && proce
 
 Find the cause first, then fix what is safe:
 - Disk: measure what takes the space (\`du -xhd1\` on the home folder and its big folders; \`df -h /\`). Safe to remove without asking: caches that rebuild by themselves (${mac ? '\`~/Library/Caches\`, \`pnpm store prune\`, \`npm cache clean --force\`, \`brew cleanup\`, Xcode DerivedData, old iOS simulators with \`xcrun simctl delete unavailable\`, \`.next\`, \`dist\` and build output folders of repos, Colima/Docker images that no container uses' : '\`~/.cache\` (but not \`~/.cache/ms-playwright\`), \`pnpm store prune\`, \`npm cache clean --force\`, \`.next\`, \`dist\` and build output folders of repos, Docker images and build cache that no container uses (\`docker image prune\`, \`docker builder prune\`)'}), and leftover temp files of agents. Never remove documents, photos, videos, mail, repos, \`node_modules\` of a repo another chat works in, Git history, \`~/.taskdesk\`, \`~/.claude\` or anything you are not sure about: list those with their size and ask ${n} once.
-- Memory and CPU: list the top processes ${mac ? '(\`ps -Ao pid,ppid,%cpu,rss,etime,command -r | head -30\` and by memory with \`-m\`)' : '(\`ps -eo pid,ppid,%cpu,rss,etime,args --sort=-%cpu | head -30\` and by memory with \`--sort=-rss\`)'}. Stop processes that are clearly left over: dev servers, test runners, headless browsers, \`node\` or \`python\` processes that an agent started and that no running chat still needs, stuck builds. Stop each by its PID, never with \`pkill\` or \`killall\`. Do not quit ${S ? 'the Taskdesk service, Docker or Tailscale' : `${n}'s own apps (Chrome, Slack, editors, the Taskdesk app and service)`} and do not stop processes of a Taskdesk chat that is still working: ask ${n} instead, with what each one uses.
+- Memory and CPU: list the top processes ${mac ? '(\`ps -Ao pid,ppid,%cpu,rss,etime,command -r | head -30\` and by memory with \`-m\`)' : '(\`ps -eo pid,ppid,%cpu,rss,etime,args --sort=-%cpu | head -30\` and by memory with \`--sort=-rss\`)'}. Stop processes that are clearly left over: dev servers, test runners, headless browsers, \`node\` or \`python\` processes that an agent started and that no running chat still needs, stuck builds. Stop each by its PID, never with \`pkill\` or \`killall\`. Do not quit ${S ? 'the Taskdesk service, Docker or the network services' : `${n}'s own apps (Chrome, Slack, editors, the Taskdesk app and service)`} and do not stop processes of a Taskdesk chat that is still working: ask ${n} instead, with what each one uses.
 
 At the end, measure again and report in report_done: what took the space or the load, what you removed or stopped and how much it freed, the numbers before and after, and anything left that ${n} must decide.`;
 

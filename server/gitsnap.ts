@@ -7,6 +7,7 @@
 // files git sees, so ignored ones are never touched), HEAD stays. Other folders of the same checkout (another task's,
 // the person's own files) stay as they are. The scripts run as the task's owner (runner.ts); this file is pure and
 // tested in gitsnap.test.ts with real git.
+import path from 'node:path';
 import { sq } from './places.ts';
 
 /** How many snapshots a task keeps per checkout (older refs are dropped at each new one). */
@@ -70,10 +71,16 @@ export function snapshotScript(dir: string, taskId: string, stamp = Date.now()):
  *  `failed <why>`. */
 export function restoreScript(top: string, commit: string, dry: boolean, dir = top): string {
   if (!/^[0-9a-f]{40,64}$/.test(commit)) throw new Error('Not a snapshot.');
+  const rel = path.relative(top, dir).replace(/\\/g, '/');
+  const fallback = rel === '' ? '' : rel === '..' || rel.startsWith('../') || path.isAbsolute(rel) ? null : `${rel}/`;
   // `sub`: the task's folder below the checkout's top (`pkg-a/`, empty at the top): the only pathspec of every diff.
   return [
-    `sub=$(cd ${sq(dir)} 2>/dev/null && git rev-parse --show-prefix 2>/dev/null)`,
     ...head(top),
+    `if dtop=$(cd ${sq(dir)} 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) && [ "$dtop" = "$top" ]; then`,
+    `  sub=$(cd ${sq(dir)} 2>/dev/null && git rev-parse --show-prefix 2>/dev/null)`,
+    `else`,
+    fallback === null ? `  echo "${MARK} failed folder"; exit 0` : `  sub=${sq(fallback)}`,
+    `fi`,
     `git cat-file -e ${commit}^{commit} 2>/dev/null || { echo "${MARK} gone"; exit 0; }`,
     ...ignoredThen(commit),
     `git diff --no-renames --name-only -z "$cur" ${commit} -- "\${sub:-.}" | while IFS= read -r -d '' f; do printf '%s n %s\\n' ${MARK} "$f"; done`,

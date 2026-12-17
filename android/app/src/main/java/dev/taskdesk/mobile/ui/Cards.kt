@@ -29,7 +29,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -81,11 +80,13 @@ class CardActions(
     val openBrowser: (String?) -> Unit = {},
     /** The card's form sent, or a card with several questions (`more`): the text as one answer to the card (MultiAsk.text). */
     val answer: (ChatEvent, String) -> Unit = { _, _ -> },
-    /** The decision stack (StackCards.kt): a pick (`failed` brings the card back when the server refuses it) and undo. */
-    val stackPick: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, option: Int, note: String?, skip: List<Int>, failed: () -> Unit) -> Unit = { _, _, _, _, _, _ -> },
-    val stackUndo: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard) -> Unit = { _, _ -> },
-    /** A question on a stack card (`index` null: the whole card); `done` says whether the server took it. */
-    val stackAsk: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, text: String, index: Int?, done: (Boolean) -> Unit) -> Unit = { _, _, _, _, _ -> },
+    /** The decision stack (StackCards.kt): a pick (reconciles 200/409 server snapshots) and undo. */
+    val stackPick: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, option: Int, note: String?, skip: List<Int>, done: (dev.taskdesk.mobile.Stacks.PickOutcome) -> Unit) -> Unit = { _, _, _, _, _, _ -> },
+    val stackUndo: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, done: (String?, String?) -> Unit) -> Unit = { _, _, _ -> },
+    /** A question on a stack card (`index` null: the whole card); `done` receives `(ok, error)`. */
+    val stackAsk: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, text: String, index: Int?, done: (Boolean, String?) -> Unit) -> Unit = { _, _, _, _, _ -> },
+    /** Flush queued picks inside the 5 s grace window immediately (`stack-flush`). */
+    val stackFlush: (stack: ChatEvent, done: (Boolean, String?) -> Unit) -> Unit = { _, _ -> },
     /** Close a decision stack without deciding the rest (optimistic, rolls back on refusal). */
     val stackClose: (stack: ChatEvent) -> Unit = {},
     /** A card's tickbox (Report to Taskdesk on a blocked-site card): the person's tap. */
@@ -106,7 +107,7 @@ fun FoldedOpenCard(text: String, onOpen: () -> Unit) {
     ) {
         Dot(DotTone.accent)
         Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Icon(Icons.Filled.KeyboardArrowUp, null, tint = p.inkMuted, modifier = Modifier.size(18.dp))
+        Icon(Icons.Filled.KeyboardArrowUp, null, tint = p.inkMuted, modifier = Modifier.size(IconSize.row))
     }
 }
 
@@ -121,7 +122,7 @@ fun RaisedCard(title: String, strong: Boolean, modifier: Modifier = Modifier, ic
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (icon != null) Box(Modifier.size(22.dp).background(p.bubble, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = p.inkMuted, modifier = Modifier.size(14.dp))
+                Icon(icon, null, tint = p.inkMuted, modifier = Modifier.size(IconSize.inline))
             }
             Text(title, modifier = if (trailing != null) Modifier.weight(1f) else Modifier, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (strong) p.ink else p.inkMuted)
             trailing?.invoke()
@@ -194,7 +195,7 @@ fun OpenAskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)? = n
                             }
                             o.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (first) p.onInk.copy(alpha = 0.72f) else p.inkMuted) }
                         }
-                        if (!proposal) IconButton(onClick = { asking = if (asking == i) null else i }) { Icon(Glyphs.Help, tr("Ask about this option"), tint = if (first) p.onInk.copy(alpha = 0.75f) else p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
+                        if (!proposal) IconButton(onClick = { asking = if (asking == i) null else i }) { Icon(Glyphs.Help, tr("Ask about this option"), tint = if (first) p.onInk.copy(alpha = 0.75f) else p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(IconSize.row)) }
                     }
                     if (!proposal && asking == i) AskField(onSend = { a.explain(card.id, i, it) }, onClose = { asking = null }, key = card.id + ":" + i)
                     if (!proposal) QuestionThread(card.qa, i)
@@ -207,7 +208,7 @@ fun OpenAskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)? = n
             reminds.forEach { i ->
                 val o = opts[i]
                 val tag = RemindTimes.preview(o.at, o.atMs) ?: o.label
-                AssistChip(onClick = { a.remindOption(card, i) }, label = { Text(tag) }, leadingIcon = { Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp)) })
+                ActionChip(tag, onClick = { a.remindOption(card, i) }, icon = Icons.Filled.Notifications)
             }
         }
         card.commands.orEmpty().forEachIndexed { i, c ->
@@ -412,7 +413,7 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions) {
                             st.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (first) p.onInk.copy(alpha = 0.72f) else p.inkMuted) }
                             if (st.kind == "new") Text(tr("New chat"), style = MaterialTheme.typography.labelSmall, color = if (first) p.onInk.copy(alpha = 0.72f) else p.inkFaint)
                         }
-                        IconButton(onClick = { asking = if (asking == i) null else i }) { Icon(Glyphs.Help, tr("Ask about this next step"), tint = if (first) p.onInk.copy(alpha = 0.75f) else p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
+                        IconButton(onClick = { asking = if (asking == i) null else i }) { Icon(Glyphs.Help, tr("Ask about this next step"), tint = if (first) p.onInk.copy(alpha = 0.75f) else p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(IconSize.row)) }
                     }
                     if (asking == i) AskField(onSend = { a.explain(card.id, i, it) }, onClose = { asking = null }, placeholder = tr("Your question on this next step. Empty asks for an explanation"), key = card.id + ":" + i)
                     QuestionThread(card.qa, i)
@@ -427,14 +428,14 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions) {
             chips.forEach { i ->
                 val st = steps[i]
                 val tag = RemindTimes.preview(st.at, st.atMs) ?: st.label
-                AssistChip(onClick = { a.remindStep(i) }, label = { Text(tag) }, leadingIcon = { Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp)) })
+                ActionChip(tag, onClick = { a.remindStep(i) }, icon = Icons.Filled.Notifications)
             }
         }
         // Wrap between buttons first. At large font sizes the reminder itself can grow taller.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (ticked.isNotEmpty()) Button(onClick = { a.next(card, ticked); ticked = emptyList() }) { Text(if (ticked.size == 1) tr("Go on") else tr("Go on with {n}", "n" to ticked.size)) }
             if (remindMain) Button(onClick = { a.remindStep(s.remind[0]) }) {
-                Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp))
+                Icon(Icons.Filled.Notifications, null, Modifier.size(IconSize.inline))
                 // The time the server read when the card went up ("Remind me tomorrow 9:00"), else the agent's label.
                 val first = steps[s.remind[0]]
                 Text(" " + (RemindTimes.preview(first.at, first.atMs)?.let { tr("Remind me {when}", "when" to it) } ?: first.label), textAlign = TextAlign.Center)

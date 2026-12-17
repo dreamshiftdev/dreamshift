@@ -12,7 +12,7 @@ import { StarPrompt, StarTick } from "./StarPrompt.tsx";
 import { noteSent } from "./star.ts";
 import { KeyHint } from "./KeyHint.tsx";
 import { OFF_KEY as KEY_HINTS_OFF } from "./keyhints.ts";
-import { cloneElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { cloneElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { runNextNow, runJobNow, toggleAllJobs, toggleJob } from "./jobs.tsx";
 import {
   api,
@@ -102,8 +102,11 @@ import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myI
 import { HANDOVER_EVENT, OFFER_HEAD, handoverShown, offeredToMe, withOffers } from "./takeover.ts";
 import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
-import { getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt } from "./i18n.ts";
+import { LANGUAGES, getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt } from "./i18n.ts";
 import { setThemePref, themeOf, useThemePref } from "./theme.ts";
+
+// ⌘K's language commands, each written in the language it switches to (i18n-ignore: each language names itself).
+const SWITCH_TO: Record<Lang, string> = { en: "Switch to English", de: "Auf Deutsch umstellen", es: "Cambiar a español" };
 import { LOAD_MACHINE, LoadPage } from "./Load.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
 import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, ComputerPlacement, YourChrome, PendingComputerNotice, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, useApprovalPrompts, MAC_TASKS, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
@@ -149,7 +152,7 @@ import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./Ta
 import { SidePane } from "./Side.tsx";
 import { clampShare, openTodoCount, readSide } from "./side.ts";
 import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
-import { BotSettings, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
+import { BotSettings, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { archivedBots, botsBehind } from "./botlist.ts";
 import type { BuildExtra } from "./HireBot.tsx";
 import { Badge, Button, CloseX, Count, Dot, Empty, Highlight, IconButton, Notice, SearchEmpty, SearchField, Segmented, Select, SetRowsSkeleton, Shimmer, Skeleton, SidebarRow, StatusMark, Kbd } from "./ui.tsx";
@@ -218,13 +221,24 @@ const srvBeforeOf = (): ServerBefore | undefined => {
 };
 import { dockOf, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
-import { appVersionLabel, behindLabel, serverVersionLabel, tailscaleNotice, updateLabel } from "./serverinfo.ts";
+import { appVersionLabel, behindLabel, serverVersionLabel, updateLabel } from "./serverinfo.ts";
 import { desktopReporter, deviceId, deviceRows, type SeenDevice } from "./devices.ts";
 import { clientOs, computerLabel, computerName } from "./device.ts";
 import { isTyping, inOverlay } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
 import { lazyPage, PageSkeleton } from "./lazypage.tsx";
 import { inDemo, LEAVE_DEMO_EVENT, OPEN_TASK_EVENT } from "./demolink.ts";
+
+// While the sidebar glides in or out (⌘B): its content keeps the width the column had open (css/sidebar-toggle.css). A
+// class on the body, not on .app, whose className React sets on every render.
+let sideGlideTimer: ReturnType<typeof setTimeout> | undefined;
+const sideGlide = () => {
+  const w = document.querySelector<HTMLElement>(".app > .side")?.getBoundingClientRect().width ?? 0;
+  if (w > 0) document.documentElement.style.setProperty("--side-glide-w", `${w}px`);
+  document.body.classList.add("side-anim");
+  clearTimeout(sideGlideTimer);
+  sideGlideTimer = setTimeout(() => document.body.classList.remove("side-anim"), 320);
+};
 
 // Opened on demand (web/lazypage.tsx): not part of the start bundle.
 const DesignGallery = lazyPage(() => import("./DesignGallery.tsx").then((m) => m.DesignGallery));
@@ -655,9 +669,9 @@ export function App() {
   useEffect(() => saveWaiting(waiting), [waiting]);
   // A start whose answer got lost but that did start shows in the list: its draft waits no more (#2973).
   useEffect(() => setWaiting((list) => notStarted(list, (id) => serverTasks.some((t) => t.id === id))), [serverTasks]);
-  // Starts not through yet (their project): a reload now puts the text back under New task, not under a task that
+  // Starts not through yet (their project and schedule): a reload now puts the draft back under New task, not under a task that
   // may never exist (keepDraft, #2976).
-  const starting = useRef(new Map<string, string | null>());
+  const starting = useRef(new Map<string, Pick<Draft, 'project' | 'repeat'>>());
   const takeDraft = useCallback((draft: Draft) => {
     setWaiting((list) => list.filter((d) => d !== draft));
   }, []);
@@ -827,7 +841,7 @@ export function App() {
   const themeChoice = useThemePref();
   const changeLanguage = useCallback((next: Lang) => {
     const was = getLang();
-    if (was !== next) record(tr("Language {name}", { name: tr(next === "de" ? "German" : "English") }), () => changeLanguageRef.current(was));
+    if (was !== next) record(tr("Language {name}", { name: tr(LANGUAGES.find((l) => l.code === next)?.name ?? "English") }), () => changeLanguageRef.current(was));
     setLang(next);
     api.saveSettings({ language: next }).catch(() => {});
   }, []);
@@ -1324,6 +1338,34 @@ export function App() {
   const [reconnect, setReconnect] = useState<{ since: number; nextAt: number | null; attempt: number } | null>(null);
   const retryNowRef = useRef<() => void>(() => {});
   const [sys, setSys] = useState<SystemStatus | null>(null);
+  // The red notice's × hides warnings until the next calendar day (per server/origin); "Disk full: cannot save" never hides.
+  const [sysHiddenDay, setSysHiddenDay] = useState<string>(() => {
+    try { return localStorage.getItem(SYS_HIDE_KEY) ?? ""; } catch { return ""; }
+  });
+  const [sysDay, setSysDay] = useState(() => localDay());
+  const hideSysNotice = useCallback(() => {
+    const day = localDay();
+    setSysDay(day);
+    setSysHiddenDay(day);
+    try { localStorage.setItem(SYS_HIDE_KEY, day); } catch {}
+  }, []);
+  useEffect(() => {
+    const on = (e: StorageEvent) => {
+      if (e.key === SYS_HIDE_KEY || e.key === null) {
+        try { setSysHiddenDay(localStorage.getItem(SYS_HIDE_KEY) ?? ""); } catch {}
+      }
+    };
+    window.addEventListener("storage", on);
+    return () => window.removeEventListener("storage", on);
+  }, []);
+  useEffect(() => {
+    if (sysHiddenDay !== sysDay) return;
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+    const t = setTimeout(() => setSysDay(localDay()), Math.max(1000, nextMidnight - now.getTime() + 50));
+    return () => clearTimeout(t);
+  }, [sysHiddenDay, sysDay]);
+  const sysWarnHidden = !!sys && !sys.saveError && sysHiddenDay === sysDay;
   // Other hosts (places over SSH, and the person's paired Mac while it is connected): their CPU, memory and disk
   // under this machine's line. Checked every minute.
   const [hosts, setHosts] = useState<Place[]>([]);
@@ -1362,7 +1404,10 @@ export function App() {
   const [myTodoCount, setMyTodoCount] = useState<number | null>(null);
   // The sidebar: ⌘B or the button top left hides it, like Claude's; the choice is kept per device.
   const [sideOff, setSideOff] = useState(() => store.get("sideOff") === "1");
-  const toggleSide = useCallback(() => setSideOff((v) => { store.set("sideOff", v ? "0" : "1"); return !v; }), []);
+  const toggleSide = useCallback(() => {
+    sideGlide();
+    setSideOff((v) => { store.set("sideOff", v ? "0" : "1"); return !v; });
+  }, []);
   // Artifact previews next to the chat: one per task, kept when the person switches to another task and back,
   // and kept over a reload. Other tasks' panes stay mounted (hidden), so scroll and page state survive.
   // Closing one keeps its address (`closed`), so V or ⌘K "Local browser" opens it again;
@@ -2016,19 +2061,19 @@ export function App() {
   }, [flash]);
   // New task: it shows, opens and has its message at once; the service makes it in the background (instant UI).
   const startTask = useCallback(
-    ({ task: t, text, create, voice, project, projectId, folder, files }: NewTask) => {
+    ({ task: t, text, create, voice, project, projectId, folder, files, repeat }: NewTask) => {
       setCreating(false);
       if (!hasChat(t.id)) storeChat(t.id, []);
       setTab("working");
       openOnSelect.current = t.id;
       setSelected(t.id);
       noteSent();
-      starting.current.set(t.id, project ?? null);
+      starting.current.set(t.id, { project: project ?? null, ...(repeat ? { repeat } : {}) });
       // `id`: the start may have gone through (its answer got lost): Start again sends the same id (#2973).
       // With its uploaded files (#2970): the text's "[image #n]" keeps its file.
       const bringBack = async (error?: string, pickedFolder?: string, id?: string) => {
         const back = text ? await (files ?? Promise.resolve([])).catch(() => []) : [];
-        if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, ...(back.length ? { files: back } : {}), error, ...(id ? { id } : {}) }]);
+        if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, ...(back.length ? { files: back } : {}), ...(repeat ? { repeat } : {}), error, ...(id ? { id } : {}) }]);
         else if (error) flash(error); // Voice only: there are no words to recover.
         setCreating(true);
       };
@@ -2147,7 +2192,11 @@ export function App() {
       .then((a) => {
         if (!on) return say(tr("Keep awake off: the computer sleeps as usual."));
         if (!a.ready) return say(tr("Keep awake on, but this computer does not let Taskdesk stop sleep yet. SETUP.md, “Keep awake”, has the one-time step."));
-        say(a.working ? tr(a.working === 1 ? "Keep awake on: the computer stays awake while {n} chat work, lid closed too." : "Keep awake on: the computer stays awake while {n} chats work, lid closed too.", { n: a.working }) : tr("Keep awake on: the computer stays awake while a chat works, lid closed too."));
+        if (a.lid === false) {
+          say(a.working ? tr(a.working === 1 ? "Keep awake on: the computer stays awake while {n} chat works." : "Keep awake on: the computer stays awake while {n} chats work.", { n: a.working }) : tr("Keep awake on: the computer stays awake while a chat works."));
+        } else {
+          say(a.working ? tr(a.working === 1 ? "Keep awake on: the computer stays awake while {n} chat work, lid closed too." : "Keep awake on: the computer stays awake while {n} chats work, lid closed too.", { n: a.working }) : tr("Keep awake on: the computer stays awake while a chat works, lid closed too."));
+        }
       })
       .catch((e) => {
         setKeepAwake(!on);
@@ -2641,9 +2690,6 @@ export function App() {
   // (#1180); Settings › Updates and system › Version keeps showing it.
   const [appUpdate, setAppUpdate] = useState<AppUpdate | null>(null);
   const [appUpdateClosed, setAppUpdateClosed] = useState<string | null>(() => sessionStorage.getItem(APP_UPDATE_CLOSED_KEY));
-  // The banner of the release before Tailscale goes (TAS-298, serverinfo.ts tailscaleNotice): closed for this session.
-  // Remove with the Tailscale code.
-  const [tsNoticeClosed, setTsNoticeClosed] = useState(() => sessionStorage.getItem("td-ts-notice-closed") === "1");
   useEffect(() => {
     const d = desktopUpdater();
     if (!d?.onAppUpdate) return;
@@ -3072,7 +3118,28 @@ export function App() {
   const task = sideMove ? sideMove.main : taskOpen;
   // On wide screens the Bot Bento sidebar is always open by default; on narrow/phone screens it stays closed until tapped.
   const wideDetails = useMedia("(min-width: 981px)");
-  const botId = task?.bot && !task.channel ? task.id : null;
+  const fixedBotStats = task && (task.channel === "whatsapp" || (task.channel === "inbox" && !task.listed))
+    ? bots.find((b) => b.id === task.id)
+    : undefined;
+  const isFixedBot = !!task && (task.channel === "whatsapp" || (task.channel === "inbox" && !task.listed && !inbox?.threads.some((th) => th.task === task.id)));
+  const botTask = useMemo(() => {
+    if (!task) return null;
+    if (!isFixedBot) return task;
+    const baseBot = fixedBotStats?.bot ?? {
+      name: task.channel === "whatsapp" ? tr("Personal Assistant") : tr("Inbox manager"),
+      face: "g:smile",
+      job: task.channel === "whatsapp"
+        ? tr("Your personal assistant in WhatsApp: travel and bookings, reminders, mails and the daily summary. You talk to it there; it runs there.")
+        : tr("Goes through every new message of your Inbox: archives what your sorting rules say, writes drafts where a reply makes sense, and sums up what you need to know."),
+      budget: 0,
+      level: 1 as const,
+      dir: "",
+      since: task.createdAt,
+      spends: [],
+    };
+    return { ...task, bot: { ...baseBot, ...(task.bot ?? {}) } };
+  }, [task, isFixedBot, fixedBotStats, tr]);
+  const botId = botTask?.bot ? botTask.id : null;
   const [botPanel, setBotPanel] = useState<{ id: string; open: boolean } | null>(null);
   const [botInitialView, setBotInitialView] = useState<{ view: BentoViewKind; param?: string; nonce: number } | null>(null);
   useEffect(() => setBotPanel(null), [botId]);
@@ -3309,7 +3376,7 @@ export function App() {
       .sort((a, b) => (a.channel === "whatsapp" ? -1 : 0) - (b.channel === "whatsapp" ? -1 : 0))
       .flatMap((b) => {
         const t = allById.get(b.id);
-        return t && t.status !== "archived" ? [{ ...t, bot: { ...b.bot, company: PERSONAL_PROJECT, unit: "" } }] : [];
+        return t && t.status !== "archived" ? [{ ...t, bot: { ...b.bot, ...(t.bot ?? {}), company: PERSONAL_PROJECT, unit: "" } }] : [];
       });
   }, [bots, allById]);
   // Ended Bots: the same rule and the same people as All Bots' "Ended Bots" (web/botlist.ts), so both list the same.
@@ -3951,7 +4018,7 @@ export function App() {
   // Undo (Z): one history for the whole app (undo.ts). An archive / reminder change keeps the task's state from before
   // it; Z puts that back and opens the task where it then is.
   // `what` is one key with {title} (the task's quoted title goes in), e.g. "Archived {title}".
-  const remember = useCallback((t: Task, what: string, vars: Record<string, string> = {}, reminder = false) => {
+  const remember = useCallback((t: Task, what: string, vars: Record<string, string> = {}, reminder = false, jobs = false) => {
     const before = { id: t.id, title: t.title, status: t.status, pending: t.pending, remindAt: t.remindAt ?? null, busy: !!t.busy };
     // Working between turns (no turn running): the archive's stop ends that, so Undo brings it back stopped, with
     // Resume, as the service does (routes/tasks.ts restore, #2616).
@@ -3960,7 +4027,7 @@ export function App() {
     record(tr(what, { ...vars, title: quote(t.title) }), async () => {
       if (!tasksRef.current.some((x) => x.id === before.id)) throw new Error(tr("The chat is gone."));
       const p = mutateRef.current(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt }, () =>
-        api.restore(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, resume: before.busy }),
+        api.restore(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, resume: before.busy, ...(jobs ? { jobs } : {}) }),
       );
       const now = tasksRef.current.find((x) => x.id === before.id);
       if (reminder && now && now.title !== before.title) void api.rename(before.id, before.title).catch(() => {});
@@ -3980,10 +4047,10 @@ export function App() {
   const keepDraft = useCallback((taskId: string, text?: string) => {
     const t = text?.trim();
     if (!t) return;
-    if (starting.current.has(taskId)) {
+    const start = starting.current.get(taskId);
+    if (start) {
       // A start still on its way (the page goes): under New task, with its id. Written now, the page may not draw again.
-      const project = starting.current.get(taskId) ?? null;
-      const d: Draft = { text: t, project, id: taskId };
+      const d: Draft = { text: t, ...start, id: taskId };
       saveWaiting(rescueStart(readWaiting(), d));
       setWaiting((list) => rescueStart(list, d));
       return;
@@ -4121,14 +4188,12 @@ export function App() {
         return;
       }
       if (denied(t, "schedule")) return;
-      const jobs = t.workflow?.jobs ?? [];
-      if (jobs.length) {
-        setTasks((live) => live.map((x) => (x.id === t.id ? { ...x, workflow: null } : x)));
-        void Promise.all(jobs.map((j) => api.unscheduleJob(t.id, j.id).catch(() => {})));
-      }
-      archiveRow(t);
+      const name = t.bot?.name ?? t.title;
+      remember(t, "Ended the Bot {name}", { name }, false, true);
+      flash(tr("Ended the Bot {name}", { name }), { undo: true });
+      void mutate(t.id, { ...patches.archive(), ...patches.unschedule() }, () => api.archiveBot(t.id)).catch((e) => flash((e as Error).message));
     },
-    [archiveRow, denied],
+    [archiveRow, denied, remember, flash, mutate],
   );
   // A Bot's folder is its own project and team (bot.company, bot.unit): the sidebar and the Bots page read the same.
   const botProjectOf = (t: Task) => t.bot?.company?.trim() || NO_FOLDER;
@@ -5189,7 +5254,7 @@ export function App() {
           ]
         : PRIORITY_CHOICES.map((c, i) => ({
             id: `priority-${c.minutes}`,
-            label: tr("Priority: {choice}", { choice: lang === "de" ? tr(c.label) : c.label.toLowerCase() }),
+            label: tr("Priority: {choice}", { choice: lang === "de" ? tr(c.label) : tr(c.label).toLowerCase() }),
             group: "This chat",
             keys: i === 0 ? "⇧ X" : undefined,
             hint: tr("Pinned at the top, its questions pop up over other chats"),
@@ -5380,6 +5445,7 @@ export function App() {
         id: "rename",
         label: tr("Rename"),
         group: "This chat",
+        keys: "⌥ R",
         when: !!task,
         run: () =>
           !denied(task, "rename") &&
@@ -6204,14 +6270,14 @@ export function App() {
         when: !!task && !phone,
         run: toggleSettingsBeside,
       },
-      {
-        id: "language",
+      // One command per other language, each named in its own language.
+      ...LANGUAGES.filter((l) => l.code !== lang).map((l) => ({
+        id: l.code === "de" ? "language" : `language-${l.code}`,
         // i18n-ignore: each language names itself
-        label: lang === "de" ? "Switch to English" : "Auf Deutsch umstellen",
-
+        label: SWITCH_TO[l.code],
         group: "Taskdesk",
-        run: () => changeLanguage(lang === "de" ? "en" : "de"),
-      },
+        run: () => changeLanguage(l.code),
+      })),
       {
         id: "help",
         label: tr("Keyboard shortcuts"),
@@ -6476,7 +6542,7 @@ export function App() {
   const linksToServer = linksInServerBrowser(server, task, !!task && isMine(task));
   const linksToServerRef = useRef(linksToServer);
   linksToServerRef.current = linksToServer;
-  // Mac app: a tailnet or claude.ai page, or localhost when the task runs on the Mac, opens in the local browser next to the
+  // Desktop app: a claude.ai page, a share link, or localhost when the task runs on the Mac, opens in the local browser next to the
   // chat (links.ts `previewable`), before the server browser or Chrome. Taskdesk's own pages never do, except a task's
   // files (/preview/…, server/preview.ts), which open in the local browser in every client.
   const previewHere = (label: string, href: string | null | undefined) => {
@@ -6794,7 +6860,7 @@ export function App() {
         report ||
         e.metaKey ||
         e.ctrlKey ||
-        (e.altKey && !(/^Digit[1-9]$/.test(e.code) && !e.shiftKey))
+        (e.altKey && !((/^Digit[1-9]$/.test(e.code) || e.code === "KeyR") && !e.shiftKey))
       )
         return;
       // The reply box is open but lost focus without a click elsewhere (a re-render): letters are text, never shortcuts. Put them into the box.
@@ -6869,7 +6935,10 @@ export function App() {
       // By key position (e.code). Where ⇧7 types "/" (German and other layouts), "/" opens the search first: option 7 is a click there.
       // ⌥1–9 asks the agent to explain an option or next step of the newest card, without picking it (Chat.tsx ExplainBtn).
       if (e.altKey) {
-        if (task) act(() => window.dispatchEvent(new CustomEvent(EXPLAIN, { detail: Number(e.code.slice(5)) - 1 })));
+        if (e.code === "KeyR" && task && !creating && !LIST_PAGES.has(routeRef.current.page))
+          act(() => !denied(task, "rename") && document.querySelector<HTMLButtonElement>(".title-btn")?.click());
+        else if (/^Digit[1-9]$/.test(e.code) && task)
+          act(() => window.dispatchEvent(new CustomEvent(EXPLAIN, { detail: Number(e.code.slice(5)) - 1 })));
         return;
       }
       if (e.key === "/") act(() => searchRef.current?.focus());
@@ -7146,6 +7215,18 @@ export function App() {
   const MOVED: Partial<Record<SettingsId, SettingsId>> = { reports: "care", general: "behavior", features: "app", network: "places", ...(mp ? { connectors: "logins" as const } : {}) };
   const settingsWant = settings ? (MOVED[settings] ?? settings) : settings;
   const settingsId = settingsWant && settingsSections.some((s) => s.id === settingsWant) ? settingsWant : "behavior";
+  // `add-phone` (the setup checklist's phone item, also what the setup agent opens as #/settings/add-phone): Settings ›
+  // Environments › Add phone, which walks through it (get the app, scan the code); without Environments the phone
+  // app's own pairing page. False: this app has neither.
+  const openAddPhone = () => {
+    if (settingsSections.some((x) => x.id === "places")) return setSettings("places"), environmentsAction("phone"), true;
+    if (!settingsSections.some((x) => x.id === "phone")) return false;
+    setSettings("phone");
+    return true;
+  };
+  useEffect(() => {
+    if ((settings as string) === "add-phone" && !openAddPhone()) setSettings(null);
+  }, [settings]); // eslint-disable-line react-hooks/exhaustive-deps
   const closeSettings = () => setSettings(null);
   // A provider's sign-in from the Models page: the terminal takes the window, and when it ends the page comes back.
   const modelsSignIn = (label: string, call: () => Promise<{ terminalId: string }>) => {
@@ -7256,7 +7337,7 @@ export function App() {
   // Your computer › This computer: its power.
   const thisComputer = !server && (
             <SetGroup title={tr("This computer")}>
-              {<SetSwitch label={tr("Keep the computer awake while chats work")} keys="⇧W" tip={tr("No sleep, lid closed too, while a chat works")} status={caps.awakeReady ? undefined : tr("This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step")} on={keepAwake} onChange={toggleAwake} />}
+              {<SetSwitch label={tr("Keep the computer awake while chats work")} keys="⇧W" tip={tr(caps.awakeLid === false ? "No sleep while a chat works" : "No sleep, lid closed too, while a chat works")} status={caps.awakeReady ? undefined : tr("This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step")} on={keepAwake} onChange={toggleAwake} />}
               {!server && keepAwake && (
                 <>
                   <SetSwitch
@@ -7353,7 +7434,7 @@ export function App() {
             <SetTitle title={tr("App")} />
             <SetGroup>
               <SetRow label={tr("Language")}>
-                <Segmented as="span" label={tr("Language")} value={lang} options={[{ value: "en", label: "English" }, { value: "de", label: "Deutsch" }]} onChange={(v) => changeLanguage(v as Lang)} /> {/* i18n-ignore: each language names itself */}
+                <Segmented as="span" label={tr("Language")} value={lang} options={[{ value: "en", label: "English" }, { value: "de", label: "Deutsch" }, { value: "es", label: "Español" }]} onChange={(v) => changeLanguage(v as Lang)} /> {/* i18n-ignore: each language names itself */}
               </SetRow>
               <SetRow label={tr("Appearance")} tip={tr("Light, dark, or the look of your system; this device")}>
                 <Segmented as="span" label={tr("Appearance")} value={themeChoice} options={[{ value: "system", label: tr("System") }, { value: "light", label: tr("Light") }, { value: "dark", label: tr("Dark") }]} onChange={(v) => setThemePref(themeOf(v))} />
@@ -7784,15 +7865,15 @@ export function App() {
   };
   const askGoal: AskGoal = (text, baselineId) => reply(
     baselineId
-      ? tr("Measure the baseline for the existing goal {goal} (ID {id}). Use its saved measurement definition and source. If available, fill the same draft with the baseline action. Leave tracking off.", { goal: text, id: baselineId })
-      : tr("Propose a measurable Bot goal and check its baseline. Wait for my approval before tracking or optimizing. Goal: {goal}", { goal: text }),
+      ? tr("Measure the baseline for the existing goal {goal} (ID {id}). Use its saved measurement definition and source. If available, fill the same draft with the baseline action and start tracking.", { goal: text, id: baselineId })
+      : tr("Propose a measurable Bot goal, check its baseline, and start tracking once measured. Wait for my approval before optimizing. Goal: {goal}", { goal: text }),
     "continue", undefined, undefined, task ?? undefined,
   );
   const chatEl = task ? (
     <Chat
       stepsMode={stepsMode}
       key={task.id}
-      task={task}
+      task={botTask ?? task}
       onBotDetails={botId ? togglePanel : undefined}
       botDetailsExpanded={!!botId && (wideDetails ? detailsShown : panel)}
       setupSession={setupTaskOpen}
@@ -7845,7 +7926,6 @@ export function App() {
       onSwitchAccount={() => setAccounts(true)}
       onMoveTask={placesShown && !task.incognito && canDo(task, "place") ? () => setPlacesOpen(true) : undefined}
       top={() => {
-        const b = task.bot || task.channel ? bots.find((x) => x.id === task.id) : undefined;
         const activeSched = !task.bot && !task.channel ? (task.workflow?.jobs ?? []).filter((j) => !j.paused) : [];
         const firstJob = activeSched[0];
         const firstJobName = firstJob ? firstJob.title || schedTitle(firstJob.prompt) : "";
@@ -7870,7 +7950,7 @@ export function App() {
         const schedStrip = firstJob ? (
           <div className="sched-strip" role="status">
             <div className="sched-pill">
-              <span className="sched-dot" aria-hidden />
+              <Dot tone="ok" />
               <span className="sched-strip-text">
                 {activeSched.length === 1 ? cronText(firstJob.cron, true) : tr("{n} schedules", { n: activeSched.length })}
                 <span className="sched-pill-note"> · {tr("keeps running even if archived")}</span>
@@ -7890,24 +7970,19 @@ export function App() {
             onClose={(t) => (t.id === task.id ? void archive() : void mutate(t.id, patches.archive(), () => api.action(t.id, "archive")).catch((e) => flash((e as Error).message)))}
           />
         );
-        const botTop = botId && !wideDetails && !detailsHere ? (
+        const botTop = botId && botTask && !wideDetails && !detailsHere ? (
           <BotTopBento
-            task={task}
-            stats={statsOf(task.id)}
+            task={botTask}
+            stats={statsOf(botTask.id)}
             onExpand={(view, param) => {
               setBotInitialView(view ? { view, param, nonce: Date.now() } : null);
               setPanel(true);
             }}
           />
         ) : null;
-        return botTop || b || schedStrip || tabs ? (
+        return botTop || schedStrip || tabs ? (
           <>
             {botTop}
-            {b && (
-              <div className="bot-tiles-wrap">
-                <BotTiles b={b} now={now} onSettings={() => (b.channel === "inbox" ? openInboxChannels() : b.channel ? setSettings(assistantSection()) : setBotEdit(task.id))} />
-              </div>
-            )}
             {schedStrip}
             {tabs}
           </>
@@ -8643,8 +8718,14 @@ export function App() {
             sel={todosPage && !creating}
             listen={(!todosPage || (phone && phoneTab === "todos")) && !sideSplit}
           />}
+          {!phone && !botsShown && (
+            // With Bots off (a feature flag) Chats is the only view: no Chats/Bots switch, the filter sits by the search.
+            <span className="side-sort-slot">
+              <SideSort sidebar={sidebarSort} onChange={saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} />
+            </span>
+          )}
         </div>
-        {!phone && (
+        {!phone && botsShown && (
           <div className="seg-row">
             <Segmented
               tabs
@@ -8674,7 +8755,7 @@ export function App() {
                       onPointerCancel: stopBotPointer,
                       label: (
                         <>
-                          <BotFace face="g:smile" size={21} mascot rowHover />
+                          <BotFace face="g:smile" size={28} mascot rowHover />
                           {tr("Bots")}
                         </>
                       ),
@@ -8794,9 +8875,18 @@ export function App() {
             <SidebarTasksSkeleton rows={6} label={tr("Loading")} />
           ) : botsMode && !query.trim() ? (
             activeBotTasks.length + fixedBotTasks.length === 0 ? (
-              <Empty className="side-empty">
-                {tr("No active Bots yet.")}
-              </Empty>
+              <div className="side-bots-empty">
+                <Button
+                  variant="ghost"
+                  size={phone ? "md" : "sm"}
+                  className="side-bots-btn"
+                  onClick={() => setHire({})}
+                  tip={`${tr("New Bot")} · ⇧N`}
+                >
+                  <I.plus />
+                  <span>{tr("New Bot")}</span>
+                </Button>
+              </div>
             ) : (
               (() => {
                 // One list: every Bot, pinned first, no folders.
@@ -8865,7 +8955,7 @@ export function App() {
                           >
                             <span className="side-bot-group-icon"><I.folder /></span>
                             <span className="side-bot-group-label">{label}</span>
-                            <span className="side-drawer-n thin">{countOf(n)}</span>
+                            <Count className="side-drawer-n">{countOf(n)}</Count>
                             <span className="side-drawer-chev"><I.chevron /></span>
                           </button>
                         </FolderHead>
@@ -8948,7 +9038,7 @@ export function App() {
                       >
                         <span className="side-bot-group-icon"><I.folder /></span>
                         <span className="side-bot-group-label">{head === NO_FOLDER ? tr(NO_FOLDER) : head}</span>
-                        <span className="side-drawer-n thin">{counts.get(head) ?? 0}</span>
+                        <Count className="side-drawer-n">{counts.get(head) ?? 0}</Count>
                         {id && <span className="side-drawer-chev"><I.chevron /></span>}
                       </button>
                     </div>
@@ -9053,8 +9143,8 @@ export function App() {
             </button>
           </div>
         )}
-        {connected && sys && sysProblem(sys) && (
-          <SystemLine sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} hub={hubName} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} dev={devOn} />
+        {connected && sys && sysProblem(sys) && !sysWarnHidden && (
+          <SystemLine sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} onHide={hideSysNotice} server={server} hub={hubName} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} dev={devOn} />
         )}
         {behind && (
           <div className="disk-warn behind-warn" role="status" data-tip={behind.tip}>
@@ -9116,7 +9206,7 @@ export function App() {
           const text = !keys ? (conn === 1 ? tr("A connector needs you") : tr("{n} connectors need you", { n: conn })) : !conn ? (keys === 1 ? tr("A key needs you") : tr("{n} keys need you", { n: keys })) : conn === 1 && keys === 1 ? tr("A key and a connector need you") : tr("{n} keys and connectors need you", { n: conn + keys });
           return (
             <button type="button" className="logins-warn" onClick={() => (conn ? setLoginsOpen(true) : setSettings("secrets"))} data-tip={conn ? tr("Connectors · ⇧M") : tr("Keys · G K")} aria-keyshortcuts={conn ? ariaKeys("⇧M") : undefined}>
-              <span className="team-state" />
+              <Dot tone="bad" />
               {text}
               <Kbd hint>{conn ? "⇧M" : "G K"}</Kbd>
             </button>
@@ -9127,10 +9217,23 @@ export function App() {
             While it asks, the GitHub star prompt sits above the account row: part of the sidebar, so it covers no page
             (#1196); with the sidebar hidden it waits here until the sidebar shows again. */}
         <div className="side-bottom">
-        {connected && sys && devOn && !sysProblem(sys) && (
+        {connected && sys && devOn && (!sysProblem(sys) || sysWarnHidden) && (
           <SystemLine dev quiet sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} hub={hubName} />
         )}
         <StarPrompt />
+        {me?.cloudUrl && (
+          <a
+            className="side-cloud-link"
+            href={me.cloudUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-tip={tr("Manage billing, backups and security")}
+          >
+            <span className="acct-menu-icon"><I.user /></span>
+            <span className="acct-row-name">{tr("Account & billing")}</span>
+            <span className="acct-menu-more"><I.external /></span>
+          </a>
+        )}
         <div className="side-foot">
           <AccountRow
             person={mp && me ? me.person : null}
@@ -9138,6 +9241,7 @@ export function App() {
             admin={!!(mp && me?.admin)}
             connected={connected}
             lang={lang}
+            cloudUrl={me?.cloudUrl}
             onLanguage={changeLanguage}
             onSettings={() => openSettingsFull("general")}
             onModels={() => setAccounts(true)}
@@ -9168,7 +9272,7 @@ export function App() {
                 onPointerCancel={stopBotPointer}
               >
                 <span className="pt-icon">
-                  <BotFace face="g:smile" size={21} mascot rowHover />
+                  <BotFace face="g:smile" size={26} mascot rowHover />
                   {loaded && botsNeedCount > 0 && <Count className="pt-badge">{botsNeedCount}</Count>}
                 </span>
                 {tr("Bots")}
@@ -9378,13 +9482,20 @@ export function App() {
         ))}
       </RightPanel>
       {hire && <HireBot key={hire.start?.id ?? "new"} start={hire.start} companies={companyChoices} units={unitsOf(myBots)} onClose={() => setHire(null)} onBuild={buildBot} />}
-      {botId && task && (detailsHere || (panel && !wideDetails && !pageView && !creating && (!phone || phoneChat))) && (
+      {botId && botTask && (detailsHere || (panel && !wideDetails && !pageView && !creating && (!phone || phoneChat))) && (
         <BotDetails
-          key={task.id}
-          task={task}
-          stats={statsOf(task.id)}
+          key={botTask.id}
+          task={botTask}
+          stats={statsOf(botTask.id)}
           sheet={!wideDetails}
           initialView={botInitialView}
+          onChannelSettings={
+            botTask.channel === "inbox"
+              ? openInboxChannels
+              : botTask.channel === "whatsapp"
+                ? () => setSettings(assistantSection())
+                : undefined
+          }
           onClose={() => {
             setPanel(false);
             setBotInitialView(null);
@@ -9408,6 +9519,7 @@ export function App() {
             if (what === "github") void startTerm(tr("GitHub: sign in"), () => api.githubLogin(star), true);
           }}
           onOpenSection={(id) => {
+            if (id === "add-phone") return openAddPhone();
             // A section of a module that is off (Passwords, a messenger): opening it turns the module on.
             const f = featureOfSection(id);
             const offered = id === "passwords" ? server : id === "whatsapp" ? waOn : id === "telegram" ? !!tg : id === "slack" ? !!sl : id === "discord" ? !!dc : id === "email" ? !!em : true;
@@ -9598,23 +9710,6 @@ export function App() {
             </span>
           </Button>
           <CloseX label={tr("Not now")} tip={tr("Not now · it is applied at the next start")} onClick={closeAppUpdate} />
-        </div>
-      )}
-      {me?.tailscale && !tsNoticeClosed && !updateReady && !appUpdate && (
-        <div className="update-banner app-update" role="status">
-          <Dot tone="warn" />
-          <span className="update-text">
-            <strong>{tr("Tailscale support ends")}</strong>
-            <span>{tailscaleNotice(true)}</span>
-          </span>
-          <CloseX
-            label={tr("Not now")}
-            tip={tr("Not now · it shows again at the next start")}
-            onClick={() => {
-              sessionStorage.setItem("td-ts-notice-closed", "1");
-              setTsNoticeClosed(true);
-            }}
-          />
         </div>
       )}
       {/* Last in the DOM on purpose: Electron applies drag regions in DOM order, not by z-index, so the
@@ -9840,12 +9935,15 @@ function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerU
   );
 }
 
+const SYS_HIDE_KEY = "taskdesk.sysNoticeHiddenDay";
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
 /** Something on this machine is near its limit: then the system line shows by itself, with its warning. */
 const sysProblem = (sys: SystemStatus) => sys.low || !!sys.saveError || sys.memLow || sys.cpuHigh;
 
 /** `dev`: the machine list (this machine and the others, one short line each) shows only in developer mode; the red
  *  notice when something is near its limit shows for everyone. */
-function SystemLine({ sys, hosts, fixing, onFix, server = false, hub = "", fixTask, quiet = false, dev = false }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; server?: boolean; hub?: string; fixTask?: Task; quiet?: boolean; dev?: boolean }) {
+function SystemLine({ sys, hosts, fixing, onFix, onHide, server = false, hub = "", fixTask, quiet = false, dev = false }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; onHide?: () => void; server?: boolean; hub?: string; fixTask?: Task; quiet?: boolean; dev?: boolean }) {
   const diskBad = sys.low || !!sys.saveError;
   const problems = [
     sys.saveError ? tr("Disk full: cannot save") : sys.low ? tr("Disk almost full") : "",
@@ -9853,11 +9951,21 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, hub = "", fixTa
     sys.cpuHigh ? tr("CPU busy for a minute") : "",
   ].filter(Boolean);
   const memPct = sys.memTotal ? Math.round((100 * sys.memUsed) / sys.memTotal) : 0;
+  // Cannot save: no × (never hides). After the ×, focus moves on to what comes next so a keyboard keeps its place.
+  const canHide = !!onHide && !sys.saveError;
+  const hide = (e: ReactMouseEvent<HTMLButtonElement>) => {
+    const box = e.currentTarget.closest(".disk-warn");
+    const next = [...document.querySelectorAll<HTMLElement>(":is(button, a[href], input, select, textarea, [tabindex]):not([tabindex='-1'])")].find(
+      (el) => box && !box.contains(el) && !el.matches(":disabled") && el.offsetParent !== null && box.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    onHide?.();
+    next?.focus();
+  };
   return (
     <>
-      {problems.length > 0 && (
+      {!quiet && problems.length > 0 && (
         <div
-          className="disk-warn"
+          className={`disk-warn${canHide ? " can-hide" : ""}`}
           role="alert"
           data-tip={
             sys.saveError
@@ -9885,6 +9993,7 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, hub = "", fixTa
               {fixing ? tr("Starting…") : tr("Fix it")}
             </Button>
           )}
+          {canHide && <CloseX className="disk-warn-x" onClick={hide} label={tr("Hide until tomorrow")} tip={tr("Hide until tomorrow")} />}
         </div>
       )}
       {dev && (
@@ -9977,7 +10086,7 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
           : serverAnswer === "none"
             ? { verdict: "server", title: tr("No connection to the server"), hint: tr("Your internet or the way to the server (the Taskdesk network or a VPN) is down. The desktop app tells which."), at: now, checks: [] }
             : null;
-  // Always the exact cause: the desktop app's check names it (no internet, DNS, Tailscale off, refused, HTTP …);
+  // Always the exact cause: the desktop app's check names it (no internet, DNS, the network off, refused, HTTP …);
   // a browser has only its online flag and the server's own answer (browserNet).
   const shownNet = net ?? browserNet;
   const verdict = shownNet ? shownNet.verdict : "server";
@@ -9987,7 +10096,7 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
   const left = state.nextAt ? Math.max(0, Math.ceil((state.nextAt - now) / 1000)) : 0;
   return (
     <div className={`netbar ${offline ? "off" : ""}`} role="status" aria-live="polite" data-verdict={verdict}>
-      <span className="netbar-dot" aria-hidden="true" />
+      <Dot tone="accent" className="netbar-dot" />
       <strong>{title}</strong>
       {hint && <span className="netbar-hint">{hint}</span>}
       {net && net.checks.length > 0 && (

@@ -126,7 +126,7 @@ function LinearRows({ issues }: { issues: LinearIssue[] }) {
       </h3>
       {shown.map((i) => (
         <a key={i.identifier} className="lin-row" href={i.url} target="_blank" rel="noreferrer" title={`${i.identifier} ${i.title}${i.assignee ? ` · ${i.assignee}` : ''}`}>
-          <span className="lin-dot" style={{ background: i.state.color }} />
+          <Dot color={i.state.color} />
           <span className="lin-id">{i.identifier}</span>
           <span className="lin-title">{i.title}</span>
           <span className={`lin-state ${i.state.type}`} style={{ color: i.state.color, borderColor: i.state.color }}>

@@ -88,7 +88,7 @@ test('the start page, the network check and the dialogs come out in German', () 
     const { en, de } = both(() => netcheck.textOf(verdict));
     translated(en, de, verdict);
   }
-  for (const reason of ['tailscale', 'name', 'timeout', 'refused', 'tls', 'http', 'mesh', 'unknown']) {
+  for (const reason of ['name', 'timeout', 'refused', 'tls', 'http', 'mesh', 'unknown']) {
     const { en, de } = both(() => netcheck.textOf('server', { reason, status: 502 }));
     translated(en, de, reason);
   }
@@ -136,4 +136,14 @@ test('a server this app created: its menu items and dialogs in German', () => {
   assert.equal(de('Server at {provider} Not Joined ({server})…', { provider: 'Hetzner', server: 'taskdesk' }), 'Server bei Hetzner nicht verbunden (taskdesk) …');
   assert.match(de('Created {time}, id {id}. {provider} bills it until you delete it. Connect to it from File › Set Up a New Server…, or delete it in {provider}’s console.', { time: '1.1.2027', id: '42', provider: 'Hetzner' }), /Datei › Neuen Server einrichten …/);
   assert.equal(de('Your Taskdesk server is ready'), 'Dein Taskdesk-Server ist bereit');
+});
+
+test('Spanish keeps every placeholder and covers every key the app uses', () => {
+  const marks = (s) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
+  for (const [en, es] of Object.entries(i18n.ES)) assert.equal(marks(es), marks(en), en);
+  const used = keysUsed();
+  const missing = used.filter((u) => !(u.key in i18n.ES)).map((u) => `${u.file}: ${u.key}`);
+  assert.deepEqual([...new Set(missing)], []);
+  assert.equal(i18n.langOf('es'), 'es');
+  assert.equal(i18n.tr('es', 'Settings…'), 'Ajustes…');
 });
