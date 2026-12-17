@@ -79,7 +79,7 @@ private fun activityTime(at: Double): String {
  *  to (a tap opens it), who did it and when. Strictly one line when folded; if clipped by the viewport, a chevron
  *  expands the full text. */
 @Composable
-fun ActivityRow(e: ChatEvent, openTask: ((String) -> Unit)? = null) {
+fun ActivityRow(e: ChatEvent, details: Boolean = false, openTask: ((String) -> Unit)? = null) {
     val p = LocalPalette.current
     var open by rememberSaveable(e.id) { mutableStateOf(false) }
     var overflows by remember(e.id) { mutableStateOf(false) }
@@ -90,7 +90,7 @@ fun ActivityRow(e: ChatEvent, openTask: ((String) -> Unit)? = null) {
         Activities.who(e)?.let { append(" $it") }
         withStyle(SpanStyle(color = p.inkFaint.copy(alpha = 0.75f), fontSize = MaterialTheme.typography.labelSmall.fontSize)) { append(" · " + activityTime(e.at)) }
     }
-    val expandable = overflows || open
+    val expandable = !details && (overflows || open)
     if (ref != null && openTask != null) {
         Row(
             Modifier.fillMaxWidth().padding(vertical = 2.dp).animateContentSize(),
@@ -107,7 +107,7 @@ fun ActivityRow(e: ChatEvent, openTask: ((String) -> Unit)? = null) {
                     line,
                     style = MaterialTheme.typography.bodyLarge,
                     color = p.inkFaint,
-                    maxLines = if (open) Int.MAX_VALUE else 1,
+                    maxLines = if (open || details) Int.MAX_VALUE else 1,
                     overflow = TextOverflow.Ellipsis,
                     onTextLayout = { if (!open) overflows = it.hasVisualOverflow },
                 )
@@ -133,7 +133,7 @@ fun ActivityRow(e: ChatEvent, openTask: ((String) -> Unit)? = null) {
                 line,
                 style = MaterialTheme.typography.bodyLarge,
                 color = p.inkFaint,
-                maxLines = if (open) Int.MAX_VALUE else 1,
+                maxLines = if (open || details) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis,
                 onTextLayout = { if (!open) overflows = it.hasVisualOverflow },
                 modifier = Modifier.weight(1f, fill = false),
