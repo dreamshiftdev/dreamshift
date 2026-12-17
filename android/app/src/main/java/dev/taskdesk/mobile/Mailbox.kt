@@ -57,6 +57,7 @@ object Mailbox {
         val at: Long,
         val text: String,
         val fromMe: Boolean? = null,
+        val reply: String? = null,
     )
     @Serializable data class Draft(
         val text: String,
@@ -163,6 +164,16 @@ object Mailbox {
         val mine: Boolean,
         val count: Int,
     )
+
+    /** The message a reply answers (web/inbox-rules.ts `answeredMessage` and `slackDmTarget`). */
+    fun answered(messages: List<Message>, slack: Boolean): String? {
+        val pool = if (slack) {
+            val ids = messages.mapTo(HashSet()) { it.id }
+            messages.filter { m -> m.reply.isNullOrEmpty() || m.reply == m.id || m.reply !in ids }
+        } else messages
+        val ordered = pool.sortedBy { it.at }
+        return (ordered.lastOrNull { it.fromMe != true } ?: ordered.lastOrNull())?.id
+    }
 }
 
 internal val Mailbox.Source.title get() = label?.takeIf { it.isNotBlank() } ?: account

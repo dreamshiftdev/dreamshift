@@ -55,6 +55,7 @@ enum Mailbox {
         var at: Double
         var text: String
         var fromMe: Bool?
+        var reply: String?
     }
     struct Draft: Decodable {
         var text: String
@@ -176,6 +177,22 @@ enum Mailbox {
         "Sends routine replies", // i18n-ignore: tr() where shown
         "Sends replies", // i18n-ignore: tr() where shown
     ]
+
+    /// The message a reply answers (web/inbox-rules.ts `answeredMessage` and `slackDmTarget`).
+    static func answered(_ messages: [Message], slack: Bool) -> String? {
+        let pool: [Message]
+        if slack {
+            let ids = Set(messages.map(\.id))
+            pool = messages.filter { m in
+                guard let r = m.reply, !r.isEmpty, r != m.id else { return true }
+                return !ids.contains(r)
+            }
+        } else {
+            pool = messages
+        }
+        let ordered = pool.sorted { $0.at < $1.at }
+        return (ordered.last { $0.fromMe != true } ?? ordered.last)?.id
+    }
 }
 
 extension Mailbox.Source {
