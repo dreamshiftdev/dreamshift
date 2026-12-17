@@ -102,7 +102,7 @@ body{background:#1c1917;color:#fafaf9}
 .ph{position:absolute;left:598px;top:58px;width:360px;padding:12px;background:#0c0a09;border-radius:52px;box-shadow:0 0 0 2px #44403c inset}
 .ph img{display:block;width:100%%;border-radius:40px}
 </style><body>
-<div class=brand><img src='%(icon)s'>Taskdesk</div>
+<div class=brand><img src='%(icon)s'>Dreamshift</div>
 <div class=h>Your agents ask.<br>You decide.</div>
 <div class=s>Answer, approve and sign in for the AI agents on your own server.</div>
 <div class=ph><img src='%(shot)s'></div></body>"""
