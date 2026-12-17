@@ -538,16 +538,18 @@ const SUMMARY_SYSTEM = 'You write the handover summary of a coding agent\'s conv
 /** Rough token count of messages (4 characters a token) when no usage came yet. */
 export const estimate = (messages: Msg[]) => Math.ceil(JSON.stringify(messages).length / 4);
 
-/** Messages as text for the summary, the oldest cut first when it does not fit. */
+/** Messages as text for the summary. Too long, it keeps the first message (the goal, or the summary of an earlier
+ *  compaction) and the newest part. */
 function asText(messages: Msg[], max: number): string {
   const parts = messages.map((m) => {
     if (m.role === 'tool') return `[tool result] ${cut(m.content, 2000)}`;
     if (m.role === 'assistant') return `[agent] ${m.content ?? ''}${m.tool_calls?.length ? ` ${m.tool_calls.map((c) => `[calls ${c.function.name} ${cut(c.function.arguments, 600)}]`).join(' ')}` : ''}`;
     return `[${m.role === 'user' ? 'person' : m.role}] ${m.content}`;
   });
-  let text = parts.join('\n\n');
-  if (text.length > max) text = `[… earlier part cut …]\n${text.slice(-max)}`;
-  return text;
+  const text = parts.join('\n\n');
+  if (text.length <= max) return text;
+  const first = cut(parts[0], Math.floor(max / 3));
+  return `${first}\n\n[… earlier part cut …]\n${text.slice(first.length - max)}`;
 }
 
 /**
