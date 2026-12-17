@@ -183,8 +183,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "care", label: "Failures, last 7 days", words: "failed runs gates paused jobs stuck bots errors open fixed" }, // i18n-ignore
   { section: "care", label: "Show all failures", group: "Failures, last 7 days", words: "failed runs gates paused jobs stuck bots errors open fixed list" }, // i18n-ignore
   { section: "care", label: "Repair failures at once", group: "Advanced", words: "repair fix failed run gate paused stuck bot" }, // i18n-ignore
-  { section: "care", label: "Send problems to the Taskdesk team", group: "Advanced", words: "report problems in taskdesk report upstream github issue pull request pr bug automatic" }, // i18n-ignore
-  { section: "care", label: "Offer a report when Taskdesk hits an error", group: "Advanced", words: "error crash automatic report" }, // i18n-ignore
+  { section: "care", label: "Send problems to the Dreamshift team", group: "Advanced", words: "report problems in taskdesk report upstream github issue pull request pr bug automatic" }, // i18n-ignore
+  { section: "care", label: "Offer a report when Dreamshift hits an error", group: "Advanced", words: "error crash automatic report" }, // i18n-ignore
   // Models (accounts)
   { section: "accounts", label: "AI providers", words: "models providers accounts page", find: "AI providers" }, // i18n-ignore
   { section: "accounts", label: "Add provider", words: "add provider model api key agent acp coding agent sign in login wizard add a provider", find: "Add provider" }, // i18n-ignore
@@ -254,7 +254,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "connector-github", label: "Your own GitHub App", group: "Use your own GitHub App", words: "how to set up own app docs" }, // i18n-ignore
   { section: "connector-github", label: "App slug", group: "Use your own GitHub App", words: "github app slug name" }, // i18n-ignore
   { section: "connector-github", label: "Client ID", group: "Use your own GitHub App", words: "github app client id iv23 oauth" }, // i18n-ignore
-  { section: "connector-github", label: "Back to Taskdesk Agents", group: "Use your own GitHub App", words: "default reset github app" }, // i18n-ignore
+  { section: "connector-github", label: "Back to Dreamshift Agents", group: "Use your own GitHub App", words: "default reset github app" }, // i18n-ignore
   // Passwords (server)
   { section: "passwords", label: "Passwords", words: "vaults logins passkeys password manager autofill", only: ["server"] }, // i18n-ignore
   // Keys is a page inside Passwords and keys on every app: its row right under the Passwords switch.
@@ -352,7 +352,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   // WhatsApp
   { section: "whatsapp", label: "Step 1: Your own WhatsApp number", words: "own personal number my whatsapp", find: "Step 1: Your own WhatsApp number" }, // i18n-ignore
   { section: "whatsapp", label: "Your WhatsApp number", group: "Step 1: Your own WhatsApp number", words: "own personal phone number" }, // i18n-ignore
-  { section: "whatsapp", label: "Step 2: A second WhatsApp for Taskdesk", words: "second number whatsapp business esim sim prepaid", find: "Step 2: A second WhatsApp for Taskdesk" }, // i18n-ignore
+  { section: "whatsapp", label: "Step 2: A second WhatsApp for Dreamshift", words: "second number whatsapp business esim sim prepaid", find: "Step 2: A second WhatsApp for Dreamshift" }, // i18n-ignore
   { section: "whatsapp", label: "Step 3: Link the second WhatsApp", words: "link a number whatsapp qr code pairing code", find: "Step 3: Link the second WhatsApp" }, // i18n-ignore
   { section: "whatsapp", label: "Privacy", group: "WhatsApp", words: "data privacy log stored off" }, // i18n-ignore
   { section: "whatsapp", label: "Your chat", words: "chat assistant" }, // i18n-ignore

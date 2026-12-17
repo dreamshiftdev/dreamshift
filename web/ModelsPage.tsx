@@ -534,7 +534,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         variant={ask ? 'outline' : 'ghost'}
         className={`mflat-mode ${ask ? 'ask' : 'auto'}`}
         aria-pressed={ask}
-        tip={ask ? tr('Asks first before it is used. Click to let Taskdesk switch to it automatically.') : tr('Taskdesk switches to it automatically. Click to ask first instead.')}
+        tip={ask ? tr('Asks first before it is used. Click to let Dreamshift switch to it automatically.') : tr('Dreamshift switches to it automatically. Click to ask first instead.')}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => (e.stopPropagation(), order.setMode(id, ask ? 'auto' : 'ask'))}
       >

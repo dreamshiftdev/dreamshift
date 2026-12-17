@@ -53,13 +53,13 @@ function assertValid(item: unknown, name: string) {
   assert.deepEqual(JSON.parse(JSON.stringify(item)), item, `${name}: survives JSON`);
 }
 
-/** One event of each shape Taskdesk stores or stored, as the engines and routes write them (runner.ts, antigravity.ts,
+/** One event of each shape Dreamshift stores or stored, as the engines and routes write them (runner.ts, antigravity.ts,
  *  store.ts, the server tests), and what its item says. `item` is a part of the expected item. */
 const CASES: { name: string; ev: ItemEvent; opts?: Parameters<typeof toItem>[1]; item: Record<string, unknown> | null }[] = [
   // Messages.
   { name: 'a person’s message', ev: { id: 'u1', at: 10, kind: 'user', text: 'Fix the login', by: 'person', mode: 'continue', person: 'p1' }, item: { type: 'user_message', id: 'u1', at: 10, status: 'completed', text: 'Fix the login', origin: { kind: 'person', person: 'p1' } } },
   { name: 'a queued message', ev: { id: 'u2', at: 11, kind: 'user', text: 'and then this', by: 'person', mode: 'wait', queued: true }, item: { type: 'user_message', status: 'pending', queued: true } },
-  { name: 'Taskdesk’s note in the chat', ev: { id: 'u3', at: 12, kind: 'user', text: 'Taskdesk restarted. Continue where you left off.', by: 'system', mode: 'continue' }, item: { type: 'user_message', origin: { kind: 'taskdesk' } } },
+  { name: 'Dreamshift’s note in the chat', ev: { id: 'u3', at: 12, kind: 'user', text: 'Dreamshift restarted. Continue where you left off.', by: 'system', mode: 'continue' }, item: { type: 'user_message', origin: { kind: 'taskdesk' } } },
   { name: 'the orchestrator’s message', ev: { id: 'u4', at: 13, kind: 'user', text: 'Go on.', by: 'orchestrator', mode: 'continue' }, item: { origin: { kind: 'orchestrator' } } },
   { name: 'a coordinator agent’s message', ev: { id: 'u5', at: 14, kind: 'user', text: 'Check CI.', by: 'coordinator', mode: 'continue' }, item: { origin: { kind: 'agent' } } },
   { name: 'a scheduled run’s message (origin stored)', ev: { id: 'u6', at: 15, kind: 'user', text: 'Daily check', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'j1' } }, item: { origin: { kind: 'automation', jobId: 'j1' } } },
@@ -106,7 +106,7 @@ const CASES: { name: string; ev: ItemEvent; opts?: Parameters<typeof toItem>[1];
   // A phone’s slim event (server/mobile.ts): no input, `running` and `cmd` instead.
   { name: 'a slim event: a running command', ev: { id: 's1', at: 80, kind: 'tool', name: 'Bash', summary: 'npm test', act: 'command', label: 'Ran npm test', labelKey: 'Ran {command}', labelVars: { command: 'npm test' }, icon: 'terminal', running: true, cmd: 'npm test' }, item: { type: 'command', status: 'running', command: 'npm test' } },
   { name: 'a slim event: a finished read', ev: { id: 's2', at: 81, kind: 'tool', name: 'Read', summary: 'a.ts', act: 'read', label: 'Read a.ts', labelKey: 'Read {file}', icon: 'file', result: 'x' }, item: { type: 'dynamic_tool', status: 'completed' } },
-  // Taskdesk's own rows.
+  // Dreamshift's own rows.
   { name: 'a command the person ran, still running', ev: { id: 'k1', at: 90, kind: 'command', label: 'deploy', command: './deploy.sh', exitCode: null }, item: { type: 'command', status: 'running', ranBy: 'person', exitCode: null, labelKey: 'You ran: {command}', vars: { command: 'deploy' } } },
   { name: 'a command on the computer that failed', ev: { id: 'k2', at: 91, kind: 'command', label: 'build', command: 'make', exitCode: 2, where: 'mac', approvedBy: 'Ana', output: 'error' }, item: { type: 'command', status: 'failed', ranBy: 'mac', exitCode: 2, person: 'Ana', output: 'error', labelKey: 'On the computer ({person}): {command}' } },
   { name: 'a secret command keeps its output out', ev: { id: 'k3', at: 92, kind: 'command', label: 'key', command: 'taskdesk secret set X', exitCode: 0, secret: true, output: 'hidden' }, item: { type: 'command', status: 'completed', secret: true } },
@@ -218,9 +218,9 @@ test('exitCodeOf, engineStatus and originOf', () => {
   assert.deepEqual(originOf({}), { kind: 'person' });
   assert.deepEqual(originOf({ by: 'system' }), { kind: 'taskdesk' });
   assert.deepEqual(originOf({ by: 'system', text: 'Setup with Tim: connect GitHub.' }), { kind: 'automation' });
-  assert.deepEqual(originOf({ by: 'system', text: '[Taskdesk: a scheduled run of the chat "Alerts".]\n\nCheck status.' }), { kind: 'automation' });
-  assert.deepEqual(originOf({ by: 'system', text: '[Taskdesk care: a scheduled job failed.]\n\nWhat failed: timeout.' }), { kind: 'automation' });
-  assert.deepEqual(originOf({ by: 'system', text: '[Taskdesk Inbox: a round of 2 conversations.] Work through each.' }), { kind: 'automation' });
+  assert.deepEqual(originOf({ by: 'system', text: '[Dreamshift: a scheduled run of the chat "Alerts".]\n\nCheck status.' }), { kind: 'automation' });
+  assert.deepEqual(originOf({ by: 'system', text: '[Dreamshift care: a scheduled job failed.]\n\nWhat failed: timeout.' }), { kind: 'automation' });
+  assert.deepEqual(originOf({ by: 'system', text: '[Dreamshift Inbox: a round of 2 conversations.] Work through each.' }), { kind: 'automation' });
   assert.deepEqual(originOf({ by: 'system', text: '[A note from the agent of the task "Deploy", not from Tim.]\nDone.' }), { kind: 'agent' });
   const notice = toItem({ id: 's1', at: 10, kind: 'status', text: 'The agent did not get your last message. Send it again.', action: { key: 'retry', arg: 'hello' } });
   assert.equal(notice?.type, 'notice');
@@ -376,9 +376,9 @@ test('short info labels retain details and actions for both stored and live even
     { id: 'upgrade', kind: 'activity', act: 'provider', text: 'Automatic: moved up to Example AI · Reasoner 4 · More analysis needed.' },
     { id: 'wait', kind: 'status', text: wait },
     { id: 'legacy-wait', kind: 'status', text: 'Waiting for room: the server is busy.' },
-    { id: 'folder', kind: 'status', text: 'Taskdesk chose the folder /tmp/demo/checkouts/preview-service: it contains the requested project.' },
+    { id: 'folder', kind: 'status', text: 'Dreamshift chose the folder /tmp/demo/checkouts/preview-service: it contains the requested project.' },
     { id: 'error', kind: 'error', text: 'Connection closed.\nTrace: https://preview.example.test/api/status' },
-    { id: 'restart', kind: 'user', by: 'system', text: 'The Taskdesk service restarted while you were working. Check where you stopped and continue.\nAgent-only context' },
+    { id: 'restart', kind: 'user', by: 'system', text: 'The Dreamshift service restarted while you were working. Check where you stopped and continue.\nAgent-only context' },
   ];
   const backfill = withItems(stored);
   for (const [index, label] of [

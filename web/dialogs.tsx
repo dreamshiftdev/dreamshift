@@ -940,7 +940,7 @@ export function AccountSwitch({
         </div>
       )}
       {error && <Notice tone="danger">{error}</Notice>}
-      {!providersOnly && accounts && accounts.length > 1 && server && <p className="acct-note">{tr('New chats use the account in use; running chats keep theirs. At a usage limit Taskdesk moves on to the next account by itself.')}</p>}
+      {!providersOnly && accounts && accounts.length > 1 && server && <p className="acct-note">{tr('New chats use the account in use; running chats keep theirs. At a usage limit Dreamshift moves on to the next account by itself.')}</p>}
       {accounts && accounts.length > 1 && !server && (
         <div className="acct-opts">
           <span className="acct-opt">

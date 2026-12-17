@@ -319,7 +319,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
   if (pick === 'computer' && offer)
     return <FromComputer offer={offer} onConnected={onConnected} onOther={() => choose('claude')} />;
   const c = { ...(CHOICES.find((x) => x.id === pick) ?? CHOICES[3]), label: LABEL[pick] };
-  // Only Claude needs Claude Code: without it, OpenRouter and local models run on Taskdesk's own agent loop.
+  // Only Claude needs Claude Code: without it, OpenRouter and local models run on Dreamshift's own agent loop.
   const needsInstall = missingEngine ?? (pick === 'claude' && !claudeInstalled ? 'claude' : null);
   // A sign-in runs the provider's CLI: never before it is installed (it could only fail, "Login did not finish").
   const signInBlocked = !server && !!needsInstall;
@@ -345,7 +345,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
             <>
               {/* Claude needs Claude Code on this computer: picking Claude installs it right here (nothing is installed
                   up front any more), and the sign-in opens once it is there. Other engines link to their own installer. */}
-              <p className="tm-note">{tr('Claude needs Claude Code on this computer. Taskdesk installs it for you.')}</p>
+              <p className="tm-note">{tr('Claude needs Claude Code on this computer. Dreamshift installs it for you.')}</p>
               <InstallList only={['claude']} onReady={onConnected} autoStart quiet />
             </>
           ) : (

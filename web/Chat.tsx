@@ -510,7 +510,7 @@ export function LinkChips({ links: all }: { links: Link[] }) {
     return url && !isArtifact(url) ? [{ label: l.label, url }] : [];
   });
   if (!links.length) return null;
-  // A page of Taskdesk itself (#/settings/connectors, #/todos, …): opens here in the app. As a web link it went to a new
+  // A page of Dreamshift itself (#/settings/connectors, #/todos, …): opens here in the app. As a web link it went to a new
   // window or the server browser, where nothing opened.
   const own = links.filter((l) => appPage(l.url));
   if (own.length) {
@@ -693,7 +693,7 @@ function AnsweredWith({ ev, answer }: { ev: Ev<"ask">; answer?: CardAnswer }) {
       </div>
     );
   // The orchestrator answered it in the person's place: they never saw it (#1218).
-  if (ev.byOrchestrator) return <div className="fold-answer muted">{tr("Answered by Taskdesk")}</div>;
+  if (ev.byOrchestrator) return <div className="fold-answer muted">{tr("Answered by Dreamshift")}</div>;
   if (!answer) return null;
   const picked = answer.picked.flatMap((i) => (ev.options[i] ? [{ o: ev.options[i], i }] : []));
   // Like Claude's: each picked option as a row with its letter, label, description and a check.
@@ -1284,7 +1284,7 @@ function noticeActionLabel(key: NoticeAction["key"], tr: ReturnType<typeof useT>
   }
 }
 
-/** Taskdesk's own line in the chat (web/noteitem.ts): a status line, an error, or the message Taskdesk sent the agent
+/** Dreamshift's own line in the chat (web/noteitem.ts): a status line, an error, or the message Dreamshift sent the agent
  *  in the person's place. Always strictly one line when folded; if shortened (e.g. a verbose error) or clipped by the
  *  viewport, a chevron lets the person expand the full text. */
 function NoteRow({ ev, canAct = false, onAction }: { ev: Ev<"status"> | Ev<"error"> | Ev<"user">; canAct?: boolean; onAction?: (a: NoticeAction) => void }) {
@@ -1478,7 +1478,7 @@ export function CopyBtn({ text, tip = "Copy" }: { text: string; tip?: string }) 
 
 type UserEv = Ev<"user">;
 const isPersonMsg = (e: ChatEvent): e is UserEv => e.kind === "user" && e.by === "person" && !e.hidden;
-/** A message I can rewind to: Claude Code uses its uuid checkpoint; other engines rewind the conversation and restore the code from Taskdesk's git snapshot (server/gitsnap.ts). */
+/** A message I can rewind to: Claude Code uses its uuid checkpoint; other engines rewind the conversation and restore the code from Dreamshift's git snapshot (server/gitsnap.ts). */
 export const canRewind = (task: Task, e: ChatEvent): e is UserEv =>
   isPersonMsg(e) && !e.hidden && !e.queued && !e.local && isMine(task) &&
   (!!e.uuid || (!!task.provider && task.provider !== "claude") || (!!e.codexPosition?.turnId && e.codexPosition.threadId === task.sessionId));
@@ -1795,7 +1795,7 @@ export function Chat(props: {
   /** The tabbed side panel (RightPanel.tsx) is open: it and Details take turns in the right column. */
   sidePanelOpen?: boolean;
   onToggleSidePanel?: () => void;
-  /** Server mode: a button for the server browser's live view (⇧B), like on the iPhone; the globe (Chrome next to Taskdesk) stays. */
+  /** Server mode: a button for the server browser's live view (⇧B), like on the iPhone; the globe (Chrome next to Dreamshift) stays. */
   onServerBrowser?: () => void;
   onSwitchAccount: () => void;
   /** Multiplayer: the task whose agent (or workflow) started this one. */
@@ -1844,7 +1844,7 @@ export function Chat(props: {
   }, [task.id, task.pending, task.provider]);
   const canSwitchModel = task.pending === "limit" && task.status === "input" && !task.incognito && !task.limitLogin && canDo(task, "model");
   const awayPlace = !!task.place && task.place !== "mac";
-  // The approval to go on elsewhere: every provider with room, in the person's one order (the first is where Taskdesk stopped).
+  // The approval to go on elsewhere: every provider with room, in the person's one order (the first is where Dreamshift stopped).
   const fallbackOffers = useMemo(() => (canSwitchModel ? limitOffers(providers, task.provider, providerOrder, undefined, awayPlace) : []), [canSwitchModel, providers, task.provider, providerOrder, awayPlace]);
   // Only paid-per-use offers left: the banner says so.
   const creditOffers = fallbackOffers.length > 0 && fallbackOffers.every(isCreditOffer) ? fallbackOffers : [];
@@ -2521,7 +2521,7 @@ export function Chat(props: {
   const send = async () => {
     // Offline (view only): the reply box still takes text, kept as this task's draft; it goes out only when the
     // service is back, by the person's own send (#1185).
-    if (isViewOnly()) return flashNote(tr("Offline: your reply stays in the box. Send it once Taskdesk is reachable again."));
+    if (isViewOnly()) return flashNote(tr("Offline: your reply stays in the box. Send it once Dreamshift is reachable again."));
     if (voice.recording) {
       const rec = await voice.stop();
       if (rec) dictate(task.id, rec, around(composerRef.current, document.activeElement === composerRef.current));
@@ -2600,7 +2600,7 @@ export function Chat(props: {
     return !!last?.explain;
   }, [events]);
 
-  // Slash commands (slash.ts): "/" and a name opens the menu; Taskdesk's own run here, the rest go to the agent.
+  // Slash commands (slash.ts): "/" and a name opens the menu; Dreamshift's own run here, the rest go to the agent.
   const slashes = useMemo(() => slashList(task.commands), [task.commands]);
   const slashQ = composing ? slashQuery(draft) : null;
   const [slashOff, setSlashOff] = useState<string | null>(null);
@@ -2923,7 +2923,7 @@ export function Chat(props: {
         )}
         {ev.local && ev.sendState === "failed" && (
           <div className="msg-actions show msg-unsent" role="status">
-            <Badge tone="bad" size="sm" tip={tr("It did not reach the server (the connection dropped or Taskdesk restarted). Retry sends it again.")}>{tr("Not sent")}</Badge>
+            <Badge tone="bad" size="sm" tip={tr("It did not reach the server (the connection dropped or Dreamshift restarted). Retry sends it again.")}>{tr("Not sent")}</Badge>
             {live && (
               <Button variant="ghost" size="sm" onClick={() => stable.onRetryUnsent?.(ev.id)} tip={tr("Send it again")}>
                 {tr("Retry")}
@@ -3197,7 +3197,7 @@ export function Chat(props: {
             </Chip>
           )}
           {task.incognito && (
-            <span className="chip incognito" data-tip={tr("Incognito: the agent runs in an empty box. It knows nothing of you, your files, your memory or this server; it has no connectors and no Taskdesk tools.")}>
+            <span className="chip incognito" data-tip={tr("Incognito: the agent runs in an empty box. It knows nothing of you, your files, your memory or this server; it has no connectors and no Dreamshift tools.")}>
               <I.incognito />
               <span className="chip-text">{tr("Incognito")}</span>
             </span>
@@ -3268,7 +3268,7 @@ export function Chat(props: {
                 ? [{ icon: I.people, label: task.ownerOffer ? tr("Cancel handover offer") : tr("Hand over to…"), keys: "⇧L", run: handover }]
                 : []),
               // The side panel (its own header button, ⇧⌘\\), Details, the server browser and, in the developer view, the
-              // terminal are in the header or the side panel's tools, not repeated here. No "Open in <CLI>" entry: Taskdesk
+              // terminal are in the header or the side panel's tools, not repeated here. No "Open in <CLI>" entry: Dreamshift
               // does not point people out of the app. An incognito task has no folder on the server: no terminal
               // (server/incognito.ts).
               ...(!task.incognito
@@ -3382,7 +3382,7 @@ export function Chat(props: {
                   : task.limitRemoved
                   ? tr("{provider} was removed. Pick another model to go on.", { provider: task.limitRemoved })
                   : task.limitFailed
-                  ? tr("{provider} could not finish the turn. Taskdesk goes on when another subscription has room.", { provider: task.limitFailed })
+                  ? tr("{provider} could not finish the turn. Dreamshift goes on when another subscription has room.", { provider: task.limitFailed })
                   : creditOffers.length > 0
                     ? tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.")
                     : task.limitSignedOut && task.incognito && task.provider && task.provider !== "claude"
@@ -3660,7 +3660,7 @@ function TaskHandoverDialog({ task, onClose }: { task: Task; onClose: () => void
   return (
     <Dialog aria-label={tr("Hand over chat")} onClose={() => !busy && onClose()}>
       <h2>{tr("Hand over chat")}</h2>
-      <p className="dialog-lede">{tr("Choose a person on this shared Taskdesk. Ownership changes only after they accept. If the chat is running, it moves when the turn ends. Scheduled runs pause until they review them.")}</p>
+      <p className="dialog-lede">{tr("Choose a person on this shared Dreamshift. Ownership changes only after they accept. If the chat is running, it moves when the turn ends. Scheduled runs pause until they review them.")}</p>
       {people.length ? (
         <Select
           value={to}
@@ -3670,7 +3670,7 @@ function TaskHandoverDialog({ task, onClose }: { task: Task; onClose: () => void
           options={people.map((p) => ({ value: p.id, label: p.name, icon: <Avatar person={p.id} size={18} /> }))}
         />
       ) : (
-        <p className="muted">{tr("There is no one else on this Taskdesk to hand the chat to.")}</p>
+        <p className="muted">{tr("There is no one else on this Dreamshift to hand the chat to.")}</p>
       )}
       <div className="flex justify-end gap-2">
         <Button variant="ghost" disabled={busy} onClick={onClose}>{tr("Cancel")}</Button>

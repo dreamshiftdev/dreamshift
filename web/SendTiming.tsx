@@ -153,7 +153,7 @@ export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string;
     if (step) history.drop(step);
     dismiss(key);
     if (!wasCancelled) giveBackEntry(entry);
-    if (isNetworkError(e)) throw Object.assign(new Error(t("No answer from Taskdesk. Send again: it will not go out twice.")), { network: true });
+    if (isNetworkError(e)) throw Object.assign(new Error(t("No answer from Dreamshift. Send again: it will not go out twice.")), { network: true });
     if (o.scope) endAttempt(o.scope);
     throw e;
   }
@@ -314,7 +314,7 @@ export function TimePicker({ remind = false, onPick, onClose }: { remind?: boole
     <div className="scrim" onMouseDown={onClose}>
       <div /* design-lint: allow the same picker as the reminder dialog (dialogs.tsx RemindDialog) */ className="dialog remind-dialog snd-picker" role="dialog" aria-label={remind ? tr("Remind me if no reply") : tr("Send later")} onMouseDown={(e) => e.stopPropagation()} onKeyDown={onKey}>
         <h2>{remind ? tr("Remind me if no reply") : tr("Send later")}</h2>
-        <p className="dialog-lede">{remind ? tr("The conversation comes back to the top of your Inbox, marked “No reply yet”, if nobody else writes in it by then.") : tr("Taskdesk sends it at this time, also when this window is closed. Times are in your time zone ({zone}).", { zone: localZone() })}</p>
+        <p className="dialog-lede">{remind ? tr("The conversation comes back to the top of your Inbox, marked “No reply yet”, if nobody else writes in it by then.") : tr("Dreamshift sends it at this time, also when this window is closed. Times are in your time zone ({zone}).", { zone: localZone() })}</p>
         <label className="remind-custom">
           <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Type a time: tomorrow 3pm, fri 9, in 2 days, 24.12.")} spellCheck={false} aria-label={tr("A time in words")} />
           {q.trim() && rows.length === 0 && <span className="remind-preview bad">{tr("Not a time")}</span>}
@@ -559,7 +559,7 @@ export function UndoSendRow() {
     void api.inboxUndoWindow(n).then(loadOutbox, loadOutbox);
   };
   return (
-    <SetRow label={tr("Undo send")} tip={tr("After Send in the Inbox a mail waits this long before it goes out; Z or Undo puts it back into the compose. Taskdesk holds it, so closing the window still sends it; your own setting")}>
+    <SetRow label={tr("Undo send")} tip={tr("After Send in the Inbox a mail waits this long before it goes out; Z or Undo puts it back into the compose. Dreamshift holds it, so closing the window still sends it; your own setting")}>
       <Segmented as="span" label={tr("Undo send")} value={cur} onChange={pick} options={[{ value: "0", label: tr("Off") }, { value: "5", label: tr("{n} s", { n: 5 }) }, { value: "10", label: tr("{n} s", { n: 10 }) }, { value: "20", label: tr("{n} s", { n: 20 }) }]} />
     </SetRow>
   );

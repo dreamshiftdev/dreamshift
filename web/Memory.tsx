@@ -1,5 +1,5 @@
-// Settings › Memory (⌘K "Memory"): the person's Taskdesk memory (server/memory.ts, docs/memory.md), one store every
-// model shares. The mode (Taskdesk memory, each model its own, off), the notes with search, each note inline to read,
+// Settings › Memory (⌘K "Memory"): the person's Dreamshift memory (server/memory.ts, docs/memory.md), one store every
+// model shares. The mode (Dreamshift memory, each model its own, off), the notes with search, each note inline to read,
 // edit or forget (to the trash, with Undo), the trash, and the import of Claude Code's own memory. No dialogs.
 import { keyAway } from "./surface.tsx";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -15,8 +15,8 @@ import { Textarea } from "./components/ui/textarea.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 
 const MODES: [MemoryMode, string, string][] = [
-  ["taskdesk", "Taskdesk memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"],
-  ["native", "Each model its own", "Each agent keeps its own memory, if it has one; Taskdesk adds none"],
+  ["taskdesk", "Dreamshift memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"],
+  ["native", "Each model its own", "Each agent keeps its own memory, if it has one; Dreamshift adds none"],
   ["off", "Off", "No memory: agents start every chat without notes"],
 ];
 const TYPES: MemoryType[] = ["user", "feedback", "project", "reference"];
@@ -144,7 +144,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
         </Button>
       </SetTitle>
       <SetGroup>
-        <SetRow label={tr("How agents remember")} tip={tr("Taskdesk memory: one store in your home folder (~/.taskdesk/memory) that every model reads and writes through Taskdesk.")}>
+        <SetRow label={tr("How agents remember")} tip={tr("Dreamshift memory: one store in your home folder (~/.taskdesk/memory) that every model reads and writes through Dreamshift.")}>
           <Select
             className="mem-mode"
             ariaLabel={tr("How agents remember")}

@@ -176,13 +176,13 @@ import { canResume, canStop, KeptUnsent, patches, TaskActions, useOptimisticEven
 import { doneInInbox, stepFromLeft, upNext } from "./inbox.ts";
 
 /**
- * The desktop app's Update Now (electron/main.cjs `update:now`). Mac: brings the Mac's Taskdesk copy to the newest
+ * The desktop app's Update Now (electron/main.cjs `update:now`). Mac: brings the Mac's Dreamshift copy to the newest
  * trunk (true/false). Windows and the Linux AppImage: the app gets its newest release and restarts into it
  * ('restarting', 'downloading', 'latest', 'error', 'off'; electron/updater.cjs); a Linux .deb/.rpm opens the new
  * version's download ('notice').
  */
 // The Mac app's "come to the front" (electron/main.cjs 'window:front'): the window's taskdeskApp; a plain browser has none.
-// It answers true when it brought the window forward (false while Taskdesk was already the active app); an app
+// It answers true when it brought the window forward (false while Dreamshift was already the active app); an app
 // build from before that answer gives undefined.
 const desktopFront = () => {
   const w = window as Window & { taskdeskApp?: { bringToFront?: () => Promise<boolean> | void } };
@@ -410,7 +410,7 @@ function ChatLogo({ id }: { id: "whatsapp" | "telegram" | "slack" | "discord" | 
   );
 }
 
-/** The project of Taskdesk's fixed Bots in the sidebar's Bots view (an id, kept in English like All Bots' group). */
+/** The project of Dreamshift's fixed Bots in the sidebar's Bots view (an id, kept in English like All Bots' group). */
 const PERSONAL_PROJECT = "Personal"; // i18n-ignore: an id, shown with tr()
 
 declare global {
@@ -432,9 +432,9 @@ export function App() {
   const togglesRef = useRef<Record<string, () => unknown>>({});
   // The WhatsApp chat (the Personal Assistant) opens from Bots only: never in the lists, Needs you or counts.
   // Side chats (web/sidechats.ts) are tabs of their main task: its row stands for them.
-  // GET /api/bots: every Bot's stats, Taskdesk's fixed Bots (the assistant, the Inbox manager) with `channel`.
+  // GET /api/bots: every Bot's stats, Dreamshift's fixed Bots (the assistant, the Inbox manager) with `channel`.
   const [bots, setBots] = useState<BotStats[]>([]);
-  // Taskdesk's fixed Bots have a row only while they work or need the person, like every Bot (web/view.ts
+  // Dreamshift's fixed Bots have a row only while they work or need the person, like every Bot (web/view.ts
   // fixedBotListed), with the name and face Bots shows; their chats are hidden tasks otherwise.
   const tasks = useMemo(() => {
     const fixed = new Map(bots.filter((b) => b.channel).map((b) => [b.id, b]));
@@ -1099,7 +1099,7 @@ export function App() {
   soundRef.current = soundOn;
   const autoNextRef = useRef(autoNext);
   autoNextRef.current = autoNext;
-  // "Bring Taskdesk to the front" (the person's own setting, on by default): the Mac app comes forward when a task
+  // "Bring Dreamshift to the front" (the person's own setting, on by default): the Mac app comes forward when a task
   // newly lands in Needs you.
   const [bringToFront, setBringToFront] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
@@ -1238,7 +1238,7 @@ export function App() {
   const reopenSettings = useRef<SettingsId | null>(null);
   const [taskModel, setTaskModel] = useState(false);
   const [placesOpen, setPlacesOpen] = useState(false);
-  /** ⇧B: server mode the live view (url = where it opens), Mac mode the Taskdesk Chrome dialog. */
+  /** ⇧B: server mode the live view (url = where it opens), Mac mode the Dreamshift Chrome dialog. */
   const [browserOpen, setBrowserOpen] = useState<{ url?: string; seq?: number } | null>(null);
   // Server mode: a link in a message asks where it opens (server browser or this device), like a card's link chip.
   const [linkAsk, setLinkAsk] = useState<{ link: Link; rect: DOMRect } | null>(null);
@@ -1425,7 +1425,7 @@ export function App() {
   const [launcher, setLauncher] = useState(false);
   // A task's shell (T): a Terminal tab of its own, kept while other tabs show. The sign-in terminals stay `term`.
   const [shells, setShells] = useState<Record<string, TermSpec>>({});
-  // Taskdesk's own Settings an agent opened for the person (`ui` open_artifact "#/settings/<section>", issue #1127),
+  // Dreamshift's own Settings an agent opened for the person (`ui` open_artifact "#/settings/<section>", issue #1127),
   // per task: it waits in its task while another task (or none) is open and opens beside the chat when the person
   // comes to it; `closed` once it was shown, so V opens it again. Never a page in the local browser.
   // A newer page in the task's preview takes its place (`setPreviewFor`).
@@ -1831,7 +1831,7 @@ export function App() {
   }, [server, srvUpdate?.channel, desktopChannel, matchDesktop]);
   // Everyone of a server with the update timer can update it now; channel and automatic updates stay an admin's.
   const srvUpdater = server && !!srvUpdate?.installed;
-  // How far the code this service runs is behind the newest Taskdesk (server/serverversion.ts). On a server it comes
+  // How far the code this service runs is behind the newest Dreamshift (server/serverversion.ts). On a server it comes
   // with srvUpdate; on a Mac from /api/version every 30 minutes.
   const [localVersion, setLocalVersion] = useState<(VersionInfo & { channel?: UpdateChannel }) | null>(null);
   // The desktop app's own version (Settings › Maintenance › Version), the same name as the server's: "0.3.3 (build 195)".
@@ -1965,8 +1965,8 @@ export function App() {
     const t = setTimeout(() => setUpdFeed(null), ms);
     return () => clearTimeout(t);
   }, [updFeed]);
-  // ⇧U / ⌘K "Update Taskdesk now": a waiting new version loads at once; else the Mac or Windows app fetches the newest
-  // Taskdesk for this computer; on a server an admin asks the server's updater to run now. The panel shows each step;
+  // ⇧U / ⌘K "Update Dreamshift now": a waiting new version loads at once; else the Mac or Windows app fetches the newest
+  // Dreamshift for this computer; on a server an admin asks the server's updater to run now. The panel shows each step;
   // a second ⇧U while it runs only shows the panel again (a new run would cut the one that runs).
   // The server's own updater, run now (an admin). Settings › Server updates and the "older version" notice ask for it
   // directly: in a desktop app ⇧U updates the app, and those buttons must update the server, not the app.
@@ -1997,24 +1997,24 @@ export function App() {
     const run = macUpdater();
     const su = srvUpdateRef.current;
     if (!run && su?.installed) return startServerUpdate();
-    if (!run) return flash(tr("Taskdesk is up to date here"));
+    if (!run) return flash(tr("Dreamshift is up to date here"));
     // The desktop app reports its steps itself; an older app without them only answers once.
     const reports = !!desktopUpdater()?.onUpdateProgress;
     setUpdStarted(Date.now());
     setUpdHidden(false);
     void run().then((ok) => {
-      if (ok === "off") return flash(navigator.userAgent.includes("Linux") ? tr("This copy does not update itself: use the AppImage, or the .deb or .rpm") : tr("This copy does not update itself: install Taskdesk with TaskdeskSetup.exe"));
+      if (ok === "off") return flash(navigator.userAgent.includes("Linux") ? tr("This copy does not update itself: use the AppImage, or the .deb or .rpm") : tr("This copy does not update itself: install Dreamshift with TaskdeskSetup.exe"));
       // A Linux .deb/.rpm: the package manager installs it; the app opened the download.
-      if (ok === "notice") return flash(tr("A new Taskdesk app is out: its download opened in your browser"));
+      if (ok === "notice") return flash(tr("A new Dreamshift app is out: its download opened in your browser"));
       if (ok === false) {
         if (!reports) flash(tr("Could not start the update"));
         return;
       }
       if (reports) return;
-      if (ok === true) return flash(tr("Updating Taskdesk on this computer… the new version loads in a moment"));
-      if (ok === "downloading") return flash(tr("Downloading the new Taskdesk app… it restarts when it is ready"));
-      if (ok === "restarting") return flash(tr("Restarting into the new Taskdesk app…"));
-      if (ok === "latest") return flash(tr("The Taskdesk app is up to date"));
+      if (ok === true) return flash(tr("Updating Dreamshift on this computer… the new version loads in a moment"));
+      if (ok === "downloading") return flash(tr("Downloading the new Dreamshift app… it restarts when it is ready"));
+      if (ok === "restarting") return flash(tr("Restarting into the new Dreamshift app…"));
+      if (ok === "latest") return flash(tr("The Dreamshift app is up to date"));
       flash(tr("Could not start the update"));
     });
   }, [flash, startServerUpdate]);
@@ -2025,7 +2025,7 @@ export function App() {
     if (updFeedRef.current && !ended(updFeedRef.current)) return setUpdHidden(false);
     startServerUpdate();
   }, [updateNow, startServerUpdate]);
-  // The sidebar's notice when this service runs a clearly older Taskdesk (web/behind.ts).
+  // The sidebar's notice when this service runs a clearly older Dreamshift (web/behind.ts).
   const behind = behindNotice({
     version: server ? srvUpdate?.version : localVersion,
     server,
@@ -2191,7 +2191,7 @@ export function App() {
       .then(() => api.awake())
       .then((a) => {
         if (!on) return say(tr("Keep awake off: the computer sleeps as usual."));
-        if (!a.ready) return say(tr("Keep awake on, but this computer does not let Taskdesk stop sleep yet. SETUP.md, “Keep awake”, has the one-time step."));
+        if (!a.ready) return say(tr("Keep awake on, but this computer does not let Dreamshift stop sleep yet. SETUP.md, “Keep awake”, has the one-time step."));
         if (a.lid === false) {
           say(a.working ? tr(a.working === 1 ? "Keep awake on: the computer stays awake while {n} chat works." : "Keep awake on: the computer stays awake while {n} chats work.", { n: a.working }) : tr("Keep awake on: the computer stays awake while a chat works."));
         } else {
@@ -2260,7 +2260,7 @@ export function App() {
     flash(tr("Taken to GitHub: this chat opens the issue and, when it can, the fix"));
   }, [flash]); // eslint-disable-line react-hooks/exhaustive-deps
   // Bug report offers (server/bugreport.ts): each person's own, on by default.
-  // Sending reports to the Taskdesk team at all (TASKDESK_REPORT_URL=off on this install: reports stay there).
+  // Sending reports to the Dreamshift team at all (TASKDESK_REPORT_URL=off on this install: reports stay there).
   const [bugSending, setBugSending] = useState(true);
   const loadBugReports = useCallback(() => {
     api
@@ -2281,7 +2281,7 @@ export function App() {
     setBugOffers(on);
     try {
       await api.setBugOffers(on);
-      say(on ? tr("Taskdesk offers a bug report when it hits an error.") : tr("No more bug report offers. Report a bug (⇧Q) still works."));
+      say(on ? tr("Dreamshift offers a bug report when it hits an error.") : tr("No more bug report offers. Report a bug (⇧Q) still works."));
     } catch (e) {
       setBugOffers(!on);
       flash((e as Error).message);
@@ -2332,9 +2332,9 @@ export function App() {
         .updateComputer(m.id)
         .then((r) => {
           void refreshMac();
-          if (r.state === "latest") flash(tr("Taskdesk on {computer} is up to date", { computer: name }));
-          else if (r.state === "package") flash(tr("Taskdesk on {computer} is updated by its system's package manager (sudo apt upgrade or sudo dnf upgrade)", { computer: name }));
-          else flash(tr("Updating Taskdesk on {computer}…", { computer: name }));
+          if (r.state === "latest") flash(tr("Dreamshift on {computer} is up to date", { computer: name }));
+          else if (r.state === "package") flash(tr("Dreamshift on {computer} is updated by its system's package manager (sudo apt upgrade or sudo dnf upgrade)", { computer: name }));
+          else flash(tr("Updating Dreamshift on {computer}…", { computer: name }));
         })
         .catch((e) => flash((e as Error).message))
         .finally(() => setComputerUpdating(null));
@@ -2447,7 +2447,7 @@ export function App() {
 
   const toggleBringToFront = useCallback(() => {
     const on = !bringToFront;
-    record(tr(on ? "{name} on" : "{name} off", { name: tr("Bring Taskdesk to the front") }), () => togglesRef.current.toggleBringToFront());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Bring Dreamshift to the front") }), () => togglesRef.current.toggleBringToFront());
     // Taken back by Z: the toast says "Undone: …", not this switch's own note.
     const say: typeof flash = isMuted() ? () => {} : flash;
     setBringToFront(on);
@@ -2668,7 +2668,7 @@ export function App() {
     // Server mode switches the account by itself at a limit: a short notice, never a window that opens on its own.
     // No model connected at all (#1361): no usage limit to wait for, the same words as the chat's banner.
     if (server && limited.every((t) => t.limitNoModel)) flash(tr("No AI model is connected yet · ⇧A connect a model"));
-    else if (server) flash(ids.size === 1 ? tr("A chat waits for a usage limit; Taskdesk moves it to an account with room · ⇧A accounts") : tr("{n} chats wait for a usage limit; Taskdesk moves them to an account with room · ⇧A accounts", { n: ids.size }));
+    else if (server) flash(ids.size === 1 ? tr("A chat waits for a usage limit; Dreamshift moves it to an account with room · ⇧A accounts") : tr("{n} chats wait for a usage limit; Dreamshift moves them to an account with room · ⇧A accounts", { n: ids.size }));
     // Never over the welcome tour: it would replace the tour's page; the footer and Needs you still show the limit.
     else if (!tourRef.current && !firstStart.current) setAccounts(true);
   }, [loaded, setupLoaded, server, limited.map((t) => t.id).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2681,7 +2681,7 @@ export function App() {
   const updateReadyRef = useRef(false);
   updateReadyRef.current = updateReady;
   // ⇧P Places: a person who cannot add places sees it only when there is another place to pick.
-  // Places are a Developer thing (features.ts); off, tasks run where Taskdesk puts them.
+  // Places are a Developer thing (features.ts); off, tasks run where Dreamshift puts them.
   const placesShown = devOn && (amAdmin() || otherPlaces !== 0);
   const caps: Caps = { ...srvCaps, multiplayer: mp, server, electron: inElectron, updater: updateReady || !!macUpdater() || srvUpdater };
   const [updateIn, setUpdateIn] = useState(UPDATE_IDLE_MS / 1000);
@@ -2954,7 +2954,7 @@ export function App() {
           const isCloseLocalBrowser = msg.action === "close_local_browser" || msg.action === "close_artifact";
           if (from && from !== selectedRef.current) {
             if (isOpenLocalBrowser && msg.taskId && settingsSection(String(msg.url ?? ""))) {
-              // Taskdesk's own Settings waits in its task and opens beside the chat when the person comes to it.
+              // Dreamshift's own Settings waits in its task and opens beside the chat when the person comes to it.
               const id = String(msg.taskId);
               setSettingsAsks((m) => ({ ...m, [id]: { label: msg.label ?? "", url: String(msg.url) } }));
             } else if (isOpenLocalBrowser && msg.taskId && msg.url) {
@@ -2982,7 +2982,7 @@ export function App() {
             else flashRef.current(tr("This chat points you to “{title}”", { title: other.title }), { open: target });
           }
           else if (isOpenLocalBrowser && typeof msg.url === "string" && msg.url.startsWith("#/settings")) {
-            // Taskdesk's own Settings (`#/settings/<section>`): beside the chat, so the person reads the task while
+            // Dreamshift's own Settings (`#/settings/<section>`): beside the chat, so the person reads the task while
             // they change it. Only for the open task (checked above). Kept as shown, so the chip and V open it again.
             const section = settingsSection(msg.url);
             if (section) {
@@ -3368,7 +3368,7 @@ export function App() {
     const extra = filterTasks(tasks, who).filter((t) => !!t.bot && !t.channel && t.status !== "archived" && !seen.has(t.id));
     return [...fromStats, ...extra];
   }, [botPool, tasks, who]);
-  // Taskdesk's fixed Bots (the Personal Assistant, the Inbox manager): their chats are not in the lists (`tasks`), so the
+  // Dreamshift's fixed Bots (the Personal Assistant, the Inbox manager): their chats are not in the lists (`tasks`), so the
   // Bots view takes them from all tasks, with the name and face All Bots shows; they lead the Personal project.
   const fixedBotTasks = useMemo(() => {
     return bots
@@ -3750,7 +3750,7 @@ export function App() {
     [byTab],
   );
   useEffect(() => {
-    document.title = needing.length ? `(${needing.length}) Taskdesk` : "Taskdesk";
+    document.title = needing.length ? `(${needing.length}) Dreamshift` : "Dreamshift";
   }, [needing.length]);
 
   // In a browser (server mode, or the web UI on the Mac): a system notification when a task newly needs the person
@@ -3796,7 +3796,7 @@ export function App() {
   }, [selected]);
   // In the Mac app: the window comes to the front when a task newly needs the person (a question, Done, an error),
   // unless the person turned it off under Settings › Tasks and replies, and opens that very task. Nothing happens while
-  // Taskdesk is already in front: the person goes on where they are and sees it in Needs you.
+  // Dreamshift is already in front: the person goes on where they are and sees it in Needs you.
   const bringRef = useRef(bringToFront);
   bringRef.current = bringToFront;
   useEffect(() => {
@@ -4198,7 +4198,7 @@ export function App() {
   // A Bot's folder is its own project and team (bot.company, bot.unit): the sidebar and the Bots page read the same.
   const botProjectOf = (t: Task) => t.bot?.company?.trim() || NO_FOLDER;
   const botUnitOf = (t: Task) => (t.bot?.unit ?? "").split("/").map((x) => x.trim()).filter(Boolean).join(" / ");
-  // A folder path: the project, then its subfolders ("Taskdesk / Growth / SEO").
+  // A folder path: the project, then its subfolders ("Dreamshift / Growth / SEO").
   const botPathOf = (t: Task) => {
     const proj = botProjectOf(t);
     const unit = proj === NO_FOLDER ? "" : botUnitOf(t);
@@ -4478,10 +4478,10 @@ export function App() {
     async (text: string, mode: "wait" | "continue", askId?: string, full?: () => Promise<string>, target?: Task) => {
       const task = target ?? selTask;
       if (!task || !text.trim()) return;
-      // A merge or split card's button: Taskdesk acts on it (server/streams.ts), the agent does not start.
+      // A merge or split card's button: Dreamshift acts on it (server/streams.ts), the agent does not start.
       const card = askId ? events[task.id]?.find((e) => e.id === askId) : undefined;
       if (card?.kind === "ask" && card.proposal?.kind === "bug" && askId && card.options.some((o) => (o.reply ?? o.label) === text)) {
-        // A bug report offer (docs/bug-reports.md): "See it first" opens the report dialog, the rest Taskdesk does.
+        // A bug report offer (docs/bug-reports.md): "See it first" opens the report dialog, the rest Dreamshift does.
         if (text === "bug-look") return void openReport({ task: task.id, offer: card.proposal.report ?? null });
         await mutate(task.id, {}, () => api.replyBugCard(task.id, text, askId, clientInfo(window, !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp)))
           .then((r) => {
@@ -4494,9 +4494,9 @@ export function App() {
       }
       if (card?.kind === "ask" && card.proposal && card.options.some((o) => (o.reply ?? o.label) === text)) {
         const merge = card.proposal.kind === "merge" && text === "merge";
-        recordCant(merge ? tr("Merged {title}", { title: quote(task.title) }) : tr("Answered “{question}”", { question: card.question.slice(0, 40) }), merge ? tr("The state went to the other chat; unarchive this one with Archive's Undo there.") : tr("Taskdesk already acted on it."));
+        recordCant(merge ? tr("Merged {title}", { title: quote(task.title) }) : tr("Answered “{question}”", { question: card.question.slice(0, 40) }), merge ? tr("The state went to the other chat; unarchive this one with Archive's Undo there.") : tr("Dreamshift already acted on it."));
         await mutate(task.id, merge ? patches.archive() : {}, () => api.reply(task.id, text, mode, askId))
-          .then(() => ((t: string) => decided(task, t.replace(/\.$/, ""), false, merge))(merge ? tr("Merged. This chat is archived.") : text === "split" ? tr("Split off into a new chat.") : text === "move" ? tr("It goes on on your computer.") : text === "move-always" ? tr("It goes on on your computer. From now on your computer runs without asking (⇧D).") : text === "mac-run" ? tr("Runs on your computer.") : text === "mac-always" ? tr("Runs on your computer. From now on without asking (⇧D to switch off).") : text === "mac-no" ? tr("Not run. The agent goes on without it.") : text === "stay" ? tr("It stays here.") : text === "takeover-yes" ? tr("Taken over. The Bot is yours now.") : text === "takeover-no" ? tr("Said no. It stays with its owner.") : tr("Got it. Taskdesk won’t ask again.")))
+          .then(() => ((t: string) => decided(task, t.replace(/\.$/, ""), false, merge))(merge ? tr("Merged. This chat is archived.") : text === "split" ? tr("Split off into a new chat.") : text === "move" ? tr("It goes on on your computer.") : text === "move-always" ? tr("It goes on on your computer. From now on your computer runs without asking (⇧D).") : text === "mac-run" ? tr("Runs on your computer.") : text === "mac-always" ? tr("Runs on your computer. From now on without asking (⇧D to switch off).") : text === "mac-no" ? tr("Not run. The agent goes on without it.") : text === "stay" ? tr("It stays here.") : text === "takeover-yes" ? tr("Taken over. The Bot is yours now.") : text === "takeover-no" ? tr("Said no. It stays with its owner.") : tr("Got it. Dreamshift won’t ask again.")))
           .catch((e) => flash((e as Error).message));
         return;
       }
@@ -4527,7 +4527,7 @@ export function App() {
     return () => window.removeEventListener("taskdesk:send", on);
   }, [task?.id, reply]);
   // Send while dictated text is still being written down (voicetext.ts): the message shows at once ("Transcribing…").
-  // With Taskdesk transcribing, the service gets the recording's id and waits for the text itself (leaving the task or
+  // With Dreamshift transcribing, the service gets the recording's id and waits for the text itself (leaving the task or
   // closing the app loses nothing); with Apple Speech on this Mac the app waits for the text and sends it then.
   const replyDictated = useCallback(
     (take: Dictated, text: string, mode: "wait" | "continue", askId?: string, full?: () => Promise<string>, target?: Task) => {
@@ -5373,7 +5373,7 @@ export function App() {
       {
         id: "reset-widths",
         label: tr("Reset column widths"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: tr("Sidebar, details panel and local browser back to their default width"),
         run: () => {
           resetWidths();
@@ -5436,7 +5436,7 @@ export function App() {
       {
         id: "place",
         label: task ? tr("Run on…") : tr("Places…"),
-        group: task ? "This chat" : "Taskdesk",
+        group: task ? "This chat" : "Dreamshift",
         keys: "⇧ P",
         hint: tr("{place} or another machine", { place: tr(here()) }),
         // An incognito task stays in its box.
@@ -5473,8 +5473,8 @@ export function App() {
       },
       {
         id: "browser",
-        label: server ? tr("Server browser") : tr("Taskdesk Chrome…"),
-        group: "Taskdesk",
+        label: server ? tr("Server browser") : tr("Dreamshift Chrome…"),
+        group: "Dreamshift",
         keys: "⇧ B",
         when: has("browser", caps),
         hint: server ? tr("Watch and use the server's Chrome") : tr("Send a login to the server"),
@@ -5485,7 +5485,7 @@ export function App() {
             {
               id: "browser-dock",
               label: browserDock ? tr("Server browser: full screen") : tr("Server browser: docked"),
-              group: "Taskdesk",
+              group: "Dreamshift",
               keys: "⇧ V",
               hint: tr("While it is open"),
               run: () => {
@@ -5569,21 +5569,21 @@ export function App() {
             {
               id: "passwords",
               label: tr("Passwords: your vaults, import, logins for agents…"),
-              group: "Taskdesk",
+              group: "Dreamshift",
               keys: "G P",
               run: () => setSettings("passwords"),
             },
             {
               id: "vault-new",
               label: tr("New vault"),
-              group: "Taskdesk",
+              group: "Dreamshift",
               hint: tr("A vault of your own on this server (Settings › Passwords and keys, N there)"),
               run: () => (setSettings("passwords"), vaultAction("new")),
             },
             {
               id: "vault-import",
               label: tr("Import passwords"),
-              group: "Taskdesk",
+              group: "Dreamshift",
               hint: tr("An export file of another password manager (Settings › Passwords and keys, I there)"),
               run: () => (setSettings("passwords"), vaultAction("import")),
             },
@@ -5592,8 +5592,8 @@ export function App() {
                   {
                     id: "vault-switch",
                     label: tr("Security switch for {host}", { host: computerLabel(switchNote.computer) }),
-                    group: "Taskdesk",
-                    hint: tr("The one-time switch of its passwords' key to the Secure Enclave, bound to Taskdesk's signed helper: Touch ID there, then pair your phone again"),
+                    group: "Dreamshift",
+                    hint: tr("The one-time switch of its passwords' key to the Secure Enclave, bound to Dreamshift's signed helper: Touch ID there, then pair your phone again"),
                     run: () => openSwitch(switchNote.computer),
                   },
                 ]
@@ -5601,7 +5601,7 @@ export function App() {
             {
               id: "vault-computer",
               label: tr("Set up this computer for passwords"),
-              group: "Taskdesk",
+              group: "Dreamshift",
               hint: tr("Its own key for your vaults, approves with Touch ID; linked with your phone, both show the same vaults (Settings › Passwords and keys, C there)"),
               run: () => (setSettings("passwords"), vaultAction("computer")),
             },
@@ -5610,35 +5610,35 @@ export function App() {
       {
         id: "secrets",
         label: tr("Keys (secrets): API keys and tokens for agents, connectors and models…"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: "G K",
         run: () => setSettings("secrets"),
       },
       {
         id: "secret-new",
         label: tr("New key"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: tr("An API key or token your agents use (Settings › Passwords and keys › Keys, N there)"),
         run: () => newSecret(),
       },
       {
         id: "memory",
         label: tr("Memory: what agents remember about you…"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: undefined,
         run: () => setSettings("memory"),
       },
       {
         id: "voice-settings",
         label: tr("Voice: how your speech becomes text…"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: undefined,
         run: () => setSettings("voice"),
       },
       {
         id: "usage",
         label: tr("AI cost: what the AI work costs…"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: "⇧ Y",
         hint: undefined,
         run: () => setSettings("usage"),
@@ -5646,14 +5646,14 @@ export function App() {
       {
         id: "care",
         label: tr("Care: updates, repairs and reports…"),
-        group: "Taskdesk",
-        hint: tr("How Taskdesk keeps itself healthy: updates, failures repaired at once, the nightly care, reports to the Taskdesk project"),
+        group: "Dreamshift",
+        hint: tr("How Dreamshift keeps itself healthy: updates, failures repaired at once, the nightly care, reports to the Dreamshift project"),
         run: () => setSettings("care"),
       },
       {
         id: "account",
         label: tr("AI providers…"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: "⇧ A",
         hint: models.use ? models.label(models.use) : account?.code?.email,
         run: () => setAccounts(true),
@@ -5661,7 +5661,7 @@ export function App() {
       {
         id: "connectors",
         label: tr("Connectors…"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: "⇧ M",
         hint: accessNeeds.connectors ? tr("{n} need you", { n: accessNeeds.connectors }) : mp ? undefined : tr("Per folder"),
         run: () => setConnectors(true),
@@ -5669,14 +5669,14 @@ export function App() {
       {
         id: "connector-github",
         label: tr("GitHub: sign-in and repositories…"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: tr("The GitHub row of Connectors: its GitHub App and the repositories agents may use"),
         run: () => setSettings("connector-github"),
       },
       {
         id: "github-sign-out",
         label: tr("GitHub: Sign out…"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: tr("Opens Settings › GitHub with Sign out ready: two clicks sign out"),
         // Never signs out by itself: it only opens the page and puts the focus on the button (once the login is known).
         run: () => {
@@ -5695,7 +5695,7 @@ export function App() {
             {
               id: "connector-level",
               label: tr("Connector level…"),
-              group: "Taskdesk",
+              group: "Dreamshift",
               keys: "⇧ M, L",
               hint: tr("Fills at once, Asks you or Never for agents"),
               run: () => {
@@ -5710,7 +5710,7 @@ export function App() {
             {
               id: "mac",
               label: tr("Your computer…"),
-              group: "Taskdesk",
+              group: "Dreamshift",
               keys: "⇧ D",
               hint: tr("Connect it, what ran"),
               run: () => setMacOpen(true),
@@ -5718,7 +5718,7 @@ export function App() {
             {
               id: "import-computer",
               label: tr("Import from your computer"),
-              group: "Taskdesk",
+              group: "Dreamshift",
               keys: "⇧ D, I",
               hint: tr("Connectors, keys, memory and rules"),
               run: () => setSettings("import"),
@@ -5726,7 +5726,7 @@ export function App() {
             {
               id: "mac-log",
               label: tr("What ran on my computer"),
-              group: "Taskdesk",
+              group: "Dreamshift",
               keys: "⇧ D, W",
               hint: tr("Commands and actions of your agents"),
               run: () => (openMacLog(), setMacOpen(true)),
@@ -5734,7 +5734,7 @@ export function App() {
             {
               id: "closing-computer",
               label: tr("I'm closing my computer"),
-              group: "Taskdesk",
+              group: "Dreamshift",
               keys: "⇧ D, C",
               hint: tr("Its chats push their work and go on here"),
               run: () => {
@@ -5747,7 +5747,7 @@ export function App() {
             {
               id: "mac-auto",
               label: macPage?.side === "server" && macPage.auto.on ? tr("Ask before running on my computer") : tr("Run on my computer without asking"),
-              group: "Taskdesk",
+              group: "Dreamshift",
               keys: "⇧ D, A",
               hint: macPage?.side === "server" && macPage.auto.on ? tr("Now: runs without asking") : tr("Now: asks on a card"),
               run: () => {
@@ -5764,7 +5764,7 @@ export function App() {
                   {
                     id: "mac-guard",
                     label: macPage.guard.on ? tr("Turn the Computer guard off…") : tr("Turn the Computer guard on…"),
-                    group: "Taskdesk",
+                    group: "Dreamshift",
                     hint: tr("Unlock on the computer"),
                     run: () => {
                       const on = !(macPage.side === "server" && macPage.guard?.on);
@@ -5781,7 +5781,7 @@ export function App() {
                         {
                           id: "mac-guard-forget",
                           label: tr("Forget the paired phone…"),
-                          group: "Taskdesk",
+                          group: "Dreamshift",
                           hint: tr("Unlock on the computer"),
                           run: () => {
                             flash(tr("Confirm on your computer (fingerprint, face or password)…"));
@@ -5825,15 +5825,15 @@ export function App() {
         id: "add-provider",
         label: tr("Add a provider…"),
         hint: tr("Claude, Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio, Kiro, Cursor, Gemini CLI and other coding agents"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         // The wizard at once; in Settings › AI providers (⇧A) A opens the same.
         keys: "⇧ A, A",
         run: () => setAddingProvider(true),
       },
       {
         id: "update",
-        label: updateReady ? tr("Load the new version") : appUpdate ? tr("Restart to update") : tr("Update Taskdesk"),
-        group: "Taskdesk",
+        label: updateReady ? tr("Load the new version") : appUpdate ? tr("Restart to update") : tr("Update Dreamshift"),
+        group: "Dreamshift",
         when: updateReady || !!macUpdater() || srvUpdater,
         keys: "⇧ U",
         hint: updateReady ? tr("Ready to load") : appUpdate ? tr("The desktop app's new version is downloaded") : undefined,
@@ -5853,7 +5853,7 @@ export function App() {
       ...(["economy", "balanced", "quality"] as const).map((m) => ({
         id: `route-${m}`,
         label: tr("Automatic leans to {mode}", { mode: tr(`${m[0].toUpperCase()}${m.slice(1)}`) }),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: m === "economy" ? tr("More chats on the fast model") : m === "quality" ? tr("Every chat on the strong model") : tr("The fast model only when sure"),
         run: () =>
           api
@@ -5864,7 +5864,7 @@ export function App() {
       ...(["order", "room"] as const).map((by) => ({
         id: `fallback-${by}`,
         label: by === "order" ? tr("Next provider: your order") : tr("Next provider: most room left"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: by === "order" ? tr("Automatic and limits go to your subscriptions in your order (O in ⇧A)") : tr("Automatic and limits go to the subscription with the most usage left (O in ⇧A)"),
         run: () =>
           api
@@ -5875,21 +5875,21 @@ export function App() {
       {
         id: "auto-next",
         label: autoNext ? tr("Open the next chat after a decision: off") : tr("Open the next chat after a decision: on"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: tr("Straight on to the next chat that needs you"),
         run: toggleAutoNext,
       },
       {
         id: "needs-you-sound",
         label: soundOn ? tr("Sound when a chat needs you: off") : tr("Sound when a chat needs you: on"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: tr("A sound when a chat lands in Needs you; pick it in Settings › Profile"),
         run: toggleSound,
       },
       {
         id: "key-hints",
         label: keyHints ? tr("Shortcut hints: off") : tr("Shortcut hints: on"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: tr("After a click on a main action, now and then its key"),
         run: toggleKeyHints,
       },
@@ -5897,7 +5897,7 @@ export function App() {
         ? USE_MAC.map(([m, label, hint]) => ({
             id: `use-mac-${m}`,
             label: tr("Use my computer for chats: {choice}", { choice: tr(label) }),
-            group: "Taskdesk",
+            group: "Dreamshift",
             keys: "⇧ D, U",
             hint: tr(hint),
             run: () =>
@@ -5915,7 +5915,7 @@ export function App() {
             ] as const).map(([id, by, label, hint]) => ({
               id: `mac-tasks-${id}`,
               label: tr(label),
-              group: "Taskdesk",
+              group: "Dreamshift",
               keys: by > 0 ? "⇧ D, +" : "⇧ D, −",
               hint: tr(hint),
               run: () =>
@@ -5930,7 +5930,7 @@ export function App() {
             {
               id: "mac-no-task-limit",
               label: tr("Chats on my computer at once: no limit"),
-              group: "Taskdesk",
+              group: "Dreamshift",
               keys: "⇧ D, 0",
               hint: tr("No limit on the number of chats; its CPU and memory are still checked"),
               run: () =>
@@ -5944,7 +5944,7 @@ export function App() {
       {
         id: "smart-order",
         label: smartOrder ? tr("Smart order of Needs you: off") : tr("Smart order of Needs you: on"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: tr("Quietly puts the most important chats at the top"),
         run: () => {
           const on = !smartOrder;
@@ -5956,7 +5956,7 @@ export function App() {
       {
         id: "names-app-language",
         label: namesInAppLang ? tr("Chat names in the app's language: off") : tr("Chat names in the app's language: on"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: tr("Off: the language the chat is written in"),
         run: toggleNamesInAppLang,
       },
@@ -5970,14 +5970,14 @@ export function App() {
       {
         id: "same-task",
         label: sameTask ? tr("Follow-ups in the same chat: off") : tr("Follow-ups in the same chat: on"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: tr("No splits, no new-chat buttons"),
         run: toggleSameTask,
       },
       {
         id: "quiet-fyi",
         label: quietFyi ? tr("Scheduled runs decide what needs you: off") : tr("Scheduled runs decide what needs you: on"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: tr("Low-impact reports of scheduled chats and Bots stay out of Needs you"),
         run: toggleQuietFyi,
       },
@@ -5989,7 +5989,7 @@ export function App() {
         return {
           id: `sidebar-${row}`,
           label: hidden ? tr("Sidebar: show {name}", { name }) : tr("Sidebar: hide {name}", { name }),
-          group: "Taskdesk",
+          group: "Dreamshift",
           hint: hidden ? tr("Brings the row back into the sidebar") : tr("Its page still opens with its keys"),
           run: () => hideSideRow(row, !hidden),
         };
@@ -5997,28 +5997,28 @@ export function App() {
       {
         id: "show-bots",
         label: showBots ? tr("Bots: off") : tr("Bots: on"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: tr("Show or hide Bots for you"),
         run: toggleShowBots,
       },
       {
         id: "voice-input",
         label: voiceOn ? tr("Voice input: off") : tr("Voice input: on"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: tr("The mic, hold fn and the phone's mic, for you"),
         run: toggleVoice,
       },
       {
         id: "clipboard",
         label: clipboardOn ? tr("Agents may use the clipboard: off") : tr("Agents may use the clipboard: on"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: tr("Agents put text into your clipboard on the device you use, for you"),
         run: toggleClipboard,
       },
       {
         id: "bring-front",
         label: bringToFront ? tr("Bring to front when needed: off") : tr("Bring to front when needed: on"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: undefined,
         when: inElectron,
         run: toggleBringToFront,
@@ -6026,7 +6026,7 @@ export function App() {
       {
         id: "awake",
         label: keepAwake ? tr("Keep awake: off") : tr("Keep awake: on"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         when: !server,
         keys: "⇧ W",
         hint: tr("No sleep while a chat works"),
@@ -6035,7 +6035,7 @@ export function App() {
       {
         id: "fix-system",
         label: server ? tr("Free up this server") : tr("Free up this computer"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: tr("An agent finds the cause"),
         when: !!sys && (sys.low || !!sys.saveError || sys.memLow || sys.cpuHigh) && amAdmin(),
         run: fixSystem,
@@ -6043,19 +6043,19 @@ export function App() {
       {
         id: "notify",
         label: tr("Browser notifications: on"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: tr("When a chat needs you"),
         when: !inElectron && !notifyOn && canNotify() === "ask",
         run: () =>
           void Notification.requestPermission().then((p) => {
             setNotifyOn(p === "granted");
-            flash(p === "granted" ? tr("Notifications on: you hear from Taskdesk when a chat needs you.") : tr("Notifications are blocked in this browser's site settings."));
+            flash(p === "granted" ? tr("Notifications on: you hear from Dreamshift when a chat needs you.") : tr("Notifications are blocked in this browser's site settings."));
           }),
       },
       {
         id: "get-apps",
         label: tr("Show Set up in the sidebar"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: undefined,
         when: !setupShown && (showSetup(setupList) || appRows.length > 0),
         hint: tr("Shows the Set up item in the sidebar again: open setup steps, the desktop app and the phone app"),
@@ -6070,7 +6070,7 @@ export function App() {
       {
         id: "install-mac-app",
         label: tr("Install the desktop app"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: undefined,
         when: !(window as Window & { taskdeskApp?: unknown }).taskdeskApp && appsToShow(setupList, false).includes("desktop"),
         hint: tr("An agent installs and opens it"),
@@ -6082,30 +6082,30 @@ export function App() {
         label: tr("Get more Claude usage…"),
         group: "AI",
         keys: undefined,
-        // Only with a working Claude account: Taskdesk points no one to one provider's site.
+        // Only with a working Claude account: Dreamshift points no one to one provider's site.
         when: models.providers.some((p) => p.id === "claude" && p.ready),
         hint: tr("claude.ai › Settings › Usage: extra usage and limit resets"),
         run: () => void window.open("https://claude.ai/settings/usage", "_blank", "noreferrer"),
       },
       {
         id: "star-taskdesk",
-        label: tr("Star Taskdesk on GitHub"),
-        group: "Taskdesk",
+        label: tr("Star Dreamshift on GitHub"),
+        group: "Dreamshift",
         run: () => void window.open("https://github.com/taskdeskdev/taskdesk", "_blank", "noreferrer"),
       },
       {
         id: "report-bug",
         label: task ? tr("Report a bug in this chat…") : tr("Report a bug…"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: "⇧ Q",
         when: true,
-        hint: tr("To the Taskdesk team, with a screenshot and the error; masked"),
+        hint: tr("To the Dreamshift team, with a screenshot and the error; masked"),
         run: () => void openReport({ task: task?.id ?? null }),
       },
       {
         id: "share-idea",
-        label: tr("Share an idea with the Taskdesk team…"),
-        group: "Taskdesk",
+        label: tr("Share an idea with the Dreamshift team…"),
+        group: "Dreamshift",
         keys: undefined,
         when: true,
         hint: undefined,
@@ -6114,16 +6114,16 @@ export function App() {
       {
         id: "bug-offers",
         label: bugOffers === false ? tr("Turn bug report offers on") : tr("Turn bug report offers off"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: undefined,
         when: true,
-        hint: tr("Taskdesk asks to report an error to the Taskdesk team when it hits one"),
+        hint: tr("Dreamshift asks to report an error to the Dreamshift team when it hits one"),
         run: () => void toggleBugOffers(),
       },
       {
         id: "pair-iphone",
         label: tr("Connect phone…"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: "⇧ I",
         when: has("iphone", caps),
         hint: undefined,
@@ -6132,7 +6132,7 @@ export function App() {
       {
         id: "add-person",
         label: tr("Add a person to this server…"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: undefined,
         when: mp && !!me?.admin,
         hint: tr("Settings › Team: a new person gets their own chats, keys and connectors"),
@@ -6142,7 +6142,7 @@ export function App() {
       {
         id: "env-phone",
         label: tr("Environments: Add phone"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: undefined,
         when: !!caps.mesh || has("iphone", caps),
         hint: tr("Pair the phone app with a code (P on Settings › Environments)"),
@@ -6151,7 +6151,7 @@ export function App() {
       {
         id: "env-computer",
         label: tr("Environments: Add computer"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: undefined,
         when: !!caps.mesh,
         hint: tr("An invite code for the desktop app on another computer (C on Settings › Environments)"),
@@ -6160,16 +6160,16 @@ export function App() {
       {
         id: "env-server",
         label: tr("Environments: Add server"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: undefined,
         when: servers.available,
-        hint: tr("Join a Taskdesk server (S on Settings › Environments)"),
+        hint: tr("Join a Dreamshift server (S on Settings › Environments)"),
         run: () => (setSettings("places"), environmentsAction("server")),
       },
       {
         id: "env-ssh",
         label: tr("Environments: Add SSH environment"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: undefined,
         when: placesShown && amAdmin(),
         hint: tr("A machine you reach with SSH (A on Settings › Environments)"),
@@ -6178,15 +6178,15 @@ export function App() {
       {
         id: "env-map",
         label: tr("Environments: Show the map full size"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: undefined,
-        hint: tr("Your devices and the Taskdesk network as a map (F on Settings › Environments)"),
+        hint: tr("Your devices and the Dreamshift network as a map (F on Settings › Environments)"),
         run: () => (setSettings("places"), environmentsAction("expand")),
       },
       {
         id: "whatsapp",
         label: wa?.linked ? tr("WhatsApp…") : tr("Add WhatsApp…"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: "⇧ H",
         hint: wa?.linked ? waStateText(wa).text : tr("Talk to your agent from WhatsApp"),
         when: waOn,
@@ -6195,7 +6195,7 @@ export function App() {
       {
         id: "telegram",
         label: tg?.linked ? tr("Telegram…") : tr("Add Telegram…"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: undefined,
         hint: tg?.linked ? tr("Your agent's Telegram bot") : tr("Talk to your agent from Telegram"),
         when: !!tg,
@@ -6204,7 +6204,7 @@ export function App() {
       {
         id: "slack",
         label: sl?.linked ? tr("Slack…") : tr("Add Slack…"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: undefined,
         hint: sl?.linked ? tr("Your agent's Slack app") : tr("Talk to your agent from Slack"),
         when: !!sl,
@@ -6213,7 +6213,7 @@ export function App() {
       {
         id: "discord",
         label: dc?.linked ? tr("Discord…") : tr("Add Discord…"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: undefined,
         hint: dc?.linked ? tr("Your agent's Discord bot") : tr("Talk to your agent from Discord"),
         when: !!dc,
@@ -6222,7 +6222,7 @@ export function App() {
       {
         id: "email",
         label: em?.linked ? tr("Email…") : tr("Add Email…"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: undefined,
         hint: em?.linked ? tr("Your agent's mailbox") : tr("Talk to your agent by email"),
         when: !!em,
@@ -6267,7 +6267,7 @@ export function App() {
       {
         id: "settings",
         label: tr("Settings"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: "⌘ ,",
         hint: undefined,
         run: () => openSettingsFull("behavior"),
@@ -6275,7 +6275,7 @@ export function App() {
       {
         id: "settings-beside",
         label: besideSettings ? tr("Settings full screen") : tr("Settings beside the chat"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: "⇧ ⌘ ,",
         hint: tr("Read the chat while you change a setting"),
         when: !!task && !phone,
@@ -6286,20 +6286,20 @@ export function App() {
         id: l.code === "de" ? "language" : `language-${l.code}`,
         // i18n-ignore: each language names itself
         label: SWITCH_TO[l.code],
-        group: "Taskdesk",
+        group: "Dreamshift",
         run: () => changeLanguage(l.code),
       })),
       {
         id: "help",
         label: tr("Keyboard shortcuts"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: "?",
         run: () => setSettings("keybindings"),
       },
       {
         id: "setup",
         label: tr("Setup chat"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: "⇧ S",
         hint: undefined,
         run: () => openSetupTask(),
@@ -6307,7 +6307,7 @@ export function App() {
       {
         id: "bots",
         label: tr("Bots"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: "G B",
         when: botsShown,
         run: () => showBoard(),
@@ -6315,7 +6315,7 @@ export function App() {
       {
         id: "hire-bot",
         label: tr("Hire a Bot"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: "⇧ N",
         when: botsShown,
         run: () => setHire({}),
@@ -6361,7 +6361,7 @@ export function App() {
       {
         id: "load",
         label: server ? tr("Load: is this server big enough?") : tr("Load: is this computer big enough?"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: "G L",
         run: () => setSettings("load"),
       },
@@ -6371,7 +6371,7 @@ export function App() {
             {
               id: "load-machine",
               label: tr("Load: this server or your computer"),
-              group: "Taskdesk",
+              group: "Dreamshift",
               keys: "M",
               hint: tr("With a paired computer"),
               run: () => {
@@ -6384,37 +6384,37 @@ export function App() {
       {
         id: "design",
         label: tr("Design system: tokens and parts"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         keys: "G D",
         run: () => go({ page: "design" }),
       },
       {
         id: "import-sessions",
         label: tr("Bring in chats"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: undefined,
         run: () => setSettings("behavior"),
       },
       {
         id: "tour",
         label: tr("Welcome tour"),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: undefined,
         run: () => setTour(true),
       },
       // The demo (web/demo.html): the app with sample tasks, answered in the page. Its own page leaves it (⇧⌘L). In a
-      // browser it opens in a new tab, so someone can try Taskdesk next to the real tasks; the desktop app has it on its
+      // browser it opens in a new tab, so someone can try Dreamshift next to the real tasks; the desktop app has it on its
       // start page and the welcome tour's first screen (its own copy of the page, electron/main.cjs openDemo).
       ...(inDemo()
-        ? [{ id: "leave-demo", label: tr("Leave the demo"), group: "Taskdesk", hint: "⇧⌘L", run: () => window.dispatchEvent(new Event(LEAVE_DEMO_EVENT)) }]
+        ? [{ id: "leave-demo", label: tr("Leave the demo"), group: "Dreamshift", hint: "⇧⌘L", run: () => window.dispatchEvent(new Event(LEAVE_DEMO_EVENT)) }]
         : inElectron
           ? []
-          : [{ id: "try-demo", label: tr("Try the demo"), group: "Taskdesk", hint: undefined, run: () => void window.open("/demo.html", "_blank", "noopener") }]),
+          : [{ id: "try-demo", label: tr("Try the demo"), group: "Dreamshift", hint: undefined, run: () => void window.open("/demo.html", "_blank", "noopener") }]),
       // End now for each live access (protected accounts, website logins, the computer): ending only takes rights away.
       ...prompts.visible.map((r, i) => ({
         id: `approval-later-${r.id}`,
         label: tr("Review approval later") + " · " + r.taskTitle,
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: r.reason,
         keys: i === 0 ? "⌥L" : undefined,
         run: () => prompts.putOff(r.id),
@@ -6422,7 +6422,7 @@ export function App() {
       ...liveNow.map((a) => ({
         id: `live-end-${a.id}`,
         label: tr("End now: {what}", { what: liveName(a, tr) }),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: liveLine(a, tr, (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })),
         run: () => void endLive(a).then(() => flash(tr("Ended."))).catch((e) => flash((e as Error).message)),
       })),
@@ -6430,7 +6430,7 @@ export function App() {
       ...CHAT_STEPS.map((c) => ({
         id: `chat-steps-${c.id}`,
         label: tr("Steps in the chat: {mode}", { mode: tr(c.label) }),
-        group: "Taskdesk",
+        group: "Dreamshift",
         hint: c.id === stepsMode ? tr("On") : undefined,
         run: () => setChatSteps(c.id),
       })),
@@ -6554,7 +6554,7 @@ export function App() {
   const linksToServerRef = useRef(linksToServer);
   linksToServerRef.current = linksToServer;
   // Desktop app: a claude.ai page, a share link, or localhost when the task runs on the Mac, opens in the local browser next to the
-  // chat (links.ts `previewable`), before the server browser or Chrome. Taskdesk's own pages never do, except a task's
+  // chat (links.ts `previewable`), before the server browser or Chrome. Dreamshift's own pages never do, except a task's
   // files (/preview/…, server/preview.ts), which open in the local browser in every client.
   const previewHere = (label: string, href: string | null | undefined) => {
     if (!task || !href) return false;
@@ -7179,7 +7179,7 @@ export function App() {
   const chatsLinked = chatApps.filter((c) => c.state === "Linked").length;
   const chatsWarn = chatApps.some((c) => c.warn);
   // Grouped like the system settings of a computer or phone: your own profile on top (the name card), then you, the
-  // AI, what agents may reach, your devices, and Taskdesk itself (the same for everyone of a server) last.
+  // AI, what agents may reach, your devices, and Dreamshift itself (the same for everyone of a server) last.
   // The groups, the order and the labels are the shared spec's (web/settings.cases.json, web/settingstree.ts); here
   // only what the web adds at run time: a state, a key, a section this install does not show (false).
   const networkShown = server || inElectron || servers.list.length > 1 || !!caps.mesh || has("iphone", caps);
@@ -7195,12 +7195,12 @@ export function App() {
       // keys (the spec's `parent`), opened from the row under its switch. A key that needs you shows on the section's row.
       passwords: { keys: "G P", ...pwEntry, ...(accessNeeds.secrets ? { state: tr("{n} need you", { n: accessNeeds.secrets }), warn: true } : {}) },
       secrets: { keys: "G K" },
-      // The browser agents use: on a server its live view, network exits and sites signed out after each task; on a computer the Taskdesk Chrome profile.
+      // The browser agents use: on a server its live view, network exits and sites signed out after each task; on a computer the Dreamshift Chrome profile.
       browser: has("browser", caps) ? { keys: server ? undefined : "⇧B" } : false,
       // The computer itself: on a server the paired computers and what agents may do there; on a computer's own
       // install its power (keep awake) and computer use.
       mac: server ? { keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending } : {},
-      // Where agents run, and how your devices reach Taskdesk: this device's servers, the Taskdesk network, the phone app.
+      // Where agents run, and how your devices reach Dreamshift: this device's servers, the Dreamshift network, the phone app.
       places: placesShown ? { keys: "⇧P" } : networkShown ? {} : false,
       usage: { keys: "⇧Y" },
       people: mp && me?.admin ? {} : false,
@@ -7271,7 +7271,7 @@ export function App() {
                 const v = server ? srvUpdate?.version : localVersion;
                 const running = serverVersionLabel(v?.version, v?.commit);
                 const app = desktopVersion ? appVersionLabel(desktopVersion.version, desktopVersion.build) : null;
-                const versions = [running && (server ? tr("Server {version}", { version: running }) : tr("Taskdesk {version}", { version: running })), app && tr("Desktop app {version}", { version: app })].filter(Boolean).join(" · ");
+                const versions = [running && (server ? tr("Server {version}", { version: running }) : tr("Dreamshift {version}", { version: running })), app && tr("Desktop app {version}", { version: app })].filter(Boolean).join(" · ");
                 const srv = server && srvUpdate ? updateLabel(srvUpdate) : null;
                 const line = care ? updateLine(care.update) : null;
                 // A server whose update state isn't read yet (or can't be read) is not "Up to date": that is unknown.
@@ -7286,7 +7286,7 @@ export function App() {
                 const lastUpdate = server && srvUpdate?.updatedAt ? agoText(srvUpdate.updatedAt, Date.now()) : null;
                 const autoLine = selfUpdates ? (lastUpdate ? tr("Updates itself · last update {t}", { t: lastUpdate }) : tr("Updates itself")) : undefined;
                 return (
-                  <SetRow label={tr("Updates")} status={line?.warn && badge?.text === line.text.split(/[;:]/)[0] ? line.text.slice((badge?.text.length ?? 0) + 1).trim().replace(/^./, (c) => c.toUpperCase()) || undefined : line?.warn ? line.text : autoLine} tip={[versions, server ? tr("This server updates itself every 5 minutes on its channel") : macUpdater() ? tr("This computer looks for a new version of its channel every 5 minutes") : tr("Taskdesk loads a new version by itself")].filter(Boolean).join("\n")}>
+                  <SetRow label={tr("Updates")} status={line?.warn && badge?.text === line.text.split(/[;:]/)[0] ? line.text.slice((badge?.text.length ?? 0) + 1).trim().replace(/^./, (c) => c.toUpperCase()) || undefined : line?.warn ? line.text : autoLine} tip={[versions, server ? tr("This server updates itself every 5 minutes on its channel") : macUpdater() ? tr("This computer looks for a new version of its channel every 5 minutes") : tr("Dreamshift loads a new version by itself")].filter(Boolean).join("\n")}>
                     {running && <code className="set-upd-ver">{running}</code>}
                     {badge ? <Badge tone={badge.tone}>{badge.text}</Badge> : unread === "loading" ? <Shimmer>{tr("Checking…")}</Shimmer> : <Badge tone="neutral" tip={tr("The server's update state can't be read right now.")}>{tr("Unknown")}</Badge>}
                     {canUpdate && (
@@ -7323,16 +7323,16 @@ export function App() {
             {server && macPage?.side === "server" && !!macPage.macs?.length && (
               // Each paired computer's own install (a Mac's service, the desktop app on Windows and Linux) follows its own
               // channel; the person picks it here, the computer writes it itself (POST /api/mac/update-channel).
-              <SetGroup title={tr("Your computers")} tip={tr("The update channel of Taskdesk on each of your computers; the computer switches it itself")}>
+              <SetGroup title={tr("Your computers")} tip={tr("The update channel of Dreamshift on each of your computers; the computer switches it itself")}>
                 {macPage.macs.map((m) => (
                   <ComputerChannelRow key={m.id} m={m} onPick={(c) => pickComputerChannel(m, c)} onUpdate={() => updateComputer(m)} busy={computerUpdating === m.id} />
                 ))}
               </SetGroup>
             )}
             {!!devices?.length && (
-              // Which Taskdesk version runs where, and on which channel: one track for server, desktop app and phone
+              // Which Dreamshift version runs where, and on which channel: one track for server, desktop app and phone
               // (docs/RELEASING.md, "One track"). Phones show the channels their build can be on.
-              <SetGroup title={tr("Versions")} tip={tr("The Taskdesk version and update channel of each of your devices that talked to this server in the last 30 days")}>
+              <SetGroup title={tr("Versions")} tip={tr("The Dreamshift version and update channel of each of your devices that talked to this server in the last 30 days")}>
                 {deviceRows(devices).map((r) => (
                   <SetRow key={r.key} label={r.title} status={r.what}>
                     <code>{r.version}</code>
@@ -7378,7 +7378,7 @@ export function App() {
   const settingsPane = (() => {
     switch (settingsId) {
       case "profile":
-        // Who you are: name, picture and sign-in. How Taskdesk gets your attention is Notifications.
+        // Who you are: name, picture and sign-in. How Dreamshift gets your attention is Notifications.
         return (
           <>
             <SetTitle title={tr("Profile settings")} />
@@ -7395,7 +7395,7 @@ export function App() {
           </>
         );
       case "notifications":
-        // How Taskdesk gets your attention on this device: the browser's notifications, the window, a sound.
+        // How Dreamshift gets your attention on this device: the browser's notifications, the window, a sound.
         return (
           <>
             <SetTitle title={tr("Notifications")} />
@@ -7435,7 +7435,7 @@ export function App() {
               <SetSwitch label={tr("Follow-ups in the same chat")} tip={tr("Agents keep follow-ups in the current chat and skip split proposals")} on={sameTask} onChange={toggleSameTask} />
               <SetSwitch label={tr("Chat names in the app's language")} tip={tr("New chats get their name and summary in the app's language; off: in the language the chat is written in")} on={namesInAppLang} onChange={toggleNamesInAppLang} />
             </SetGroup>
-            <SetGroup title={tr("Bring in chats")} note={tr("Your Claude Code, Codex and Antigravity sessions from outside Taskdesk, on {here} and your paired computer. Taskdesk keeps each conversation with its session.", { here: tr(here()) })}>
+            <SetGroup title={tr("Bring in chats")} note={tr("Your Claude Code, Codex and Antigravity sessions from outside Dreamshift, on {here} and your paired computer. Dreamshift keeps each conversation with its session.", { here: tr(here()) })}>
               <ImportSessions />
             </SetGroup>
           </>
@@ -7474,7 +7474,7 @@ export function App() {
                 </Button>
               </SetRow>
               <SetRow label={tr("Privacy policy")}>
-                <Button size="sm" onClick={() => window.open(PRIVACY_URL, "_blank", "noreferrer")} tip={tr("Opens taskdesk.dev in your browser")}>
+                <Button size="sm" onClick={() => window.open(PRIVACY_URL, "_blank", "noreferrer")} tip={tr("Opens dreamshift.dev in your browser")}>
                   {tr("Open")}
                 </Button>
               </SetRow>
@@ -7504,7 +7504,7 @@ export function App() {
       case "voice":
         return <VoicePage flash={(t) => flash(t)} server={server} top={<SetSwitch label={tr("Voice input")} tip={tr("The mic, hold fn in the desktop app (dictation), the phone's mic; off when you dictate with another tool; all your devices")} on={voiceOn} onChange={toggleVoice} />} />;
       case "care": {
-        // Settings › Maintenance (docs/care.md): one place for how Taskdesk keeps itself healthy.
+        // Settings › Maintenance (docs/care.md): one place for how Dreamshift keeps itself healthy.
         if (allFailures && care)
           return (
             <>
@@ -7513,7 +7513,7 @@ export function App() {
                   {tr("Back")}
                 </Button>
               </SetTitle>
-              <SetGroup title={care.summary.total ? tr("{open} open, {fixed} fixed", { open: care.summary.open, fixed: care.summary.fixed }) : undefined} tip={tr("Failed scheduled runs, gates that failed or were too slow, schedules Taskdesk paused, stuck Bots and errors")}>
+              <SetGroup title={care.summary.total ? tr("{open} open, {fixed} fixed", { open: care.summary.open, fixed: care.summary.fixed }) : undefined} tip={tr("Failed scheduled runs, gates that failed or were too slow, schedules Dreamshift paused, stuck Bots and errors")}>
                 {care.failures.length === 0 && <SetRow label={tr("None")} />}
                 {care.failures.map((f) => {
                   const st = failureState(f);
@@ -7571,7 +7571,7 @@ export function App() {
             )}
             {care && (
               <>
-                <SetGroup title={tr("Automatic repairs")} tip={tr("Taskdesk finds what fails, repairs it and reports problems in Taskdesk itself; all your devices")}>
+                <SetGroup title={tr("Automatic repairs")} tip={tr("Dreamshift finds what fails, repairs it and reports problems in Dreamshift itself; all your devices")}>
                   <SetSwitch label={tr("Nightly check-up")} tip={tr("Every night at 03:30: updates, the day's failures, upstream reports and the retro (one card in the morning)")} on={care.nightly.on} disabled={!care.nightly.available} onChange={(on) => changeCare({ nightly: on }, on ? tr("Nightly check-up is on.") : tr("Nightly check-up is off."))} />
                   <SetRow label={tr("Last check-up")} tip={care.nightly.summary ? nightlyLine(care.nightly) : undefined}>
                     <span className="muted nightly-line">{care.nightly.summary ? nightlyLine(care.nightly).split(": ")[0] : nightlyLine(care.nightly)}</span>
@@ -7585,11 +7585,11 @@ export function App() {
               </>
             )}
             <SetGroup title={tr("Bug reports")}>
-              <SetRow label={tr("Report a bug or share an idea")} tip={tr("Review a public GitHub issue or send the report privately to the Taskdesk team. Keys, emails, names and addresses are masked.")}>
+              <SetRow label={tr("Report a bug or share an idea")} tip={tr("Review a public GitHub issue or send the report privately to the Dreamshift team. Keys, emails, names and addresses are masked.")}>
                 <Button size="sm" onClick={() => void openReport({})} kbd="⇧Q">
                   {tr("Report a bug")}</Button>
               </SetRow>
-              {!bugSending && <SetRow label={tr("Sending reports")} status={tr("Off on your Taskdesk: reports stay there")} />}
+              {!bugSending && <SetRow label={tr("Sending reports")} status={tr("Off on your Dreamshift: reports stay there")} />}
               {!!bugRows?.length && (
                 <SetRow label={tr("Show all reported bugs")}>
                   <Button size="sm" onClick={() => setAllBugs(true)}>
@@ -7599,7 +7599,7 @@ export function App() {
               )}
             </SetGroup>
             {care && (
-              <SetGroup title={tr("Failures, last 7 days")} tip={tr("Failed scheduled runs, gates that failed or were too slow, schedules Taskdesk paused, stuck Bots and errors")}>
+              <SetGroup title={tr("Failures, last 7 days")} tip={tr("Failed scheduled runs, gates that failed or were too slow, schedules Dreamshift paused, stuck Bots and errors")}>
                 <SetRow label={tr("Show all failures")}>
                   <Button size="sm" onClick={() => setAllFailures(true)}>
                     {care.summary.total ? tr("{open} open, {fixed} fixed", { open: care.summary.open, fixed: care.summary.fixed }) : tr("None")} ›
@@ -7611,18 +7611,18 @@ export function App() {
               {care && (
                 <>
                   <SetSwitch label={tr("Repair failures at once")} tip={tr("When a scheduled run fails, an agent repairs it in that chat right away (once a day per schedule, no card); it asks you only when only you can fix it")} on={care.settings.repair} onChange={(on) => changeCare({ repair: on }, on ? tr("Failures get repaired at once.") : tr("No repairs at once; the nightly care run still looks at them."))} />
-                  <SetRow label={tr("Send problems to the Taskdesk team")} tip={tr(care.github ? (care.sending ? "Problems whose cause is in Taskdesk itself go to {repo} on GitHub as {login}, else privately to the Taskdesk team. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported." : "Problems whose cause is in Taskdesk itself go to {repo} on GitHub as {login}. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported.") : care.sending ? "Problems whose cause is in Taskdesk itself go to {repo} on GitHub, else privately to the Taskdesk team. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported." : "Problems whose cause is in Taskdesk itself go to {repo} on GitHub. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported.", { repo: care.repo, login: care.github ?? "" })}>
+                  <SetRow label={tr("Send problems to the Dreamshift team")} tip={tr(care.github ? (care.sending ? "Problems whose cause is in Dreamshift itself go to {repo} on GitHub as {login}, else privately to the Dreamshift team. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported." : "Problems whose cause is in Dreamshift itself go to {repo} on GitHub as {login}. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported.") : care.sending ? "Problems whose cause is in Dreamshift itself go to {repo} on GitHub, else privately to the Dreamshift team. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported." : "Problems whose cause is in Dreamshift itself go to {repo} on GitHub. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported.", { repo: care.repo, login: care.github ?? "" })}>
                     <Segmented
                       as="span"
-                      label={tr("Send problems to the Taskdesk team")}
+                      label={tr("Send problems to the Dreamshift team")}
                       value={care.settings.reports}
                       options={REPORT_CHOICES.map((c) => ({ value: c.id, label: tr(c.label), tip: tr(c.tip) }))}
-                      onChange={(id) => changeCare({ reports: id }, id === "off" ? tr("No reports leave by themselves.") : id === "issue" ? tr("Problems in Taskdesk go upstream as issues.") : tr("Problems in Taskdesk go upstream as issues with a fix."))}
+                      onChange={(id) => changeCare({ reports: id }, id === "off" ? tr("No reports leave by themselves.") : id === "issue" ? tr("Problems in Dreamshift go upstream as issues.") : tr("Problems in Dreamshift go upstream as issues with a fix."))}
                     />
                   </SetRow>
                 </>
               )}
-                  <SetSwitch label={tr("Offer a report when Taskdesk hits an error")} tip={tr("A card in the chat asks you; nothing is sent without your click; all your devices")} on={bugOffers !== false} onChange={() => void toggleBugOffers()} />
+                  <SetSwitch label={tr("Offer a report when Dreamshift hits an error")} tip={tr("A card in the chat asks you; nothing is sent without your click; all your devices")} on={bugOffers !== false} onChange={() => void toggleBugOffers()} />
             </SetAdvanced>
           </>
         );
@@ -7693,7 +7693,7 @@ export function App() {
         );
       case "places":
         // Every machine you have (web/Environments.tsx): the Add menu (phone, computer, server, SSH environment), the
-        // map of the Taskdesk network with the strip of the picked device, the list of the same devices, where new
+        // map of the Dreamshift network with the strip of the picked device, the list of the same devices, where new
         // tasks run, and Advanced (shared links, SSH). Load stays on G L and ⌘K; the address is in This device's strip.
         return (
           <EnvironmentsPage
@@ -8264,7 +8264,7 @@ export function App() {
   );
   // The To-dos badge of the phone's bottom bar: my open to-dos (my done cards' ones included).
   const todoCount = myTodoCount ?? 0;
-  // A slash command of the reply box (Chat.tsx, slash.ts) that is a Taskdesk button: its ⌘K command, the details
+  // A slash command of the reply box (Chat.tsx, slash.ts) that is a Dreamshift button: its ⌘K command, the details
   // panel, or a new conversation (/clear).
   const slashCtx = useRef({ commands, task, flash });
   slashCtx.current = { commands, task, flash };
@@ -8614,7 +8614,7 @@ export function App() {
               onKeyDown={(e) => { if (e.key === "Enter") e.stopPropagation(); }}
             >
               <svg className="side-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" /><circle cx="11.1" cy="18.5" r="4.5" fill="var(--live)" /></svg>
-              <span>Taskdesk</span>
+              <span>Dreamshift</span>
             </Button>
           )}
         </div>
@@ -9151,7 +9151,7 @@ export function App() {
           <div className="sys-hosts">
             <button type="button" className="sys-line sys-off" onClick={() => retryNowRef.current()} data-tip={tr("Not reachable · click to reconnect")}>
               <Dot size="sm" className="sys-dot" label="offline" />
-              <span className="sys-host">{server ? hubName || "Server" : "Taskdesk"}</span>
+              <span className="sys-host">{server ? hubName || "Server" : "Dreamshift"}</span>
               <span className="bad">offline</span>
             </button>
           </div>
@@ -9182,7 +9182,7 @@ export function App() {
         {switchNote && (
           <div className="disk-warn behind-warn" role="status" data-tip={tr("The key for your vaults moves into the Mac's Secure Enclave, so no other program there can use it: Touch ID once, then confirm on your phone")}>
             <span className="disk-warn-title">{tr("Make your passwords safer on {host}", { host: computerLabel(switchNote.computer) })}</span>
-            <span className="disk-warn-meta">{switchNote.act ? tr("One minute: Touch ID, then confirm on your phone") : tr("Open Taskdesk on {host} to do it", { host: computerLabel(switchNote.computer) })}</span>
+            <span className="disk-warn-meta">{switchNote.act ? tr("One minute: Touch ID, then confirm on your phone") : tr("Open Dreamshift on {host} to do it", { host: computerLabel(switchNote.computer) })}</span>
             {switchNote.act && (
               <Button variant="ghost" size="sm" className="disk-warn-fix" onClick={() => openSwitch(switchNote.computer)} data-tip={tr("Switch now · ⌘K “Security switch”")}>
                 {tr("Start")}
@@ -9192,7 +9192,7 @@ export function App() {
         )}
         {setupShown && !setupTaskOpen && (
           <AppsBox
-            head={!showSetup(setupList) ? null : setupList?.agentTask ? tr("The setup agent is working") : tr("Set up Taskdesk: {n} open", { n: progress(setupList?.items ?? []).open })}
+            head={!showSetup(setupList) ? null : setupList?.agentTask ? tr("The setup agent is working") : tr("Set up Dreamshift: {n} open", { n: progress(setupList?.items ?? []).open })}
             onOpen={openSetupTask}
             rows={appRows}
             onPair={() => setPairOpen(true)}
@@ -9200,7 +9200,7 @@ export function App() {
             onClose={() => {
               setAppsClosed(true);
               setSetupForced(false);
-              record(tr("Hid “Set up Taskdesk”"), () => {
+              record(tr("Hid “Set up Dreamshift”"), () => {
                 setAppsClosed(false);
                 setSetupForced(true);
                 return api.saveSettings({ appsBoxClosed: false });
@@ -9713,7 +9713,7 @@ export function App() {
           <Dot tone="info" />
           <span className="update-text">
             <strong>{tr("Update ready")}</strong>
-            <span>{appUpdate.version ? tr("Taskdesk {version} is applied when the app restarts", { version: appUpdate.version }) : tr("It is applied when the app restarts")}</span>
+            <span>{appUpdate.version ? tr("Dreamshift {version} is applied when the app restarts", { version: appUpdate.version }) : tr("It is applied when the app restarts")}</span>
           </span>
           <Button variant="primary" size="sm" className="update-now" onClick={updateNow} data-tip={tr("Restart the desktop app into the new version · ⇧U")} aria-keyshortcuts={ariaKeys("⇧U")}>
             {tr("Restart now")}
@@ -9855,8 +9855,8 @@ function ChannelPicker({ value, onPick }: { value?: UpdateChannel; onPick: (c: U
 /** One paired computer in Update settings › Your computers: its channel to pick, or why it cannot be picked now. */
 function ComputerChannelRow({ m, onPick, onUpdate, busy }: { m: PairedMacRow; onPick: (c: UpdateChannel) => void; onUpdate: () => void; busy: boolean }) {
   const name = computerLabel(m);
-  if (!m.online) return <SetRow label={name} status={tr("Offline: open Taskdesk there to switch its channel")} />;
-  if (!m.info?.caps?.includes("update-channel")) return <SetRow label={name} status={tr("Taskdesk there is too old to switch its channel from here: update it there first")} />;
+  if (!m.online) return <SetRow label={name} status={tr("Offline: open Dreamshift there to switch its channel")} />;
+  if (!m.info?.caps?.includes("update-channel")) return <SetRow label={name} status={tr("Dreamshift there is too old to switch its channel from here: update it there first")} />;
   const cur = CHANNEL_CHOICES.find((c) => c.id === (m.info?.channel ?? "stable")) ?? CHANNEL_CHOICES[0];
   // Update now on that computer (server/computerupdate.ts): its own install updates, its steps come back here.
   const feed = m.info?.update ?? null;
@@ -9867,7 +9867,7 @@ function ComputerChannelRow({ m, onPick, onUpdate, busy }: { m: PairedMacRow; on
     <SetRow label={name} sub={step ? [step.line, step.detail].filter(Boolean).join(" · ") : tr(cur.tip)}>
       <Segmented as="span" label={tr("Channel of {computer}", { computer: name })} value={cur.id} options={CHANNEL_CHOICES.map((c) => ({ value: c.id, label: tr(c.label), tip: tr(c.tip) }))} onChange={(id) => id !== cur.id && onPick(id)} />
       {m.info?.caps?.includes("update-now") && (
-        <Button size="sm" variant="outline" disabled={busy || running || upToDate} onClick={onUpdate} tip={upToDate ? tr("Taskdesk there is up to date") : tr("Update Taskdesk on {computer} now, to the newest version of its channel", { computer: name })}>
+        <Button size="sm" variant="outline" disabled={busy || running || upToDate} onClick={onUpdate} tip={upToDate ? tr("Dreamshift there is up to date") : tr("Update Dreamshift on {computer} now, to the newest version of its channel", { computer: name })}>
           {running ? tr("Updating…") : upToDate ? tr("Up to date") : tr("Update now")}
         </Button>
       )}
@@ -9879,7 +9879,7 @@ function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerU
   if (!s.installed) {
     return (
       <SetGroup title={tr("Server updates")}>
-        <SetRow label={tr("Not set up yet")} tip={tr("Once as root sets up the update timer; after that every update goes through Taskdesk")}>
+        <SetRow label={tr("Not set up yet")} tip={tr("Once as root sets up the update timer; after that every update goes through Dreamshift")}>
           <code>{UPDATE_COMMAND}</code>
         </SetRow>
       </SetGroup>
@@ -9910,7 +9910,7 @@ function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerU
         </Button>
       </SetRow>
       {s.version?.behind && s.version.behind.commits > 0 && (
-        <SetRow label={tr("Newest")} tip={tr("Compared with the newest Taskdesk on GitHub for this channel")}>
+        <SetRow label={tr("Newest")} tip={tr("Compared with the newest Dreamshift on GitHub for this channel")}>
           <Badge tone={s.version.behind.stale ? "warn" : "ok"}>
             {behindLabel(s.version.behind)}
           </Badge>
@@ -9982,7 +9982,7 @@ function SystemLine({ sys, hosts, fixing, onFix, onHide, server = false, hub = "
           role="alert"
           data-tip={
             sys.saveError
-              ? tr("Taskdesk cannot save ({error}). It keeps everything in memory and tries again every 10 s. Free up space now.", { error: sys.saveError })
+              ? tr("Dreamshift cannot save ({error}). It keeps everything in memory and tries again every 10 s. Free up space now.", { error: sys.saveError })
               : tr("Agents get slow or fail when the disk, memory or CPU is full. An agent can find the cause and free it up.")
           }
         >
@@ -10097,14 +10097,14 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
         : typeof serverAnswer === "number"
           ? { verdict: "ok", title: tr("Live connection lost"), hint: tr("The server answers; the live connection comes back by itself."), at: now, checks: [] }
           : serverAnswer === "none"
-            ? { verdict: "server", title: tr("No connection to the server"), hint: tr("Your internet or the way to the server (the Taskdesk network or a VPN) is down. The desktop app tells which."), at: now, checks: [] }
+            ? { verdict: "server", title: tr("No connection to the server"), hint: tr("Your internet or the way to the server (the Dreamshift network or a VPN) is down. The desktop app tells which."), at: now, checks: [] }
             : null;
   // Always the exact cause: the desktop app's check names it (no internet, DNS, the network off, refused, HTTP …);
   // a browser has only its online flag and the server's own answer (browserNet).
   const shownNet = net ?? browserNet;
   const verdict = shownNet ? shownNet.verdict : "server";
   const offline = !["server", "ok"].includes(verdict);
-  const title = shownNet ? shownNet.title : "Can’t reach the Taskdesk server";
+  const title = shownNet ? shownNet.title : "Can’t reach the Dreamshift server";
   const hint = shownNet ? shownNet.hint : "";
   const left = state.nextAt ? Math.max(0, Math.ceil((state.nextAt - now) / 1000)) : 0;
   return (

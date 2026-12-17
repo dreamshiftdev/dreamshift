@@ -311,7 +311,7 @@ function Env({ task, info, onConnectors }: Omit<PanelProps, 'events'>) {
         <Fact icon={I.folder} label={tr('Folder')} />
         <dd>
           {task.incognito ? (
-            <span title={tr('The agent runs in an empty box: none of your files, memory, connectors or settings, and no Taskdesk tools.')}>{tr('Incognito box')}</span>
+            <span title={tr('The agent runs in an empty box: none of your files, memory, connectors or settings, and no Dreamshift tools.')}>{tr('Incognito box')}</span>
           ) : (
             <span className="pval" title={task.cwd}>
               {tildify(task.cwd)}

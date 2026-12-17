@@ -14,7 +14,7 @@ test("shareLink is the app's deep link", () => {
   assert.equal(shareLink("0123456789abcdef"), "taskdesk://netshare/0123456789abcdef");
 });
 
-test("shareUrlHere: the desktop app on the Taskdesk network opens the share's own origin on its proxy", () => {
+test("shareUrlHere: the desktop app on the Dreamshift network opens the share's own origin on its proxy", () => {
   assert.equal(shareUrlHere("0123456789abcdef", "/", "http://127.0.0.1:23456"), "http://0123456789abcdef.share.localhost:23456/");
   assert.equal(shareUrlHere("0123456789abcdef", "/a?b=1", "http://localhost:5270"), "http://0123456789abcdef.share.localhost:5270/a?b=1");
 });

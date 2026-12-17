@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Taskdesk</title>
+    <title>Dreamshift</title>
     <script>
       // Start while the scripts and styles download. The first live connection still revalidates both
       // to cover changes since these requests. A failed or slow read never blocks that connection.
@@ -65,7 +65,7 @@
     </style>
   </head>
   <body>
-    <div id="root"><div class="boot" data-boot aria-busy="true" aria-label="Loading Taskdesk"><div class="boot-side"><div class="boot-head"><i style="width:92px;height:14px"></i></div><i class="boot-search"></i><div class="boot-rows"><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:74%"></i><i class="meta" style="width:44%"></i></div><i class="time"></i></div><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:58%"></i></div><i class="time"></i></div><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:82%"></i><i class="meta" style="width:48%"></i></div><i class="time"></i></div><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:64%"></i></div><i class="time"></i></div><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:70%"></i><i class="meta" style="width:38%"></i></div><i class="time"></i></div></div><div class="boot-drawers"><i style="width:46%"></i><i style="width:56%"></i><i style="width:42%"></i></div></div><div class="boot-main"><div class="boot-bar"><i style="width:180px;height:15px"></i></div><div class="boot-chat"><div class="boot-user"><i style="width:100%"></i><i style="width:62%"></i></div><div class="boot-agent"><i style="width:96%"></i><i style="width:84%"></i><i style="width:68%"></i><i style="width:38%"></i></div><div class="boot-user short"><i style="width:100%"></i></div><div class="boot-agent"><i style="width:86%"></i><i style="width:58%"></i></div></div></div></div></div>
+    <div id="root"><div class="boot" data-boot aria-busy="true" aria-label="Loading Dreamshift"><div class="boot-side"><div class="boot-head"><i style="width:92px;height:14px"></i></div><i class="boot-search"></i><div class="boot-rows"><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:74%"></i><i class="meta" style="width:44%"></i></div><i class="time"></i></div><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:58%"></i></div><i class="time"></i></div><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:82%"></i><i class="meta" style="width:48%"></i></div><i class="time"></i></div><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:64%"></i></div><i class="time"></i></div><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:70%"></i><i class="meta" style="width:38%"></i></div><i class="time"></i></div></div><div class="boot-drawers"><i style="width:46%"></i><i style="width:56%"></i><i style="width:42%"></i></div></div><div class="boot-main"><div class="boot-bar"><i style="width:180px;height:15px"></i></div><div class="boot-chat"><div class="boot-user"><i style="width:100%"></i><i style="width:62%"></i></div><div class="boot-agent"><i style="width:96%"></i><i style="width:84%"></i><i style="width:68%"></i><i style="width:38%"></i></div><div class="boot-user short"><i style="width:100%"></i></div><div class="boot-agent"><i style="width:86%"></i><i style="width:58%"></i></div></div></div></div></div>
     <script>
       // Boot guard: if the app has not drawn anything after 10 s (a script that failed to load, an old build), load
       // again, at most 5 times in a row; main.tsx clears the count once the app runs.
@@ -77,7 +77,7 @@
           var n = 0;
           try { n = Number(sessionStorage.getItem(KEY)) || 0; sessionStorage.setItem(KEY, String(n + 1)); } catch (e) {}
           if (n < 5) return location.reload();
-          root.innerHTML = '<div style="font:14px -apple-system,sans-serif;color:#645d57;display:grid;place-items:center;height:100vh;text-align:center">Taskdesk could not start.<br><br><button onclick="location.reload()">Try again</button></div>';
+          root.innerHTML = '<div style="font:14px -apple-system,sans-serif;color:#645d57;display:grid;place-items:center;height:100vh;text-align:center">Dreamshift could not start.<br><br><button onclick="location.reload()">Try again</button></div>';
         }, 10000);
       })();
     </script>

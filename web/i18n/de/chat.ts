@@ -118,7 +118,7 @@ export const DE_CHAT: Record<string, string> = {
   'No longer needed': 'Nicht mehr nötig',
   'Approved with your passkey': 'Mit deinem Passkey freigegeben',
   'You replied below': 'Du hast unten geantwortet',
-  'Answered by Taskdesk': 'Von Taskdesk beantwortet',
+  'Answered by Dreamshift': 'Von Dreamshift beantwortet',
   'Show the whole card': 'Ganze Karte zeigen',
   'Answered by {name}': 'Beantwortet von {name}',
   'Fold the card': 'Karte einklappen',
@@ -255,8 +255,8 @@ export const DE_CHAT: Record<string, string> = {
   '{name}’s chat': 'Chat von {name}',
   'Open the chat that started this one': 'Den Chat öffnen, der diesen gestartet hat',
   'started by {title}': 'gestartet von {title}',
-  'Incognito: the agent runs in an empty box. It knows nothing of you, your files, your memory or this server; it has no connectors and no Taskdesk tools.':
-    'Inkognito: der Agent läuft in einer leeren Box. Er weiß nichts über dich, deine Dateien, dein Gedächtnis oder diesen Server; er hat keine Konnektoren und keine Taskdesk-Tools.',
+  'Incognito: the agent runs in an empty box. It knows nothing of you, your files, your memory or this server; it has no connectors and no Dreamshift tools.':
+    'Inkognito: der Agent läuft in einer leeren Box. Er weiß nichts über dich, deine Dateien, dein Gedächtnis oder diesen Server; er hat keine Konnektoren und keine Dreamshift-Tools.',
   'Incognito': 'Inkognito',
   'Show subagents in the details panel · ⌘\\': 'Subagenten im Detailbereich zeigen · ⌘\\',
   '{n} subagent': '{n} Subagent',
@@ -287,8 +287,8 @@ export const DE_CHAT: Record<string, string> = {
     '{provider} hat sein Nutzungslimit erreicht. Wechsle Konto oder Anbieter, dann geht der Chat weiter.',
   'The Claude account hit its usage limit. Switch the account and the chat goes on.':
     'Das Claude-Konto hat sein Nutzungslimit erreicht. Wechsle das Konto, dann geht der Chat weiter.',
-  '{provider} could not finish the turn. Taskdesk goes on when another subscription has room.':
-    '{provider} konnte den Durchgang nicht beenden. Taskdesk macht weiter, sobald ein anderes Abo Luft hat.',
+  '{provider} could not finish the turn. Dreamshift goes on when another subscription has room.':
+    '{provider} konnte den Durchgang nicht beenden. Dreamshift macht weiter, sobald ein anderes Abo Luft hat.',
   '{provider} was removed. Pick another model to go on.': '{provider} wurde entfernt. Wähle ein anderes Modell, um weiterzumachen.',
   'Switched to {name}': 'Gewechselt zu {name}',
   'Switching to {name}…': 'Wechsle zu {name}…',
@@ -310,7 +310,7 @@ export const DE_CHAT: Record<string, string> = {
   'Attach files': 'Dateien anhängen',
   'Compact the chat': 'Chat komprimieren',
   'Stop · X': 'Stoppen · X',
-  'Send the voice message now; Taskdesk writes it down · ↵': 'Sprachnachricht jetzt senden; Taskdesk schreibt sie auf · ↵',
+  'Send the voice message now; Dreamshift writes it down · ↵': 'Sprachnachricht jetzt senden; Dreamshift schreibt sie auf · ↵',
   'Ask · ↵ (⇧↵ new line, esc closes)': 'Fragen · ↵ (⇧↵ neue Zeile, esc schließt)',
   'Answer this card · ↵ (⇧↵ new line, esc closes)': 'Diese Karte beantworten · ↵ (⇧↵ neue Zeile, esc schließt)',
   'Send · ↵ (⇧↵ new line, esc closes)': 'Senden · ↵ (⇧↵ neue Zeile, esc schließt)',
@@ -323,12 +323,12 @@ export const DE_CHAT: Record<string, string> = {
 
   // Open cards (Dock.tsx)
   '{label} + note': '{label} + Notiz',
-  'Taskdesk suggests': 'Taskdesk schlägt vor',
-  'Taskdesk warns': 'Taskdesk warnt',
-  'Report to Taskdesk': 'An Taskdesk melden',
+  'Dreamshift suggests': 'Dreamshift schlägt vor',
+  'Dreamshift warns': 'Dreamshift warnt',
+  'Report to Dreamshift': 'An Dreamshift melden',
   "Only the site's name, the kind of block and which address it came through.": 'Nur der Name der Website, die Art der Sperre und über welche Adresse sie kam.',
-  'Taskdesk suggests · {text}': 'Taskdesk schlägt vor · {text}',
-  'Taskdesk warns · {text}': 'Taskdesk warnt · {text}',
+  'Dreamshift suggests · {text}': 'Dreamshift schlägt vor · {text}',
+  'Dreamshift warns · {text}': 'Dreamshift warnt · {text}',
   'Done · {text}': 'Fertig · {text}',
   'Show card': 'Karte zeigen',
   'Show the whole card · 1': 'Ganze Karte zeigen · 1',
@@ -445,7 +445,7 @@ export const DE_CHAT: Record<string, string> = {
   'area': 'Bereich',
 
   // Voice messages (Voice.tsx)
-  'Voice message: talk, then send at once; Taskdesk writes it down · ⌃⌥R': 'Sprachnachricht: sprechen und gleich senden; Taskdesk schreibt sie auf · ⌃⌥R',
+  'Voice message: talk, then send at once; Dreamshift writes it down · ⌃⌥R': 'Sprachnachricht: sprechen und gleich senden; Dreamshift schreibt sie auf · ⌃⌥R',
   'Record a voice message': 'Sprachnachricht aufnehmen',
   'Recording a voice message': 'Sprachnachricht wird aufgenommen',
   'Delete the recording · esc': 'Aufnahme löschen · esc',
@@ -556,7 +556,7 @@ export const DE_CHAT: Record<string, string> = {
   'Folder not found': 'Ordner nicht gefunden',
   'Where the agent runs · ⇧⌘P': 'Wo der Agent läuft · ⇧⌘P',
   'Model · ⇧⌘M': 'Modell · ⇧⌘M',
-  'Start with this voice message; Taskdesk writes it down · ↵': 'Mit dieser Sprachnachricht starten; Taskdesk schreibt sie auf · ↵',
+  'Start with this voice message; Dreamshift writes it down · ↵': 'Mit dieser Sprachnachricht starten; Dreamshift schreibt sie auf · ↵',
   'Start · ↵': 'Starten · ↵',
   'start': 'starten',
   'new line': 'neue Zeile',
@@ -565,8 +565,8 @@ export const DE_CHAT: Record<string, string> = {
   // Sounds (SoundPick.tsx, sound.ts)
   'Chime': 'Glocke',
   'Knock': 'Klopfen',
-  '“{name}” plays when a chat needs you, and everyone on this Taskdesk can pick it now.':
-    '„{name}“ spielt, wenn ein Chat dich braucht, und alle auf diesem Taskdesk können ihn jetzt wählen.',
+  '“{name}” plays when a chat needs you, and everyone on this Dreamshift can pick it now.':
+    '„{name}“ spielt, wenn ein Chat dich braucht, und alle auf diesem Dreamshift können ihn jetzt wählen.',
   'That file is {size} KB; a sound can be at most {max} KB.': 'Diese Datei hat {size} KB; ein Ton darf höchstens {max} KB haben.',
   'That file is not a sound this app can play (try MP3, WAV or M4A).': 'Diese Datei ist kein Ton, den diese App abspielen kann (versuch MP3, WAV oder M4A).',
   // The working line's friendly words (web/working.ts WORKING_WORDS)
@@ -589,7 +589,7 @@ export const DE_CHAT: Record<string, string> = {
   "{n}h": "{n} Std.",
   "{n}d": "{n} Tg.",
   // A message that did not reach the service (optimistic.ts, unsent.ts)
-  "It did not reach the server (the connection dropped or Taskdesk restarted). Retry sends it again.": "Sie hat den Server nicht erreicht (die Verbindung brach ab oder Taskdesk startete neu). „Nochmal“ sendet sie erneut.",
+  "It did not reach the server (the connection dropped or Dreamshift restarted). Retry sends it again.": "Sie hat den Server nicht erreicht (die Verbindung brach ab oder Dreamshift startete neu). „Nochmal“ sendet sie erneut.",
   "Send it again": "Erneut senden",
   "Edit: back into the reply box": "Bearbeiten: zurück ins Antwortfeld",
   // A past card whose commands never ran (it was answered by a message)
@@ -597,7 +597,7 @@ export const DE_CHAT: Record<string, string> = {
   "{n} of {count} commands not run": "{n} von {count} Befehlen nicht ausgeführt",
   "The card was answered without running this command": "Die Karte wurde beantwortet, ohne diesen Befehl auszuführen",
   // Offline: the reply box keeps its text, nothing is sent
-  "Offline: your reply stays in the box. Send it once Taskdesk is reachable again.": "Offline: Deine Antwort bleibt im Feld. Sende sie, sobald Taskdesk wieder erreichbar ist.",
+  "Offline: your reply stays in the box. Send it once Dreamshift is reachable again.": "Offline: Deine Antwort bleibt im Feld. Sende sie, sobald Dreamshift wieder erreichbar ist.",
   // A chat whose load failed (#1322)
   "The chat did not load": "Der Chat ließ sich nicht laden",
   "Try again": "Erneut versuchen",

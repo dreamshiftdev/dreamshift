@@ -118,7 +118,7 @@ const inFrame = (url: string) => isFilePreview(url) || sharePage(url) || (!inEle
 /** The desktop app shows any http(s) site in a session of its own (electron/main.cjs WEB_PARTITION); an older app
  *  refuses them, so only one that says it can. */
 const webInApp = inElectron && typeof window !== "undefined" && (typeof (window as Window & { taskdeskApp?: { localBrowser?: unknown; webPreview?: unknown } }).taskdeskApp?.localBrowser === "function" || typeof (window as Window & { taskdeskApp?: { webPreview?: unknown } }).taskdeskApp?.webPreview === "function");
-/** Another site (not one of the pages above, not Taskdesk's own). */
+/** Another site (not one of the pages above, not Dreamshift's own). */
 const outsideSite = (url: string) => {
   if (!/^https?:\/\//i.test(url) || PREVIEW_OK.test(url) || inFrame(url)) return false;
   try {
@@ -295,7 +295,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   // Back and Forward stand in it. `jump` is the page a Back or Forward is loading, so its arrival is no new step.
   const hist = useRef<{ list: string[]; at: number; jump: string | null }>({ list: [], at: -1, jump: null });
   const host = useRef<FrameHost | null>(null);
-  // The page has Taskdesk's script (an HTML page; not a PDF or an image): only then can it pick.
+  // The page has Dreamshift's script (an HTML page; not a PDF or an image): only then can it pick.
   const [talks, setTalks] = useState(false);
   const [loading, setLoading] = useState(shown);
   const [signIn, setSignIn] = useState(false);
@@ -544,7 +544,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   const pickRef = useRef({ startPick, stopPick });
   pickRef.current = { startPick, stopPick };
   const togglePick = () => (setMarking(false), run.current ? pickRef.current.stopPick() : void pickRef.current.startPick());
-  // P (App) toggles it on the shown preview; Esc in Taskdesk's own page stops it too (in the page the picker has its own).
+  // P (App) toggles it on the shown preview; Esc in Dreamshift's own page stops it too (in the page the picker has its own).
   useEffect(() => {
     if (hidden || !shown) return;
     const onToggle = () => (run.current ? pickRef.current.stopPick() : void pickRef.current.startPick());
@@ -665,7 +665,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       setFailed(next);
       setFailedDetail("");
     };
-    // Taskdesk's share proxy returns HTTP 502/503/504 on upstream failures: Electron does not
+    // Dreamshift's share proxy returns HTTP 502/503/504 on upstream failures: Electron does not
     // emit did-fail-load for HTTP errors, only did-navigate with httpResponseCode. Show the dead-server state instead
     // of a blank white pane.
     const onNavigate = (e: Event) => {
@@ -730,7 +730,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
 
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
-  // The dev server this page belongs to (the task's .taskdesk/launch.json, server/devservers.ts): Taskdesk starts and
+  // The dev server this page belongs to (the task's .taskdesk/launch.json, server/devservers.ts): Dreamshift starts and
   // restarts it in one click. Looked up again when the page fails or when entering the chat, so a running server counts.
   const [dev, setDev] = useState<DevServer | null>(null);
   const [devBusy, setDevBusy] = useState<"" | "start" | "restart">("");
@@ -1016,7 +1016,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       )}
       {(signIn || account) && (
         <div className="preview-note">
-          {signIn && !desktop && tr("Sign in to claude.ai once here. Taskdesk keeps this sign-in for all artifacts.")}
+          {signIn && !desktop && tr("Sign in to claude.ai once here. Dreamshift keeps this sign-in for all artifacts.")}
           {signIn && desktop && `${tr("This artifact needs a claude.ai sign-in.")} `}
           {account && !signIn && `${tr("Show the artifact with another claude.ai account.")} `}
           <ChromeSignIn

@@ -32,7 +32,7 @@ export function SetupFrame({ phases, later, children }: { phases: Phase[]; later
         <div className="drag-strip" />
         <div className="tour-top wz-top">
           <span className="tour-brand">
-            <TourLogo /> <span className="wz-brand-name">Taskdesk</span>
+            <TourLogo /> <span className="wz-brand-name">Dreamshift</span>
           </span>
           {phases.length > 0 && (
             <ol className="wz-phases" aria-label={tr('Setup steps')}>

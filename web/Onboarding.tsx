@@ -51,7 +51,7 @@ const COMPUTER_YES_LATER = 'Agents can also finish work in desktop apps, not onl
 /** What the setup chat goes through after the tour (the launch screen's chips). */
 // i18n-ignore (English keys, translated where they show)
 const SETUP_TOPICS = ['GitHub', 'Your apps', 'Where agents run', 'Phone app', 'Your preferences'];
-/** How the person uses Taskdesk: everyday work, code, or both (keys 1 and 2). */
+/** How the person uses Dreamshift: everyday work, code, or both (keys 1 and 2). */
 const USES: { id: 'everyday' | 'dev'; key: string; title: string; about: string }[] = [
   // i18n-ignore (English keys, translated where they show)
   { id: 'everyday', key: '1', title: 'Everyday work', about: 'Email, documents, research, websites.' },
@@ -112,7 +112,7 @@ export function Onboarding({
   const answers = flow?.answers ?? {};
   const serverPhase = !!at && at !== END && screenDef(at).phase === 'server';
 
-  // "About you": the name and how Taskdesk is used.
+  // "About you": the name and how Dreamshift is used.
   const [who, setWho] = useState<string | null>(null);
   const [uses, setUses] = useState<{ everyday: boolean; dev: boolean }>({ everyday: false, dev: false });
   // The bring screen: its two parts' controls (sessions first, then this computer's setup on a server).
@@ -478,7 +478,7 @@ export function Onboarding({
         <div className="tour-body">
           {setupFailed && !setup ? (
             <div className="tour-failed" role="alert">
-              <p>{tr('Taskdesk could not check your setup: {error}', { error: setupFailed })}</p>
+              <p>{tr('Dreamshift could not check your setup: {error}', { error: setupFailed })}</p>
               <Button onClick={() => load(true)}>{tr('Try again')}</Button>
             </div>
           ) : (
@@ -514,15 +514,15 @@ export function Onboarding({
             <Label htmlFor="tour-name">{tr('First name')}</Label>
             <Input id="tour-name" autoFocus value={who ?? nameGuess(setup?.name)} onChange={(e) => setWho(e.target.value)} placeholder={tr('First name')} autoComplete="given-name" spellCheck={false} maxLength={40} />
           </div>
-          <p className="wz-sub">{tr('What will you use Taskdesk for? Pick one or both.')}</p>
-          <div className="tour-uses" role="group" aria-label={tr('What will you use Taskdesk for?')}>
+          <p className="wz-sub">{tr('What will you use Dreamshift for? Pick one or both.')}</p>
+          <div className="tour-uses" role="group" aria-label={tr('What will you use Dreamshift for?')}>
             {USES.map((u) => (
               <TourChoice key={u.id} multi on={uses[u.id]} k={u.key} title={tr(u.title)} onPick={() => setUses((v) => ({ ...v, [u.id]: !v[u.id] }))}>
                 {tr(u.about)}
               </TourChoice>
             ))}
           </div>
-          {onMac && inElectron && !server && <p className="tour-note">{tr('When you continue, macOS shows a notice that Taskdesk can run in the background. That is expected: it keeps your agents working while the window is closed.')}</p>}
+          {onMac && inElectron && !server && <p className="tour-note">{tr('When you continue, macOS shows a notice that Dreamshift can run in the background. That is expected: it keeps your agents working while the window is closed.')}</p>}
         </WizardScreen>
       )}
 
@@ -531,7 +531,7 @@ export function Onboarding({
           id={at}
           mascot={say}
           title={ready ? tr('Your AI account is connected') : tr('Connect your AI account')}
-          lede={ready ? tr('That is the one thing Taskdesk needs. Then an agent sets up the rest with you: your apps and the phone.') : tr('Your agents think with an AI subscription you already have. Sign in once; Taskdesk uses it for every chat.')}
+          lede={ready ? tr('That is the one thing Dreamshift needs. Then an agent sets up the rest with you: your apps and the phone.') : tr('Your agents think with an AI subscription you already have. Sign in once; Dreamshift uses it for every chat.')}
           wide={!ready}
           foot={foot}
         >
@@ -682,9 +682,9 @@ function Ready({ first, ready, launching, onStart, onLater, onBack }: { first: s
           </div>
         </div>
         <p className="tour-eyebrow">{tr('You’re ready')}</p>
-        <h1>{first ? tr('Nice work, {name}. Now let’s make Taskdesk yours.', { name: first }) : tr('Nice work. Now let’s make Taskdesk yours.')}</h1>
+        <h1>{first ? tr('Nice work, {name}. Now let’s make Dreamshift yours.', { name: first }) : tr('Nice work. Now let’s make Dreamshift yours.')}</h1>
         {ready ? (
-          <p className="tour-lede">{tr('Finish setting up and customizing Taskdesk with your agent, in a chat: it asks what you work on and walks you through each step. Every step can be skipped.')}</p>
+          <p className="tour-lede">{tr('Finish setting up and customizing Dreamshift with your agent, in a chat: it asks what you work on and walks you through each step. Every step can be skipped.')}</p>
         ) : (
           <p className="tour-lede">{tr('Connect a model first: then your agent finishes the setup with you. The checklist (⇧S) has every step until then.')}</p>
         )}

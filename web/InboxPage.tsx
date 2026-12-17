@@ -4,7 +4,7 @@
 //
 // The Inbox page (docs/inbox.md), like Superhuman: one list of every conversation from every channel (#/inbox, G I);
 // a row opens the whole thread in the middle, with its draft under it, next to that conversation's own session (App.tsx
-// puts its chat on the right). Taskdesk reads the channels itself (server/inboxsync.ts), no agent fills the list. Keys: J/K move, ↵ opens, E archive, H later, / search (inboxsearch.ts), Esc back; in a thread ↵ sends the draft,
+// puts its chat on the right). Dreamshift reads the channels itself (server/inboxsync.ts), no agent fills the list. Keys: J/K move, ↵ opens, E archive, H later, / search (inboxsearch.ts), Esc back; in a thread ↵ sends the draft,
 // R replies to the sender, ↵ replies to all, F forwards (like Superhuman), U marks it unread, A asks the agent about
 // the thread, J/K the next and previous thread. Mail shows as it looks (MailBody.tsx). The rules are in inbox-rules.ts.
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
@@ -947,7 +947,7 @@ function useOffers(): [Offer[] | null, () => void] {
   return [offers, load];
 }
 
-/** One click adds a connector as a channel: Taskdesk reads it at once and every 2 minutes after. */
+/** One click adds a connector as a channel: Dreamshift reads it at once and every 2 minutes after. */
 function Offers({ offers, reload, flash }: { offers: Offer[] | null; reload: () => void; flash: Flash }) {
   const tr = useT();
   const tn = useTN();
@@ -989,21 +989,21 @@ function SetupCard({ flash }: { flash: Flash }) {
     <div className="ib-setup">
       <h2>{tr("Set up your Inbox")}</h2>
       <p className="muted">
-        {tr("Add your mail and Slack. Taskdesk reads them every 2 minutes and keeps each conversation here with its whole thread. Every new message gets its own agent, which writes a reply draft in your style for that channel. You read, edit and press Send.")}
+        {tr("Add your mail and Slack. Dreamshift reads them every 2 minutes and keeps each conversation here with its whole thread. Every new message gets its own agent, which writes a reply draft in your style for that channel. You read, edit and press Send.")}
       </p>
       <Offers offers={offers} reload={reload} flash={flash} />
     </div>
   );
 }
 
-/** When Taskdesk last read a channel, or why it could not. */
+/** When Dreamshift last read a channel, or why it could not. */
 function SyncLine({ s }: { s: InboxSource }) {
   const tr = useT();
   const y = s.sync;
-  if (!s.connector || !["email", "slack"].includes(s.channel)) return <span className="muted">{tr("Not read by Taskdesk (no Gmail or Slack connector)")}</span>;
+  if (!s.connector || !["email", "slack"].includes(s.channel)) return <span className="muted">{tr("Not read by Dreamshift (no Gmail or Slack connector)")}</span>;
   if (!y?.at) return <span className="muted">{tr("Not read yet")}</span>;
   if (y.ok) return <span className="muted">{tr("Read {t} ago", { t: ago(y.at) })}</span>;
-  return <span className="ib-sync-err">{y.unsupported ? tr("Taskdesk cannot read this connector") : tr("Could not read: {error}", { error: y.error ?? tr("failed") })} · {tr("{t} ago", { t: ago(y.at) })}</span>;
+  return <span className="ib-sync-err">{y.unsupported ? tr("Dreamshift cannot read this connector") : tr("Could not read: {error}", { error: y.error ?? tr("failed") })} · {tr("{t} ago", { t: ago(y.at) })}</span>;
 }
 
 // ---------------- Channels and their writing style ----------------
@@ -1152,7 +1152,7 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
       <DraftSettings auto={auto} flash={flash} />
       <SortRules rules={rules} flash={flash} />
       <div className="row ib-sync-row">
-        <span className="muted">{tr("Taskdesk reads your mail and Slack every 2 minutes, with each connector's own sign-in.")}</span>
+        <span className="muted">{tr("Dreamshift reads your mail and Slack every 2 minutes, with each connector's own sign-in.")}</span>
         <span className="ib-sp" />
         <Button busy={syncing} size="sm" disabled={syncing} onClick={syncNow} title={tr("Read every channel now")}>
           <I.refresh /> {syncing ? tr("Reading…") : tr("Sync now")}
@@ -1276,7 +1276,7 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
             {tr("Add")}
           </Button>
         </div>
-        <p className="muted">{tr("Taskdesk reads only Gmail and Slack by itself; a channel added here gets its threads from an agent or your own script through POST /api/inbox/threads.")}</p>
+        <p className="muted">{tr("Dreamshift reads only Gmail and Slack by itself; a channel added here gets its threads from an agent or your own script through POST /api/inbox/threads.")}</p>
         </Disclosure>
       </section>
     </div>

@@ -1,4 +1,4 @@
-// Bot avatars: round Taskdesk-logo ring Bots in onboarding mint by default, with optional pastel colors
+// Bot avatars: round Dreamshift-logo ring Bots in onboarding mint by default, with optional pastel colors
 // editable in Bot settings ("g:smile:<color>" or legacy "g:<glyph>:<color>"). BotFaceEdit opens the picker on hover or focus.
 import type { Expression } from "./botface.ts";
 import { useEffect, useRef, useState, type AnimationEvent, type PointerEvent } from "react";

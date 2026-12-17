@@ -7,7 +7,7 @@ import { t as tr } from './i18n.ts';
 
 /** `avatar`: the address of the person's profile picture (server/avatars.ts), when they have one; else the initial. */
 export type PersonInfo = { id: string; name: string; color?: string; admin: boolean; avatar?: string };
-export type Me = { person: string | null; name?: string; admin?: boolean; avatar?: string; multiplayer: boolean; people?: PersonInfo[]; workingChip?: boolean; /** Managed Taskdesk Cloud account management URL (e.g. https://app.taskdesk.dev). */ cloudUrl?: string };
+export type Me = { person: string | null; name?: string; admin?: boolean; avatar?: string; multiplayer: boolean; people?: PersonInfo[]; workingChip?: boolean; /** Managed Dreamshift Cloud account management URL (e.g. https://app.taskdesk.dev). */ cloudUrl?: string };
 
 const SINGLE: Me = { person: null, multiplayer: false };
 let me: Me = SINGLE;
@@ -146,7 +146,7 @@ export function connectorState(c: KitConnector, keys: string[], now = Date.now()
   }
   if (c.off) return { ok: true, text: tr('Never for agents') };
   if (c.protected) return { ok: true, text: tr('Asks you · sign-in on your phone') };
-  // "Asks you": not registered for sessions (Taskdesk hands it over after the approval), but its sign-in still counts.
+  // "Asks you": not registered for sessions (Dreamshift hands it over after the approval), but its sign-in still counts.
   if (c.asks && c.kind === 'login' && (!c.signedIn || untilText(c.expiresAt, now) === 'expired')) return { ok: false, text: c.signedIn ? tr('Sign-in expired') : tr('Not signed in') };
   if (c.asks) return { ok: true, text: tr('Asks you · on your phone') };
   if (c.state !== 'registered') return { ok: false, text: tr('Not set up') };

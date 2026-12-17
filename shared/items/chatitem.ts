@@ -1,5 +1,5 @@
 // The chat's typed item (shared/contracts/chatitem.schema.json) of one stored event: `toItem(event)`. Pure, never
-// throws, for every event kind Taskdesk ever stored (also old shapes, and the phone's slim events of server/mobile.ts).
+// throws, for every event kind Dreamshift ever stored (also old shapes, and the phone's slim events of server/mobile.ts).
 // The server sends it as the event's `item`, next to the event's older fields (dual-write on the wire); stored events
 // never change on disk. Old events get it on read from what they hold (labels from toolItem/noteItem/stepNote/
 // activityItem, the same rules as the older fields); new events also carry what the engines say where they are made
@@ -221,7 +221,7 @@ function toolEventItem(ev: ItemEvent, o: ToItemOptions): ChatItem {
   }
 }
 
-/** The label fields of a note (status line, error, Taskdesk's message): by key when stored (direct tone/icon lookup,
+/** The label fields of a note (status line, error, Dreamshift's message): by key when stored (direct tone/icon lookup,
  *  no English regex), else English-match backfill (`noteItem`) for old stored events. */
 function noteLabel(ev: ItemEvent) {
   const text = str(ev.text) ?? '';
@@ -264,7 +264,7 @@ function actionOf(x: unknown): Action | undefined {
 }
 
 const AGENT_NOTE_PREFIX = /^\[A note from the agent of the task "([^"]+)"/;
-const AUTOMATION_PREFIX = /^(?:Scheduled run\b|\[Scheduled\b|\[Taskdesk: a scheduled run\b|\[Taskdesk care:|\[Taskdesk Inbox:|Gate\b|Setup with |Inbox\b|Care repair\b|New items in your Inbox\b)/;
+const AUTOMATION_PREFIX = /^(?:Scheduled run\b|\[Scheduled\b|\[Dreamshift: a scheduled run\b|\[Dreamshift care:|\[Dreamshift Inbox:|Gate\b|Setup with |Inbox\b|Care repair\b|New items in your Inbox\b)/;
 
 /** Who made a user message: as stored, else from `by` and known legacy prompt prefixes. */
 export function originOf(ev: ItemEvent): Origin {

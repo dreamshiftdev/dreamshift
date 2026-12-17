@@ -1,5 +1,5 @@
 /* The model picker (web/ModelPicker.tsx): a provider bar of icons on top, the model list (360 px) and the Reasoning
-   column (224 px) below it, a bottom bar; in Taskdesk's own look: a plain surface with our dialog shadow, the picked
+   column (224 px) below it, a bottom bar; in Dreamshift's own look: a plain surface with our dialog shadow, the picked
    provider filled like a sidebar row, our search field, kbd chips and segmented control. */
 .mp {
   --mp-hover: var(--surface-hover);

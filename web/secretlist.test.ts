@@ -4,7 +4,7 @@ import { checkNote, matches, partOf, sortSecrets } from "./secretlist.ts";
 
 const row = (name: string, more: Record<string, unknown> = {}) => ({ name, title: name, service: "taskdesk", usedBy: [] as { kind: "connector"; label: string; to: string }[], ...more });
 
-test("what needs you: a missing key, a failed check, a key Taskdesk cannot open at its level", () => {
+test("what needs you: a missing key, a failed check, a key Dreamshift cannot open at its level", () => {
   assert.equal(partOf(row("A", { missing: true })), "needs");
   assert.equal(partOf(row("B", { check: { ok: false, at: 1 } })), "needs");
   assert.equal(partOf(row("C", { conflict: { at: 1, from: "kit" } })), "needs");

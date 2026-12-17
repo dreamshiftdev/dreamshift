@@ -1,4 +1,4 @@
-// The model picker, built like T3 Code's (MIT; spec in docs) in Taskdesk's look: a bar of provider icons on top with ♥ Favorites, search over every
+// The model picker, built like T3 Code's (MIT; spec in docs) in Dreamshift's look: a bar of provider icons on top with ♥ Favorites, search over every
 // model, ⌘1–⌘9, "Show more", and, docked under the reply box or in New task, the Reasoning column for the picked model
 // and a bottom bar with Speed and Ultracode). One picker for every place that picks a model: the reply box's trigger
 // (ModelTrigger), New task, ⌘K › Model, ⇧A and the Models page. The options per model come from the service

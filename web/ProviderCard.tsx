@@ -1,5 +1,5 @@
 // One card of Settings › AI providers, the same on a computer (AccountSwitch in dialogs.tsx) and on a shared server
-// (ModelsPage.tsx): T3 Code's provider cards (MIT) in Taskdesk's look. A pick area (a click or ↵ uses the provider)
+// (ModelsPage.tsx): T3 Code's provider cards (MIT) in Dreamshift's look. A pick area (a click or ↵ uses the provider)
 // with number, logo, name, badges, the plan or kind, the status and the usage bars; the key hints of the card under
 // the keyboard; a ⋯ menu in the corner with every action and its key; forms (key, cap, edit, sharing) below.
 import { ariaKeys } from './keys.ts';

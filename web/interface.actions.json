@@ -1,5 +1,5 @@
 {
-  "about": "One interface for every Taskdesk app, outside Settings: every action of the chat list, an open chat, its cards, to-dos, the Inbox, Bots, previews, the server browser and New chat, with the apps that have it. The web and desktop app is the basis; a phone does it its own way (a long press, a sheet, a swipe), but the action is there. `on` lists the apps that have it. `why: \"later\"`: it belongs on every app and is still to be built (parity debt). Any other `why` is an exception with the reason an app cannot have it; only Janik approves one (`approved: true`, `false` waits for his decision). `find` is a regular expression for the code that does it, one for every app or one per app (`web`, `ios`, `android`, `*` for the rest): web/interfaceactions.test.ts checks it is found on exactly the apps in `on` (web/, ios/Taskdesk, android/app/src/main), so building a missing piece fails the test until `on` follows. `route` is the API call behind it: an action on a phone must pass the phone listener (server/mobile.ts). The phones keep their lists of ids in InterfaceActions.swift and InterfaceActions.kt, checked against this file. Settings are in web/settings.cases.json and web/settings.actions.json. See .claude/rules/interface-parity.md.",
+  "about": "One interface for every Dreamshift app, outside Settings: every action of the chat list, an open chat, its cards, to-dos, the Inbox, Bots, previews, the server browser and New chat, with the apps that have it. The web and desktop app is the basis; a phone does it its own way (a long press, a sheet, a swipe), but the action is there. `on` lists the apps that have it. `why: \"later\"`: it belongs on every app and is still to be built (parity debt). Any other `why` is an exception with the reason an app cannot have it; only Janik approves one (`approved: true`, `false` waits for his decision). `find` is a regular expression for the code that does it, one for every app or one per app (`web`, `ios`, `android`, `*` for the rest): web/interfaceactions.test.ts checks it is found on exactly the apps in `on` (web/, ios/Taskdesk, android/app/src/main), so building a missing piece fails the test until `on` follows. `route` is the API call behind it: an action on a phone must pass the phone listener (server/mobile.ts). The phones keep their lists of ids in InterfaceActions.swift and InterfaceActions.kt, checked against this file. Settings are in web/settings.cases.json and web/settings.actions.json. See .claude/rules/interface-parity.md.",
   "areas": [
     {"id": "list", "label": "Chat list and views"},
     {"id": "row", "label": "A chat row and its menu"},
@@ -15,7 +15,7 @@
     {"id": "ask", "label": "Question cards"},
     {"id": "done", "label": "Done cards"},
     {"id": "stack", "label": "Decision stacks"},
-    {"id": "proposal", "label": "Taskdesk suggests (proposals)"},
+    {"id": "proposal", "label": "Dreamshift suggests (proposals)"},
     {"id": "approval", "label": "Approval requests"},
     {"id": "limit", "label": "Limit rows"},
     {"id": "peek", "label": "Priority pop-up"},
@@ -201,7 +201,7 @@
     {"id": "proposal.budget", "what": "A higher budget or Bot level: apply or decline", "find": {"web": "budget", "ios": "budget", "android": "budget"}, "on": ["web", "ios", "android"], "area": "proposal"},
     {"id": "proposal.takeover", "what": "Take it over or say no", "find": {"web": "takeover", "ios": "Takeover", "android": "takeover"}, "on": ["web", "ios", "android"], "area": "proposal"},
     {"id": "proposal.bug", "what": "An offered bug report: send, see it first, not now", "find": {"web": "bug-look", "ios": "bug-look", "android": "bug-look"}, "on": ["web", "ios", "android"], "area": "proposal"},
-    {"id": "proposal.tick", "what": "Blocked site: Report to Taskdesk", "find": "card-tick", "route": "POST /api/tasks/x/card-tick", "on": ["web", "ios", "android"], "area": "proposal"},
+    {"id": "proposal.tick", "what": "Blocked site: Report to Dreamshift", "find": "card-tick", "route": "POST /api/tasks/x/card-tick", "on": ["web", "ios", "android"], "area": "proposal"},
     {"id": "proposal.home-ip", "what": "Set up a residential IP opens its settings", "find": {"web": "settings/residential-ip", "ios": "ResidentialIpView", "android": "ResidentialIpPage"}, "route": "GET /api/browser/home-ip", "on": ["web", "ios", "android"], "area": "proposal"},
     {"id": "approval.deny-card", "what": "Deny (X) on the approval card in the chat", "find": {"web": "siteLoginsDeny", "ios": "denyFromCard", "android": "denyFromCard"}, "route": "POST /api/vault/grants/x/deny", "on": ["web", "ios", "android"], "area": "approval"},
     {"id": "approval.deny", "what": "Deny in the approval", "find": {"web": "siteLoginsDeny", "ios": "/deny", "android": "/deny"}, "on": ["web", "ios", "android"], "area": "approval"},

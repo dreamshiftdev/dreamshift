@@ -121,7 +121,7 @@ export function SiteLoginRequests({ taskId, prompts }: { taskId?: string; prompt
     </Button>
   );
   const phoneButton = (id: string) => (
-    <Button size="sm" busy={working === `${id}:phone`} tip={tr("Send your phone a notification that opens this approval (fingerprint or face)")} onClick={() => run(id, () => api.siteLoginsAskPhone(id), tr("Sent to your phone: tap the notification, then Approve (fingerprint or face)."), tr("Your phone did not get it: open Taskdesk on the phone (Settings › Passwords and keys)."), "phone")}>
+    <Button size="sm" busy={working === `${id}:phone`} tip={tr("Send your phone a notification that opens this approval (fingerprint or face)")} onClick={() => run(id, () => api.siteLoginsAskPhone(id), tr("Sent to your phone: tap the notification, then Approve (fingerprint or face)."), tr("Your phone did not get it: open Dreamshift on the phone (Settings › Passwords and keys)."), "phone")}>
       <I.phone /> {tr("Open on phone")}
     </Button>
   );
@@ -223,7 +223,7 @@ export function SiteLoginRequests({ taskId, prompts }: { taskId?: string; prompt
   );
 }
 
-/** Your Chrome (server/chromebridge.ts): the Taskdesk extension from the Chrome Web Store connects with a one-time code
+/** Your Chrome (server/chromebridge.ts): the Dreamshift extension from the Chrome Web Store connects with a one-time code
  *  (its own confirm page asks the person); live tab/claim status; the developer install (onto the paired computer, or a
  *  preconfigured ZIP) stays in the row's menu. */
 function ChromeBridgeRow({ online }: { online: boolean }) {
@@ -359,7 +359,7 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
         <Badge tone={connected ? "ok" : "neutral"}>{badgeText}</Badge>
         {!connected && storeUrl && (
           <UiButton asChild variant="outline" size="sm" className={buttonClass("outline", "sm")}>
-            <a href={storeUrl} target="_blank" rel="noreferrer" data-tip={tr(st?.storeChannel === "beta" ? "Install Taskdesk Beta from the Chrome Web Store: this server is on the beta channel, so it gets new versions first" : "Install the Taskdesk extension from the Chrome Web Store")}>
+            <a href={storeUrl} target="_blank" rel="noreferrer" data-tip={tr(st?.storeChannel === "beta" ? "Install Dreamshift Beta from the Chrome Web Store: this server is on the beta channel, so it gets new versions first" : "Install the Dreamshift extension from the Chrome Web Store")}>
               {tr("Add to Chrome")}
             </a>
           </UiButton>
@@ -374,7 +374,7 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
       </div>
       {connected && st?.legacyExtension && (
         <div className="mrow-note">
-          {tr("Taskdesk for Chrome moved to a new Chrome Web Store listing. This one gets no more updates: install the new one, then connect it and remove the old one in chrome://extensions.")}{" "}
+          {tr("Dreamshift for Chrome moved to a new Chrome Web Store listing. This one gets no more updates: install the new one, then connect it and remove the old one in chrome://extensions.")}{" "}
           <a href={storeUrl || "https://chromewebstore.google.com/detail/ljjadddbmdjmcoiiekinpfhlcpadgmeh"} target="_blank" rel="noreferrer">{tr("Open the new listing")}</a>
         </div>
       )}
@@ -387,10 +387,10 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
         <div className="mrow-note">
           <div>
             {tr(offer.opened
-              ? "Confirm in the Chrome tab that opened. No tab? Click the Taskdesk button in Chrome's toolbar and paste this code (valid 10 minutes, once):"
+              ? "Confirm in the Chrome tab that opened. No tab? Click the Dreamshift button in Chrome's toolbar and paste this code (valid 10 minutes, once):"
               : storeUrl
-                ? "Click the Taskdesk button in Chrome's toolbar and paste this code (valid 10 minutes, once):"
-                : "Install the Taskdesk extension, click its button in Chrome's toolbar and paste this code (valid 10 minutes, once):")}
+                ? "Click the Dreamshift button in Chrome's toolbar and paste this code (valid 10 minutes, once):"
+                : "Install the Dreamshift extension, click its button in Chrome's toolbar and paste this code (valid 10 minutes, once):")}
           </div>
           <div className="cmd-box" style={{ marginTop: 6 }}>
             <code>{offer.pasteCode}</code>
@@ -448,7 +448,7 @@ export function MacLogins() {
   const tip = p.mac
     ? `${tr("Unlock on {host} approves logins on request · key {code}", { host: computerLabel(p.mac), code: p.mac.code })}${missing.length ? ` · ${tr("not yet for {names} (run the setup again)", { names: missing.map((v) => v.name).join(", ") })}` : ""}`
     : p.macToAdd
-      ? tr("Open Taskdesk on your phone (Settings › Your computer) and confirm with your fingerprint or face")
+      ? tr("Open Dreamshift on your phone (Settings › Your computer) and confirm with your fingerprint or face")
       : tr("Link the phone app with this computer (Settings › Your computer): then approving on this computer works too");
   return (
     <div className="mrow" data-tip={tip}>
@@ -722,7 +722,7 @@ function MacGuard({ guard, online }: { guard: MacGuardState | null; online: bool
         </div>
         {busy && busy !== "window" && <div className="mrow-note">{tr("Confirm on your computer (fingerprint, face or password)…")}</div>}
         {error && <div className="mrow-note bad">{error}</div>}
-        {guard && online && !guard.setOnMac && <div className="mrow-note">{tr("Update Taskdesk on your computer to switch the guard there.")}</div>}
+        {guard && online && !guard.setOnMac && <div className="mrow-note">{tr("Update Dreamshift on your computer to switch the guard there.")}</div>}
       </div>
       {guard?.on && can && guard.setWindow && (
         <SetRow label={tr("One approval on the computer lasts")} tip={tr("The Touch ID sheet on your computer says this time, so you see what you approve")}>
@@ -796,8 +796,8 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
   const waiting = real ? (real.pendingList ?? (real.pending ? [real.pending] : [])).filter((p) => p.id !== over.pendingGone) : [];
   const refused = real ? (real.refused ?? []).filter((p) => p.id !== over.refusedGone) : [];
   const s = real && { ...real, paired: rows[0] ?? null, online: rows.some((m) => m.online) };
-  // Every desktop pairs the same way: the Taskdesk app (Mac: its local service; Windows, Linux: the desktop app).
-  const pairHint = tr(clientOs() === "mac" ? "Open Taskdesk on this Mac with this server set: it asks here once." : clientOs() === "windows" || clientOs() === "linux" ? "Keep the Taskdesk desktop app open on this computer with this server set: it asks here once." : "Open the Taskdesk app on your computer (Mac, Windows or Linux) with this server set: it asks here once.");
+  // Every desktop pairs the same way: the Dreamshift app (Mac: its local service; Windows, Linux: the desktop app).
+  const pairHint = tr(clientOs() === "mac" ? "Open Dreamshift on this Mac with this server set: it asks here once." : clientOs() === "windows" || clientOs() === "linux" ? "Keep the Dreamshift desktop app open on this computer with this server set: it asks here once." : "Open the Dreamshift app on your computer (Mac, Windows or Linux) with this server set: it asks here once.");
   // The paired computer by its platform ("Run on my Mac"), "computer" while none is paired.
   const cw = computerName(rows.length ? (rows.find((m) => m.primary) ?? rows[0]).platform ?? "mac" : null);
   // The computer's word in the shown language ("Mac", "PC", "Computer").
@@ -828,7 +828,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
         {error && <Notice tone="danger" inline>{error}</Notice>}
         {mac?.side === "mac" && (
           <div className="mgroup">
-            <div className="mrow set-row" data-tip={tr("Trust it and see the log in Taskdesk on the server")}>
+            <div className="mrow set-row" data-tip={tr("Trust it and see the log in Dreamshift on the server")}>
               <span className="set-label">{tr("Channel to {server}", { server: mac.agent.server ?? tr("a server") })}</span>
               <Badge tone={mac.agent.state === "connected" ? "ok" : "neutral"}>{mac.agent.state === "waiting-for-ok" ? tr("Waiting for your OK on the server") : tr(mac.agent.state)}</Badge>
             </div>
@@ -882,7 +882,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
                 </div>
               )}
               {rows.map((m) => (
-                <div className="mrow" key={m.id} data-tip={`${tr("Agents run a command on your computer only when it concerns that machine; the computer connects by itself while Taskdesk runs on it")}${rows.length > 1 ? ` · ${tr(m.primary ? "Default: agents use it when they name no computer" : "Agents use it when they name it")}` : ""}`}>
+                <div className="mrow" key={m.id} data-tip={`${tr("Agents run a command on your computer only when it concerns that machine; the computer connects by itself while Dreamshift runs on it")}${rows.length > 1 ? ` · ${tr(m.primary ? "Default: agents use it when they name no computer" : "Agents use it when they name it")}` : ""}`}>
                   <div className="mrow-main">
                     {/* The dot says online or offline (its tooltip since when); the platform's icon before the name; on the
                         right a star for the default computer and its CPU in use, in fixed columns (the tooltip says it). */}

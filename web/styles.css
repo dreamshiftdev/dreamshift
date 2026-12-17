@@ -1,4 +1,4 @@
-/* Taskdesk: Claude Code desktop layout with our own design tokens.
+/* Dreamshift: Claude Code desktop layout with our own design tokens.
    Black primary, green only for live, red only for failures, shadows only for raised cards. */
 /* The tokens (colors, type scale, radii, layers, motion) are generated: design/tokens.json → web/tokens.css. */
 
@@ -949,7 +949,7 @@ div.out-row { cursor: default; }
 .disk-warn-fix:hover:not(:disabled) { background: var(--danger); color: var(--surface); }
 .disk-warn-fix:disabled { opacity: 0.6; cursor: default; }
 
-/* ⇧B: the server browser (live view) and the Mac's Taskdesk Chrome dialog */
+/* ⇧B: the server browser (live view) and the Mac's Dreamshift Chrome dialog */
 .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .browser-pane { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: var(--bg); padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 /* Closed (parked, kept connected for an instant ⇧B): its display: flex must not undo the hidden attribute. */
@@ -1399,7 +1399,7 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .dock-todos .todo { align-items: center; }
 .dock-todos .todo-text { flex: 1; min-width: 0; }
 .dock-card.proposal { padding: 14px 16px; gap: 8px; }
-/* "Taskdesk suggests" (DockProposal): icon + label + question, one line of context, then the buttons. */
+/* "Dreamshift suggests" (DockProposal): icon + label + question, one line of context, then the buttons. */
 .dock-suggest { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
 .dock-suggest-icon { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-sm); background: var(--info-soft); color: var(--info); }
 .dock-suggest-icon svg { width: 16px; height: 16px; }
@@ -2249,7 +2249,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bots-side { display: flex; flex-direction: column; gap: 1px; max-height: 38vh; overflow-y: auto; padding: 0 10px 4px; overflow-x: hidden; }
 .bots-side.folded { overflow: visible; }
 
-/* "Star Taskdesk on GitHub" next to Sign in to GitHub (StarTick in StarPrompt.tsx). */
+/* "Star Dreamshift on GitHub" next to Sign in to GitHub (StarTick in StarPrompt.tsx). */
 .star-tick { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-xs); color: var(--ink-muted); cursor: pointer; user-select: none; margin-right: 6px; }
 .star-tick label { font: inherit; font-weight: 400; color: inherit; cursor: pointer; }
 
@@ -2269,7 +2269,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .peek-acts input { flex: 1; min-width: 0; height: var(--control-h-sm); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); outline: none; }
 .peek-acts input:focus { border-color: var(--prio); }
 .peek-stack { position: absolute; left: 10px; right: 10px; bottom: -6px; z-index: -1; height: 12px; border-radius: 0 0 14px 14px; background: var(--surface); box-shadow: var(--shadow-card); }
-/* Settings › Passwords and keys: Taskdesk's own vaults (PasswordVaults.tsx). */
+/* Settings › Passwords and keys: Dreamshift's own vaults (PasswordVaults.tsx). */
 .pw-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; }
 .pw-actions input.plain { flex: 1 1 200px; min-width: 0; }
 .pw-form { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); }

@@ -10,7 +10,7 @@ import { Avatar } from './Team.tsx';
 import { personColor } from './team.ts';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from './components/ui/dropdown-menu.tsx';
 
-export const DOCS_URL = 'https://taskdesk.dev/docs/';
+export const DOCS_URL = 'https://dreamshift.dev/docs/';
 
 export function AccountRow({ person, name, admin, connected, lang, cloudUrl, onLanguage, onSettings, onModels, onShortcuts, onTour, onReport, onSignOut }: {
   /** The person's id on a shared server; null for a single person (then the avatar shows the name's initial). */
@@ -19,7 +19,7 @@ export function AccountRow({ person, name, admin, connected, lang, cloudUrl, onL
   admin: boolean;
   connected: boolean;
   lang: Lang;
-  /** Managed Taskdesk Cloud account URL (e.g. https://app.taskdesk.dev) when running on a managed server. */
+  /** Managed Dreamshift Cloud account URL (e.g. https://app.taskdesk.dev) when running on a managed server. */
   cloudUrl?: string;
   onLanguage: (lang: Lang) => void;
   onSettings: () => void;

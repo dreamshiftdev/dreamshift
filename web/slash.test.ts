@@ -19,7 +19,7 @@ test("the session's list: terminal commands, names with a space and repeats are 
   assert.deepEqual(session.map((c) => c.name), ["compact", "review", "deploy", "plugin:skill"]);
 });
 
-test("the menu: Taskdesk's buttons first, then the session's commands A-Z; defaults before a session", () => {
+test("the menu: Dreamshift's buttons first, then the session's commands A-Z; defaults before a session", () => {
   const list = slashList(session);
   assert.equal(list[0].name, "compact");
   assert.ok(list.some((s) => s.name === "clear"));
@@ -44,7 +44,7 @@ test("typing: only '/' and a name opens the menu; matches by name start, alias, 
   assert.ok(!matchSlash("re", list).some((s) => s.name === "usage"));
 });
 
-test("sending: a mapped command runs in Taskdesk; /compact with instructions and other commands go to the agent", () => {
+test("sending: a mapped command runs in Dreamshift; /compact with instructions and other commands go to the agent", () => {
   const list = slashList(session);
   assert.deepEqual(parseSlash("/review 123"), { name: "review", args: "123" });
   assert.equal(parseSlash("no command"), null);

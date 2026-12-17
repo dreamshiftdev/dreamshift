@@ -9,7 +9,7 @@
 //   Behind it the history starts empty.
 // - An edge with `connect` leaves this page: the desktop app opens the server, and its own page goes on at P0 with the
 //   server phase ticked (`onServer`).
-// The screen ids are readable names; the concept's codes (S1…S9, J1, P0…P7) are in `code`. (L1, "Install what Taskdesk
+// The screen ids are readable names; the concept's codes (S1…S9, J1, P0…P7) are in `code`. (L1, "Install what Dreamshift
 // needs", is gone: Claude Code installs on P2 when the person picks Claude, the GitHub CLI on P3.)
 
 export type ScreenId =
@@ -41,7 +41,7 @@ export type PhaseId = 'server' | 'you' | 'ai' | 'extras' | 'start';
 export type Ctx = {
   /** The desktop app can set a server up here (its setup calls are there): the server phase is shown. */
   app: boolean;
-  /** This page belongs to a Taskdesk server (setup mode 'server'): the server phase is done. */
+  /** This page belongs to a Dreamshift server (setup mode 'server'): the server phase is done. */
   onServer: boolean;
   /** "Only on this computer" exists: the desktop app has a service of its own (not the Windows start page). */
   canLocal: boolean;
@@ -64,9 +64,9 @@ export function menuTourContext(mac: boolean, onServer: boolean): Ctx {
 export type Answers = {
   /** S1: rent a new server, use a server the person already has, or only this computer. */
   where?: 'rent' | 'existing' | 'local';
-  /** S2b: on an existing server, whether Taskdesk needs to be installed or is already running. */
+  /** S2b: on an existing server, whether Dreamshift needs to be installed or is already running. */
   ownServer?: 'install' | 'invite';
-  /** S2: one of the hosting companies Taskdesk rents a server at (`RENT`), or 'other'. */
+  /** S2: one of the hosting companies Dreamshift rents a server at (`RENT`), or 'other'. */
   host?: string;
   /** S3: "Create the server by hand instead". */
   byHand?: boolean;
@@ -80,7 +80,7 @@ export type Answers = {
   computerUse?: boolean;
 };
 
-/** The hosting companies Taskdesk rents a server at with the person's API key (electron/cloudcreate.cjs), S2's list. */
+/** The hosting companies Dreamshift rents a server at with the person's API key (electron/cloudcreate.cjs), S2's list. */
 export const RENT = ['hetzner', 'digitalocean', 'vultr', 'linode'] as const;
 /** S2's recommended hosting company for a time zone. Hetzner is the cheapest in Europe, but its servers outside
  *  Europe cost several times more since its June 2026 prices (4 CPUs / 8 GB: about €8.49 in Germany, €62.49 in the US),
@@ -92,7 +92,7 @@ export function recommendedHost(tz: string | null | undefined): (typeof RENT)[nu
 export function inEurope(tz: string | null | undefined): boolean {
   return /^Europe\//.test(tz ?? '') || /^Atlantic\/(Canary|Madeira|Azores|Faroe|Reykjavik)$/.test(tz ?? '');
 }
-/** Hostinger: Taskdesk sets up a VPS bought there with its API key (its API sells none): a link on its S7. */
+/** Hostinger: Dreamshift sets up a VPS bought there with its API key (its API sells none): a link on its S7. */
 export const KEY_SETUP = ['hostinger'] as const;
 
 type Edge = {
@@ -145,12 +145,12 @@ export const SCREENS: readonly ScreenDef[] = [
     id: 'own-server',
     code: 'S2b',
     phase: 'server',
-    title: 'Is Taskdesk already on your server?', // i18n-ignore
+    title: 'Is Dreamshift already on your server?', // i18n-ignore
     primary: 'Continue',
     shown: (c) => c.app && !c.onServer,
     next: [
-      { to: 'command', when: (_, a) => (a.ownServer ?? 'install') === 'install', via: 'Taskdesk is not on it yet' },
-      { to: 'invite', when: (_, a) => a.ownServer === 'invite', via: 'Taskdesk is already on it' },
+      { to: 'command', when: (_, a) => (a.ownServer ?? 'install') === 'install', via: 'Dreamshift is not on it yet' },
+      { to: 'invite', when: (_, a) => a.ownServer === 'invite', via: 'Dreamshift is already on it' },
     ],
     choices: () => [{ ownServer: 'install' }, { ownServer: 'invite' }],
   },
@@ -326,7 +326,7 @@ export const SCREENS: readonly ScreenDef[] = [
     id: 'intro',
     code: 'P7',
     phase: 'start',
-    title: 'Now let’s make Taskdesk yours', // i18n-ignore
+    title: 'Now let’s make Dreamshift yours', // i18n-ignore
     primary: 'Start setup with my agent',
     next: [{ to: END, via: 'Start setup with my agent' }],
   },
@@ -567,7 +567,7 @@ const SHOWN_DOC: Partial<Record<ScreenId, string>> = {
   progress: 'in the desktop app before it has a server',
   invite: 'in the desktop app before it has a server',
   practice: 'where there is a keyboard (not in the iPhone and Android apps)',
-  github: 'when the person also uses Taskdesk for code (P1)',
+  github: 'when the person also uses Dreamshift for code (P1)',
   bring: 'when there is something to bring: sessions of Claude Code, Codex or Antigravity, or on a server this computer’s setup',
   computer: 'in the desktop app (a Mac on its own service, or any desktop app on a server)',
   access: 'in the Mac app on its own service, after a yes on P5',
@@ -601,7 +601,7 @@ export const PHONE_WHY_KEYS = Object.keys(PHONE_WHY).map((k) => k.split(':')[0])
 export const WORDS: Record<ScreenId | 'common', string[]> = {
   common: ['Back', 'Continue'],
   where: ['Set up a new server for me', 'I already have a server'],
-  'own-server': ['Taskdesk is not on the server yet', 'Default', 'Taskdesk is already installed on my server'],
+  'own-server': ['Dreamshift is not on the server yet', 'Default', 'Dreamshift is already installed on my server'],
   host: ['Another hosting company'],
   'host-key': ['API key', 'Create the server by hand instead'],
   'host-plan': ['Location', 'Size'],
@@ -612,7 +612,7 @@ export const WORDS: Record<ScreenId | 'common', string[]> = {
   progress: ['Start over'],
   invite: ['Invite link'],
   practice: [],
-  hello: ['First name', 'What will you use Taskdesk for? Pick one or both.', 'Everyday work', 'Also for code'],
+  hello: ['First name', 'What will you use Dreamshift for? Pick one or both.', 'Everyday work', 'Also for code'],
   model: ['Claude', 'ChatGPT', 'Google Gemini', 'Sign in with ChatGPT', 'Sign in with Google'],
   github: ['Skip for now'],
   bring: [],
