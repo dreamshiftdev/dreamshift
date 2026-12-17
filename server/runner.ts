@@ -1766,6 +1766,8 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
       }
       run.mode = mode;
       const hadCard = !!(run.outcome.ask || run.outcome.done);
+      // A scheduled run that put up no card of its own is at work, not lingering after one.
+      const atWork = scheduledRuns.has(taskId) && !openAsks(taskId).some((a) => a.at >= (getTask(taskId)?.turnStartedAt ?? 0));
       let note = '';
       if (by !== 'orchestrator') {
         // The person answered (or the commands of a card all ran): that question is answered. A system message
@@ -1802,7 +1804,7 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
           // A non-Claude engine (Antigravity, Codex, ACP, Loop) already showed a card (`ask_user` / `report_done`)
           // and is only lingering to finish its post-card turn. When the person answers, end that lingering turn
           // immediately so the answer starts the next turn right away instead of sitting "Queued" with "Send now".
-          if (betweenTurns && now === run && (hadCard || !!note) && (by === 'person' || !!askId) && !now.sendNow && !isStopped(now)) {
+          if (betweenTurns && now === run && (hadCard || (!!note && !atWork)) && (by === 'person' || !!askId) && !now.sendNow && !isStopped(now)) {
             now.sendNow = true;
             for (const id of ids) patchEvent(taskId, id, { queued: false, sendingNow: false });
             now.abort.abort();
@@ -3700,6 +3702,7 @@ async function runCodex(task: Task, run: Run, provider: Provider, message: strin
 function replayCodexOutcome(outcome: TurnOutcome, e: CodexTurnEvent) {
   if (e.type === 'turn.started') outcome.codexStarted = true;
   if (e.type !== 'thread.started') outcome.read = true;
+  if (e.type === 'turn.completed') outcome.error = outcome.limit = null;
   if (e.type === 'error' || e.type === 'turn.failed') codexStreamFailure(outcome, e.type === 'error' ? e.message : e.error.message);
   if (e.type === 'item.completed' && e.item.type === 'error' && CODEX_SIGNED_OUT.test(e.item.message)) outcome.codexSignedOut = true;
 }
@@ -4074,6 +4077,7 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
     if (live) showThought(live, e.item_id, toolEvents);
     return;
   }
+  if (e.type === 'turn.completed') outcome.error = outcome.limit = null;
   if (e.type !== 'item.started' && e.type !== 'item.updated' && e.type !== 'item.completed') return;
   const item = e.item;
   const done = e.type === 'item.completed';
@@ -4969,13 +4973,16 @@ export function commandEnded(m: unknown): string | null {
   return c.state === 'completed' || c.state === 'cancelled' ? c.command_uuid : null;
 }
 
+/** The note a Send now puts in front of the first message that goes now (sendNowNote). */
+const SEND_NOW_NOTE = /^\[Taskdesk: [^\]]* stopped your current step to send this now\.[^\]]*\]\n\n/;
+
 /**
  * Claude Code finished a message without reading it (no replay came for it): it dropped it. Before, it stayed unread for
  * good, so the session never closed and the task showed Working with nothing running. A message whose hook did not
  * answer (Taskdesk's own, during a restart) goes in once more; one a hook blocked, or a second drop, is left out with a
  * note in the chat. Returns true when the inbox changed.
  */
-export function promptDropped(taskId: string, run: Pick<Run, 'inbox' | 'promptBlocked' | 'resent' | 'cancelling'>, uuid: string): boolean {
+export function promptDropped(taskId: string, run: Pick<Run, 'inbox' | 'promptBlocked' | 'resent' | 'cancelling' | 'sendNow'>, uuid: string): boolean {
   const block = run.promptBlocked;
   // A message the CLI read is acknowledged before it ends; only one it dropped is still unread here.
   if (!run.inbox.unread.has(uuid)) return false;
@@ -4985,6 +4992,17 @@ export function promptDropped(taskId: string, run: Pick<Run, 'inbox' | 'promptBl
   run.promptBlocked = null;
   const p = run.inbox.dropped(uuid);
   if (!p) return false;
+  // A Send now stops the step: its interrupt cancels what Claude Code had not started on yet, often the turn's own
+  // first message (Send now on a second message while the session was still starting). No hook refused it: it was
+  // sent before the messages that go now, so it goes first in the next turn, without a note.
+  if (run.sendNow && !block) {
+    for (const id of p.evIds) patchEvent(taskId, id, { queued: true, sendingNow: true });
+    const late = run.inbox.late;
+    const head = late[0] ? SEND_NOW_NOTE.exec(late[0].text) : null;
+    if (head) late[0] = { ...late[0], text: late[0].text.slice(head[0].length) };
+    late.unshift(head ? { ...p, text: head[0] + p.text } : p);
+    return true;
+  }
   run.resent ??= new Set();
   const again = !!block?.noVerdict && !p.evIds.some((id) => run.resent!.has(id));
   if (again) {
@@ -5425,7 +5443,10 @@ async function settleTurn(taskId: string, run: Run) {
   // a session that fails before it reads anything (Claude Code missing, the run-as wrapper refusing) would start
   // again and again.
   // After "Send now" only the messages sent now start the turn; the ones queued after them stay queued in it.
-  const pending = sentNow && !outcome.aborted ? [...run.inbox.late] : run.inbox.left();
+  // A fresh run reads no held message (Task.unread): one that came while it failed and ran again goes in now.
+  const held = run.fresh && !outcome.error && !outcome.limit && !outcome.aborted ? heldMessages(taskId) : [];
+  if (held.length) updateTask(taskId, { unread: [] });
+  const pending = [...held, ...(sentNow && !outcome.aborted ? run.inbox.late : run.inbox.left())];
   const queuedLater = sentNow && !outcome.aborted ? [...run.inbox.held, ...run.inbox.unread.values()] : [];
   // After an error, a message counts as delivered only when the engine confirmed it read it (outcome.read, the CLI's
   // acknowledgement). Every other one waits in Task.unread, "Queued", and the next turn of any engine (the crash
@@ -7438,6 +7459,13 @@ export function recover() {
     }
   for (const t of listTasks()) {
     if (voiced.has(t.id) && !t.busy) continue;
+    if (neverStarted(t) && t.ownerFrom) {
+      // Moved to another person (handover.ts), with no turn or session since: it ran for its old owner before, so it is no
+      // new task, and its first prompt (theirs) must not go again. It waits for its new owner.
+      addEvent(t.id, { kind: 'status', text: `Taskdesk restarted before this task went on after ${getPerson(t.ownerFrom.person)?.name ?? t.ownerFrom.person} handed it over, so it waits for you. Check where it stopped and continue.` });
+      updateTask(t.id, { status: 'input', pending: 'stopped' });
+      continue;
+    }
     if (neverStarted(t) && !t.prompt.trim()) {
       // A new task from a voice message whose text was not ready yet when the service stopped.
       addEvent(t.id, { kind: 'status', text: 'Taskdesk restarted before this voice message reached the agent. Send it again.' });
@@ -7535,6 +7563,11 @@ function reattachable(t: Task, snap: RelaySnap): boolean {
 
 /** After a restart: the task's session ended with the old service; a new turn resumes it with a note. */
 function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
+  // On a computer the service ends together with its sessions (no drain: server/index.ts), so a message Claude Code
+  // still held in its queue never reached the agent; only its chat row, still "Queued", is left. It waits in Task.unread
+  // like one a failed turn did not read (#3033), and the turn below reads it first.
+  const unsent = unsentLoopMessage(t);
+  if (!isServer()) keepUnread(t.id, notRead(t, waiting, unsent?.id));
   // They go along with the restart's own message below, so their chat rows are not queued any more.
   for (const q of waiting) for (const id of q.evIds ?? []) patchEvent(t.id, id, { queued: false, sendingNow: false });
   const queued = waiting.map((q) => q.text);
@@ -7544,7 +7577,6 @@ function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
   // A busy task was in a turn, also when it already asked the person and kept working: it goes on where it stopped.
   if (t.status === 'archived') return;
   const note = `The Taskdesk service restarted while you were working. Check where you stopped and continue.${stillOpen(t.id)}`;
-  const unsent = unsentLoopMessage(t);
   void stale.then(() => {
     // The agent never got the message that started the turn: it gets that message now, not the note.
     if (unsent) void deliver(t, unsent, unsent.text, unsent.text + whileWorked(t, queued), unsent.mode ?? 'continue', 'person', undefined, unsent.person ?? null, {});
@@ -7554,6 +7586,16 @@ function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
     // Its open question still waits for the person: keep the task under Needs input while it works.
     if (asked) updateTask(t.id, { status: 'input', pending: 'ask' });
   });
+}
+
+/** The person's messages whose chat rows still say "Queued" after a restart, with no list holding them (`waiting`,
+ *  Task.unread): the session that had them ended with the old service. An Explain click (or a question on a card)
+ *  carries a note the row does not keep, and a voice message whose text is not ready goes out by itself (resumeVoice). */
+export function notRead(t: Task, waiting: Task['queue'], unsentId?: string): Pushed[] {
+  const held = new Set([...waiting, ...(t.unread ?? [])].flatMap((q) => q.evIds ?? []));
+  return getEvents(t.id)
+    .filter((e): e is Extract<ChatEvent, { kind: 'user' }> => e.kind === 'user' && !!e.queued && e.by === 'person' && !e.explain && e.voice?.state !== 'pending' && e.id !== unsentId && !held.has(e.id))
+    .map((e) => ({ text: e.text, evIds: [e.id] }));
 }
 
 /**

@@ -44,7 +44,7 @@
       "Key.MetaLeft"
     ],
     "decision": "Main interface review 2026-12-16, exc-palette / search.palette",
-    "review": "2026-12-16: TaskListView adds a hardware-keyboard tab shortcut for Inbox; the phones still have no command palette and expose Inbox actions directly in the UI."
+    "review": "2026-12-16: TaskListView adds a hardware-keyboard tab shortcut for Inbox; the phones still have no command palette and expose Inbox actions directly in the UI. #3809 restores keyboard focus in stacked desktop dialogs without adding commands or changing phone controls."
   },
   "interface.chat.share": {
     "on": [

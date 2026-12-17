@@ -882,6 +882,9 @@ data class ChatEvent(
     val otherAgents: List<String> = emptyList(),
     val actual: Breakdown? = null,
     val plansPending: Boolean = false,
+    /** The vendors whose plans are still being read (server routes/usage.ts `plansLoading`): their subscriptions are
+     *  missing from this answer, so their rows, the totals and the paid splits show as loading. */
+    val plansLoading: List<String> = emptyList(),
 ) {
     @Serializable data class Breakdown(val perDay: List<Day>, val perPerson: List<Share>, val perTask: List<Share>)
 
