@@ -7,7 +7,7 @@ import { ChatGraph, useChatGraph } from "./BotGoal.tsx";
 import { botAlertOf, BotFace, followBotPointer, stopBotPointer } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { splitForRestore } from "./restore.ts";
-import { dropRef, goneRefs, imageRef, insertRef, refParts, splitAttachments } from "./imagerefs.ts";
+import { dropRef, goneRefs, imageRef, insertRef, keepMessage, refParts, splitAttachments } from "./imagerefs.ts";
 import { DictationState, HoldBar, useDictationBox, useHoldMark, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceRetryKey } from "./Voice.tsx";
 import { around, dictate, takeWorking, type Dictated } from "./voicetext.ts";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
@@ -2227,11 +2227,7 @@ export function Chat(props: {
     if (props.onFork) return props.onFork(eventId);
     try {
       const r = await api.fork(task.id, eventId);
-      try {
-        localStorage.setItem(`draft:${r.newTaskId}`, r.text);
-      } catch {
-        // storage blocked
-      }
+      keepMessage(r.newTaskId, r.text);
       flashNote(tr("Forked into a new chat"));
       // The new task reaches the list over the socket; open it as soon as it is there.
       let tries = 0;

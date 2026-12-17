@@ -24,6 +24,7 @@ import {
   type Task,
 } from "./api.ts";
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
+import { keepMessage } from "./imagerefs.ts";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
 import { chatOf as storedChat, hasChat, liveEvent, loadedChats, olderOf, partStart, setChat as storeChat, setOlder, updateChat } from "./eventstore.ts";
 import { applyDelta, chatLoadError, chatsToTrim, newerVersion, openChatToLoad, prependPage, reloadOnReconnect, trimChat } from "./chatload.ts";
@@ -2142,11 +2143,7 @@ export function App() {
         remindAt: null,
         archivedAt: undefined,
       };
-      try {
-        localStorage.setItem(`draft:${id}`, ev.text);
-      } catch {
-        // storage blocked
-      }
+      keepMessage(id, ev.text);
       storeChat(id, evs.slice(0, at).filter((e) => !("local" in e && e.local)));
       setSelected(id);
       flash(tr("Forked into a new chat"), { undo: true });
