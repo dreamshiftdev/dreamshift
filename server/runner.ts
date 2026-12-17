@@ -65,7 +65,7 @@ import { composeHandover, formatTranscript, handoverInstructions, handoverSummar
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
 import { repeatsAfterCard } from './cardecho.ts';
-import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, macStatusOf, onMacReady, spawnOnMac } from './macchannel.ts';
+import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, macStatusOf, onMacReady, spawnOnMac, waitsForComputer } from './macchannel.ts';
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from './computercua.ts';
 import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
@@ -7634,6 +7634,16 @@ export function cutBetweenTurns(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 
   return t.status === 'working' && !t.busy && !!t.sessionId && !t.placeWait && !t.macWait;
 }
 
+/** A question card still marked `deciding` at start: ask_user put it up while the orchestrator decided whether it answers
+ *  it, and that decision ended with the old service (nothing else clears the flag). The card goes to the person, as after
+ *  an escalation: it shows in every app and, like any new card, replaces the earlier open ones. The resumed agent is told
+ *  it is still open (`stillOpen`), so it waits for the answer. */
+function openUndecided(taskId: string, ev: Extract<ChatEvent, { kind: 'ask' }>) {
+  patchEvent(taskId, ev.id, { deciding: false });
+  if (ev.answered || ev.closed) return;
+  for (const a of openAsks(taskId)) if (a.id !== ev.id && !waitsForComputer(a)) closeAsk(taskId, a.id, 'Replaced by a newer card.');
+}
+
 /** After a service restart: tasks that were mid-turn go on. */
 export function recover() {
   // syncAsking loads the chat to restore its cards. Check for pending speech before the next
@@ -7642,8 +7652,11 @@ export function recover() {
   for (const t of listTasks()) {
     if (t.status === 'archived') continue;
     syncAsking(t.id);
+    const checkCards = t.busy || t.status === 'working' || t.pending === 'ask';
     for (const row of rawEvents(t.id)) {
-      if (row.hidden || row.kind !== 'user' || row.voice?.state !== 'pending') continue;
+      if (row.hidden) continue;
+      if (checkCards && row.kind === 'ask' && row.deciding) openUndecided(t.id, row);
+      if (row.kind !== 'user' || row.voice?.state !== 'pending') continue;
       const ev = normalizeEvent(row, t.owner);
       if (ev.kind !== 'user') continue;
       const pending = voiced.get(t.id);

@@ -17,7 +17,7 @@ test('recovery restores cards and pending speech in one read per open chat', asy
       busy: false, pending: 'ask', plan: null, queue: [], createdAt: 1, updatedAt: 1 };
     const file = path.join(dir, 'events', t.id + '.jsonl');
     const events: object[] = [
-      { kind: 'ask', id: 'card', at: 1, question: 'Continue?', options: [], links: [], commands: [] },
+      { kind: 'ask', id: 'card', at: 1, deciding: state === 'pending', question: 'Continue?', options: [], links: [], commands: [] },
       { kind: 'user', id: 'speech', at: 2, by: 'person', mode: 'continue', text: '', voice: { id: t.id, seconds: 1, state: 'pending' } },
     ];
     if (state === 'finished') events.push({ patch: 'speech', fields: { voice: { id: t.id, seconds: 1, state: 'done' } } });
