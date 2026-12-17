@@ -33,7 +33,7 @@ import { pickName, splitPicks, type PickedShown } from "./picker.ts";
 import { ArtifactCards, artifactsIn, isArtifact, PICK_NOTE_EVENT, PICKED_EVENT, type PickedDetail, type PickNoteDetail } from "./Artifact.tsx";
 import { SHOT_EVENT, type ShotDetail } from "./shot.ts";
 import { I } from "./icons.tsx";
-import { Badge, Button, Chip, Dialog, Dot, IconButton, Kbd, Select } from "./ui.tsx";
+import { Badge, Button, Chip, Dialog, Dot, IconButton, Kbd, Select, StatusMark } from "./ui.tsx";
 import { ChatSkeleton } from "./skeletons.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
@@ -59,7 +59,8 @@ import { NewMessagesPill, useChatScroll } from "./ChatScroll.tsx";
 import { answeredBy, authorOf, canDo, getMe, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { askIsOpen, letGoOfBox, cardAnswers, cardFolded, foldLineText, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
-import { archiveKey } from "./view.ts";
+import { archiveKey, needsYou, viewOf } from "./view.ts";
+import { rowMark, rowMarkText } from "./rowstatus.ts";
 import { DOCK_KEY, FoldedOpenCard, OpenCards } from "./Dock.tsx";
 import { closeAnswered } from "./approval.ts";
 import { ChatFind } from "./ChatFind.tsx";
@@ -2267,6 +2268,7 @@ export function Chat(props: {
   const [titleOpen, setTitleOpen] = useState(false);
   const graph = useChatGraph(task);
   const titleBot = props.onBotDetails && !renaming ? task.bot : null;
+  const titleMark = props.onBack && !task.bot && !task.channel ? rowMark(task, viewOf(task, Date.now()), needsYou(task)) : null;
   const prevDraft = useRef(draft);
   // An image added puts "[image #n]" in at the cursor (or at the end), a removed one takes it out (imagerefs.ts).
   const pickNote = useRef("");
@@ -3091,6 +3093,7 @@ export function Chat(props: {
             <I.chevronDown />
           </Button>
         )}
+        {titleMark && <StatusMark className="row-mark" state={titleMark} label={tr(rowMarkText(task, titleMark))} />}
         <div className="chat-title">
           {titleBot ? null : renaming ? (
             <Input

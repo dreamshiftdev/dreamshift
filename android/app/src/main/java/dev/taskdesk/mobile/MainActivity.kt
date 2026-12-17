@@ -15,6 +15,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,6 +51,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.ui.MediaLoader
+import dev.taskdesk.mobile.ui.IconSize
 import dev.taskdesk.mobile.ui.LocalMedia
 import dev.taskdesk.mobile.ui.ReplyActions
 import dev.taskdesk.mobile.ui.SettingsActions
@@ -338,9 +340,9 @@ class MainActivity : ComponentActivity() {
                 // Chats · Bots · To-dos · Settings (the desktop sidebar's). The server browser is no tab: the Chats
                 // screen's globe, a card's sign-in button and Settings open its live view over everything (`liveUrl`).
                 val navTabs = listOfNotNull(
-                    NavTab(tr("Chats"), dev.taskdesk.mobile.ui.Glyphs.ChatTab, tab == Store.Tab.TASKS, needs) { store.setTab(Store.Tab.TASKS) },
+                    NavTab(tr("Chats"), dev.taskdesk.mobile.ui.Glyphs.ChatTab, tab == Store.Tab.TASKS, needs, size = IconSize.chat) { store.setTab(Store.Tab.TASKS) },
                     if (showBotsTab) NavTab(tr("Bots"), dev.taskdesk.mobile.ui.Glyphs.BotTab, tab == Store.Tab.BOTS,
-                        bots.count { it.needsYou && it.channel == null }) { store.setTab(Store.Tab.BOTS) } else null,
+                        bots.count { it.needsYou && it.channel == null }, size = IconSize.chat) { store.setTab(Store.Tab.BOTS) } else null,
                     // The plain list counts its open to-dos (the iPhone's badge); the board has none.
                     if (showTodosTab) NavTab(tr("To-dos"), dev.taskdesk.mobile.ui.Glyphs.TodosTab, tab == Store.Tab.TODOS || tab == Store.Tab.ISSUES,
                         if (issues != null) 0 else TodoRules.entries(todos.todos, tasks, me?.person).size) { store.setTab(todosTab) } else null,
@@ -1147,8 +1149,8 @@ class MainActivity : ComponentActivity() {
 }
 
 /** A tab of the bottom bar (narrow) or the rail (wide); `badge`: the count of tasks that need me. */
-private class NavTab(val label: String, val icon: ImageVector, val selected: Boolean, val badge: Int = 0, val alert: Boolean = false, val go: () -> Unit) {
-    @Composable fun Icon() = BadgedBox(badge = { if (alert) Badge { Text("!") } else if (badge > 0) Badge { Text("$badge") } }) { Icon(icon, null) }
+private class NavTab(val label: String, val icon: ImageVector, val selected: Boolean, val badge: Int = 0, val alert: Boolean = false, val size: androidx.compose.ui.unit.Dp = IconSize.bar, val go: () -> Unit) {
+    @Composable fun Icon() = BadgedBox(badge = { if (alert) Badge { Text("!") } else if (badge > 0) Badge { Text("$badge") } }) { Icon(icon, null, modifier = Modifier.size(size)) }
 }
 
 /** Keep the editor in place while the person decides. Only a successful visit can dismiss it. */

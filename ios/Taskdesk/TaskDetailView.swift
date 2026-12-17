@@ -1690,7 +1690,8 @@ struct TaskChat: View {
         HStack(alignment: .center, spacing: 0) {
         Button { withAnimation(.snappy) { topicOpen.toggle() } } label: {
             // The model the session runs on, always (also with Automatic): small, at the right of the topic.
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
+                if let task { ChatMark(task: task) }
                 Text(task?.title ?? "")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.ink)

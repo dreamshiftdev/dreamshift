@@ -235,13 +235,13 @@ struct TaskListView: View {
         // and never filled, so the bar looked mixed): `.symbolVariants(.none)` on each tab's label.
         TabView(selection: Binding(get: { tab }, set: { t in if t != tab { Haptics.selection() }; tab = t })) {
             tasksPage
-                .tabItem { Label(tr("Chats"), systemImage: "bubble.left").environment(\.symbolVariants, .none) }
+                .tabItem { Label { Text(tr("Chats")) } icon: { ChatTabIcons.chats } }
                 .badge(store.needsInput.count)
                 .tag(MainTab.tasks)
             // Bots (docs/bots.md): the folder tree of the Bots, only while Bots are on for the person and not hidden on this device.
             if showBotsTab {
                 NavigationStack { botsPage }
-                    .tabItem { Label { Text(tr("Bots")) } icon: { BotTabIcon.image } }
+                    .tabItem { Label { Text(tr("Bots")) } icon: { ChatTabIcons.bots } }
                     .tag(MainTab.bots)
             }
             // To-dos: one stable NavigationStack and tab tag so loading `store.issueList` never swaps tab controllers
@@ -1727,10 +1727,8 @@ struct TaskRow: View, Equatable {
         HStack(alignment: .center, spacing: 12) {
             if offerFrom != nil {
                 StatusMark(.handover)
-            } else if let bot = task.bot {
-                BotFaceView(face: bot.face ?? BotGlyph.defaultFace, size: 24, state: BotAvatarState.from(mark: RowStatus.mark(task.rowInput)))
             } else {
-                RowMark(mark: RowStatus.mark(task.rowInput))
+                ChatMark(task: task)
             }
             if let owner { OwnerBadge(person: owner, showName: false) }
             if priority {
@@ -1773,11 +1771,13 @@ struct RunTime: View {
 
 /// Three green dots on one clock for the list and the chat.
 struct WorkWave: View {
+    var dotSize: CGFloat = 5
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        WorkWaveDots(reduceMotion: reduceMotion)
-            .frame(width: 21, height: 8)
+        let step = dotSize + 3
+        WorkWaveDots(dotSize: dotSize, reduceMotion: reduceMotion)
+            .frame(width: step * 2 + dotSize, height: dotSize + 3)
             .offset(y: -1.5)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -1785,14 +1785,15 @@ struct WorkWave: View {
 }
 
 private struct WorkWaveDots: UIViewRepresentable {
+    let dotSize: CGFloat
     let reduceMotion: Bool
 
-    func makeUIView(context: Context) -> WaveView { WaveView(frame: .zero) }
+    func makeUIView(context: Context) -> WaveView { WaveView(dotSize: dotSize) }
 
     func updateUIView(_ view: WaveView, context: Context) {
         let style: UIUserInterfaceStyle = context.environment.colorScheme == .dark ? .dark : .light
         let color = UIColor(Palette.live).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
-        view.update(color: color.cgColor, reduceMotion: reduceMotion)
+        view.update(color: color.cgColor, dotSize: dotSize, reduceMotion: reduceMotion)
     }
 
     final class WaveView: UIView {
@@ -1803,23 +1804,29 @@ private struct WorkWaveDots: UIViewRepresentable {
 
         override class var layerClass: AnyClass { CAReplicatorLayer.self }
 
-        override init(frame: CGRect) {
-            super.init(frame: frame)
+        init(dotSize: CGFloat) {
+            super.init(frame: .zero)
             guard let replicator = layer as? CAReplicatorLayer else { return }
             replicator.instanceCount = 3
-            replicator.instanceTransform = CATransform3DMakeTranslation(8, 0, 0)
             replicator.instanceDelay = 0.2
-            dot.frame = CGRect(x: 0, y: 3, width: 5, height: 5)
-            dot.cornerRadius = 2.5
             dot.opacity = 0.65
             replicator.addSublayer(dot)
+            applyDotSize(dotSize)
         }
 
         required init?(coder: NSCoder) { return nil }
 
-        func update(color: CGColor, reduceMotion: Bool) {
+        private func applyDotSize(_ dotSize: CGFloat) {
+            guard let replicator = layer as? CAReplicatorLayer else { return }
+            replicator.instanceTransform = CATransform3DMakeTranslation(dotSize + 3, 0, 0)
+            dot.frame = CGRect(x: 0, y: 3, width: dotSize, height: dotSize)
+            dot.cornerRadius = dotSize / 2
+        }
+
+        func update(color: CGColor, dotSize: CGFloat, reduceMotion: Bool) {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
+            applyDotSize(dotSize)
             dot.backgroundColor = color
             CATransaction.commit()
             self.reduceMotion = reduceMotion
@@ -1863,11 +1870,18 @@ private struct WorkWaveDots: UIViewRepresentable {
     }
 }
 
-/// The status icon at the start of a task row (web/rowstatus.ts `rowMark`): the shared StatusMark set (Parts.swift).
-struct RowMark: View {
-    let mark: RowStatus.Mark
+/// Both the list and the open chat use the same Bot avatar or status symbol.
+struct ChatMark: View {
+    let task: TaskItem
 
-    var body: some View { StatusMark(RowMark.kind(mark)) }
+    var body: some View {
+        let mark = RowStatus.mark(task.rowInput)
+        if let bot = task.bot {
+            BotFaceView(face: bot.face ?? BotGlyph.defaultFace, size: ChatIcon.size, state: BotAvatarState.from(mark: mark))
+        } else {
+            StatusMark(Self.kind(mark))
+        }
+    }
 
     static func kind(_ mark: RowStatus.Mark) -> StatusKind {
         switch mark {
@@ -2154,8 +2168,8 @@ struct BotRow: View {
     let b: BotStats
     var searchQuery = ""
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            BotFaceView(face: b.bot.face, size: 28, state: BotAvatarState.from(bot: b))
+        HStack(alignment: .center, spacing: 12) {
+            BotFaceView(face: b.bot.face, size: ChatIcon.size, state: BotAvatarState.from(bot: b))
             VStack(alignment: .leading, spacing: 3) {
                 Text(b.bot.name, highlighting: searchQuery).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                 Text((b.isFixed && b.stuck != nil) ? b.stateText : b.bot.metric?.text ?? b.stateText).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(1)
@@ -2198,10 +2212,12 @@ struct RobotMark: View {
     }
 }
 
-/// The Bots tab's icon: the same Lucide robot as the Bot rows (SF Symbols has none; "cpu" looked like a chip). Drawn once
-/// into a template image so the tab bar tints it like its other icons.
-enum BotTabIcon {
-    @MainActor static let image: Image = {
+/// Render both tab icons as outline templates so the system can tint them without changing their size.
+@MainActor
+enum ChatTabIcons {
+    static let chats = template(Image(systemName: "bubble.left").resizable().scaledToFit(), fallback: "bubble.left")
+
+    static let bots: Image = {
         let view = Canvas { ctx, size in
             let k = min(size.width, size.height) / 24
             var p = Path()
@@ -2211,12 +2227,16 @@ enum BotTabIcon {
                 p.move(to: CGPoint(x: x1 * k, y: y1 * k)); p.addLine(to: CGPoint(x: x2 * k, y: y2 * k))
             }
             ctx.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: 1.9 * k, lineCap: .round, lineJoin: .round))
-        }.frame(width: 26, height: 26)
-        let r = ImageRenderer(content: view)
-        r.scale = 3
-        guard let ui = r.uiImage else { return Image(systemName: "face.smiling") }
-        return Image(uiImage: ui.withRenderingMode(.alwaysTemplate))
+        }
+        return template(view, fallback: "face.smiling")
     }()
+
+    private static func template(_ view: some View, fallback: String) -> Image {
+        let renderer = ImageRenderer(content: view.frame(width: ChatIcon.size, height: ChatIcon.size))
+        renderer.scale = 3
+        guard let image = renderer.uiImage else { return Image(systemName: fallback) }
+        return Image(uiImage: image.withRenderingMode(.alwaysTemplate))
+    }
 }
 
 /// The views as a segmented control (Active · Later · Archive · Flows), as in iOS: "Share to…"'s (SharePicker.swift). The

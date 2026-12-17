@@ -1125,8 +1125,10 @@ private fun ChatTopBar(
                         BotFace(
                             face = bot?.bot?.face ?: task.bot?.face ?: dev.taskdesk.mobile.BotRules.DEFAULT_FACE,
                             state = bot?.let { BotAvatarState.from(it) } ?: BotAvatarState.from(dev.taskdesk.mobile.RowStatus.mark(dev.taskdesk.mobile.RowStatus.input(task, ViewRule.viewOf(task)))),
-                            size = 28.dp,
+                            size = IconSize.chat,
                         )
+                    } else if (task != null) {
+                        ChatStatusMark(dev.taskdesk.mobile.RowStatus.mark(dev.taskdesk.mobile.RowStatus.input(task, ViewRule.viewOf(task))))
                     }
                     Column {
                         Text(task?.title ?: "", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium.copy(lineHeight = 20.sp))

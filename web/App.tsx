@@ -9255,7 +9255,7 @@ export function App() {
         {phone && (
           <nav className="phone-tabs" aria-label={tr("Environments")}>
             <button type="button" className={phoneTab === "tasks" ? "on" : ""} onClick={() => setPhoneTab("tasks")}>
-              <span className="pt-icon">
+              <span className="pt-icon pt-chat">
                 <I.message />
                 {byTab.input.length > 0 && <Count className="pt-badge">{byTab.input.length}</Count>}
               </span>
@@ -9271,8 +9271,8 @@ export function App() {
                 onPointerLeave={stopBotPointer}
                 onPointerCancel={stopBotPointer}
               >
-                <span className="pt-icon">
-                  <BotFace face="g:smile" size={26} mascot rowHover />
+                <span className="pt-icon pt-chat">
+                  <BotFace face="g:smile" mascot rowHover />
                   {loaded && botsNeedCount > 0 && <Count className="pt-badge">{botsNeedCount}</Count>}
                 </span>
                 {tr("Bots")}

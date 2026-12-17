@@ -114,7 +114,9 @@
   .bot-chat-head .head-quick, .bot-chat-head .head-compact { display: none; }
 }
 .phone .bot-chat-head .chat-actions > .head-compact, .phone .bot-chat-head > .chat-title { display: none; }
-.phone .bot-chat-head .bot-title-toggle { height: 38px; max-width: min(240px, 45cqw); }
+.phone .bot-chat-head .bot-title-toggle { height: 38px; max-width: min(240px, 100cqw - 96px); }
+/* Reserve a second action on each side so the title stays centered when the browser is available. */
+.phone .bot-chat-head:has(.chat-actions > .phone-only) .bot-title-toggle { max-width: min(240px, 100cqw - 188px); }
 .rim { pointer-events: all; overflow: visible; }
 .rim-gaze, .rim[data-looking] .rim-eyes { display:none; }
 .rim[data-looking] .rim-gaze { display:block; transform:translate(var(--look-x),var(--look-y)); }
@@ -250,7 +252,10 @@
 }
 .face-glyphs button > svg.rim { width: 56px; height: 56px; }
 .seg button > svg.rim { width: 28px; height: 28px; flex: none; }
-.pt-icon > svg.rim { width: 26px; height: 26px; }
+.phone .srow-face, .phone .bot-line-open .bot-face, .phone .title-face,
+.phone .srow-face > svg.rim, .phone .bot-line-open .bot-face > svg.rim, .phone .title-face > svg.rim {
+  width: var(--phone-chat-icon); height: var(--phone-chat-icon); flex: none;
+}
 
 .bot-label-row { display: inline-flex; align-items: center; gap: 6px; }
 .bot-select { display: block; width: 100%; }
