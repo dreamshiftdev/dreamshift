@@ -12,4 +12,9 @@ test("emphasis marks still go", () => {
   assert.equal(noMarks("_Done_, **all** tests __pass__ with `pnpm test`"), "Done, all tests pass with pnpm test");
   assert.equal(headline("## **Fixed** the [login page](https://example.com/x). More."), "Fixed the login page.");
   assert.equal(headline("\n\n> _Shipped_ it!"), "Shipped it!");
+  // Nested emphasis strips all markers while snake_case still stays.
+  assert.equal(noMarks("__a _b_ c__"), "a b c");
+  assert.equal(noMarks("**a *b* c**"), "a b c");
+  assert.equal(headline("Fixed __very _important_ thing__ today."), "Fixed very important thing today.");
+  assert.equal(noMarks("_parse_date_ and __init__"), "parse_date and init");
 });
