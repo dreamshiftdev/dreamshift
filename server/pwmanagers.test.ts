@@ -15,6 +15,7 @@ const pwm = await import('./pwmanagers.ts');
 const bw = await import('./bitwarden.ts');
 const kpx = await import('./keepassxc.ts');
 const sl = await import('./sitelogins.ts');
+const pw = await import('./pwstore.ts');
 const sealed = await import('./sealed.ts');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-pwm-run-'));
@@ -136,6 +137,22 @@ test('Bitwarden: a read signs in, unlocks and wipes its folder; secrets only in 
     for (const h of homes) assert.ok(!fs.existsSync(h), `${h} left behind`);
     // Only the variables bw needs, nothing of the service's own environment.
     for (const c of calls) for (const k of c.env) assert.ok(['PATH', 'HOME', 'BITWARDENCLI_APPDATA_DIR', 'BW_NOINTERACTION', 'BW_CLIENTID', 'BW_CLIENTSECRET', 'TD_BW_PASSWORD', 'BW_SESSION', 'NODE_EXTRA_CA_CERTS'].includes(k) || /^(LC_|LANG|PWD|SHLVL|_)/.test(k), k);
+  } finally {
+    delete process.env.TASKDESK_BW_BIN;
+  }
+});
+
+test('Bitwarden: a vault is copied in with one sign-in, because servers refuse the 11th in a minute', async () => {
+  const { bin, log } = fakeBw();
+  fs.rmSync(log, { force: true });
+  process.env.TASKDESK_BW_BIN = bin;
+  try {
+    sl.putVault('copy', { name: '*', account: 'vault.example.com', tier: 'free', manager: 'bitwarden', token: bwToken() });
+    const to = pw.createVault('copy', { name: 'Copied', level: 'free' });
+    assert.deepEqual(await pw.copyConnected('copy', sl.vaultsOf('copy')[0].slug, to.slug, false), { added: 3, updated: 0, failed: 0 });
+    const github = pw.itemsOf('copy', to.slug).find((i) => i.title === 'GitHub')!;
+    assert.deepEqual(pw.revealItem('copy', to.slug, github.id), { username: 'bot@example.com', password: PASSWORD, otp: 'JBSWY3DPEHPK3PXP' });
+    assert.equal(fs.readFileSync(log, 'utf8').match(/"login"/g)?.length, 1);
   } finally {
     delete process.env.TASKDESK_BW_BIN;
   }
