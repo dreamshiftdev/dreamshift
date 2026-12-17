@@ -439,7 +439,21 @@ function sectionText(section: string): string | null {
 /** A cell's number as Excel would show it with that format (the common cases: dates, times, decimals, thousands,
  *  percent, a currency sign; anything else falls back to the plain number). Pure. */
 export function formatNumber(v: number, code: string | undefined, date1904 = false): string {
-  const general = () => (Number.isInteger(v) ? String(v) : String(Number(v.toPrecision(11))));
+  const general = () => {
+    // 12 digits or more before the point show in scientific notation, to six significant digits: 123456789012 is
+    // 1.23457E+11 in Excel (String gave all the digits, and 1e+21 from there on).
+    if (Math.abs(v) >= 1e11) {
+      const [m, e] = Math.abs(v).toExponential(14).split('e');
+      let mant = roundShown(Number(m), 5);
+      let exp = Number(e);
+      if (mant >= 10) {
+        mant /= 10;
+        exp++;
+      }
+      return `${v < 0 ? '-' : ''}${Number(mant.toFixed(5))}E+${pad(exp)}`;
+    }
+    return Number.isInteger(v) ? String(v) : String(Number(v.toPrecision(11)));
+  };
   if (!code || /^general$/i.test(code) || code === '@') return general();
   const sec = code.split(';');
   const pick = v < 0 && sec[1] ? sec[1] : v === 0 && sec[2] ? sec[2] : sec[0]!;

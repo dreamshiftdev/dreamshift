@@ -89,6 +89,15 @@ test('number formats: dates, times, decimals, thousands, percent, currency', () 
   assert.equal(formatNumber(123456, '00000'), '123456', 'a longer number is not cut');
   assert.equal(formatNumber(0.5, '0.00'), '0.50', 'one 0 pads nothing');
   assert.equal(formatNumber(0.1 + 0.2, undefined), '0.3');
+  // General shows 12 digits or more in scientific notation, to six significant digits, as Excel does.
+  assert.equal(formatNumber(99999999999, undefined), '99999999999');
+  assert.equal(formatNumber(123456789012, undefined), '1.23457E+11');
+  assert.equal(formatNumber(123456789012, 'General'), '1.23457E+11');
+  assert.equal(formatNumber(1234567890123456, undefined), '1.23457E+15');
+  assert.equal(formatNumber(1.2e12, undefined), '1.2E+12');
+  assert.equal(formatNumber(1e21, undefined), '1E+21');
+  assert.equal(formatNumber(999999500000, undefined), '1E+12', 'rounds up into the next power of ten');
+  assert.equal(formatNumber(-123456789012, undefined), '-1.23457E+11');
   assert.equal(formatNumber(1.5, '[h]:mm'), '36:00');
   // Elapsed times count on past a day, whatever the brackets' unit and whatever comes before it (a timesheet's total).
   assert.equal(formatNumber(1.5, '[hh]:mm'), '36:00');
