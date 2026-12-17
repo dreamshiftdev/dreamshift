@@ -269,7 +269,7 @@ export function senderVerified(headers: string[], from: string, trusted: string[
     const [id, ...clauses] = noComments(raw).split(';').map((c) => c.trim());
     const authserv = id.split(' ')[0];
     if (!trusted.some((t) => under(authserv, t))) continue;
-    if (!clauses.some((c) => /^(dmarc|dkim|spf)=/.test(c))) continue;
+    if (!clauses.some((c) => /^(dmarc|dkim|spf)\b/.test(c))) continue;
     for (const c of clauses) {
       // The whole value up to the next space (a quoted one without its quotes), its domain after the last "@": a value
       // with anything else in it (header.d=example.com_x.evil.test) is no domain, never its first part, and an empty
