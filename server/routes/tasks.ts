@@ -24,7 +24,7 @@ import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, HANDOVER_CHARS, backOf } from '../runner.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, unseenConversation, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName, isServer } from '../mode.ts';
@@ -1759,8 +1759,8 @@ export function register(router: Router) {
           // Claude Code's /clear: the next message starts a new session; the chat stays as it is.
           if (task.incognito) return json(res, 400, { error: 'An incognito chat keeps its session to itself.' });
           if (isRunning(task.id)) return json(res, 409, { error: 'The agent is working: clear the conversation when it is done.' });
-          if (!task.sessionId) return json(res, 200, { ok: true, already: true });
-          updateTask(task.id, { sessionId: null, lastUuid: null, resumeAt: null, contextUsed: undefined, reportedContext: undefined });
+          if (!task.sessionId && !unseenConversation(task.id, [], '')) return json(res, 200, { ok: true, already: true });
+          updateTask(task.id, { sessionId: null, lastUuid: null, resumeAt: null, lostSession: null, contextUsed: undefined, reportedContext: undefined });
           activity(task.id, 'clear', 'Conversation cleared: the next message starts a new session', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
