@@ -121,6 +121,15 @@ test('Updates: text collects into one message per step, tools and context go to 
   assert.deepEqual(context, [[1234, 1048576], [0, 1048576]]);
 });
 
+test('Updates: the text before a taskdesk tool call goes into the chat before the call (ask_user reads it)', () => {
+  const order: string[] = [];
+  const u = new Updates({ text: (t) => order.push(`text:${t}`), tool: (id) => order.push(`tool:${id}`), context: () => {} });
+  u.on({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Die Antwort steht hier.' } });
+  u.on({ sessionUpdate: 'tool_call', toolCallId: 't1', name: 'mcp_taskdesk_ask_user', status: 'in_progress', rawInput: { question: 'Weiter?' } });
+  assert.deepEqual(order, ['text:Die Antwort steht hier.']);
+  assert.equal(u.held, '');
+});
+
 /** A fake `agy acp`: answers initialize, session/new, session/prompt (with updates and a permission request first). */
 const FAKE_AGENT = `
 const rl=require('node:readline').createInterface({input:process.stdin});

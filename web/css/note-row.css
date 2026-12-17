@@ -28,3 +28,6 @@
 .act-row.open .chev { transform: rotate(90deg); }
 .act-row.open .act-text { white-space: normal; overflow-wrap: anywhere; }
 .phone .note-row { font-size: var(--fs-base); }
+
+.turn-fold .file-overlap-group > .tgroup-line[data-state="closed"] .chev { transform: none; }
+.file-overlap-group > .tgroup-line[data-state="open"] .chev { transform: rotate(90deg); }

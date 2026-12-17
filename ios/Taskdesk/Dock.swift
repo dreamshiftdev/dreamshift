@@ -114,6 +114,7 @@ struct DockAskCard: View {
     var remindOption: ((Int) -> Void)? = nil
     /// Runs a command of the card (`card-command`); returns what happened, or throws.
     var run: ((Int) async throws -> String)? = nil
+    var runSecret: ((Int) -> Void)? = nil
     /// Sends the card's form (ask_user `fields`), or all answers of a card with several questions (`more`, MultiAsk.text), as one answer.
     var answer: ((String) -> Void)? = nil
     @State private var picked: [Int] = Picks.demo
@@ -231,7 +232,9 @@ struct DockAskCard: View {
             Button { UIPasteboard.general.string = c.command } label: {
                 Image(systemName: "doc.on.doc").frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel(tr("Copy the command"))
-            if c.secret == true {
+            if c.secret == true, c.where != "mac", let runSecret {
+                Button(tr("Run")) { runSecret(i) }.buttonStyle(.bordered)
+            } else if c.secret == true {
                 Text(tr("Run it on the web")).font(.caption).foregroundStyle(Palette.inkFaint).multilineTextAlignment(.trailing).frame(width: 70)
             } else if let run {
                 Button {
