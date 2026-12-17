@@ -369,3 +369,19 @@ test('Antigravity list prices include historical turns and leave actual fees tok
     setPriceList(null);
   }
 });
+
+test('list price uses each call’s context tier across midnight and reloads changed rates', async () => {
+  const { setPriceList, parseOpenRouter } = await import('./prices.ts');
+  const from = Date.parse('2026-12-01T23:59:59Z');
+  const to = from + 1000;
+  const row = { t: from, k: 'task' as const, m: 'vendor/model', i: 500_000, o: 0, cr: 0, cw: 0 };
+  const split = () => u.costSplit([row, { ...row, t: to, i: 1e6 }], [], { from, to });
+  try {
+    setPriceList(parseOpenRouter({ data: [{ id: row.m, pricing: { prompt: '0.000002', overrides: [{ min_prompt_tokens: 1e6, prompt: '0.000004' }] } }] }));
+    assert.deepEqual(split().perDay.map((d) => d.cost), [1, 4]);
+    setPriceList(parseOpenRouter({ data: [{ id: row.m, pricing: { prompt: '0.000006' } }] }));
+    assert.deepEqual(split().actual.perDay.map((d) => d.cost), [3, 6]);
+  } finally {
+    setPriceList(null);
+  }
+});
