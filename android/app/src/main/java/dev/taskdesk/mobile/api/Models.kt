@@ -830,6 +830,8 @@ data class ChatEvent(
 /** A saved attachment (POST /api/upload) and a saved voice recording (POST /api/voice). */
 @Serializable data class Upload(val path: String = "", val name: String = "", val size: Long = 0)
 
+@Serializable data class ArchiveCounts(val total: Int? = null, val mine: Int? = null)
+
 /** One page of the archive (GET /api/tasks/archive, server/tasklist.ts): newest first; `next` null at the end. */
 @Serializable data class ArchivePage(val tasks: List<TaskItem> = emptyList(), val next: String? = null)
 @Serializable data class VoiceUpload(val id: String = "", val seconds: Double = 0.0)

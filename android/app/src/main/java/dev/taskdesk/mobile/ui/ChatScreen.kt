@@ -752,6 +752,13 @@ fun ChatScreen(
                 )
             },
         ) { pad ->
+            @Composable
+            fun fileOverlapGroup(group: TurnFold.Shown.FileOverlaps) {
+                var open by rememberSaveable(group.id) { mutableStateOf(false) }
+                TurnFoldLine(tr("File overlap"), open = open, onToggle = { open = !open }) {
+                    group.alerts.forEach { alert -> ActivityRow(alert, details = true, openTask = openTask) }
+                }
+            }
             Column(Modifier.padding(pad).fillMaxSize()) {
                 LazyColumn(
                     Modifier.weight(1f).fillMaxWidth().wrapContentWidth().widthIn(max = dev.taskdesk.mobile.Wide.READABLE.dp).fillMaxWidth(),
@@ -771,6 +778,7 @@ fun ChatScreen(
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             when (r) {
                                 is TurnFold.Shown.One -> renderEvent(r.e)
+                                is TurnFold.Shown.FileOverlaps -> fileOverlapGroup(r)
                                 is TurnFold.Shown.Turn -> {
                                     val fid = r.foldId
                                     val innerEvents = if (r.events.isNotEmpty()) r.events else fid?.let { loadedFolds[it] }.orEmpty()
@@ -795,11 +803,18 @@ fun ChatScreen(
                                             }
                                         },
                                     ) {
-                                        val listItems = if (r.events.isNotEmpty()) r.events else innerRows
-                                        listItems.forEach { ev ->
-                                            val run = if (r.events.isEmpty()) innerRuns[ev.id] else null
-                                            if (run != null) ToolGroup(run, live = false, developer = developer, onCopyInput = copyStepInput)
-                                            else renderEvent(ev)
+                                        val entries = if (r.events.isNotEmpty()) r.events else innerRows
+                                        val grouped = remember(entries) { TurnFold.groupFileOverlaps(entries.map { TurnFold.Shown.One(it) }) }
+                                        grouped.forEach { entry ->
+                                            when (entry) {
+                                                is TurnFold.Shown.One -> {
+                                                    val run = if (r.events.isEmpty()) innerRuns[entry.id] else null
+                                                    if (run != null) ToolGroup(run, live = false, developer = developer, onCopyInput = copyStepInput)
+                                                    else renderEvent(entry.e)
+                                                }
+                                                is TurnFold.Shown.FileOverlaps -> fileOverlapGroup(entry)
+                                                is TurnFold.Shown.Turn -> Unit
+                                            }
                                         }
                                     }
                                 }
@@ -1380,7 +1395,7 @@ private fun ChatEventItem(
         "ask" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastAskCard(e, answers[e.id], openUrl = { links.openUri(it) }); MediaList(Media.of(e)) }
         "done" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastDoneCard(e, doneAnswers[e.id], openUrl = { links.openUri(it) }); MediaList(Media.of(e)) }
         "stack" -> StackRow(e, openUrl = { links.openUri(it) })
-        "activity" -> LinkCard.of(e)?.let { LinkCardRow(e, it) } ?: ActivityRow(e, openTask)
+        "activity" -> LinkCard.of(e)?.let { LinkCardRow(e, it) } ?: ActivityRow(e, openTask = openTask)
         "tool", "command", "orchestrator" -> ToolGroup(toolRuns[e.id] ?: listOf(e), live = live && e.id == lastRowId, developer = developer, onCopyInput = copyStepInput)
         else -> {
             val isLocal = e.id.startsWith("local-")

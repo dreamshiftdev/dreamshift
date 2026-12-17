@@ -1245,6 +1245,9 @@ type Run = {
   askedIds?: string[];
   /** ask_user refused a card once in this turn because the person's question had no answer yet (`askBeforeAnswer`). */
   answerFirst?: boolean;
+  /** ACP turns: puts the text the agent wrote since its last tool call into the chat now (Updates.flush). A taskdesk
+   *  tool's own call can reach the server before the agent's tool_call update does; the card tools call this first. */
+  flushText?: () => void;
   /** A scheduled run: the task's state before it (a quiet run keeps a reply or done card that still waits). */
   prior?: { status: Task['status']; pending: Task['pending'] };
   /** The Claude Code session (cancel a queued message). */
@@ -4590,6 +4593,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   const toolEvents = new Map<string, string>();
   run.toolEvents = toolEvents;
   const updates = acpUpdates(task, names, toolEvents, run.outcome);
+  run.flushText = () => updates.flush();
   let loading = false;
   const guard = acpGuard(task, !!away);
   let acp = acpClient(child, updates, flavor.name, () => loading, guard);
@@ -4600,12 +4604,12 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   if (run.relay) {
     run.engine = {
       snap: () =>
-        promptId === null || !sessionId
+        (promptId === null && inFlightSteered.size === 0) || !sessionId
           ? null
           : {
               kind: flavor.spec ? 'acp' : 'antigravity',
               sessionId,
-              promptId,
+              ...(promptId !== null ? { promptId } : {}),
               ...(inFlightSteered.size ? { steeredPromptIds: [...inFlightSteered] } : {}),
               nextId: acp.lastId,
               text: updates.held,
@@ -4763,11 +4767,16 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
           updates.onStepBoundary = () => steerer?.onStepBoundary();
         }
         const prompt = acp.request<AcpPromptResult>('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: currentMessage }] });
-        promptId = acp.lastId;
+        const thisPromptId = acp.lastId;
+        promptId = thisPromptId;
         steerer?.ready();
         let res: AcpPromptResult;
         try {
-          res = await prompt;
+          try {
+            res = await prompt;
+          } finally {
+            if (promptId === thisPromptId) promptId = null;
+          }
           // Keep steering active while draining any in-flight steered prompts (and any further messages steered during
           // them); only pause steering once all prompts for this session have settled.
           for (;;) {
@@ -4857,31 +4866,51 @@ async function acpReattach(task: Task, run: Run, provider: Provider, snap: Relay
     const updates = acpUpdates(task, names.length ? names : eng.servers.filter((n) => n !== 'taskdesk'), toolEvents, run.outcome);
     updates.restore(eng.text);
     const acp = acpClient(child, updates, flavor.name, undefined, acpGuard(task, isRemote(placeOf(task)) || isMacPlace(placeOf(task))));
-    const prompt = acp.adopt<AcpPromptResult>(eng.promptId, eng.nextId);
+    const hasPrimary = typeof eng.promptId === 'number';
+    let primaryPending = hasPrimary;
+    const prompt = hasPrimary
+      ? acp.adopt<AcpPromptResult>(eng.promptId!, eng.nextId).finally(() => {
+          primaryPending = false;
+        })
+      : null;
     const activeSteered = new Set<number>(eng.steeredPromptIds ?? []);
+    let lastSteered: AcpPromptResult | null = null;
+    let steerError: unknown = null;
     const adoptedSteered = [...activeSteered].map((id) =>
       acp.adopt<AcpPromptResult>(id, eng.nextId).then(
         (sr) => {
           activeSteered.delete(id);
+          lastSteered = sr;
           if (flavor === AGY && sr?.usage?.totalTokens && !run.parked) observeAntigravityTurn(task.owner, sr.usage.totalTokens, task.id);
         },
-        () => {
+        (err) => {
           activeSteered.delete(id);
+          if (!run.abort.signal.aborted && !run.parked && !isAcpSteerDeclined(err)) steerError ??= err;
         },
       ),
     );
     run.engine = {
-      snap: () => ({
-        ...eng,
-        ...(activeSteered.size ? { steeredPromptIds: [...activeSteered] } : { steeredPromptIds: undefined }),
-        nextId: Math.max(acp.lastId, eng.nextId),
-        text: updates.held,
-      }),
+      snap: () =>
+        !primaryPending && activeSteered.size === 0
+          ? null
+          : {
+              ...eng,
+              ...(primaryPending ? { promptId: eng.promptId } : { promptId: undefined }),
+              ...(activeSteered.size ? { steeredPromptIds: [...activeSteered] } : { steeredPromptIds: undefined }),
+              nextId: Math.max(acp.lastId, eng.nextId),
+              text: updates.held,
+            },
     };
     await acpTurnEnd(task, run, provider, flavor, { child: () => child, acp: () => acp, updates, sessionId: () => eng.sessionId, compactBefore: eng.compactBefore }, async () => {
-      const res = await prompt;
+      if (prompt) {
+        const res = await prompt;
+        await Promise.all(adoptedSteered);
+        if (steerError) throw steerError;
+        return res;
+      }
       await Promise.all(adoptedSteered);
-      return res;
+      if (steerError) throw steerError;
+      return { stopReason: lastSteered?.stopReason ?? 'end_turn' };
     });
   } finally {
     if (!run.parked) endEngineTurn(task, run);
@@ -7122,6 +7151,7 @@ export function isRunning(taskId: string) {
  *  turn, so a card the agent really needs goes up on its second try. */
 export function askBeforeAnswer(taskId: string): boolean {
   const run = running.get(taskId);
+  run?.flushText?.();
   if (!run?.asked || run.answerFirst || !run.askedIds?.length) return false;
   if (!cardBeforeAnswer(getEvents(taskId), run.askedIds)) return false;
   run.answerFirst = true;
@@ -7133,6 +7163,7 @@ export function askBeforeAnswer(taskId: string): boolean {
  *  differ. */
 export function cardNeedsText(taskId: string): boolean {
   const run = running.get(taskId);
+  run?.flushText?.();
   const task = getTask(taskId);
   if (!run || !task || run.fresh || task.freshRun || isChat(task)) return false;
   return cardWithoutText(getEvents(taskId));
@@ -7243,7 +7274,7 @@ type RunSnap = {
  *  its prompt request, the next request id, the text not in the chat yet, and its connectors. */
 type EngineSnap =
   | { kind: 'codex'; lines: number; metered?: boolean; home?: CodexTurnHome; /** The turn runs on the app-server (codexturn.ts): its lines are JSON-RPC. */ proto?: 'appserver' }
-  | { kind: 'antigravity' | 'acp'; sessionId: string; promptId: number; steeredPromptIds?: number[]; nextId: number; text: string; servers: string[]; compactBefore?: number; /** An ACP agent's id (acp kind); unset: agy */ agent?: string };
+  | { kind: 'antigravity' | 'acp'; sessionId: string; promptId?: number; steeredPromptIds?: number[]; nextId: number; text: string; servers: string[]; compactBefore?: number; /** An ACP agent's id (acp kind); unset: agy */ agent?: string };
 type RelaySnap = Omit<NonNullable<Task['relay']>, 'run' | 'engine'> & { run: RunSnap; engine?: EngineSnap };
 
 /** The state of a run for after the restart (all plain data). */
@@ -7326,6 +7357,12 @@ async function detach(taskId: string, run: Run): Promise<void> {
     }
   }
   const engine = run.engine?.snap() ?? undefined;
+  if (run.engine && !engine) {
+    // The turn finished its last in-flight prompt while detach waited for open requests or quiet.
+    run.detaching = false;
+    relay?.release();
+    return;
+  }
   const t = getTask(taskId);
   // Under the Claude relay only what reached Claude Code's stdin stays unread for the next service; for Codex/ACP
   // relays, already-dispatched steered prompts live on the relay's stdin (`steeredPromptIds`), so only un-dispatched
@@ -7543,6 +7580,7 @@ function reattachable(t: Task, snap: RelaySnap): boolean {
   if (engineOf(getProvider(t.provider)) !== (snap.engine?.kind ?? 'claude') || snap.unit !== unitForTask(t.id)) return false;
   // A generic ACP agent: only the same agent the provider still names (it may have changed while the service was down).
   if (snap.engine?.kind === 'acp' && snap.engine.agent !== getProvider(t.provider)?.agent) return false;
+  if ((snap.engine?.kind === 'antigravity' || snap.engine?.kind === 'acp') && typeof snap.engine.promptId !== 'number' && !snap.engine.steeredPromptIds?.length) return false;
   return Date.now() - snap.at < 30 * 60_000 && Number.isSafeInteger(snap.offset);
 }
 

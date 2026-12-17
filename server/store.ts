@@ -353,7 +353,7 @@ import type { SiteBlockedProposal } from './siteblock.ts';
 
 /** The cards of hardsites.ts: a sign-in that waits (risky-login) or a hint (hard-site). */
 export type HardSiteProposal =
-  | { kind: 'risky-login'; site: string; host: string; /** the person chose Sign in anyway */ ok?: boolean; /** the person chose Set up a home IP (homeip.ts messages the task once it is ready) */ setup?: boolean; /** that message went out */ told?: boolean }
+  | { kind: 'risky-login'; site: string; host: string; /** the person chose Sign in anyway */ ok?: boolean; /** the person chose Set up a residential IP (homeip.ts messages the task once it is ready) */ setup?: boolean; /** that message went out */ told?: boolean }
   | { kind: 'hard-site'; site: string; host: string; ok?: boolean; setup?: boolean; told?: boolean };
 
 /** Where a user message sits in the Claude Code session, for rewind: `uuid` is the message's own id in the session,

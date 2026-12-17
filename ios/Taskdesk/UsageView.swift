@@ -64,7 +64,7 @@ struct AccountUsage: Codable, Identifiable {
         return "ok"
     }
     /// When the numbers were last checked; a single-user Mac (no `checkedAt`): when the usage was read.
-    var checked: Date? { (checkedAt ?? usage?.at).map { Date(timeIntervalSince1970: $0 / 1000) } }
+    var checked: Date? { (usage?.at ?? checkedAt).map { Date(timeIntervalSince1970: $0 / 1000) } }
 }
 
 /// One non-Claude provider with its usage windows and optional runtime limit (GET /api/providers).
@@ -1912,7 +1912,7 @@ private struct UsageCard: View {
                     UsageBar(label: tr("Week"), window: account.usage?.sevenDay)
                 }
             }
-            AccountFooter(tasks: account.tasks?.count ?? 0, usableAgain: state.usableAgain, checked: .some(account.checked))
+            AccountFooter(tasks: account.tasks?.count, usableAgain: state.usableAgain, checked: .some(account.checked))
             if onUse != nil || onRelogin != nil {
                 HStack(spacing: 10) {
                     if let onRelogin {

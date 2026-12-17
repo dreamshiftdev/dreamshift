@@ -115,7 +115,7 @@ struct TaskChat: View {
     /// Heights, the card's place, the paging (ChatLayout): read only by actions, never drawn, so not state that
     /// builds the chat again on each keyboard or scroll frame.
     @State private var layout = ChatLayout()
-    @State private var showHomeIp = false
+    @State private var showResidentialIp = false
     /// The chat is scrolled to its very bottom (ChatScroll): it follows new rows. Flips only, so scrolling never builds
     /// the chat again; `seenAtLeave` is how many rows there were when the person left the bottom (the pill counts on).
     @State private var atEnd = true
@@ -364,6 +364,13 @@ struct TaskChat: View {
                 }
             }
         case let .tools(list): ToolGroup(tools: list, live: isWorking && r.id == last, developer: store.developer, taskId: taskId)
+        case let .fileOverlaps(alerts):
+            TurnFoldLine(label: tr("File overlap"), open: unfolded.contains(r.id)) {
+                if unfolded.contains(r.id) { _ = unfolded.remove(r.id) }
+                else { _ = unfolded.insert(r.id) }
+            } content: {
+                ForEach(alerts, id: \.id) { ActivityRow(event: $0, details: true) }
+            }
         case .turn: EmptyView()
         }
     }
@@ -495,7 +502,7 @@ struct TaskChat: View {
                                     }
                                 }
                             } content: {
-                                ForEach(shownInner) { chatRow($0, last: last) }
+                                ForEach(TurnFold.groupFileOverlaps(shownInner)) { chatRow($0, last: last) }
                             }
                         default: chatRow(r, last: last)
                         }
@@ -780,10 +787,10 @@ struct TaskChat: View {
             }
         } message: { Text(tr("Start a new conversation in this chat (its messages stay)")) }
         .sheet(isPresented: $showAccounts) { AccountSwitchView(login: task?.limitLogin == true, taskId: taskId) }
-        .sheet(isPresented: $showHomeIp) {
+        .sheet(isPresented: $showResidentialIp) {
             NavigationStack {
-                HomeIpView().toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(tr("Done")) { showHomeIp = false } }
+                ResidentialIpView().toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button(tr("Done")) { showResidentialIp = false } }
                 }
             }.environmentObject(store)
         }
@@ -1491,7 +1498,7 @@ struct TaskChat: View {
             do {
                 try await st.mutate(id, nil) { try await api.reply(id, text: o.reply ?? o.label, mode: "continue", askId: p.id) }
                 if ["risky-setup", "hard-setup", "block-setup"].contains(o.reply ?? "") {
-                    showHomeIp = true
+                    showResidentialIp = true
                 }
                 await load()
                 await st.refresh()
@@ -2426,12 +2433,14 @@ struct CompactRow: View {
 enum ChatRow: Identifiable, Equatable {
     case event(ChatEvent)
     case tools([ChatEvent])
+    case fileOverlaps([ChatEvent])
     /// A finished turn folded into one line "Worked for 2m 3s" (TurnFold.swift, the person's "Steps in the chat").
     indirect case turn(id: String, rows: [ChatRow], ms: Double?, stopped: Bool, foldId: String? = nil)
     var id: String {
         switch self {
         case let .event(e): return e.id
         case let .tools(list): return "tools-" + (list.first?.id ?? "")
+        case let .fileOverlaps(alerts): return alerts.first?.id ?? ""
         case let .turn(id, _, _, _, _): return id
         }
     }
