@@ -21,7 +21,7 @@ const UFW = `Status: active
 To                         Action      From
 --                         ------      ----
 22/tcp                     ALLOW       Anywhere                   # ssh
-443/tcp                    ALLOW       Anywhere                   # Taskdesk network (Headscale)
+443/tcp                    ALLOW       Anywhere                   # Dreamshift network (Headscale)
 3478/udp                   ALLOW       Anywhere
 60000:61000/udp            ALLOW       Anywhere
 Anywhere on tailscale0     ALLOW       Anywhere                   # tailnet
@@ -58,7 +58,7 @@ test('audit: open, blocked and private, one row per port, open first', () => {
   assert.equal(by['22/tcp'], 'open');
   assert.equal(by['443/tcp'], 'open');
   assert.equal(by['3478/udp'], 'open');
-  assert.equal(by['6379/tcp'], 'private'); // a system Tailscale's tailscale0 rule (Taskdesk leaves it as it is) is the only one that matches: private network only
+  assert.equal(by['6379/tcp'], 'private'); // a system Tailscale's tailscale0 rule (Dreamshift leaves it as it is) is the only one that matches: private network only
   assert.equal(by['5270/tcp'], 'private');
   assert.equal(by['44123/tcp'], 'private');
   assert.equal(by['53/udp'], 'private');
@@ -88,7 +88,7 @@ test('status file: what secure.sh writes is what the service reads', () => {
   assert.equal(updatesOn('APT::Periodic::Unattended-Upgrade "0";'), false);
 });
 
-test('secure.sh: only the known words, never follows a link, closes SSH only over the Taskdesk network after the check, with a timer back', () => {
+test('secure.sh: only the known words, never follows a link, closes SSH only over the Dreamshift network after the check, with a timer back', () => {
   const sh = fs.readFileSync(new URL('./server/secure.sh', import.meta.url), 'utf8');
   assert.match(sh, /ACTIONS="check apply apply-close-ssh undo confirm"/);
   assert.match(sh, /INTERNAL="revert"/);
@@ -104,7 +104,7 @@ test('secure.sh: only the known words, never follows a link, closes SSH only ove
   assert.match(sh, /on-active=10min/);
   assert.match(sh, /reset-failed "\$REVERT_UNIT\.timer"/);
   assert.match(sh, /secure\.sh" revert/);
-  // revert: a Taskdesk network login keeps it closed, else public SSH and the firewall backup come back.
+  // revert: a Dreamshift network login keeps it closed, else public SSH and the firewall backup come back.
   const revert = sh.slice(sh.indexOf('  revert)'), sh.indexOf('  apply | apply-close-ssh)'));
   assert.match(revert, /if private_login; then/);
   assert.match(revert, /open_again/);
@@ -117,7 +117,7 @@ test('secure.sh: only the known words, never follows a link, closes SSH only ove
   assert.ok(!meshLogin.test('Accepted publickey for root from 203.0.113.9 port 41234 ssh2'));
   // harden.sh supports --lockdown in mesh mode and checks TCP 22 serve + sshd + authorized_keys first.
   const harden = fs.readFileSync(new URL('./server/harden.sh', import.meta.url), 'utf8');
-  assert.match(harden, /Lockdown: SSH only over the Taskdesk network/);
+  assert.match(harden, /Lockdown: SSH only over the Dreamshift network/);
   assert.match(harden, /mesh_ssh_served/);
   assert.match(harden, /ufw allow 22\/tcp/);
   // ufw rules for a system Tailscale are never added nor deleted (they stay as someone made them).
@@ -130,9 +130,9 @@ test('secure.sh: only the known words, never follows a link, closes SSH only ove
 });
 
 // The functions that pick the private way in, run for real in bash with /etc/taskdesk swapped for a temp folder and a
-// fake `tailscale` that answers as a running system Tailscale: only the Taskdesk network counts, a system tailscaled
+// fake `tailscale` that answers as a running system Tailscale: only the Dreamshift network counts, a system tailscaled
 // (one the machine uses for anything else) changes nothing (TAS-298).
-test('harden.sh and secure.sh: the Taskdesk network is the only way in, a running system Tailscale changes nothing', async () => {
+test('harden.sh and secure.sh: the Dreamshift network is the only way in, a running system Tailscale changes nothing', async () => {
   const { execFileSync } = await import('node:child_process');
   const os = await import('node:os');
   const path = await import('node:path');
@@ -165,9 +165,9 @@ test('harden.sh and secure.sh: the Taskdesk network is the only way in, a runnin
   const meshEnv = 'TASKDESK_MESH_CONTROL=https://mesh.example.com\n';
   assert.deepEqual(run({ network: 'mesh', env: '', tsUp: true }), ['harden=mesh', 'secure=mesh']);
   assert.deepEqual(run({ network: '', env: meshEnv, tsUp: false }), ['harden=mesh', 'secure=mesh']);
-  // The Taskdesk network set up and a system Tailscale up: still the Taskdesk network.
+  // The Dreamshift network set up and a system Tailscale up: still the Dreamshift network.
   assert.deepEqual(run({ network: '', env: meshEnv, tsUp: true }), ['harden=mesh', 'secure=mesh']);
-  // An old server set up with Tailscale and no Taskdesk network: no private way in, SSH stays public.
+  // An old server set up with Tailscale and no Dreamshift network: no private way in, SSH stays public.
   assert.deepEqual(run({ network: 'tailscale', env: '', tsUp: true }), ['harden=none', 'secure=none']);
   assert.deepEqual(run({ network: '', env: '', tsUp: false }), ['harden=none', 'secure=none']);
 });

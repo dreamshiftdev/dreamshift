@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up Taskdesk's command line and connector gateway for one person (Linux user td-<person>) on a server.
+# Sets up Dreamshift's command line and connector gateway for one person (Linux user td-<person>) on a server.
 # Run as root; safe to run again (install-server.sh runs it for every user in /etc/taskdesk/kit.people):
 #
 #   sudo ./scripts/person-gateway.sh td-<person>
@@ -29,10 +29,10 @@ if [ "$U" = "$SERVICE_USER" ] && { [ -f /etc/systemd/system/taskdesk.service.d/m
   systemctl disable --now "taskdesk-gateway@$U" >/dev/null 2>&1 || true
   fail "$U gets no gateway on a server with several people"
 fi
-[ -x "$KIT/bin/taskdesk" ] || fail "no Taskdesk in $KIT: run scripts/install-server.sh first"
+[ -x "$KIT/bin/taskdesk" ] || fail "no Dreamshift in $KIT: run scripts/install-server.sh first"
 as_u() { sudo -u "$U" -H "$@"; }
 
-echo "Taskdesk for $U"
+echo "Dreamshift for $U"
 out="$(as_u /usr/bin/node "$KIT/bin/taskdesk" _migrate 2>&1)" || fail "moving the old settings failed: $out"
 [ -z "$out" ] || ok "$out"
 as_u mkdir -p "$H/.local/bin"

@@ -5,7 +5,7 @@
       "id": "text",
       "title": "Plain text with Markdown",
       "steps": [
-        { "send": "Chat canary test {run}. Answer in plain chat text: the word CANARY-TEXT-41 and a fenced code block with the line `echo canary`. Then call Taskdesk's report_done tool with the summary \"text ok\". Do nothing else: no files, no commands." },
+        { "send": "Chat canary test {run}. Answer in plain chat text: the word CANARY-TEXT-41 and a fenced code block with the line `echo canary`. Then call Dreamshift's report_done tool with the summary \"text ok\". Do nothing else: no files, no commands." },
         { "expect": { "done": true, "says": ["CANARY-TEXT-41"] } }
       ]
     },
@@ -29,7 +29,7 @@
       "id": "ask-single",
       "title": "Question card: one option with a note",
       "steps": [
-        { "send": "Call Taskdesk's ask_user tool now with the question \"Canary: pick a fruit\" and exactly three options: Apple, Pear, Plum. When my answer comes, call report_done with a summary that repeats the option I picked and my note, word for word." },
+        { "send": "Call Dreamshift's ask_user tool now with the question \"Canary: pick a fruit\" and exactly three options: Apple, Pear, Plum. When my answer comes, call report_done with a summary that repeats the option I picked and my note, word for word." },
         { "expect": { "ask": { "options": 3 } } },
         { "pick": "Pear", "note": "NOTE-PEACH-77" },
         { "expect": { "done": true, "says": ["Pear", "NOTE-PEACH-77"] } }
@@ -59,7 +59,7 @@
       "id": "ask-explain",
       "title": "Question card: a question on an option",
       "steps": [
-        { "send": "Call ask_user now with the question \"Canary: which plan?\" and the options Plan A and Plan B. If I ask you something about an option, answer it with Taskdesk's card_answer tool and wait for my pick. Once I pick, call report_done with a summary that names the plan." },
+        { "send": "Call ask_user now with the question \"Canary: which plan?\" and the options Plan A and Plan B. If I ask you something about an option, answer it with Dreamshift's card_answer tool and wait for my pick. Once I pick, call report_done with a summary that names the plan." },
         { "expect": { "ask": { "options": 2 } } },
         { "explain": 0, "text": "What is Plan A? Answer with a sentence that contains EXPLAIN-OK-62." },
         { "expect": { "answered": ["EXPLAIN-OK-62"] } },

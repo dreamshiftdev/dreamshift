@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The chat canary (docs/chat-canary.md): runs the chat scenarios (chat-canary.scenarios.json) against real models through
-// a real Taskdesk, the way the apps use it: a message with files, a pick on a question card with a note, several picks, a
+// a real Dreamshift, the way the apps use it: a message with files, a pick on a question card with a note, several picks, a
 // written answer, a question on an option, a done card's next step, media on a card, a model switch in the middle of a
 // chat. One chat per engine, the scenarios one after the other in it, so a run stays cheap. It catches what the fakes and
 // recorded streams of the unit tests cannot: a provider that changed its CLI, events, tool schemas or limits.
@@ -17,7 +17,7 @@
 //   CANARY_CLAUDE_TOKENS     Claude tokens (`claude setup-token`), whitespace-separated: the instance's Claude accounts
 //                            (CANARY_CLAUDE_TOKEN for one)
 //   CANARY_CODEX_HOMES       Codex sign-in folders (CODEX_HOME), colon-separated: the first is the instance's codex,
-//                            the others its codex-2, codex-3, … (Taskdesk switches between them at a limit)
+//                            the others its codex-2, codex-3, … (Dreamshift switches between them at a limit)
 //   CANARY_AGY_HOMES         homes with an Antigravity sign-in (.gemini), colon-separated: the first with capacity is used
 //   CANARY_OPENROUTER_KEY    an OpenRouter key (for an engine like openrouter:moonshotai/kimi-k2)
 //   CANARY_ENGINES           default for --engines
@@ -147,7 +147,7 @@ async function startInstance(home) {
     TASKDESK_RELAY: 'off',
     TASKDESK_RECORD_RAW_STREAMS: path.join(out, 'raw-streams'),
   });
-  // Every token is an account of its own (CANARY1, CANARY2, …): at a limit Taskdesk goes on with the next, as live.
+  // Every token is an account of its own (CANARY1, CANARY2, …): at a limit Dreamshift goes on with the next, as live.
   const tokens = (process.env.CANARY_CLAUDE_TOKENS || process.env.CANARY_CLAUDE_TOKEN || '').split(/\s+/).filter(Boolean);
   tokens.forEach((t, i) => Object.assign(env, { [`TASKDESK_ACCOUNT_CANARY${i + 1}_TOKEN`]: t, [`TASKDESK_ACCOUNT_CANARY${i + 1}_EMAIL`]: `canary-${i + 1}` }));
   if (tokens.length) env.TASKDESK_ACCOUNTS = tokens.map((_, i) => `CANARY${i + 1}`).join(' ');
@@ -256,7 +256,7 @@ async function ready(e, home, agyHomes) {
       }
       const none = noCapacity(st);
       if (!none) {
-        // Put the ready account first so Taskdesk's pickAccount starts on it instead of an exhausted slot.
+        // Put the ready account first so Dreamshift's pickAccount starts on it instead of an exhausted slot.
         const order = [aid, ...accountIds.filter((id) => id !== aid)];
         await api('POST', `/api/providers/${encodeURIComponent(e.provider)}/account-order`, { order }).catch(() => {});
         return { status: st, account: aid };

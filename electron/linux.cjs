@@ -42,7 +42,7 @@ function desktopEntry({ exec, icon = 'taskdesk', autostart = false }) {
   const lines = [
     '[Desktop Entry]',
     'Type=Application',
-    'Name=Taskdesk',
+    'Name=Dreamshift',
     'GenericName=Background agents',
     'Comment=Background Claude Code agents that work until they are done or need you',
     `Exec=${execQuote(exec)}${autostart ? '' : ' %U'}`,

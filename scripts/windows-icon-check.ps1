@@ -1,4 +1,4 @@
-# Which icon Windows really shows for the installed Taskdesk: starts it from its Start menu shortcut (like a person),
+# Which icon Windows really shows for the installed Dreamshift: starts it from its Start menu shortcut (like a person),
 # reads the icons of its window (WM_GETICON, the window class) and of the shortcut, compares each with our
 # assets/Taskdesk.ico, Electron's own icon and Windows' generic program icon, checks that the window claims the
 # shortcut's AppUserModelID (the taskbar takes the button's icon from the shortcut of that id) and names an icon file
@@ -22,9 +22,9 @@ public static class W {
 $SquirrelId = 'com.squirrel.taskdesk.Taskdesk' # electron/updater.cjs SQUIRREL_ID
 $env:TASKDESK_SMOKE = $null
 $env:TASKDESK_URL = 'http://127.0.0.1:9'
-Get-Process Taskdesk -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process Dreamshift -ErrorAction SilentlyContinue | Stop-Process -Force
 $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
-$lnk = Get-ChildItem -Path $programs -Recurse -Filter 'Taskdesk*.lnk' | Select-Object -First 1
+$lnk = Get-ChildItem -Path $programs -Recurse -Include 'Dreamshift*.lnk' | Select-Object -First 1
 $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk.FullName)
 $lnkId = [AppModel]::OfFile($lnk.FullName, 5)
 Write-Host "shortcut: $($lnk.FullName)"
@@ -35,10 +35,10 @@ Write-Host "  AppUserModelID: $lnkId"
 function Find-Window {
   for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Seconds 1
-    $p = Get-Process Taskdesk -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+    $p = Get-Process Dreamshift -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
     if ($p) { Write-Host "window: '$($p.MainWindowTitle)' of $($p.Path)"; Start-Sleep -Seconds 4; return $p.MainWindowHandle }
   }
-  throw 'No Taskdesk window'
+  throw 'No Dreamshift window'
 }
 
 function Bmp([System.Drawing.Icon] $icon) {
@@ -103,7 +103,7 @@ $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $shot = New-Object System.Drawing.Bitmap $s.Width, $s.Height
 $g = [System.Drawing.Graphics]::FromImage($shot); $g.CopyFromScreen($s.Location, [System.Drawing.Point]::Empty, $s.Size); $g.Dispose()
 $shot.Save("$Out/screen.png")
-Get-Process Taskdesk -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process Dreamshift -ErrorAction SilentlyContinue | Stop-Process -Force
 
 # The zip: no shortcut carries Squirrel's id there, so it must not claim it.
 if ($Portable) {
@@ -112,7 +112,7 @@ if ($Portable) {
   $pwin = Find-Window
   $pid5 = Check-Window $pwin 'portable'
   $found['portable id is its own'] = [bool] ($pid5 -and $pid5 -cne $SquirrelId -and $pid5.StartsWith('Taskdesk.Desktop.Portable.'))
-  Get-Process Taskdesk -ErrorAction SilentlyContinue | Stop-Process -Force
+  Get-Process Dreamshift -ErrorAction SilentlyContinue | Stop-Process -Force
 }
 
 $bad = @($found.Keys | Where-Object { -not $found[$_] })

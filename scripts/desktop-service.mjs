@@ -1,11 +1,11 @@
-// The Taskdesk service inside the desktop app (macOS and Linux): scripts/build-desktop.mjs puts it into the app's
-// resources as `service/`, so the app runs Taskdesk with nothing else installed (electron/localservice.cjs starts it).
+// The Dreamshift service inside the desktop app (macOS and Linux): scripts/build-desktop.mjs puts it into the app's
+// resources as `service/`, so the app runs Dreamshift with nothing else installed (electron/localservice.cjs starts it).
 //
 //   service/
 //     server/ web/*.ts dist/ kit/ scripts/ deploy/ docs/ chrome-extension/ skills/   the repository's files the
 //                                       service reads (git ls-files, `includeFile` below), dist/ freshly built
 //     node_modules/                     the production dependencies, installed flat (pnpm's hoisted linker) from the
-//                                       lockfile, without the big native CLIs Taskdesk does not run from here (`PRUNE`)
+//                                       lockfile, without the big native CLIs Dreamshift does not run from here (`PRUNE`)
 //     runtime/                          Node.js itself (pinned in scripts/desktop-node.json, SHA-256 checked): bin/node,
 //                                       npm and npx (connectors start with npx), on the service's PATH
 //     bin/taskdesk                      the kit's command with that Node (for the service's PATH)
@@ -15,7 +15,7 @@
 // `npx` themselves, so a real Node must be on the PATH; native modules (node-pty) load in plain Node; and the signed Mac
 // app may turn Electron's RunAsNode fuse off.
 //
-// Nothing is written into service/ at runtime: the data stays in ~/.taskdesk (TASKDESK_DATA), like every Taskdesk.
+// Nothing is written into service/ at runtime: the data stays in ~/.taskdesk (TASKDESK_DATA), like every Dreamshift.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -129,7 +129,7 @@ export function includeFile(rel) {
 }
 
 /**
- * Packages left out of node_modules (paths below node_modules). Taskdesk runs the Claude Code that is installed in the
+ * Packages left out of node_modules (paths below node_modules). Dreamshift runs the Claude Code that is installed in the
  * person's home (~/.local/bin/claude, runner.ts `findClaude`; the welcome tour installs it), never the one the Agent
  * SDK carries (about 430 MB per platform), and Codex's CLI (about 390 MB) stays out of the app for its size: Codex is
  * then not offered there.

@@ -1,5 +1,5 @@
 // update-mac.sh --auto holds an update that restarts the service while a chat works (tasks.json), whatever its engine:
-// Codex, Antigravity and the ACP agents run under names of their own, Taskdesk's own agent loop inside the service.
+// Codex, Antigravity and the ACP agents run under names of their own, Dreamshift's own agent loop inside the service.
 // update-mac.sh runs for real with stubs for uname, launchctl and the copy's install.sh, so nothing is installed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -66,7 +66,7 @@ test('a working chat of any engine holds the automatic update; the chat that run
   git(src, 'commit', '-q', '-m', 'two')
   const tasks = path.join(home, '.taskdesk/tasks.json')
 
-  // A chat whose turn runs (busy) with no process of its own (Taskdesk's agent loop, an agent answering a card question).
+  // A chat whose turn runs (busy) with no process of its own (Dreamshift's agent loop, an agent answering a card question).
   fs.writeFileSync(tasks, JSON.stringify([{ id: 'a', status: 'input', busy: true }, { id: 'b', status: 'archived' }]))
   let r = updateMac(src, home, ['--auto'])
   assert.match(r.out, /waits: it restarts the service and an agent works in 1 chat/, r.out)

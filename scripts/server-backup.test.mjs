@@ -302,7 +302,7 @@ test('taskdesk-backup: Headscale\'s live database goes into the backup as a cons
   assert.equal(bad.status, 1);
   assert.ok(bad.lastOk && bad.backupLine.includes(`${bad.root}/var/lib/headscale`), bad.backupLine);
   assert.ok(!bad.backupLine.includes('/var/backups/taskdesk/headscale'), bad.backupLine);
-  assert.match(bad.stderr, /not the Taskdesk network's database/);
+  assert.match(bad.stderr, /not the Dreamshift network's database/);
 });
 
 test('taskdesk-backup: a restore to / puts the dump back as Headscale\'s database', () => {

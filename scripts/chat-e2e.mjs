@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Phase 2 of the chat test matrix (docs/chat-canary.md): runs every scenario of scripts/chat-canary.scenarios.json
-// against deterministic fake engines through a REAL Taskdesk test instance AND the REAL built Web UI in headless
+// against deterministic fake engines through a REAL Dreamshift test instance AND the REAL built Web UI in headless
 // Chrome (scripts/headless.mjs). Clicks real card options, attaches real files via <input type="file">, types notes,
 // asks "?" card questions, clicks Done next steps, verifies card media images actually load in the DOM, checks every
 // emitted ChatItem against shared/contracts/validate.ts, asserts zero uncaught page errors, and saves a screenshot of

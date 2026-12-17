@@ -81,7 +81,7 @@ grep -qx "Exec=$APP" "$HOME/.config/autostart/taskdesk.desktop" || fail "sign-in
 if command -v xdg-mime >/dev/null; then
   h="$(xdg-mime query default x-scheme-handler/taskdesk || true)"
   [ "$h" = taskdesk.desktop ] || fail "taskdesk:// opens with '$h'"
-  ok "taskdesk:// opens Taskdesk"
+  ok "taskdesk:// opens Dreamshift"
 fi
 ok "menu entry, icon and sign-in start"
 

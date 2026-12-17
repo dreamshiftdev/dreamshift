@@ -225,14 +225,14 @@ const LIMIT = /usage limit|rate.?limit|quota|limit (reached|hit)|out of (usage|c
 
 /**
  * Why a failed step is only a used-up plan (the canary reports it skipped, never red), or null: the task says it hit a
- * limit, Taskdesk moved it to another provider, or the error names a limit.
+ * limit, Dreamshift moved it to another provider, or the error names a limit.
  */
 export function capacityReason(task, events, provider) {
   if (task?.limitNoModel) return 'no model with capacity left';
   if (task?.pending === 'limit') return 'every account of the provider is at its usage limit';
   if (task?.limitFailed) return `limit: ${task.limitFailed}`;
   if (task?.providerRetryAt && task.providerRetryAt > Date.now()) return 'the provider is limited until it resets';
-  if (provider && task?.provider && task.provider !== provider && !String(task.provider).startsWith(`${provider}-`)) return `Taskdesk moved the chat to ${task.provider} (limit)`;
+  if (provider && task?.provider && task.provider !== provider && !String(task.provider).startsWith(`${provider}-`)) return `Dreamshift moved the chat to ${task.provider} (limit)`;
   for (const e of events) {
     if (!shown(e)) continue;
     const t = e.kind === 'error' || e.kind === 'status' || e.kind === 'activity' ? String(e.text ?? '') : '';

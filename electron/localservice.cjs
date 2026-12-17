@@ -1,6 +1,6 @@
-// The Taskdesk service the desktop app carries (macOS and Linux): scripts/build-desktop.mjs puts it into the app's
+// The Dreamshift service the desktop app carries (macOS and Linux): scripts/build-desktop.mjs puts it into the app's
 // resources as service/ (scripts/desktop-service.mjs: server/, the built web UI, the kit, node_modules and Node itself),
-// so a person who only downloads the app gets Taskdesk with nothing else installed.
+// so a person who only downloads the app gets Dreamshift with nothing else installed.
 //
 // macOS: the service is the launchd job dev.taskdesk.service, as scripts/install.sh makes it (always on, starts at
 // login, restarts after a crash, keeps running while the app is closed; the link to a server, server/macagent.ts, needs
@@ -17,7 +17,7 @@
 // the kit writes that path into Claude Code's settings (kit/lib/util.mjs). Paths an older build wrote are moved to the
 // link at start (`repairMounts`).
 //
-// Data stays where every Taskdesk keeps it: ~/.taskdesk (TASKDESK_DATA), never inside the app.
+// Data stays where every Dreamshift keeps it: ~/.taskdesk (TASKDESK_DATA), never inside the app.
 // The pure parts are tested in localservice.test.cjs.
 
 const fs = require('node:fs');
@@ -63,7 +63,7 @@ function replaceLink(link, target, { pid = process.pid, fs: fsx = fs } = {}) {
 }
 
 /**
- * The service folder of a Taskdesk AppImage mount, where it is followed by something the kit starts or links to. Only at
+ * The service folder of a Dreamshift AppImage mount, where it is followed by something the kit starts or links to. Only at
  * the start of a value or after a quote or an @ (a shell command, an import in CLAUDE.md), so never inside other text.
  */
 const IN_MOUNT = /(?<=^|['"@])\/(?:[^/'"\n]*[^/'"\n ]\/)*\.mount_[^/'"\n]+\/taskdesk\/resources\/service(?=\/(?:runtime\/bin\/node|kit\/))/gm;
@@ -211,7 +211,7 @@ function serviceEnv({ bundle, home, port = DEFAULT_PORT, version, base = {}, pla
   return env;
 }
 
-// The app's bundle id: macOS' Login Items and its "can run in the background" notice then name the job Taskdesk, with
+// The app's bundle id: macOS' Login Items and its "can run in the background" notice then name the job Dreamshift, with
 // its icon, instead of the signer of the bundled node ("Node.js Foundation").
 const APP_ID = 'dev.taskdesk.app';
 
@@ -245,7 +245,7 @@ ${vars}
 
 /**
  * What to do with the plist that is there: 'write' (none, or the app's own from another version or place), 'same'
- * (nothing to do) or 'foreign' (install.sh's: a Mac that runs a Taskdesk checkout keeps it; the app then shows that
+ * (nothing to do) or 'foreign' (install.sh's: a Mac that runs a Dreamshift checkout keeps it; the app then shows that
  * service).
  */
 function plistAction(existing, wanted) {
@@ -400,7 +400,7 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
       checking = true;
       try {
         if (await deps.canReplace?.(url) && !stopped) {
-          // A second Taskdesk app may have replaced the plist while this app was waiting.
+          // A second Dreamshift app may have replaced the plist while this app was waiting.
           const again = fsx.readFileSync(plist, 'utf8');
           if (plistAction(again, wanted) === 'write') await install();
           else if (plistAction(again, wanted) === 'same') await ensureLoaded();
@@ -438,7 +438,7 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
   let quitting = false;
   let lastStart = 0;
   const launch = async () => {
-    // Another Taskdesk already answers there (a checkout run by hand, the app's own job from before): use it.
+    // Another Dreamshift already answers there (a checkout run by hand, the app's own job from before): use it.
     if (await deps.fetchOk(url).catch(() => false)) {
       log(`a service already answers at ${url}: using it`);
       return;

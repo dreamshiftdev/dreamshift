@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Updates Taskdesk on a server set up by scripts/install-server.sh: brings this checkout to the newest trunk and runs
+# Updates Dreamshift on a server set up by scripts/install-server.sh: brings this checkout to the newest trunk and runs
 # the installer again (it copies the checkout to /srv/taskdesk/app and builds it; the open web UI reloads itself on the
 # new build). It restarts the service only when server code changed (working tasks then resume); a web-only change
 # keeps every task running. Run as root from the checkout:
@@ -46,7 +46,7 @@ if [ -z "${TASKDESK_TASK:-}" ]; then
   [ -n "$TASKDESK_TASK" ] && export TASKDESK_TASK
 fi
 
-# Started from inside Taskdesk (an agent's task unit td-task-*, or the service itself): the service's restart ends that
+# Started from inside Dreamshift (an agent's task unit td-task-*, or the service itself): the service's restart ends that
 # cgroup, and with it this update halfway (after the restart, before /etc/taskdesk/deployed-commit is written: the app
 # then shows "The install of … did not finish"). So it runs in a systemd unit of its own and this shell only follows
 # its output; it finishes also when the caller is ended by the restart. TD_UPDATE_DETACHED=1 skips it.
@@ -64,7 +64,7 @@ if [ -z "${TD_UPDATE_DETACHED:-}" ] && [ -d /run/systemd/system ] && command -v 
   done < <(env -0)
   systemd-run --quiet --collect --unit="$DUNIT" "${DENV[@]}" --setenv=TD_LOG="$DLOG" --setenv=TD_RC="$DRC" \
     /bin/bash -c '"$@" >"$TD_LOG" 2>&1; echo $? >"$TD_RC"' _ "$(realpath "$0")" "$@"
-  echo "Runs in its own unit $DUNIT (a restart of Taskdesk cannot end it). Output: $DLOG"
+  echo "Runs in its own unit $DUNIT (a restart of Dreamshift cannot end it). Output: $DLOG"
   tail -n +1 -f "$DLOG" &
   TAILPID=$!
   while [ ! -s "$DRC" ] && systemctl is-active --quiet "$DUNIT" 2>/dev/null; do sleep 1; done
@@ -160,8 +160,8 @@ fi
 # skips while another runs, a run by hand waits for it. Children get the lock's fd closed (8>&-).
 DEPLOY_LOCK="${TASKDESK_DEPLOY_LOCK:-/run/lock/taskdesk-deploy.lock}"
 if { exec 8>"$DEPLOY_LOCK"; } 2>/dev/null && ! flock -n 8; then
-  if [ "$AUTO" = 1 ]; then echo "Another Taskdesk install or update runs: skipping this check."; exit 0; fi
-  echo "Another Taskdesk install or update runs: waiting for it."
+  if [ "$AUTO" = 1 ]; then echo "Another Dreamshift install or update runs: skipping this check."; exit 0; fi
+  echo "Another Dreamshift install or update runs: waiting for it."
   flock 8
 fi
 

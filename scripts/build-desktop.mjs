@@ -156,7 +156,7 @@ function copyApp(app) {
     path.join(app, 'package.json'),
     // desktopName: the Linux desktop entry the window belongs to (electron/linux.cjs).
     // taskdesk: the version and build a person sees (electron/appversion.cjs); `version` stays the updaters' number.
-    `${JSON.stringify({ name: 'taskdesk', productName: 'Taskdesk', version, description: 'Taskdesk', author: 'Taskdesk', license: pkg.license, main: 'electron/main.cjs', desktopName: 'taskdesk.desktop', taskdesk: shown }, null, 2)}\n`,
+    `${JSON.stringify({ name: 'taskdesk', productName: 'Taskdesk', version, description: 'Dreamshift', author: 'Dreamshift', license: pkg.license, main: 'electron/main.cjs', desktopName: 'taskdesk.desktop', taskdesk: shown }, null, 2)}\n`,
   );
 }
 
@@ -305,10 +305,13 @@ if (platform === 'win32') {
     'file-version': version,
     'product-version': version,
     'version-string': {
-      ProductName: 'Taskdesk',
-      FileDescription: 'Taskdesk',
-      CompanyName: 'Taskdesk',
-      LegalCopyright: `MIT License, Taskdesk contributors`,
+      // The name a person reads (Explorer, the taskbar, Task Manager, and Squirrel's shortcut and Start menu folder:
+      // "Dreamshift.lnk" under Programs\Dreamshift). The exe, Squirrel's id and its folder keep the name taskdesk
+      // (electron/updater.cjs legacyShortcuts replaces an older install's Taskdesk.lnk on its first update).
+      ProductName: 'Dreamshift',
+      FileDescription: 'Dreamshift',
+      CompanyName: 'Dreamshift',
+      LegalCopyright: `MIT License, Dreamshift contributors`,
       OriginalFilename: exeName,
       InternalFilename: 'Taskdesk',
     },
@@ -321,10 +324,10 @@ if (platform === 'win32') {
       'file-version': version,
       'product-version': version,
       'version-string': {
-        ProductName: 'Taskdesk',
-        FileDescription: 'Taskdesk network',
-        CompanyName: 'Taskdesk',
-        LegalCopyright: `MIT License, Taskdesk contributors`,
+        ProductName: 'Dreamshift',
+        FileDescription: 'Dreamshift network',
+        CompanyName: 'Dreamshift',
+        LegalCopyright: `MIT License, Dreamshift contributors`,
         OriginalFilename: 'taskdesk-net.exe',
         InternalFilename: 'taskdesk-net',
       },
@@ -395,11 +398,12 @@ if (args.includes('--installer')) {
     appDirectory: out,
     outputDirectory: installer,
     name: 'taskdesk',
-    title: 'Taskdesk',
+    // name: Squirrel's id (%LOCALAPPDATA%\taskdesk, the uninstall key, com.squirrel.taskdesk.Taskdesk): never renamed.
+    title: 'Dreamshift',
     exe: exeName,
     version,
-    authors: 'Taskdesk',
-    description: 'Taskdesk: background Claude Code agents',
+    authors: 'Dreamshift',
+    description: 'Dreamshift: background Claude Code agents',
     setupExe: 'TaskdeskSetup.exe',
     setupIcon: path.join(root, 'assets', 'Taskdesk.ico'),
     // The window while Squirrel installs: our pulsing dot instead of Squirrel's own animation (scripts/windows-setup/install-gif.py).

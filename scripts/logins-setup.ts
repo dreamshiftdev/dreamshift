@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Website logins from 1Password (docs/logins.md): the setup, run on the person's Mac (Node 22.18+, the 1Password
 // app with "Integrate with 1Password CLI" on, `op` ≥ 2.18). For each vault it makes a read-only service account with
-// the 1Password CLI and hands its token straight to the Taskdesk server, never printing it:
+// the 1Password CLI and hands its token straight to the Dreamshift server, never printing it:
 //   --free    "<account>:<vault>"   the token goes to the server's service-only store (fills at once)
 //   --request "<account>:<vault>"   the token is sealed to the person's iPhone key first (sealed.ts); only the
 //                                   ciphertext goes to the server (each fill then needs Face ID on the phone)
@@ -30,7 +30,7 @@
 //     --request "my.1password.eu:Private (on request)"
 //
 // Options: --expires-in 89d (service-account lifetime, 1Password allows less than 90 days; default: no expiry), --server https://… (default: the
-// Taskdesk app's saved server), --name-prefix "Taskdesk" (service-account names), --dry-run (checks only),
+// Dreamshift app's saved server), --name-prefix "Taskdesk" (service-account names), --dry-run (checks only),
 // --reindex (only read the vaults' lists again and send them: new logins and credit cards show up for agents; no new
 // service account, no token; use the same --free/--request names as at the setup), --trust-code (a key the Mac-guard
 // iPhone did not sign: compare the code by hand instead), --no-mac (seal only to
@@ -141,7 +141,7 @@ async function hidden(question: string): Promise<string> {
 async function otherToken(w: Want): Promise<string> {
   if (w.manager === 'bitwarden') {
     const host = w.account.replace(/^https:\/\//, '').replace(/\/+$/, '');
-    console.log('  Bitwarden › Settings › Security › Keys › View API key. Give agents an account (or an organization member) of their own when the scope matters: an API key reads the whole account, the vault is a filter Taskdesk applies.');
+    console.log('  Bitwarden › Settings › Security › Keys › View API key. Give agents an account (or an organization member) of their own when the scope matters: an API key reads the whole account, the vault is a filter Dreamshift applies.');
     const clientId = (await hidden('  client_id: ')).trim();
     const clientSecret = (await hidden('  client_secret: ')).trim();
     const password = await hidden('  master password: ');
@@ -155,7 +155,7 @@ if (!server) {
   try {
     server = JSON.parse(fs.readFileSync(path.join(os.homedir(), 'Library/Application Support/Taskdesk/server.json'), 'utf8')).url as string;
   } catch {
-    fail('No Taskdesk server saved in the app: pass --server https://<your server>.');
+    fail('No Dreamshift server saved in the app: pass --server https://<your server>.');
   }
 }
 server = server.replace(/\/+$/, '');
@@ -186,7 +186,7 @@ function op(args: string[]): Promise<string> {
 }
 
 const status = await api('GET', '/api/site-logins');
-if (!status.available) fail('This Taskdesk has no website logins (server mode only).');
+if (!status.available) fail('This Dreamshift has no website logins (server mode only).');
 const person: string = status.person ?? '';
 let phoneKey: string | null = null;
 // On-request vaults need the iPhone key; item vaults work on this Mac alone (no iPhone at all). A paired iPhone gets

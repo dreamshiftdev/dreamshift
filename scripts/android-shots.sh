@@ -26,7 +26,7 @@ start_map() {
 
 wait_for_map() {
   for attempt in $(seq 1 20); do
-    if dump_ui && grep -Fq 'text="Taskdesk network"' "$out/ui.xml"; then return 0; fi
+    if dump_ui && grep -Fq 'text="Dreamshift network"' "$out/ui.xml"; then return 0; fi
     # Deliver the page intent again after startup if the first frame was still the welcome page.
     if [ "$attempt" -eq 5 ]; then
       adb shell am start -n "$pkg/.MainActivity" --ez demo true --es open devices
