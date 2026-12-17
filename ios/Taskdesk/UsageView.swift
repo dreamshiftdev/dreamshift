@@ -373,9 +373,39 @@ struct AIModelsView: View {
 
     private var isAuto: Bool { use == nil || use?.provider == "auto" || use?.model == "auto" }
 
-    /// The ready subscriptions in the server's order (web/SubscriptionOrder.tsx `readySubscriptions`): Claude by its accounts.
+    /// Flat hybrid priority order (web/flatorder.ts): every usable Claude account (`claude:<id>`), every account of
+    /// multi-account providers (Codex, Antigravity), and every single provider in one flat list.
     private var readySubs: [String] {
-        subs.filter { id in id == "claude" ? !shown.isEmpty : (providers ?? []).contains { $0.id == id && $0.ready } }
+        var items: [(id: String, base: String)] = shown.map { ("claude:\($0.id)", "claude") }
+        for p in providers ?? [] where p.id != "claude" {
+            let base = (p.kind == "codex" || p.kind == "antigravity") ? p.kind : p.id
+            if let accts = p.accounts, accts.count > 1 {
+                for a in accts { items.append((a.id, base)) }
+            } else {
+                items.append((p.id, base))
+            }
+        }
+        let saved = (fallback?.order.isEmpty == false ? fallback?.order : nil) ?? subs
+        let byId = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        let explicitBases = Set(saved.compactMap { id -> String? in
+            guard let it = byId[id], it.id != it.base else { return nil }
+            return it.base
+        })
+        var out: [String] = []
+        var seen = Set<String>()
+        func push(_ id: String) { if byId[id] != nil && seen.insert(id).inserted { out.append(id) } }
+        for raw in saved {
+            if let direct = byId[raw] {
+                push(direct.id)
+                if direct.id == direct.base && !explicitBases.contains(direct.base) {
+                    for sib in items where sib.base == direct.base { push(sib.id) }
+                }
+            } else if !explicitBases.contains(raw) {
+                for sib in items where sib.base == raw { push(sib.id) }
+            }
+        }
+        for it in items { push(it.id) }
+        return out
     }
 
     private var shown: [AccountUsage] {
@@ -1106,7 +1136,8 @@ struct AIModelsView: View {
                     Text("\(i + 1)").font(.caption.monospacedDigit()).foregroundStyle(Palette.inkFaint) // i18n-ignore
                     Text(subName(id)).font(.subheadline).foregroundStyle(Palette.ink).lineLimit(1)
                     Spacer(minLength: 4)
-                    let ask = (switchModes[id] ?? "auto") == "ask"
+                    let base = id.hasPrefix("claude:") ? "claude" : (id.hasPrefix("codex-") ? "codex" : (id.hasPrefix("antigravity-") ? "antigravity" : id))
+                    let ask = (switchModes[id] ?? switchModes[base] ?? "auto") == "ask"
                     Button { Task { await setMode(id, ask ? "auto" : "ask") } } label: { Text(ask ? tr("Ask first") : tr("Auto")).font(.caption) }
                         .buttonStyle(.bordered).controlSize(.mini)
                         .accessibilityLabel(ask ? tr("Asks first before it is used. Click to let Taskdesk switch to it automatically.") : tr("Taskdesk switches to it automatically. Click to ask first instead."))
@@ -1134,7 +1165,20 @@ struct AIModelsView: View {
     }
 
     private func subName(_ id: String) -> String {
-        id == "claude" ? "Claude" : ((providers ?? []).first { $0.id == id }?.name ?? id) // i18n-ignore: a product name
+        if id.hasPrefix("claude:") {
+            let cid = String(id.dropFirst("claude:".count))
+            let a = shown.first { $0.id == cid }
+            return (a?.email.isEmpty == false ? a!.email : "Claude") // i18n-ignore: email or product name
+        }
+        if id == "claude" { return "Claude" } // i18n-ignore: a product name
+        for p in providers ?? [] {
+            let fallbackLabel = p.kind == "codex" ? "ChatGPT" : (p.kind == "antigravity" ? "Google Antigravity" : p.name)
+            if p.id == id { return (p.email?.isEmpty == false ? p.email! : fallbackLabel) }
+            if let a = p.accounts?.first(where: { $0.id == id }) {
+                return (a.email?.isEmpty == false ? a.email! : fallbackLabel)
+            }
+        }
+        return id
     }
 
     private func pickDefault(provider: String, model: String?) async {
@@ -1169,16 +1213,15 @@ struct AIModelsView: View {
         }
     }
 
-    /// Moves a subscription one up or down among the ready ones; the others keep their place after them (web `reorder`).
+    /// Moves one account or provider up or down in the flat hybrid priority list (web/ModelsPage.tsx `saveFlatOrder`).
     private func move(_ id: String, _ delta: Int) async {
-        var ready = readySubs
-        guard let i = ready.firstIndex(of: id), i + delta >= 0, i + delta < ready.count else { return }
-        ready.swapAt(i, i + delta)
-        let order = ready + subs.filter { !ready.contains($0) }
-        let was = subs
-        subs = order
+        var order = readySubs
+        guard let i = order.firstIndex(of: id), i + delta >= 0, i + delta < order.count else { return }
+        order.swapAt(i, i + delta)
+        let was = fallback
+        fallback = .init(by: fallback?.by ?? "order", order: order, modes: fallback?.modes)
         let ok = await saveFallback(["order": order])
-        if !ok { subs = was }
+        if !ok { fallback = was }
     }
 
     @discardableResult private func saveFallback(_ change: [String: Any]) async -> Bool {

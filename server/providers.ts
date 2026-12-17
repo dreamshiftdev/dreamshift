@@ -392,7 +392,8 @@ export function addProvider(input: { kind: string; name?: string; baseUrl?: stri
   const p: Provider = {
     id,
     kind,
-    name: (input.name ?? '').trim().slice(0, 40) || (id === base ? label : `${label} ${id.split('-').pop()}`),
+    // Subscription accounts (Codex, Antigravity) never get custom/numbered names: they are identified by email.
+    name: kind === 'codex' || kind === 'antigravity' ? label : (input.name ?? '').trim().slice(0, 40) || (id === base ? label : `${label} ${id.split('-').pop()}`),
     ...(spec ? { agent: spec.id } : {}),
     ...(baseUrl ? { baseUrl } : {}),
     ...(key ? { key } : {}),
@@ -731,14 +732,24 @@ export function baseIdOf(id: string): string {
 
 /** The accounts of provider `base` in the saved order: the provider itself first, then its further accounts by number. */
 export function accountsOf(base: string, list: Provider[] = listProviders()): Provider[] {
-  const num = (id: string) => (id === base ? 0 : Number(id.slice(base.length + 1)));
-  return list.filter((p) => p.id === base || (baseIdOf(p.id) === base && p.id !== base)).sort((a, b) => num(a.id) - num(b.id));
+  // `base` may be the head of a group whose first provider is gone (`codex-2`, headIdOf): its group is its agent's.
+  const kind = baseIdOf(base);
+  const num = (id: string) => (id === kind ? 0 : Number(id.slice(kind.length + 1)));
+  return list.filter((p) => baseIdOf(p.id) === kind).sort((a, b) => num(a.id) - num(b.id));
+}
+
+/** The provider that stands for `id`'s group in the lists: its agent's first provider (`codex`), or, when that one was
+ *  removed, the lowest-numbered account left (`codex-2`), so the further accounts stay one group. */
+export function headIdOf(id: string, list: Provider[] = listProviders()): string {
+  const kind = baseIdOf(id);
+  if (kind === id && !/^(codex|antigravity)$/.test(id)) return id;
+  return accountsOf(kind, list)[0]?.id ?? id;
 }
 
 /** The providers as the pickers and lists show them: one per agent, its further accounts folded in (an account whose
  *  provider is gone shows by itself). */
 export function shownProviders(list: Provider[] = listProviders()): Provider[] {
-  return list.filter((p) => baseIdOf(p.id) === p.id || !list.some((x) => x.id === baseIdOf(p.id)));
+  return list.filter((p) => headIdOf(p.id, list) === p.id);
 }
 
 /** An account's place in the person's order of provider `base`'s accounts (`providerAccountOrder[base]`: account ids,
@@ -752,7 +763,7 @@ export function accountRank(order: string[], account: string, grants: string[] =
 export function orderedAccountsOf(base: string, person: string | null | undefined, list: Provider[] = listProviders()): Provider[] {
   const accounts = accountsOf(base, list);
   if (accounts.length < 2) return accounts;
-  const order = getSettings(person).providerAccountOrder?.[base] ?? [];
+  const order = getSettings(person).providerAccountOrder?.[baseIdOf(base)] ?? getSettings(person).providerAccountOrder?.[base] ?? [];
   const viewer = person && perPerson() ? getPerson(person) : undefined;
   const grants = (id: string) => (viewer ? providerShares.list(id, viewer, listPeople()).map((g) => g.id) : []);
   const rank = new Map(accounts.map((a, i) => [a.id, accountRank(order, a.id, grants(a.id)) * 1000 + i]));
@@ -1804,9 +1815,13 @@ export function providerStatus(p: Provider, person?: string | null, opts?: { cac
         if (previous && kept?.length) status = { ...raw, usage: kept, checkedAt: previous.at };
       }
     }
-    const finalStatus = takesCap(p)
-      ? { ...status, cap: getSettings(status.sharedFrom ?? person).providerCaps?.[p.id], checkedAt: status.checkedAt ?? now }
+    // Subscription accounts (Codex, Antigravity) are identified by email, never by legacy custom/numbered names.
+    const normalized = p.kind === 'codex' || p.kind === 'antigravity'
+      ? { ...status, name: status.email || KINDS[p.kind].label }
       : status;
+    const finalStatus = takesCap(p)
+      ? { ...normalized, cap: getSettings(normalized.sharedFrom ?? person).providerCaps?.[p.id], checkedAt: normalized.checkedAt ?? now }
+      : normalized;
     // Only cache ready results: a transient failure or sign-out must allow immediate retry and sign-in polling.
     if (current) {
       if (cacheable && finalStatus.ready) statusCache.set(key, { at: now, status: finalStatus });

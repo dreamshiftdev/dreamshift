@@ -96,7 +96,21 @@
 .settings .pcard.current { border: 0; }
 .settings .pcard.current .acct-email { font-weight: 600; }
 :where([data-theme="dark"]) .settings .pcard { --set-box: var(--surface-hover); }
-.settings .pcard .pcard-pick { grid-template-columns: minmax(0, 1fr) minmax(0, 280px); align-items: center; gap: 1px 20px; padding: 9px 44px 9px 16px; }
+.settings .pcard .pcard-pick { grid-template-columns: minmax(0, 1fr) minmax(0, 240px); align-items: center; gap: 2px 18px; padding: 10px 44px 10px 12px; }
+.settings .pcard.has-trailing .pcard-pick { padding-right: 124px; align-content: center; grid-template-rows: auto auto; row-gap: 1px; }
+.settings .pcard.has-trailing .acct-head { padding-right: 0; flex-wrap: nowrap; align-self: end; }
+.settings .pcard.has-trailing .acct-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings .pcard.has-trailing .acct-sub { padding-left: 60px; align-self: start; }
+.settings .pcard .usage-checked { display: none; }
+.settings .mflat-list { gap: 0; border-radius: var(--radius-lg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--line) 80%, transparent); overflow: hidden; }
+.settings .mflat-list.dragging { overflow: visible; }
+.settings .mflat-item > .pcard { border-radius: 0; transition: background 120ms ease; }
+.settings .mflat-item > .pcard:hover { background: color-mix(in srgb, var(--surface-hover) 55%, var(--set-box)); }
+.settings .mflat-item:first-child > .pcard { border-top-left-radius: var(--radius-lg); border-top-right-radius: var(--radius-lg); }
+.settings .mflat-item:last-child > .pcard { border-bottom-left-radius: var(--radius-lg); border-bottom-right-radius: var(--radius-lg); }
+.settings .mflat-item + .mflat-item > .pcard { background: linear-gradient(var(--line), var(--line)) 52px 0 / calc(100% - 52px) 1px no-repeat, var(--set-box); }
+.settings .mflat-item + .mflat-item > .pcard:hover { background: linear-gradient(var(--line), var(--line)) 52px 0 / calc(100% - 52px) 1px no-repeat, color-mix(in srgb, var(--surface-hover) 55%, var(--set-box)); }
+.settings .pcard.has-trailing .pcard-menu { right: 10px; gap: 4px; }
 .settings .pcard .pcard-pick > .acct-head { grid-column: 1; grid-row: 1; padding-right: 0; }
 .settings .pcard .acct-head > * { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .settings .pcard .pcard-pick > .acct-sub { grid-column: 1; grid-row: 2; font-size: var(--fs-xs); color: var(--ink-faint); }
@@ -111,8 +125,12 @@
 /* A narrow card (a small window, the phone, Settings beside a sidebar) stacks the usage under the name: by the card's
    own width, not the window's, so the name never shrinks to "c…". */
 @container pcard (max-width: 560px) {
-  .settings .pcard .pcard-pick { grid-template-columns: minmax(0, 1fr); }
-  .settings .pcard .pcard-pick > .acct-bars, .settings .pcard .pcard-pick > .acct-note { grid-column: 1; grid-row: auto; text-align: left; }
+  .settings .pcard .pcard-pick { grid-template-columns: minmax(0, 1fr); gap: 4px 0; }
+  .settings .pcard.has-trailing .pcard-pick { padding-right: 12px; }
+  .settings .pcard.has-trailing .acct-head { padding-right: 112px; }
+  .settings .pcard.has-trailing .pcard-menu { top: 9px; transform: none; }
+  .settings .pcard.has-trailing .acct-bars, .settings .pcard.has-trailing .acct-note { padding-left: 60px; }
+  .settings .pcard .pcard-pick > .acct-bars, .settings .pcard .pcard-pick > .acct-note { grid-column: 1; grid-row: auto; text-align: left; margin-top: 4px; }
 }
 
 /* Memory: the notes as a compact list, one line each (type, name, what it says, date); the search sits in the

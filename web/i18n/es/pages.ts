@@ -583,4 +583,6 @@ export const ES_PAGES: Record<string, string> = {
   "Every {n} hours at :{min}": "Cada {n} horas a las :{min}",
   "The server is running, but the page did not load ({error}).": "El servidor está en marcha, pero la página no cargó ({error}).",
   "The server started, but the page still did not load ({error}).": "El servidor se inició, pero la página siguió sin cargar ({error}).",
+  "At cap": "Al límite",
+  "Not shared with you": "No compartido contigo",
 };

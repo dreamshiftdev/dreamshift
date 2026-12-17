@@ -59,7 +59,7 @@ import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { dropModels, setLocalKey, storeKeyFor } from '../providers.ts';
 import { openTerminal, terminalOutput, writeTerminal } from '../terminal.ts';
 import { PASTE_CODE, providerSignInOf } from '../providersignin.ts';
-import { autoStart, autoSwitchOf, defaultProvider, invalidateClaudeLogin, subscriptionOf, subscriptionsFor, subscriptionsShown, switchModes } from '../modelready.ts';
+import { autoStart, autoSwitchOf, defaultProvider, invalidateClaudeLogin, providersInOrder, subscriptionOf, subscriptionsFor, subscriptionsShown, switchModes } from '../modelready.ts';
 import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
 import { MAC_PLACE, macAgentProblem } from '../macplace.ts';
@@ -243,7 +243,7 @@ export async function inUseFor(providers: ProviderStatus[], person: string | nul
   const s = getSettings(who);
   const claudeRoom = s.fallback.by === 'room' ? await Promise.race([claudeRoomFor(who).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 5000))]) : null;
   const modes = { ...switchModes(who), ...(s.fallback.modes ?? {}) };
-  return inUseFromStatuses(providers, s.use, subscriptionsShown(who).map((p) => p.id), s.fallback.by, claudeRoom, Date.now(), getSettings(who).preferredAccount, modes);
+  return inUseFromStatuses(providers, s.use, providersInOrder(who).map((p) => p.id), s.fallback.by, claudeRoom, Date.now(), getSettings(who).preferredAccount, modes);
 }
 
 /**
@@ -280,13 +280,15 @@ export function foldAccounts(all: ProviderStatus[], person: string | null | unde
     const limits = accounts.map((a) => a.limitedUntil ?? null);
     const limitedUntil = limits.every((l) => !!l) ? Math.min(...(limits as number[])) : null;
     const { limitedUntil: _own, ...rest } = st;
+    const name = p.id !== baseIdOf(p.id) && KINDS[p.kind]?.label ? KINDS[p.kind].label : st.name;
     return [{
       ...rest,
+      name,
       ready: accounts.some((a) => a.ready),
       status: next.status,
       ...(next.usage ? { usage: next.usage } : { usage: undefined }),
       ...(limitedUntil ? { limitedUntil } : {}),
-      accountOrder: getSettings(person).providerAccountOrder?.[p.id] ?? [],
+      accountOrder: getSettings(person).providerAccountOrder?.[baseIdOf(p.id)] ?? getSettings(person).providerAccountOrder?.[p.id] ?? [],
       accountIds: accounts.map((a) => a.id),
       accounts,
     }];
@@ -515,7 +517,8 @@ export function register(router: Router) {
           return json(res, 200, {
             providers: catalogExisting(shownProviders(configured)).map((p) => {
               const ids = accountsOf(p.id, configured).map((a) => a.id);
-              return ids.length > 1 ? { ...p, accountIds: ids } : p;
+              const name = ids.length > 1 && p.id !== baseIdOf(p.id) && KINDS[p.kind]?.label ? KINDS[p.kind].label : p.name;
+              return ids.length > 1 ? { ...p, name, accountIds: ids } : p;
             }),
             use: shownUse(getSettings().use),
             routeMode: getSettings().routeMode ?? 'balanced',

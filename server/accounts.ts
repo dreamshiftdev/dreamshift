@@ -925,10 +925,15 @@ export async function loginFor(person: string | null, task?: { accountPin?: stri
   }
   if (!person || !getPerson(person)) return null;
   const r = registry();
-  const a = pickForPerson(r, person, accountOrderOf(person), task?.accountPin ?? preferredClaude(person), (id) => {
+  const pin = task?.accountPin ?? preferredClaude(person);
+  const modes = getSettings(person).fallback.modes ?? {};
+  const isAuto = (id: string) => id === pin || (modes[`claude:${id}`] ?? modes['claude'] ?? 'auto') === 'auto';
+  const hasTok = (id: string) => {
     const x = r.accounts.find((y) => y.id === id);
     return !!x && !!tokenOf(x);
-  });
+  };
+  const a = pickForPerson(r, person, accountOrderOf(person), pin, (id) => hasTok(id) && isAuto(id))
+    ?? pickForPerson(r, person, accountOrderOf(person), pin, hasTok);
   if (a?.full) return fullLoginFor(a, person);
   const token = a ? tokenOf(a) : null;
   return a && token ? { accountId: a.id, secrets: { CLAUDE_CODE_OAUTH_TOKEN: token } } : null;
@@ -996,13 +1001,16 @@ function preferredClaude(person: string): string | undefined {
   saveSettings({ preferredAccount: null }, person);
 }
 
-/** The account loginFor would pick now for this person (no token). */
+/** The account loginFor would pick now for this person (no token). Respects per-account `ask` switch mode unless pinned. */
 function accountFor(person: string | null): RegAccount | null {
   if (!person) return null;
   const r = registry();
-  return pickForPerson(r, person, accountOrderOf(person), preferredClaude(person), (id) => {
+  const pref = preferredClaude(person);
+  const modes = getSettings(person).fallback.modes ?? {};
+  const isAuto = (id: string) => id === pref || (modes[`claude:${id}`] ?? modes['claude'] ?? 'auto') === 'auto';
+  return pickForPerson(r, person, accountOrderOf(person), pref, (id) => {
     const x = r.accounts.find((y) => y.id === id);
-    return !!x && !!tokenOf(x);
+    return !!x && !!tokenOf(x) && isAuto(id);
   });
 }
 

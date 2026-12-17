@@ -585,4 +585,6 @@ export const DE_PAGES: Record<string, string> = {
   "Auto": "Auto",
   "Asks first before it is used. Click to let Taskdesk switch to it automatically.": "Fragt, bevor er benutzt wird. Tippen, damit Taskdesk automatisch darauf wechselt.",
   "Taskdesk switches to it automatically. Click to ask first instead.": "Taskdesk wechselt automatisch darauf. Tippen, damit es stattdessen zuerst fragt.",
+  "At cap": "Am Limit",
+  "Not shared with you": "Nicht mit dir geteilt",
 };
