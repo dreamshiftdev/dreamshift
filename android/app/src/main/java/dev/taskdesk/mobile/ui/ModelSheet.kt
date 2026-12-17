@@ -219,7 +219,7 @@ private const val ROUTE_MODE_ID = "routeMode"
 
 private fun routeModeDescriptor(personMode: String): ModelOptions.Descriptor = ModelOptions.Descriptor(
     id = ROUTE_MODE_ID,
-    label = "Mode", // i18n-ignore: translated where shown
+    label = "Automatic", // i18n-ignore: translated where shown
     type = "select",
     role = "reasoning",
     options = listOf(
