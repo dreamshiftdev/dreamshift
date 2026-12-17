@@ -105,10 +105,43 @@ func tr(_ key: String, _ vars: [String: Any] = [:]) -> String {
     return translate(lang, key, vars, dict: L10n.shared.dicts[lang] ?? [:])
 }
 
+/// A server or device default name generated in English ("Max's server", "Alex's MacBook Pro") as the app names it
+/// in `lang` ("Max' Server", "MacBook Pro de Alex"); any other text unchanged.
+func placeTextIn(_ lang: Lang, _ s: String) -> String {
+    guard lang != .en, let r = s.range(of: "'s ") else { return s }
+    let name = String(s[..<r.lowerBound])
+    var rest = String(s[r.upperBound...])
+    guard !name.isEmpty, !rest.isEmpty else { return s }
+    var suffix = ""
+    if rest.hasSuffix(")"), let open = rest.range(of: " (", options: .backwards) {
+        let digits = rest[open.upperBound...].dropLast()
+        if !digits.isEmpty, digits.allSatisfy({ $0.isNumber }) {
+            suffix = " (\(digits))"
+            rest = String(rest[..<open.lowerBound])
+        }
+    }
+    if lang == .de {
+        let words = ["server": "Server", "computer": "Computer", "Windows PC": "Windows-PC", "Linux computer": "Linux-Computer", "Android phone": "Android-Handy", "iPhone": "iPhone", "iPad": "iPad"]
+        let last = String(name.last ?? " ").lowercased()
+        let apostrophe = ["s", "ß", "x", "z"].contains(last)
+        return name + (apostrophe ? "'" : "s") + " " + (words[rest] ?? rest) + suffix
+    }
+    let words = ["server": "Servidor", "computer": "ordenador", "Windows PC": "PC con Windows", "Linux computer": "ordenador Linux", "Android phone": "móvil Android", "iPhone": "iPhone", "iPad": "iPad"]
+    let model = words[rest] ?? rest
+    let p2 = model.prefix(2)
+    let cap = p2.count == 2 && p2.allSatisfy { $0.isLowercase }
+    return (cap ? model.prefix(1).uppercased() + String(model.dropFirst()) : model) + " de " + name + suffix
+}
+
 /// Pure: the text of `key` in `lang` (tested in TaskdeskTests).
 func translate(_ lang: Lang, _ key: String, _ vars: [String: Any] = [:], dict: [String: String]) -> String {
+    if lang != .en, key == "{name}'s server", let name = vars["name"] {
+        return placeTextIn(lang, "\(name)'s server")
+    }
+    var placed = vars
+    if lang != .en, let p = placed["place"] { placed["place"] = placeTextIn(lang, "\(p)") }
     var text = lang == .en ? englishOf(key) : (dict[key] ?? englishOf(key))
-    for (k, v) in vars { text = text.replacingOccurrences(of: "{\(k)}", with: "\(v)") }
+    for (k, v) in placed { text = text.replacingOccurrences(of: "{\(k)}", with: "\(v)") }
     return text
 }
 

@@ -33,6 +33,18 @@ test('translate: German text, English fallback, placeholders filled', () => {
   assert.equal(translate('en', 'No chat here matches “{q}”.', { q: 'x' }), 'No chat here matches “x”.');
 });
 
+test('translate: owned place default names follow the language as the server and device labels do', () => {
+  assert.equal(translate('de', 'Moved to {place}', { place: "Max's server" }), "Verschoben nach Max' Server");
+  assert.equal(translate('de', 'Moved to {place}', { place: "Alex's MacBook Pro" }), "Verschoben nach Alex' MacBook Pro");
+  assert.equal(translate('de', 'Moved to {place}', { place: "Bea's Windows PC (2)" }), 'Verschoben nach Beas Windows-PC (2)');
+  assert.equal(translate('de', "Moved to {place}: {reason}", { place: "Anna's server", reason: 'dein Computer ist offline gegangen' }), 'Verschoben nach Annas Server: dein Computer ist offline gegangen');
+  assert.equal(translate('de', "{name}'s server", { name: 'Max' }), "Max' Server");
+  assert.equal(translate('es', 'Moved to {place}', { place: "Max's server" }), 'Movido a Servidor de Max');
+  assert.equal(translate('es', 'Moved to {place}', { place: "Alex's MacBook Pro" }), 'Movido a MacBook Pro de Alex');
+  assert.equal(translate('en', 'Moved to {place}', { place: "Alex's MacBook Pro" }), "Moved to Alex's MacBook Pro");
+  assert.equal(translate('de', 'Moved to {place}', { place: 'My Box' }), 'Verschoben nach My Box');
+});
+
 test('translate: key hints inside a text read Ctrl, Alt and Shift outside the Mac; values in vars stay as they are', () => {
   assert.equal(translate('en', 'New mail: ⌘↵ sends, Esc closes and keeps the draft'), 'New mail: Ctrl+↵ sends, Esc closes and keeps the draft');
   assert.equal(translate('en', 'Connectors · ⇧M'), 'Connectors · Shift+M');

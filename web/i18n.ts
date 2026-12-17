@@ -4,7 +4,7 @@
 import { Fragment, createElement, useCallback, useSyncExternalStore, type ReactNode } from 'react';
 import { DE } from './i18n/de.ts';
 import { ES } from './i18n/es.ts';
-import { serverTextIn } from './i18n/server.ts';
+import { placeTextIn, serverTextIn } from './i18n/server.ts';
 import { whenText } from './when.ts';
 import { keyText } from './keys.ts';
 
@@ -113,6 +113,12 @@ function rawText(lang: Lang, key: string): string {
 }
 
 export function translate(lang: Lang, key: string, vars?: Vars): string {
+  // Default place names are generated in English ("Max's server", "Alex's MacBook Pro"): write them as the app names
+  // servers and devices in the person's language ("Max' Server", "MacBook Pro de Alex"). English stays as it is.
+  if (lang !== 'en' && vars) {
+    if (key === "{name}'s server" && vars.name !== undefined) return placeTextIn(lang, `${vars.name}'s server`);
+    if (typeof vars.place === 'string') vars = { ...vars, place: placeTextIn(lang, vars.place) };
+  }
   // Key hints inside a text read Ctrl, Alt and Shift outside the Mac (keys.ts); the values in vars stay as they are.
   const raw = keyText(rawText(lang, key));
   return interpolate(raw, vars);

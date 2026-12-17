@@ -214,6 +214,43 @@
    "de": "Von Alpha zu Beta (model-2) verschoben: Alpha hat kein Kontingent mehr; zurück zu Alpha, sobald dort Platz ist"
   },
   {
+   "name": "moved to the server's default name in German (s-ending owner)",
+   "ev": {
+    "act": "place",
+    "text": "Moved to Max's server"
+   },
+   "item": {
+    "icon": "server",
+    "labelKey": "Moved to {place}",
+    "labelSubs": {
+     "place": {
+      "key": "{name}'s server",
+      "vars": {
+       "name": "Max"
+      }
+     }
+    }
+   },
+   "en": "Moved to Max's server",
+   "de": "Verschoben nach Max' Server"
+  },
+  {
+   "name": "moved to a device's default name in German (Windows PC)",
+   "ev": {
+    "act": "place",
+    "text": "Moved to Bea's Windows PC (2)"
+   },
+   "item": {
+    "icon": "server",
+    "labelKey": "Moved to {place}",
+    "labelVars": {
+     "place": "Bea's Windows PC (2)"
+    }
+   },
+   "en": "Moved to Bea's Windows PC (2)",
+   "de": "Verschoben nach Beas Windows-PC (2)"
+  },
+  {
    "name": "a text the table does not know keeps its words",
    "ev": {
     "act": "place",

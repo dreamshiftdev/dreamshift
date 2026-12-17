@@ -49,6 +49,12 @@ function ownedPlace(s: string, lang: Exclude<Lang, 'en'>): string | null {
 }
 const SERVER_NAME_KEY = "{name}'s server";
 
+/** An English place default name ("Max's server", "Alex's MacBook Pro", "Bea's Windows PC (2)") as the app names it
+ *  in `lang` ("Max' Server", "MacBook Pro de Alex", "Beas Windows-PC (2)"); anything else unchanged. */
+export function placeTextIn(lang: Lang, s: string): string {
+  return lang === 'en' ? s : (ownedPlace(s, lang) ?? s);
+}
+
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The regular expression of a template key: each {name} is a non-empty part; the whole text must match. */

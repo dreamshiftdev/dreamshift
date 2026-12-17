@@ -68,10 +68,46 @@ object I18n {
 /** The English part of a key ("Archive##verb" → "Archive"). */
 fun englishOf(key: String): String = key.substringBefore("##")
 
+private val PLACE_DE = mapOf("server" to "Server", "computer" to "Computer", "Windows PC" to "Windows-PC", "Linux computer" to "Linux-Computer", "Android phone" to "Android-Handy", "iPhone" to "iPhone", "iPad" to "iPad")
+private val PLACE_ES = mapOf("server" to "Servidor", "computer" to "ordenador", "Windows PC" to "PC con Windows", "Linux computer" to "ordenador Linux", "Android phone" to "móvil Android", "iPhone" to "iPhone", "iPad" to "iPad")
+
+/** A server or device default name generated in English ("Max's server", "Alex's MacBook Pro") as the app names it
+ *  in `lang` ("Max' Server", "MacBook Pro de Alex"); any other text unchanged. */
+fun placeTextIn(lang: Lang, s: String): String {
+    if (lang == Lang.EN) return s
+    val at = s.indexOf("'s ")
+    if (at <= 0) return s
+    val name = s.substring(0, at)
+    var rest = s.substring(at + 3)
+    if (rest.isEmpty()) return s
+    var suffix = ""
+    val m = Regex("^(.*) \\((\\d+)\\)$").matchEntire(rest)
+    if (m != null) {
+        rest = m.groupValues[1]
+        suffix = " (" + m.groupValues[2] + ")"
+    }
+    return if (lang == Lang.DE) {
+        val last = name.last().lowercaseChar()
+        val poss = if (last == 's' || last == 'ß' || last == 'x' || last == 'z') "'" else "s"
+        name + poss + " " + (PLACE_DE[rest] ?: rest) + suffix
+    } else {
+        val model = PLACE_ES[rest] ?: rest
+        val cap = model.length >= 2 && model[0].isLowerCase() && model[1].isLowerCase()
+        (if (cap) model.replaceFirstChar { it.uppercaseChar() } else model) + " de " + name + suffix
+    }
+}
+
 /** Pure: the text of `key` in `lang` with its {marks} filled (tested in I18nTest). */
 fun translate(lang: Lang, key: String, dict: Map<String, String>, vararg vars: Pair<String, Any?>): String {
+    if (lang != Lang.EN && key == "{name}'s server") {
+        val name = vars.firstOrNull { it.first == "name" }?.second
+        if (name != null) return placeTextIn(lang, "$name's server")
+    }
     var text = if (lang != Lang.EN) dict[key] ?: englishOf(key) else englishOf(key)
-    for ((k, v) in vars) text = text.replace("{$k}", v.toString())
+    for ((k, v) in vars) {
+        val value = if (lang != Lang.EN && k == "place") placeTextIn(lang, v.toString()) else v.toString()
+        text = text.replace("{$k}", value)
+    }
     return text
 }
 
