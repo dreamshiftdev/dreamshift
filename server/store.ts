@@ -930,6 +930,31 @@ function readEventsText(taskId: string): string {
   }
 }
 
+/** Below this size a chat file stays as it is. */
+const COMPACT_MIN = 4e6;
+
+/**
+ * Writes a chat file again as its events alone, with every patch in them, when the patches make up more than half of
+ * it: each change of a card stack writes all its cards again, and a busy Bot's chat grew to 160 MB of which 33 MB were
+ * events. Reading such a file took the server a second each time, and it left the events cache at once (larger than
+ * EVENTS_BUDGET), so every read was from disk. Reads the same afterwards (the loader above drops nothing a patch
+ * would bring back); never while lines of the task still wait to be written. Returns the file's size.
+ */
+function compactEvents(taskId: string, list: ChatEvent[], size: number): number {
+  if (size < COMPACT_MIN || unwritten.has(taskId) || deleted.has(taskId)) return size;
+  const text = list.length ? `${list.map((e) => JSON.stringify(e)).join('\n')}\n` : '';
+  if (text.length * 2 > size) return size;
+  try {
+    writeAtomic(eventsFile(taskId), text);
+  } catch (e) {
+    console.error(`[store] could not compact the events of ${taskId}: ${(e as Error).message}`);
+    return size;
+  }
+  broken.delete(taskId);
+  console.log(`[store] compacted the events of ${taskId}: ${(size / 1e6).toFixed(1)} MB → ${(text.length / 1e6).toFixed(1)} MB`);
+  return text.length;
+}
+
 function storedEvents(taskId: string): ChatEvent[] {
   // Newest use last (the Map keeps insertion order): trimEvents drops from the front.
   eventsUsed.delete(taskId);
@@ -981,6 +1006,7 @@ function storedEvents(taskId: string): ChatEvent[] {
   for (const ev of list) {
     if (ev.kind === 'ask' && ev.hidden === 'replaced') delete ev.hidden;
   }
+  size = compactEvents(taskId, list, size);
   events.set(taskId, list);
   askIndex.set(taskId, list.filter((e) => e.kind === 'ask' || e.kind === 'stack'));
   lastAt.set(taskId, list.reduce((m, e) => Math.max(m, e.at), 0));
