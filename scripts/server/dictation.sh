@@ -198,6 +198,7 @@ case "$ACTION" in
     flock -w 600 9 || die "another run did not end within 10 minutes"
     status running "Installing whisper.cpp and the speech model (a few minutes)."
     # Any other stop (an error, a kill) leaves no "running" behind for the app.
+    # shellcheck disable=SC2154 # rc is set inside the trap itself
     trap 'rc=$?; [ "$rc" = 0 ] || [ -n "$REASON" ] || status failed "The install stopped with an error (exit $rc). The output: journalctl -u taskdesk-dictation."' EXIT
     step "Speech to text"
     if ! build; then
