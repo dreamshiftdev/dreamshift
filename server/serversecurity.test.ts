@@ -77,6 +77,10 @@ test('the route: admins only, never without the root side, the request is one wo
   // The agent's api tool call carries the task id as `via` (and no agent actor in single-user mode): still a card, not a 403.
   const viaCall = await callApi({ person: 'ann', actor: { kind: 'system' as const }, via: t.id } as never, 'POST', '/api/server-security', { action: 'apply', closeSsh: true });
   assert.equal(viaCall.status, 202, JSON.stringify(viaCall.body));
+  // An agent of no known task has no chat for a card: still 403.
+  for (const via of ['local-agent', 'no-such-task']) {
+    assert.equal((await callApi({ person: 'ann', actor: { kind: 'system' as const }, via } as never, 'POST', '/api/server-security', { action: 'undo' })).status, 403, via);
+  }
   const card = store.getEvents(t.id).find((e) => e.kind === 'ask' && (e as { proposal?: { kind: string } }).proposal?.kind === 'security') as { id: string; options: { reply: string }[] };
   assert.ok(card);
   // The agent cannot answer its own card; the person's click asks root.

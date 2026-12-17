@@ -20,7 +20,8 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
-import { byAgent } from '../ctx.ts';
+import { LOCAL_AGENT, byAgent } from '../ctx.ts';
+import { getTask } from '../store.ts';
 import { publicPeople } from '../people.ts';
 import { desktopService, isServer } from '../mode.ts';
 import { channelOf, computerChannel, readRequest, requestUpdate, serverUpdate, setComputerChannel } from '../serverupdate.ts';
@@ -107,7 +108,8 @@ export function register(router: Router) {
       if (PERSON_ONLY.includes(a as SecurityAction) && (ctx.actor.kind === 'agent' || ctx.via)) {
         // The api tool sets `via` to the task id (an agent's call), so `via` is the agent here, never a reason to refuse.
         const agentTask = ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via;
-        if (!agentTask) return json(res, 403, { error: 'Only the person closes or opens SSH.' });
+        // An agent of no known task (LOCAL_AGENT, or an id with no task) has no chat to put the card in.
+        if (!agentTask || agentTask === LOCAL_AGENT || !getTask(agentTask)) return json(res, 403, { error: 'Only the person closes or opens SSH.' });
         return json(res, 202, { asked: true, note: proposeSecurity(agentTask, a as SecurityAction) });
       }
       if (!serverSecurity().installed) {
