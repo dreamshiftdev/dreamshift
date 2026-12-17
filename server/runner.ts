@@ -3093,11 +3093,17 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
     // A turn ended. Close the session unless a message is still unread or a background subagent still works
     // (its result starts another turn).
     if (m.type === 'result') {
-      // At a usage limit no new turn can work: the background tasks end too, or they keep the session open and the
-      // limit is never shown or handled.
-      if (m.is_error && run.outcome.limit && !run.inbox.unread.size) {
-        for (const id of run.live) q.stopTask(id).catch(() => {});
-        run.live.clear();
+      // At a usage limit, failed sign-in or server account problem no new turn can work: the background tasks end too,
+      // or they keep the session open and the stop is never shown or handled.
+      if (m.is_error && !run.inbox.unread.size) {
+        const cannotGoOn =
+          run.outcome.limit ||
+          claudeLoginFailed(provider, run.outcome) ||
+          (provider.kind === 'claude' && isServer() && isMultiplayer() && !!run.account && !!accountProblem([run.outcome.lastText, run.outcome.error]));
+        if (cannotGoOn) {
+          for (const id of run.live) q.stopTask(id).catch(() => {});
+          run.live.clear();
+        }
       }
       closeWhenSettled(run);
       checkRestored(task.id, run);
@@ -5233,6 +5239,11 @@ function closeWhenSettled(run: Run) {
   if (run.idle && run.inbox.unread.size === 0 && run.live.size === 0) run.inbox.close();
 }
 
+/** The Claude login of the turn failed (expired, revoked, signed out): no turn of this session can work until it is fixed. */
+function claudeLoginFailed(p: Provider, outcome: Pick<TurnOutcome, 'error' | 'lastText'>): boolean {
+  return p.kind === 'claude' && [outcome.error, outcome.lastText].some((t) => t && /^(API Error|Invalid API key|Not logged in|OAuth|Failed to authenticate)/i.test(t.trim()) && AUTH_ERROR.test(t));
+}
+
 /** How long an idle session may keep a message from before a restart unacknowledged before it counts as lost. Claude
  *  Code takes a message it has right after its turn ends (in milliseconds), so this is long enough. */
 const RESTORED_GRACE = 30_000;
@@ -5763,10 +5774,7 @@ async function settleTurn(taskId: string, run: Run) {
   // Server mode: Claude rejected this account's token. Like a limit: the task waits, or goes on with another account.
   // On the Mac: the Claude login expired and Claude Code could not renew it ("Failed to authenticate: OAuth session
   // expired and could not be refreshed"). The task waits with a "Sign in again" banner instead of a bare error.
-  const loginFailed =
-    getProvider(task.provider).kind === 'claude' &&
-    !outcome.limit &&
-    [outcome.error, outcome.lastText].some((t) => t && /^(API Error|Invalid API key|Not logged in|OAuth|Failed to authenticate)/i.test(t.trim()) && AUTH_ERROR.test(t));
+  const loginFailed = !outcome.limit && claudeLoginFailed(getProvider(task.provider), outcome);
   // No Claude login at all (a fresh install or server before the tour's model step): "no model connected", never
   // "the login expired" (loginfail.ts).
   const failure = !accountHandled && loginFailed ? loginFailure(onServerClaude, claudeConfigured(task.owner ?? null)) : null;
