@@ -26,7 +26,7 @@ import type { Ctx } from '../ctx.ts';
 import { isServer } from '../mode.ts';
 import { isMultiplayer } from '../people.ts';
 import { broadcast } from '../store.ts';
-import { computerClaude, computerPlatform, resolveMac, runOnMac, spawnOnMac, type MacPurpose } from '../macchannel.ts';
+import { computerClaude, computerPlatform, macStatusOf, resolveMac, runOnMac, spawnOnMac, type MacPurpose } from '../macchannel.ts';
 import { keyCancel, keyCode, keyFlowOf, offerOf, startKeyFlow, type KeyProc, type KeyRun } from '../claudefromcomputer.ts';
 import { adoptComputerAccount } from '../accounts.ts';
 import { SIGNIN_PURPOSE, isSignInProvider, linkFromTerminal, openCommand, openFailure, originLink, signInLink } from '../signinoncomputer.ts';
@@ -70,7 +70,8 @@ function whoOf(ctx: Ctx): { person: string | null } | { status: number; error: s
 function computerOf(person: string | null, mac?: unknown): Computer | null {
   const m = resolveMac(person, typeof mac === 'string' && mac ? mac : null);
   if (!m.ok) return null;
-  return { id: m.id, name: m.name, platform: computerPlatform(person, m.id) ?? 'mac', online: m.online };
+  const st = macStatusOf(person, m.id);
+  return { id: m.id, name: ('label' in st ? st.label : null) ?? m.name, platform: computerPlatform(person, m.id) ?? 'mac', online: m.online };
 }
 
 /** A POSIX script on a Mac or Linux computer: `/bin/sh -s` with the script on stdin, so any login shell starts it. */
