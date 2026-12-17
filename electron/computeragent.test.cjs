@@ -332,6 +332,27 @@ test('on the Taskdesk network the channel carries the proxy\'s secret', async ()
   }
 });
 
+test('a server that went silent without a close: the computer gives the connection up and connects again', async (t) => {
+  const ch = await channel();
+  const agent = a.createAgent({ server: ch.url, home: os.homedir() });
+  agent.start();
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const realNow = Date.now;
+  let dead;
+  try {
+    await ch.next((m) => m.t === 'hello');
+    dead = ch.sock();
+    dead._socket.pause(); // it reads nothing more, so it never answers a close
+    t.mock.method(Date, 'now', () => realNow() + 90_000);
+    t.mock.timers.tick(30_000);
+    await until('a new connection', () => ch.sock() !== dead, 10_000);
+  } finally {
+    agent.stop();
+    dead?.terminate();
+    ch.close();
+  }
+});
+
 test("commands find the app's own command line first (Linux, Mac); Windows keeps its PATH", () => {
   const env = a.baseEnv('/home/ann', ['/opt/Taskdesk/resources/service/bin']);
   if (process.platform === 'win32') return;

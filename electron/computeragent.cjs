@@ -698,7 +698,11 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
       // The caps go along: Cua Driver may come (or go) while the app runs.
       stats = setInterval(() => send(statsOf()), 60_000);
       beat = setInterval(() => {
-        if (Date.now() - heard > 60_000) sock.close();
+        if (Date.now() - heard <= 60_000) return;
+        // With nobody behind the connection the answer to a close, and so its event, never comes: go on without it.
+        sock.removeEventListener('close', gone);
+        sock.close();
+        gone();
       }, 30_000);
     });
     sock.addEventListener('message', (ev) => {
@@ -739,7 +743,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     sock.addEventListener('error', (e) => {
       status.error ??= e?.message || 'connection failed';
     });
-    sock.addEventListener('close', (ev) => {
+    const gone = (ev) => {
       clearInterval(stats);
       clearInterval(beat);
       endProcs();
@@ -749,7 +753,8 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
       if (ev?.code === 4403) status.error = 'The server did not allow this computer.';
       setState(stopped ? 'off' : 'offline');
       if (!stopped) scheduleRetry();
-    });
+    };
+    sock.addEventListener('close', gone);
   }
 
   function scheduleRetry() {
