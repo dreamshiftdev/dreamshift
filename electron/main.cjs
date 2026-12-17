@@ -58,6 +58,8 @@ const cloudCreate = require('./cloudcreate.cjs');
 const createFlowMod = require('./createflow.cjs');
 const createdListMod = require('./createdlist.cjs');
 const localService = require('./localservice.cjs');
+// ~/.dreamshift once the person's folder moved (localService.moveFolders), until then ~/.taskdesk.
+const { homeDataDir } = require('./dreamshift-paths.cjs');
 const cloudSignIn = require('./cloudsignin.cjs');
 const cloudPage = require('./cloudpage.cjs');
 // L(key, vars): a text of the app's own menus, dialogs and pages in the person's language (i18n.cjs; the page tells it).
@@ -193,7 +195,7 @@ i18n.setLang(readPrefs().lang);
 // v0.6.0 rebrand reveal: existing installs keep Taskdesk icon/title until the in-app reveal completes, then switch to
 // Dreamshift and persist brandRevealed in prefs.json. Fresh installs start directly as Dreamshift.
 const APP_ROOT = path.join(__dirname, '..');
-const HAS_EXISTING_STATE = fs.existsSync(PREFS_FILE) || fs.existsSync(path.join(app.getPath('userData'), 'server.json')) || fs.existsSync(path.join(os.homedir(), '.taskdesk', 'settings.json'));
+const HAS_EXISTING_STATE = fs.existsSync(PREFS_FILE) || fs.existsSync(path.join(app.getPath('userData'), 'server.json')) || fs.existsSync(path.join(homeDataDir(), 'settings.json'));
 let currentBrand = brand.initialDesktopBrand({ prefs: readPrefs(), hasExistingState: HAS_EXISTING_STATE });
 function applyDesktopBrand(next, persist = false) {
   const b = brand.brandOf(next);
@@ -1642,7 +1644,7 @@ function sendUpdate(p) {
   computer?.updateProgress?.(updProgress);
   if (MAC && BUNDLE) writeProgressFile(updProgress);
 }
-const PROGRESS_FILE = path.join(os.homedir(), '.taskdesk', 'update-progress.json');
+const PROGRESS_FILE = path.join(homeDataDir(), 'update-progress.json');
 function writeProgressFile(p) {
   try {
     const keep = Object.fromEntries(['where', 'phase', 'percent', 'received', 'total', 'version', 'message'].filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
@@ -1653,7 +1655,7 @@ function writeProgressFile(p) {
 }
 // Update now asked from the person's phone or the web (server/computerupdate.ts). The Mac app that carries the service:
 // its service leaves a request file (server/macagent.ts updateHere), taken here every 2 s.
-const REQUEST_FILE = path.join(os.homedir(), '.taskdesk', 'update-request.json');
+const REQUEST_FILE = path.join(homeDataDir(), 'update-request.json');
 function watchUpdateRequests() {
   // Started again after an update's restart: that update is done (its last step said "restarting").
   try {
@@ -1766,7 +1768,7 @@ function updateNow(done = () => {}) {
     );
     return;
   }
-  const script = path.join(os.homedir(), '.taskdesk', 'app', 'scripts', 'update-mac.sh');
+  const script = path.join(homeDataDir(), 'app', 'scripts', 'update-mac.sh');
   if (!fs.existsSync(script)) return done(false);
   const since = Date.now() - 3000;
   sendUpdate({ where: 'mac', phase: 'starting' });
@@ -1936,7 +1938,7 @@ function startCuaOnMac() {
   cua = cuaDriver.createKeeper({
     platform: 'mac',
     stateFile: path.join(app.getPath('userData'), 'cua-driver.json'),
-    requestDir: path.join(os.homedir(), '.taskdesk'),
+    requestDir: homeDataDir(),
     log: (...a) => console.log('[cua]', ...a),
     consent: async () => cuaDriver.consented(await settingsAt(LOCAL_URL)) || (!SELF_SERVICE && cuaDriver.consented(await settingsAt(URL, meshHeaders()))),
     // A service here that is not the app's (a checkout, a service run by hand) has its own installer.
@@ -2156,6 +2158,9 @@ function menu() {
 }
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
+// Windows runs no service of its own: the person's folders move to their Dreamshift names right here, once, while only
+// this app (the single instance) uses them. A Mac and Linux move them before their service starts (localservice.cjs).
+else if (process.platform === 'win32') localService.moveFolders({ home: os.homedir(), log: (l) => console.log('[folders]', l) });
 // Linux: Electron picks a keyring by the desktop's name only, so on Hyprland, Sway, i3, an unset desktop and others it
 // would keep the device key without one. Before the app is ready (the switch is read once), the app asks D-Bus which
 // keyring answers and names it (devicekey.cjs pickPasswordStore; none: the key goes into a file only this user reads).
@@ -3122,7 +3127,7 @@ if (process.env.TASKDESK_SMOKE === '1') {
       console.log('[smoke] no page after 60 s');
       // The app's own service's log (localservice.cjs), so a service that ends at start shows why in CI.
       try {
-        const tail = fs.readFileSync(path.join(app.getPath('home'), '.taskdesk', 'service.log'), 'utf8').split('\n').slice(-60).join('\n');
+        const tail = fs.readFileSync(path.join(homeDataDir(app.getPath('home')), 'service.log'), 'utf8').split('\n').slice(-60).join('\n');
         console.log(`[smoke] service.log (end):\n${tail}`);
       } catch {}
       app.exit(1);
@@ -3362,7 +3367,7 @@ app.whenReady().then(async () => {
     log: (...a) => {
       console.log('[dictation]', ...a);
       try {
-        fs.appendFileSync(path.join(os.homedir(), '.taskdesk', 'dictation.log'), `${new Date().toISOString()} ${a.map(String).join(' ')}\n`);
+        fs.appendFileSync(path.join(homeDataDir(), 'dictation.log'), `${new Date().toISOString()} ${a.map(String).join(' ')}\n`);
       } catch {}
     },
     onChange: () => menu(),

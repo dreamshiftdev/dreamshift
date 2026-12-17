@@ -14,6 +14,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
+const { homeDataDir } = require('./dreamshift-paths.cjs');
 
 const REPO = 'taskdeskdev/taskdesk';
 const TAG = /^desktop-v(\d+)\.(\d+)\.(\d+)$/;
@@ -43,9 +44,10 @@ function channelOf(text) {
   return CHANNELS.includes(c) ? c : null;
 }
 
-/** The channel file of this person: <TASKDESK_DATA or ~/.taskdesk>/update-channel (server/serverupdate.ts). */
+/** The channel file of this person: <TASKDESK_DATA or ~/.dreamshift (~/.taskdesk before the move)>/update-channel
+ *  (server/serverupdate.ts). */
 function channelFile(env = process.env, home = require('node:os').homedir()) {
-  return env.TASKDESK_UPDATE_CHANNEL_FILE || path.join(env.TASKDESK_DATA || path.join(home, '.taskdesk'), 'update-channel');
+  return env.TASKDESK_UPDATE_CHANNEL_FILE || path.join(env.TASKDESK_DATA || homeDataDir(home), 'update-channel');
 }
 
 /**
@@ -560,7 +562,7 @@ function windowsIdentity(execPath = process.execPath, exists = fs.existsSync) {
  * Squirrel ends an uninstall hook after a few seconds, so a hidden PowerShell of its own asks and cleans up: it waits
  * for that Update.exe (`parentPid`, at most 2 min) before it deletes anything. Null when the folder is not Squirrel's.
  */
-function uninstallCleanup({ execPath = process.execPath, exists = fs.existsSync, settings = null, homeFiles = [], homeDir = null, parentPid = process.ppid, tmp = require('node:os').tmpdir() } = {}) {
+function uninstallCleanup({ execPath = process.execPath, exists = fs.existsSync, settings = null, homeFiles = [], homeDir = null, homeLink = null, parentPid = process.ppid, tmp = require('node:os').tmpdir() } = {}) {
   const update = updateExe(execPath);
   const root = path.dirname(update);
   if (path.basename(root).toLowerCase() !== 'taskdesk' || !exists(update)) return null;
@@ -601,6 +603,8 @@ function uninstallCleanup({ execPath = process.execPath, exists = fs.existsSync,
       `  Remove-Item -LiteralPath ${q(settings)} -Recurse -Force -ErrorAction SilentlyContinue`,
       ...homeFiles.map((f) => `  Remove-Item -LiteralPath ${q(f)} -Recurse -Force -ErrorAction SilentlyContinue`),
       ...(homeDir ? [`  if ((Test-Path -LiteralPath ${q(homeDir)}) -and -not (Get-ChildItem -LiteralPath ${q(homeDir)} -Force)) { Remove-Item -LiteralPath ${q(homeDir)} -Force -ErrorAction SilentlyContinue }`] : []),
+      // The old name's junction once its folder is gone: only the junction itself, never what it leads to.
+      ...(homeLink ? [`  $l = Get-Item -LiteralPath ${q(homeLink)} -Force -ErrorAction SilentlyContinue; if ($l -and $l.LinkType -eq 'Junction' -and -not (Test-Path -LiteralPath ${q(homeDir || homeLink)})) { [IO.Directory]::Delete(${q(homeLink)}) }`] : []),
       '}',
     );
   }
@@ -627,10 +631,12 @@ function uninstallCleanup({ execPath = process.execPath, exists = fs.existsSync,
   return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', launcher], root, script, scriptPath, launcher };
 }
 
-/** The app's own files in `%USERPROFILE%\.taskdesk` on Windows (no service runs there), for "delete my settings". */
-function windowsHomeFiles(home = require('node:os').homedir()) {
-  const dir = path.join(home, '.taskdesk');
-  return { dir, files: ['update-channel', 'dictation.json', 'chrome-extension'].map((f) => path.join(dir, f)) };
+/** The app's own files in `%USERPROFILE%\.dreamshift` (`.taskdesk` before the move) on Windows (no service runs there),
+ *  for "delete my settings". `link`: the old name, a junction to `dir` once moved (electron/dreamshift-paths.cjs). */
+function windowsHomeFiles(home = require('node:os').homedir(), fsx = fs) {
+  const dir = homeDataDir(home, fsx);
+  const old = path.join(home, '.taskdesk');
+  return { dir, link: dir === old ? null : old, files: ['update-channel', 'dictation.json', 'chrome-extension'].map((f) => path.join(dir, f)) };
 }
 
 /**
@@ -698,7 +704,7 @@ function handleSquirrelEvent(app, argv = process.argv) {
     }
     try {
       const h = windowsHomeFiles();
-      const c = uninstallCleanup({ settings: app.getPath('userData'), homeFiles: h.files, homeDir: h.dir });
+      const c = uninstallCleanup({ settings: app.getPath('userData'), homeFiles: h.files, homeDir: h.dir, homeLink: h.link });
       if (!c) {
         note(`no cleanup: ${updateExe()} is not Squirrel's taskdesk folder or missing`);
         done();

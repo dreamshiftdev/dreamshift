@@ -34,6 +34,7 @@ import { pkgVersion, running, versionInfo } from './serverversion.ts';
 import { cleanFeed, type ComputerFeed } from './computerupdate.ts';
 import { channelOf, computerChannel, setComputerChannel } from './serverupdate.ts';
 import { addGrant, allowed, askHere, dismissHere, endGrantHere, forgetPhoneHere, guardFile, guardInfo, hasHelper, pair, pairBegin, revokeGrant, setGuardHere, setWindowHere, unpair } from './macguardmac.ts';
+import { homeData } from './datahome.ts';
 
 /** The same file: real paths (links resolved, also of a file not there yet), case-insensitive like APFS on the Mac. */
 export function samePath(a: string, b: string): boolean {
@@ -73,13 +74,13 @@ export function channelHere(input: unknown): { ok: true; channel: string } | { o
  */
 export function updateKind(env: NodeJS.ProcessEnv = process.env, repo = REPO, home = os.homedir()): 'script' | 'app' | null {
   if (env.TASKDESK_DESKTOP) return 'app';
-  const appDir = env.TASKDESK_APP_DIR || path.join(home, '.taskdesk', 'app');
+  const appDir = env.TASKDESK_APP_DIR || path.join(homeData(home), 'app');
   return samePath(repo, appDir) && fs.existsSync(path.join(repo, 'scripts', 'update-mac.sh')) ? 'script' : null;
 }
 /** update-mac.sh's steps (and the Mac app's, electron/main.cjs), read by the open app and passed on to the server here. */
-export const progressFile = (home = os.homedir()) => path.join(home, '.taskdesk', 'update-progress.json');
+export const progressFile = (home = os.homedir()) => path.join(homeData(home), 'update-progress.json');
 /** Update now for the Mac app that carries this service: the app takes the request (electron/main.cjs). */
-export const requestFile = (home = os.homedir()) => path.join(home, '.taskdesk', 'update-request.json');
+export const requestFile = (home = os.homedir()) => path.join(homeData(home), 'update-request.json');
 
 /** The step of an update that runs (or just ended) on this Mac, from the progress file; null when none is fresh. */
 export function progressHere(home = os.homedir(), now = Date.now()): ComputerFeed | null {
@@ -253,7 +254,7 @@ function onJob(m: { t?: string; id?: string; resume?: unknown } & Record<string,
 /** What the server hears with the result of a command that asked for a restart. */
 export const RESTART_NOTE = '[Dreamshift] The command restarts the Dreamshift service on this Mac. It restarts right after this result reached the server; the Mac channel is back a few seconds later.';
 /** Where install.sh / restart.sh leave the restart for later (in the commands' environment as TASKDESK_RESTART_MARK). */
-export const restartMark = () => path.join(os.homedir(), '.taskdesk', 'restart-after-run');
+export const restartMark = () => path.join(homeData(), 'restart-after-run');
 const RESTART_WAIT_MS = 5 * 60_000;
 let restart: { script: string } | null = null;
 let restartTimer: NodeJS.Timeout | null = null;
@@ -615,7 +616,7 @@ export function chromeConfigFrom(cfg: unknown): { server: string; token: string 
 export function installChromeExtension(
   files: unknown,
   openChrome = false,
-  baseDir = path.join(os.homedir(), '.taskdesk', 'chrome-extension'),
+  baseDir = path.join(homeData(), 'chrome-extension'),
   srcDir = CHROME_EXT_SRC,
 ): { dir: string; openedChrome: boolean; hasChrome: boolean } {
   if (!files || typeof files !== 'object') throw new Error('missing extension files');

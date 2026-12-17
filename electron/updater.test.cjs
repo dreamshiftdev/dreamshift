@@ -930,3 +930,25 @@ test('setup: a failed Update Now does not force-restart on a later background do
   c.autoUpdater.emit('update-downloaded');
   assert.equal(c.installs(), 1);
 });
+
+test('windowsHomeFiles: the Dreamshift folder once moved, and the old name as the junction to take away last', () => {
+  const os = require('node:os');
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ds-win-')));
+  fs.mkdirSync(path.join(home, '.taskdesk'));
+  assert.deepEqual(windowsHomeFiles(home).dir, path.join(home, '.taskdesk'));
+  assert.equal(windowsHomeFiles(home).link, null);
+  fs.renameSync(path.join(home, '.taskdesk'), path.join(home, '.dreamshift'));
+  fs.symlinkSync('.dreamshift', path.join(home, '.taskdesk'));
+  const h = windowsHomeFiles(home);
+  assert.equal(h.dir, path.join(home, '.dreamshift'));
+  assert.equal(h.link, path.join(home, '.taskdesk'));
+  assert.ok(h.files.every((f) => f.startsWith(h.dir)));
+  const exe = path.join('C:', 'Users', 'a', 'AppData', 'Local', 'taskdesk', 'app-1.0.0', 'Taskdesk.exe');
+  const c = uninstallCleanup({ execPath: exe, exists: () => true, settings: 'S', homeFiles: h.files, homeDir: h.dir, homeLink: h.link, parentPid: 1 });
+  const lines = c.script.split('\n');
+  const junction = lines.findIndex((l) => l.includes("LinkType -eq 'Junction'"));
+  assert.ok(junction > lines.findIndex((l) => l.includes('Get-ChildItem')), 'the junction goes after its folder');
+  assert.match(lines[junction], /\[IO\.Directory\]::Delete/);
+  assert.doesNotMatch(lines[junction], /-Recurse/);
+  fs.rmSync(home, { recursive: true });
+});

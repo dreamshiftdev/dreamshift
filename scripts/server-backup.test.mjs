@@ -356,3 +356,31 @@ test('install-server.sh adds sqlite3 on update only when backups are set up and 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+// After the Dreamshift move /etc/taskdesk is a link to /etc/dreamshift (docs/dreamshift-paths.md). restic keeps a path
+// that is a link as only the link (tried with restic 0.16), so the backup would hold no settings at all: a link goes in
+// as the folder it leads to. A path through a link (/srv/taskdesk/data) is a folder for restic and stays as it is.
+test('taskdesk-backup: a backup path that is a link goes in as its folder', () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'td-backup-test-')));
+  try {
+    const bin = path.join(tmp, 'bin');
+    fs.mkdirSync(bin);
+    const log = path.join(tmp, 'restic.log');
+    fs.writeFileSync(path.join(bin, 'id'), '#!/usr/bin/env bash\necho 0\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'restic'), `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> ${JSON.stringify(log)}\nexit 0\n`, { mode: 0o755 });
+    fs.mkdirSync(path.join(tmp, 'etc', 'dreamshift'), { recursive: true });
+    fs.symlinkSync('dreamshift', path.join(tmp, 'etc', 'taskdesk'));
+    fs.mkdirSync(path.join(tmp, 'srv', 'dreamshift', 'data'), { recursive: true });
+    fs.symlinkSync('dreamshift', path.join(tmp, 'srv', 'taskdesk'));
+    const envFile = path.join(tmp, 'backup.env');
+    fs.writeFileSync(envFile, `RESTIC_REPOSITORY=/tmp/fake-repo\nBACKUP_PATHS="${tmp}/srv/taskdesk/data ${tmp}/etc/taskdesk"\n`);
+    execFileSync('bash', [SCRIPT, 'run'], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? '/usr/bin:/bin'}`, TASKDESK_BACKUP_ENV: envFile, BACKUP_LAST_OK: path.join(tmp, 'last-ok') },
+      encoding: 'utf8',
+    });
+    const line = fs.readFileSync(log, 'utf8').split('\n').find((l) => l.startsWith('backup ')) ?? '';
+    assert.ok(line.endsWith(`${tmp}/srv/taskdesk/data ${tmp}/etc/dreamshift`), line);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

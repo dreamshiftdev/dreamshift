@@ -6,7 +6,6 @@ import type { Traits } from '../web/modeloptions.ts';
 import { unpublishTask } from './publish.ts';
 import { promptTitle } from './firsttitle.ts';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { VoiceMeta } from './voice.ts';
@@ -31,7 +30,7 @@ import { fromDisk, intern, keepOnly, listsKey, TaskFileCache } from './taskfile.
 import { setAside } from './setaside.ts';
 import { forgetToolCalls } from './toolcalls.ts';
 
-export const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
+export const DATA_DIR = process.env.TASKDESK_DATA ?? homeData();
 import type { Reaction } from '../web/reactions.ts';
 const TASKS_FILE = path.join(DATA_DIR, 'tasks.json');
 /** The sessions' slash-command lists, each once (taskfile.ts). */
@@ -357,6 +356,7 @@ export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title
 /** The card of siteblock.ts: a site refused the server browser. */
 export type { SiteBlockedProposal } from './siteblock.ts';
 import type { SiteBlockedProposal } from './siteblock.ts';
+import { homeData } from './datahome.ts';
 
 /** The cards of hardsites.ts: a sign-in that waits (risky-login) or a hint (hard-site). */
 export type HardSiteProposal =

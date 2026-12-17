@@ -12,12 +12,12 @@
 // person's device). The key never goes into a log or a task event.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { Ctx } from './ctx.ts';
 import { isMultiplayer } from './people.ts';
 import { prettyHost } from '../web/device.ts';
 import { LINK_SCHEME } from '../web/deeplink.ts';
+import { homeData } from './datahome.ts';
 
 export const MESH_DOMAIN = 'taskdesk.invalid';
 /** The Headscale user of the single person of a server without people.json. */
@@ -145,7 +145,7 @@ export async function peopleWithDevices(): Promise<Set<string>> {
 // their desktop keys is theirs by their own click (the code is the person's only, never an agent's), so the channel to
 // it is paired at once instead of asking again (macchannel.ts ownJoin). Kept 30 days, far past a key's 30 minutes.
 type KeyNote = { user: string; kind: 'desktop' | 'phone'; at: number };
-const KEYS_FILE = () => path.join(process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk'), 'mesh-keys.json');
+const KEYS_FILE = () => path.join(process.env.TASKDESK_DATA ?? homeData(), 'mesh-keys.json');
 const KEEP_MS = 30 * 24 * 3600_000;
 /** The desktop codes root made for a person's first device (scripts/server/mesh.sh --join: the code on the setup page
  *  of a new server, taskdesk-claim's fresh ones, `sudo taskdesk-join`). The service never writes it. Only root makes
