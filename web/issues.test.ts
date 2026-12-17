@@ -88,7 +88,7 @@ test('the sidebar count: my open ones only', () => {
   assert.equal(myOpenCount([], 'me'), 0);
 });
 
-import { addFieldsFor, agentTodosOf, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, displayChanged, dropFields, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, NO_LABEL, orderSorter, recentEnough, uniqueOrder, doneWindowOf, doneWindowMs, RECENT_DONE_MS } from './issues.ts';
+import { addBodyFor, addFieldsFor, agentTodosOf, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, displayChanged, dropFields, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, NO_LABEL, orderSorter, recentEnough, uniqueOrder, doneWindowOf, doneWindowMs, RECENT_DONE_MS } from './issues.ts';
 
 // Display (Linear's): one Ordering key with a direction, fixed tie-breakers inside it.
 const rows = [
@@ -188,6 +188,19 @@ test('Grouping per layout, the drop into a board column, recent done ones, prope
   assert.deepEqual(addFieldsFor({ kind: 'label', label: 'bug' }, 'me'), { status: 'todo', assignee: 'me', labels: ['bug'] });
   assert.deepEqual(addFieldsFor({ kind: 'label', label: NO_LABEL }, 'me'), { status: 'todo', assignee: 'me' });
   assert.deepEqual(addFieldsFor({ kind: 'fields', fields: { group: 'g1' } }, 'me'), { status: 'todo', assignee: 'me', group: 'g1' });
+});
+
+test('+ in a section or column sends all its target sets, the group too', () => {
+  const inGroup = { kind: 'fields', fields: { group: 'g1' } } as const;
+  const noGroup = { kind: 'fields', fields: {} } as const;
+  const mine = { title: 'Call', tidy: true, status: 'todo', assignee: 'me' };
+  assert.deepEqual(addBodyFor('Call', inGroup, 'me', 'all'), { ...mine, group: 'g1' });
+  assert.deepEqual(addBodyFor('Call', inGroup, 'me', 'g2'), { ...mine, group: 'g1' }, 'the section before the filter');
+  assert.deepEqual(addBodyFor('Call', noGroup, 'me', 'all'), mine);
+  assert.deepEqual(addBodyFor('Call', noGroup, 'me', 'none'), mine);
+  assert.deepEqual(addBodyFor('Call', { kind: 'priority', priority: 1 }, 'me', 'g2'), { ...mine, priority: 1, group: 'g2' }, 'another grouping: the filter');
+  assert.deepEqual(addBodyFor('Call', { kind: 'label', label: 'bug' }, 'me', 'all'), { ...mine, labels: ['bug'] });
+  assert.deepEqual(addBodyFor('Call', { kind: 'lane', lane: 'backlog' }, 'me', 'all'), { ...mine, status: 'backlog', assignee: null });
 });
 
 test('done ones go last in a group, last done first', async () => {
