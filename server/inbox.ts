@@ -33,6 +33,7 @@ const key = (person: string | null) => person ?? '';
 /** For tests: forget what was read. */
 export function resetInboxCache() {
   cache.clear();
+  roundIds.clear();
 }
 
 export function readInbox(person: string | null): InboxData {
@@ -169,10 +170,13 @@ export function markResearching(person: string | null, id: string, on: boolean) 
 
 // ---- The Inbox manager (server/inboxmanager.ts) ----
 
+/** In a manager round: each thread's newest message from someone else when the round started. */
+const roundIds = new Map<string, string>();
+
 /** An agent looked at it: the manager takes it again only when someone else writes a newer message. */
 function looked(t: InboxThread, now = Date.now()) {
   t.sortedAt = now;
-  t.sortedId = lastOther(t)?.id;
+  t.sortedId = roundIds.get(t.id) ?? lastOther(t)?.id;
 }
 
 export function managerTaskId(person: string | null): string | undefined {
@@ -195,6 +199,8 @@ export function startBatch(person: string | null, ids: string[], now = Date.now(
   const set = new Set(ids);
   for (const t of data.threads) if (set.has(t.id)) {
     t.researching = now;
+    const other = lastOther(t)?.id;
+    if (other) roundIds.set(t.id, other);
     t.waits = undefined;
   }
   data.managerBatch = [...new Set([...(data.managerBatch ?? []), ...ids])];
@@ -211,6 +217,7 @@ export function endBatch(person: string | null, now = Date.now()): string[] {
     t.researching = undefined;
     looked(t, now);
   }
+  for (const id of ids) roundIds.delete(id);
   data.managerBatch = undefined;
   save(person, data);
   return ids;

@@ -753,3 +753,13 @@ test('a conversation brought back on purpose stays, though the person wrote last
   inbox.answeredToDone(null);
   assert.deepEqual([woken, button, gmail].map(state), ['done', 'done', 'done'], 'the next message of the person closes it');
 });
+
+test('a message that comes in while the manager\'s round runs brings the conversation back after it', () => {
+  const { source } = inbox.addSource(null, { channel: 'email', account: 'round@example.com' });
+  const now = Date.now();
+  const t = inbox.upsertThread(null, { source: source.id, ext: 'r1', messages: [{ id: 'r1', from: 'Ann', at: now - 60_000, text: 'Here is the offer.' }] });
+  inbox.startBatch(null, [t.id]);
+  inbox.upsertThread(null, { source: source.id, ext: 'r1', messages: [{ id: 'r2', from: 'Ann', at: now, text: 'One change: can you sign by Friday?' }] });
+  inbox.endBatch(null);
+  assert.ok(rules.managerQueue(inbox.readInbox(null), Date.now(), Infinity).some((x) => x.id === t.id));
+});
