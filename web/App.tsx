@@ -228,7 +228,7 @@ import { clientOs, computerLabel, computerName } from "./device.ts";
 import { isTyping, inOverlay } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
 import { lazyPage, PageSkeleton } from "./lazypage.tsx";
-import { inDemo, LEAVE_DEMO_EVENT, OPEN_TASK_EVENT } from "./demolink.ts";
+import { inDemo, inPractice, LEAVE_DEMO_EVENT, OPEN_TASK_EVENT, PRACTICE_NAV_EVENT, type PracticeTarget } from "./demolink.ts";
 
 // While the sidebar glides in or out (⌘B): its content keeps the width the column had open (css/sidebar-toggle.css). A
 // class on the body, not on .app, whose className React sets on every render.
@@ -480,11 +480,14 @@ export function App() {
   const openedTaskUrl = useRef(false);
   const openOnSelect = useRef<string | null>(null);
   const [selected, setSelected] = useState<string | null>(() => {
-    const q = new URLSearchParams(location.search).get("task");
+    const params = new URLSearchParams(location.search);
+    const q = params.get("task");
     if (q) {
       openedTaskUrl.current = true;
-      if (new URLSearchParams(location.search).get("reply") === "1") openOnSelect.current = q;
-      history.replaceState(null, "", location.pathname + location.hash);
+      if (params.get("reply") === "1") openOnSelect.current = q;
+      params.delete("task");
+      params.delete("reply");
+      history.replaceState(history.state, "", location.pathname + (params.size ? "?" + params : "") + location.hash);
       return q;
     }
     return store.get("selected");
@@ -4160,6 +4163,25 @@ export function App() {
   useEffect(() => {
     window.dispatchEvent(new CustomEvent(OPEN_TASK_EVENT, { detail: task?.id ?? null }));
   }, [task?.id]);
+  useEffect(() => {
+    if (!inPractice()) return;
+    const show = (event: Event) => {
+      const target = (event as CustomEvent<PracticeTarget>).detail;
+      if (target.page === "todos") {
+        go({ page: "todos" }, true);
+        return;
+      }
+      const { id, bots } = target;
+      go({ page: "home" }, true);
+      setSideMode(bots ? "bots" : "chats");
+      setTab("input");
+      setPhoneTab(bots ? "bots" : "tasks");
+      setPhoneChat(true);
+      setSelected(id);
+    };
+    window.addEventListener(PRACTICE_NAV_EVENT, show);
+    return () => window.removeEventListener(PRACTICE_NAV_EVENT, show);
+  }, [go, setSideMode, setTab]);
   // The open task's news is seen as soon as it shows (unless the person just marked it unread).
   const keepUnreadRef = useRef<string | null>(null);
   const openUnread = !!task && isUnread(task, pinWho());
@@ -9590,8 +9612,8 @@ export function App() {
         <Onboarding
           firstRun={firstStart.current}
           onFinish={(then, task) => {
-            // Into a task: the main view (Back could land on any page); a plain finish goes back where the tour began.
-            if (then === "task" || then === "agent") leaveForTask(true);
+            // First start leaves for the main view; the practice frame can have history entries of its own.
+            if (firstStart.current || then === "task" || then === "agent") leaveForTask(true);
             else setTour(false);
             firstStart.current = false;
             if (then === "task") return setCreating(true);
@@ -9678,7 +9700,7 @@ export function App() {
         />
       )}
       {reconnect && <ReconnectBanner key={reconnect.since} state={reconnect} onRetry={() => retryNowRef.current()} />}
-      <KeyHint below={!!toast} />
+      {!inPractice() && <KeyHint below={!!toast} />}
       <RecordingPill onOpen={openRecordingBox} />
       <Peek
         tasks={filterTasks(tasks, who)}

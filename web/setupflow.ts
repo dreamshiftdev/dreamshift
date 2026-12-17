@@ -53,6 +53,8 @@ export type Ctx = {
   bring: boolean;
   /** A keyboard: the practice of the app's keys (P0) shows. Not in the iPhone and Android apps (`PHONE`). */
   keys: boolean;
+  /** Hosted setup introduces the app after the person has configured it. */
+  hosted?: boolean;
 };
 
 // The menu skips initial setup, but a Mac connected to a server still uses that server's API.
@@ -261,7 +263,10 @@ export const SCREENS: readonly ScreenDef[] = [
     primary: 'Next',
     optional: true,
     shown: (c) => c.keys,
-    next: [{ to: 'hello', via: 'Needs you is empty (or Skip the demo)' }],
+    next: [
+      { to: 'intro', when: (c) => !!c.hosted, via: 'Finish the app tour (or skip it)' },
+      { to: 'hello', via: 'Needs you is empty (or Skip the demo)' },
+    ],
   },
   {
     id: 'hello',
@@ -320,7 +325,10 @@ export const SCREENS: readonly ScreenDef[] = [
     primary: 'Continue',
     optional: true,
     shown: (c, a) => c.mac && c.computer && !c.onServer && a.computerUse !== false,
-    next: [{ to: 'intro', via: 'Continue (or Skip: computer use stays off)' }],
+    next: [
+      { to: 'practice', when: (c) => !!c.hosted && c.keys, via: 'Continue to the app tour' },
+      { to: 'intro', via: 'Continue (or Skip: computer use stays off)' },
+    ],
   },
   {
     id: 'intro',
@@ -372,7 +380,7 @@ export function edgeOf(id: ScreenId, c: Ctx, a: Answers): Edge | null {
  */
 export function begin(c: Ctx, at?: string | null, answers: Answers = {}, seed: ScreenId[] = []): Flow {
   if (isScreen(at) && isShown(at, c, answers)) return { at, history: seed.filter((s) => isShown(s, c, answers)), answers };
-  const first: ScreenId = !c.onServer && c.app ? 'where' : 'practice';
+  const first: ScreenId = !c.onServer && c.app ? 'where' : c.hosted ? 'hello' : 'practice';
   return { at: firstShown(first, c, answers), history: [], answers };
 }
 

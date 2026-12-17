@@ -23,7 +23,7 @@ import { DEMO, json, readBody, route } from './router.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
 import { canAttachTerminal, ctxPerson, personHome, trackTerminal } from '../authz.ts';
 import { githubDeviceOf } from '../ghdevice.ts';
-import { MODE, isServer } from '../mode.ts';
+import { MODE, cloudAccountUrl, isServer } from '../mode.ts';
 import { getProvider, listProviders, shownProviders } from '../providers.ts';
 import { defaultProvider } from '../modelready.ts';
 import { parseServerAccounts } from '../serveraccounts.ts';
@@ -42,7 +42,7 @@ import { starRepo } from '../githubstar.ts';
 import { modelFor } from './accounts.ts';
 import { claudeConfigured, forgetGhToken } from '../accounts.ts';
 import { broadcast, createTask, getTask, type Task } from '../store.ts';
-import { STEP_ACTIONS, cleanSteps, computerEffect, computerOn, defaultSteps, isRetiredStep, isStepId, loadTour, retiredNote, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
+import { STEP_ACTIONS, cleanSteps, cloudFirstName, computerEffect, computerOn, defaultSteps, isRetiredStep, isStepId, loadTour, retiredNote, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
 import { invalidateClaudeLogin, modelsReady } from '../modelready.ts';
 import { INSTALL_IDS, demoStatus, installStatus, startInstall, type InstallId } from '../installer.ts';
 import { claudeBin } from '../runner.ts';
@@ -254,7 +254,10 @@ const stepsOf = (t: Tour): StepId[] => t.steps?.length ? t.steps : defaultSteps(
 const tourFinished = () => getSettings().onboardedAt !== null;
 const tourView = (person: string | null) => {
   const t = loadTour(person);
-  return view(t, stepsOf(t), tourFinished());
+  const cloud = !!cloudAccountUrl();
+  const finished = tourFinished();
+  const firstName = cloud && !finished && !t.marks.hello ? cloudFirstName(person) : undefined;
+  return view(t, stepsOf(t), finished, cloud, firstName);
 };
 const whoOf = (ctx: Ctx): Who => (ctx.actor.kind === 'agent' || ctx.via ? 'agent' : 'person');
 class Refused extends Error {
@@ -332,6 +335,12 @@ async function onboardingRoute(ctx: Ctx, body: Record<string, unknown>) {
   // An outside agent over plain HTTP (Claude Code in a terminal) says so with `by: "agent"`; a task's agent is known.
   const by: Who = body.by === 'agent' ? 'agent' : whoOf(ctx);
   let t = loadTour(person);
+  if (body.action === 'welcome') {
+    if (cloudAccountUrl() && !tourFinished() && !t.cloudWelcomeAt) {
+      saveTour(person, { ...t, cloudWelcomeAt: Date.now() });
+    }
+    return tourView(person);
+  }
   if (body.action === 'steps') {
     const steps = cleanSteps(body.steps, macHere, isServer());
     if (!steps) throw new Refused(`steps: a list of ${defaultSteps(macHere, isServer()).join(', ')}`, 400);

@@ -719,6 +719,9 @@ export type OnboardingState = {
   steps: { id: string; title: string; state: 'open' | 'done' | 'skipped'; by?: 'person' | 'agent'; at?: number; value?: unknown; how: string }[];
   current: string | null;
   finished: boolean;
+  cloudWelcome?: true;
+  firstName?: string;
+  developer?: boolean;
   then?: 'agent' | 'none';
   task?: string;
   note?: string;
@@ -1244,6 +1247,7 @@ const rawApi = {
   /** "Set up the rest with the agent" (no ids: every open, not skipped item) or "Let the agent do it" (one id). */
   /** The welcome tour's state on the server (server/onboarding.ts): steps open/done/skipped, by person or agent. */
   onboarding: () => call<OnboardingState>('GET', '/api/onboarding'),
+  onboardingWelcome: () => call<OnboardingState>('POST', '/api/onboarding', { action: 'welcome' }),
   /** Done, skip or reopen one step of the welcome tour (its effect runs on the server); `finish` ends the tour. */
   onboardingStep: (step: string, action: 'done' | 'skip' | 'reopen', value?: unknown) => call<OnboardingState>('POST', '/api/onboarding', { step, action, ...(value !== undefined ? { value } : {}) }),
   onboardingFinish: (then: 'agent' | 'none') => call<OnboardingState>('POST', '/api/onboarding', { action: 'finish', then }),
@@ -1715,6 +1719,8 @@ export type SetupInfo = {
   mode?: 'mac' | 'server';
   /** "This Mac", or the server's hostname. */
   hub?: string;
+  /** Taskdesk Cloud runs this server. */
+  hosted?: boolean;
   /** This server can run incognito tasks (server/incognito.ts): New task shows the switch. */
   incognito?: boolean;
   /** At least one provider can run for this person (Claude, Codex, OpenRouter, local models, …; server/modelready.ts). */
