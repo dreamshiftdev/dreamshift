@@ -597,6 +597,16 @@ if [ "${SHOTS_ONLY:-}" = issues ]; then issue_shots; kill %1 2>/dev/null || true
 quote_shots() { shot 41-reply-quote 10 -demoOpen demo-quote -demoQuote q4; }
 if [ "${SHOTS_ONLY:-}" = quote ]; then quote_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = cards ]; then cards_shots; kill %1 2>/dev/null || true; exit 0; fi
+# One launch with staggered responses so every shot follows the same provider load.
+if [ "${SHOTS_ONLY:-}" = provider-progress ]; then
+  shot 84-providers-waiting 4 -demoSettings 1 -demoAccounts progress
+  sleep 6
+  xcrun simctl io "$DEV" screenshot "$OUT/84-providers-partial.png"
+  sleep 8
+  xcrun simctl io "$DEV" screenshot "$OUT/84-providers-complete.png"
+  kill %1 2>/dev/null || true
+  exit 0
+fi
 model_shots() { # the model picker (ModelPicker.swift): ♥, then the Claude tab
   for kind in codex antigravity acp; do
     shot "84-accounts-$kind" 10 -demoSettings 1 -demoAccounts "$kind"
