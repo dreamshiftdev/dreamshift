@@ -99,6 +99,7 @@ import { summarize as summarizeLogins, withSeal, withVaultLevels } from './login
 import { accountsOf } from './vault.ts';
 import { CALLER, dropEngineServers, handleEngineMcp, registerEngineServers, setTaskdeskHandler, type SdkServer } from './enginemcp.ts';
 import { LoopHttpError, askOnce, lineCount, runLoop, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
+import { recordRawEvent } from './engines/rawrecord.ts';
 import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
 import { loopGuard } from './loophooks.ts';
 import { codexHooks } from './codexhooks.ts';
@@ -2951,6 +2952,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
 
 async function readSession(task: Task, run: Run, provider: Provider, q: ReturnType<typeof query>, mcp: McpPick, place: Place, toolEvents: Map<string, string>) {
   for await (const m of q as AsyncIterable<SDKMessage>) {
+    recordRawEvent('claude', m);
     run.lastMsgAt = Date.now();
     observeUsage({ task: task.id, person: task.owner, kind: run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', account: run.account ?? null, provider: provider.kind }, m);
     const block = promptBlock(m);
@@ -3471,6 +3473,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     try {
       const { events } = await thread.runStreamed(message, { signal: run.abort.signal });
       for await (const e of events) {
+        if (!as) recordRawEvent('codex', e);
         // Let go (the service stops): nothing more is handled here, the next service goes on from `lines`.
         if (run.detaching) await new Promise<never>(() => {});
         seen = true;
@@ -3979,12 +3982,17 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
         return next.map((p) => p.text);
       },
       contextWindow: window,
-      onText: (text) => addEvent(task.id, { kind: 'assistant', text }),
+      onText: (text) => {
+        recordRawEvent('loop', { type: 'text', text });
+        addEvent(task.id, { kind: 'assistant', text });
+      },
       onThought: (text) => {
+        recordRawEvent('loop', { type: 'thought', text });
         const step = thinkingEvent(text);
         if (step) addEvent(task.id, step);
       },
       onTool: (id, display, input, result) => {
+        recordRawEvent('loop', result ? { type: 'tool.end', id, name: display, isError: !!result.isError } : { type: 'tool.start', id, name: display });
         if (display.startsWith('mcp__taskdesk__')) return;
         const ev = {
           kind: 'tool' as const,
@@ -4004,6 +4012,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       },
       onContext: (used, capacity) => updateTask(task.id, { reportedContext: { provider: provider.id, used, capacity }, contextUsed: used, contextUsedAt: Date.now() }),
       onCompact: (before, after, summary) => {
+        recordRawEvent('loop', { type: 'compact', before, after });
         const manual = !!compactRequest(message);
         const row = addEvent(task.id, { kind: 'compact', before, after, trigger: manual ? 'manual' : 'auto', summary });
         run.compact = { before, after, manual, summary, row: row.id };

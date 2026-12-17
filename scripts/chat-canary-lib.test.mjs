@@ -9,6 +9,7 @@ import {
   capacityReason,
   catalogProblems,
   contractProblems,
+  eventSignature,
   expectProblems,
   fill,
   fixtureFiles,
@@ -19,8 +20,11 @@ import {
   noCapacity,
   openAsk,
   parseEngines,
+  parseNdjson,
+  rawEngineOf,
   report,
   solidPng,
+  streamDiff,
   verdict,
 } from './chat-canary-lib.mjs';
 
@@ -176,7 +180,42 @@ test('the nightly gate skips green runs with no open issue and wakes on red, sta
   assert.equal(gateDecision({ result: freshGreen, now, openIssues: 1 }).run, true);
   assert.equal(gateDecision({ result: { ended: now - 30 * 3600_000, verdict: { ok: true } }, now, openIssues: 0 }).run, true);
   assert.equal(gateDecision({ result: { ended: now - 3600_000, verdict: { ok: false, fail: 2 } }, now, openIssues: 0 }).run, true);
+  assert.equal(gateDecision({ result: { ended: now - 3600_000, verdict: { ok: true }, streamDrift: [{ engine: 'codex', unknown: ['item/started:newWidget'] }] }, now, openIssues: 0 }).run, true);
   assert.equal(gateDecision({ result: null, now, openIssues: 0 }).run, true);
+});
+
+test('raw stream signatures and fixture drift detect new provider event types', () => {
+  assert.equal(rawEngineOf('claude'), 'claude');
+  assert.equal(rawEngineOf('codex-9'), 'codex');
+  assert.equal(rawEngineOf('antigravity'), 'acp');
+  assert.equal(rawEngineOf('openrouter'), 'loop');
+  assert.equal(eventSignature('claude', { type: 'system', subtype: 'init' }), 'system:init');
+  assert.equal(eventSignature('claude', { type: 'stream_event', event: { type: 'content_block_delta' } }), 'stream_event:content_block_delta');
+  assert.equal(eventSignature('codex', { method: 'item/started', params: { item: { type: 'mcpToolCall' } } }), 'item/started:mcpToolCall');
+  assert.equal(eventSignature('codex', { id: 1, result: {} }), 'rpc:result');
+  assert.equal(eventSignature('acp', { method: 'session/update', params: { update: { sessionUpdate: 'tool_call' } } }), 'sessionUpdate:tool_call');
+  assert.equal(eventSignature('acp', { sessionUpdate: 'plan' }), 'sessionUpdate:plan');
+  assert.equal(eventSignature('loop', { type: 'tool.start' }), 'tool.start');
+
+  const fixtures = parseNdjson('{"type":"text"}\n{"type":"tool.start"}\nnot json\n');
+  const live = parseNdjson('{"type":"text"}\n{"type":"tool.start"}\n{"type":"brand_new_event"}\n{"type":"brand_new_event"}\n');
+  const diff = streamDiff('loop', live, fixtures);
+  assert.equal(diff.total, 4);
+  assert.deepEqual(diff.unknown, ['brand_new_event']);
+  assert.equal(diff.counts.brand_new_event, 2);
+
+  const md = report({
+    run: 'r2',
+    commit: 'abc1234',
+    engines: parseEngines('codex'),
+    scenarios: [{ id: 'text', title: 'Text' }],
+    results: [{ engine: 'codex', scenario: 'text', state: 'pass' }],
+    started: 0,
+    ended: 1000,
+    streamDrift: [diff],
+  });
+  assert.match(md, /## Stream drift vs fixtures/);
+  assert.match(md, /`brand_new_event` \(2×\)/);
 });
 
 test('the fixtures: a real PNG of one color, and the code word file', () => {

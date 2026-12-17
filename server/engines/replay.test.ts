@@ -210,6 +210,13 @@ test('claude: native phase (commentary vs final_answer), subagent progress, and 
   assert.equal(cmp.summary, 'Summary of earlier investigation of parser.ts.');
 });
 
+test('claude: live SDK envelope events (message_*, status, rate_limit_event, command_lifecycle) replay cleanly', () => {
+  const r = replayFile(claudeAdapter, path.join(FIXTURES_DIR, 'claude', 'session-envelope.ndjson'), 'completed');
+  const msgs = [...r.finalItems.values()].filter((i) => i.type === 'assistant_message');
+  assert.equal(msgs.length, 1);
+  assert.equal(msgs[0].text, 'Envelope ok.');
+});
+
 test('codex exec: the hook-trust warning Taskdesk causes makes no row; other error items stay red', () => {
   const r = replayFile(codexAdapter, path.join(FIXTURES_DIR, 'codex', 'exec-hook-trust.ndjson'), 'completed');
   const errors = [...r.finalItems.values()].filter((i) => i.type === 'error');

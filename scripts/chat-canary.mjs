@@ -42,8 +42,11 @@ import {
   noCapacity,
   openAsk,
   parseEngines,
+  parseNdjson,
+  rawEngineOf,
   report,
   stepKind,
+  streamDiff,
   verdict,
 } from './chat-canary-lib.mjs';
 
@@ -142,6 +145,7 @@ async function startInstance(home) {
     TASKDESK_REPORT_URL: 'off',
     TASKDESK_HEAVY_SLOTS: 'off',
     TASKDESK_RELAY: 'off',
+    TASKDESK_RECORD_RAW_STREAMS: path.join(out, 'raw-streams'),
   });
   // Every token is an account of its own (CANARY1, CANARY2, …): at a limit Taskdesk goes on with the next, as live.
   const tokens = (process.env.CANARY_CLAUDE_TOKENS || process.env.CANARY_CLAUDE_TOKEN || '').split(/\s+/).filter(Boolean);
@@ -429,17 +433,51 @@ async function main() {
     } else log(`kept: ${url} (data ${data}); stop it with kill ${child.pid}`);
   }
   let commit = '';
+  let fullCommit = '';
   try {
     commit = execFileSync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+    fullCommit = execFileSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   } catch {}
+  const streamDrift = compareRawStreams(path.join(out, 'raw-streams'), engines);
+  if (streamDrift.length) fs.writeFileSync(path.join(out, 'stream-diff.json'), JSON.stringify(streamDrift, null, 1));
   const ended = Date.now();
   const all = [...scenarios, { id: 'contract', title: 'Chat rows fit the ChatItem contract' }];
-  const md = report({ run, commit, engines, scenarios: all, results, started, ended });
+  const md = report({ run, commit, engines, scenarios: all, results, started, ended, streamDrift });
   const v = verdict(results);
-  fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify({ run, commit, started, ended, engines: engines.map((e) => e.id), verdict: v, results }, null, 1));
+  fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify({ run, commit, fullCommit, started, ended, engines: engines.map((e) => e.id), verdict: v, streamDrift, results }, null, 1));
   fs.writeFileSync(path.join(out, 'report.md'), md);
   console.log(`\n${md}`);
   process.exit(v.ok ? 0 : 1);
+}
+
+function loadFixtureEvents(engine) {
+  const dirs = [path.join(ROOT, 'server/engines/fixtures', engine)];
+  if (engine === 'codex') dirs.push(path.join(ROOT, 'server/fixtures/codex-appserver'));
+  const outEvents = [];
+  for (const dir of dirs) {
+    if (!fs.existsSync(dir)) continue;
+    for (const f of fs.readdirSync(dir)) {
+      if (!f.endsWith('.ndjson')) continue;
+      outEvents.push(...parseNdjson(fs.readFileSync(path.join(dir, f), 'utf8')));
+    }
+  }
+  return outEvents;
+}
+
+function compareRawStreams(rawDir, runEngines) {
+  if (!fs.existsSync(rawDir)) return [];
+  const families = [...new Set(runEngines.map((e) => rawEngineOf(e.provider)))];
+  const diffs = [];
+  for (const family of families) {
+    const file = path.join(rawDir, `${family}.ndjson`);
+    if (!fs.existsSync(file)) continue;
+    const recorded = parseNdjson(fs.readFileSync(file, 'utf8'));
+    const diff = streamDiff(family, recorded, loadFixtureEvents(family));
+    diffs.push(diff);
+    if (diff.unknown.length) log(`stream-drift · ${family}: ${diff.unknown.length} unknown event type(s): ${diff.unknown.join(', ')}`);
+    else log(`stream-drift · ${family}: ok (${diff.total} raw events, ${diff.observed.length} known types)`);
+  }
+  return diffs;
 }
 
 main().catch((e) => {

@@ -48,7 +48,7 @@ trap cleanup EXIT
 git -C "$ROOT" fetch --quiet origin
 git -C "$ROOT" worktree add --quiet --detach "$WT" "$REF"
 echo "chat canary: $(git -C "$WT" log -1 --format='%h %s') → $OUT"
-(cd "$WT" && pnpm install --frozen-lockfile --ignore-scripts --reporter=silent) >"$OUT/install.log" 2>&1 || {
+(cd "$WT" && ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile --reporter=silent) >"$OUT/install.log" 2>&1 || {
   echo "chat canary: pnpm install failed, see $OUT/install.log" >&2
   exit 2
 }
@@ -56,6 +56,41 @@ echo "chat canary: $(git -C "$WT" log -1 --format='%h %s') → $OUT"
 status=0
 node "$WT/scripts/chat-canary.mjs" --out "$OUT" "$@" || status=$?
 ln -sfn "$OUT" "$REPORTS/latest"
+
+# Publish a GitHub commit status (`chat-canary`) on the tested commit when CANARY_PUBLISH_STATUS=1 so promote.yml on
+# GitHub Actions can verify the 24 h canary gate without reading this machine's filesystem.
+if [ "${CANARY_PUBLISH_STATUS:-0}" = "1" ] && [ -f "$OUT/result.json" ] && command -v gh >/dev/null 2>&1; then
+  REPO="${CANARY_ISSUE_REPO:-taskdeskdev/taskdesk}"
+  mapfile -t _canary_meta < <(node -e '
+    const fs = require("fs");
+    const r = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    const v = r.verdict || {};
+    const pass = Number(v.pass || 0), fail = Number(v.fail || 0), skip = Number(v.skip || 0);
+    const sha = String(r.fullCommit || "").trim();
+    const ok = Boolean(v.ok) && pass > 0;
+    const state = ok ? "success" : "failure";
+    const drift = (r.streamDrift || []).filter((d) => (d.unknown || []).length > 0).length;
+    const desc = (ok
+      ? `Green: ${pass} passed, ${skip} skipped${drift ? ` (${drift} stream drift)` : ""}`
+      : fail > 0
+        ? `Red: ${fail} failed, ${pass} passed, ${skip} skipped`
+        : `0 passed, ${skip} skipped (no live model verified)`
+    ).replace(/[\r\n]+/g, " ").slice(0, 140);
+    console.log(sha);
+    console.log(state);
+    console.log(desc);
+  ' "$OUT/result.json")
+  CANARY_SHA="${_canary_meta[0]:-}"
+  CANARY_STATE="${_canary_meta[1]:-}"
+  CANARY_DESC="${_canary_meta[2]:-}"
+  if [[ "$CANARY_SHA" =~ ^[0-9a-f]{40}$ ]] && [ -n "$CANARY_STATE" ]; then
+    gh api --silent -X POST "repos/$REPO/statuses/$CANARY_SHA" \
+      -f state="$CANARY_STATE" \
+      -f context="chat-canary" \
+      -f description="$CANARY_DESC" || echo "chat canary: warning: failed to publish GitHub commit status" >&2
+  fi
+fi
+
 # Old reports: the newest 30 stay.
 find "$REPORTS" -mindepth 1 -maxdepth 1 -type d -name '20*' | sort | head -n -30 | xargs -r rm -rf
 exit "$status"

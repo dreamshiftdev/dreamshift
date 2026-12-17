@@ -34,9 +34,32 @@ Besides the scenarios, every row of every chat must fit the ChatItem contract
 (`shared/contracts/chatitem.schema.json`, `shared/contracts/validate.ts`). That is the same check the replay suite
 (`server/engines/replay.test.ts`) runs on recorded streams, here on what the models produce today.
 
+During every canary run the instance also records each engine's native raw event stream (`TASKDESK_RECORD_RAW_STREAMS`,
+`server/engines/rawrecord.ts`: Claude SDK messages, Codex app-server/SDK events, ACP `session/update` notifications,
+and Taskdesk's own loop events) under `<out>/raw-streams/<engine>.ndjson`. At the end of the run `streamDiff`
+(`scripts/chat-canary-lib.mjs`) compares the observed event signatures against `server/engines/fixtures/<engine>/`
+(plus `server/fixtures/codex-appserver/` for Codex), writes `stream-diff.json`, and lists any unknown provider event
+types under `## Stream drift vs fixtures` in `report.md`. New event types also wake the nightly check so they are
+reviewed and added to the fixtures before an adapter drops something silently.
+
 Each step is checked on its structure, never on wording: a card of the right kind is open, the done card has the
 expected next steps or media, a code word from the image, the file, the note or the earlier engine comes back. Rules:
 `scripts/chat-canary-lib.mjs`, tested in `scripts/chat-canary-lib.test.mjs`.
+
+## Web UI end-to-end on every PR (`scripts/chat-e2e.mjs`)
+
+To catch UI, card interaction, upload, media and handover regressions on every pull request without paying for live
+models, `node scripts/chat-e2e.mjs` runs the same scenario catalog (`scripts/chat-canary.scenarios.json`) against
+two deterministic fake OpenAI/Ollama servers (`scripts/chat-e2e-fakes.mjs`) through a real Taskdesk test instance
+and the real built web UI in headless Chrome (`scripts/headless.mjs`):
+
+- Real `<input type="file">` uploads (`image-in`, `file-in`)
+- Real clicks on ask-card options, multi-select checkboxes, free-text input, `?` explain questions (`card_answer`
+  rendered inside the open card), and done-card next steps
+- Verification that card media `<img>` elements load cleanly (`complete && naturalWidth > 0`)
+- Mid-chat provider handover between two providers preserving the handover code word
+- ChatItem contract check, loop raw-stream diff vs fixtures, zero uncaught browser errors, and PNG screenshots of
+  every card type saved to `<out>/shots/` (uploaded as the `chat-e2e-shots` CI artifact in `.github/workflows/ci.yml`)
 
 ## Red, green, skipped
 
@@ -80,27 +103,39 @@ their share.
 `scripts/chat-canary-nightly.sh` is what a nightly job runs (e.g. a systemd user timer). It makes a fresh worktree of
 `origin/master` (or the ref given), installs its dependencies from the lockfile, reads the sign-ins from the key store
 and an env file outside the repository (`~/.config/taskdesk/chat-canary.env`: `CANARY_CODEX_HOMES`, `CANARY_AGY_HOMES`,
-`CANARY_ENGINES`; key names in `CANARY_SECRET_*` or `CANARY_CLAUDE_TOKENS_CMD`), runs the canary and keeps the report
-under `~/.taskdesk/chat-canary/<run>` with `latest` pointing at the newest.
+`CANARY_ENGINES`, `CANARY_PUBLISH_STATUS=1`; key names in `CANARY_SECRET_*` or `CANARY_CLAUDE_TOKENS_CMD`), runs the
+canary and keeps the report under `~/.taskdesk/chat-canary/<run>` with `latest` pointing at the newest. When
+`CANARY_PUBLISH_STATUS=1` is set, it also publishes a GitHub commit status (`context: "chat-canary"`, `success` or
+`failure`) on the tested commit so `promote.yml` on GitHub Actions can enforce the 24 h release gate.
 
 `scripts/chat-canary-gate.mjs` is the cheap gate for a Taskdesk scheduled check right after it: on a fresh green report
-with no open `chat-canary` GitHub issue it prints `TASKDESK_SKIP` and exits 1 (zero AI cost). On a red report, a
-missing or stale report (> 26 h), or a green report while a `chat-canary` issue is still open, it exits 0 with the
-matrix so the agent wakes up, verifies that the failure is real, opens or updates one GitHub issue, and closes it once
-the canary is green again.
+with no stream drift and no open `chat-canary` GitHub issue it prints `TASKDESK_SKIP` and exits 1 (zero AI cost). On a
+red report, unknown raw-stream event types, a missing or stale report (> 26 h), or a green report while a `chat-canary`
+issue is still open, it exits 0 with the matrix so the agent wakes up, verifies that the failure is real, opens or
+updates one GitHub issue, and closes it once the canary is green again.
+
+## Release gate
+
+`scripts/release-status.mjs` reports the current chat-canary gate state (`canaryGate` in `scripts/release-lib.mjs`),
+and `scripts/promote.mjs plan` (used by `.github/workflows/promote.yml`) blocks both **beta** and **stable** promotions
+unless:
+
+1. a green chat canary with at least one passing scenario ran within the last **24 hours** (read from the newer of
+   `~/.taskdesk/chat-canary/latest/result.json` or GitHub's `chat-canary` commit status on the branch), and
+2. no GitHub issue labelled `chat-canary` is open.
+
+If a release must ship despite a red or stale canary (e.g. a single third-party provider outage with maintainer
+approval), pass `-f skip_canary=true` in `promote.yml` (or `--skip-canary` to `scripts/promote.mjs plan`), which
+records a warning in the plan.
 
 ## Adding a scenario
 
 Every bug in a chat that a scenario could have caught gets one, before or with its fix. Add it to
 `chat-canary.scenarios.json`: a `send` first, then the actions and an `expect` after each of them. Ask for code words
-the agent must repeat, so a check never depends on wording. `node scripts/chat-canary.mjs --check` and
-`node --test scripts/chat-canary-lib.test.mjs` check the catalog. Then run the new scenario once on every engine
-(`--scenarios <id>`).
+the agent must repeat, so a check never depends on wording. `node scripts/chat-canary.mjs --check`,
+`node --test scripts/chat-canary-lib.test.mjs`, and `node scripts/chat-e2e.mjs` check the catalog and web UI path.
+Then run the new scenario once on every live engine (`--scenarios <id>`).
 
 ## Next
 
-- Raw stream recording: keep each engine's native stream of a canary run and compare it with the fixtures of the
-  replay suite (`server/engines/fixtures`), so a new event type shows up before it is dropped silently.
-- The same scenarios through the web UI in a headless Chrome on every pull request, against the engines' fakes, with a
-  screenshot of every card; the phone apps render them in their UI tests.
-- The release train asks for a green canary of the last 24 hours on the candidate commit.
+- Render the same scenario catalog in the iPhone (`ios/TaskdeskUITests`) and Android instrumented UI tests.
