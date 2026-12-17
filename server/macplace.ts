@@ -80,14 +80,14 @@ export function macCwd(person: string | null, serverCwd: string): string {
   return path.posix.join(home, rel.split(path.sep).join('/'));
 }
 
-/** origin of the server folder, read as its owner (their home is not the service's to read). */
-function serverOrigin(person: string | null, cwd: string): Promise<string> {
+/** `git` in the server folder, as its owner (their home is not the service's to read); '' when it fails. */
+function serverGit(person: string | null, cwd: string, args: string[]): Promise<string> {
   const p = person ? getPerson(person) : undefined;
   return new Promise((resolve) => {
     if (p && isMultiplayer()) {
       let out = '';
       try {
-        const child = runAs(p, 'git', ['remote', 'get-url', 'origin'], { cwd });
+        const child = runAs(p, 'git', args, { cwd });
         child.stdout?.setEncoding('utf8').on('data', (d: string) => (out += d));
         child.stderr?.resume();
         child.once('error', () => resolve(''));
@@ -97,7 +97,7 @@ function serverOrigin(person: string | null, cwd: string): Promise<string> {
       }
       return;
     }
-    execFile('git', ['-C', cwd, 'remote', 'get-url', 'origin'], { timeout: 5000 }, (e, o) => resolve(e ? '' : String(o).trim()));
+    execFile('git', ['-C', cwd, ...args], { timeout: 5000 }, (e, o) => resolve(e ? '' : String(o).trim()));
   });
 }
 
@@ -114,22 +114,25 @@ export function macCloneScript(origin: string, dir: string): string {
 
 /**
  * Makes sure the task's folder is on the Mac. Missing: a git folder is cloned from its origin there with the Mac's
- * own git login, anything else starts as an empty folder. Returns the folder on the Mac.
+ * own git login (on the branch the server's folder has, when origin has it), anything else starts as an empty folder.
+ * Returns the folder on the Mac.
  */
 export async function prepareMacFolder(person: string | null, taskId: string, serverCwd: string, log: (text: string) => void): Promise<string> {
   const dir = macCwd(person, serverCwd);
   const has = await execOnMac(person, { script: `test -d ${sq(dir)} && echo yes || echo no`, cwd: '~', taskId, label: `check ${dir}` });
   if (has.code === null) throw new Error(`Could not reach the Mac: ${has.err.trim() || 'no answer'}`);
   if (has.out.toString().trim() === 'yes') return dir;
-  const origin = httpsOrigin(await serverOrigin(person, serverCwd));
+  const origin = httpsOrigin(await serverGit(person, serverCwd, ['remote', 'get-url', 'origin']));
   if (!origin) {
     const r = await execOnMac(person, { script: `mkdir -p ${sq(dir)}`, cwd: '~', taskId, label: `mkdir ${dir}` });
     if (r.code !== 0) throw new Error(`Could not create ${dir} on your computer: ${r.err.trim()}`);
     log(`Created the empty folder ${dir} on your computer (it was not there).`);
     return dir;
   }
+  const branch = await serverGit(person, serverCwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
   log(`Cloning ${origin} into ${dir} on your computer…`);
-  const r = await execOnMac(person, { script: macCloneScript(origin, dir), cwd: '~', taskId, label: `git clone ${origin}`, timeoutMs: 300_000 });
+  const checkout = branch && branch !== 'HEAD' ? ` && (git -C ${sq(dir)} checkout -q ${sq(branch)} -- 2>/dev/null || true)` : '';
+  const r = await execOnMac(person, { script: macCloneScript(origin, dir) + checkout, cwd: '~', taskId, label: `git clone ${origin}`, timeoutMs: 300_000 });
   if (r.code !== 0) throw new Error(`Could not clone ${origin} on your computer: ${r.err.trim().slice(0, 300)}${/authentication|token|password/i.test(r.err) ? ' (sign in again to git on that computer: run `gh auth login` there, or remove the old github.com entry from its git credential store)' : ''}`);
   return dir;
 }
