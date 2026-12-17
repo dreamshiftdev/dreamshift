@@ -49,6 +49,7 @@ import { widgetVersions } from "./widget.ts";
 import { appPage, linkChoice, openExternal, openLink, openLinkAs, previewLink, safeHref } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
+import { useRetrySrc } from "./mediaretry.ts";
 import { useModels } from "./Models.tsx";
 import { providerOf } from "./provideraccount.ts";
 import { creditBalance, isCreditOffer, limitOffers } from "./defaultModel.ts";
@@ -359,13 +360,22 @@ function UserMsg({ text, author, label, voice, onVoiceRetry, onVoiceCancel, chil
   );
 }
 
+/** A message's image tile: tries again when it fails to load (mediaretry.ts). */
+function MediaImg({ src, alt }: { src: string; alt: string }) {
+  const shown = useRetrySrc(src);
+  return <img src={shown.src} alt={alt} onLoad={mediaLoaded} onError={shown.onError} draggable={false} />;
+}
+
 /** A preview image downscaled in high quality to the size it shows at (Chrome's own downscale of a big screenshot
  *  into a card is soft). The full file stays for the lightbox. */
-function SharpImg({ src, alt, onOpen }: { src: string; alt: string; onOpen: (from: DOMRect) => void }) {
+function SharpImg({ src: file, alt, onOpen }: { src: string; alt: string; onOpen: (from: DOMRect) => void }) {
   const tr = useT();
+  // A failed load (the service restarting) tries again (mediaretry.ts); a new try is a new src, so it sharpens again.
+  const { src, onError } = useRetrySrc(file);
   const ref = useRef<HTMLImageElement>(null);
   const [shown, setShown] = useState(src);
   const done = useRef(0);
+  useEffect(() => setShown(src), [src]);
   useEffect(() => {
     const img = ref.current;
     if (!img) return;
@@ -406,7 +416,7 @@ function SharpImg({ src, alt, onOpen }: { src: string; alt: string; onOpen: (fro
   }, [src]);
   return (
     <button type="button" className="media-thumb" onClick={(e) => onOpen((e.currentTarget.querySelector("img") ?? e.currentTarget).getBoundingClientRect())} data-tip={tr("Open full size")} aria-label={tr("Open {name} full size", { name: alt })}>
-      <img ref={ref} src={shown} alt={alt} onLoad={mediaLoaded} draggable={false} />
+      <img ref={ref} src={shown} alt={alt} onLoad={mediaLoaded} onError={shown === src ? onError : undefined} draggable={false} />
       <span className="media-expand" aria-hidden="true">
         <I.expand />
       </span>
@@ -442,7 +452,7 @@ export function MediaList({ paths, tiles, picked, captions }: { paths: string[];
               data-tip={name}
               aria-label={tr("Open {name} full size", { name })}
             >
-              <img src={mediaSrc(p)} alt={name} onLoad={mediaLoaded} draggable={false} />
+              <MediaImg src={mediaSrc(p)} alt={name} />
             </button>
           );
         })}
