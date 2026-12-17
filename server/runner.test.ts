@@ -697,7 +697,7 @@ test('a waiting Codex re-login skips the target login and can resume on a differ
   assert.match(args, /--account\ncodex-2\n/);
 
   store.updateTask(task.id, { limitFrom: { provider: 'codex-fb', model: '' } });
-  assert.equal(returnFromLimit(), 0);
+  assert.equal(await returnFromLimit(), 0);
   assert.equal(task.limitFrom, null);
 });
 
@@ -838,7 +838,7 @@ test('a failed-turn wait goes on only through the live check, never by the way b
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   t.mock.timers.tick(10 * 60_000 + 1);
   // When
-  const back = returnFromLimit();
+  const back = await returnFromLimit();
   t.mock.timers.reset();
   // Then
   assert.equal(back, 0);
@@ -1777,7 +1777,7 @@ test('all Claude accounts already limited before a turn starts: falls back to a 
     const settings = await import('./settings.ts');
     const down = ownTask('sam');
     store.updateTask(down.id, { provider: undefined, model: 'opus', limitFrom: { provider: 'codex-fb', model: 'gpt-test' } });
-    returnFromLimit();
+    await returnFromLimit();
     assert.equal(store.getTask(down.id)!.provider, undefined, 'stays on Claude, higher in the order');
     assert.equal(store.getTask(down.id)!.limitFrom, null);
 
@@ -1785,7 +1785,7 @@ test('all Claude accounts already limited before a turn starts: falls back to a 
     settings.saveSettings({ fallback: { by: 'order', order: ['codex-fb', 'claude'], modes: {} } }, 'sam');
     const left = ownTask('sam');
     store.updateTask(left.id, { provider: undefined, model: 'opus', limitFrom: { provider: 'codex-fb', model: 'gpt-test' } });
-    returnFromLimit();
+    await returnFromLimit();
     assert.equal(store.getTask(left.id)!.provider, 'codex-fb', 'back on Codex');
     assert.equal(store.getTask(left.id)!.model, 'gpt-test');
     assert.equal(store.getTask(left.id)!.limitFrom, null);
@@ -1794,7 +1794,7 @@ test('all Claude accounts already limited before a turn starts: falls back to a 
     // own default instead, else every turn there fails and the task bounces between providers.
     const stale = ownTask('sam');
     store.updateTask(stale.id, { provider: undefined, model: 'opus', limitFrom: { provider: 'codex-fb', model: 'claude-opus-5-5' } });
-    returnFromLimit();
+    await returnFromLimit();
     assert.equal(store.getTask(stale.id)!.provider, 'codex-fb', 'back on Codex');
     assert.equal(store.getTask(stale.id)!.model, '', 'the Codex default, not the Claude model');
     const { fitModel } = await import('./runner.ts');
@@ -1832,7 +1832,7 @@ test('a task moved to the person\'s computer after a limit does not go back to a
     // It left Codex at its limit for Claude, then moved to Sam's computer: Codex has room again, the task stays.
     const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' }, place: 'my-mac' });
     store.updateTask(task.id, { provider: undefined, model: 'opus', limitFrom: { provider: 'codex-fb', model: 'gpt-test' } });
-    returnFromLimit();
+    await returnFromLimit();
     let t = store.getTask(task.id)!;
     assert.equal(t.provider, undefined, 'still on Claude');
     assert.deepEqual(t.limitFrom, { provider: 'codex-fb', model: 'gpt-test' }, 'remembers Codex for later');
@@ -1841,7 +1841,7 @@ test('a task moved to the person\'s computer after a limit does not go back to a
     const settings = await import('./settings.ts');
     settings.saveSettings({ fallback: { by: 'order', order: ['codex-fb', 'claude'], modes: {} } }, 'sam');
     store.updateTask(task.id, { place: undefined });
-    returnFromLimit();
+    await returnFromLimit();
     t = store.getTask(task.id)!;
     assert.equal(t.provider, 'codex-fb', 'back on Codex');
     assert.equal(t.limitFrom, null);

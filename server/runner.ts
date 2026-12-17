@@ -112,7 +112,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agySupportsSteer, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
-import { type Provider, KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
+import { type Provider, KINDS, LOOP_KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
 import { blocksReloginProvider, codexReloginTargets, reloginRunner, requestCodexRelogin } from './relogin.ts';
 import { LimitBook, byRoom, cappedUntil, exhaustedUntil, limitMarkOf, limitNote, moveUpTarget, walkOrder, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
 import { autoSwitchOf, looksReady, providersInOrder, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
@@ -287,6 +287,21 @@ export function checkProviderAgain(source: string | null | undefined, id: string
   void resumeOnFallback();
 }
 
+/** Has a ready provider room, by the live status `st`? One that is full, or at the person's cap, is left out until its
+ *  reset (`probeExhausted`), so the next checks do not ask it again. */
+function roomSeen(p: Provider, person: string | null, st: Awaited<ReturnType<typeof providerStatus>>): boolean {
+  const who = st.limitOn ?? person;
+  for (const hit of st.limitHits ?? []) probeExhausted.mark(hit.person, p.id, hit.until);
+  const until = exhaustedUntil(st.usage) ?? cappedUntil(st.usage, st.cap);
+  if (until === null) {
+    probeExhausted.clear(who, p.id);
+    return true;
+  }
+  endPreference(person, p.id);
+  probeExhausted.mark(who, p.id, until);
+  return false;
+}
+
 /** Can a new turn of this person run on Claude now? Server: a usable account. Mac: a login whose limit is not hit. */
 function claudeReadyFor(person: string | null): boolean {
   if (isServer()) return isMultiplayer() ? !!person && accountReadyFor(person) : serverAccountReady();
@@ -406,15 +421,7 @@ async function pickSubscription(task: Task, except: string | null, retrySignedOu
     if (blocksReloginProvider(task, p)) continue;
     if (st?.ready && (isDuplicateSlot(p, person, st.email) || sameAsExcept(p, st.email))) continue;
     if (st?.ready && (!retry(p) || st.codexSessionVerified)) {
-      const who = st.limitOn ?? person;
-      for (const hit of st.limitHits ?? []) probeExhausted.mark(hit.person, p.id, hit.until);
-      const until = exhaustedUntil(st.usage) ?? cappedUntil(st.usage, st.cap);
-      if (until !== null) {
-        endPreference(person, p.id);
-        probeExhausted.mark(who, p.id, until);
-        continue;
-      }
-      probeExhausted.clear(who, p.id);
+      if (!roomSeen(p, person, st)) continue;
       return p;
     }
     failed.push(p);
@@ -427,15 +434,7 @@ async function pickSubscription(task: Task, except: string | null, retrySignedOu
       const st = await statusOf(p);
       if (blocksReloginProvider(task, p)) continue;
       if (st?.ready && (!retry(p) || st.codexSessionVerified)) {
-        const who = st.limitOn ?? person;
-        for (const hit of st.limitHits ?? []) probeExhausted.mark(hit.person, p.id, hit.until);
-        const until = exhaustedUntil(st.usage) ?? cappedUntil(st.usage, st.cap);
-        if (until !== null) {
-          endPreference(person, p.id);
-          probeExhausted.mark(who, p.id, until);
-          continue;
-        }
-        probeExhausted.clear(who, p.id);
+        if (!roomSeen(p, person, st)) continue;
         return p;
       }
     }
@@ -487,7 +486,10 @@ async function modelOn(to: Provider, task: Task): Promise<string> {
     return task.route.pick === 'sonnet' ? tiers.fast : tiers.strong;
   }
   if (to.kind === 'claude') return 'opus';
-  return to.models[0] ?? KINDS[to.kind].models[0] ?? '';
+  const saved = to.models[0] ?? KINDS[to.kind].models[0] ?? '';
+  if (saved || !LOOP_KINDS.has(to.kind)) return saved;
+  // These run only with a model named, and Ollama and LM Studio are added without one: the default of those it serves.
+  return (await providerModels(to, task.owner)).find((m) => m.isDefault)?.id ?? '';
 }
 
 /** Do automatic moves leave `id` out for this task: skipped for good (null), or until a time still ahead? */
@@ -7759,63 +7761,95 @@ export function resumeLimited(to: { provider: string; model: string }, move = fa
  * (another account after a switch, or the same one after its reset). Returns how many went on. */
 export function resumeOnServerAccount(): number {
   if (!isServer() || !autoSwitchOn() || !serverAccountReady()) return 0;
-  returnFromLimit();
+  void returnFromLimit(); // tasks that go back to Claude have moved when this returns
   if (!listTasks().some((t) => t.pending === 'limit' && t.status !== 'archived' && !running.has(t.id) && getProvider(t.provider).kind === 'claude')) return 0;
   return resumeLimited({ provider: 'claude', model: 'opus' }, false, 'Taskdesk can go on with a Claude account again (another account, or the limit is over). Continue where you stopped.', true);
 }
 
-/** Tasks that moved off a subscription only because of its usage limit (limitFrom) go back to it as soon as it has room
- * again for their owner (Claude: a usable account; the Mac after the reset it was told; Codex and Antigravity: their
- * limit has passed): between turns, so a running turn ends on the provider it started on. The next turn starts a session
- * there with a handover of the chat (runTurn). Returns how many went back. */
-export function returnFromLimit(): number {
-  let n = 0;
-  for (const t of listTasks()) {
-    // A failed-turn wait moves on only through resumeOnFallback, which asks the subscription live (pickSubscription);
-    // looksReady here would send it to one that is signed out.
-    if (!t.limitFrom || t.status === 'archived' || running.has(t.id) || t.limitFailed) continue;
-    const owner = t.owner ?? null;
-    const back = getProvider(t.limitFrom.provider);
-    if (back.id !== t.limitFrom.provider || blocksReloginProvider(t, back) || !autoSwitchOf(back, owner)) {
-      updateTask(t.id, { limitFrom: null });
-      continue;
-    }
-    // Moved to another place since (the person's computer, an SSH machine) where its own provider does not run by
-    // itself: it stays on the fallback and keeps limitFrom, so it goes back once it runs where that provider does (#1682).
-    if (!fitsPlace(back, t) || skips(t, back.id)) continue;
-    // This computer goes back to Claude after the reset it was told (`until`, set by automatic and hand moves alike); an old move without it stays.
-    const until = t.limitFrom.until;
-    const roomOn = (p: Provider) => p.kind === 'claude' ? (isServer() ? claudeReadyFor(owner) : p.id === back.id && !!(until && Date.now() >= until)) : !providerLimits.limited(accountSource(p, owner), p.id) && !probeExhausted.limited(accountSource(p, owner), p.id) && looksReady(p, owner);
-    // Strictly from the top: the highest auto provider above the one the task is on now that has room again (its own
-    // first provider, or one between). The provider it started on wins only when it stands higher; one below the
-    // current provider is dropped as the way back.
-    const order = providersInOrder(owner);
-    const byId = new Map(order.map((p) => [p.id, p]));
-    const ids = [...byId.keys()];
-    const cur = t.provider || 'claude';
-    if (ids.includes(cur) && ids.includes(back.id) && ids.indexOf(back.id) > ids.indexOf(cur)) {
-      updateTask(t.id, { limitFrom: null });
-      continue;
-    }
-    const fits = (id: string) => {
-      const p = byId.get(id)!;
-      return (p.id === back.id || (fitsPlace(p, t) && !skips(t, p.id) && !blocksReloginProvider(t, p))) && roomOn(p);
-    };
-    const toId = moveUpTarget(ids, cur, fits, (id) => autoSwitchOf(byId.get(id)!, owner));
-    const to = toId ? byId.get(toId) : null;
-    if (!to) continue;
-    // updateTask can change `t` in place: read the model before limitFrom is cleared.
-    const model = to.id === back.id ? fitModel(back, t.limitFrom.model) : fitModel(to, '');
-    updateTask(t.id, { provider: to.id === 'claude' ? undefined : to.id, model, limitFrom: to.id === back.id ? null : t.limitFrom });
-    activity(t.id, 'provider', `${to.id === back.id ? 'Back on' : 'Moved up to'} ${to.name}${model ? ` (${model})` : ''}: it has room again`);
-    // It waited for a limit on the other provider too: it goes on now.
-    if (t.pending === 'limit') {
-      updateTask(t.id, { limitResetsAt: null });
-      void send(t.id, `${to.name} has room again, so this chat is on it now. Continue where you stopped.`, 'continue', 'system', undefined, { resume: true });
-    }
-    n++;
+/** Where a task that moved off a subscription because of its usage limit (limitFrom) goes up to now, as far as Taskdesk
+ * knows without asking the provider (moveUp does): null when it stays. `out`: providers a live check ruled out. */
+function wayUp(t: Task, out: ReadonlySet<string>): Provider | null {
+  // A failed-turn wait moves on only through resumeOnFallback, with its own rules for the provider that failed.
+  if (!t.limitFrom || t.status === 'archived' || running.has(t.id) || t.limitFailed) return null;
+  const owner = t.owner ?? null;
+  const back = getProvider(t.limitFrom.provider);
+  if (back.id !== t.limitFrom.provider || blocksReloginProvider(t, back) || !autoSwitchOf(back, owner)) {
+    updateTask(t.id, { limitFrom: null });
+    return null;
   }
-  return n;
+  // Moved to another place since (the person's computer, an SSH machine) where its own provider does not run by
+  // itself: it stays on the fallback and keeps limitFrom, so it goes back once it runs where that provider does (#1682).
+  if (!fitsPlace(back, t) || skips(t, back.id)) return null;
+  // This computer goes back to Claude after the reset it was told (`until`, set by automatic and hand moves alike); an old move without it stays.
+  const until = t.limitFrom.until;
+  const roomOn = (p: Provider) => p.kind === 'claude' ? (isServer() ? claudeReadyFor(owner) : p.id === back.id && !!(until && Date.now() >= until)) : !providerLimits.limited(accountSource(p, owner), p.id) && !probeExhausted.limited(accountSource(p, owner), p.id) && looksReady(p, owner);
+  // Strictly from the top: the highest auto provider above the one the task is on now that has room again (its own
+  // first provider, or one between). The provider it started on wins only when it stands higher; one below the
+  // current provider is dropped as the way back.
+  const order = providersInOrder(owner);
+  const byId = new Map(order.map((p) => [p.id, p]));
+  const ids = [...byId.keys()];
+  const cur = t.provider || 'claude';
+  if (ids.includes(cur) && ids.includes(back.id) && ids.indexOf(back.id) > ids.indexOf(cur)) {
+    updateTask(t.id, { limitFrom: null });
+    return null;
+  }
+  const fits = (id: string) => {
+    const p = byId.get(id)!;
+    return !out.has(id) && (p.id === back.id || (fitsPlace(p, t) && !skips(t, p.id) && !blocksReloginProvider(t, p))) && roomOn(p);
+  };
+  const toId = moveUpTarget(ids, cur, fits, (id) => autoSwitchOf(byId.get(id)!, owner));
+  return toId ? byId.get(toId)! : null;
+}
+
+/** Moves one task up (wayUp) to the first provider that a live check finds signed in or running, with room (#4046).
+ * Claude is not asked, so a task goes back to it at once. Returns whether it moved. */
+async function moveUp(id: string): Promise<boolean> {
+  const out = new Set<string>();
+  for (;;) {
+    const t = getTask(id);
+    const to = t && wayUp(t, out);
+    if (!to) return false;
+    // Copied: updateTask can change `t` in place while the checks below wait.
+    const was = { provider: t.provider, owner: t.owner ?? null, home: t.limitFrom!.provider };
+    if (to.kind !== 'claude') {
+      const st = await orElse(providerStatus(to, was.owner), 40_000, null);
+      if (!st?.ready || !roomSeen(to, was.owner, st)) {
+        out.add(to.id);
+        continue;
+      }
+    }
+    const goesBack = to.id === was.home;
+    const between = goesBack ? '' : await modelOn(to, t);
+    // These run only with a model named (claudeEnv): without one the next turn would fail.
+    if (!goesBack && !between && LOOP_KINDS.has(to.kind)) {
+      out.add(to.id);
+      continue;
+    }
+    // Meanwhile a turn may have started, or the task was archived, handed over or moved: it goes only if nothing changed.
+    const now = getTask(id);
+    if (!now || now.provider !== was.provider || (now.owner ?? null) !== was.owner || now.limitFrom?.provider !== was.home || wayUp(now, out)?.id !== to.id) return false;
+    const limitFrom = now.limitFrom;
+    const model = goesBack ? fitModel(to, limitFrom.model) : between;
+    updateTask(id, { provider: to.id === 'claude' ? undefined : to.id, model, limitFrom: goesBack ? null : limitFrom });
+    activity(id, 'provider', `${goesBack ? 'Back on' : 'Moved up to'} ${to.name}${model ? ` (${model})` : ''}: it has room again`);
+    // It waited for a limit on the other provider too: it goes on now.
+    if (now.pending === 'limit') {
+      updateTask(id, { limitResetsAt: null });
+      void send(id, `${to.name} has room again, so this chat is on it now. Continue where you stopped.`, 'continue', 'system', undefined, { resume: true });
+    }
+    return true;
+  }
+}
+
+/** Tasks that moved off a subscription only because of its usage limit (limitFrom) go back to it as soon as it has room
+ * again for their owner (Claude: a usable account; the Mac after the reset it was told; every other provider: its limit
+ * has passed and a live check finds it ready): between turns, so a running turn ends on the provider it started on. The
+ * next turn starts a session there with a handover of the chat (runTurn). Returns how many went back. */
+export async function returnFromLimit(): Promise<number> {
+  // All at once: a provider that is slow to answer holds up only its own tasks, and tasks that ask the same one share a check.
+  const moved = await Promise.all(listTasks().filter((t) => t.limitFrom).map((t) => moveUp(t.id)));
+  return moved.filter(Boolean).length;
 }
 
 /** Tasks waiting at a usage limit move to another subscription of their owner as soon as one has room (e.g. after a
@@ -7833,7 +7867,7 @@ export async function resumeOnFallback(): Promise<number> {
       const provider = t.provider || 'claude';
       const to = await pickSubscription(t, provider, !!t.limitSignedOut);
       const cur = getTask(t.id);
-      if (!to || !cur || cur.pending !== 'limit' || cur.status === 'archived' || running.has(cur.id) || blocksReloginProvider(cur, to)) continue;
+      if (!to || !cur || (cur.provider || 'claude') !== provider || cur.pending !== 'limit' || cur.status === 'archived' || running.has(cur.id) || blocksReloginProvider(cur, to)) continue;
       const from = getProvider(cur.provider);
       if (to.id === provider) {
         if (from.id !== provider || !cur.limitSignedOut) continue;
@@ -7847,7 +7881,7 @@ export async function resumeOnFallback(): Promise<number> {
         continue;
       }
       const model = await modelOn(to, cur);
-      if (getTask(cur.id)?.pending !== 'limit' || running.has(cur.id) || blocksReloginProvider(cur, to)) continue;
+      if (getTask(cur.id)?.pending !== 'limit' || (getTask(cur.id)?.provider || 'claude') !== provider || running.has(cur.id) || blocksReloginProvider(cur, to)) continue;
       const back = backOf(cur, from, to);
       updateTask(cur.id, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
       if (!cur.brief) void summarize(cur.id);
@@ -7965,7 +7999,7 @@ export function tick() {
   checkCappedAccounts();
   void checkWaitingSignIns().catch(logSignInCheckError);
   resumeOnServerAccount();
-  returnFromLimit();
+  void returnFromLimit();
   void resumeOnFallback();
   fireReminders(now);
   // A takeover that waited for a turn whose end never came (a placement that failed, a restart): it moves now.
