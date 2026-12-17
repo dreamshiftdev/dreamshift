@@ -482,6 +482,13 @@ export function removeIssue(person: string | null, ref: string) {
   if (i.card) pushToCard({ ...i, status: 'canceled' });
 }
 
+/** The removed issue kept for Undo that this person may put back (the server's own copy, not the client's). */
+export function removedIssue(person: string | null, ref: string | { id?: unknown }): Issue | undefined {
+  const id = typeof ref === 'string' ? ref : String(ref?.id ?? '');
+  const kept = removed.get(id);
+  return kept && kept.by === meOf(person) && Date.now() - kept.at <= UNDO_MS ? kept.issue : undefined;
+}
+
 /** Puts a removed issue back (Undo): `ref` is its id (or the issue the client still has, by its id). */
 export function restoreIssue(person: string | null, ref: string | { id?: unknown }): Issue {
   const f = load();
