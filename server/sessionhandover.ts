@@ -4,6 +4,7 @@
 import type { ChatEvent, Option, Task } from './store.ts';
 import type { StackCard } from './stack.ts';
 import type { ToolCall } from './toolcalls.ts';
+import { EDIT_TOOLS } from './gitplace.ts';
 import { clip } from '../web/imagerefs.ts';
 
 type UserEv = Extract<ChatEvent, { kind: 'user' }>;
@@ -262,15 +263,15 @@ export function handoverSummary(opts: HandoverSummaryOpts): string {
     sections.push(`Running subagents:\n${subLines.join('\n')}`);
   }
 
-  // 4. Changed files (tracked from tool events)
+  // 4. Changed files (successful edit tool events only; tool events may carry `file` for reads or failed edits)
   const fileStats = new Map<string, { added: number; removed: number }>();
   for (const e of visible) {
-    if (e.kind === 'tool' && e.file) {
-      const prev = fileStats.get(e.file) ?? { added: 0, removed: 0 };
-      prev.added += e.added ?? 0;
-      prev.removed += e.removed ?? 0;
-      fileStats.set(e.file, prev);
-    }
+    if (e.kind !== 'tool' || !e.file || e.isError || e.status === 'failed') continue;
+    if (!EDIT_TOOLS.has(e.name) && e.added === undefined && e.removed === undefined) continue;
+    const prev = fileStats.get(e.file) ?? { added: 0, removed: 0 };
+    prev.added += e.added ?? 0;
+    prev.removed += e.removed ?? 0;
+    fileStats.set(e.file, prev);
   }
   if (fileStats.size) {
     const fileLines = [...fileStats.entries()].map(([f, st]) => {
