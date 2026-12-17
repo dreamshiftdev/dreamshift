@@ -34,7 +34,7 @@ import { SetupFrame, WizardScreen, footKey, type Foot } from './SetupShell.tsx';
 import { ServerWizard } from './ServerWizard.tsx';
 import { setupApp } from './setupapp.ts';
 import { isServerMode } from './mode.ts';
-import { END, menuTourContext, back as flowBack, begin, forward, isScreen, isShown, jump as flowJump, phaseStates, screenDef, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
+import { END, menuTourContext, back as flowBack, begin, forward, isShown, jump as flowJump, nextShownStepScreen, phaseStates, screenDef, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
 const onMac = /Mac/.test(navigator.platform || navigator.userAgent);
@@ -88,12 +88,15 @@ export function Onboarding({
   // What holds for this window (web/setupflow.ts Ctx). The server phase only in the desktop app on its own computer
   // (not a server). ⌘K › Welcome tour: the computer-use question and the three things only.
   // The tour from the menu needs nothing of the setup info: it starts at once, also while /api/setup is slow or fails.
+  const hasSetup = !!setup;
+  const app = firstRun ? !!setupApp()?.joinServer && !server : false;
+  const computer = firstRun ? (server ? inElectron : mac) : mac;
+  const bring = firstRun ? server || hasSessions !== false : false;
   const ctx = useMemo<Ctx | null>(() => {
     if (!firstRun) return menuTourContext(mac, server);
-    if (!setup) return null;
-    const app = !!setupApp()?.joinServer && !server;
-    return { app, onServer: server, canLocal: app, computer: server ? inElectron : mac, mac, bring: server || hasSessions !== false, keys: true };
-  }, [setup, firstRun, server, mac, hasSessions]);
+    if (!hasSetup) return null;
+    return { app, onServer: server, canLocal: app, computer, mac, bring, keys: true };
+  }, [firstRun, hasSetup, app, server, computer, mac, bring]);
 
   const [flow, setFlow] = useState<Flow | null>(null);
   // The flow starts once the setup info is in: a restart goes on where it was (macOS reopens the Mac app after some
@@ -318,6 +321,9 @@ export function Onboarding({
   // checks again: a step an outside agent did or skipped moves the tour on, and a tour the agent finished closes.
   const flowRef = useRef(flow);
   flowRef.current = flow;
+  const ctxRef = useRef(ctx);
+  ctxRef.current = ctx;
+  const initialSyncDone = useRef(false);
   const close = useRef(onFinish);
   close.current = onFinish;
   const endRef = useRef(end);
@@ -333,7 +339,6 @@ export function Onboarding({
   useEffect(() => {
     if (!registered) return;
     let gone = false;
-    const screenOf = (step: string | null): ScreenId | null => (step === 'use' ? 'hello' : isScreen(step) ? step : null);
     const apply = (st: OnboardingState, start: boolean) => {
       last.current = st;
       if (st.finished) {
@@ -342,9 +347,10 @@ export function Onboarding({
         return;
       }
       const f = flowRef.current;
+      const c = ctxRef.current;
       const cur = f?.at;
-      if (!f || !cur || cur === END || screenDef(cur).phase === 'server') return;
-      const target = screenOf(st.current);
+      if (!f || !c || !cur || cur === END || screenDef(cur).phase === 'server') return;
+      const target = nextShownStepScreen(st.steps, st.current, c, f.answers);
       const own = st.steps.find((x) => x.id === cur);
       if (start) {
         // Resumed on a screen someone already did or skipped: on to the server's next open step.
@@ -361,7 +367,11 @@ export function Onboarding({
       .onboardingSteps(registered as never)
       .then((st) => {
         remote.current = true;
-        if (!gone) apply(st, true);
+        if (!gone) {
+          const start = !initialSyncDone.current;
+          initialSyncDone.current = true;
+          apply(st, start);
+        }
       })
       .catch(() => {
         remote.current = false;

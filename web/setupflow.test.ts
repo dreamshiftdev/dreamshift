@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DE } from './i18n/de.ts';
-import { END, PHONE_WHY_KEYS, PHASES, PHONE, SCREENS, WORDS, allContexts, back, begin, canBack, casesJson, company, decode, encode, flowMarkdown, forward, isShown, jump, menuTourContext, phaseStates, recommendedHost, walk, type Ctx, type ScreenId } from './setupflow.ts';
+import { END, PHONE_WHY_KEYS, PHASES, PHONE, SCREENS, WORDS, allContexts, back, begin, canBack, casesJson, company, decode, encode, flowMarkdown, forward, isShown, jump, menuTourContext, nextShownStepScreen, phaseStates, recommendedHost, walk, type Ctx, type ScreenId } from './setupflow.ts';
 
 const desktopMac: Ctx = { app: true, onServer: false, canLocal: true, computer: true, mac: true, bring: true, keys: true };
 const windowsStart: Ctx = { app: true, onServer: false, canLocal: false, computer: false, mac: false, bring: false, keys: true };
@@ -234,4 +234,19 @@ test('Welcome tour from the menu asks for Mac permissions only on a local Mac se
     assert.equal(forward(question, ctx, { computerUse: true }).flow.at, onServer ? 'intro' : 'access');
     assert.equal(forward(question, ctx, { computerUse: false }).flow.at, 'intro');
   }
+});
+
+test('nextShownStepScreen skips github when Also for code is off (#4449)', () => {
+  const ctx = { app: false, onServer: false, canLocal: false, computer: true, mac: true, bring: true, keys: true };
+  const steps = [
+    { id: 'hello', state: 'done' },
+    { id: 'use', state: 'done' },
+    { id: 'model', state: 'done' },
+    { id: 'github', state: 'open' },
+    { id: 'computer', state: 'open' },
+    { id: 'access', state: 'open' },
+    { id: 'intro', state: 'open' },
+  ];
+  assert.equal(nextShownStepScreen(steps, 'github', ctx, { dev: false }), 'computer');
+  assert.equal(nextShownStepScreen(steps, 'github', ctx, { dev: true }), 'github');
 });

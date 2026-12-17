@@ -400,6 +400,24 @@ export function back(f: Flow): Flow {
   return { ...f, at: f.history[f.history.length - 1], history: f.history.slice(0, -1) };
 }
 
+/** First open server onboarding step whose screen is actually shown for `(c, answers)`. */
+export function nextShownStepScreen(
+  steps: readonly { id: string; state: string }[],
+  current: string | null | undefined,
+  c: Ctx,
+  answers: Answers,
+): ScreenId | null {
+  const screenOf = (step: string | null | undefined): ScreenId | null => (step === 'use' ? 'hello' : isScreen(step) ? step : null);
+  const first = screenOf(current);
+  if (first && isShown(first, c, answers)) return first;
+  for (const s of steps) {
+    if (s.state !== 'open') continue;
+    const scr = screenOf(s.id);
+    if (scr && isShown(scr, c, answers)) return scr;
+  }
+  return null;
+}
+
 export const canBack = (f: Flow) => f.history.length > 0;
 
 /** The screens left on this path from here (the shown ones only), END last. */
