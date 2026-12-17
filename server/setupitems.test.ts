@@ -282,9 +282,10 @@ test('background setup work: start marks running, detected check promotes to don
   assert.match(prompt, /- Background:/);
 });
 
-test('itemsFor: keep awake only on macOS itself, not on the Linux desktop app\'s own service', () => {
+test('itemsFor: keep awake is included on macOS, Linux and Windows local services', () => {
   assert.ok(itemsFor('mac', undefined, 'darwin').some((i) => i.id === 'awake'));
-  assert.ok(!itemsFor('mac', undefined, 'linux').some((i) => i.id === 'awake'));
+  assert.ok(itemsFor('mac', undefined, 'linux').some((i) => i.id === 'awake'));
+  assert.ok(itemsFor('mac', undefined, 'win32').some((i) => i.id === 'awake'));
   assert.ok(itemsFor('mac', undefined, 'linux').some((i) => i.id === 'chrome'));
 });
 

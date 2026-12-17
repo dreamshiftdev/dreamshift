@@ -367,12 +367,10 @@ export const SETUP_ITEMS: SetupItem[] = [
     title: 'Keep awake',
     about: 'This computer does not sleep while a chat works, also with the lid closed.',
     only: 'mac',
-    // pmset: the Linux desktop app's own service is 'mac' too, but has no such switch.
-    macosOnly: true,
     optional: true,
     manual: { open: 'mac', label: 'Open settings', steps: ['Settings › Your computer: turn on Keep the computer awake (⇧W).'] },
     agent: {
-      how: 'Turn on keep awake (`POST /api/settings` with keepAwake: true); if the sudoers rule is missing, put its one command on a card for the person (it needs their password).',
+      how: 'Turn on keep awake (`POST /api/settings` with keepAwake: true); if `GET /api/awake` returns a `command` (the sudoers rule on macOS or the polkit rule on Linux), put that one command on a card for the person (it needs their password). Windows needs no one-time command.',
       you: 'Type your computer password once',
       check: '`GET /api/settings`: keepAwake true; `GET /api/awake` ready',
     },

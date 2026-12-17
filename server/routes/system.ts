@@ -27,7 +27,8 @@ import { saveVoice, voiceOf, voiceText } from '../voice.ts';
 import { openTerminal } from '../terminal.ts';
 import { botsShown, getSettings, userName } from '../settings.ts';
 import { systemFixPrompt } from '../prompts.ts';
-import { awakeStatus, sudoersReady } from '../awake.ts';
+import { awakeReady, awakeStatus } from '../awake.ts';
+import { lidHeld } from '../awakehold.ts';
 import { systemStatus, type SystemStatus } from '../system.ts';
 import { computerDir, loadHistory } from '../loadhistory.ts';
 import { macStatusOf } from '../macchannel.ts';
@@ -148,7 +149,8 @@ export function capsFor(ctx: Ctx) {
     voice: getSettings().voice,
     loginVaults: isServer() && hasVaults(mp ? (p?.id ?? '') : ''),
     vaultProviders: isServer() ? vaultProviders().length : 0,
-    sudoersReady,
+    sudoersReady: awakeReady,
+    awakeLid: lidHeld(process.platform),
     incognito: incognitoAvailable(),
     bots: botsShown(mp ? (p?.id ?? null) : null),
     mesh: meshConfig() !== null,

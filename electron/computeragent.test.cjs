@@ -447,3 +447,49 @@ test('Update now from the phone or the web: the app’s own update answers as th
   assert.equal(hello.available, true);
   assert.deepEqual(a.updateFields({ feed: () => ({ ...feed, at: Date.now() - 3600_000 }), available: () => null }), {}, 'an old step and an unknown state stay out');
 });
+
+test('onBusy tracks running jobs and tool leases so the desktop app can hold keep awake', async () => {
+  assert.equal(a.isToolSpawn({ kind: 'tool', argv: ['anything'] }), true);
+  assert.equal(a.isToolSpawn({ kind: 'agent', argv: ['cua-driver', 'mcp'] }), false);
+  assert.equal(a.isToolSpawn({ argv: ['cua-driver', 'mcp'] }), true);
+  assert.equal(a.isToolSpawn({ argv: ['claude'] }), false);
+
+  const ch = await channel();
+  const events = [];
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-busy-'));
+  const agent = a.createAgent({
+    server: ch.url,
+    platform: process.platform === 'win32' ? 'windows' : 'linux',
+    host: 'test-pc',
+    home,
+    confirm: async () => true,
+    onBusy: (b) => events.push(b),
+    toolLeaseMs: 80,
+  });
+  agent.start();
+  try {
+    await ch.next((m) => m.t === 'hello');
+    ch.send({ t: 'ready', id: 'c1', name: 'PC' });
+    ch.send({ t: 'run', id: 'j1', command: 'echo ok', auto: true, task: { id: 't1' } });
+    await ch.next((m) => m.t === 'result' && m.id === 'j1');
+    assert.deepEqual(events, [true, false]);
+
+    if (process.platform !== 'win32') {
+      events.length = 0;
+      const sent = [];
+      agent._onProc('p1', { t: 'spawn', kind: 'tool', script: 'cat', auto: true, task: { id: 't1' } }, (m) => sent.push(m));
+      await until('tool lease starts busy', () => events[0] === true, 5_000);
+      await until('tool lease expires after idle', () => events.at(-1) === false, 5_000);
+      assert.deepEqual(events, [true, false]);
+      // New stdin renews the lease, then killing drops it cleanly.
+      agent._onProc('p1', { t: 'stdin', d: Buffer.from('hi\n').toString('base64') }, (m) => sent.push(m));
+      await until('tool lease renews on stdin', () => events.at(-1) === true, 5_000);
+      agent._onProc('p1', { t: 'kill' }, (m) => sent.push(m));
+      await until('tool exit releases busy', () => events.at(-1) === false, 5_000);
+    }
+  } finally {
+    agent.stop();
+    ch.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

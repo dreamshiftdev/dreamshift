@@ -361,11 +361,13 @@ The app is for one architecture and only ad hoc signed, so it runs on the Mac th
 
 ## 6c. Keep awake (on by default)
 
-While at least one chat is in **Working**, the Mac does not sleep, also with the lid closed and on battery (`pmset disablesleep 1`). Needs you, Scheduled and Later do not count. With no working chat (or when the service stops) the Mac sleeps as usual again. `⇧W` (or `⌘K` → "Keep awake") turns it off and on; the setting is `keepAwake` in `~/.taskdesk/settings.json`.
+While at least one chat is in **Working**, the computer does not sleep. Needs you, Scheduled and Later do not count. With no working chat (or when the service stops) the computer sleeps as usual again. `⇧W` (or `⌘K` → "Keep awake") turns it off and on; the setting is `keepAwake` in `~/.taskdesk/settings.json`.
 
-**Person, once:** allow exactly that pmset call: `taskdesk setup --awake` prints the `sudo` command (or run `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/awake` and use `command`). With taskdesk's awake hooks on, Taskdesk shares their markers in `~/.claude/awake` (`taskdesk-5270.busy`), so the two never fight; Taskdesk sessions run with `TASKDESK_SESSION=1`, and the kit hooks skip them (a current taskdesk), so `⇧W` off really lets the Mac sleep; other Claude Code sessions still keep it awake through the kit.
+- **macOS:** uses `pmset disablesleep 1`, so the Mac stays awake with the lid closed and on battery too. **Person, once:** allow exactly that pmset call: `taskdesk setup --awake` prints the `sudo` command (or run `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/awake` and use `command`). With taskdesk's awake hooks on, Taskdesk shares their markers in `~/.claude/awake` (`taskdesk-5270.busy`), so the two never fight; Taskdesk sessions run with `TASKDESK_SESSION=1`, and the kit hooks skip them (a current taskdesk), so `⇧W` off really lets the Mac sleep; other Claude Code sessions still keep it awake through the kit.
+- **Linux:** holds a `systemd-inhibit` block lock (`sleep:idle:handle-lid-switch`), so the computer stays awake with the lid closed too. In an active desktop session this works out of the box with no extra step. If the service runs without an active desktop session (a systemd unit or SSH), `GET /api/awake` returns the one-time `polkit` rule `command` (needs `sudo`).
+- **Windows:** calls `SetThreadExecutionState` (`ES_CONTINUOUS | ES_SYSTEM_REQUIRED`) from a hidden PowerShell holder while chats work — no admin step needed. Closing the lid still follows the Windows power plan.
 
-Warning: with the lid closed the Mac keeps running, also in a bag. Turn it off with `⇧W` when you do not want that.
+Warning: on macOS and Linux, with the lid closed the computer keeps running, also in a bag. Turn it off with `⇧W` when you do not want that.
 
 ## 7. First start
 

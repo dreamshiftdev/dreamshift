@@ -20,7 +20,7 @@ export const caps = {
   keychain: !server,
   /** The Electron app shell (window tiling, the app menu). */
   electron: !server,
-  /** Keep awake with pmset while tasks work. */
+  /** Keep awake while tasks work (pmset on macOS, systemd-inhibit on Linux, SetThreadExecutionState on Windows). */
   awake: !server,
   /** Local speech to text with whisper.cpp (dictate.ts still needs whisper-server and the model). On by default, also on
    *  a server, where install-server.sh builds it; TASKDESK_DICTATION=0 turns it off there. */
