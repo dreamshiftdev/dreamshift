@@ -1120,7 +1120,7 @@ struct BotStats: Codable, Identifiable, Equatable {
     }
     /// The state in a few words: what the dot means.
     var stateText: String {
-        if let s = stuck { return tr("Stuck: {why}", ["why": s.why]) }
+        if let s = stuck { return tr("Stuck: {why}", ["why": tr(s.why)]) }
         if needsYou { return tr("Needs you") }
         if working { return tr("Working") }
         if let n = nextWake { return tr("Next wake-up {when}", ["when": BotStats.when(n)]) }
