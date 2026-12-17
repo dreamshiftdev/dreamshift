@@ -96,7 +96,7 @@ import { findSecret, pw } from './secrets.ts';
 import { summarize as summarizeLogins, withSeal, withVaultLevels } from './logins.ts';
 import { accountsOf } from './vault.ts';
 import { CALLER, dropEngineServers, handleEngineMcp, registerEngineServers, setTaskdeskHandler, type SdkServer } from './enginemcp.ts';
-import { LoopHttpError, askOnce, lineCount, runLoop, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
+import { LoopHttpError, askOnce, lineCount, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
 import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
 import { loopGuard } from './loophooks.ts';
@@ -1338,6 +1338,8 @@ type Run = {
   /** The turn is only the person's `/compact`: when it fails there is no work to go on with (settleTurn). A message that
    *  comes while it runs makes it an ordinary turn. */
   compactOnly?: boolean;
+  /** Taskdesk's own loop: the session file and the message it put in there before the model read it (settleTurn). */
+  loopMessage?: { file: string; text: string };
 };
 const running = new Map<string, Run>();
 /** Tasks whose current turn is a scheduled workflow run (no orchestrator at the end). */
@@ -3993,10 +3995,11 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     const rawWindow = await loopWindow(provider, target.model, target.apiKey);
     const window = task.contextWindow ? Math.min(rawWindow, task.contextWindow) : rawWindow;
     const env = loopEnv(task);
+    const sessionFile = path.join(DATA_DIR, 'loop', `${sessionId}.json`);
     const opts: LoopOptions = {
       ...target,
       system,
-      sessionFile: path.join(DATA_DIR, 'loop', `${sessionId}.json`),
+      sessionFile,
       cwd: task.cwd,
       tools,
       env,
@@ -4035,8 +4038,10 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
         if (known) patchEvent(task.id, known, ev);
         else toolEvents.set(id, addEvent(task.id, ev).id);
       },
+      onAnswer: () => {
+        run.outcome.read = true; // it read the message
+      },
       onUsage: (u) => {
-        run.outcome.read = true; // the model answered: it read the message
         loopUsage(task, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', provider)(u);
       },
       onContext: (used, capacity) => updateTask(task.id, { reportedContext: { provider: provider.id, used, capacity }, contextUsed: used, contextUsedAt: Date.now() }),
@@ -4048,6 +4053,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
         updateTask(task.id, { reportedContext: { provider: provider.id, used: after, capacity: window }, contextUsed: after, contextUsedAt: Date.now() });
       },
     };
+    run.loopMessage = { file: sessionFile, text: message };
     const r = await runLoop(opts, message, sessionId);
     run.outcome.lastText = r.lastText;
     if (r.stopped === 'aborted' || run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
@@ -5630,6 +5636,8 @@ async function settleTurn(taskId: string, run: Run) {
     // A fresh scheduled run's own message is not the task's: its own retry sends it again (below), never the task.
     const started = !unreadTurn(outcome);
     const first = !run.first || outcome.read || (run.fresh && started) ? [] : (run.first.keep ?? [run.first]).filter((p) => !started || !p.note);
+    // The own loop's session holds the message already: out of it, else the agent reads it twice, or after a Delete.
+    if (first.length && run.loopMessage) takeBackMessage(run.loopMessage.file, run.loopMessage.text);
     keepUnread(taskId, [...first, ...run.inbox.left(run.firstUuid ?? undefined)]);
   }
   // A rewind point the CLI could not go on from (not in the session any more): the next turn goes on from the end.
