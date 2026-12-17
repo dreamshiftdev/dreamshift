@@ -128,9 +128,15 @@ test('Disconnect drops open link codes: an old code lets nobody in on the next b
   const old = tg.telegramLink(null);
   tg.telegramUnlink(null);
   assert.equal((await tg.setToken(null, TOKEN)).state, 'connected');
-  queue.push(msg(1001, `/start ${old.code}`));
-  await new Promise((r) => setTimeout(r, 400));
-  assert.deepEqual(tg.telegramStatus(null).allow, []);
+  // An account let in by hand asks for help right after it: updates are handled in order, so once that answer is
+  // sent, the old code was tried before it. (A new code would replace the old one, so no second code here.)
+  tg.setTelegramAllow(null, ['3003']);
+  const helps = () => calls.filter((c) => c.method === 'sendMessage' && /Write or speak to me/.test(String(c.body.text))).length;
+  const before = helps();
+  queue.push(msg(1001, `/start ${old.code}`), msg(3003, '/help'));
+  await until('the help after the old code is answered', () => helps() > before, 3000);
+  assert.deepEqual(tg.telegramStatus(null).allow, ['3003']);
+  tg.telegramUnlink(null);
 });
 
 test('Telegram HTML: formatting kept, everything else escaped', () => {
