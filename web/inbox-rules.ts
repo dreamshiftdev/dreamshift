@@ -415,3 +415,12 @@ export function readable(t: string): string {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
+
+/** A first message can fail while a different conversation's composer is open. */
+export type FirstMessage = { draft: string; sent: string | null };
+export function firstMessages(state: Map<string, FirstMessage>, action: { id: string; value: FirstMessage | null }) {
+  const next = new Map(state);
+  if (action.value && (action.value.draft || action.value.sent)) next.set(action.id, action.value);
+  else next.delete(action.id);
+  return next;
+}
