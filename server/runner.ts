@@ -2970,6 +2970,12 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
     // A turn ended. Close the session unless a message is still unread or a background subagent still works
     // (its result starts another turn).
     if (m.type === 'result') {
+      // At a usage limit no new turn can work: the background tasks end too, or they keep the session open and the
+      // limit is never shown or handled.
+      if (m.is_error && run.outcome.limit && !run.inbox.unread.size) {
+        for (const id of run.live) q.stopTask(id).catch(() => {});
+        run.live.clear();
+      }
       closeWhenSettled(run);
       checkRestored(task.id, run);
     }
