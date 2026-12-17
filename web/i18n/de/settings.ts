@@ -938,6 +938,8 @@ export const DE_SETTINGS: Record<string, string> = {
   "Subscription fees are allocated by recorded usage. Fees without matching usage appear as unassigned.": "Abogebühren werden nach erfasster Nutzung aufgeteilt. Gebühren ohne passende Nutzung werden als nicht zugeordnet angezeigt.",
   "Unassigned subscriptions": "Nicht zugeordnete Abos",
   "Updating subscription costs…": "Abokosten werden aktualisiert…",
+  "Reading the subscription plans…": "Tarife werden gelesen…",
+  "Pay per use {perUse}": "Nach Nutzung {perUse}",
   "Subscription costs are still unavailable.": "Abokosten sind noch nicht verfügbar.",
   "Could not load the usage.": "Die Nutzung konnte nicht geladen werden.",
   "Value at API prices": "Wert zu API-Preisen",

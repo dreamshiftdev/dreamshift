@@ -156,7 +156,7 @@ import { Badge, Button, CloseX, Count, Dot, Empty, Highlight, IconButton, Notice
 import { ChatSkeleton, SidebarDrawersSkeleton, SidebarTasksSkeleton } from "./skeletons.tsx";
 import { CHAT_STEPS, chatStepsMode, chatStepsOf, type ChatSteps } from "./turnfold.ts";
 import { Input } from "./components/ui/input.tsx";
-import { FolderHead, MAX_FOLDER_DEPTH, NewBotFolderPopover } from "./BotFolders.tsx";
+import { FolderHead, MAX_FOLDER_DEPTH, NewBotFolderPopover, NewFolderButton } from "./BotFolders.tsx";
 import { builderPrompt } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
 import { parseRoute, routeHash, sameRoute, settingsSection, type Route } from "./route.ts";
@@ -3390,6 +3390,7 @@ export function App() {
       await api.action(t.id, "stop").catch(() => {});
       await api.action(t.id, "delete");
     });
+    setCreating(false);
     go({ page: "home" }, true);
     setSideMode("bots");
     // The new task is not in the list yet: put it in now, so its tab opens and the selection does not move on to
@@ -5523,7 +5524,6 @@ export function App() {
         id: "memory",
         label: tr("Memory: what agents remember about you…"),
         group: "Taskdesk",
-        keys: "⇧ J",
         hint: undefined,
         run: () => setSettings("memory"),
       },
@@ -8637,7 +8637,7 @@ export function App() {
                     <>
                       <I.message />
                       {tr("Chats")}
-                      {loaded && byTab.input.length > 0 && <span className="count strong">{byTab.input.length}</span>}
+                      {loaded && byTab.input.length > 0 && <Count tone="strong">{byTab.input.length}</Count>}
                     </>
                   ),
                 },
@@ -8937,6 +8937,18 @@ export function App() {
             sections.map(({ t, head }) => rowFor(t, head, !phone && !!query.trim()))
           )}
           {loaded && phone && !botsMode && tab === "archived" && archiveNext && !query.trim() && <ArchiveMore key={archiveNext} onMore={() => loadArchive(archiveNext)} />}
+          {loaded && !query.trim() && botsMode && botSort === "folders" && (
+            <NewFolderButton size={phone ? "md" : "sm"} onCreate={(name) => addBotFolder("", name)} />
+          )}
+          {loaded && !query.trim() && !botsMode && projSide.sort === "folders" && (!phone || (phoneTab === "tasks" && (tab === "input" || tab === "working"))) && (
+            <NewFolderButton
+              size={phone ? "md" : "sm"}
+              onCreate={(name) => {
+                const next = addFolder(sidebarRef.current, name);
+                if (next !== sidebarRef.current) saveSidebar({ ...next, sort: "folders" });
+              }}
+            />
+          )}
         </div>
         {phone && phoneTab === "tasks" && loaded && !query.trim() && (tab === "input" || tab === "working") && (
           // The phone's Chats: Later, Scheduled and Archived as one row of tiles under the list; each opens its list.
@@ -8959,33 +8971,6 @@ export function App() {
               );
             })}
           </nav>
-        )}
-        {botsMode && !query.trim() && (
-          <div className="side-bots-bar">
-            <Button
-              variant="ghost"
-              size={phone ? "md" : "sm"}
-              className="side-bots-btn"
-              onClick={() => setHire({})}
-              tip={`${tr("New Bot")} · ⇧N`}
-            >
-              <I.plus />
-              <span>{tr("New Bot")}</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size={phone ? "md" : "sm"}
-              className="side-bots-btn side-bots-folder-btn"
-              onClick={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                setNewBotFolderAt({ x: r.left, y: r.top });
-              }}
-              aria-label={tr("New folder")}
-              tip={tr("New folder")}
-            >
-              <I.folderPlus />
-            </Button>
-          </div>
         )}
         {!loaded && (botsMode || !phone) && <SidebarDrawersSkeleton botsMode={botsMode} />}
         {loaded && !query.trim() && (botsMode || !phone) && (() => {
@@ -9145,7 +9130,7 @@ export function App() {
             <button type="button" className={phoneTab === "tasks" ? "on" : ""} onClick={() => setPhoneTab("tasks")}>
               <span className="pt-icon">
                 <I.message />
-                {byTab.input.length > 0 && <span className="pt-badge">{byTab.input.length}</span>}
+                {byTab.input.length > 0 && <Count className="pt-badge">{byTab.input.length}</Count>}
               </span>
               {tr("Chats")}
             </button>
@@ -9161,7 +9146,7 @@ export function App() {
               >
                 <span className="pt-icon">
                   <BotFace face="g:smile" size={21} mascot rowHover />
-                  {loaded && botsNeedCount > 0 && <span className="pt-badge">{botsNeedCount}</span>}
+                  {loaded && botsNeedCount > 0 && <Count className="pt-badge">{botsNeedCount}</Count>}
                 </span>
                 {tr("Bots")}
               </button>
@@ -9172,7 +9157,7 @@ export function App() {
             <button type="button" className={phoneTab === "todos" ? "on" : ""} onClick={() => setPhoneTab("todos")}>
               <span className="pt-icon">
                 <I.check />
-                {todoCount > 0 && <span className="pt-badge">{todoCount}</span>}
+                {todoCount > 0 && <Count className="pt-badge">{todoCount}</Count>}
               </span>
               To-dos
             </button>
@@ -9210,6 +9195,8 @@ export function App() {
             developer={devOn}
             projects={sidebarSort.projects}
             initialProject={newTaskProject}
+            initialMode={botsMode ? "bot" : "task"}
+            botBuilder={botsShown ? { companies: companyChoices, units: unitsOf(myBots), onBuild: buildBot } : undefined}
             onStart={(n) => {
               if (n.voice) setNewVoiceOutbox((l) => l.filter((item) => item.task.id !== n.task.id));
               const project = n.project;
@@ -9775,7 +9762,7 @@ function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerU
         {s.checkedAt && <span className="muted">{tr("checked {t} ago", { t: ago(s.checkedAt) })}</span>}
       </SetRow>
       {s.state === "waiting" && (
-        <SetRow label={tr("Why it waits")} tip={tr("The new version restarts the service. While chats work, restarts are bundled: at most one every 45 minutes. The chats resume after the restart")}>
+        <SetRow label={tr("Why it waits")} tip={tr("The new version restarts the service. While chats work, restarts are bundled: at most one every 15 minutes. The chats resume after the restart")}>
           {s.working ? tr(s.working === 1 ? "{n} chat working: it updates when they are done" : "{n} chats working: it updates when they are done", { n: s.working }) : tr("It updates when no chat works")}
           {s.waitUntil ? tr(", by {time} at the latest", { time: clockAt(s.waitUntil) }) : ""}
         </SetRow>
@@ -9801,7 +9788,7 @@ function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerU
         <>
           <SetSwitch
             label={tr("Update automatically")}
-            tip={tr("Checks every 5 minutes and installs a new version by itself. While chats work, a restart waits: at most one every 45 minutes")}
+            tip={tr("Checks every 5 minutes and installs a new version by itself. While chats work, a restart waits: at most one every 15 minutes")}
             on={s.auto !== false}
             onChange={(on) => onAsk({ auto: on }, on ? tr("Automatic updates on") : tr("Automatic updates paused (Update now still works)"))}
           />

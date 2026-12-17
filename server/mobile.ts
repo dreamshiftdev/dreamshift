@@ -23,7 +23,7 @@ import { archivePage, archiveQuery, listOf, slimTask } from './tasklist.ts';
 import { can } from './authz.ts';
 import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
-import { isLocalBrowserPath, localBrowserAccess, serveLocalBrowser } from './localbrowser.ts';
+import { isLocalBrowserPath, LEGACY_PREVIEW_PREFIX, localBrowserAccess, serveLocalBrowser } from './localbrowser.ts';
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
@@ -35,7 +35,7 @@ import { idempotent, IDEMPOTENT_SERVER_HEADER, tapBody } from './idempotency.ts'
 import { notePhoneOpen } from './clipboard.ts';
 import { forgetPhoneSeen, notePhoneSeen, notifyTest, previewOf, registerPhone, removeDevice } from './push.ts';
 import { quietAway, viewOf } from '../web/view.ts';
-import { allAccountsOf, approve, connectorResults, deny, end, fail as failGrant, grantsOf, providers, removeAccount, retry as retryGrant } from './vault.ts';
+import { allAccountsOf, approve, connectorResults, deny, end, fail as failGrant, grantOfLogin, grantsOf, providers, removeAccount, retry as retryGrant } from './vault.ts';
 import { readableConnectorError } from './vaulterrors.ts';
 import { kitText } from './kit.ts';
 import { isSealed } from './sealed.ts';
@@ -444,6 +444,8 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'folders' && parts.length === 2) return method === 'GET';
   // A task's chat as a Markdown file (Export as Markdown; the route checks that the person may read the task).
   if (parts[1] === 'tasks' && parts.length === 4 && parts[3] === 'export.md') return method === 'GET';
+  // One tool step's raw JSON input for "Copy the input as JSON" (slimEvents leaves large inputs out of the chat poll).
+  if (parts[1] === 'tasks' && parts.length === 6 && parts[3] === 'events' && parts[5] === 'input') return method === 'GET';
   // Linear issues the chat names, with their live status (read only; the route checks that the person may read the task).
   if (parts[1] === 'tasks' && parts.length === 4 && parts[3] === 'linear') return method === 'GET';
   // Who the phone acts as and the people on a shared server (owners and authors in the list and chat).
@@ -860,7 +862,11 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
         return json(res, 200, { grant: { id: g.id, state: g.state, error: g.error ?? g.result?.error ?? null }, retry: g.retry !== false && g.kind !== 'change' });
       }
       // The person's "Try again" after a failure: the same request once more (a new id the phone then shows).
-      if (parts.length === 5 && parts[4] === 'retry') return json(res, 200, { grant: { id: retryLogin(person, parts[3]).id } });
+      if (parts.length === 5 && parts[4] === 'retry') {
+        // A sealed connector's key request: its access is asked for again with it.
+        const access = grantOfLogin(person, parts[3]);
+        return json(res, 200, { grant: { id: access ? retryGrant(person, access.id).linked : retryLogin(person, parts[3]).id } });
+      }
       if (parts.length === 5 && parts[4] === 'end') return json(res, 200, { grant: endLogin(person, parts[3]) });
       return json(res, 404, { error: 'Not found' });
     }
@@ -952,7 +958,13 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         }
         // The list (tasklist.ts): slim, gzipped, with an ETag (an unchanged list is a 304 without a body);
         // `?archived=none` without the archive, which comes in pages from /api/tasks/archive.
-        const listed = (t: Task) => { const s = slimTask(t); const preview = previewOf(t); return preview ? { ...s, preview } : s; };
+        const listed = (t: Task) => {
+          const s = slimTask(t);
+          const preview = previewOf(t);
+          // The apps up to 0.5.0 read these pages as `previews` and open only /preview/ addresses. Goes after 2027-06-30.
+          const previews = s.localBrowserPages?.map((p) => ({ ...p, url: p.url.replace(/^\/local-browser\//, LEGACY_PREVIEW_PREFIX) }));
+          return { ...s, ...(preview ? { preview } : {}), ...(previews ? { previews } : {}) };
+        };
         // Built once per change of a task (store.ts tasksVersion) for all phones: they poll every 4 s each. The
         // previews follow the task's changes too (push.ts previewOf, cached by updatedAt).
         // A project's chats (`?project=`, Projects): the web's route below, scoped to the person's own chats there.

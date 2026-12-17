@@ -239,10 +239,12 @@ function HireDetailLayer({
 
 export function HireBot({
   start,
+  inline = false,
   onClose,
   onBuild,
 }: {
   start?: BotTemplate;
+  inline?: boolean;
   companies: string[];
   units: string[];
   onClose: () => void;
@@ -424,47 +426,40 @@ export function HireBot({
   const levelMeta = LEVEL_META[level];
   const canCreate = !busy && (!!want.trim() || voice.recording);
 
-  return (
-    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogPortal>
-        <DialogOverlay
-          className="hire-backdrop backdrop-blur-md"
-          style={{ backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}
-          onClick={(e) => e.target === e.currentTarget && !busy && onClose()}
-        >
-          <DialogContent
-            className="bento-hire-modal"
-            aria-describedby={undefined}
-            onPointerEnter={followBotPointer}
-            onPointerMove={followBotPointer}
-            onPointerLeave={stopBotPointer}
-            onPointerCancel={stopBotPointer}
+  const shell = (
+    <div className="bento-hire-shell" {...files.dropProps}>
+      {files.overlay}
+
+      {/* Bento top bar: always shown in the modal; inline only shows it inside zoom-in detail views. */}
+      {(!inline || (detail && !closingDetail)) && (
+        <div className={`bento-head${detail && !closingDetail ? " has-back" : ""}`}>
+          <IconButton
+            size="sm"
+            label={tr("Back")}
+            className="bento-back"
+            disabled={busy}
+            onClick={closeDetail}
           >
-            <div className="bento-hire-shell" {...files.dropProps}>
-              {files.overlay}
+            <I.back />
+          </IconButton>
+          <div className="bento-title">
+            {inline ? (
+              <span key={detailTitle}>{detailTitle}</span>
+            ) : (
+              <DialogTitle asChild>
+                <span key={detailTitle}>{detailTitle}</span>
+              </DialogTitle>
+            )}
+          </div>
+          {!inline && (
+            <IconButton size="sm" label={tr("Close")} disabled={busy} onClick={onClose}>
+              <I.close />
+            </IconButton>
+          )}
+        </div>
+      )}
 
-              {/* Bento top bar */}
-              <div className={`bento-head${detail && !closingDetail ? " has-back" : ""}`}>
-                <IconButton
-                  size="sm"
-                  label={tr("Back")}
-                  className="bento-back"
-                  disabled={busy}
-                  onClick={closeDetail}
-                >
-                  <I.back />
-                </IconButton>
-                <div className="bento-title">
-                  <DialogTitle asChild>
-                    <span key={detailTitle}>{detailTitle}</span>
-                  </DialogTitle>
-                </div>
-                <IconButton size="sm" label={tr("Close")} disabled={busy} onClick={onClose}>
-                  <I.close />
-                </IconButton>
-              </div>
-
-              {/* Bento viewport with zoom-in layers */}
+      {/* Bento viewport with zoom-in layers */}
               <div className="bento-viewport bento-hire-viewport" ref={viewportRef}>
                 {/* Root overview layer */}
                 <div className={`bento-layer${detail && !closingDetail ? " bento-under" : ""}`}>
@@ -913,6 +908,39 @@ export function HireBot({
                 )}
               </div>
             </div>
+  );
+
+  if (inline) {
+    return (
+      <div
+        className="bento-hire-inline"
+        onPointerEnter={followBotPointer}
+        onPointerMove={followBotPointer}
+        onPointerLeave={stopBotPointer}
+        onPointerCancel={stopBotPointer}
+      >
+        {shell}
+      </div>
+    );
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogPortal>
+        <DialogOverlay
+          className="hire-backdrop backdrop-blur-md"
+          style={{ backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}
+          onClick={(e) => e.target === e.currentTarget && !busy && onClose()}
+        >
+          <DialogContent
+            className="bento-hire-modal"
+            aria-describedby={undefined}
+            onPointerEnter={followBotPointer}
+            onPointerMove={followBotPointer}
+            onPointerLeave={stopBotPointer}
+            onPointerCancel={stopBotPointer}
+          >
+            {shell}
           </DialogContent>
         </DialogOverlay>
       </DialogPortal>

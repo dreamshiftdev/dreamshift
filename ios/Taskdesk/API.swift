@@ -720,6 +720,14 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     /// A voice message (server voice.ts): sent at once, Taskdesk transcribes it afterwards. While `state` is "pending"
     /// `text` is only the typed part; when "done" it is the typed part plus the transcript (`voice.text`).
     var voice: VoiceInfo?
+    /// Emoji reactions on this message (web/reactions.ts): the person's and the agent's.
+    var reactions: [Reaction]?
+    struct Reaction: Codable, Equatable {
+        var emoji: String
+        var by: String
+        var who: String?
+        var at: Double
+    }
     struct VoiceInfo: Codable, Equatable {
         var id: String
         var seconds: Double
@@ -1601,6 +1609,13 @@ struct API {
     }
     func events(_ id: String, folded: Bool = false) async throws -> [ChatEvent] {
         try JSONDecoder().decode([ChatEvent].self, from: await send("/api/tasks/\(id)/events\(folded ? "?folded=1" : "")"))
+    }
+    /// One tool step's raw JSON input for "Copy the input as JSON" (mobile.ts slimEvents omits large inputs).
+    func toolInput(_ taskId: String, eventId: String) async throws -> String {
+        struct Reply: Decodable { var input: String }
+        let tid = taskId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? taskId
+        let eid = eventId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? eventId
+        return try JSONDecoder().decode(Reply.self, from: await send("/api/tasks/\(tid)/events/\(eid)/input", timeout: 8)).input
     }
     /// The chat's poll: `etag` is the chat the view has; nil `events` means it did not change (a 304 without a body, the
     /// usual answer while nothing happens), so the phone neither downloads nor decodes the whole chat every 2.5 s.

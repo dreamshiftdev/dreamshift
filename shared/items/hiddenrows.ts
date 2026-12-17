@@ -5,8 +5,9 @@
 // 1. Codex's warning about the hook-trust flag Taskdesk itself sets (server/codexhooks.ts): `codex exec` prints it
 //    twice at the start of every turn. It says nothing to the person.
 // 2. The message Taskdesk sends the agent after a usage-limit move ("{from} ran out of quota (…). Taskdesk moved this
-//    chat to {to}. Continue where you stopped."), when the activity row of that move ("Moved from {from} to {to}: …")
-//    comes right before it: both say the same, so the activity row alone shows.
+//    chat to {to}. Continue where you stopped.", or the automatic fallback's "{to} has room while {from} is at its
+//    usage limit. Taskdesk moved this chat to {to}…"), when the activity row of that move ("Moved from {from} to {to}:
+//    …") comes right before it: both say the same, so the activity row alone shows.
 // 3. Redundant login-expired rows when the chat's login-expired banner already shows (`limitLogin`), and raw
 //    "Failed to authenticate…" assistant error echoes right before a login-expired notice or banner.
 // 4. Consecutive duplicate Taskdesk system/status notices (e.g. an automation or status row recorded twice in a row).
@@ -44,8 +45,10 @@ export const isAuthErrorEcho = (ev: Ev): boolean => ev.kind === 'assistant' && t
 const MOVE_KEYS = new Set([
   '{from} ran out of quota ({why}). Taskdesk moved this task to {to}. Continue where you stopped.',
   '{from} is signed out ({why}). Taskdesk moved this task to {to}. Continue where you stopped.',
+  '{to} has room while {from} is at its usage limit. Taskdesk moved this task to {to}. Continue where you stopped.',
 ]);
 const MOVE_TEXT = /^(.+?) (?:ran out of quota|is signed out) \([\s\S]+?\)\. Taskdesk moved this (?:task|chat) to /;
+const FALLBACK_TEXT = /^.+? has room while (.+?) is at its usage limit\. Taskdesk moved this (?:task|chat) to /;
 /** How far apart the activity row and the message may be (runner.ts writes them one after the other). */
 const ECHO_MS = 60_000;
 
@@ -55,7 +58,7 @@ const vars = (x: unknown): Record<string, unknown> => (x && typeof x === 'object
 function moveFrom(ev: Ev): string | null {
   if (ev.kind !== 'user' || ev.by !== 'system') return null;
   if (typeof ev.text === 'string') {
-    const m = MOVE_TEXT.exec(ev.text.trim());
+    const m = MOVE_TEXT.exec(ev.text.trim()) ?? FALLBACK_TEXT.exec(ev.text.trim());
     if (m) return m[1];
   }
   let key = typeof ev.labelKey === 'string' ? ev.labelKey : undefined;
