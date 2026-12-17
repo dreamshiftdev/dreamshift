@@ -1224,7 +1224,11 @@ struct Pairing: Equatable {
         tr("This is an old Tailscale code. Taskdesk now connects through the Taskdesk network: make a phone code in Settings › Environments › Taskdesk network on a device that is in already.")
     }
     /// A `taskdesk://pair?…` link of older servers (a pairing over Tailscale): no longer accepted (`oldCodeText`).
-    static func isOldCode(_ url: URL) -> Bool { url.scheme == "taskdesk" && url.host == "pair" }
+    /// `dreamshift://` is the same link (DeepLink).
+    static func isOldCode(_ url: URL) -> Bool {
+        let url = DeepLink.canonical(url)
+        return url.scheme == "taskdesk" && url.host == "pair"
+    }
     /// The current server is an older build's pairing straight to it (`isOld`): the pairing screen says why it shows.
     /// Once another server is paired it is no longer current (the old entry stays in the list until removed).
     static var hasOld: Bool {
@@ -1266,6 +1270,7 @@ struct Pairing: Equatable {
     /// server's setup code, Add a computer): `needsToken`, the phone asks for its token after the join (Store.join,
     /// docs/phone-setup.md "The join with a computer's code").
     static func from(url: URL) -> Pairing? {
+        let url = DeepLink.canonical(url) // a scanned, pasted or opened `dreamshift://join` too
         guard url.scheme == "taskdesk", url.host == "join",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
         let get = { (k: String) in items.first { $0.name == k }?.value }
@@ -1295,6 +1300,7 @@ struct Pairing: Equatable {
     /// A computer's invite link (a new server's setup, `sudo taskdesk-join`, Add a computer): control, target and key but
     /// no token. It pairs the phone too now (`needsToken`).
     static func isComputerJoin(_ url: URL) -> Bool {
+        let url = DeepLink.canonical(url)
         guard url.scheme == "taskdesk", url.host == "join",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return false }
         let has = { (k: String) in !(items.first { $0.name == k }?.value ?? "").isEmpty }

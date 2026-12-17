@@ -28,7 +28,7 @@ export class Router {
 }
 
 /** Host names the API, the media files and the web UI answer to. */
-const LOCAL_HOSTS = ['127.0.0.1', 'localhost', 'taskdesk.localhost'];
+const LOCAL_HOSTS = ['127.0.0.1', 'localhost', 'taskdesk.localhost', 'dreamshift.localhost'];
 const PUBLIC_HOSTS = publicHosts();
 
 /** Connections that came in on the unix socket (TASKDESK_SOCKET), not on the TCP port. */
@@ -71,7 +71,7 @@ const LOOPBACK_PORTS = loopbackPorts();
  * itself is encrypted end to end. Without it the page's WebSocket is refused and the app stays "offline · view only".
  */
 export function originAllowed(origin: string, hosts: string[], mesh: string | null, ports: string[] = LOOPBACK_PORTS): boolean {
-  const local = /^http:\/\/(127\.0\.0\.1|localhost|taskdesk\.localhost)(?::(\d+))?$/.exec(origin);
+  const local = /^http:\/\/(127\.0\.0\.1|localhost|taskdesk\.localhost|dreamshift\.localhost)(?::(\d+))?$/.exec(origin);
   if (local) return ports.includes(local[2] ?? '80');
   const o = origin.toLowerCase();
   if (mesh && (o === `http://${mesh}` || o === `http://${mesh}:80`)) return true;

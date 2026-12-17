@@ -1055,7 +1055,8 @@ class MainActivity : ComponentActivity() {
                 return
             }
         }
-        val data = intent?.dataString
+        // `dreamshift://` (the new name) is the same link as `taskdesk://`: every check below sees that form (DeepLink).
+        val data = intent?.dataString?.let(DeepLink::canonical)
         // An old pairing link (taskdesk://pair, a pairing over Tailscale): says how to get a phone code instead.
         if (data != null && Pairing.isOldCode(data)) {
             if (store.pairing.value == null) store.joinError.value = Pairing.OLD_CODE

@@ -58,6 +58,7 @@ import { GH_LOGIN_CARD, forgetGithubLogin, ghLoginCommand, githubApp, githubAppP
 import { openTerminal, terminalOutput } from '../terminal.ts';
 import { ACTIONS, applyAction, isItemId, sessionItems, isMailConnector, itemsFor, loadStored, loginsState, openItems, phoneState, resolve, saveStored, serverCuaState, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
 import { createServerPreset, desktopOpen } from '../desktopwindows.ts';
+import { kitLink } from '../kitcmd.ts';
 
 /** WhatsApp: the cheap summary of `GET /api/whatsapp` (available, linked, state, masked number, allowed count). */
 function whatsappState(person: string | null): Detected {
@@ -247,7 +248,7 @@ export async function startMovedSetup(ctx: Ctx, o: { title: string; lead: string
 // Each effect runs through the same functions as the app's own buttons; `by` is "agent" when a task's agent calls it.
 const macHere = platform === 'mac' && process.platform === 'darwin';
 /** The kit's command for Cua Driver's connector: install.sh's link, else the one on the PATH (the desktop app's own). */
-const kitCommand = () => (fs.existsSync(path.join(os.homedir(), '.local/bin/taskdesk')) ? path.join(os.homedir(), '.local/bin/taskdesk') : 'taskdesk');
+const kitCommand = () => kitLink() ?? 'dreamshift';
 /** Demo mode: when the made-up install started (installer.ts `demoStatus`). */
 let demoInstallAt: number | null = null;
 const stepsOf = (t: Tour): StepId[] => t.steps?.length ? t.steps : defaultSteps(macHere, isServer());

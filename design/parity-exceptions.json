@@ -60,7 +60,8 @@
       "ACTION_SEND",
       "ShareLink"
     ],
-    "decision": "Main interface review 2026-12-16, exc-share-secret / chat.share"
+    "decision": "Main interface review 2026-12-16, exc-share-secret / chat.share",
+    "review": "2026-12-17: the only watch-word hits were the share link builders (shareLink) taking the deep-link scheme from a constant (dreamshift:// alias); no share sheet or export changed on any client, so the difference still holds."
   },
   "interface.approval.connector": {
     "on": [
@@ -221,7 +222,8 @@
       "ACTION_SEND",
       "ActivityView"
     ],
-    "decision": "Previously approved in settings.actions.json at 1d3cab0e2"
+    "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
+    "review": "2026-12-17: the only watch-word hits were the share link builders (shareLink) taking the deep-link scheme from a constant (dreamshift:// alias); no share sheet or export changed on any client, so the difference still holds."
   },
   "settings.places.leave-demo": {
     "on": [
