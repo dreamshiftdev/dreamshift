@@ -9,7 +9,7 @@ import { SOURCES, VENDORS, detectPlan, feeRows, loadPicks, planPrices, savePick,
 import { KINDS, accountEmailOf, accountOf, codexPlan, googleAccountPlan, listProviders, type Kind } from '../providers.ts';
 import { agentSpec } from '../acpagents.ts';
 import { kitJson } from '../kit.ts';
-import { planTokenOf } from '../accounts.ts';
+import { claudeSubscriptions, planTokenOf } from '../accounts.ts';
 import { DATA_DIR, listTasks } from '../store.ts';
 import { accountName, loadRegistry } from '../serveraccounts.ts';
 import type { Ctx } from '../ctx.ts';
@@ -34,9 +34,12 @@ function classifierKey(person: string | null): string | null {
 }
 
 /** The Claude accounts whose fees count for this person: on a shared server the registry's (admins: all, others: their
- *  own), elsewhere the one Claude login. */
+ *  own), elsewhere each Claude account listed on AI providers (a single one keeps the id "claude"). */
 function feeAccounts(ctx: Ctx, all: boolean): { id: string; label: string; owner?: string }[] {
-  if (!isMultiplayer()) return [{ id: 'claude', label: 'Claude subscription' }];
+  if (!isMultiplayer()) {
+    const own = claudeSubscriptions();
+    return own.length > 1 ? own : [{ id: 'claude', label: 'Claude subscription' }];
+  }
   return loadRegistry()
     .accounts.filter((a) => all || (!!ctx.person && a.owner === ctx.person))
     .map((a) => ({ id: a.id, label: accountName(a), owner: a.owner }));

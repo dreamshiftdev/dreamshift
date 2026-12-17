@@ -899,12 +899,28 @@ function tokenOf(a: RegAccount): string | null {
   return envAccounts().find((e) => accountIdOf(e.label) === a.id)?.token || null;
 }
 
+/** The Claude accounts of a single person, for AI cost: those listAccounts shows, each email once, without asking
+ *  Claude for their usage. The id is what a usage row records (claudeLogin). */
+export function claudeSubscriptions(): { id: string; label: string }[] {
+  if (isServer()) return srvAccounts().map((a) => ({ id: a.id, label: a.email }));
+  const saved = loadIndex().accounts;
+  const own = saved.length ? saved : [cliLogin() ?? []].flat();
+  return [...new Set([...own, ...localIndex().accounts].map((a) => a.email.toLowerCase()))].map((email) => ({ id: email, label: email }));
+}
+
 /** A token that may read an account's plan (fees.ts `detectPlan`): on a shared server the registry account's own, else
- *  Claude Code's current login while it is valid. Stays in the service; never logged or returned. */
+ *  the saved slot for an inactive account, Claude Code's current login for the active or only account ("claude"), or
+ *  null for an account with only a setup-token. Stays in the service; never logged or returned. */
 export async function planTokenOf(id: string): Promise<string | null> {
   if (isMultiplayer()) {
     const a = loadRegistry().accounts.find((x) => x.id === id);
     return a ? tokenOf(a) : null;
+  }
+  if (id !== 'claude') {
+    const idx = loadIndex();
+    const saved = idx.accounts.find((a) => a.email.toLowerCase() === id);
+    if (saved && saved.email !== idx.active) return refreshSlot(saved.email);
+    if (!saved && (isServer() || cliLogin()?.email.toLowerCase() !== id)) return null;
   }
   const c = (await readItem(LIVE, user()))?.claudeAiOauth as Creds | undefined;
   return c?.accessToken && (c.expiresAt ?? 0) > Date.now() + 60_000 ? c.accessToken : null;
