@@ -55,21 +55,30 @@ export function projectChatList(chats: Pick<Task, 'id' | 'title' | 'status' | 'b
   return fenced('project chats', lines.join('\n'));
 }
 
+/** A chat's messages, the newest kept when they are longer than 10,000 characters. What is left out is said: a long
+ *  message ends with a mark, older messages are counted after the fence, where no chat text can pose as the note. */
 export function projectChatText(task: Pick<Task, 'id' | 'title' | 'brief'>, events: ChatEvent[], query = ''): string {
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let chars = 0;
-  for (let i = events.length - 1; i >= 0 && chars < 10_000; i--) {
+  let older = 0;
+  for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
     if (e.hidden) continue;
     const message = e.kind === 'user' && e.by === 'person' ? e.text
       : e.kind === 'assistant' ? e.text : e.kind === 'done' ? e.summary : '';
     if (!message || !words.every((word) => message.toLowerCase().includes(word))) continue;
     const who = e.kind === 'user' ? 'Person' : e.kind === 'done' ? 'Summary' : 'Agent';
-    const line = `${who}: ${message.slice(0, 2200)}`.slice(0, 10_000 - chars);
+    const cut = message.length > 2200 ? `… (${message.length - 2200} more characters)` : '';
+    const line = `${who}: ${message.slice(0, 2200)}${cut}`;
+    if (older || chars + line.length > 10_000) {
+      older++;
+      continue;
+    }
     chars += line.length + 2;
     lines.push(line);
   }
   const brief = !words.length && task.brief ? `\nSummary: ${task.brief.slice(0, 800)}` : '';
-  return fenced(`chat ${task.id}`, `${task.title.slice(0, 120)}${brief}\n\n${lines.reverse().join('\n\n') || 'No matching messages.'}`);
+  const note = older ? `\n[… ${older} older ${words.length ? 'matching ' : ''}messages left out: read_chat with ${words.length ? 'more words in query' : 'a query'}]` : '';
+  return fenced(`chat ${task.id}`, `${task.title.slice(0, 120)}${brief}\n\n${lines.reverse().join('\n\n') || 'No matching messages.'}`) + note;
 }
