@@ -542,6 +542,7 @@ export const DE_SERVER: Record<string, string> = {
   'Answer with one or more numbers (e.g. 1, 3), or write.': 'Antworte mit einer oder mehreren Zahlen (z. B. 1, 3) oder schreib.',
   'Tap a choice, or write.': 'Tippe auf eine Auswahl oder schreib.',
   'Answer with a number, or write.': 'Antworte mit einer Zahl oder schreib.',
+  'Answer each question on its own line, with numbers or in words.': 'Beantworte jede Frage in einer eigenen Zeile, mit Zahlen oder in Worten.',
   'Answer 1 to send it, 2 to drop it, or write what to change.': 'Antworte 1, um es abzuschicken, 2, um es zu verwerfen, oder schreib, was du ändern willst.',
   'Tap Send to post it, Not now to drop it, or write what to change.': 'Tippe auf Send, um es zu posten, auf Not now, um es zu verwerfen, oder schreib, was du ändern willst.',
   'Tap how to report it or Not now, or write what to change.': 'Tippe, wie du es melden willst, oder auf Not now, oder schreib, was du ändern willst.',

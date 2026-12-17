@@ -174,6 +174,16 @@ test('a question the agent text just asked goes out once: the card adds only its
   store.patchEvent(task.id, ask.id, { answered: 'Evening check' });
 });
 
+test('a card with several questions goes out with all of them, and a number is no answer to the first alone', async () => {
+  sent.length = 0;
+  const ask = store.addEvent(task.id, { kind: 'ask', question: 'Which hotel?', options: [{ label: 'Adler' }, { label: 'Post' }], more: [{ question: 'Breakfast?', options: [{ label: 'Yes' }, { label: 'No' }] }] } as never);
+  await settle();
+  assert.match(sent[0].parts.join(''), /Which hotel\?[^]*1\. Adler[^]*Breakfast\?[^]*1\. Yes/);
+  assert.equal(sent[0].choices, undefined, 'no button answers the whole card');
+  assert.equal(ch.routeReply(store.getEvents(task.id), '1').body.text, '1');
+  store.patchEvent(task.id, ask.id, { answered: true });
+});
+
 test('repeatsAsk: the question or every choice in the text; the repeat hint in the person’s language', () => {
   const ev = { id: 'q', at: 1, kind: 'ask', question: 'Which routines should I set up?', options: [{ label: 'Morning briefing' }, { label: 'Mail follow-ups' }] } as Parameters<typeof ch.repeatsAsk>[0];
   assert.equal(ch.repeatsAsk(ev, '**Which routines should I set up?** Pick several.'), true);

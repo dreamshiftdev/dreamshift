@@ -395,14 +395,23 @@ export const ownWords = (person: string | null, text: string): string => serverT
 export function cardAsk(ev: AskEv, buttons = false, lang: Language = 'en', repeat = false): string {
   const tr = (s: string) => serverTextIn(lang, s);
   // Bold only a plain question: markdown inside it would break the outer ** ("**a **b** c**").
-  const lines = repeat ? [] : [`❓ ${/[*_`]/.test(ev.question) ? ev.question : `**${ev.question}**`}`];
+  const head = (q: string) => `❓ ${/[*_`]/.test(q) ? q : `**${q}**`}`;
+  const list = (os: AskEv['options']) => os.map((o, i) => `${i + 1}. ${o.label}${o.description ? ` – ${o.description}` : ''}`);
+  const lines = repeat ? [] : [head(ev.question)];
   // A callout's marker ("> [!WARNING]", web/cardparts.ts) reads as a sign here.
   const signs: Record<string, string> = { NOTE: 'ℹ️', TIP: '💡', IMPORTANT: '❗', WARNING: '⚠️', CAUTION: '⛔' };
   if (ev.context && !repeat) lines.push('', ev.context.replace(/\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gi, (_, k: string) => signs[k.toUpperCase()]));
   if (ev.fields?.length) lines.push('', `✏️ ${tr('Reply with one line each:')}`, ...ev.fields.map((f) => `${f.label}: ${f.value ?? (f.placeholder ? tr(`(e.g. ${f.placeholder})`) : '…')}`));
   const opts = ev.options.filter((o) => o.kind !== 'remind');
-  if (opts.length) {
-    if (!repeat) lines.push('', ...opts.map((o, i) => `${i + 1}. ${o.label}${o.description ? ` – ${o.description}` : ''}`));
+  const more = ev.more ?? [];
+  if (opts.length && !repeat) lines.push('', ...list(opts));
+  for (const q of more) {
+    const qOpts = q.options.filter((o) => o.kind !== 'remind');
+    lines.push('', head(q.question), ...(qOpts.length ? ['', ...list(qOpts)] : []));
+  }
+  if (more.length) {
+    lines.push('', `_${tr('Answer each question on its own line, with numbers or in words.')}_`);
+  } else if (opts.length) {
     const how = buttons ? 'Tap a choice' : 'Answer with a number';
     // A GitHub card is approved right here: the person's pick is the Send.
     const viaEmail = ev.options.some((o) => o.reply === 'report-email');
@@ -463,7 +472,7 @@ export function outgoingMd(ev: ChatEvent, buttons = false, lang: Language = 'en'
   if (ev.kind === 'assistant') return ev.text.trim() ? { text: ev.text, media: [] } : null;
   if (ev.kind === 'ask') {
     if (ev.deciding || ev.proposal) return null;
-    const opts = ev.options.filter((o) => o.kind !== 'remind');
+    const opts = ev.more?.length ? [] : ev.options.filter((o) => o.kind !== 'remind');
     return { text: cardAsk(ev, buttons, lang, !!before && repeatsAsk(ev, before)), media: ev.media ?? [], ...(opts.length ? { choices: opts.map((o) => ({ label: o.label })), card: ev.id } : {}) };
   }
   if (ev.kind === 'done') {
@@ -535,7 +544,7 @@ export function routeReply(events: ChatEvent[], text: string, voice?: string): {
   const ask = openAsk(events);
   if (ask) {
     const opts = ask.options.filter((o) => o.kind !== 'remind');
-    const nums = !voice ? picks(text, opts.length) : null;
+    const nums = !voice && !ask.more?.length ? picks(text, opts.length) : null;
     if (nums && (ask.multi || nums.length === 1)) {
       const chosen = nums.map((i) => opts[i - 1].reply ?? opts[i - 1].label);
       return { action: 'reply', body: { text: chosen.join('\n'), askId: ask.id } };
