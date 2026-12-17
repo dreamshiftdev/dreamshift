@@ -16,6 +16,7 @@ import { broadcast } from '../store.ts';
 import { fallbackOf } from '../fallback.ts';
 import { awakeSettingChanged } from '../awake.ts';
 import { ctxPerson, isAdmin, personHome } from '../authz.ts';
+import { byAgent } from '../ctx.ts';
 import { defaultFolderOf, homeRelative } from '../folderpick.ts';
 import os from 'node:os';
 import { ROUTE_MODES, type RouteMode } from '../modelroute.ts';
@@ -299,7 +300,7 @@ export function register(router: Router) {
           return json(res, 200, personalView(ctx.person));
         }
         if (key === 'agentTodos') {
-          if (ctx.actor.kind === 'agent') return json(res, 403, { error: 'Only the person changes what agents may do with their to-dos.' });
+          if (byAgent(ctx)) return json(res, 403, { error: 'Only the person changes what agents may do with their to-dos.' });
           if (!AGENT_TODOS.includes(body.agentTodos as never)) return json(res, 400, { error: 'agentTodos must be auto, ask or off' });
           saveSettings({ agentTodos: agentTodosOf(body.agentTodos) });
           return json(res, 200, personalView(ctx.person));
@@ -347,7 +348,7 @@ export function register(router: Router) {
         // What agents may do with the person's to-dos (agentTodos: auto, ask (default), off) is each person's own; only
         // the person changes it, never an agent (an agent could otherwise give itself the right).
         if (body.agentTodos !== undefined && Object.keys(body).length === 1) {
-          if (ctx.actor.kind === 'agent') return json(res, 403, { error: 'Only the person changes what agents may do with their to-dos.' });
+          if (byAgent(ctx)) return json(res, 403, { error: 'Only the person changes what agents may do with their to-dos.' });
           if (!AGENT_TODOS.includes(body.agentTodos as never)) return json(res, 400, { error: 'agentTodos must be auto, ask or off' });
           return json(res, 200, saveSettings({ agentTodos: agentTodosOf(body.agentTodos) }));
         }
