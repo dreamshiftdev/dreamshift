@@ -30,7 +30,7 @@ test('the phone list: only what changed since the ETag the phone sends, the whol
   const c = store.createTask({ prompt: 'three', cwd: dir, model: '' });
   const more = Array.from({ length: 8 }, (_, i) => store.createTask({ prompt: `more ${i}`, cwd: dir, model: '' }));
   for (const t of [a, b, c, ...more]) store.updateTask(t.id, { status: 'input' });
-  const server = http.createServer(mobileHandler(async () => {}, () => {}, async () => undefined));
+  const server = http.createServer(mobileHandler(async () => {}, () => {}, async (_req, ctx) => ctx));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const get = async (q: string, etag?: string) => {
@@ -62,6 +62,15 @@ test('the phone list: only what changed since the ETag the phone sends, the whol
     const applied = [...delta.changed.filter((x) => !have.some((t) => t.id === x.id)), ...kept];
     const byId = (l: Item[]) => [...l].sort((x, y) => x.id.localeCompare(y.id));
     assert.deepEqual(byId(applied), byId(whole.body as Item[]), 'the phone list with the changes is the list the server sends now');
+
+    // The iPhone asks the compact list (`for=phone`, tasklist.ts phoneTask): its own ETags, deltas the same way.
+    const compact = await get('&for=phone&delta=1');
+    assert.ok(Array.isArray(compact.body));
+    assert.notEqual(compact.etag, whole.etag);
+    assert.equal((await get('&for=phone&delta=1', compact.etag)).status, 304);
+    store.updateTask(b.id, { title: 'Renamed again' });
+    const cd = await get('&for=phone&delta=1', compact.etag);
+    assert.deepEqual((cd.body as { changed: Item[] }).changed.map((t) => `${t.id}:${t.title}`), [`${b.id}:Renamed again`]);
   } finally {
     server.close();
   }
