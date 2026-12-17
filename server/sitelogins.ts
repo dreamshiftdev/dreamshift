@@ -1746,7 +1746,7 @@ export function retryLogin(person: string, grantId: string, now = Date.now()): L
   const g = getLoginGrant(grantId);
   if (!g || g.person !== person) throw new Error('No such request.');
   if (g.kind === 'change') throw new Error('A change is asked for again by the agent: it was told that it failed.');
-  if (g.state !== 'ended' || g.endedBy !== 'error' || now - (g.decidedAt ?? g.createdAt) > RETRY_MS) throw new Error('This request cannot be tried again: the agent asks again if it still needs it.');
+  if (g.state !== 'ended' || g.endedBy !== 'error' || g.retry === false || now - (g.decidedAt ?? g.createdAt) > RETRY_MS) throw new Error('This request cannot be tried again: the agent asks again if it still needs it.');
   const paused = pausedNote(person, g.vaults, now);
   if (paused) throw new Error(paused);
   const open = load().grants.find((x) => x.retryOf === g.id && (x.state === 'pending' || x.state === 'approving'));
