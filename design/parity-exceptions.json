@@ -137,7 +137,7 @@
       "longClick"
     ],
     "decision": "Main interface review 2026-12-16, exc-touch / browser.long-press",
-    "review": "Search unification across web, iOS and Android did not change browser touch gestures or desktop context clicks; the exception still applies."
+    "review": "Search unification across web, iOS and Android did not change browser touch gestures or desktop context clicks; the Android chat split moved the message long-press handler into its own file without a change; the exception still applies."
   },
   "settings.passwords.bind-key": {
     "on": [

@@ -295,6 +295,11 @@ class Api(private val pairing: Pairing) {
     /** The hidden events of one server-folded finished turn (loaded on demand when the user expands the fold). */
     suspend fun foldEvents(id: String, fold: String): List<ChatEvent> =
         json.decodeFromString(ListSerializer(ChatEvent.serializer()), send("/api/tasks/$id/events?fold=" + enc(fold)))
+    /** One tool step's raw JSON input for "Copy the input as JSON" (mobile.ts slimEvents omits large inputs). */
+    suspend fun toolInput(taskId: String, eventId: String): String {
+        val raw = send("/api/tasks/${enc(taskId)}/events/${enc(eventId)}/input")
+        return json.parseToJsonElement(raw).jsonObject["input"]?.jsonPrimitive?.content ?: ""
+    }
     suspend fun me(): Me = json.decodeFromString(Me.serializer(), send("/api/me"))
 
     suspend fun folders(): List<Folder> = json.decodeFromString(ListSerializer(Folder.serializer()), send("/api/folders"))

@@ -97,8 +97,14 @@ struct TaskChat: View {
     @State private var unfolded: Set<String> = []
     /// Queued replies whose Send now was tapped: they show "Sending now…" at once, until the agent reads them.
     @State private var sendingNow: Set<String> = []
+    /// Queued replies whose Edit was tapped while cancel-queued is in flight.
+    @State private var editingQueued: Set<String> = []
     /// Voice bubbles whose Cancel or Transcribe again was tapped and has not come back yet.
     @State private var voiceBusy: Set<String> = []
+    /// Links picker sheet ("Open a link…").
+    @State private var showLinks = false
+    /// Read aloud synthesizer (AVSpeechSynthesizer).
+    @StateObject private var speaker = MessageSpeaker()
     /// Heights, the card's place, the paging (ChatLayout): read only by actions, never drawn, so not state that
     /// builds the chat again on each keyboard or scroll frame.
     @State private var layout = ChatLayout()
@@ -311,26 +317,43 @@ struct TaskChat: View {
         case let .event(e) where e.id.hasPrefix(Self.localPrefix):
             // Same height as the sent message, so nothing moves when Taskdesk's copy replaces it.
             EventView(event: e, sending: true).equatable()
-        case let .event(e): EventView(event: e, author: d.authors[e.id], answeredBy: d.answeredBy[e.id], owner: teammate?.name,
-                                      sendingNow: sendingNow.contains(e.id),
-                                      liveQueue: task?.liveMessages ?? (task?.provider == nil || task?.provider == "claude"),
-                                      busy: task?.busy == true,
-                                      sendNow: e.queued == true ? { queuedAction("send-now", e) } : nil,
-                                      editQueued: e.queued == true && e.voice == nil && !(e.text ?? "").isEmpty ? { editQueued(e) } : nil,
-                                      cancelQueued: e.queued == true ? { queuedAction("cancel-queued", e) } : nil,
-                                      voiceBusy: voiceBusy.contains(e.id),
-                                      voiceCancel: { voiceAction("voice-cancel", e) },
-                                      voiceRetry: { voiceAction("voice-retry", e) },
-                                      reply: d.quotable.contains(e.id) ? { startQuote(e) } : nil,
-                                      showQuote: { q in showQuoted(q, reply: e.id) },
-                                      fork: forkAction(e), rewind: rewindAction(e),
-                                      canActNotice: activeNoticeIds.contains(e.id),
-                                      onNoticeAction: handleNoticeAction,
-                                      openTask: openTask,
-                                      jobNameOf: { jobId in jobName(for: jobId) },
-                                      onOpenSchedule: task?.workflow != nil ? { showBot = true } : nil)
+        case let .event(e):
+            let canReact = !store.offline && task?.status != "archived"
+            let reactMe = store.multiplayer ? store.me?.person : nil
+            let reactList = Reactions.applying(e.reactions, pending: model.pendingReacts[e.id] ?? [], who: reactMe)
+            let chips = Reactions.chips(reactList, me: reactMe)
+            let cite = d.cites[e.id]
+            let replyIds = d.replies[e.id] ?? []
+            EventView(event: e, author: d.authors[e.id], answeredBy: d.answeredBy[e.id], owner: teammate?.name,
+                      sendingNow: sendingNow.contains(e.id),
+                      liveQueue: task?.liveMessages ?? (task?.provider == nil || task?.provider == "claude"),
+                      busy: task?.busy == true,
+                      editingQueued: editingQueued.contains(e.id),
+                      sendNow: e.queued == true ? { queuedAction("send-now", e) } : nil,
+                      editQueued: e.queued == true && e.voice == nil && !(e.text ?? "").isEmpty ? { editQueuedMessage(e) } : nil,
+                      cancelQueued: e.queued == true ? { queuedAction("cancel-queued", e) } : nil,
+                      voiceBusy: voiceBusy.contains(e.id),
+                      voiceCancel: { voiceAction("voice-cancel", e) },
+                      voiceRetry: { voiceAction("voice-retry", e) },
+                      reply: d.quotable.contains(e.id) ? { startQuote(e) } : nil,
+                      showQuote: { q in showQuoted(q, reply: e.id) },
+                      fork: forkAction(e), rewind: rewindAction(e),
+                      canActNotice: activeNoticeIds.contains(e.id),
+                      onNoticeAction: handleNoticeAction,
+                      openTask: openTask,
+                      jobNameOf: { jobId in jobName(for: jobId) },
+                      onOpenSchedule: task?.workflow != nil ? { showBot = true } : nil,
+                      cite: cite,
+                      jumpToEvent: { id in jumpToEvent(id) },
+                      replyCount: replyIds.count,
+                      showReplies: replyIds.first.map { target in { jumpToEvent(target) } },
+                      reactionChips: chips,
+                      canReact: canReact,
+                      onReact: canReact ? { emoji, on in reactTo(e.id, emoji: emoji, on: on) } : nil,
+                      speaking: speaker.speakingId == e.id,
+                      onSpeak: e.kind == "assistant" ? { speaker.toggle(id: e.id, text: cite?.body ?? e.text ?? "") } : nil)
             .equatable()
-        case let .tools(list): ToolGroup(tools: list, live: isWorking && r.id == last, developer: store.developer)
+        case let .tools(list): ToolGroup(tools: list, live: isWorking && r.id == last, developer: store.developer, taskId: taskId)
         case .turn: EmptyView()
         }
     }
@@ -825,6 +848,11 @@ struct TaskChat: View {
         #endif
         .sheet(item: $bugReport, onDismiss: { Task { await load() } }) { r in BugReportSheet(request: r).environmentObject(store) }
         .sheet(item: $exported) { f in ActivityView(items: [f.url]) }
+        .sheet(isPresented: $showLinks) {
+            LinkPickerSheet(links: ChatLinks.extract(events)) { url in
+                if let u = URL(string: url) { _ = openLink(u) }
+            }
+        }
         .sheet(isPresented: $showModels) {
             if let t = task, let api = store.api {
                 ModelPicker(current: ModelPicker.current(of: t), picked: t.traits, autoMode: t.route?.mode, personMode: store.personal?.routeMode ?? "balanced", api: api, startTab: UserDefaults.standard.string(forKey: "demoModelTab").map { $0 == "fav" ? ModelRows.fav : $0 },
@@ -969,7 +997,7 @@ struct TaskChat: View {
             #endif
         }
         // Leaving the chat never ends a recording (VoiceRecorder): it goes on, and the RecordingPill shows it.
-        .onDisappear { model.stopPoll(); DictationJobs.shared.hide(taskId); VoiceRecorder.shared.hide(taskId) }
+        .onDisappear { speaker.stop(); model.stopPoll(); DictationJobs.shared.hide(taskId); VoiceRecorder.shared.hide(taskId) }
         // A dictated text that is ready goes into the box while it shows (else into the saved draft, DictationJobs).
         .onAppear { DictationJobs.shared.show(taskId) { said in draft = LiveSpeech.join(draft, said) }; VoiceRecorder.shared.show(taskId) }
         // Back in front (from the background or another app): the poll may have stopped or hung on the old network,
@@ -1021,7 +1049,55 @@ struct TaskChat: View {
     private func showQuoted(_ q: Quote, id: String? = nil, reply: String? = nil) {
         let target = id.flatMap { i in events.contains { $0.id == i } ? i : nil } ?? Quotes.source(events.filter { $0.kind == "user" || $0.kind == "assistant" }, q, reply: reply)?.id
         guard let target else { return }
-        quoteJump = (target, (quoteJump?.n ?? 0) + 1)
+        jumpToEvent(target)
+    }
+
+    /// Scrolls the chat to an event by id (loads earlier pages first via `quoteJump`).
+    private func jumpToEvent(_ id: String) {
+        quoteJump = (id, (quoteJump?.n ?? 0) + 1)
+    }
+
+    /// Toggles an emoji reaction on a message (`POST /api/tasks/:id/react`, web/reactions.ts).
+    private func reactTo(_ eventId: String, emoji: String, on: Bool) {
+        guard let api = store.api, !store.offline else { return }
+        let p = Reactions.Pending(emoji: emoji, on: on)
+        model.pendingReacts[eventId, default: []].append(p)
+        Task {
+            do {
+                try await api.action(taskId, "react", body: ["eventId": eventId, "emoji": emoji, "on": on])
+                await load()
+            } catch {
+                self.error = error.localizedDescription
+            }
+            if var list = model.pendingReacts[eventId], let idx = list.firstIndex(of: p) {
+                list.remove(at: idx)
+                if list.isEmpty { model.pendingReacts.removeValue(forKey: eventId) } else { model.pendingReacts[eventId] = list }
+            }
+        }
+    }
+
+    /// Edit a queued message: takes it out of the queue and puts its text and quote back into the reply box.
+    private func editQueuedMessage(_ e: ChatEvent) {
+        guard !editingQueued.contains(e.id), let api = store.api, !store.offline else { return }
+        Haptics.decide()
+        editingQueued.insert(e.id)
+        Task {
+            do {
+                try await api.action(taskId, "cancel-queued", body: ["eventId": e.id])
+                model.hide(e.id)
+                let restored = QueuedEdit.restore(e.text ?? "", events: events, eventId: e.id)
+                if let q = restored.quote { quote = q }
+                if !restored.text.isEmpty {
+                    let cur = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    draft = cur.isEmpty ? restored.text : restored.text + "\n\n" + draft
+                }
+                focused = true
+            } catch {
+                self.error = error.localizedDescription
+            }
+            editingQueued.remove(e.id)
+            await load()
+        }
     }
 
     // MARK: Views
@@ -1772,6 +1848,7 @@ struct TaskChat: View {
             if own { ownerActions(t) }
             Section {
                 Button(tr("Find in chat"), systemImage: "magnifyingglass") { showFind = true }
+                Button(tr("Open a link…"), systemImage: "link") { showLinks = true }
                 Button(tr("Export as Markdown"), systemImage: "square.and.arrow.up") { exportMarkdown(t) }
                 Button(tr("Report a bug"), systemImage: "ladybug") { openReport() }
             }
@@ -2113,21 +2190,6 @@ struct TaskChat: View {
         }
     }
 
-    /// Edit a queued reply: take it out of the queue and put it back into the reply box.
-    private func editQueued(_ e: ChatEvent) {
-        Haptics.decide()
-        model.hide(e.id)
-        Task {
-            do {
-                try await store.api?.action(taskId, "cancel-queued", body: ["eventId": e.id])
-                restoreDraft(e.text)
-            } catch {
-                self.error = error.localizedDescription
-            }
-            await load()
-        }
-    }
-
     /// A voice bubble's Cancel (it transcribes: the engine stops, the agent gets the audio, the task goes on) or
     /// Transcribe again (it failed, was cancelled or heard nothing): POST voice-cancel / voice-retry {event}, as on the web.
     private func voiceAction(_ name: String, _ e: ChatEvent) {
@@ -2380,6 +2442,7 @@ struct EventView: View {
     var sendingNow = false
     var liveQueue = true
     var busy = true
+    var editingQueued = false
     var sendNow: (() -> Void)? = nil
     var editQueued: (() -> Void)? = nil
     var cancelQueued: (() -> Void)? = nil
@@ -2403,6 +2466,20 @@ struct EventView: View {
     var openTask: ((String) -> Void)? = nil
     var jobNameOf: ((String?) -> String?)? = nil
     var onOpenSchedule: (() -> Void)? = nil
+    /// Agent citations (`[On: …]` and `[Replying to …]`) above an assistant message.
+    var cite: Cites.Resolved? = nil
+    /// Jump to any message in the chat by id (used by agent cite chips).
+    var jumpToEvent: ((String) -> Void)? = nil
+    /// Number of agent messages that cite this user message, and a tap handler to jump to the first answer.
+    var replyCount: Int = 0
+    var showReplies: (() -> Void)? = nil
+    /// Emoji reaction chips under this message, and whether the person can react.
+    var reactionChips: [Reactions.Chip] = []
+    var canReact = false
+    var onReact: ((String, Bool) -> Void)? = nil
+    /// Read aloud state for assistant messages.
+    var speaking = false
+    var onSpeak: (() -> Void)? = nil
 
     var body: some View {
         switch event.kind {
@@ -2446,14 +2523,14 @@ struct EventView: View {
                                 Group {
                                     if msg.refs.isEmpty { Text(Markdown.inline(shown)) } else { RefText(text: shown, refs: msg.refs, paths: media) }
                                 }
-                                .selectableUnless(reply != nil)
+                                .selectableUnless(reply != nil || fork != nil || rewind != nil || onReact != nil)
                             }
                         }
                             .padding(.horizontal, 14).padding(.vertical, 9)
                             .foregroundStyle(userInk)
                             .background(userFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
-                            .modifier(ReplyMenu(reply: reply, copy: shown, fork: fork, rewind: rewind))
+                            .replyMenu(reply, copy: shown, fork: fork, rewind: rewind, chips: reactionChips, onReact: event.queued == true ? nil : onReact)
                     }
                     if !picked.picks.isEmpty { PickedList(picks: picked.picks) }
                     MediaList(paths: media)
@@ -2461,8 +2538,20 @@ struct EventView: View {
                         Label((f as NSString).lastPathComponent, systemImage: "doc").font(.caption).foregroundStyle(Palette.inkMuted)
                     }
                     if event.mode == "wait" { Text(tr("Agent waits")).font(.caption).foregroundStyle(Palette.inkFaint) }
+                    if !reactionChips.isEmpty {
+                        ReactionChips(chips: reactionChips, canReact: canReact) { e, on in onReact?(e, on) }
+                    }
+                    if replyCount > 0, let showReplies {
+                        Button(action: showReplies) {
+                            Text(replyCount == 1 ? tr("1 reply") : tr("{n} replies", ["n": replyCount]))
+                                .font(.caption)
+                                .foregroundStyle(Palette.inkFaint)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint(tr("Show the agent's answer"))
+                    }
                     if let notSent { VoiceNotSent(message: notSent, retry: retry, discard: discard) }
-                    if event.queued == true, !sending { QueuedBar(sendingNow: sendingNow || event.sendingNow == true, liveQueue: liveQueue, busy: busy, sendNow: sendNow, edit: editQueued, cancel: cancelQueued) }
+                    if event.queued == true, !sending { QueuedBar(sendingNow: sendingNow || event.sendingNow == true, liveQueue: liveQueue, busy: busy, editing: editingQueued, sendNow: sendNow, edit: editQueued, cancel: cancelQueued) }
                 }
                 .opacity(sending ? 0.55 : 1)
                 if author != nil { Spacer(minLength: 48) }
@@ -2470,14 +2559,31 @@ struct EventView: View {
         case "slash":
             Markdown(text: event.text ?? "").font(.callout)
         case "assistant":
+            let bodyText = cite?.body ?? event.text ?? ""
             VStack(alignment: .leading, spacing: 10) {
-                // With a Reply menu the long press opens it (Reply, Copy) instead of the text's own selection.
-                Markdown(text: event.text ?? "").font(.body)
-                    .environment(\.textSelectable, reply == nil)
+                if let cite {
+                    AgentCites(cite: cite) { id in jumpToEvent?(id) }
+                }
+                // With a long-press menu the long press opens Reply, Copy, Read aloud and React instead of text selection.
+                Markdown(text: bodyText).font(.body)
+                    .environment(\.textSelectable, reply == nil && onSpeak == nil && onReact == nil)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .replyMenu(reply, copy: event.text ?? "")
-                MediaList(paths: Media.inText(event.text ?? ""))
+                    .replyMenu(reply, copy: bodyText, chips: reactionChips, onReact: onReact, speaking: speaking, onSpeak: onSpeak)
+                MediaList(paths: Media.inText(bodyText))
+                if speaking, let onSpeak {
+                    Button(action: onSpeak) {
+                        Label(tr("Stop reading"), systemImage: "stop.circle.fill")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Palette.ink)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(Palette.surfaceHover, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                if !reactionChips.isEmpty {
+                    ReactionChips(chips: reactionChips, canReact: canReact) { e, on in onReact?(e, on) }
+                }
             }
         case "ask":
             AskCard(event: event, owner: owner, answeredBy: answeredBy)
@@ -2523,7 +2629,9 @@ struct EventView: View {
 extension EventView: Equatable {
     static func == (a: EventView, b: EventView) -> Bool {
         a.event == b.event && a.sending == b.sending && a.author == b.author && a.answeredBy == b.answeredBy
-            && a.owner == b.owner && a.sendingNow == b.sendingNow && a.liveQueue == b.liveQueue && a.busy == b.busy && a.voiceBusy == b.voiceBusy && a.notSent == b.notSent
+            && a.owner == b.owner && a.sendingNow == b.sendingNow && a.liveQueue == b.liveQueue && a.busy == b.busy && a.editingQueued == b.editingQueued && a.voiceBusy == b.voiceBusy && a.notSent == b.notSent
+            && a.cite == b.cite && a.replyCount == b.replyCount && a.reactionChips == b.reactionChips
+            && a.canReact == b.canReact && a.speaking == b.speaking
             && (a.sendNow == nil) == (b.sendNow == nil) && (a.editQueued == nil) == (b.editQueued == nil) && (a.cancelQueued == nil) == (b.cancelQueued == nil)
             && (a.voiceCancel == nil) == (b.voiceCancel == nil) && (a.voiceRetry == nil) == (b.voiceRetry == nil)
             && (a.retry == nil) == (b.retry == nil) && (a.discard == nil) == (b.discard == nil)
@@ -2531,6 +2639,8 @@ extension EventView: Equatable {
             && (a.reply == nil) == (b.reply == nil) && (a.showQuote == nil) == (b.showQuote == nil)
             && a.canActNotice == b.canActNotice && (a.onNoticeAction == nil) == (b.onNoticeAction == nil)
             && (a.openTask == nil) == (b.openTask == nil) && (a.onOpenSchedule == nil) == (b.onOpenSchedule == nil)
+            && (a.jumpToEvent == nil) == (b.jumpToEvent == nil) && (a.showReplies == nil) == (b.showReplies == nil)
+            && (a.onReact == nil) == (b.onReact == nil) && (a.onSpeak == nil) == (b.onSpeak == nil)
     }
 }
 
@@ -3047,19 +3157,46 @@ struct MediaView: View {
     }
 }
 
-/// A message's long-press menu: Reply (quote it above the reply box) and Copy. Without Reply the view stays as it is.
+/// A message's long-press menu: Reply, Copy, Read aloud (assistant), and React.
 private struct ReplyMenu: ViewModifier {
     let reply: (() -> Void)?
     let copy: String
     var fork: (() -> Void)? = nil
     var rewind: (() -> Void)? = nil
+    var chips: [Reactions.Chip] = []
+    var onReact: ((String, Bool) -> Void)? = nil
+    var speaking: Bool = false
+    var onSpeak: (() -> Void)? = nil
+
     @ViewBuilder func body(content: Content) -> some View {
-        if reply != nil || fork != nil || rewind != nil {
+        if reply != nil || fork != nil || rewind != nil || onReact != nil || onSpeak != nil {
             content.contextMenu {
                 if let fork { Button(tr("Fork"), systemImage: "arrow.triangle.branch", action: fork) }
                 if let rewind { Button(tr("Rewind"), systemImage: "backward.end", action: rewind) }
-                if let reply { Button(tr("Reply"), systemImage: "arrowshape.turn.up.left", action: reply) }
+                if let reply {
+                    Button(tr("Reply"), systemImage: "arrowshape.turn.up.left", action: reply)
+                }
                 Button(tr("Copy"), systemImage: "doc.on.doc") { UIPasteboard.general.string = copy }
+                if let onSpeak {
+                    Button(speaking ? tr("Stop reading") : tr("Read aloud"), systemImage: speaking ? "stop.circle" : "speaker.wave.2", action: onSpeak)
+                }
+                if let onReact {
+                    Menu(tr("Add a reaction"), systemImage: "face.smiling") {
+                        ForEach(Reactions.quickEmoji, id: \.self) { emoji in
+                            let on = chips.contains { $0.emoji == emoji && $0.mine }
+                            Button {
+                                Haptics.light()
+                                onReact(emoji, !on)
+                            } label: {
+                                if on {
+                                    Label(emoji, systemImage: "checkmark")
+                                } else {
+                                    Text(emoji)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         } else {
             content
@@ -3068,7 +3205,9 @@ private struct ReplyMenu: ViewModifier {
 }
 
 extension View {
-    func replyMenu(_ reply: (() -> Void)?, copy: String) -> some View { modifier(ReplyMenu(reply: reply, copy: copy)) }
+    func replyMenu(_ reply: (() -> Void)?, copy: String, fork: (() -> Void)? = nil, rewind: (() -> Void)? = nil, chips: [Reactions.Chip] = [], onReact: ((String, Bool) -> Void)? = nil, speaking: Bool = false, onSpeak: (() -> Void)? = nil) -> some View {
+        modifier(ReplyMenu(reply: reply, copy: copy, fork: fork, rewind: rewind, chips: chips, onReact: onReact, speaking: speaking, onSpeak: onSpeak))
+    }
     /// Text the person can select, unless the message has a long-press menu of its own (it has Copy then).
     @ViewBuilder func selectableUnless(_ menu: Bool) -> some View {
         if menu { self } else { textSelection(.enabled) }
@@ -3203,8 +3342,9 @@ struct QueuedBar: View {
     var sendingNow = false
     var liveQueue = true
     var busy = true
+    var editing = false
     let sendNow: (() -> Void)?
-    let edit: (() -> Void)?
+    var edit: (() -> Void)? = nil
     let cancel: (() -> Void)?
 
     var body: some View {
@@ -3234,6 +3374,7 @@ struct QueuedBar: View {
                 Button(tr("Edit"), action: edit)
                     .font(.caption).foregroundStyle(Palette.inkMuted)
                     .padding(.horizontal, 8).padding(.vertical, 5)
+                    .disabled(editing)
                     .accessibilityHint(tr("Edit: back into the reply box, out of the queue"))
             }
             if let cancel {

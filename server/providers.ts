@@ -1712,9 +1712,12 @@ export function providerStatus(p: Provider, person?: string | null, opts?: { cac
   if (pending && !refresh) return pending;
   const run = computeProviderStatus(p, person).then((raw) => {
     const now = Date.now();
+    // A mutation or a newer refresh may have superseded this run while it probed: its result goes back to its own
+    // caller, but never overwrites or repopulates the caches of the current configuration.
+    const current = statusInFlight.get(key) === run;
     const usageKey = `${p.id}\0${raw.limitOn ?? raw.sharedFrom ?? person ?? ''}`;
     let status = raw;
-    if (raw.ready) {
+    if (raw.ready && current) {
       if (raw.usage?.length) {
         lastGoodUsage.set(usageKey, { at: now, usage: raw.usage });
       } else if (cacheable) {
@@ -1726,8 +1729,10 @@ export function providerStatus(p: Provider, person?: string | null, opts?: { cac
       ? { ...status, cap: getSettings(status.sharedFrom ?? person).providerCaps?.[p.id], checkedAt: now }
       : status;
     // Only cache ready results: a transient failure or sign-out must allow immediate retry and sign-in polling.
-    if (cacheable && finalStatus.ready) statusCache.set(key, { at: now, status: finalStatus });
-    else statusCache.delete(key);
+    if (current) {
+      if (cacheable && finalStatus.ready) statusCache.set(key, { at: now, status: finalStatus });
+      else statusCache.delete(key);
+    }
     return finalStatus;
   }).finally(() => {
     if (statusInFlight.get(key) === run) statusInFlight.delete(key);

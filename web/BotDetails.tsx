@@ -994,10 +994,10 @@ function BudgetView({ task, stats, onBack }: { task: Task; stats?: BotStats; onB
   const bot = task.bot!;
   const mine = isMine(task);
   const spent = stats?.spent ?? 0;
-  const [cap, setCap] = useState(bot.budget || 50);
+  const [cap, setCap] = useState(bot.budget);
   const [busy, setBusy] = useState(false);
   const dirty = cap !== bot.budget;
-  const maxSlider = Math.max(200, Math.ceil((bot.budget || 50) / 50) * 50 * 2);
+  const maxSlider = Math.max(200, Math.ceil(bot.budget / 50) * 50 * 2);
   const pct = cap > 0 ? Math.round((spent / cap) * 100) : 0;
 
   const now = new Date();

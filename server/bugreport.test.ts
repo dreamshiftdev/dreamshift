@@ -44,6 +44,11 @@ test('mask: Windows and WSL home folders', () => {
   assert.equal(br.mask(String.raw`C:\Documents and Settings\td-alice\x`, []), String.raw`~\x`);
   assert.equal(br.mask(String.raw`\\wsl.localhost\Ubuntu\home\td-alice\repo`, []), String.raw`~\repo`);
   assert.equal(br.mask(String.raw`\\wsl$\Ubuntu\home\td-alice\repo`, []), String.raw`~\repo`);
+  // A name with spaces, when a folder follows it; else only its first word is known to be the name.
+  assert.equal(br.mask(String.raw`Error at C:\Users\Alice Smith\proj\a.js:3`, []), String.raw`Error at ~\proj\a.js:3`);
+  assert.equal(br.mask(String.raw`{"cwd":"C:\\Users\\Alice van Smith\\repo"}`, []), String.raw`{"cwd":"~\\repo"}`);
+  assert.equal(br.mask('C:/Users/Alice Smith/x.js', []), '~/x.js');
+  assert.equal(br.mask(String.raw`C:\Users\alice is not set`, []), '~ is not set');
   // Other Windows paths stay readable.
   assert.equal(br.mask(String.raw`C:\Program Files\Taskdesk\x.exe`, []), String.raw`C:\Program Files\Taskdesk\x.exe`);
   assert.equal(br.mask('C:\\Users\\ ', []), 'C:\\Users\\ ');
@@ -248,6 +253,24 @@ test('githubReportPrompt: reports stop at the issue or comment', async () => {
     assert.match(p, /no card asking whether to check back on it later/);
     assert.match(p, /Do not fork, edit code, or open a pull request/);
   }
+});
+
+test('issueOf and prefilledIssueUrl: a long first line or body is never cut through an emoji (the address would throw)', () => {
+  const i = br.issueOf({ kind: 'bug', text: `${'x'.repeat(118)}😀 and the rest of the line` });
+  assert.equal(i.title, `${'x'.repeat(118)}…`);
+  assert.doesNotThrow(() => br.prefilledIssueUrl('o/r', i));
+  // Cut to fit the address: the cut lands right after the first half of an emoji.
+  const url = br.prefilledIssueUrl('o/r', { title: 't', body: `${'😀'.repeat(3000)}` });
+  assert.ok(url.length <= 7000 + 200);
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(decodeURIComponent(url)));
+  // A report kept from before with half an emoji in it still gives an address.
+  assert.doesNotThrow(() => br.prefilledIssueUrl('o/r', { title: 'a\uD83D', body: 'b\uD83D' }));
+});
+
+test('buildReport: the text and summary cut at their limits never end in half an emoji', () => {
+  const r = br.buildReport({ person: null, text: `${'a'.repeat(br.TEXT_MAX - 1)}😀`, summary: `${'s'.repeat(499)}😀`, include: { system: false, errors: false, steps: false, screenshot: false } });
+  assert.equal(r.text, 'a'.repeat(br.TEXT_MAX - 1));
+  assert.equal(r.summary, 's'.repeat(499));
 });
 
 test('issueOf: the report as a GitHub issue, and the prefilled new-issue address stays short', () => {

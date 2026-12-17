@@ -342,6 +342,19 @@ test('import: the same name from two projects keeps both, a project note is scop
   assert.match(store.get(`role--${slugOf(enc(appB))}`).body, /B lead now/)
 })
 
+test('import: a project folder with a space or underscore (Claude Code makes every such character "-") keeps its note scoped', () => {
+  const { home, store } = fresh()
+  const app = path.join(home, 'Source', 'my_app', 'Client Work')
+  fs.mkdirSync(app, { recursive: true })
+  const enc = (p) => p.replace(/[^A-Za-z0-9]/g, '-') // Claude Code's folder name in ~/.claude/projects
+  assert.equal(projectPath(enc(app), home), '~/Source/my_app/Client Work')
+  const mem = path.join(home, '.claude', 'projects', enc(app), 'memory')
+  fs.mkdirSync(mem, { recursive: true })
+  fs.writeFileSync(path.join(mem, 'tests.md'), '---\nname: tests\ndescription: Run the tests with pytest -x\ntype: project\n---\npytest -x\n')
+  importClaude({ home, store })
+  assert.equal(store.brief({ project: path.join(home, 'Elsewhere') }).total, 0, 'a note of my_app stays out of other folders')
+})
+
 test('lint names notes with a secret (Claude Code can write them natively)', () => {
   const { store } = fresh()
   fs.mkdirSync(store.dir, { recursive: true })
@@ -460,6 +473,7 @@ test('import: Codex memories and Antigravity Knowledge Items come in like Claude
     '- deploy, staging',
     '# Task Group: Release notes',
     'scope: Writing release notes',
+    `applies_to: cwd=${home}/Source/notes; reuse_rule=same repo`,
     '## Reusable knowledge',
     '- notes go in CHANGELOG.md',
     '',
@@ -479,7 +493,10 @@ test('import: Codex memories and Antigravity Knowledge Items come in like Claude
   const deploy = store.get('codex-billing-service-deploys')
   assert.equal(deploy.type, 'project')
   assert.equal(deploy.source, 'codex')
-  assert.equal(deploy.project, '/home/a/Source/billing')
+  assert.equal(deploy.project, '/home/a/Source/billing', 'a folder outside the home stays as it is')
+  // Under the home: ~/…, like Claude Code's project notes, so it fits the same project on the server after memory sync.
+  assert.equal(store.get('codex-release-notes').project, '~/Source/notes')
+  assert.equal(codexItems(codex, home).find((i) => i.name === 'codex-release-notes').project, '~/Source/notes')
   assert.equal(deploy.description, 'How the billing service is built and shipped')
   assert.doesNotMatch(deploy.body, /rollout_summaries/)
   assert.equal(store.get('codex-user-preferences').type, 'feedback')

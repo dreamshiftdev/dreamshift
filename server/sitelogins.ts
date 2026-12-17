@@ -858,10 +858,10 @@ const gid = () => `login_${randomBytes(6).toString('hex')}`;
 
 export function loginGrantsOf(person: string): LoginGrant[] {
   sweep();
-  return load()
-    .grants.filter((g) => g.person === person)
-    .slice(-20)
-    .reverse();
+  const mine = load().grants.filter((g) => g.person === person);
+  const open = (g: LoginGrant) => g.state === 'pending' || g.state === 'approving' || g.state === 'active';
+  const ended = new Set(mine.filter((g) => !open(g)).slice(-20));
+  return mine.filter((g) => open(g) || ended.has(g)).reverse();
 }
 export const getLoginGrant = (id: string) => load().grants.find((g) => g.id === id);
 /** The tasks with an open request or a live approval (for the check at start, taskapprovals.ts). */
