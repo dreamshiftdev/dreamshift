@@ -2435,12 +2435,14 @@ function createSteerController(
       if (rem.length) run.inbox.late.unshift(...rem);
     },
     /** Permanently stop the controller when the process ends, preserving any un-dispatched items in `inbox.late`. */
-    async stop() {
+    async stop(failed = false) {
       stopped = true;
       turnReady = false;
       clear();
       if (run.inbox.onPush) run.inbox.onPush = undefined;
       await flushDone.catch(() => {});
+      // The engine confirmed none of these: they stay unread, and settleTurn keeps them for the next turn.
+      if (failed) awaitingAck.length = 0;
       if (!run.parked && !run.abort.signal.aborted && !run.sendNow) {
         ackAll();
         const rem = run.inbox.takeUnsent();
@@ -3443,7 +3445,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
       if (steerer) await steerer.stop();
       return { metered, history, reused };
     } catch (e) {
-      if (steerer) await steerer.stop();
+      if (steerer) await steerer.stop(true);
       if (run.abort.signal.aborted) return { metered, history, reused, failed: e };
       const exit = e instanceof Error ? e.message : String(e);
       // The task's unit from the turn before is still stopping (a queued message starts the next turn at once):
@@ -4752,8 +4754,9 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
             if (!steered.length) break;
             steerer?.ready();
           }
-        } finally {
-          if (steerer) await steerer.betweenTurns();
+        } catch (e) {
+          if (steerer) await steerer.stop(true);
+          throw e;
         }
         if (steerError) throw steerError;
         if (res.stopReason === 'cancelled' || res.stopReason === 'refusal' || run.abort.signal.aborted) return res;

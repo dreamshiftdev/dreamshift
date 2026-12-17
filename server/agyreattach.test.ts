@@ -32,7 +32,7 @@ let pending;
 const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line);
-  if (m.method === 'initialize') out({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1 } });
+  if (m.method === 'initialize') out({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, ...(fs.existsSync(L + '/steers') ? { agentInfo: { version: '1.5.0' } } : {}) } });
   else if (m.method === 'session/new') out({ jsonrpc: '2.0', id: m.id, result: { sessionId: 'judge-1' } });
   else if (m.method === 'session/resume') out({ jsonrpc: '2.0', id: m.id, result: { sessionId: m.params.sessionId } });
   else if (m.method === 'session/cancel' && pending) {
@@ -46,6 +46,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       out({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } });
       return;
     }
+    if (pending) process.exit(137);
     fs.appendFileSync(L + '/prompts', JSON.stringify({ sessionId: m.params.sessionId, text }) + '\\n');
     if (m.params.sessionId === 'agy-busy' && text.includes('long-running step')) {
       pending = m.id;
@@ -187,4 +188,19 @@ test('Antigravity Send now cancels the running step and delivers through the sel
   } finally {
     stop(id);
   }
+});
+
+test('a message Antigravity took but had not read when its process died stays Queued for the next turn', async () => {
+  // Given: an Antigravity that takes messages while it works, in a long step.
+  const { send } = await import('./runner.ts');
+  fs.writeFileSync(path.join(log, 'steers'), '');
+  const { id } = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'antigravity', owner: 'sam' });
+  store.updateTask(id, { sessionId: 'agy-busy', sessionProvider: 'antigravity' });
+  const turn = send(id, 'long-running step', 'continue');
+  await until('Antigravity is working', () => store.getTask(id)?.liveMessages);
+  // When: it gets one more message and is killed before it reads it.
+  await send(id, 'also mail Bob', 'continue', 'person', undefined, { person: 'sam' });
+  await turn;
+  // Then
+  assert.deepEqual(store.getTask(id)?.unread?.map((m) => m.text), ['long-running step', 'also mail Bob']);
 });
