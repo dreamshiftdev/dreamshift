@@ -134,10 +134,9 @@ import {
   getTask,
   isPersonMessage,
   listTasks,
-  normalizeEvent,
   patchEvent,
-  rawEvents,
-  syncAsking,
+  scanTaskRecovery,
+  scanTaskRecoveryAsync,
   updateTask,
 } from './store.ts';
 import { uploadMayGo } from './routes/media.ts';
@@ -7664,28 +7663,48 @@ function openUndecided(taskId: string, ev: Extract<ChatEvent, { kind: 'ask' }>) 
   for (const a of openAsks(taskId)) if (a.id !== ev.id && !waitsForComputer(a)) closeAsk(taskId, a.id, 'Replaced by a newer card.');
 }
 
+/** Active or pending-card chats that must be reconciled before recover() decides whether to reattach or resume them. */
+function needsSyncRecovery(t: Task): boolean {
+  return t.busy || t.status === 'working' || t.pending === 'ask' || neverStarted(t) || waitingForRetry(t);
+}
+
+/** Background reconciliation for idle unarchived chats so startup does not synchronously read hundreds of MB before listening. */
+async function recoverIdleAsync(ids: string[]) {
+  for (const id of ids) {
+    if (draining) return;
+    await new Promise<void>((r) => setImmediate(r));
+    if (draining) return;
+    const t = getTask(id);
+    if (!t || t.status === 'archived' || running.has(id)) continue;
+    const { pendingVoice } = await scanTaskRecoveryAsync(id, false, t.owner);
+    if (draining) return;
+    const after = getTask(id);
+    if (!after || after.status === 'archived') continue;
+    for (const ev of pendingVoice) void resumeVoice(id, ev);
+  }
+}
+
 /** After a service restart: tasks that were mid-turn go on. */
 export function recover() {
-  // syncAsking loads the chat to restore its cards. Check for pending speech before the next
-  // chat can evict it, without rebuilding display labels for every tool call in the history.
+  // Active, pending-ask, and mid-startup chats are scanned synchronously with a filtered line reader (skipping bulky
+  // tool/assistant lines and without triggering compaction or LRU churn). Idle chats are reconciled asynchronously
+  // after listening so the server can serve Chats and To-dos right away.
   const voiced = new Map<string, Extract<ChatEvent, { kind: 'user' }>[]>();
+  const idleIds: string[] = [];
   for (const t of listTasks()) {
     if (t.status === 'archived') continue;
-    syncAsking(t.id);
-    const checkCards = t.busy || t.status === 'working' || t.pending === 'ask';
-    for (const row of rawEvents(t.id)) {
-      if (row.hidden) continue;
-      if (checkCards && row.kind === 'ask' && row.deciding) openUndecided(t.id, row);
-      if (row.kind !== 'user' || row.voice?.state !== 'pending') continue;
-      const ev = normalizeEvent(row, t.owner);
-      if (ev.kind !== 'user') continue;
-      const pending = voiced.get(t.id);
-      if (pending) pending.push(ev);
-      else voiced.set(t.id, [ev]);
+    if (!needsSyncRecovery(t)) {
+      idleIds.push(t.id);
+      continue;
     }
+    const checkCards = t.busy || t.status === 'working' || t.pending === 'ask';
+    const { undecided, pendingVoice } = scanTaskRecovery(t.id, checkCards, t.owner);
+    for (const row of undecided) openUndecided(t.id, row);
+    if (pendingVoice.length) voiced.set(t.id, pendingVoice);
   }
   // Restore every card before starting transcriptions, in each chat's original order.
   for (const [id, messages] of voiced) for (const ev of messages) void resumeVoice(id, ev);
+  if (idleIds.length) setImmediate(() => void recoverIdleAsync(idleIds));
   // Tasks that waited for the person's Mac: on when it connects (onMacReady), under Needs you after the wait.
   for (const t of listTasks())
     if (t.macWait && !t.busy && t.status !== 'archived') {
