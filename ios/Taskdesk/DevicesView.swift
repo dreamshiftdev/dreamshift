@@ -65,7 +65,10 @@ struct DevicesView: View {
                         }
                     }
                 }
-                NetworkSections(reload: reloadNetwork, onMesh: { mesh = $0 }, requestedJoin: $joinKind)
+                NetworkSections(reload: reloadNetwork, onMesh: { mesh = $0 }, requestedJoin: $joinKind, onJoin: {
+                    // The Add menu is at the top, the code at the end: go to it, or the tap looks like it did nothing.
+                    DispatchQueue.main.async { withAnimation { proxy.scrollTo(NetworkSections.joinAnchor, anchor: .top) } }
+                })
             }
             .onChange(of: error) { _, e in if e != nil { withAnimation { proxy.scrollTo("top-error", anchor: .top) } } }
         }
