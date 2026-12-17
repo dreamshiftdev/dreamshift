@@ -98,7 +98,7 @@ test("a teammate sees only the files the agent opened, never the rest of the own
   }
 });
 
-test("shared server: a file from the owner's computer opens; a hidden one and another chat's copy do not", async () => {
+test("shared server: a file from the owner's computer opens; a hidden one and another chat's copy do not", { skip: process.getuid?.() === 0 && "/usr is root's own" }, async () => {
   const copy = (taskId: string, f: string) => path.join(data, 'uploads', 'places', taskId, `x-${path.basename(f)}`);
   setMacPlaces({
     id: 'my-mac',
