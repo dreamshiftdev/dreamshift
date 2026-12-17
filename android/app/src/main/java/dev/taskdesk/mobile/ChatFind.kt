@@ -42,6 +42,7 @@ object ChatFind {
                     is TurnFold.Shown.Turn -> item.events.any { e ->
                         (toolRuns[e.id] ?: listOf(e)).any { fold(searchableText(it)).contains(q) }
                     }
+                    is TurnFold.Shown.FileOverlaps -> item.alerts.any { fold(searchableText(it)).contains(q) }
                 }
                 if (hit) add(idx)
             }

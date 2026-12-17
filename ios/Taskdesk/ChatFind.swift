@@ -36,6 +36,8 @@ enum ChatFind {
             return list.contains(where: { fold(searchableText($0)).contains(q) })
         case let .turn(_, inner, _, _, _):
             return inner.contains(where: { rowMatches($0, query: q) })
+        case let .fileOverlaps(alerts):
+            return alerts.contains(where: { fold(searchableText($0)).contains(q) })
         }
     }
 
