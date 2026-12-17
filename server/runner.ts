@@ -8322,14 +8322,15 @@ export function tick() {
 
 /**
  * "Run now" for one scheduled job (a Bot's routine on the iPhone or the web): starts its run at once, without the gate
- * (the person asked for it), when the task is free. The job's own schedule stays as it is. Returns an error text.
+ * (the person asked for it), unless a turn runs or waits (a gate, placement, the computer, a usage limit). The job's
+ * own schedule stays as it is. Returns an error text.
  */
 export function runJobNow(taskId: string, jobId: string): string | null {
   const t = getTask(taskId);
   const job = t?.workflow?.jobs.find((j) => j.id === jobId);
   if (!t || !job) return 'No such scheduled run.';
   if (job.paused && metrics(t.bot).some(g => g.id === jobId)) return 'Resume goal checks before running one.';
-  if (!freeForRun(t) || gating.has(t.id)) return 'It is busy now. Try again when this run has ended.';
+  if (running.has(t.id) || t.busy || gating.has(t.id) || t.pending === 'limit' || isPlacing(t.id) || t.macWait) return 'It is busy now. Try again when this run has ended.';
   const cur = t.workflow!.jobs;
   updateTask(t.id, { workflow: { jobs: cur.map((j) => (j.id === job.id ? { ...j, lastRunAt: Date.now() } : j)) } });
   startRun(t.id, job, `\n\n[${ownerName(t)} started this run by hand ("Run now"); the gate was not asked.]`);
