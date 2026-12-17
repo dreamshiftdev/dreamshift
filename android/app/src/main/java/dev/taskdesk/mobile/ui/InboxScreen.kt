@@ -419,7 +419,7 @@ private fun Channel(box: InboxState, source: Mailbox.Source) {
         HorizontalDivider()
     }
     if (remove) AlertDialog(onDismissRequest = { remove = false }, title = { Text(source.title) },
-        text = { Text(tr("Remove this channel and all its conversations from Taskdesk?")) },
+        text = { Text(tr("Remove this channel and all its conversations from Dreamshift?")) },
         confirmButton = { TextButton({ remove = false; box.run { box.api.call(path, "DELETE"); box.load() } }) { Text(tr("Remove")) } },
         dismissButton = { TextButton({ remove = false }) { Text(tr("Cancel")) } })
 }

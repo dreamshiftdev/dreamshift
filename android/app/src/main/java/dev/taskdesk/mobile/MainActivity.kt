@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
     private val netHook: (String) -> Boolean = { url -> openNet(url) }
     /** A pairing or invite link opened from outside, waiting for the person's Connect (handle). */
     private val linkOffer = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
-    /** Android's "may Taskdesk read this one SMS?" screen (SMS User Consent). */
+    /** Android's "may Dreamshift read this one SMS?" screen (SMS User Consent). */
     private val smsConsent = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
         dev.taskdesk.mobile.vault.SmsConsent.result(r.resultCode, r.data)
     }
@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
                 val pairing by store.pairing.collectAsState()
                 val servers by store.servers.collectAsState()
                 val addingServer by store.addingServer.collectAsState()
-                // Notifications are asked once the phone is paired with a real Taskdesk, never before it or in the demo
+                // Notifications are asked once the phone is paired with a real Dreamshift, never before it or in the demo
                 // (it sends none): the same moment as on the iPhone (Store.swift start).
                 LaunchedEffect(pairing) { if (pairing?.isDemo == false) askForNotifications() }
                 // A computer waits to be linked again after its security switch: Your computer opens by itself.
@@ -321,7 +321,7 @@ class MainActivity : ComponentActivity() {
                     catch (_: Exception) { dev.taskdesk.mobile.api.ArchiveCounts() }
                 }
                 val needs = TeamRule.needsMe(listTasks, Viewer.of(listMe)).size
-                // To-dos: the board (IssuesScreen) when this Taskdesk has it for the phone (GET /api/issues answers), else the plain list.
+                // To-dos: the board (IssuesScreen) when this Dreamshift has it for the phone (GET /api/issues answers), else the plain list.
                 val todosTab = if (issues != null) Store.Tab.ISSUES else Store.Tab.TODOS
                 // Bots for the person (Show Bots and the server's flag): the Bots tab shows unless hidden on this device.
                 val botsOn = personal.botsOn(me?.caps?.bots)
@@ -819,7 +819,7 @@ class MainActivity : ComponentActivity() {
                                             loadSpeech = { Api(pairing!!).speech() },
                                             saveSpeech = { b -> Api(pairing!!).saveSpeech(b) },
                                             // The web's test (POST /api/speech/test); a server before it: the same path as the mic in the
-                                            // reply box, speech to text, then Taskdesk's clean-up, timed here.
+                                            // reply box, speech to text, then Dreamshift's clean-up, timed here.
                                             testDictation = { wav ->
                                                 val api = Api(pairing!!)
                                                 try {
@@ -995,7 +995,7 @@ class MainActivity : ComponentActivity() {
         val keys = PhoneKeys.all.flatMap { k ->
             k.keys.mapNotNull { press -> PhoneKeys.helperKey(press)?.let { (code, mods) -> android.view.KeyboardShortcutInfo(if (k.id == "cards.pick") tr(k.label) + " " + press else tr(k.label), code, mods) } }
         }
-        data.add(android.view.KeyboardShortcutGroup("Taskdesk", keys + Shortcuts.listed.map { (label, key, mods) -> android.view.KeyboardShortcutInfo(label, key, mods) }))
+        data.add(android.view.KeyboardShortcutGroup("Dreamshift", keys + Shortcuts.listed.map { (label, key, mods) -> android.view.KeyboardShortcutInfo(label, key, mods) }))
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1050,7 +1050,7 @@ class MainActivity : ComponentActivity() {
                     // The files' names now, while the share's read grant is surely there ("Share to…", chips, upload).
                     FileNames.remember(this, uris)
                     store.share(Store.Shared(text, uris))
-                    if (store.pairing.value == null) Toast.makeText(this, tr("Connect this phone to your Taskdesk first."), Toast.LENGTH_LONG).show()
+                    if (store.pairing.value == null) Toast.makeText(this, tr("Connect this phone to your Dreamshift first."), Toast.LENGTH_LONG).show()
                 }
                 return
             }
@@ -1062,7 +1062,7 @@ class MainActivity : ComponentActivity() {
             else store.toast.value = Store.Toast(Pairing.OLD_CODE)
         } else if (data != null && data.startsWith("taskdesk://join")) {
             // An invite link from outside (a web page, another app, a preview) never pairs by itself: "Connect to
-            // this Taskdesk?" names the server first (like the iPhone), so a link cannot switch the phone to another server.
+            // this Dreamshift?" names the server first (like the iPhone), so a link cannot switch the phone to another server.
             if (Pairing.offer(data) != null) linkOffer.value = data
             else {
                 // Show the error in the pairing screen (or in-app ToastBar when already paired) instead of a system Toast,
@@ -1080,7 +1080,7 @@ class MainActivity : ComponentActivity() {
         // A share link (`taskdesk://netshare/<id>`, the older `taskdesk://share/<id>`): the page in the preview.
         // `taskdesk://share?id=…` (no id in the path) is the iPhone share extension's and not a share link.
         if (data != null && NetLinks.routeLink(data, NetLinks.NO_CTX) is NetLinks.Link.Share && !openNet(data)) {
-            Toast.makeText(this, tr("Connect this phone to your Taskdesk first."), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, tr("Connect this phone to your Dreamshift first."), Toast.LENGTH_LONG).show()
         }
         if (data != null && data.startsWith("taskdesk://logins")) {
             val u = Uri.parse(data)
@@ -1124,7 +1124,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * A link of the server (NetLinks.kt) opens in the app: a share link or a task's files in the preview, a page on
-     * another port of the server (Taskdesk network) in the preview, which shares the port first; any other page of the
+     * another port of the server (Dreamshift network) in the preview, which shares the port first; any other page of the
      * server says where it opens. False for any other link (it opens as before) and without a real pairing.
      */
     private fun openNet(url: String): Boolean {
@@ -1199,8 +1199,8 @@ private fun PairOfferDialog(link: String?, onDismiss: () -> Unit, onConnect: (St
     if (link == null) return
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(tr("Connect to this Taskdesk?")) },
-        text = { Text(tr("Taskdesk at {address}. Connect only to your own Taskdesk or your team's server.", "address" to (Pairing.offer(link) ?: ""))) },
+        title = { Text(tr("Connect to this Dreamshift?")) },
+        text = { Text(tr("Dreamshift at {address}. Connect only to your own Dreamshift or your team's server.", "address" to (Pairing.offer(link) ?: ""))) },
         confirmButton = { TextButton(onClick = { onConnect(link) }) { Text(tr("Connect")) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )

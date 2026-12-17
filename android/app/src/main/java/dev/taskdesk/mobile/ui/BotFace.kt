@@ -92,7 +92,7 @@ private fun swatchFor(face: String): PastelSwatch {
 }
 
 /**
- * Round onboarding-style Taskdesk Bot avatar matching web/BotFace.tsx and ios/Taskdesk/BotFace.swift:
+ * Round onboarding-style Dreamshift Bot avatar matching web/BotFace.tsx and ios/Taskdesk/BotFace.swift:
  * pastel circle, open 3/4 ring with 10-o'clock gap, expressive eyes/mouth, on-Bot status indicator,
  * and subtle orbital motion while working.
  */
@@ -140,7 +140,7 @@ fun BotFace(
         // 1. Pastel circle face
         drawCircle(color = fill, radius = r, center = Offset(cx, cy))
 
-        // 2. Open 3/4 Taskdesk ring (gap near 10 o'clock)
+        // 2. Open 3/4 Dreamshift ring (gap near 10 o'clock)
         drawArc(
             color = ringColor,
             startAngle = -102f,

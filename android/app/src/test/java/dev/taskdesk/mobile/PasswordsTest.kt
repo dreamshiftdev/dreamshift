@@ -34,7 +34,7 @@ import java.security.spec.ECPrivateKeySpec
 import java.util.Base64
 import javax.crypto.KeyAgreement
 
-/** Taskdesk's own vaults on the phone (vault/Passwords.kt) against a vault the real server/pwstore.ts made. */
+/** Dreamshift's own vaults on the phone (vault/Passwords.kt) against a vault the real server/pwstore.ts made. */
 class PasswordsTest {
     /** server/pwstore.cases.json (scripts/pwstore-cases.ts): the phone listener's answers and the plain values. */
     private val cases by lazy { json.parseToJsonElement(File("../../server/pwstore.cases.json").readText()).jsonObject }

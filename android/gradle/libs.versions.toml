@@ -17,7 +17,7 @@ junit = "4.13.2"
 # The pairing QR scanner (ui/QrScanner.kt): CameraX for the picture, ZXing core to read it (no Play services).
 camerax = "1.4.1"
 zxing = "3.5.3"
-# Taskdesk as a Credential Manager provider (autofill/TaskdeskCredentials.kt).
+# Dreamshift as a Credential Manager provider (autofill/TaskdeskCredentials.kt).
 credentials = "1.3.0"
 # Foldables and two-screen phones: where the fold or hinge is (MainActivity, the preview beside the chat).
 window = "1.3.0"

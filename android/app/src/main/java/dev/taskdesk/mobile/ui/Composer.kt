@@ -188,7 +188,7 @@ fun FileChips(
 
 /**
  * The mic: a tap starts a recording; the bar then has Cancel, Text (dictation into the box) and Send (a voice message
- * that Taskdesk transcribes after it was sent, like WhatsApp). Asks for the mic permission on the first tap.
+ * that Dreamshift transcribes after it was sent, like WhatsApp). Asks for the mic permission on the first tap.
  */
 @Composable
 fun MicButton(enabled: Boolean, recording: Boolean, onStart: () -> Unit) {
@@ -203,7 +203,7 @@ fun MicButton(enabled: Boolean, recording: Boolean, onStart: () -> Unit) {
 @Composable
 fun RecordingBar(recorder: Recorder, level: Float, onCancel: () -> Unit, onText: (ByteArray) -> Unit, onSend: (ByteArray) -> Unit, live: String = "", started: Long = remember { System.currentTimeMillis() }) {
     val p = LocalPalette.current
-    // The live preview (Settings › Voice › Live text): the last words, the final text comes from Taskdesk.
+    // The live preview (Settings › Voice › Live text): the last words, the final text comes from Dreamshift.
     if (live.isNotBlank()) Text(
         if (live.length > 160) "…" + live.takeLast(160).substringAfter(" ") else live, style = MaterialTheme.typography.bodyMedium, color = p.inkMuted, maxLines = 3, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),

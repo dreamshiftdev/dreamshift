@@ -6,7 +6,7 @@ import java.net.URI
 import java.net.URLEncoder
 import kotlin.math.*
 
-/** Only ordinary web addresses go directly into the WebView. A Taskdesk link goes through Previews.resolve. */
+/** Only ordinary web addresses go directly into the WebView. A Dreamshift link goes through Previews.resolve. */
 fun previewAddress(input: String): String? {
     val s = input.trim()
     if (s.isEmpty()) return null

@@ -307,7 +307,7 @@ private fun ModelLine(
     // On ♥ and in a search the provider's name says where a model is from; on ♥ also why it shows.
     val why = if (r.recent == true) tr("Last used") else if (r.isDefault == true) tr("Recommended") else null
     val sub = when {
-        isAuto -> tr("Taskdesk picks per turn")
+        isAuto -> tr("Dreamshift picks per turn")
         r.typed == true -> null
         inFav -> listOfNotNull(nameOf(r.provider), why).joinToString(" · ")
         searching -> nameOf(r.provider)

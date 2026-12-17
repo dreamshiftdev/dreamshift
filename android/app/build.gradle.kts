@@ -10,7 +10,7 @@ fun prop(name: String): String = (findProperty(name) as String?)?.trim().orEmpty
 
 /**
  * Protected accounts (docs/android.md, "Protected"): Google's sign-in comes back to the reversed client id of the
- * iOS-type OAuth client the server names (TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID, on Taskdesk Cloud the Cloud's); the build takes it from the property
+ * iOS-type OAuth client the server names (TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID, on Dreamshift Cloud the Cloud's); the build takes it from the property
  * taskdesk.vault.googleClientId (never from the repository: Google's API terms allow no client in open source
  * projects); without it Google is left out of the build;
  * Microsoft's to msauth.<applicationId>.
@@ -105,7 +105,7 @@ androidComponents {
 }
 
 /**
- * The Taskdesk network's node (MeshNode.kt): mesh/mobile built with gomobile by scripts/mesh-android.sh (not in git).
+ * The Dreamshift network's node (MeshNode.kt): mesh/mobile built with gomobile by scripts/mesh-android.sh (not in git).
  */
 val meshAar = file("build/mesh/taskdesk-net.aar")
 if (!meshAar.exists()) throw GradleException("Missing ${meshAar.path}: run ../scripts/mesh-android.sh first (needs Go and the Android NDK).")

@@ -253,7 +253,7 @@ internal fun VoicePage(me: Me?, isServer: Boolean, offline: Boolean, actions: Se
             item { Column { TestDictationRow(actions.testDictation, offline, speech.prefs.cleanup?.on ?: true) } }
             item { Column { LanguagesRow(speech, offline) { sub = "languages" } } }
             item { LanguageRow(liveLang) { dev.taskdesk.mobile.LiveText.set(ctx, it) } }
-            item { SetFoot(tr("Live text: while you speak, this phone shows a quick preview; the final text from Taskdesk replaces it. This device only.")) }
+            item { SetFoot(tr("Live text: while you speak, this phone shows a quick preview; the final text from Dreamshift replaces it. This device only.")) }
             item { NoteRow(speech.note) }
             item { Column { DictionaryBlock(speech, offline) } }
             item { Column { SnippetsBlock(speech, offline) } }
@@ -1084,7 +1084,7 @@ private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, 
     var subs by remember { mutableStateOf<List<String>>(emptyList()) }
     var savedOrder by remember { mutableStateOf<List<String>>(emptyList()) }
     var by by remember { mutableStateOf("order") }
-    // Every provider's effective switch mode ("auto": Taskdesk moves a task there by itself, "ask": only after you approve it)
+    // Every provider's effective switch mode ("auto": Dreamshift moves a task there by itself, "ask": only after you approve it)
     // and the person's own saved ones (web/api.ts `Fallback.modes`).
     var switchModes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var savedModes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }

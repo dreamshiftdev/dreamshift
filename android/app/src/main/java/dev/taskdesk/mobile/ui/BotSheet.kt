@@ -78,7 +78,7 @@ import dev.taskdesk.mobile.api.TaskItem
  * web. `run` makes one and says whether it worked. Anything can open it: the chat's ⋯ menu and a Bot's tiles.
  * `stats`: the Bot's line of GET /api/bots (null while it loads, or when the task is no longer a Bot).
  * The web's Bot settings fields too: Company and Team (its unit in the org; suggestions from `bots`, every Bot I see),
- * and on a shared Taskdesk (`shared`) its People, who it asks, the Owner (only the owner hands it over) and, for the
+ * and on a shared Dreamshift (`shared`) its People, who it asks, the Owner (only the owner hands it over) and, for the
  * person it is offered to, Take it over / No (task action `take-bot`). `me`: my person id; `people`: the server's
  * people; `flash`: a toast after Save or a takeover.
  */
@@ -231,7 +231,7 @@ fun BotSheet(
                         LevelPicker(e.level) { edit = e.copy(level = it) }
                     }
                     SheetFoot(tr("Budget: company spend it may decide on (domains, tools), not AI use; 0 = every payment is a card first. Level: what it may do without asking; everything above it becomes a card."))
-                    // A shared Taskdesk: who works with it and who it asks; the owner hands it over (web `Team`, `Owner`).
+                    // A shared Dreamshift: who works with it and who it asks; the owner hands it over (web `Team`, `Owner`).
                     if (shared) {
                         SheetHead(tr("People"))
                         SheetGroup { Team(e, people, ::nameOf) { edit = it } }

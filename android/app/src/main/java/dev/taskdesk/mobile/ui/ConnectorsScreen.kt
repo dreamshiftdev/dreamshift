@@ -215,7 +215,7 @@ fun ConnectorsScreen(
     }
 
     // Connect a service, as the web's: a browser login or a service without sign-in is added at once, then what it
-    // still needs follows (the key field, or the sign-in); the rest a Taskdesk task does with you.
+    // still needs follows (the key field, or the sign-in); the rest a Dreamshift task does with you.
     fun connect(e: LoginCatalogItem) = scope.launch {
         // GitHub is one sign-in for git, gh and its connector (kit/lib/github.mjs): never a key; the sign-in adds the row.
         if (e.id == "github") { githubSignIn(); return@launch }
@@ -369,7 +369,7 @@ fun ConnectorsScreen(
         val pg = page
         when {
             pg == null -> if (error == null) item { SkeletonRows(4, leading = SkeletonLeading.ICON, trailing = SkeletonTrailing.CHEVRON) }
-            !pg.available -> item { Foot(tr("Connectors are per person on a shared server. This Taskdesk uses the computer's own sign-ins.")) }
+            !pg.available -> item { Foot(tr("Connectors are per person on a shared server. This Dreamshift uses the computer's own sign-ins.")) }
             else -> {
                 // Needs you (the spec's blocks: Needs you, Connected, Connect a service): what does not work now, each with
                 // the one button that fixes it. Shown only while something needs you, as on the web.
@@ -461,7 +461,7 @@ fun ConnectorsScreen(
                             }
                         }
                     }
-                    item { Foot(tr("A browser login or a service without sign-in is added at once; one with a key or an account a Taskdesk chat connects with you.")) }
+                    item { Foot(tr("A browser login or a service without sign-in is added at once; one with a key or an account a Dreamshift chat connects with you.")) }
                 }
                 // Search all connectors (GET /api/connectors/search: every catalog), or paste a connector's URL.
                 item { Head(tr("Search all connectors")) }
@@ -495,7 +495,7 @@ fun ConnectorsScreen(
                         }
                     }
                 }
-                item { Foot(tr("Every connector in Taskdesk's list, Anthropic's directory and the MCP Registry.")) }
+                item { Foot(tr("Every connector in Dreamshift's list, Anthropic's directory and the MCP Registry.")) }
             }
         }
         // The phone's own blocks at the page's end (the spec: approvals happen on the phone).
@@ -643,7 +643,7 @@ private fun CodeSignInPanel(name: String, s: dev.taskdesk.mobile.api.CodeSignIn?
                     TextButton(onClick = { clip.setText(AnnotatedString(code)); copied = true }) { Text(if (copied) tr("Copied") else tr("Copy")) }
                 }
                 TextButton(onClick = { dev.taskdesk.mobile.setup.openUrl(ctx, url) }) { Text(tr("Open Microsoft"), fontWeight = FontWeight.SemiBold) }
-                Text(tr("Finish signing in at Microsoft. Taskdesk continues automatically."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                Text(tr("Finish signing in at Microsoft. Dreamshift continues automatically."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
             }
         }
     }
@@ -668,7 +668,7 @@ internal fun GithubCodePanel(s: dev.taskdesk.mobile.api.GithubDevice?) {
                     TextButton(onClick = { clip.setText(AnnotatedString(code)); copied = true }) { Text(if (copied) tr("Copied") else tr("Copy")) }
                 }
                 TextButton(onClick = { dev.taskdesk.mobile.setup.openUrl(ctx, s.url.ifEmpty { "https://github.com/login/device" }) }) { Text(tr("Open github.com/login/device"), fontWeight = FontWeight.SemiBold) }
-                Text(tr("Finish signing in on GitHub. Taskdesk continues automatically."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                Text(tr("Finish signing in on GitHub. Dreamshift continues automatically."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
             }
         }
     }
@@ -680,7 +680,7 @@ internal fun GithubCodePanel(s: dev.taskdesk.mobile.api.GithubDevice?) {
 private fun SecretRow(s: LoginSecret, page: LoginsPage, busy: Boolean, offline: Boolean, ago: (String) -> String, onReplace: () -> Unit) {
     val bad = page.broken.any { it.id == "secret:${s.id}" } || s.check?.ok == false
     val gateway = ConnectorRules.isGateway(s)
-    CellRow(s.label, sub = if (gateway) tr("Taskdesk's own key to your connectors") else if (bad) ConnectorRules.sub(s, ago) else null, bad = bad && !gateway, mono = true) {
+    CellRow(s.label, sub = if (gateway) tr("Dreamshift's own key to your connectors") else if (bad) ConnectorRules.sub(s, ago) else null, bad = bad && !gateway, mono = true) {
         val ch = s.check
         when {
             bad -> IconCell(ConnectorRules.sub(s, ago), LineIcons.Warn, CellTone.BAD)

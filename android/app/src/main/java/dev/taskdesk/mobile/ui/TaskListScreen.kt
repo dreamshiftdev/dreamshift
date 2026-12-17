@@ -468,7 +468,7 @@ fun TaskListScreen(
                             }
                         }
                     } else {
-                    // First load (no list from Taskdesk yet): shadow rows in the shape of task rows.
+                    // First load (no list from Dreamshift yet): shadow rows in the shape of task rows.
                     if (!loaded && rows.isEmpty()) items(6, key = { "skeleton-$it" }) { i ->
                         TaskRowSkeleton(i)
                         HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
@@ -970,7 +970,7 @@ private fun SwipeRow(
             SwipeToDismissBoxValue.Settled -> null
         }
         if (a != null) act(t, a.first)
-        // The row snaps back; the Store takes it out of the list at once (hidden) until Taskdesk's list has the change.
+        // The row snaps back; the Store takes it out of the list at once (hidden) until Dreamshift's list has the change.
         false
     })
     Box {
@@ -1047,7 +1047,7 @@ internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.t
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // A handover offered to me: the handover mark instead of the status mark (web/takeover.ts offeredToMe).
-        // Bots draw their round Taskdesk avatar with on-Bot status in the same slot so titles start at the same point.
+        // Bots draw their round Dreamshift avatar with on-Bot status in the same slot so titles start at the same point.
         if (offerFrom != null) {
             StatusMark(StatusKind.HANDOVER, size = IconSize.chat)
         } else if (t.bot != null) {

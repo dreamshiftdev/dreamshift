@@ -29,7 +29,7 @@ object SettingsTree {
     val profile = Section("profile", "Profile settings", "")
     const val PROFILE_SUB = ""
 
-    val groups = listOf("Preferences", "AI agents", "Connections", "Taskdesk")
+    val groups = listOf("Preferences", "AI agents", "Connections", "Dreamshift")
 
     val sections = listOf(
         Section("behavior", "Chats", "Preferences"),
@@ -49,10 +49,10 @@ object SettingsTree {
         Section("browser", "Agent browser", "Connections"),
         Section("chats", "Messenger apps", "Connections"),
         Section("webhooks", "Webhooks", "Connections"),
-        Section("mac", "Your computer", "Taskdesk"),
-        Section("places", "Environments", "Taskdesk"),
-        Section("care", "Maintenance", "Taskdesk"),
-        Section("people", "Team", "Taskdesk"),
+        Section("mac", "Your computer", "Dreamshift"),
+        Section("places", "Environments", "Dreamshift"),
+        Section("care", "Maintenance", "Dreamshift"),
+        Section("people", "Team", "Dreamshift"),
     )
 
     /** Page ids of sections that were split or merged by domain (deep links, notifications, saved pages): the page that
@@ -196,7 +196,7 @@ object SettingsTree {
         )
     }
 
-    /** Settings › Maintenance (CarePage): updates and their settings first, then the care of Taskdesk itself. */
+    /** Settings › Maintenance (CarePage): updates and their settings first, then the care of Dreamshift itself. */
     object Care {
         const val UPDATES = "Updates"
         const val UPDATE_SETTINGS = "Update settings"
@@ -210,8 +210,8 @@ object SettingsTree {
         const val SHOW_FAILURES = "Show all failures"
         const val ADVANCED = "Advanced"
         const val REPAIR = "Repair failures at once"
-        const val REPORT_PROBLEMS = "Send problems to the Taskdesk team"
-        const val OFFER_REPORT = "Offer a report when Taskdesk hits an error"
+        const val REPORT_PROBLEMS = "Send problems to the Dreamshift team"
+        const val OFFER_REPORT = "Offer a report when Dreamshift hits an error"
         val groups = listOf(
             Group("", listOf(UPDATES)),
             Group(UPDATE_SETTINGS, emptyList()),
@@ -449,7 +449,7 @@ object SettingsTree {
         const val OWN_APP = "Your own GitHub App"
         const val SLUG = "App slug"
         const val CLIENT_ID = "Client ID"
-        const val BACK_TO_DEFAULT = "Back to Taskdesk Agents"
+        const val BACK_TO_DEFAULT = "Back to Dreamshift Agents"
         val groups = listOf(
             Group("", listOf(SIGNED_IN, APP, REPOSITORIES)),
             Group(USE_OWN, listOf(OWN_APP, SLUG, CLIENT_ID, BACK_TO_DEFAULT)),

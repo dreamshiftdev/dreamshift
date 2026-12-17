@@ -56,7 +56,7 @@ class NetLinksTest {
         assertEquals(Previews.Kind.PORT, Previews.kindOf("https://box.tailXXXX.ts.net:5173/", mesh))
         assertEquals(Previews.Kind.SERVER, Previews.kindOf("https://box.tailXXXX.ts.net/", mesh))
         assertEquals(Previews.Kind.TASK_FILE, Previews.kindOf("https://box.tailXXXX.ts.net/preview/abc/a.png", mesh))
-        // An old chat link to a *.ts.net page without the Taskdesk network context loads as it is.
+        // An old chat link to a *.ts.net page without the Dreamshift network context loads as it is.
         assertEquals(Previews.Kind.WEB, Previews.kindOf("https://box.tailXXXX.ts.net:5173/"))
         assertEquals("https://0123456789abcdef.share.taskdesk.invalid/app?x=1", Previews.resolve("taskdesk://netshare/0123456789abcdef/app?x=1"))
         assertEquals(Previews.ORIGIN + "/preview/abc/a.png", Previews.resolve("https://box.tailXXXX.ts.net/preview/abc/a.png", mesh))

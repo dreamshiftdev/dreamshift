@@ -3,14 +3,14 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- The Taskdesk network starts its node again when the phone changes networks (MeshNode). -->
+    <!-- The Dreamshift network starts its node again when the phone changes networks (MeshNode). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Voice messages and dictation (asked on the first tap on the mic). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Protected: every approval asks for fingerprint, face or the screen lock (secure/Keys.kt). -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
-    <!-- Pairing: a Taskdesk code is scanned in the app (ui/QrScanner.kt), asked on the pairing screen; the attach menu's
+    <!-- Pairing: a Dreamshift code is scanned in the app (ui/QrScanner.kt), asked on the pairing screen; the attach menu's
          Camera asks for it too (with CAMERA declared, Android refuses the camera app without it). -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -41,7 +41,7 @@
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:label="Taskdesk"
+        android:label="Dreamshift"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.Taskdesk"
@@ -63,7 +63,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="taskdesk" android:host="pair" />
             </intent-filter>
-            <!-- An invite link of the Taskdesk network (Settings › Environments › Taskdesk network › Add a phone, docs/mesh.md). -->
+            <!-- An invite link of the Dreamshift network (Settings › Environments › Dreamshift network › Add a phone, docs/mesh.md). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -119,11 +119,11 @@
         </activity>
 
 
-        <!-- Taskdesk's own vaults fill other apps and browsers (docs/passwords.md, "On the phone"): the autofill service,
+        <!-- Dreamshift's own vaults fill other apps and browsers (docs/passwords.md, "On the phone"): the autofill service,
              the Credential Manager provider (Android 14+) and the one screen both open, which asks for the approval. -->
         <service
             android:name=".autofill.TaskdeskAutofill"
-            android:label="Taskdesk"
+            android:label="Dreamshift"
             android:permission="android.permission.BIND_AUTOFILL_SERVICE"
             android:exported="true">
             <intent-filter>
@@ -133,7 +133,7 @@
         </service>
         <service
             android:name=".autofill.TaskdeskCredentials"
-            android:label="Taskdesk"
+            android:label="Dreamshift"
             android:icon="@mipmap/ic_launcher"
             android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE"
             android:exported="true"

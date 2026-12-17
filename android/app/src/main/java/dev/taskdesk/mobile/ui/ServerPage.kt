@@ -65,7 +65,7 @@ import java.util.Date
 
 /** What the Server row and page know of the server: its mode (server or a computer), version and updates. */
 data class ServerState(val version: VersionInfo? = null, val update: ServerUpdate? = null, val track: TrackReport? = null) {
-    /** A server (shared or not); a single computer's Taskdesk says `mac`. */
+    /** A server (shared or not); a single computer's Dreamshift says `mac`. */
     val isServer: Boolean get() = version?.mode == "server" || update != null
     val behind: VersionInfo.Behind? get() = update?.version?.behind ?: version?.behind
 }
@@ -323,7 +323,7 @@ internal fun LazyListScope.updatesBlock(up: ServerUpdates, offline: Boolean, fal
             enabled = !up.busy && !offline && u.pending != true && u.state != "updating" && (up.progress?.let { CareRules.ended(it) } ?: true),
         ) { if (up.canFollow) up.updateNow() else up.ask(mapOf("now" to true), tr("Update started. Working chats resume after the restart.")) }
     }
-    if (!u.installed) item { SetFoot(tr("Automatic updates are not set up on this server yet. Once as root on the server: sudo /opt/taskdesk-deploy/scripts/update-server.sh. After that every update goes through Taskdesk.")) }
+    if (!u.installed) item { SetFoot(tr("Automatic updates are not set up on this server yet. Once as root on the server: sudo /opt/taskdesk-deploy/scripts/update-server.sh. After that every update goes through Dreamshift.")) }
 }
 
 /** Update settings: automatic updates and the channel (an admin changes them), the versions of the server and this app. */
@@ -385,7 +385,7 @@ internal fun LazyListScope.updateSettingsBlock(up: ServerUpdates, offline: Boole
 
 /**
  * The network blocks at the end of Settings › Environments (DevicesScreen; the web's NetworkPage in web/Network.tsx, the
- * iPhone's NetworkSections), in the groups of web/settings.cases.json (SettingsTree.Places): the Taskdesk network (a
+ * iPhone's NetworkSections), in the groups of web/settings.cases.json (SettingsTree.Places): the Dreamshift network (a
  * one-time code for another phone, a QR code, or a computer, text to paste into the desktop app; only the person makes a
  * code; the code shows right below), the Connection (the server this phone is connected to: address, the saved servers
  * to switch, add or remove (web/servers.ts), how it is reached, Disconnect: the current one is removed, the next saved
@@ -417,7 +417,7 @@ class NetworkBlocks internal constructor(private val api: Api, private val scope
     }
 }
 
-/** The network blocks' state for this pairing: loads the server's kind and the Taskdesk network, and while a code is
+/** The network blocks' state for this pairing: loads the server's kind and the Dreamshift network, and while a code is
  *  shown reads the network again (a new device shows up on Environments once it joined; the code stays until Done). */
 @Composable
 fun rememberNetworkBlocks(api: Api, pairing: Pairing): NetworkBlocks {
@@ -438,7 +438,7 @@ internal fun LazyListScope.networkInvite(b: NetworkBlocks) {
     b.error?.let { e -> item { Text(e, color = LocalPalette.current.danger, modifier = Modifier.padding(16.dp)) } }
     b.join?.let { j ->
         val forPhone = j.kind == "phone"
-        item { Head(if (forPhone) tr("Scan it with the other phone's Taskdesk app") else tr("Paste it into the desktop app on the computer")) }
+        item { Head(if (forPhone) tr("Scan it with the other phone's Dreamshift app") else tr("Paste it into the desktop app on the computer")) }
         item {
             val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
             val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -446,7 +446,7 @@ internal fun LazyListScope.networkInvite(b: NetworkBlocks) {
                 if (forPhone) {
                     val qr = remember(j.code) { qrBitmap(j.code) }
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Image(qr.asImageBitmap(), tr("Invite link for the Taskdesk network"), Modifier.size(240.dp), filterQuality = FilterQuality.None)
+                        Image(qr.asImageBitmap(), tr("Invite link for the Dreamshift network"), Modifier.size(240.dp), filterQuality = FilterQuality.None)
                     }
                 } else {
                     Text(j.code, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 4)
@@ -509,14 +509,14 @@ internal fun NetworkDialogs(b: NetworkBlocks, me: Me?, onDisconnect: () -> Unit,
 
     if (b.disconnecting) AlertDialog(
         onDismissRequest = { b.disconnecting = false },
-        title = { Text(if (isServer) tr("Disconnect from the server?") else tr("Disconnect from Taskdesk?")) },
-        text = { Text(if (isServer) tr("Your chats stay on the server. Connect this phone again, or to another server, any time.") else tr("Your chats stay in Taskdesk. Connect this phone again, or to another server, any time.")) },
+        title = { Text(if (isServer) tr("Disconnect from the server?") else tr("Disconnect from Dreamshift?")) },
+        text = { Text(if (isServer) tr("Your chats stay on the server. Connect this phone again, or to another server, any time.") else tr("Your chats stay in Dreamshift. Connect this phone again, or to another server, any time.")) },
         confirmButton = { TextButton(onClick = { b.disconnecting = false; onDisconnect() }) { Text(tr("Disconnect"), color = p.danger) } },
         dismissButton = { TextButton(onClick = { b.disconnecting = false }) { Text(tr("Cancel")) } },
     )
 }
 
-/** A one-time code of the Taskdesk network on screen: for a phone (a QR code) or a computer (text), until when. */
+/** A one-time code of the Dreamshift network on screen: for a phone (a QR code) or a computer (text), until when. */
 internal data class MeshJoinCode(val kind: String, val code: String, val expires: java.time.Instant?)
 
 private fun waitLine(u: ServerUpdate): String {

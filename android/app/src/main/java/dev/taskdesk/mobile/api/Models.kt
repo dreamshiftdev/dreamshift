@@ -164,12 +164,12 @@ data class TaskItem(
 @Serializable data class Link(val label: String = "", val url: String = "")
 @Serializable data class Command(val label: String = "", val command: String = "", val cwd: String? = null, val secret: Boolean? = null, val where: String? = null)
 @Serializable data class Todo(val text: String = "", val done: Boolean? = null)
-/** An approval card's page; `expires` when the site's request ends, `expired` when Taskdesk saw it end (web/approval.ts). */
+/** An approval card's page; `expires` when the site's request ends, `expired` when Dreamshift saw it end (web/approval.ts). */
 @Serializable data class Approval(val url: String = "", val label: String? = null, val done: Double? = null, val expires: Double? = null, val expired: Double? = null) {
     /** The site's request ended: its page has nothing to approve any more (web `approvalGone`). */
     fun gone(nowMs: Double = System.currentTimeMillis().toDouble()): Boolean = done == null && (expired != null || (expires != null && expires <= nowMs))
 }
-/** "Taskdesk suggests" (merge, split, move, mac, budget, bug, …): any kind parses; the rest of its fields are read only
+/** "Dreamshift suggests" (merge, split, move, mac, budget, bug, …): any kind parses; the rest of its fields are read only
  *  where the app needs them. `report`: a bug offer's report id (proposal kind "bug"). */
 /** A card's tickbox: its label and whether it is ticked (the person's own tap, `card-tick`). */
 @Serializable data class CardTick(val label: String = "", val on: Boolean = true, val hint: String? = null)
@@ -224,7 +224,7 @@ data class ChatEvent(
     val context: String? = null,
     val options: List<Option>? = null,
     val answered: Boolean? = null,
-    /** The orchestrator answered it in the person's place, not the person: "Answered by Taskdesk". */
+    /** The orchestrator answered it in the person's place, not the person: "Answered by Dreamshift". */
     val byOrchestrator: Boolean? = null,
     val closed: String? = null,
     val deciding: Boolean? = null,
@@ -240,7 +240,7 @@ data class ChatEvent(
     val browser: String? = null,
     val approval: Approval? = null,
     val proposal: Proposal? = null,
-    /** A tickbox under a card's buttons (a blocked-site card's Report to Taskdesk, server/siteblock.ts). */
+    /** A tickbox under a card's buttons (a blocked-site card's Report to Dreamshift, server/siteblock.ts). */
     val tick: CardTick? = null,
     val nextSteps: List<NextStep>? = null,
     val todos: List<Todo>? = null,
@@ -273,11 +273,11 @@ data class ChatEvent(
     val mode: String? = null,
     val explain: Boolean? = null,
     val asks: Boolean? = null,
-    /** Taskdesk's note of a person's act (a merge): closes the done card like their message (web/dock.ts movesOn). */
+    /** Dreamshift's note of a person's act (a merge): closes the done card like their message (web/dock.ts movesOn). */
     val handover: Boolean? = null,
     val hidden: String? = null,
     val voice: VoiceMeta? = null,
-    /** Images and videos of a card (paths on the Taskdesk machine, read through /media?path=). */
+    /** Images and videos of a card (paths on the Dreamshift machine, read through /media?path=). */
     val media: List<String>? = null,
     /** The step list's tools (TaskCreate, TaskUpdate, TodoWrite) keep their input and result (server/mobile.ts
      *  slimEvents) for older apps; this one shows Task.plan. */
@@ -297,7 +297,7 @@ data class ChatEvent(
     val labelSub: LabelPart? = null,
     val icon: String? = null,
     val source: ToolSource? = null,
-    /** Status lines, errors and Taskdesk's messages in the person's place (web/noteitem.ts; Notes.kt): `labelKey` +
+    /** Status lines, errors and Dreamshift's messages in the person's place (web/noteitem.ts; Notes.kt): `labelKey` +
      *  `labelVars` above, `labelSubs` vars that are lines of their own (translated first), `icon` above and `tone`
      *  (info, retry, warn, danger: a warning and an error never fold). */
     val labelSubs: Map<String, NotePart>? = null,
@@ -425,7 +425,7 @@ data class ChatEvent(
     }
 }
 
-/** GET /api/mesh: is the Taskdesk network on, and the person's devices on it (server/mesh.ts). */
+/** GET /api/mesh: is the Dreamshift network on, and the person's devices on it (server/mesh.ts). */
 @Serializable data class MeshPage(val on: Boolean = false, val devices: List<MeshDevice> = emptyList())
 /** `place`: the place id when the server found this device to be the person's computer running tasks (shown once, as that place; DeviceGroups.kt). */
 @Serializable data class MeshDevice(val id: String = "", val name: String = "", val ip: String? = null, val online: Boolean = false, val lastSeen: String? = null, val place: String? = null, val kind: String? = null, val self: Boolean? = null)
@@ -871,7 +871,7 @@ data class ChatEvent(
 @Serializable data class Switch(val on: Boolean = false)
 @Serializable data class NameReply(val name: String = "")
 
-/** Bug reports to the Taskdesk team (GET /api/bug-reports, routes/reports.ts): the person's sent ones and their switches. */
+/** Bug reports to the Dreamshift team (GET /api/bug-reports, routes/reports.ts): the person's sent ones and their switches. */
 @Serializable data class BugReportsPage(
     val sending: Boolean = true,
     val offers: Boolean = true,
@@ -981,11 +981,11 @@ data class ChatEvent(
     val mismatch: Boolean get() = state == "mismatch"
 }
 
-/** GET /api/version (server/serverversion.ts): the code this Taskdesk runs and how far it is behind its channel. */
+/** GET /api/version (server/serverversion.ts): the code this Dreamshift runs and how far it is behind its channel. */
 @Serializable data class VersionInfo(
     val mode: String? = null,
     val channel: String? = null,
-    /** The Taskdesk version (package.json), the same name on every platform (docs/RELEASING.md, "Version names"). */
+    /** The Dreamshift version (package.json), the same name on every platform (docs/RELEASING.md, "Version names"). */
     val version: String? = null,
     val commit: String? = null,
     val at: Double? = null,
