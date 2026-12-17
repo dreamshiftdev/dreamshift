@@ -99,6 +99,20 @@ export function tailnetAddresses(ifaces = os.networkInterfaces()) {
   return out
 }
 
+/** Which keys a local connector would start with now (a hash, in memory only), or null when one cannot be read: Taskdesk
+ *  may be restarting, and the running server has its key. */
+function keyStamp(store, c) {
+  const h = crypto.createHash('sha256')
+  const own = path.resolve(store.dir) === path.resolve(CONFIG_DIR)
+  for (const n of secretsOf(c)) {
+    // The gateway's own folder keeps its keys in the person's vault; GITHUB_APP_TOKEN and other folders go through store.secret.
+    const v = own && n !== APP_TOKEN_KEY ? getSecret(n) : store.secret(n)
+    if (v === null) return null
+    h.update(JSON.stringify([n, v]))
+  }
+  return h.digest('hex')
+}
+
 const isOAuth = c => (c.type === 'http' || c.type === 'sse') && !secretsOf(c).length
 /**
  * An open server (it answered without a sign-in when it was added: Context7, Exa) goes without one, unless the person
@@ -941,10 +955,12 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
       // it (it may hold the token in memory); a new sign-in starts a fresh one too.
       const g = signinState(name, c, { dir: store.dir })
       const key = `${JSON.stringify(c)}${g ? `|${g.signedIn}` : ''}`
-      if (locals.get(id)?.key !== key) {
-        locals.get(id)?.l.stop()
+      const keys = keyStamp(store, c)
+      const had = locals.get(id)
+      if (had?.key !== key || (keys !== null && had.keys !== keys)) {
+        had?.l.stop()
         // `taskdesk run` with this person's folder: their connectors.json and keys, nobody else's.
-        locals.set(id, { key, l: new Local(name, [...runCommand(), name], { ...process.env, TASKDESK_KIT_HOME: store.dir }, idleMs) })
+        locals.set(id, { key, keys, l: new Local(name, [...runCommand(), name], { ...process.env, TASKDESK_KIT_HOME: store.dir }, idleMs) })
       }
       if (keep) {
         let one = null

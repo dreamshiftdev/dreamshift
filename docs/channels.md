@@ -116,6 +116,7 @@ Now write to the bot in its direct message. Write there, not in a server channel
 - "typing…" while the agent works, and the agent reacts to your message with an emoji.
 - Commands: `/new` starts a fresh chat, `/stop` stops the agent, `/help` lists them (slash commands, or the same words as a plain message).
 - What you type in the Taskdesk app in the assistant's chat also shows in Discord ("💻 In Taskdesk: …").
+- Messages you send while Taskdesk is off, asleep or offline reach the agent once it is back, in the order you sent them. Messages more than 24 hours old do not run, and the bot says so. Slash commands and buttons work only while Taskdesk is connected; write `new` or `stop` as a plain message instead.
 
 ### Who may write
 

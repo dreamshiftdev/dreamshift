@@ -391,6 +391,9 @@ data class ChatEvent(
     val qa: List<CardQuestion>? = null,
 )
 
+@Serializable data class StackSnapshot(val id: String? = null, val title: String? = null, val cards: List<StackCard> = emptyList(), val closed: String? = null)
+@Serializable data class StackActionReply(val ok: Boolean? = null, val error: String? = null, val kind: String? = null, val card: StackCard? = null, val stack: StackSnapshot? = null)
+
 /** A folder for a new task (GET /api/folders). */
 @Serializable data class Folder(val path: String = "", val recent: Boolean = false) {
     val name: String get() = path.trimEnd('/').substringAfterLast('/')
@@ -829,6 +832,8 @@ data class ChatEvent(
 
 /** A saved attachment (POST /api/upload) and a saved voice recording (POST /api/voice). */
 @Serializable data class Upload(val path: String = "", val name: String = "", val size: Long = 0)
+
+@Serializable data class ArchiveCounts(val total: Int? = null, val mine: Int? = null)
 
 /** One page of the archive (GET /api/tasks/archive, server/tasklist.ts): newest first; `next` null at the end. */
 @Serializable data class ArchivePage(val tasks: List<TaskItem> = emptyList(), val next: String? = null)

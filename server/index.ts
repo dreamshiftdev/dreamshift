@@ -33,7 +33,7 @@ import { WebSocketServer } from 'ws';
 import { recover, startTimers, handleMcp, drain, nameJobs, careSweep } from './runner.ts';
 import { startGithubRefresh } from './github.ts';
 import { handleVaultMcp } from './vaultmcp.ts';
-import { handleEngineMcp } from './enginemcp.ts';
+import { engineSafeAnswer, handleEngineMcp } from './enginemcp.ts';
 import { runMigrations } from './migrate.ts';
 import { DATA_DIR, broadcast, getEvents, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
 import { hiddenRow } from '../shared/items/hiddenrows.ts';
@@ -450,7 +450,8 @@ const onRequest: http.RequestListener = (req, res) => {
  *  Null: only notifications (HTTP 202). Also what an agent on the person's computer sends over the channel. */
 async function dispatchMcp(taskId: string, connector: string, body: unknown, vault = false): Promise<unknown> {
   const batch = Array.isArray(body) ? (body as Parameters<typeof handleMcp>[1][]) : [body as Parameters<typeof handleMcp>[1]];
-  const out = (await Promise.all(batch.map((m) => (vault ? handleVaultMcp(taskId, connector, m) : connector ? handleEngineMcp(taskId, connector, m) : handleMcp(taskId, m))))).filter((r) => r !== null);
+  // engineSafeAnswer: a tool schema Gemini refuses would fail every turn of an Antigravity task (enginemcp.ts).
+  const out = (await Promise.all(batch.map(async (m) => engineSafeAnswer(m, await (vault ? handleVaultMcp(taskId, connector, m) : connector ? handleEngineMcp(taskId, connector, m) : handleMcp(taskId, m)))))).filter((r) => r !== null);
   return out.length ? (Array.isArray(body) ? out : out[0]) : null;
 }
 setMcpDispatch((taskId, connector, body) => dispatchMcp(taskId, connector, body));

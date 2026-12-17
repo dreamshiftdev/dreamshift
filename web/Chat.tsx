@@ -33,7 +33,7 @@ import { pickName, splitPicks, type PickedShown } from "./picker.ts";
 import { ArtifactCards, artifactsIn, isArtifact, PICK_NOTE_EVENT, PICKED_EVENT, type PickedDetail, type PickNoteDetail } from "./Artifact.tsx";
 import { SHOT_EVENT, type ShotDetail } from "./shot.ts";
 import { I } from "./icons.tsx";
-import { Badge, Button, Chip, Dialog, IconButton, Kbd, Select } from "./ui.tsx";
+import { Badge, Button, Chip, Dialog, Dot, IconButton, Kbd, Select } from "./ui.tsx";
 import { ChatSkeleton } from "./skeletons.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
@@ -79,7 +79,7 @@ import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, excerptOfEvent, sour
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
 const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, action) ? tip : onlyText(task, action));
 
-import { foldItems, toItems, turnFilesOf, type ChatItem, type Ev, type Item } from "./chatitems.ts";
+import { foldItems, groupFileOverlaps, toItems, turnFilesOf, type ChatItem, type Ev, type Item } from "./chatitems.ts";
 import { filesChangedLabel, foldLabel, type ChatSteps } from "./turnfold.ts";
 import { ToolGroup } from "./ToolSteps.tsx";
 import type { Action as NoticeAction } from "../shared/contracts/chatitem.gen.ts";
@@ -770,7 +770,7 @@ export function AskCard({
             o.kind === "remind" ? null : (
               <Fragment key={o.label + i}>
                 <div className={`past-opt${answer?.picked.includes(i) ? " picked" : ""}`}>
-                  {answer?.picked.includes(i) ? <I.check /> : <span className="past-dot" />}
+                  {answer?.picked.includes(i) ? <I.check /> : <Dot size="sm" />}
                   <span>{o.label}</span>
                 </div>
                 <QuestionThread qa={ev.qa} option={i} />
@@ -933,7 +933,7 @@ export function DoneCard({ ev, answer }: { ev: Ev<"done">; answer?: DoneAnswer }
           {steps.map((c, i) => (
             <Fragment key={c.label + i}>
               <div className={`past-opt${picked.includes(i) ? " picked" : ""}`}>
-                {picked.includes(i) ? <I.check /> : <span className="past-dot" />}
+                {picked.includes(i) ? <I.check /> : <Dot size="sm" />}
                 <span>
                   {c.label}
                   {c.kind === "new" && <span className="past-kind"> · {tr("new chat")}</span>}
@@ -1089,7 +1089,7 @@ function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; o
   return <ActivityLine ev={ev} onOpenTask={onOpenTask} />;
 }
 
-function ActivityLine({ ev, onOpenTask }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void }) {
+function ActivityLine({ ev, onOpenTask, details = false }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void; details?: boolean }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   // The server's item (web/activityitem.ts); an event it sent before it had one gets it here.
@@ -1098,8 +1098,8 @@ function ActivityLine({ ev, onOpenTask }: { ev: Ev<"activity">; onOpenTask?: (id
   const t = (k: string, v?: Record<string, string>) => tr(k, v);
   const text = it.labelKey ? partText({ key: it.labelKey, vars: it.labelVars, subs: it.labelSubs }, t) : serverText(ev.text);
   const who = it.whoKey ? tr(it.whoKey, it.whoVars) : ev.who && serverText(ev.who);
-  const [textRef, over] = useLineOverflow(`${text}|${who ?? ""}|${ev.ref?.title ?? ""}`, !open);
-  const expandable = over || open;
+  const [textRef, over] = useLineOverflow(`${text}|${who ?? ""}|${ev.ref?.title ?? ""}`, !open && !details);
+  const expandable = !details && (over || open);
   const content = (
     <>
       <span className="act-ico" aria-hidden><Icon /></span>
@@ -1122,7 +1122,7 @@ function ActivityLine({ ev, onOpenTask }: { ev: Ev<"activity">; onOpenTask?: (id
   );
   if (!expandable) {
     return (
-      <div className="act-row" data-act={ev.act}>
+      <div className={`act-row${details ? " open" : ""}`} data-act={ev.act}>
         {content}
       </div>
     );
@@ -1143,6 +1143,21 @@ function ActivityLine({ ev, onOpenTask }: { ev: Ev<"activity">; onOpenTask?: (id
         {content}
         <span className="chev" aria-hidden><I.chevron /></span>
       </CollapsibleTrigger>
+    </Collapsible>
+  );
+}
+
+function FileOverlapGroup({ alerts, onOpenTask }: { alerts: Ev<"activity">[]; onOpenTask?: (id: string) => boolean | void }) {
+  const tr = useT();
+  return (
+    <Collapsible className="tgroup turn-fold file-overlap-group">
+      <CollapsibleTrigger className="tgroup-line">
+        <span>{tr("File overlap")}</span>
+        <span className="chev"><I.chevron /></span>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="tgroup-body turn-fold-body">
+        {alerts.map((ev) => <ActivityLine key={ev.id} ev={ev} onOpenTask={onOpenTask} details />)}
+      </CollapsibleContent>
     </Collapsible>
   );
 }
@@ -2812,7 +2827,7 @@ export function Chat(props: {
   };
   /** `after`: a row that belongs under an agent text (its turn's "N files changed"), before the text's Archive button. */
   const renderItem = (it: ChatItem, after?: ReactNode): ReactNode => {
-  if (it.type === "turn") return <TurnFold key={it.id} turn={it} taskId={task.id} setupSession={props.setupSession}>{(inner) => inner.map((x) => renderItem(x))}</TurnFold>;
+  if (it.type === "turn") return <TurnFold key={it.id} turn={it} taskId={task.id} setupSession={props.setupSession}>{(inner) => groupFileOverlaps(inner).map((x) => renderItem(x))}</TurnFold>;
   if (it.type === "tools")
     return (
       <ToolGroup
@@ -2821,6 +2836,7 @@ export function Chat(props: {
         live={task.busy && it === lastItem}
       />
     );
+  if (it.overlaps) return <FileOverlapGroup key={it.ev.id} alerts={it.overlaps} onOpenTask={props.onOpenTask ? stable.onOpenTask : undefined} />;
   const ev = it.ev;
   switch (ev.kind) {
     case "user":
@@ -2874,11 +2890,6 @@ export function Chat(props: {
           <UiButton type="button" variant="link" size="sm" className="msg-replies" onClick={() => stable.scrollToEvent(replies[ev.id][0])} data-tip={tr("Show the agent's answer")}>
             {replies[ev.id].length === 1 ? tr("1 reply") : tr("{n} replies", { n: replies[ev.id].length })}
           </UiButton>
-        )}
-        {ev.local && !ev.sendState && (
-          <div className="msg-actions show">
-            <span className="msg-queued" data-tip={tr("Shown now; it reaches the server in the background")}>{tr("Sending")}</span>
-          </div>
         )}
         {ev.local && ev.sendState === "failed" && (
           <div className="msg-actions show msg-unsent" role="status">
@@ -3051,9 +3062,10 @@ export function Chat(props: {
     </>
   );
 
+  const showGoal = !embedded && graph.goal && !graph.hidden;
   return (
     <EmbeddedChat.Provider value={embedded}>
-    <div className={`chat${embedded ? " chat-embedded" : ""}`} {...files.dropProps}>
+    <div className={`chat${embedded ? " chat-embedded" : ""}${showGoal ? " chat-with-goal" : ""}`} {...files.dropProps}>
       {rewindAt !== null && (
         <RewindDialog
           task={task}
@@ -3082,7 +3094,7 @@ export function Chat(props: {
             aria-expanded={props.botDetailsExpanded}
             aria-controls={props.botDetailsExpanded ? `bot-details-${task.id}` : undefined}
             tip={tr("Bot details")}>
-            <span className="title-face title-bot"><BotFace size={30} state={expression(task)} alert={botAlertOf(task)} face={titleBot.face} rowHover /></span>
+            <span className="title-face title-bot"><BotFace size={28} state={expression(task)} alert={botAlertOf(task)} face={titleBot.face} rowHover /></span>
             <span className="bot-title-name">{titleBot.name}</span>
             <I.chevronDown />
           </Button>
@@ -3111,24 +3123,24 @@ export function Chat(props: {
               variant="ghost"
               className={`title-btn${titleOpen ? " open" : ""}`}
               onClick={() => (props.onBack ? setTitleOpen((v) => !v) : canDo(task, "rename") && setRenaming(true))}
-              tip={tipFor(task, "rename", tr("Rename"))}
+              tip={tipFor(task, "rename", `${tr("Rename")} · ⌥R`)}
             >
-              {task.channel === "whatsapp" && <span className="title-face"><BotFace face="g:smile:green" /></span>}
-              {task.channel === "inbox" && task.title === "Inbox manager" && <span className="title-face"><BotFace face="g:inbox:blue" /></span>}
-              {!task.channel && task.bot && <span className="title-face title-bot"><BotFace size={34} state={expression(task)} alert={botAlertOf(task)} face={task.bot.face} /></span>}
+              {task.channel === "whatsapp" && <span className="title-face"><BotFace size={28} state={expression(task)} alert={botAlertOf(task)} face={task.bot?.face || "g:smile"} /></span>}
+              {task.channel === "inbox" && task.title === "Inbox manager" && <span className="title-face"><BotFace size={28} state={expression(task)} alert={botAlertOf(task)} face={task.bot?.face || "g:smile"} /></span>}
+              {!task.channel && task.bot && <span className="title-face title-bot"><BotFace size={28} state={expression(task)} alert={botAlertOf(task)} face={task.bot.face} /></span>}
               {task.channel === "whatsapp" ? tr("Personal Assistant") : task.channel === "inbox" && task.title === "Inbox manager" ? tr("Inbox manager") : botTitleText(serverText(task.title), task.bot)}
             </Button>
           )}
           {(() => {
             const nl = task.heavyWait ? nowLine(task) : null; // the plain Now line is not shown in the header
             return nl && (
-              <span className={`now-chip ${task.heavyWait ? "heavy-wait" : ""}`} title={nl.title ?? nl.text}>
-                <i className="now-dot" />
+              <Badge className="now-chip" title={nl.title ?? nl.text}>
+                <Dot size="sm" />
                 <span className="chip-text">
                   {nl.text}
                   {nl.of ? ` · ${tr("step {n} of {of}", { n: nl.step ?? "", of: nl.of })}` : ""}
                 </span>
-              </span>
+              </Badge>
             );
           })()}
           {task.placeWait && (
@@ -3234,13 +3246,13 @@ export function Chat(props: {
                   ]
                 : []),
               ...(props.onExport ? [{ icon: I.download, label: tr("Export as Markdown"), keys: "M", run: props.onExport }] : []),
-              { icon: I.pencil, label: tr("Rename"), run: () => setRenaming(true), off: !canDo(task, "rename") },
+              { icon: I.pencil, label: tr("Rename"), keys: "⌥R", run: () => setRenaming(true), off: !canDo(task, "rename") },
             ]}
           />
         </div>
       </header>}
       {handoverOpen && <TaskHandoverDialog task={task} onClose={() => setHandoverOpen(false)} />}
-      {!embedded && <ChatGraph graph={graph} />}
+      {showGoal && <ChatGraph key={task.id} task={task} graph={graph} />}
       {!embedded && (typeof props.top === "function" ? props.top() : props.top)}
 
       <div className="chat-row">

@@ -29,8 +29,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -245,24 +243,24 @@ fun BotSheet(
                             SheetGroup {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.semantics { contentDescription = tr("Owner") }) {
                                     e.ownerChoices().forEach { id ->
-                                        FilterChip(selected = e.owner == id, onClick = { edit = e.copy(owner = id) }, label = { Text(nameOf(id)) },
-                                            modifier = Modifier.semantics { role = Role.RadioButton })
+                                        Chip(on = e.owner == id, onClick = { edit = e.copy(owner = id) }, label = nameOf(id),
+                                            role = Role.RadioButton)
                                     }
                                 }
                                 if (e.offers && e.owner != task.owner) {
                                     Text(tr("Also change where questions go to?"), style = MaterialTheme.typography.labelLarge, color = p.inkMuted)
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        FilterChip(
-                                            selected = e.routeQuestions == "owner",
+                                        Chip(
+                                            on = e.routeQuestions == "owner",
                                             onClick = { edit = e.copy(routeQuestions = "owner") },
-                                            label = { Text(tr("Send to {name}", "name" to nameOf(e.owner))) },
-                                            modifier = Modifier.semantics { role = Role.RadioButton },
+                                            label = tr("Send to {name}", "name" to nameOf(e.owner)),
+                                            role = Role.RadioButton,
                                         )
-                                        FilterChip(
-                                            selected = e.routeQuestions == "keep",
+                                        Chip(
+                                            on = e.routeQuestions == "keep",
                                             onClick = { edit = e.copy(routeQuestions = "keep") },
-                                            label = { Text(tr("Keep current")) },
-                                            modifier = Modifier.semantics { role = Role.RadioButton },
+                                            label = tr("Keep current"),
+                                            role = Role.RadioButton,
                                         )
                                     }
                                 }
@@ -317,7 +315,7 @@ private fun Suggested(value: String, onValue: (String) -> Unit, label: String, h
     val shown = BotRules.suggest(all, value)
     if (shown.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         shown.forEach { s ->
-            SuggestionChip(onClick = { onValue(s) }, label = { Text(BotRules.suggestionLabel(s)) },
+            ActionChip(BotRules.suggestionLabel(s), onClick = { onValue(s) },
                 modifier = Modifier.semantics { contentDescription = tr("Use “{name}”", "name" to BotRules.suggestionLabel(s)) })
         }
     }
@@ -329,17 +327,17 @@ private fun Suggested(value: String, onValue: (String) -> Unit, label: String, h
 private fun Team(e: BotRules.Edit, people: Map<String, PersonItem>, nameOf: (String?) -> String, onEdit: (BotRules.Edit) -> Unit) {
     val p = LocalPalette.current
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.semantics { contentDescription = tr("People") }) {
-        FilterChip(selected = true, onClick = {}, enabled = false, label = { Text(tr("{name} · owner", "name" to nameOf(e.taskOwner))) })
+        Chip(on = true, onClick = {}, enabled = false, label = tr("{name} · owner", "name" to nameOf(e.taskOwner)))
         people.values.filter { it.id != e.taskOwner }.sortedBy { it.name.lowercase() }.forEach { person ->
-            FilterChip(selected = person.id in e.team, onClick = { onEdit(e.flip(person.id)) }, label = { Text(person.name) })
+            Chip(on = person.id in e.team, onClick = { onEdit(e.flip(person.id)) }, label = person.name)
         }
     }
     if (e.team.isEmpty()) return
     Text(tr("When it needs someone"), style = MaterialTheme.typography.labelLarge, color = p.inkMuted)
     var open by remember { mutableStateOf(false) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.semantics { contentDescription = tr("Who it asks") }) {
-        FilterChip(selected = e.notify == "manager", onClick = { onEdit(e.copy(notify = "manager")) }, label = { Text(tr("Ask the manager")) },
-            modifier = Modifier.semantics { role = Role.RadioButton })
+        Chip(on = e.notify == "manager", onClick = { onEdit(e.copy(notify = "manager")) }, label = tr("Ask the manager"),
+            role = Role.RadioButton)
         Box {
             OutlinedButton(onClick = { open = true }, enabled = e.notify == "manager", contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 modifier = Modifier.semantics { contentDescription = tr("Manager") + ": " + nameOf(e.manager.ifEmpty { e.taskOwner }) }) {
@@ -350,8 +348,8 @@ private fun Team(e: BotRules.Edit, people: Map<String, PersonItem>, nameOf: (Str
                 e.ownerChoices().forEach { id -> DropdownMenuItem(text = { Text(nameOf(id)) }, onClick = { open = false; onEdit(e.copy(manager = id)) }) }
             }
         }
-        FilterChip(selected = e.notify == "team", onClick = { onEdit(e.copy(notify = "team")) }, label = { Text(tr("Ask everyone")) },
-            modifier = Modifier.semantics { role = Role.RadioButton })
+        Chip(on = e.notify == "team", onClick = { onEdit(e.copy(notify = "team")) }, label = tr("Ask everyone"),
+            role = Role.RadioButton)
     }
 }
 

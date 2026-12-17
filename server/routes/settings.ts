@@ -1,3 +1,6 @@
+import { projectChange } from '../projectchange.ts';
+import { can } from '../authz.ts';
+import { getTask } from '../store.ts';
 import { baseIdOf } from '../providers.ts';
 import { addProjectFile, projectFileList, PROJECT_FILE_BYTES, removeProjectFile } from '../projectfiles.ts';
 import { sidebarOf } from '../../web/sidesort.ts';
@@ -115,6 +118,17 @@ export function register(router: Router) {
       if (body.sort !== 'list' && body.sort !== 'folders') return json(res, 400, { error: 'sort must be list or folders' });
       const sidebar = getSettings(ctx.person).sidebar;
       return json(res, 200, saveSettings({ sidebar: sidebarOf({ ...sidebar, sort: body.sort }) }, ctx.person).sidebar);
+    }
+    if (parts[1] === 'projects' && parts[2] === 'change' && parts.length === 3 && method === 'POST') {
+      const body = await readBody(req);
+      if (body.action === 'move') {
+        const task = typeof body.task === 'string' && getTask(body.task);
+        if (!task || !can(ctx, task, 'read')) return json(res, 404, { error: 'Chat not found.' });
+      }
+      const result = projectChange(getSettings(ctx.person).sidebar, body);
+      if ('error' in result) return json(res, 400, result);
+      const sidebar = saveSettings({ sidebar: result.sidebar }, ctx.person).sidebar;
+      return json(res, 200, { sidebar, id: result.id });
     }
     if (parts[1] === 'projects' && parts[3] === 'files' && parts.length === 4) {
       const id = parts[2];
