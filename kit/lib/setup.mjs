@@ -15,7 +15,7 @@ import { rotationOn } from './context.mjs'
 import { cronFor, doctorLine as partnerLine, partnerConfig, validMinutes } from './partner.mjs'
 import { applyCoordinator, coordinatorSkills, restoreSkill, takeOverSkills } from './coordinator.mjs'
 import { agentStatus as launchdStatus, installAgent } from './launchd.mjs'
-import { BIN, CONFIG_DIR, HOME, KIT, UPDATING, has, readJson, tryRun, writeJson } from './util.mjs'
+import { BIN, CONFIG_DIR, HOME, KIT, UPDATING, has, readJson, readOwnJson, tryRun, writeJson } from './util.mjs'
 import { availableProfiles, missingNote, profileDir, profileJson, profileRoots } from './profiles.mjs'
 
 const CONFIG = path.join(CONFIG_DIR, 'config.json')
@@ -28,7 +28,7 @@ const LOG = path.join(HOME, 'Library', 'Logs', 'taskdesk-sync.log')
 const WATCH_LOG = path.join(HOME, 'Library', 'Logs', 'taskdesk-watch.log')
 
 export const loadConfig = () => {
-  const c = readJson(CONFIG, {}) ?? {}
+  const c = readOwnJson(CONFIG, {}) ?? {}
   return { ...c, profiles: Array.isArray(c.profiles) ? c.profiles : [], strict: c.strict ?? false }
 }
 export { availableProfiles }

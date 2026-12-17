@@ -49,6 +49,29 @@ export function readJson(file, fallback) {
   }
 }
 
+/**
+ * Reads a JSON file this kit writes, from a step that writes it back. A missing file is the fallback; a file that
+ * exists but does not parse throws, so a typo cannot turn "empty" into "overwrite": the person's profiles, extra
+ * profile folders, strict mode and the rest stay in the file until they correct it (#4495).
+ */
+export function readOwnJson(file, fallback, { then = 'run: taskdesk setup' } = {}) {
+  let text
+  try {
+    text = fs.readFileSync(file, 'utf8')
+  } catch (err) {
+    if (err.code === 'ENOENT') return fallback
+    throw err
+  }
+  try {
+    return JSON.parse(text)
+  } catch (err) {
+    const pos = /position (\d+)/.exec(err.message)
+    const where = pos ? ` (line ${text.slice(0, Number(pos[1])).split('\n').length})` : ''
+    const shown = file.startsWith(`${HOME}${path.sep}`) ? `~/${path.relative(HOME, file)}` : file
+    throw new Error(`${shown} is not valid JSON${where}, so Taskdesk left it as it is. Correct the file, then ${then}`)
+  }
+}
+
 /** Writes atomically (temp file + rename), mode 600 unless told otherwise. */
 export function writeJson(file, data, { indent = 2, mode = 0o600 } = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
