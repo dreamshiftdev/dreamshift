@@ -12,7 +12,7 @@ import os from 'node:os';
 import { activity } from './activity.ts';
 import { noteToolCall } from './toolcalls.ts';
 import { getPlace, isMacPlace, isRemote, listPlaces } from './places.ts';
-import { fileTarget, localBrowserUrlFor } from './localbrowser.ts';
+import { fileTarget, localBrowserUrlFor, refuseSecret } from './localbrowser.ts';
 import { widgetLocalBrowser } from './widgetpage.ts';
 import { createShare, deleteShare, shareDeepLink, sharePath } from './meshshare.ts';
 import { getProvider } from './providers.ts';
@@ -1899,6 +1899,8 @@ export async function fileLocalBrowserUrl(taskId: string, file: string): Promise
   let local = file.replace(/^file:\/\//, '');
   if (isRemote(place) || isMacPlace(place)) {
     if (!path.isAbsolute(local)) throw new Error('This chat runs on another computer: give the absolute path of one file (HTML, PDF, image, Markdown); folders cannot be shown from there.');
+    // Before the copy: its name starts with a stamp, which hides a name like `.npmrc`.
+    refuseSecret(path.basename(local));
     const [got] = await placeMedia(taskId, [local]);
     if (!got || got === local) throw new Error(`Could not copy ${local} from ${place.name}. Show it with a URL instead.`);
     local = got;

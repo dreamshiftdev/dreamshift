@@ -12,8 +12,10 @@ const homes = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'td-mpvt-hom
 process.env.TASKDESK_DATA = data;
 process.env.TASKDESK_PEOPLE_HOME = homes;
 for (const u of ['td-ann', 'td-bob']) fs.mkdirSync(path.join(homes, u));
+// Cleo's home belongs to another Linux user than the service, as on a real shared server (root's /usr stands in for it).
+fs.symlinkSync('/usr', path.join(homes, 'td-cleo'));
 const person = (id: string) => ({ id, name: id, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin: false, git: { name: id, email: `${id}@example.com` }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' });
-fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('ann'), person('bob')] }));
+fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('ann'), person('bob'), person('cleo')] }));
 const work = path.join(homes, 'td-ann', 'work');
 fs.mkdirSync(work);
 fs.writeFileSync(path.join(work, 'page.html'), '<html><body>hi</body></html>');
@@ -28,7 +30,9 @@ console.error = () => {};
 reloadPeople();
 console.error = orig;
 const { createTask } = await import('./store.ts');
-const { localBrowserUrlFor } = await import('./localbrowser.ts');
+const { localBrowserUrlFor, resolveLocalBrowser } = await import('./localbrowser.ts');
+const { setMacPlaces } = await import('./places.ts');
+const { fileLocalBrowserUrl } = await import('./tools.ts');
 const { mobileHandler, mobileTokenFor } = await import('./mobile.ts');
 after(() => {
   // The data folder stays (the store may still write into it at exit), as in the other store tests.
@@ -92,4 +96,26 @@ test("a teammate sees only the files the agent opened, never the rest of the own
   } finally {
     server.close();
   }
+});
+
+test("shared server: a file from the owner's computer opens; a hidden one and another chat's copy do not", async () => {
+  const copy = (taskId: string, f: string) => path.join(data, 'uploads', 'places', taskId, `x-${path.basename(f)}`);
+  setMacPlaces({
+    id: 'my-mac',
+    place: () => ({ id: 'my-mac', name: 'MacBook', mac: true }),
+    // As fetchMacFiles does: the service writes the copy.
+    fetch: async (_person: string | null, files: string[], taskId: string) =>
+      files.map((f) => {
+        fs.mkdirSync(path.dirname(copy(taskId, f)), { recursive: true });
+        fs.writeFileSync(copy(taskId, f), '<h1>Report</h1>');
+        return copy(taskId, f);
+      }),
+  } as never);
+  const chat = () => createTask({ prompt: 'p', cwd: '/site', model: 'sonnet', owner: 'cleo', place: 'my-mac' });
+  const task = chat();
+  const r = resolveLocalBrowser(await fileLocalBrowserUrl(task.id, '/site/report.html'));
+  assert.equal(r.kind, 'file');
+  if (r.kind === 'file') fs.closeSync(r.fd);
+  await assert.rejects(fileLocalBrowserUrl(task.id, '/.npmrc'), /hidden or secret/);
+  assert.throws(() => localBrowserUrlFor(chat(), copy(task.id, 'report.html')), /does not exist/);
 });
