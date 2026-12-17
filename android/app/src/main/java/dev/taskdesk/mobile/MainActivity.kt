@@ -536,6 +536,9 @@ class MainActivity : ComponentActivity() {
                                 vault = if (pairing!!.isDemo) null else store.vault,
                                 onGithub = if (pairing!!.isDemo) null else ({ subpage.value = null; dev.taskdesk.mobile.ui.SettingsNav.page = "connector-github" }),
                             ) { subpage.value = null }
+                            else if (sub == "keys") dev.taskdesk.mobile.ui.SecretsPage(
+                                { path, method, body -> Api(pairing!!).call(path, method, body) }, offline,
+                            ) { subpage.value = null }
                             else dev.taskdesk.mobile.ui.ProtectedScreen(store.vault, isServer = macPage?.side == "server" || me?.multiplayer == true, offline = offline) { subpage.value = null }
                         }
                         // "Share to…": what another app shared, for New task or any session I may write into (like
@@ -1059,6 +1062,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         // `am start … --ez demo true --es open devices` (CI screenshots): the in-app demo, straight to Settings › Environments.
+        if (intent?.getBooleanExtra("demoLists", false) == true) Demo.lists = true
         if (intent?.getBooleanExtra("demo", false) == true && store.pairing.value == null) store.tryDemo()
         // A connector's sign-in page is done (server googlesignin.ts / oauthcallback: taskdesk://logins?connectorLogin=…&ok=1
         // or &error=…): bringing the app back closed the in-app tab; the Connectors page says how it went.
@@ -1094,6 +1098,9 @@ class MainActivity : ComponentActivity() {
             "clipboard" -> intent?.getStringExtra(EXTRA_CLIP)?.let { store.copyClip(it) }
             // Settings › Connectors (with Connect a service), e.g. for screenshots: `am start … --es open connectors`.
             "connectors" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "connectors" }
+            "keys" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "keys" }
+            "computer" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "mac" }
+            "passwords" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "vault" }
             // Settings › Environments (the map; for screenshots too). The old pages Network, Updates and system and the
             // phone app's page land here too (their blocks are on Environments now).
             "devices", "places", "network", "general", "server", "phone" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "devices" }

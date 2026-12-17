@@ -1700,7 +1700,7 @@ private fun NewMessagesPill(text: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(Icons.Filled.KeyboardArrowDown, null, tint = p.onInk, modifier = Modifier.size(16.dp))
+        Icon(Icons.Filled.KeyboardArrowDown, null, tint = p.onInk, modifier = Modifier.size(IconSize.inline))
         Text(text, color = p.onInk, style = MaterialTheme.typography.labelMedium)
     }
 }

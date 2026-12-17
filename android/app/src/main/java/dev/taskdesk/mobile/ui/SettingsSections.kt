@@ -9,6 +9,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -960,6 +967,40 @@ private fun checkText(r: SecretRow): Pair<String, Boolean> = when {
     else -> tr("Works · {when}", "when" to ago(r.check.at.toLong())) to false
 }
 
+/** A key's check as its row's icon (web Secrets.tsx checkText): a warning when it failed, a check when it works, a clock
+ *  while not checked yet, a minus without an automatic check. */
+private fun checkCell(r: SecretRow, text: String, bad: Boolean): Triple<androidx.compose.ui.graphics.vector.ImageVector, CellTone, String> = when {
+    bad -> Triple(LineIcons.Warn, CellTone.BAD, text)
+    r.check == null && r.checkable -> Triple(LineIcons.Clock, CellTone.NONE, tr("Not checked yet"))
+    r.check == null || r.check.ok == null -> Triple(LineIcons.Minus, CellTone.NONE, text)
+    else -> Triple(LineIcons.Check, CellTone.OK, text)
+}
+
+/** What uses a key (web Secrets.tsx UsedCell): up to three first letters (two and +n when more), the names on a long
+ *  press; a terminal for a key only agents and scripts use. */
+@Composable
+private fun UsedCell(r: SecretRow) {
+    val p = LocalPalette.current
+    if (r.usedBy.isEmpty()) {
+        Box(Modifier.width(72.dp), contentAlignment = Alignment.CenterStart) { IconCell(tr("Agents and scripts"), LineIcons.Terminal) }
+        return
+    }
+    val names = r.usedBy.map { usedLabel(it.label, it.kind) }
+    val shown = if (r.usedBy.size > 3) r.usedBy.take(2) else r.usedBy
+    Tip(names.joinToString(", ")) {
+        Row(Modifier.width(72.dp).height(Cell.SIZE).semantics(mergeDescendants = true) { contentDescription = tr("Used by {list}", "list" to names.joinToString(", ")) },
+            horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            shown.forEach { u ->
+                val n = u.label.substringAfterLast("›").trim().ifEmpty { u.label }
+                Box(Modifier.size(20.dp).background(p.surfaceStrong, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
+                    Text(n.take(1).uppercase(), style = MaterialTheme.typography.labelSmall, color = p.inkMuted, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            if (r.usedBy.size > shown.size) Text("+${r.usedBy.size - shown.size}", style = MaterialTheme.typography.labelSmall, color = p.inkMuted) // i18n-ignore: a count
+        }
+    }
+}
+
 /**
  * Settings › Passwords and keys › Keys (web SecretsPage): New key, then the keys in three parts (Needs you, In use, Agents and scripts),
  * each opening below its row: its level, what uses it, its check, last use, the name for scripts, Replace and Delete.
@@ -999,15 +1040,23 @@ internal fun SecretsPage(call: SettingsCall, offline: Boolean, onBack: () -> Uni
             Head("${tr(title)} · ${list.size}")
             list.forEach { r ->
                 val (c, bad) = checkText(r)
-                val lv = LEVELS.firstOrNull { it.first == r.level }?.second
                 val pal = LocalPalette.current
-                Row(Modifier.fillMaxWidth().clickable { open = if (open == r.id) null else r.id; creating = false }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                // A row (web Secrets.tsx): the name (and its service) on the left, then icon columns with the words on a long
+                // press: what uses it (up to three letters, or a terminal for agents and scripts), its check, its level;
+                // only a failure is a red line under the name.
+                val titled = r.title.isNotEmpty() && r.title != r.name
+                val under = listOfNotNull(if (titled) r.name else null, if (r.service != "taskdesk") r.service else null).joinToString(" · ")
+                Row(Modifier.fillMaxWidth().clickable { open = if (open == r.id) null else r.id; creating = false }.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(if (r.title != r.name && r.title.isNotEmpty()) r.title else r.name, color = pal.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(listOfNotNull(if (r.usedBy.isEmpty()) tr("Agents and scripts") else r.usedBy.joinToString(", ") { usedLabel(it.label, it.kind) }, lv?.let { tr(it) }).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall, color = pal.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (titled) r.title else r.name, color = pal.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = if (titled) null else FontFamily.Monospace)
+                        if (under.isNotEmpty()) Text(under, style = MaterialTheme.typography.bodySmall, color = pal.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Monospace)
+                        if (bad) Text(c, style = MaterialTheme.typography.bodySmall, color = pal.danger, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(c, style = MaterialTheme.typography.bodySmall, color = if (bad) pal.danger else pal.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).fillMaxWidth(0.35f))
+                    Spacer(Modifier.width(6.dp))
+                    UsedCell(r)
+                    val (icon, tone, tip) = checkCell(r, c, bad)
+                    IconCell(tip, icon, tone)
+                    LevelCell(r.level, LEVELS.firstOrNull { it.first == r.level }?.let { "${tr(it.second)} · ${tr(it.third)}" })
                 }
                 if (open == r.id) SecretDetail(call, r, p.devices, offline, onNote = { note = it }, reload = reload, onClose = { open = null })
             }
