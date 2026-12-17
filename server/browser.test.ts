@@ -26,7 +26,9 @@ let mux: CdpMux | null = null;
 
 // A local page with an input field (never a real site).
 const PAGE = `<!doctype html><meta name="viewport" content="width=device-width"><title>Test form</title><body style="margin:0"><input id="f" style="position:absolute;left:20px;top:20px;width:300px;height:40px;font-size:20px"><p id="p" style="position:absolute;top:100px">still page</p></body>`;
-const site = http.createServer((_req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(PAGE));
+// Like a form with a half-written text: after a click the page asks before it is left.
+const UNSAVED = `<!doctype html><body style="height:100vh" onclick="onbeforeunload = (e) => e.preventDefault(); location.hash = 'typed'">`;
+const site = http.createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(req.url === '/unsaved' ? UNSAVED : PAGE));
 let pageUrl = '';
 
 // Viewers a failed test left open (closing twice does no harm).
@@ -653,6 +655,21 @@ test('live view: a file input asks the viewer; the file it sends goes into the p
   assert.ok(await until(async () => (await got()) !== null), 'no file in the input');
   assert.deepEqual(await got(), ['Scan 1.pdf', content.length]);
   probe.client.close();
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
+test('live view: a new address opens from a page with unsaved changes', { skip }, async () => {
+  await start();
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, `${pageUrl}unsaved`);
+  const shows = (url: string) => until(() => v.got.filter((x) => x.t === 'state').at(-1)?.url === url);
+  assert.ok(await until(() => v.got.some((x) => x.t === 'frame')));
+  v.send({ t: 'mouse', type: 'mousePressed', x: 60, y: 60 });
+  v.send({ t: 'mouse', type: 'mouseReleased', x: 60, y: 60 });
+  assert.ok(await shows(`${pageUrl}unsaved#typed`), 'the click reaches the page');
+  v.send({ t: 'nav', url: `${pageUrl}next` });
+  assert.ok(await shows(`${pageUrl}next`), 'the new address opens');
   v.close();
   assert.ok(await until(() => view.viewerCount === 0));
 });

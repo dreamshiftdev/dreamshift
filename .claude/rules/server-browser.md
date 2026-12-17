@@ -33,6 +33,8 @@ paths:
 
 Send login (⇧B on a Mac, `sendToServer`): to the address set there, else the server the desktop app shows (`sendTarget`, `linkedServer()` + `meshHeaders()` from the route; on the Taskdesk network its proxy). `/api/macbrowser` is the person's only, never an agent's, on the computer as on a server (`routes/browser.ts`; an agent that set the address and pressed Send would carry a site's login cookies to a server it chose; `server/macbrowseragent.test.ts`). The Chrome extension's address over the Taskdesk network is the desktop app's relay (`bridgeUrlFor`, taskdesk-network-mesh note).
 
+A page that asks "Leave site?" (`beforeunload`, unsaved changes) is frozen until someone answers. `LiveView.onEvent` says yes when the person acted in the last 4 seconds (`lastInputAt`): the page leaves at once and its unsaved text is gone. Otherwise it says no, so a reload by Taskdesk itself (the phone layout) keeps the text; while an agent works in the tab, the agent answers.
+
 See also (notes that name the same files; read them before you change shared rules): `http-server-routes`, `browser-host`, `computer-channel`, `website-logins`.
 
 CDP frames are NUL-delimited UTF-8. Decode per stream on both sides of the host connection, including bytes left after the handshake. Tests in `server/cdpmux.test.ts` use in-memory streams.

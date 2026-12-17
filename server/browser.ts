@@ -1135,6 +1135,13 @@ export class LiveView {
       if (this.fitOf()) void this.queue(() => this.applyFit()).catch(() => {});
       return;
     }
+    // "Leave site?" (unsaved changes): Chrome freezes the page until someone answers. Yes when the person just asked to
+    // leave; no when Taskdesk reloads by itself (the text stays). An agent at work in this tab answers its own.
+    if (method === 'Page.javascriptDialogOpening' && sessionId === this.session && params?.type === 'beforeunload') {
+      const asked = Date.now() - this.lastInputAt < INPUT_MS;
+      if (asked || !this.getMux()?.agentActive(this.target ?? undefined)) void this.cdp?.call('Page.handleJavaScriptDialog', { accept: asked }, sessionId).catch(() => {});
+      return;
+    }
     if (method === 'Page.fileChooserOpened' && sessionId === this.session && typeof params?.backendNodeId === 'number') {
       void this.openChooser(sessionId, params.backendNodeId, params.mode === 'selectMultiple');
       return;
@@ -2025,7 +2032,7 @@ export class LiveView {
     // A tap right after a new page or size: the page's width is read first (else the tap used the raw picture point).
     if (s && ['mouse', 'touch', 'wheel', 'contextmenu'].includes(m?.t) && (this.cssW <= 0 || this.cssForW !== this.metaW)) await this.refreshCss(s);
     const k0 = this.cssPerPicture(v);
-    if (['mouse', 'touch', 'wheel', 'contextmenu', 'text', 'key'].includes(m?.t)) this.lastInputAt = Date.now();
+    if (['mouse', 'touch', 'wheel', 'contextmenu', 'text', 'key', 'nav', 'back', 'forward', 'reload'].includes(m?.t)) this.lastInputAt = Date.now();
     // A capture that started before this input: let it end first. It changes Chrome's input scaling for a moment, so a
     // tap measured during it (inputFactor) and sent after it landed at a third of the spot. No new capture starts now
     // (sendStill waits for calm after lastInputAt).
