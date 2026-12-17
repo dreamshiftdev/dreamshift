@@ -5934,8 +5934,15 @@ async function settleTurn(taskId: string, run: Run) {
     if (await replaceRemoved(taskId)) {
       if (turnSuperseded(taskId, run)) return;
       const text = 'Your provider was removed, so Dreamshift moved this chat to the closest one. Continue where you stopped.';
-      addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
-      await runTurn(getTask(taskId) ?? task, text, 'continue', 'system');
+      addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue', resume: true });
+      run.keepFresh = true;
+      goOn();
+      // A scheduled run's prompt goes along: no session read it, and as Dreamshift's own message it does not wait in Task.unread.
+      // Only this run's own job (its fresh run's, else runJobs): never another automation message in the chat, such as
+      // an Inbox manager round (jobId 'inbox') that came in after the job's prompt.
+      const runJob = scheduled ? (task.freshRun?.jobId ?? jobId) : undefined;
+      const job = runJob ? getEvents(taskId).findLast((e): e is UserEv => e.kind === 'user' && e.origin?.kind === 'automation' && e.origin.jobId === runJob) : undefined;
+      await runTurn(getTask(taskId) ?? task, job ? `${job.text}\n\n${text}` : text, 'continue', 'system', undefined, false, undefined, job ? [job.id] : []);
       return;
     }
     addEvent(taskId, { kind: 'error', text: outcome.error });
