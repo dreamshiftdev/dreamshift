@@ -13,7 +13,7 @@ const short = (s, n = MAX) => { s = String(s ?? '').replace(/\s+/g, ' ').trim();
 // A person's own message. Notes from other tasks' agents come as by 'system' (or carry the note header).
 const isPerson = (e) => e.kind === 'user' && (e.by === 'person' || e.by === 'tim' || e.by === undefined) && !/^\[A note from the agent of the (?:task|chat) /.test(e.text ?? '');
 
-/** tasks: [{id, title, cwd, owner}]; eventsOf(id) → the task's visible events, oldest first. */
+/** tasks: [{id, title, cwd, owner, imported}]; eventsOf(id) → the task's visible events, oldest first. */
 export function extract({ tasks, eventsOf, person = null, since, until = Date.now() }) {
   const episodes = [];
   const m = { tasks: 0, asks: 0, dones: 0, personMsgs: 0, corrections: 0, interjections: 0, errors: 0, escalations: 0,
@@ -22,14 +22,18 @@ export function extract({ tasks, eventsOf, person = null, since, until = Date.no
     const evs = eventsOf(t.id).filter((e) => !e.hidden && e.at).sort((a, b) => a.at - b.at);
     const owner = t.owner ?? evs.find((e) => isPerson(e) && e.person)?.person ?? null;
     if (person && owner && owner !== person) continue;
-    if (!evs.some((e) => e.at >= since && e.at <= until)) continue;
+    // A brought-in task's history (Bring in sessions) happened outside Taskdesk: only what came after the import counts.
+    // Tasks brought in before messages kept their own time have it all stamped up to the import.
+    const imported = t.imported?.at ?? 0;
+    const inWin = (e) => e.at > imported && e.at >= since && e.at <= until;
+    if (!evs.some(inWin)) continue;
     m.tasks++;
     const first = evs.find(isPerson);
     const base = { task: t.id, title: short(t.title ?? first?.text, 90), cwd: t.cwd };
     let last = null; // the last agent stop: ask | done
     let lastEsc = null;
     for (const e of evs) {
-      const win = e.at >= since && e.at <= until;
+      const win = inWin(e);
       if (e.kind === 'ask' || e.kind === 'done') {
         if (e.proposal) continue; // Taskdesk's own merge/split cards
         last = e;
@@ -67,7 +71,7 @@ export function extract({ tasks, eventsOf, person = null, since, until = Date.no
     }
     // A card still open at the end is a blocker too.
     const lastStop = [...evs].reverse().find((e) => (e.kind === 'ask' && !e.proposal) || isPerson(e));
-    if (lastStop?.kind === 'ask' && lastStop.at >= since && lastStop.at <= until) {
+    if (lastStop?.kind === 'ask' && inWin(lastStop)) {
       episodes.push({ ...base, type: 'ask-open', at: lastStop.at, question: short(lastStop.question), options: (lastStop.options ?? []).map((o) => o.label) });
     }
   }

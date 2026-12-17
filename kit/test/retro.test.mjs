@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { extract as extractPure } from '../retro/extract.mjs'
 
 const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'retro')
 const T0 = Date.parse('2026-11-20T10:00:00Z')
@@ -61,6 +62,28 @@ test('extract: a copied events folder adds events once (dedupe by id)', () => {
   const d = data()
   const copy = path.join(d, 'copy'); fs.cpSync(path.join(d, 'events'), copy, { recursive: true })
   assert.equal(extract(d, ['--events', copy]).eps.length, 4)
+})
+
+test('extract: a brought-in task counts only what came after the import, also with the old import-time stamps (#4430)', () => {
+  const tasks = [{ id: 'i', title: 'Brought in', owner: 'bob', imported: { at: at(30) } }]
+  const evs = [
+    // Its history, with the times it was written (days before).
+    { id: '1', at: at(-3000), kind: 'user', by: 'person', person: 'bob', text: 'Start the migration' },
+    { id: '2', at: at(-2990), kind: 'assistant', text: 'Started.' },
+    { id: '3', at: at(-2980), kind: 'user', by: 'person', person: 'bob', text: 'Use the new table' },
+    // Brought in before messages kept their time: stamped in the minute of the import.
+    { id: '4', at: at(30) - 2, kind: 'user', by: 'person', person: 'bob', text: 'old message, import time' },
+    { id: '5', at: at(30) - 1, kind: 'user', by: 'person', person: 'bob', text: 'another old one' },
+    // In Taskdesk.
+    { id: '6', at: at(40), kind: 'user', by: 'person', person: 'bob', text: 'Carry on' },
+    { id: '7', at: at(45), kind: 'ask', question: 'Drop the old table?' },
+    { id: '8', at: at(50), kind: 'user', by: 'person', person: 'bob', text: 'Yes' },
+  ]
+  const r = extractPure({ tasks, eventsOf: () => evs, person: 'bob', since: at(0), until: at(120) })
+  assert.deepEqual(r.episodes.map((e) => [e.type, e.reply]), [['interjection', 'Carry on'], ['ask', 'Yes']])
+  assert.equal(r.metrics.personMsgs, 2)
+  // Nothing after the import: the task is not counted at all.
+  assert.equal(extractPure({ tasks, eventsOf: () => evs.slice(0, 5), person: 'bob', since: at(0), until: at(120) }).metrics.tasks, 0)
 })
 
 test('ledger: counts patterns over days, a fixed pattern that comes back is regressed', () => {

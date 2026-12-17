@@ -23,7 +23,8 @@ export function dayMessages(tasks: Task[], events: (id: string) => ChatEvent[], 
       if (e.kind === 'assistant') lastAgent = e.text;
       else if (e.kind === 'ask') lastAgent = e.question;
       else if (e.kind === 'done') lastAgent = e.summary;
-      else if (e.kind === 'user' && e.by === 'person' && e.at >= since && e.text.trim()) {
+      // A brought-in task's history (Bring in sessions) is not the day's: only messages after the import.
+      else if (e.kind === 'user' && e.by === 'person' && e.at >= since && e.at > (t.imported?.at ?? 0) && e.text.trim()) {
         // A teammate's message in this person's task is theirs, not this person's: never into this person's memory.
         if (owner !== null && (e.person ?? t.owner) !== owner) continue;
         msgs.push({ at: e.at, text: cut(e.text.trim(), len), ...(lastAgent ? { before: cut(lastAgent.trim(), 300) } : {}) });

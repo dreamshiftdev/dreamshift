@@ -150,7 +150,13 @@ async function importOne(person: string | null, pick: Pick, sources: Map<string,
   const task = createTask({ prompt: s.messages.find((m) => m.role === 'user')?.text ?? s.title, cwd, model, provider: run.id, title: clip(s.title, 90), ...(person ? { owner: person } : {}), ...(createdBy ? { createdBy } : {}) });
   const head = `Brought in from ${ENGINE_NAMES[pick.engine]} on ${from}${s.cut ? ` (its last ${s.messages.length} messages; ${s.cut} older ones stay in the session)` : ''}.`;
   activity(task.id, 'import', head);
-  for (const m of s.messages) addEvent(task.id, m.role === 'user' ? { kind: 'user', text: m.text, by: 'person', mode: 'continue' } : { kind: 'assistant', text: m.text });
+  // Each message keeps the time it was written, so the nightly retro and the day's memory never count old history as
+  // today's. Some sources have no time (`at: 0`), and a computer's clock can be ahead: those get the import's time.
+  const now = Date.now();
+  for (const m of s.messages) {
+    const at = m.at > 0 && m.at <= now ? { at: m.at } : {};
+    addEvent(task.id, m.role === 'user' ? { kind: 'user', text: m.text, by: 'person', mode: 'continue', ...at } : { kind: 'assistant', text: m.text, ...at });
+  }
   // Resumes as it is: this machine and the engine set up here. Else the place or provider differs on purpose, so the
   // first turn hands the conversation over to a new session (runner.ts).
   updateTask(task.id, {

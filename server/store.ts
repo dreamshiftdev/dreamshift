@@ -402,7 +402,8 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   /** A message between two tasks' agents: 'out' in the sender's chat, 'in' in the receiver's. */
 );
 
-type EventInput = ChatEvent extends infer E ? (E extends ChatEvent ? Omit<E, 'id' | 'at'> : never) : never;
+/** An event to add. `at` defaults to now; an event brought in from elsewhere (sessionimport.ts) keeps its own time. */
+type EventInput = ChatEvent extends infer E ? (E extends ChatEvent ? Omit<E, 'id' | 'at'> & { at?: number } : never) : never;
 
 /** The set of lists task-commands.json has (listsKey), so it is written only when that changes. */
 let commandsKey: string | null = null;

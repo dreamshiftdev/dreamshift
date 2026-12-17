@@ -17,7 +17,8 @@ const app = path.join(dir, 'app');
 fs.mkdirSync(app);
 const proj = path.join(dir, '.claude', 'projects', '-app');
 fs.mkdirSync(proj, { recursive: true });
-const at = new Date().toISOString();
+// Written three hours ago: the chat keeps these times, not the import's.
+const at = new Date(Date.now() - 3 * 3600_000).toISOString();
 const line = (o: unknown) => JSON.stringify(o);
 fs.writeFileSync(path.join(proj, 'aaaaaaaa-1111.jsonl'), [
   line({ type: 'user', entrypoint: 'cli', cwd: app, timestamp: at, message: { role: 'user', content: 'Build the login page' } }),
@@ -51,6 +52,9 @@ test('a picked session becomes a task that resumes it, with its conversation in 
   assert.equal(t.imported?.engine, 'claude');
   const evs = getEvents(t.id);
   assert.deepEqual(evs.filter((e) => e.kind === 'user' || e.kind === 'assistant').map((e) => [e.kind, (e as { text: string }).text]), [['user', 'Build the login page'], ['assistant', 'Done: the page is at /login.']]);
+  // Each message keeps the time it was written, so the nightly retro does not count it as today's (#4430).
+  assert.deepEqual(evs.filter((e) => e.kind === 'user' || e.kind === 'assistant').map((e) => e.at), [Date.parse(at), Date.parse(at)]);
+  assert.ok(t.imported!.at >= Date.parse(at));
   // Not offered or imported twice.
   assert.deepEqual((await importable(null))[0].sessions, []);
   assert.equal((await importSessions(null, [{ from: HERE, engine: 'claude', id: 'aaaaaaaa-1111' }])).failed[0].error, 'already in Taskdesk');
