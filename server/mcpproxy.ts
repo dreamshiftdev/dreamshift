@@ -636,10 +636,10 @@ export function proxyServer(name: string, config: McpServerConfig, cwd = os.home
   const cfg = config as Cfg;
   const stableCfg = JSON.stringify(stableCacheCfg(cfg));
   // Asked per message: a key replaced while this chat runs reaches its next call (upstream connection key).
-  const keyNow = () => `${name}:${crypto.createHash('sha1').update(JSON.stringify(cfg) + (cfg.type && cfg.type !== 'stdio' ? '' : cwd) + kitStamp(name)).digest('hex').slice(0, 12)}`;
+  const keyNow = () => `${name}:${crypto.createHash('sha256').update(JSON.stringify(cfg) + (cfg.type && cfg.type !== 'stdio' ? '' : cwd) + kitStamp(name)).digest('hex').slice(0, 12)}`;
   // Separate cache key for initialize and */list: omits rotating header values and token renewal timestamps so OAuth
   // refreshes keep hitting the same cache entry instead of multiplying copies of the tool list on disk.
-  const cacheKeyNow = () => `${name}:${crypto.createHash('sha1').update(stableCfg + (cfg.type && cfg.type !== 'stdio' ? '' : cwd) + kitCacheStamp(name)).digest('hex').slice(0, 12)}`;
+  const cacheKeyNow = () => `${name}:${crypto.createHash('sha256').update(stableCfg + (cfg.type && cfg.type !== 'stdio' ? '' : cwd) + kitCacheStamp(name)).digest('hex').slice(0, 12)}`;
   let page: number | null = null; // this session's page
   const inflight = new Map<string | number, AbortController>();
   const cancelOne = (id: string | number, reason: string) => {

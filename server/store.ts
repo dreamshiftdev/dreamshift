@@ -1572,6 +1572,15 @@ function finalizeRecoveryScan(taskId: string, seen: Map<string, ChatEvent>, text
   if (!events.has(taskId)) askIndex.set(taskId, asks);
   syncAsking(taskId);
   const res = recoveryFromRows(rows, checkCards, owner);
+  const task = getTask(taskId);
+  if (task && task.plan === undefined) {
+    if (!text.includes('"tool"')) {
+      plans.set(taskId, null);
+      if (setPlan(task, null)) save(taskId);
+    } else if (!events.has(taskId)) {
+      storedEvents(taskId, text);
+    }
+  }
   // If an interrupted deciding card must be patched, hydrate events from the already-read text so patchEvent never re-reads the file.
   if (res.undecided.length > 0 && !events.has(taskId)) storedEvents(taskId, text);
   return res;
