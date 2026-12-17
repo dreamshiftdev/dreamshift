@@ -857,8 +857,14 @@ ipcMain.handle('sound:allowed', (e) => {
 });
 
 app.on('web-contents-created', (_e, contents) => {
-  // Once a quit began, a page's beforeunload cannot stop it halfway (quitguard.cjs).
-  contents.on('will-prevent-unload', (ev) => quitGuard.willPreventUnload(ev));
+  // A page with unsaved changes (beforeunload) asks before it is left, like Chrome; once a quit began it cannot stop it (quitguard.cjs).
+  contents.on('will-prevent-unload', (ev) =>
+    quitGuard.willPreventUnload(ev, () => {
+      const w = BrowserWindow.fromWebContents(contents.hostWebContents || contents);
+      const opts = { type: 'question', message: L('Leave this page?'), detail: L('Changes you made may not be saved.'), buttons: [L('Leave'), L('Stay')], defaultId: 1, cancelId: 1, noLink: true };
+      return (w ? dialog.showMessageBoxSync(w, opts) : dialog.showMessageBoxSync(opts)) === 0;
+    }),
+  );
   contents.on('will-attach-webview', (ev, prefs, params) => {
     delete prefs.preload;
     prefs.nodeIntegration = false;

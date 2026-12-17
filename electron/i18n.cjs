@@ -424,6 +424,11 @@ const DE = {
   'Dreamshift Cloud answered with something this app does not know. Update the app.': 'Dreamshift Cloud hat etwas geantwortet, das diese App nicht kennt. Aktualisiere die App.',
   'You were signed out of Dreamshift Cloud. Sign in again.': 'Du wurdest von Dreamshift Cloud abgemeldet. Melde dich erneut an.',
   'Dreamshift Cloud has a problem right now. Dreamshift tries again by itself.': 'Dreamshift Cloud hat gerade ein Problem. Dreamshift versucht es von selbst erneut.',
+  // A page with unsaved changes (main.cjs will-prevent-unload)
+  'Leave this page?': 'Diese Seite verlassen?',
+  'Changes you made may not be saved.': 'Deine Änderungen werden möglicherweise nicht gespeichert.',
+  Leave: 'Verlassen',
+  Stay: 'Bleiben',
 };
 
 const ES = {
@@ -793,6 +798,10 @@ const ES = {
   "Dreamshift Cloud answered with something this app does not know. Update the app.": "Dreamshift Cloud respondió con algo que esta app no reconoce. Actualiza la app.",
   "You were signed out of Dreamshift Cloud. Sign in again.": "Se cerró tu sesión de Dreamshift Cloud. Vuelve a iniciar sesión.",
   "Dreamshift Cloud has a problem right now. Dreamshift tries again by itself.": "Dreamshift Cloud tiene un problema en este momento. Dreamshift volverá a intentarlo solo.",
+  "Leave this page?": "¿Salir de esta página?",
+  "Changes you made may not be saved.": "Es posible que no se guarden los cambios que hiciste.",
+  "Leave": "Salir",
+  "Stay": "Quedarse",
 };
 
 
@@ -1167,6 +1176,10 @@ const FR = {
   "Dreamshift Cloud answered with something this app does not know. Update the app.": "Dreamshift Cloud a renvoyé une réponse inconnue de cette application. Mettez l’application à jour.",
   "You were signed out of Dreamshift Cloud. Sign in again.": "Vous avez été déconnecté de Dreamshift Cloud. Reconnectez-vous.",
   "Dreamshift Cloud has a problem right now. Dreamshift tries again by itself.": "Dreamshift Cloud rencontre un problème en ce moment. Dreamshift réessaiera automatiquement.",
+  "Leave this page?": "Quitter cette page ?",
+  "Changes you made may not be saved.": "Les modifications que vous avez apportées ne seront peut-être pas enregistrées.",
+  "Leave": "Quitter",
+  "Stay": "Rester",
 };
 
 const DICTS = { en: {}, de: DE, es: ES, fr: FR };
