@@ -338,6 +338,7 @@ export const FR_CHAT: Record<string, string> = {
   "Put it away until it needs you again · ⌘⇧J": "Mettre de côté jusqu’à ce qu’elle vous attende à nouveau · ⌘⇧J",
   "No results": "Aucun résultat",
   "Find in this chat": "Rechercher dans cette discussion",
+  "Earlier messages did not load": "Les messages précédents n’ont pas pu être chargés",
   "Older · ↵": "Plus ancien · ↵",
   "Older match": "Résultat plus ancien",
   "Newer · ⇧↵": "Plus récent · ⇧↵",

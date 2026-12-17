@@ -409,6 +409,7 @@ export const DE_CHAT: Record<string, string> = {
   // Find (ChatFind.tsx)
   'No results': 'Keine Treffer',
   'Find in this chat': 'In diesem Chat suchen',
+  'Earlier messages did not load': 'Ältere Nachrichten konnten nicht geladen werden',
   'Older · ↵': 'Älter · ↵',
   'Older match': 'Älterer Treffer',
   'Newer · ⇧↵': 'Neuer · ⇧↵',

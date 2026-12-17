@@ -367,6 +367,7 @@ export const ES_CHAT: Record<string, string> = {
   "Put it away until it needs you again · ⌘⇧J": "Apártalo hasta que te vuelva a necesitar · ⌘⇧J",
   "No results": "Sin resultados",
   "Find in this chat": "Buscar en este chat",
+  "Earlier messages did not load": "No se pudieron cargar los mensajes anteriores",
   "Older · ↵": "Más antiguo · ↵",
   "Older match": "Coincidencia más antigua",
   "Newer · ⇧↵": "Más reciente · ⇧↵",

@@ -2239,21 +2239,46 @@ export function Chat(props: {
   const [rewindAt, setRewindAt] = useState<string | null>(null);
   // ⌘F: the find bar over this chat (App sends OPEN_FIND; a second ⌘F focuses the open bar again).
   const [finding, setFinding] = useState(false);
-  // ⌘F searches the whole chat: a chat loaded in part loads its older pages first.
+  const [findOlderBusy, setFindOlderBusy] = useState(false);
+  const [findOlderFailed, setFindOlderFailed] = useState(false);
+  const hasOlder = older > 0;
+  // ⌘F searches the whole chat: load every older page while open (also if older pages only become known after the
+  // initial page arrives), and settle cleanly on failure so the bar never shimmers forever.
   useEffect(() => {
-    if (finding && older > 0) props.onOlder?.(true).catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [finding]);
+    if (!finding) {
+      setFindOlderBusy(false);
+      setFindOlderFailed(false);
+      return;
+    }
+    if (!hasOlder || findOlderFailed || !onOlderRef.current) {
+      setFindOlderBusy(false);
+      return;
+    }
+    let cancelled = false;
+    setFindOlderBusy(true);
+    onOlderRef.current(true).then(
+      () => { if (!cancelled) setFindOlderBusy(false); },
+      () => {
+        if (!cancelled) {
+          setFindOlderBusy(false);
+          setFindOlderFailed(true);
+        }
+      },
+    );
+    return () => { cancelled = true; };
+  }, [finding, hasOlder, findOlderFailed, task.id]);
   useEffect(() => {
     const open = () => mine() && setFinding(true);
     window.addEventListener(OPEN_FIND, open);
     return () => window.removeEventListener(OPEN_FIND, open);
   }, []);
   useEffect(() => setFinding(false), [task.id]);
-  // ⌘F searches what is drawn: the whole chat while the find bar is open (chatwindow.ts draws only its newest rows).
+  // ⌘F searches what is drawn: keep drawing every loaded row as older pages arrive while the find bar is open
+  // (chatwindow.ts otherwise holds the window at its newest rows when rows are prepended in front).
   useEffect(() => {
-    if (finding) setCount((c) => Math.max(c, itemsLenRef.current));
-  }, [finding]);
+    if (finding) setCount((c) => Math.max(c, items.length));
+  }, [finding, items.length]);
+  const findLoading = finding && ((!events && !props.loadError) || findOlderBusy || (hasOlder && !findOlderFailed && !!props.onOlder) || drawn < items.length);
   useEffect(() => {
     const on = () => mine() && setRewindAt((r) => r ?? "");
     window.addEventListener("taskdesk:rewind", on);
@@ -3291,7 +3316,17 @@ export function Chat(props: {
 
       <div className="chat-row">
       <div className="chat-col">
-      {finding && <ChatFind scrollRef={scrollRef} version={`${events?.length ?? 0}:${drawn}:${hasStream}`} onClose={() => setFinding(false)} />}
+      {finding && (
+        <ChatFind
+          scrollRef={scrollRef}
+          version={`${events?.length ?? 0}:${drawn}:${hasStream}`}
+          loading={findLoading}
+          incomplete={findOlderFailed && hasOlder}
+          onRetry={() => setFindOlderFailed(false)}
+          onJump={scroll.onScroll}
+          onClose={() => setFinding(false)}
+        />
+      )}
       <div
         className="chat-scroll"
         ref={scrollRef}
@@ -3315,7 +3350,7 @@ export function Chat(props: {
             <>
               {(hiddenRows > 0 || older > 0) && (
                 <div className="chat-earlier">
-                  <Button size="sm" variant="ghost" busy={olderBusy} onClick={showEarlier} data-tip={tr("Scrolling up shows them too")}>
+                  <Button size="sm" variant="ghost" busy={olderBusy || findOlderBusy} onClick={showEarlier} data-tip={tr("Scrolling up shows them too")}>
                     {hiddenRows === 0 ? tr("Show earlier items") : hiddenRows === 1 ? tr("Show 1 earlier item") : tr("Show {n} earlier items", { n: Math.min(hiddenRows, MORE) })}
                   </Button>
                 </div>

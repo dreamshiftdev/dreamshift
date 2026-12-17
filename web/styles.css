@@ -2176,10 +2176,10 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .phone .page-card { padding: 14px; }
 
 /* ⌘F: find in a task (ChatFind.tsx) */
-.chat-find { position: absolute; top: 10px; right: 16px; z-index: 30; display: flex; align-items: center; gap: 2px; height: 38px; padding: 0 4px 0 10px; background: var(--surface); border-radius: var(--radius-sm); box-shadow: var(--shadow-dialog); }
-.chat-find-icon { display: inline-grid; color: var(--ink-faint); margin-right: 6px; }
-.chat-find input { width: 200px; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); }
-.chat-find-count { min-width: 64px; text-align: right; padding-right: 6px; font-size: var(--fs-xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.chat-find { position: absolute; top: 10px; right: 16px; z-index: 30; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 32px); height: 38px; padding: 0 4px 0 10px; background: var(--surface); border-radius: var(--radius-sm); box-shadow: var(--shadow-dialog); }
+.chat-find-icon { flex: none; display: inline-grid; color: var(--ink-faint); margin-right: 6px; }
+.chat-find input { min-width: 0; flex: 1 1 200px; width: 200px; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); }
+.chat-find-count { flex: none; min-width: 64px; text-align: right; padding-right: 6px; font-size: var(--fs-xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chat-find-count.none { color: var(--danger); }
 
 .chat-find .icon-btn:disabled { opacity: .4; pointer-events: none; }
