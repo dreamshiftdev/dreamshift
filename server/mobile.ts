@@ -18,7 +18,7 @@ import { THINK_PHONE_MAX } from './thinking.ts';
 import { cut, isThinking, QUIET_TOOLS, toolArgs, toolItem } from '../web/toolitem.ts';
 import { DATA_DIR, eventsVersion, getEvents, getTask, isHiddenTask, listTasks, ownerOnlyTask, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
 import { fixedBotShown } from './fixedbots.ts';
-import { archiveCounts, archivePage, archiveQuery, listOf, slimTask } from './tasklist.ts';
+import { archiveCounts, archivePage, archiveQuery, forPhone, listOf, phoneTask, slimTask } from './tasklist.ts';
 import { can, isAdmin } from './authz.ts';
 import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
 import { tcpFromThisMachine } from './identity.ts';
@@ -276,8 +276,8 @@ export function slimEvents(list: ChatEvent[], opts: WithItemsOptions = {}) {
   // Rewound events (`hidden`) are gone from the conversation: the web hides them too.
   const visible = list.filter((e) => !(e as { hidden?: boolean }).hidden);
   // The typed item (shared/items/chatitem.ts) next to the older fields, made from the whole event with `requestStatus`
-  // and `keep` computed across the list; outputs as short as the phone's result.
-  const enriched = withItems(visible, { ...opts, outputMax: RESULT_MAX });
+  // and `keep` computed across the list; outputs as short as the phone's result, thoughts as long as its cut thought.
+  const enriched = withItems(visible, { ...opts, outputMax: RESULT_MAX, thinkMax: THINK_PHONE_MAX });
   return enriched.map((e) => {
     const slim = slimEvent(e);
     return e.item ? { ...slim, item: e.item } : slim;
@@ -905,8 +905,10 @@ export function mobileHandler(api: ApiHandler, media: Handler, localCtx = mobile
         }
         // The list (tasklist.ts): slim, gzipped, with an ETag (an unchanged list is a 304 without a body);
         // `?archived=none` without the archive, which comes in pages from /api/tasks/archive.
+        const compact = url.pathname === '/api/tasks' && forPhone(url);
+        const now = Date.now();
         const listed = (t: Task) => {
-          const s = slimTask(t);
+          const s = compact ? phoneTask(t, now) : slimTask(t);
           const preview = previewOf(t);
           // The apps up to 0.5.0 read these pages as `previews` and open only /preview/ addresses. Goes after 2027-06-30.
           const previews = s.localBrowserPages?.map((p) => ({ ...p, url: p.url.replace(/^\/local-browser\//, LEGACY_PREVIEW_PREFIX) }));
@@ -918,7 +920,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, localCtx = mobile
         // An Inbox conversation the person wrote into is shown, but only to its owner (ownerOnlyTask): hence one list per person.
         // A fixed Bot (the assistant, the Inbox manager) joins while it works or needs the person (fixedbots.ts), its owner's only.
         const phoneTasks = () => [...shownTasks(), ...listTasks().filter((t) => isHiddenTask(t) && fixedBotShown(t))].filter((t) => !ownerOnlyTask(t) || ctx.person === null || t.owner === ctx.person);
-        if (url.pathname === '/api/tasks' && method === 'GET' && !url.searchParams.has('project')) return void jsonCachedBy(req, res, `phone|${ctx.person ?? ''}|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => listOf(phoneTasks().filter((t) => !quietAway(t, viewOf(t))), url).map(listed));
+        if (url.pathname === '/api/tasks' && method === 'GET' && !url.searchParams.has('project')) return void jsonCachedBy(req, res, `mobile|${compact}|${ctx.person ?? ''}|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => listOf(phoneTasks().filter((t) => !quietAway(t, viewOf(t))), url).map(listed));
         if (url.pathname === '/api/tasks/archive' && method === 'GET') {
           const list = phoneTasks();
           if (url.searchParams.get('counts') === '1') return void jsonCached(req, res, archiveCounts(list, ctx.person, isAdmin(ctx)));

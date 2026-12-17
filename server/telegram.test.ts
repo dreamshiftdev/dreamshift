@@ -128,6 +128,12 @@ test('Telegram HTML: formatting kept, everything else escaped', () => {
   assert.equal(tg.toTelegram('```js\nif (a < b) {}\n```'), '<pre>if (a &lt; b) {}</pre>');
 });
 
+test('Telegram HTML: a link whose address has brackets links the whole address', () => {
+  assert.equal(tg.toTelegram('[Foo](https://en.wikipedia.org/wiki/Foo_(bar))'), '<a href="https://en.wikipedia.org/wiki/Foo_(bar)">Foo</a>');
+  assert.equal(tg.toTelegram('see [docs](https://example.com/a_(b)_c) (old)'), 'see <a href="https://example.com/a_(b)_c">docs</a> (old)');
+  assert.equal(tg.toTelegram('([site](https://example.com))'), '(<a href="https://example.com">site</a>)');
+});
+
 test('Telegram HTML: a command keeps its first word, on a card and in a one-line ``` span', () => {
   for (const command of ['sudo systemctl restart nginx', 'reboot', 'cd app\nnpm test']) {
     const card = ch.cardAsk({ id: 'a', at: 1, kind: 'ask', question: 'Run it?', options: [], links: [], commands: [{ label: 'Run', command }] } as never);

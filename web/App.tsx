@@ -2,7 +2,7 @@ import { PHONE_QUERY, useMedia } from "./useMedia.ts";
 import { BotDetails, BotTopBento, type BentoViewKind } from "./BotDetails.tsx";
 import type { AskGoal } from "./BotGoal.tsx";
 import { expression } from "./botface.ts";
-import { ariaKeys, keyText, isPanelKey, modKey } from "./keys.ts";
+import { ariaKeys, keyText, isPanelKey, modKey, onlyModKey } from "./keys.ts";
 import { buildBotSidebar, isModHoldEnd, isModHoldKey, jumpDigit, jumpIndexMap, jumpLabel, MOD_HOLD_DELAY_MS, type BotFolderNode } from "./sidejump.ts";
 import { environmentsAction } from "./envaction.ts";
 import { setCustomKeys, type KeyAction } from "./keymap.ts";
@@ -51,7 +51,7 @@ import { SoundPick } from "./SoundPick.tsx";
 import { agentCommandAllowed, agentTarget, openOnRaise } from "./stayput.ts";
 import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { PROJECT_SETTINGS, ProjectPage } from "./ProjectPage.tsx";
-import { type Draft, notStarted, readWaiting, rescueStart, saveWaiting } from "./newdraft.ts";
+import { type Draft, type PendingStart, interruptedStart, notStarted, readWaiting, rescueStart, saveWaiting } from "./newdraft.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { joinSaid, type Dictated } from "./voicetext.ts";
@@ -671,7 +671,7 @@ export function App() {
   useEffect(() => setWaiting((list) => notStarted(list, (id) => serverTasks.some((t) => t.id === id))), [serverTasks]);
   // Starts not through yet (their project and schedule): a reload now puts the draft back under New task, not under a task that
   // may never exist (keepDraft, #2976).
-  const starting = useRef(new Map<string, Pick<Draft, 'project' | 'repeat'>>());
+  const starting = useRef(new Map<string, PendingStart>());
   const takeDraft = useCallback((draft: Draft) => {
     setWaiting((list) => list.filter((d) => d !== draft));
   }, []);
@@ -2068,11 +2068,11 @@ export function App() {
       openOnSelect.current = t.id;
       setSelected(t.id);
       noteSent();
-      starting.current.set(t.id, { project: project ?? null, ...(repeat ? { repeat } : {}) });
+      starting.current.set(t.id, { project, folder, files, repeat });
       // `id`: the start may have gone through (its answer got lost): Start again sends the same id (#2973).
       // With its uploaded files (#2970): the text's "[image #n]" keeps its file.
       const bringBack = async (error?: string, pickedFolder?: string, id?: string) => {
-        const back = text ? await (files ?? Promise.resolve([])).catch(() => []) : [];
+        const back = text ? await (files?.settled ?? Promise.resolve([])).catch(() => []) : [];
         if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, ...(back.length ? { files: back } : {}), ...(repeat ? { repeat } : {}), error, ...(id ? { id } : {}) }]);
         else if (error) flash(error); // Voice only: there are no words to recover.
         setCreating(true);
@@ -4019,15 +4019,15 @@ export function App() {
   // it; Z puts that back and opens the task where it then is.
   // `what` is one key with {title} (the task's quoted title goes in), e.g. "Archived {title}".
   const remember = useCallback((t: Task, what: string, vars: Record<string, string> = {}, reminder = false, jobs = false) => {
-    const before = { id: t.id, title: t.title, status: t.status, pending: t.pending, remindAt: t.remindAt ?? null, busy: !!t.busy };
+    const before = { id: t.id, title: t.title, status: t.status, pending: t.pending, remindAt: t.remindAt ?? null, remindThen: t.remindThen ?? null, busy: !!t.busy };
     // Working between turns (no turn running): the archive's stop ends that, so Undo brings it back stopped, with
     // Resume, as the service does (routes/tasks.ts restore, #2616).
     if (before.status === "working" && !before.busy) Object.assign(before, { status: "input", pending: "stopped" });
     // A reminder may rename the task for Later (server runner.ts); taking the reminder back takes that name back too.
     record(tr(what, { ...vars, title: quote(t.title) }), async () => {
       if (!tasksRef.current.some((x) => x.id === before.id)) throw new Error(tr("The chat is gone."));
-      const p = mutateRef.current(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt }, () =>
-        api.restore(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, resume: before.busy, ...(jobs ? { jobs } : {}) }),
+      const p = mutateRef.current(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, remindThen: before.remindThen }, () =>
+        api.restore(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, remindThen: before.remindThen, resume: before.busy, ...(jobs ? { jobs } : {}) }),
       );
       const now = tasksRef.current.find((x) => x.id === before.id);
       if (reminder && now && now.title !== before.title) void api.rename(before.id, before.title).catch(() => {});
@@ -4050,7 +4050,7 @@ export function App() {
     const start = starting.current.get(taskId);
     if (start) {
       // A start still on its way (the page goes): under New task, with its id. Written now, the page may not draw again.
-      const d: Draft = { text: t, ...start, id: taskId };
+      const d = interruptedStart(taskId, t, start);
       saveWaiting(rescueStart(readWaiting(), d));
       setWaiting((list) => rescueStart(list, d));
       return;
@@ -6763,8 +6763,9 @@ export function App() {
         setPalette((p) => !p);
         return;
       }
-      // ⌘F (Ctrl+F): find in the open task's chat. Without an open task the key does nothing of ours.
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && selectedRef.current) {
+      // ⌘F (Ctrl+F): find in the open task's chat. Without an open task the key does nothing of ours. ⌃⌘F stays the
+      // Mac's full screen (`onlyModKey`).
+      if (onlyModKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && selectedRef.current) {
         e.preventDefault();
         window.dispatchEvent(new Event(OPEN_FIND));
         return;

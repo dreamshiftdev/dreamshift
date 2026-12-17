@@ -55,6 +55,21 @@ test('ping check reads the exit code', async () => {
   assert.equal(await n.checkPing((_c, _a, _o, cb) => cb(new Error('100% loss')), 'linux'), false);
 });
 
+test('ping check on Windows: an unreachable answer is no answer of 1.1.1.1', async () => {
+  // Windows' ping exits 0 when a router (or this computer itself) answers "Destination host unreachable": only a line
+  // with TTL= is an echo reply of the address.
+  const win = (out) => (_c, _a, _o, cb) => cb(null, out, '');
+  const ok = '\r\nPinging 1.1.1.1 with 32 bytes of data:\r\nReply from 1.1.1.1: bytes=32 time=12ms TTL=57\r\n';
+  const unreachable = '\r\nPinging 1.1.1.1 with 32 bytes of data:\r\nReply from 192.168.1.20: Destination host unreachable.\r\n';
+  const netUnreachable = '\r\nPinging 1.1.1.1 with 32 bytes of data:\r\nReply from 192.168.1.1: Destination net unreachable.\r\n';
+  assert.equal(await n.checkPing(win(ok), 'win32'), true);
+  assert.equal(await n.checkPing(win(unreachable), 'win32'), false);
+  assert.equal(await n.checkPing(win(netUnreachable), 'win32'), false);
+  // Another language's ping says TTL= too ("Antwort von 1.1.1.1: Bytes=32 Zeit=12ms TTL=57").
+  assert.equal(await n.checkPing(win('Antwort von 1.1.1.1: Bytes=32 Zeit=12ms TTL=57'), 'win32'), true);
+  assert.equal(await n.checkPing((_c, _a, _o, cb) => cb(new Error('Request timed out.')), 'win32'), false);
+});
+
 test('runChecks: offline skips the rest', async () => {
   let ran = false;
   const r = await n.runChecks({ online: false, dnsCheck: async () => ((ran = true), true) });

@@ -225,3 +225,8 @@ test('POST /api/chat/send: a message the messenger refused is an error, not { ok
   assert.deepEqual(await ch.sendText(null, 'The 9:00 check: the deploy failed'), { ok: true });
   assert.equal(sent.length, n + 1);
 });
+
+test('toPlainText: code keeps its tags and its # lines', () => {
+  assert.equal(ch.toPlainText('```bash\n# install deps\necho "<b>hi</b>"\n```'), '# install deps\necho "<b>hi</b>"\n');
+  assert.equal(ch.toPlainText('Use `List<String>` and **bold** here'), 'Use List<String> and bold here');
+});

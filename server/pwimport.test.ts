@@ -406,6 +406,15 @@ test('1Password 1PUX: logins, passwords, notes, cards, TOTP; archived items skip
   assert.match(r.warnings[0], /archived/);
 });
 
+test('1Password 1PUX: an API Credential keeps its key', () => {
+  const item = (uuid: string, fields: object[]) => ({ uuid, state: 'active', categoryUuid: '112', overview: { title: uuid }, details: { loginFields: [], notesPlain: '', sections: [{ title: '', fields }] } });
+  const credential = { title: 'credential', id: 'credential', value: { concealed: 'fake-api-key' } };
+  const items = [item('With user', [{ title: 'username', id: 'username', value: { string: 'apiuser' } }, credential]), item('Key only', [credential])];
+  const r = read('x.1pux', zip({ 'export.data': JSON.stringify({ accounts: [{ vaults: [{ attrs: { name: 'Private' }, items }] }] }) }), 'onepassword-1pux');
+  assert.deepEqual(r.items.map((i) => [i.kind, i.title, i.username, i.password]), [['login', 'With user', 'apiuser', 'fake-api-key'], ['login', 'Key only', undefined, 'fake-api-key']]);
+  assert.equal(r.skipped, 0);
+});
+
 // ---------- KeePass XML ----------
 
 test('KeePass XML: nested groups as folders, entities, TOTP, the recycle bin and history skipped', () => {

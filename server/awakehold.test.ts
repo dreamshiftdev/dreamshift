@@ -194,6 +194,43 @@ test('Holder lifecycle: start idempotence, stop cleanup, error reporting, and re
   h.set(false);
 });
 
+test('Holder logs a holder that keeps being refused once, and again after the chats stopped (#4507)', () => {
+  const children: FakeChild[] = [];
+  const logs: string[] = [];
+  const h = new Holder(
+    'linux',
+    () => {
+      const child = new FakeChild();
+      children.push(child);
+      return child as unknown as ChildProcess;
+    },
+    {},
+    (m) => logs.push(m),
+  );
+  const refuse = () => {
+    const c = children[children.length - 1];
+    c.stderr.emit('data', Buffer.from('Failed to inhibit: Access denied\n'));
+    c.emit('exit', 1, null);
+  };
+  // The minute's re-check starts it again while chats work: three refusals, one log line.
+  for (let i = 0; i < 3; i++) {
+    h.set(true);
+    refuse();
+  }
+  assert.equal(children.length, 3, 'each re-check starts the holder again');
+  assert.equal(logs.length, 1);
+  // Another reason is logged.
+  h.set(true);
+  children[children.length - 1].emit('exit', null, 'SIGKILL');
+  assert.equal(logs.length, 2);
+  assert.match(logs[1], /exit SIGKILL/);
+  // Chats stopped, a new one is refused again: logged again.
+  h.set(false);
+  h.set(true);
+  refuse();
+  assert.equal(logs.length, 3);
+});
+
 test('Holder handles synchronous spawn throw and async error event', () => {
   const h1 = new Holder(
     'win32',

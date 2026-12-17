@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { engineStatus, exitCodeOf, foldEventsForWire, foldSliceForWire, ITEM_OUTPUT_MAX, originOf, toItem, withItems, type ItemEvent } from './chatitem.ts';
 import { INFO_SUMMARY_KEYS } from './infosummary.ts';
+import { THINK_MAX } from './thinking.ts';
 import { DE } from '../../web/i18n/de.ts';
 import { ES } from '../../web/i18n/es.ts';
 import { CHAT_ITEM_TYPES } from '../contracts/chatitem.gen.ts';
@@ -190,6 +191,15 @@ test('withItems puts each item next to its event, leaves the event as it is', ()
   assert.equal(out[0].text, CASES[0].ev.text);
   assert.ok(!('item' in out[1]));
   assert.ok(!('item' in list[0]), 'the stored event is not changed');
+});
+
+test('a reasoning item keeps the thought cap, not the output cap', () => {
+  const ev = { id: 'th', at: 1, kind: 'tool', name: 'Thinking', summary: 'Thought', input: '{}', result: 'x'.repeat(THINK_MAX + 500) };
+  const item = toItem(ev);
+  assert.equal(item?.type, 'reasoning');
+  assert.equal(item?.text?.length, THINK_MAX);
+  const shorter = toItem({ ...ev, result: 'x'.repeat(ITEM_OUTPUT_MAX + 500) });
+  assert.equal(shorter?.type === 'reasoning' ? shorter.text?.length : 0, ITEM_OUTPUT_MAX + 500);
 });
 
 test('exitCodeOf, engineStatus and originOf', () => {

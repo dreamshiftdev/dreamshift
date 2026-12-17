@@ -1380,6 +1380,17 @@ test('OpenRouter in-flight 402 counts as short-lived (the task retries on its pr
   assert.ok(!TRANSIENT_LIMIT.test('402 Insufficient credits. Add more using https://openrouter.ai/settings/credits'));
 });
 
+test('a busy Claude server (429, "not your usage limit") is no used-up account: the turn is tried again', async () => {
+  const { handleMessage, crashRetryDelay } = await import('./runner.ts');
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'bob' });
+  const run = { outcome: { limit: null } } as Parameters<typeof handleMessage>[2];
+  const text = 'API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited';
+  handleMessage(task.id, { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', isUsingOverage: false } } as never, run, new Map());
+  handleMessage(task.id, { type: 'assistant', parent_tool_use_id: null, error: 'rate_limit', message: { content: [{ type: 'text', text }] } } as never, run, new Map());
+  assert.equal(run.outcome.limit, null);
+  assert.equal(crashRetryDelay(`Claude Code returned an error result: ${text}`, 1, 2), 30);
+});
+
 test('a bare Claude Code crash is tried again twice, an error with a cause is not', async () => {
   const { crashRetryDelay } = await import('./runner.ts');
   const d = (e: string | undefined, n: number) => crashRetryDelay(e, n, 2);
@@ -1476,6 +1487,9 @@ test('a task on the Mac waits for it when the session ended because the Mac was 
   assert.ok(!macWentAway('ENOSPC: no space left on device', false));
   assert.ok(!macWentAway(undefined, false));
   assert.ok(macWentAway('Could not create /Users/sam/Source on the Mac: The Mac went offline while it ran.', true), 'the folder step on the Mac');
+  assert.ok(macWentAway('Could not create /repo on the Mac: The computer went offline while it ran.', true), 'the folder step, in the words the channel says now');
+  assert.ok(macWentAway('Codex Exec exited with code 1: The computer went offline while it ran.', false), 'Codex');
+  assert.ok(macWentAway('The computer went offline while it ran.', false), 'an ACP agent');
 });
 
 test('failOverAllowed: only a task on the Mac place of a server, never incognito or when turned off', async () => {
