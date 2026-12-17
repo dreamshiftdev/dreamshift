@@ -4,7 +4,7 @@ import http from 'node:http';
 import zlib from 'node:zlib';
 import { parseBriefTitle } from './firsttitle.ts';
 import { nowOf } from './now.ts';
-import { ARCHIVED_TEXT, archivePage, matches, parseCursor, slimTask } from './tasklist.ts';
+import { ARCHIVED_TEXT, archiveCounts, archivePage, matches, parseCursor, slimTask } from './tasklist.ts';
 import { CACHED_BODY_MS, jsonCached, jsonCachedBy } from './routes/router.ts';
 
 const task = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: `Task ${id}`, prompt: 'p', cwd: '/w', status: 'input' as const, updatedAt: 1, createdAt: 1, ...extra });
@@ -35,6 +35,15 @@ test('a text cut for the list never ends in half an emoji (the iPhone refuses th
     ['plan step', nowOf([{ id: '1', content: at(120), status: 'in_progress' }], null)?.text, 'a'.repeat(119)],
   ];
   for (const [what, text, want] of cuts) assert.equal(text, want, what);
+});
+
+test('archive totals follow Mine and Everyone across pages and separate ended Bots from chats', () => {
+  const archived = (id: string, extra = {}) => task(id, { status: 'archived', ...extra });
+  const list = [archived('a', { owner: 'a' }), archived('b', { owner: 'b' }), archived('c'),
+    archived('bot', { owner: 'a', bot: {} }), archived('job', { workflow: { jobs: [{}] } }), task('open')];
+  const count = (admin: boolean) => archiveCounts(list as unknown as Parameters<typeof archiveCounts>[0], 'a', admin);
+  assert.deepEqual(count(false), { total: 4, mine: 2, chats: 3, myChats: 1 });
+  assert.deepEqual(count(true), { total: 4, mine: 3, chats: 3, myChats: 2 });
 });
 
 test('archivePage: newest archived first, pages by a cursor without gaps or repeats', () => {

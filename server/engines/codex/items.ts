@@ -2,6 +2,7 @@
 // AND direct Codex SDK ThreadEvents / CodexTurnEvents into ChatItem updates keyed by stable native item ids.
 import type { ChatItem, ItemStatus, Phase } from '../../../shared/contracts/chatitem.gen.ts';
 import { engineStatus, toItem } from '../../../shared/items/chatitem.ts';
+import { isOwnFlagNotice } from '../../../shared/items/hiddenrows.ts';
 import { AppServerMapper, type CodexTurnEvent } from '../../codexturn.ts';
 import {
   buildReasoningItem,
@@ -219,7 +220,8 @@ export const codexAdapter: EngineAdapter<CodexNativeEvent> = {
         }
 
         case 'error': {
-          if (!done) return;
+          // Codex's warning about the hook-trust flag Taskdesk sets: no row (shared/items/hiddenrows.ts).
+          if (!done || isOwnFlagNotice(item.message)) return;
           const chatItem = toItem({ id, at: startedAt, kind: 'error', text: item.message.slice(0, 500) });
           if (chatItem) emitUpsert(out, chatItem);
           return;

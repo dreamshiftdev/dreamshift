@@ -302,12 +302,20 @@ struct StackDockCard: View {
         if let items = c.items, !items.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(items.enumerated()), id: \.offset) { i, it in
-                    Button {
-                        if leftOut.contains(i) { leftOut.removeAll { $0 == i } } else { leftOut.append(i) }
-                    } label: {
-                        Label(it.label, systemImage: leftOut.contains(i) ? "square" : "checkmark.square.fill").font(.callout)
+                    HStack {
+                        Button {
+                            if leftOut.contains(i) { leftOut.removeAll { $0 == i } } else { leftOut.append(i) }
+                        } label: {
+                            Label { Text(it.label) } icon: { Checkbox(on: !leftOut.contains(i), style: .callout) }.font(.callout)
+                        }
+                        .disabled(!waits).foregroundStyle(Palette.ink)
+                        if let raw = it.url, let url = URL(string: raw), ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil {
+                            Spacer()
+                            Link(destination: url) {
+                                Image(systemName: "arrow.up.right.square").frame(width: 44, height: 44)
+                            }.accessibilityLabel(tr("Open") + " " + it.label)
+                        }
                     }
-                    .disabled(!waits).foregroundStyle(Palette.ink)
                 }
             }
         }
@@ -347,15 +355,18 @@ struct StackDockCard: View {
         }
         if noteOpen { instructions(c, waits: waits) }
         HStack(alignment: .center, spacing: 8) {
-            FlowLayout(spacing: 12) {
+            // Small chips, each its own shape (ChipButtonStyle; on while open): four plain words in a row read as one line.
+            FlowLayout(spacing: 6) {
                 Button(plain ? tr("Hide plain words") : tr("Plain words")) { withAnimation(Motion.tap) { plain.toggle() } }
+                    .buttonStyle(ChipButtonStyle(on: plain, size: .sm))
                 // Custom Instructions (web Stack.tsx): closing empties the field, so no hidden text goes with a pick.
                 Button(tr("Custom Instructions")) { withAnimation(Motion.tap) { if noteOpen { note = "" }; noteOpen.toggle() } }
+                    .buttonStyle(ChipButtonStyle(on: noteOpen, size: .sm))
                 if waits {
-                    Button(tr("Skip")) { skip() }
+                    Button(tr("Skip")) { skip() }.buttonStyle(ChipButtonStyle(size: .sm))
                 }
                 if canUndo {
-                    Button(tr("Undo")) { undoLast() }
+                    Button(tr("Undo")) { undoLast() }.buttonStyle(ChipButtonStyle(size: .sm))
                 }
             }
             Spacer(minLength: 0)
@@ -395,6 +406,10 @@ struct StackDockCard: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(c.explain == nil ? tr("The agent wrote no plain words for this card.") : tr("In plain words")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
             if let e = c.explain { Markdown(text: e).font(.callout) }
+            if c.qa?.contains(where: { $0.option == nil && $0.q == "Explain this card before I decide." }) != true {
+                Button(tr("Ask the agent to explain more")) { askNow(c, "", nil) }
+                    .disabled(Stacks.asking(c))
+            }
             if let r = c.risks, !r.isEmpty {
                 Text(tr("Risks")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted).padding(.top, 4)
                 ForEach(r, id: \.self) { Text("• " + $0).font(.callout) }
@@ -510,9 +525,11 @@ struct StackStateTag: View {
 struct StackOverview: View {
     let cards: [StackCard]
     var onGo: ((String) -> Void)? = nil
+    var allowWithdrawn: Bool = false
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(cards) { c in
+                let clickable = onGo != nil && (allowWithdrawn || c.state != "withdrawn")
                 Button { onGo?(c.id) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         StackStateTag(state: c.state)
@@ -521,34 +538,160 @@ struct StackOverview: View {
                             if let n = c.note { Text(n).font(.caption).foregroundStyle(Palette.inkMuted) }
                         }
                         Spacer(minLength: 4)
-                        if let d = c.decision { Text(d.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted) }
+                        if let d = c.decision {
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(d.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                                if let n = d.note, !n.isEmpty {
+                                    Text(n).font(.caption2).foregroundStyle(Palette.inkFaint).multilineTextAlignment(.trailing)
+                                }
+                            }
+                        }
                     }
                     .padding(.vertical, 7).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(onGo == nil || c.state == "withdrawn")
+                .disabled(!clickable)
                 Divider()
             }
         }
     }
 }
 
-/// Where the stack was put up in the chat: one line with the counts; a tap shows every card.
+/// One card of a past decision stack, opened read-only from StackRow so every detail stays inspectable afterwards.
+private struct PastStackCard: View {
+    let cards: [StackCard]
+    let card: StackCard
+    let onBack: () -> Void
+    let onGo: (String) -> Void
+
+    private var index: Int { cards.firstIndex { $0.id == card.id } ?? 0 }
+    private func step(_ dir: Int) {
+        guard cards.count > 1 else { return }
+        onGo(cards[(index + dir + cards.count) % cards.count].id)
+    }
+
+    var body: some View {
+        let skipped = Set(card.decision?.skip ?? [])
+        VStack(alignment: .leading, spacing: 10) {
+            Divider()
+            HStack(spacing: 8) {
+                Button { withAnimation(Motion.tap) { onBack() } } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left").font(.caption2.weight(.semibold))
+                        Text(tr("Overview")).font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(Palette.inkMuted)
+                }
+                .buttonStyle(.plain)
+                Spacer(minLength: 4)
+                Text(tr("{n} of {of}", ["n": index + 1, "of": cards.count])).font(.caption).foregroundStyle(Palette.inkFaint)
+                if cards.count > 1 {
+                    Button { withAnimation(Motion.tap) { step(-1) } } label: {
+                        Image(systemName: "chevron.left").font(.caption.weight(.semibold)).frame(width: 28, height: 28)
+                    }.buttonStyle(.plain).foregroundStyle(Palette.inkMuted).accessibilityLabel(tr("Previous card"))
+                    Button { withAnimation(Motion.tap) { step(1) } } label: {
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).frame(width: 28, height: 28)
+                    }.buttonStyle(.plain).foregroundStyle(Palette.inkMuted).accessibilityLabel(tr("Next card"))
+                }
+            }
+            HStack(spacing: 6) {
+                Text(card.id).font(.caption.monospaced()).foregroundStyle(Palette.inkFaint)
+                StackStateTag(state: card.state)
+            }
+            Markdown(text: card.question).font(.callout.weight(.semibold))
+            if let ctx = card.context, !ctx.isEmpty { Markdown(text: ctx).font(.callout).foregroundStyle(Palette.inkMuted) }
+            if let media = card.media, !media.isEmpty { MediaList(paths: media, captions: card.captions) }
+            if let links = card.links, !links.isEmpty { LinkChips(links: links) }
+            QuestionThread(qa: card.qa, option: nil)
+            if let items = card.items, !items.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(items.enumerated()), id: \.offset) { i, it in
+                        let leftOut = skipped.contains(i)
+                        HStack(spacing: 8) {
+                            Image(systemName: leftOut ? "circle.fill" : "checkmark").font(.system(size: leftOut ? 5 : 11, weight: .bold))
+                                .frame(width: 14).foregroundStyle(leftOut ? Palette.line : Palette.ink)
+                            Text(it.label).font(.subheadline).strikethrough(leftOut).foregroundStyle(leftOut ? Palette.inkFaint : Palette.ink)
+                        }
+                    }
+                }
+            }
+            if !card.options.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(card.options.enumerated()), id: \.offset) { k, o in
+                        let picked = card.decision?.option == k
+                        HStack(spacing: 8) {
+                            Image(systemName: picked ? "checkmark" : "circle.fill").font(.system(size: picked ? 11 : 5, weight: .bold))
+                                .frame(width: 14).foregroundStyle(picked ? Palette.ink : Palette.line)
+                            Text(o.label + (o.description.map { $0.isEmpty ? "" : " · " + $0 } ?? ""))
+                                .font(.subheadline.weight(picked ? .semibold : .regular)).foregroundStyle(picked ? Palette.ink : Palette.inkFaint)
+                        }
+                        QuestionThread(qa: card.qa, option: k)
+                    }
+                }
+            }
+            if card.decision?.option == Stacks.skip || !(card.decision?.note ?? "").isEmpty || !(card.note ?? "").isEmpty || card.link != nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let d = card.decision, d.option == Stacks.skip {
+                        Text(tr("Your answer: {label}", ["label": d.label])).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink)
+                    }
+                    if let dn = card.decision?.note, !dn.isEmpty {
+                        Text(dn).font(.subheadline).foregroundStyle(Palette.inkMuted)
+                            .padding(.leading, 10).overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 2) }
+                    }
+                    if let n = card.note, !n.isEmpty { Text(n).font(.caption).foregroundStyle(Palette.inkMuted) }
+                    if let l = card.link { LinkChips(links: [l]) }
+                }
+            }
+            if !(card.explain ?? "").isEmpty || !(card.risks ?? []).isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let ex = card.explain, !ex.isEmpty {
+                        Text(tr("In plain words")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                        Markdown(text: ex).font(.callout)
+                    }
+                    if let r = card.risks, !r.isEmpty {
+                        Text(tr("Risks")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                        ForEach(r, id: \.self) { Text("• " + $0).font(.callout) }
+                    }
+                }
+                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+    }
+}
+
+/// Where the stack stays in the chat once finished or closed: one line with the counts; a tap shows every card and lets
+/// the person inspect each card in full.
 struct StackRow: View {
     let event: ChatEvent
     @State private var open = false
+    @State private var selectedId: String? = nil
+    private var cards: [StackCard] { event.cards ?? [] }
+    private var selected: StackCard? { selectedId.flatMap { id in cards.first { $0.id == id } } }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(Motion.tap) { open.toggle() } } label: {
+            Button {
+                withAnimation(Motion.tap) {
+                    if open { selectedId = nil }
+                    open.toggle()
+                }
+            } label: {
                 HStack(spacing: 8) {
                     Text(tr("Decisions") + " · " + (event.title ?? "")).font(.subheadline.weight(.semibold)).lineLimit(1)
                     Spacer(minLength: 4)
-                    Text(Stacks.shownLine(event.cards ?? []) + ((event.closed ?? "").isEmpty ? "" : " · " + (event.closed ?? ""))).font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
+                    Text(Stacks.shownLine(cards) + ((event.closed ?? "").isEmpty ? "" : " · " + (event.closed ?? ""))).font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
+                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkFaint)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(Palette.ink)
-            if open { StackOverview(cards: event.cards ?? []) }
+            if open {
+                if let card = selected {
+                    PastStackCard(cards: cards, card: card, onBack: { selectedId = nil }, onGo: { selectedId = $0 })
+                } else {
+                    StackOverview(cards: cards, onGo: { id in withAnimation(Motion.tap) { selectedId = id } }, allowWithdrawn: true)
+                }
+            }
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))

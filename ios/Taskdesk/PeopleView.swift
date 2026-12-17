@@ -118,8 +118,8 @@ struct PeopleView: View {
                                 Text(tr("{name} can no longer sign in; their chats and files stay on the server.", ["name": p.name])).font(.subheadline)
                                 HStack {
                                     Spacer()
-                                    Button(tr("Cancel")) { confirming = nil }.buttonStyle(.borderless).disabled(acting)
-                                    Button(tr("Remove"), role: .destructive) { Task { await remove(p) } }.buttonStyle(.borderless).disabled(acting)
+                                    CapsuleButton(tr("Cancel")) { confirming = nil }.disabled(acting)
+                                    CapsuleButton(tr("Remove"), danger: true) { Task { await remove(p) } }.disabled(acting)
                                 }
                             }
                             .listRowBackground(Color.red.opacity(0.12))
@@ -164,7 +164,7 @@ struct PeopleView: View {
                 }
                 .pickerStyle(.menu).labelsHidden().disabled(sending)
                 Spacer()
-                Button(tr("Cancel")) { closeAdd() }.buttonStyle(.borderless)
+                CapsuleButton(tr("Cancel"), small: false) { closeAdd() }
                 Button(tr("Add")) { Task { await add() } }.buttonStyle(InkButtonStyle()).disabled(!canAdd)
             }
         }

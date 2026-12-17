@@ -38,7 +38,7 @@ export const BRIEF_TITLE_SYSTEM = 'You name and summarize requests for a chat li
  *  both follow the language the task is written in, like an agent's answer. */
 export function briefTitlePrompt(owner: string, prompt: string, lang?: string): string {
   const inLang = lang ? `Write it in ${lang}.` : 'Write it in the language the request is written in.';
-  return `Request as ${owner} wrote it:\n${prompt.slice(0, 6000)}\n\nReply with exactly two lines:
+  return `Request as ${owner} wrote it:\n${clip(prompt, 6000)}\n\nReply with exactly two lines:
 Title: a short title for the chat list, 3 to 5 words, at most 38 characters so it fits the sidebar in one line, sentence case (only the first word and names capitalized), no quotes, no emoji, no period at the end. Say what the chat does, starting with a verb when it fits (e.g. "Fix login redirect on mobile", "Explain task naming", "Plan trip to Lisbon"). ${inLang}
 Summary: one short sentence (max 25 words) that says what the request is. ${inLang}`;
 }

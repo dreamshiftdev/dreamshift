@@ -3,7 +3,7 @@
 // badge, chip-btn, seg) for the few page rules that place it. The quiet parts (Notice, Dot, Progress, Empty, Card,
 // Menu) still draw from web/css/. New UI uses these instead of writing
 // `className="btn …"`, its own `role="dialog"` or its own <svg> (scripts/design-lint.mjs counts those).
-import type { ButtonHTMLAttributes, ComponentProps, HTMLAttributes, ReactNode, Ref } from "react";
+import type { ButtonHTMLAttributes, ComponentProps, HTMLAttributes, PointerEventHandler, ReactNode, Ref } from "react";
 import { I, StatusGlyph } from "../icons.tsx";
 import { Button as UiButton } from "../components/ui/button.tsx";
 import { Badge as UiBadge } from "../components/ui/badge.tsx";
@@ -93,24 +93,39 @@ export function Dot({ tone = "muted", size = "md", pulse = false, label, tip, cl
   return <span className={dotClass(tone, size, pulse, className)} {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })} data-tip={tip} />;
 }
 
-/** A small number next to a label: a filter's, a sidebar row's, a header's. `tone` strong (the ink fill) for what needs
- *  the person, else neutral grey. Never red inside the app. With `label` screen readers read it ("3 need you"). */
-export function Count({ n, tone = "neutral", label, tip, className, children }: { n?: number | string; tone?: CountTone; label?: string; tip?: string; className?: string; children?: ReactNode }) {
+/** Counts and numbered steps share the same digit box. A completed step can show a check in its place. */
+export function Count({ n, tone = "neutral", size = "md", label, tip, className, children, ...aria }: {
+  n?: number | string; tone?: CountTone; size?: "compact" | "md" | "step"; label?: string; tip?: string;
+  className?: string; children?: ReactNode; "aria-hidden"?: boolean;
+}) {
+  const value = children ?? n;
+  const text = typeof value === "number" || typeof value === "string";
   return (
-    <span className={countClass(tone, className)} aria-label={label} role={label ? "img" : undefined} data-tip={tip}>
-      {children ?? n}
+    <span className={countClass(tone, cn(size !== "md" && `count-${size}`, className))} aria-label={label} role={label ? "img" : undefined} data-tip={tip} data-digit={text && /^\d$/.test(String(value)) ? value : undefined} {...aria}>
+      {text ? <span className="count-value">{value}</span> : value}
     </span>
+  );
+}
+
+/** The same current, pending and completed markers in every wizard. */
+export function StepNumber({ n, current, done, label, className, ...aria }: {
+  n: number; current?: boolean; done?: boolean; label?: string; className?: string; "aria-hidden"?: boolean;
+}) {
+  return (
+    <Count size="step" tone={current ? "strong" : "neutral"} label={label} className={cn(done && "count-done", className)} {...aria}>
+      {done ? <I.check /> : n}
+    </Count>
   );
 }
 
 /** The state of a chat, task, issue, Bot, step or check in a list: one outline symbol per state, its colour from the
  *  state (asks you info, failed danger, an approval ink, working and connected live, the rest muted). `size` 16 in
- *  dense rows, 20 in big ones. With `label` it is announced (role img) and shows it on hover; without, it is
- *  decoration next to words that say the state. A to-do's tick is a <Checkbox>, not a mark. */
-export function StatusMark({ state, size = 16, label, tip, className }: { state: StatusState; size?: StatusMarkSize; label?: string | null; tip?: string; className?: string }) {
-  const a11y = label ? { role: "img", "aria-label": label, title: tip === undefined ? label : undefined } : { "aria-hidden": true as const };
+ *  dense rows, 20 in big ones. With `label` it is announced (role img); without, it is
+ *  decoration next to words that say the state; `tip` or `title` show on hover. A to-do's tick is a <Checkbox>, not a mark. */
+export function StatusMark({ state, size = 16, label, tip, title, className }: { state: StatusState; size?: StatusMarkSize; label?: string | null; tip?: string; title?: string; className?: string }) {
+  const a11y = label ? { role: "img", "aria-label": label } : { "aria-hidden": true as const };
   return (
-    <span className={statusMarkClass(size, className)} data-state={state} data-tip={tip} {...a11y}>
+    <span className={statusMarkClass(size, className)} data-state={state} data-tip={tip} title={title} {...a11y}>
       <StatusGlyph state={state} size={size} />
     </span>
   );
@@ -157,7 +172,18 @@ export function Empty({ size = "md", center, boxed, page, icon, title, actions, 
   );
 }
 
-export type SegOption<T extends string> = { value: T; label: ReactNode; tip?: string; disabled?: boolean; count?: number; kbd?: number | string };
+export type SegOption<T extends string> = {
+  value: T;
+  label: ReactNode;
+  tip?: string;
+  disabled?: boolean;
+  count?: number;
+  kbd?: number | string;
+  onPointerEnter?: PointerEventHandler<HTMLButtonElement>;
+  onPointerMove?: PointerEventHandler<HTMLButtonElement>;
+  onPointerLeave?: PointerEventHandler<HTMLButtonElement>;
+  onPointerCancel?: PointerEventHandler<HTMLButtonElement>;
+};
 
 /** A row of options where one is picked (a radio group), or tabs over one view (`tabs`). `label` names the group for
  *  screen readers; `count` shows a small number after an option's label. */
@@ -168,21 +194,27 @@ export function Segmented<T extends string>({ value, onChange, options, label, t
           A label with an icon stays as it is, so the item's icon size and gap still apply. */}
       {typeof o.label === "string" ? <span className="min-w-0 truncate">{o.label}</span> : o.label}
       {o.kbd !== undefined && <Kbd hint>{o.kbd}</Kbd>}
-      {o.count !== undefined && <span className="seg-n shrink-0">{o.count}</span>}
+      {o.count !== undefined && <Count n={o.count} />}
     </>
   );
+  const pointer = (o: SegOption<T>) => ({
+    onPointerEnter: o.onPointerEnter,
+    onPointerMove: o.onPointerMove,
+    onPointerLeave: o.onPointerLeave,
+    onPointerCancel: o.onPointerCancel,
+  });
   // Tabs over one view: Radix Tabs (arrow keys move and pick). One pick of a few: a ToggleGroup of radios.
   if (tabs)
     return (
       <Tabs.Root value={value} onValueChange={(v) => onChange(v as T)} asChild>
         <TabsList className={cn("seg", className)} aria-label={label} asChild={as !== "div"}>
-          {as !== "div" ? <SegTag as={as}>{options.map((o) => <TabsTrigger key={o.value} value={o.value} aria-controls={undefined} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined}>{inner(o)}</TabsTrigger>)}</SegTag> : options.map((o) => <TabsTrigger key={o.value} value={o.value} aria-controls={undefined} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined}>{inner(o)}</TabsTrigger>)}
+          {as !== "div" ? <SegTag as={as}>{options.map((o) => <TabsTrigger key={o.value} value={o.value} aria-controls={undefined} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined} {...pointer(o)}>{inner(o)}</TabsTrigger>)}</SegTag> : options.map((o) => <TabsTrigger key={o.value} value={o.value} aria-controls={undefined} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined} {...pointer(o)}>{inner(o)}</TabsTrigger>)}
         </TabsList>
       </Tabs.Root>
     );
   return (
     <ToggleGroup type="single" value={value} onValueChange={(v) => v && onChange(v as T)} className={cn("seg", className)} aria-label={label} role="radiogroup" asChild={as !== "div"}>
-      {as !== "div" ? <SegTag as={as}>{options.map((o) => <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined}>{inner(o)}</ToggleGroupItem>)}</SegTag> : options.map((o) => <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined}>{inner(o)}</ToggleGroupItem>)}
+      {as !== "div" ? <SegTag as={as}>{options.map((o) => <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined} {...pointer(o)}>{inner(o)}</ToggleGroupItem>)}</SegTag> : options.map((o) => <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined} {...pointer(o)}>{inner(o)}</ToggleGroupItem>)}
     </ToggleGroup>
   );
 }

@@ -1,5 +1,8 @@
 package dev.taskdesk.mobile.ui
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Check
 import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -20,6 +23,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -44,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import dev.taskdesk.mobile.RemindTimes
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.Cards
+import dev.taskdesk.mobile.api.canDismissOffer
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.OutlinedTextField
@@ -126,17 +135,31 @@ fun RaisedCard(title: String, strong: Boolean, modifier: Modifier = Modifier, ic
  *  (CardQA.kt); reminders are bell chips. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun OpenAskCard(card: ChatEvent, a: CardActions) {
+fun OpenAskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)? = null) {
     val p = LocalPalette.current
+    val clipboard = LocalClipboardManager.current
     val proposal = card.proposal != null
     val multi = card.multi == true && !proposal
     var ticked by rememberSaveable(card.id) { mutableStateOf(listOf<Int>()) }
     var asking by rememberSaveable(card.id) { mutableStateOf<Int?>(null) }
     val opts = card.options.orEmpty()
     val paged = MultiAsk.paged(card)
-    RaisedCard(if (card.proposal?.kind == "risky-login" || card.proposal?.kind == "hard-site" || card.proposal?.kind == "site-blocked") tr("Taskdesk warns") else if (proposal) tr("Taskdesk suggests") else tr("Needs you"), strong = true, icon = proposalIcon(card.proposal?.kind)) {
+    RaisedCard(if (card.proposal?.kind == "risky-login" || card.proposal?.kind == "hard-site" || card.proposal?.kind == "site-blocked") tr("Taskdesk warns") else if (proposal) tr("Taskdesk suggests") else tr("Needs you"), strong = true, icon = proposalIcon(card.proposal?.kind),
+        trailing = if (card.canDismissOffer) {
+            { IconButton(onClick = { a.pick(card, listOf(1)) }) { Icon(Icons.Filled.Close, tr("Not now")) } }
+        } else null,
+    ) {
         if (!paged) Markdown(card.question.orEmpty(), card = true)
-        card.context?.takeIf { it.isNotBlank() }?.let { Markdown(if (card.proposal?.kind == "site-blocked") it.substringBefore("\n\n") else it, muted = true, card = true) }
+        card.proposal?.splitText?.let { brief ->
+            var whole by rememberSaveable(card.id) { mutableStateOf(false) }
+            TextButton(onClick = { whole = !whole }) { Text(if (whole) tr("Show less") else tr("Show the whole brief and why")) }
+            if (whole) {
+                Markdown(brief, card = true)
+                card.context?.substringBefore("\n\nThe new chat's brief:")?.substringBefore("\n\nThe new task's brief:")?.let { Markdown(it, muted = true, card = true) }
+                TextButton(onClick = { clipboard.setText(AnnotatedString(brief)) }) { Text(tr("Copy the brief")) }
+            }
+        }
+        if (card.proposal?.splitText == null) card.context?.takeIf { it.isNotBlank() }?.let { Markdown(if (card.proposal?.kind == "site-blocked") it.substringBefore("\n\n") else it, muted = true, card = true) }
         if (paged) PagedQuestions(card) { a.answer(card, it) }
         card.fields?.takeIf { it.isNotEmpty() }?.let { CardForm(card.id, it) { text -> a.answer(card, text) } }
         if (!paged && Cards.wantsText(card) && card.fields.isNullOrEmpty()) Text(card.input?.placeholder?.let { tr("Answer below: {hint}", "hint" to it) } ?: tr("Answer in the reply box below."), color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
@@ -188,6 +211,7 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
             }
         }
         card.commands.orEmpty().forEachIndexed { i, c ->
+            var copied by remember(card.id, i) { mutableStateOf(false) }
             Row(
                 Modifier.fillMaxWidth().background(p.bg, RoundedCornerShape(10.dp)).border(1.dp, p.line, RoundedCornerShape(10.dp))
                     .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
@@ -195,9 +219,16 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(c.label, fontWeight = FontWeight.Medium, color = p.ink, style = MaterialTheme.typography.bodyMedium)
-                    if (c.secret != true) Text(c.command, fontFamily = GeistMono, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                    else Text(tr("Asks for a secret: run it from the web."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                    Text(c.command, fontFamily = GeistMono, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    if (c.secret == true && (runSecret == null || c.where == "mac")) Text(tr("Asks for a secret: run it from the web."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 }
+                TextButton(
+                    onClick = { clipboard.setText(AnnotatedString(c.command)); copied = true },
+                    modifier = Modifier.semantics { contentDescription = tr("Copy the command") },
+                ) {
+                    Text(if (copied) tr("Copied") else tr("Copy"))
+                }
+                if (c.secret == true && c.where != "mac" && runSecret != null) TextButton(onClick = { runSecret(i) }) { Text(tr("Run")) }
                 if (c.secret != true) TextButton(onClick = { a.run(card, i) }) { Text(if (c.where == "mac") tr("Run on computer") else tr("Run"), fontWeight = FontWeight.SemiBold) }
             }
         }
@@ -415,7 +446,7 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions) {
 
 /** A past question card, folded to the question and how it was answered; a tap shows it whole with the pick ticked. */
 @Composable
-fun PastAskCard(e: ChatEvent, answer: Cards.Answer?) {
+fun PastAskCard(e: ChatEvent, answer: Cards.Answer?, openUrl: (String) -> Unit = {}) {
     val p = LocalPalette.current
     var open by rememberSaveable(e.id) { mutableStateOf(false) }
     val opts = e.options.orEmpty()
@@ -424,7 +455,7 @@ fun PastAskCard(e: ChatEvent, answer: Cards.Answer?) {
         e.byOrchestrator == true -> tr("Answered by Taskdesk")
         answer == null && e.answered != true -> tr("Not answered")
         answer == null -> tr("Answered")
-        answer.picked.isNotEmpty() -> "→ " + answer.picked.joinToString(", ") { opts[it].label }
+        answer.picked.isNotEmpty() -> answer.picked.joinToString(", ") { opts[it].label }
         else -> tr("You replied below")
     }
     Column(
@@ -432,30 +463,73 @@ fun PastAskCard(e: ChatEvent, answer: Cards.Answer?) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (open) Markdown(e.question.orEmpty()) else Text(e.question.orEmpty().replace(Regex("[*_`#]"), ""), color = p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (open) opts.forEachIndexed { i, o ->
-            if (!o.isRemind) Text((if (answer?.picked?.contains(i) == true) "✓ " else "   ") + o.label, color = if (answer?.picked?.contains(i) == true) p.ink else p.inkFaint, style = MaterialTheme.typography.bodyMedium)
+        if (open) {
+            e.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
+            QuestionThread(e.qa, null)
+            opts.forEachIndexed { i, o ->
+                if (!o.isRemind) {
+                    val picked = answer?.picked?.contains(i) == true
+                    IconLabel(icon = {
+                        if (picked) Icon(Icons.Filled.Check, tr("Selected"), Modifier.size(IconSize.inline), tint = p.ink)
+                        else Spacer(Modifier.size(IconSize.inline))
+                    }, style = MaterialTheme.typography.bodyMedium) {
+                        Text(o.label, color = if (picked) p.ink else p.inkFaint, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    QuestionThread(e.qa, i)
+                }
+            }
+            e.links.orEmpty().forEach { l ->
+                Text(l.label, color = p.ink, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clickable { openUrl(l.url) }.padding(vertical = 2.dp))
+            }
         }
-        Text(how, style = MaterialTheme.typography.labelMedium, color = p.ink, fontWeight = FontWeight.Medium)
+        AnswerLine(how, arrow = answer?.picked?.isNotEmpty() == true)
         answer?.note?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
     }
 }
 
 /** An older done card: the summary's first sentence and the picked step(s) with the note; a tap shows it whole. */
 @Composable
-fun PastDoneCard(e: ChatEvent, answer: Cards.DoneAnswer?) {
+fun PastDoneCard(e: ChatEvent, answer: Cards.DoneAnswer?, openUrl: (String) -> Unit = {}) {
     val p = LocalPalette.current
     var open by rememberSaveable(e.id) { mutableStateOf(false) }
     val steps = e.nextSteps.orEmpty()
-    val picked = (if (!e.chosenMany.isNullOrEmpty()) e.chosenMany else listOfNotNull(e.chosen)).mapNotNull { steps.getOrNull(it)?.label }
+    val pickedIndices = (if (!e.chosenMany.isNullOrEmpty()) e.chosenMany else listOfNotNull(e.chosen)).toSet()
+    val picked = pickedIndices.mapNotNull { steps.getOrNull(it)?.label }
     Column(
         Modifier.fillMaxWidth().border(0.5.dp, p.line, RoundedCornerShape(12.dp)).clickable { open = !open }.padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(tr("Done"), style = MaterialTheme.typography.labelMedium, color = p.inkMuted, fontWeight = FontWeight.SemiBold)
         if (open) Markdown(e.summary.orEmpty()) else Text(Cards.firstSentence(e.summary.orEmpty()), color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (picked.isNotEmpty()) Text("→ " + picked.joinToString(", "), style = MaterialTheme.typography.labelMedium, color = p.ink, fontWeight = FontWeight.Medium)
+        if (picked.isNotEmpty()) AnswerLine(picked.joinToString(", "))
         answer?.note?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
-        if (open && picked.isEmpty()) steps.forEach { Text("→ ${it.label}", color = p.inkFaint, style = MaterialTheme.typography.bodySmall) }
+        if (open) {
+            QuestionThread(e.qa, null)
+            e.todos?.takeIf { it.isNotEmpty() }?.let { todos ->
+                todos.forEach { t ->
+                    val done = t.done == true
+                    IconLabel(icon = {
+                        if (done) Icon(Icons.Filled.Check, tr("Done"), Modifier.size(IconSize.inline), tint = p.ink)
+                        else Spacer(Modifier.size(IconSize.inline))
+                    }, style = MaterialTheme.typography.bodyMedium) {
+                        Text(t.text, color = if (done) p.inkMuted else p.ink, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            steps.forEachIndexed { i, st ->
+                val on = i in pickedIndices
+                IconLabel(icon = {
+                    if (on) Icon(Icons.Filled.Check, tr("Selected"), Modifier.size(IconSize.inline), tint = p.ink)
+                    else Spacer(Modifier.size(IconSize.inline))
+                }, style = MaterialTheme.typography.bodyMedium) {
+                    Text(st.label, color = if (on) p.ink else p.inkFaint, style = MaterialTheme.typography.bodyMedium)
+                }
+                QuestionThread(e.qa, i)
+            }
+            e.links.orEmpty().forEach { l ->
+                Text(l.label, color = p.ink, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clickable { openUrl(l.url) }.padding(vertical = 2.dp))
+            }
+        }
     }
 }
 
@@ -511,4 +585,14 @@ private fun CardForm(cardId: String, fields: List<dev.taskdesk.mobile.api.CardFi
             Button(enabled = ready, onClick = { send(dev.taskdesk.mobile.CardParts.fieldsReply(fields.map { it.label }, values)) }) { Text(tr("Send")) }
         }
     }
+}
+
+@Composable
+private fun AnswerLine(text: String, arrow: Boolean = true, muted: Boolean = false) {
+    val p = LocalPalette.current
+    val style = if (muted) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelMedium
+    val color = if (muted) p.inkFaint else p.ink
+    val label: @Composable () -> Unit = { Text(text, style = style, color = color, fontWeight = if (muted) null else FontWeight.Medium) }
+    if (arrow) IconLabel(icon = { Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(IconSize.inline), tint = color) }, style = style, text = label)
+    else label()
 }

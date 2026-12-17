@@ -6,7 +6,9 @@
 // again on a click; the phone apps do the same (TurnFold.swift, TurnFold.kt).
 import type { ChatEvent } from './api.ts';
 import { answeredBelow } from './dock.ts';
+import { waitingCard } from './stack.ts';
 import { editedFilesOf, isRunningSubagent, type ItemEvent } from '../shared/items/chatitem.ts';
+import { liveThought } from '../shared/items/thinking.ts';
 import { foldTurns, turnEditedFiles, type ChatSteps, type FoldRow } from './turnfold.ts';
 
 export type Ev<K extends ChatEvent['kind']> = Extract<ChatEvent, { kind: K }>;
@@ -33,6 +35,8 @@ export function toItems(events: ChatEvent[], opts: { setupSession?: boolean } = 
     if (ev.kind === 'user' && ev.by === 'orchestrator') continue;
     // Plan bookkeeping and tool loading (`quiet`, web/toolitem.ts QUIET_TOOLS) show as the plan card, not as steps.
     if (ev.kind === 'tool' && ev.quiet) continue;
+    // A thought that still runs is the working line ("Thinking"), not a second row labelled "Thought".
+    if (liveThought(ev)) continue;
     // The setup session shows no orchestrator notes (it answers there by itself).
     if (ev.kind === 'orchestrator' && opts.setupSession) continue;
     if (ev.kind === 'tool' || ev.kind === 'command' || ev.kind === 'orchestrator') {
@@ -41,6 +45,7 @@ export function toItems(events: ChatEvent[], opts: { setupSession?: boolean } = 
       if (!liveSub && last?.type === 'tools' && !last.tools.some(isLiveSubagent)) last.tools.push(ev);
       else items.push({ type: 'tools', id: ev.id, tools: [ev] });
     } else if (ev.kind === 'ask' && (ev.answered || byMsg.has(ev.id)) && hasReplyAfter(i)) held.push({ type: 'event', ev });
+    else if (ev.kind === 'stack' && (ev.closed || !ev.cards.some(waitingCard))) held.push({ type: 'event', ev });
     else items.push({ type: 'event', ev });
   }
   return [...items, ...held];

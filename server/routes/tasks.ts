@@ -1,3 +1,5 @@
+import { metrics } from '../goaltypes.ts';
+import { changeMetric, trackingJob } from '../botgoal.ts';
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
 import { closeStack, pickCard, undoCard } from '../stackflow.ts';
 import path from 'node:path';
@@ -16,17 +18,17 @@ import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, repor
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
 import { expandHome, json, jsonCached, jsonCachedBy, jsonVersioned, readBody, route } from './router.ts';
-import { archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
+import { archiveCounts, archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, HANDOVER_CHARS, backOf } from '../runner.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName, isServer } from '../mode.ts';
-import { unsupported } from '../engines.ts';
+import { can as engineCan, unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, looksReady, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { askOnCard } from '../cardqaflow.ts';
@@ -34,7 +36,9 @@ import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacN
 import { addEvent, copyEvents, createTask, eventsPage, eventsSince, eventsVersion, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
-import { openTerminal, plainTail } from '../terminal.ts';
+import { phonePanel } from '../phonepanel.ts';
+import { shellBlock } from '../phoneterminal.ts';
+import { openTerminal, phoneSession, phoneIO, plainTail } from '../terminal.ts';
 import { botsShown, currentPerson, getSettings, noteGitFolder, saveSettings, userName } from '../settings.ts';
 import { getPlace, isRemote, listPlaces } from '../places.ts';
 import { AUTO, choosePlace } from '../auto.ts';
@@ -55,7 +59,8 @@ import { costOf, flushUsage, loadRows } from '../usagelog.ts';
 import { planOf } from '../../web/plan.ts';
 import { activity, byOf, refOf } from '../activity.ts';
 import { addJob, checkCron, normalizeCron } from '../addjob.ts';
-import { botFrom, botTitle, LEVELS, raisesBudget } from '../bots.ts';
+import { botDirOf } from '../../web/botdir.ts';
+import { botFrom, botTitle, LEVELS, raisesBudget, type Bot } from '../bots.ts';
 import { applyWork, sortWork } from '../worklist.ts';
 import { answerTakeover, declineHandover, handoverOffer, syncOfferCard, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
@@ -286,8 +291,12 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
   if (action === 'voice-cancel' && method === 'POST') return 'reply';
   // The folder's files and changes (side pane): they live in the owner's home, so the owner's alone, like the terminal.
   if (action === 'files' || action === 'changes' || action === 'file') return 'terminal';
-  if (method === 'GET') return action === 'events' || action === 'export.md' || action === 'info' || action === 'bot' || action === 'work' ? 'read' : action === 'linear' ? 'linear' : null;
+  if (method === 'GET') return action === 'events' || action === 'export.md' || action === 'panel' || action === 'info' || action === 'bot' || action === 'work' ? 'read' : action === 'linear' ? 'linear' : null;
   switch (action) {
+    case 'phone-terminal':
+    case 'phone-terminal-input':
+    case 'phone-terminal-read':
+      return 'terminal';
     case 'card-command':
       return 'command';
     case 'reply':
@@ -348,6 +357,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'resume-job':
     case 'pause-job':
     case 'run-job':
+    case 'schedule-title':
+    case 'schedule-time':
     case 'name-job':
     case 'move-job':
     case 'bot': // a Bot's settings: like its schedule
@@ -386,6 +397,19 @@ export function origin(ctx: Ctx, owner = ctx.person ?? undefined): { owner?: str
   return { owner };
 }
 
+/** Check the selected people and keep the owner implicit in the Bot's access settings. */
+function normalizeBotPeople(bot: Bot, owner?: string): string | undefined {
+  const stranger = [...(bot.team ?? []), ...(bot.manager ? [bot.manager] : [])].find((id) => !getPerson(id));
+  if (stranger) return `No person "${stranger}" on this Taskdesk.`;
+  if (bot.manager && bot.manager !== owner && !bot.team?.includes(bot.manager)) return 'The manager is the owner or someone on the team.';
+  if (bot.team?.length) bot.team = bot.team.filter((id) => id !== owner);
+  if (bot.manager === owner) delete bot.manager;
+  if (!bot.team?.length) {
+    delete bot.team;
+    delete bot.notify;
+  }
+}
+
 /** A terminal for this person (or, single-user, for anyone). */
 function track(ctx: Ctx, id: string) {
   trackTerminal(id, ctx.person);
@@ -400,7 +424,12 @@ const LOCAL_ONLY = 'On a shared server chats run on this server only.';
 function setTaskModel(ctx: Ctx, task: Task, provider: string, model: string, back?: string) {
   const p = getProvider(provider);
   // A model picked by hand (or by the task's agent) wins: Automatic routing ends for this task.
-  updateTask(task.id, { provider: p.id === 'claude' ? undefined : p.id, model, route: null });
+  updateTask(task.id, {
+    provider: p.id === 'claude' ? undefined : p.id,
+    model,
+    route: null,
+    ...(!isRunning(task.id) ? { liveMessages: engineCan(engineOf(p), 'liveMessages') } : {}),
+  });
   activity(task.id, 'provider', `Model: ${modelLabel(p, model)}${back ? `; back to ${back} when it has room` : ''}`, { by: byOf(ctx, task.id) });
 }
 
@@ -466,7 +495,7 @@ async function chooseFolder(ctx: Ctx, task: Task, me: Person | undefined): Promi
   const name = userName(task.owner ?? currentPerson());
   let choice: FolderChoice | null = null;
   try {
-    const out = await askSmall(rules(name, root, fallback), `${facts(candidates, root, fallback)}\n\nThe request as ${name} wrote it:\n${task.prompt.slice(0, 4000)}`, task);
+    const out = await askSmall(rules(name, root, fallback), `${facts(candidates, root, fallback)}\n\nThe request as ${name} wrote it:\n${clip(task.prompt, 4000)}`, task);
     choice = readChoice(out, candidates, root, undefined, fallback);
   } catch {
     // no answer: the default folder below
@@ -497,7 +526,7 @@ type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
 /** A Bot's folder exists from the start (docs/bots.md): its agent writes bot.md there in its first turn. Made here only
  *  when the task runs on this machine (as the owner in multiplayer: it is in their home); on another place the agent
  *  makes it itself (the wake-up note says so). Never fails the save. */
-export function makeBotDir(task: Pick<Task, 'owner' | 'place'>, dir: string): void {
+export function makeBotDir(task: Pick<Task, 'owner' | 'place'>, dir: string, seedBotMd?: string): void {
   if (task.place && task.place !== 'mac') return;
   const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : null;
   try {
@@ -505,14 +534,24 @@ export function makeBotDir(task: Pick<Task, 'owner' | 'place'>, dir: string): vo
       const home = personHome(owner);
       const abs = expandHome(dir, home);
       if (!insideHome(owner, abs)) return;
-      const child = runAs(owner, 'pty', ['-c', 'mkdir -p -- "$1"', 'taskdesk-bot-dir', abs], { cwd: home });
+      const script = seedBotMd
+        ? 'mkdir -p -- "$1" && [ -f "$1/bot.md" ] || cat > "$1/bot.md"'
+        : 'mkdir -p -- "$1"';
+      const child = runAs(owner, 'pty', ['-c', script, 'taskdesk-bot-dir', abs], { cwd: home });
       child.stdout?.resume();
       child.stderr?.resume();
       // A failed spawn (no sudo) must not end the service; a refused or failed mkdir only goes to the log.
       child.once('error', (e) => console.error(`[bot] folder ${dir}: ${e.message}`));
       child.once('exit', (code) => code && console.error(`[bot] folder ${dir}: mkdir exited ${code}`));
-      child.stdin?.end();
-    } else fs.mkdirSync(expandHome(dir), { recursive: true });
+      child.stdin?.end(seedBotMd ?? undefined);
+    } else {
+      const abs = expandHome(dir);
+      fs.mkdirSync(abs, { recursive: true });
+      if (seedBotMd) {
+        const mdPath = path.join(abs, 'bot.md');
+        if (!fs.existsSync(mdPath)) fs.writeFileSync(mdPath, seedBotMd, 'utf8');
+      }
+    }
   } catch (e) {
     console.error(`[bot] folder ${dir}: ${(e as Error).message}`);
   }
@@ -1027,7 +1066,48 @@ export function register(router: Router) {
         if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This chat id is taken.' });
         // The WhatsApp chat (whatsapp.ts) starts its task here too: it is marked, so the agent knows where it writes.
         const channel = body.channel === 'whatsapp' ? ({ channel: 'whatsapp', title: typeof body.title === 'string' && body.title.trim() ? clip(body.title.trim(), 60) : 'WhatsApp' } as const) : {};
-        const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' as const, ...(ROUTE_MODES.includes(body.routeMode as RouteMode) ? { mode: body.routeMode as RouteMode } : {}) } } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: clip(fromTodo.todo.text, 90) } : {}), ...channel, ...origin(ctx) });
+        const botSpec = body.bot && typeof body.bot === 'object' ? (body.bot as Record<string, unknown>) : null;
+        let initialBot: Bot | undefined;
+        const taskOrigin = origin(ctx);
+        if (botSpec && 'channel' in channel) return json(res, 400, { error: 'The WhatsApp chat cannot be a Bot.' });
+        if (botSpec) {
+          if (!botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Chats › Show Bots, or TASKDESK_BOTS on the server).' });
+          const agentRequest = ctx.actor.kind === 'agent' || !!ctx.via;
+          const existingFaces = listFor(ctx).flatMap((t) => (t.bot && t.status !== 'archived' ? [t.bot.face] : []));
+          const bot = botFrom({ ...botSpec, level: botSpec.level ?? (agentRequest ? 1 : 3) }, undefined, asked ?? 'newbot', Date.now(), existingFaces);
+          if ('error' in bot) return json(res, 400, { error: bot.error });
+          const peopleError = normalizeBotPeople(bot, taskOrigin.owner);
+          if (peopleError) return json(res, 400, { error: peopleError });
+          if (agentRequest && (bot.level > 1 || bot.budget > 0 || bot.team?.length || bot.manager)) {
+            return json(res, 403, { error: 'Only the person can set a higher autonomy level, approve a budget, or add people when creating a Bot.' });
+          }
+          initialBot = bot;
+        }
+        const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' as const, ...(ROUTE_MODES.includes(body.routeMode as RouteMode) ? { mode: body.routeMode as RouteMode } : {}) } } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: clip(fromTodo.todo.text, 90) } : {}), ...(initialBot ? { title: botTitle(initialBot) } : {}), ...channel, ...taskOrigin });
+        if (initialBot) {
+          const bot = { ...initialBot, dir: botDirOf(initialBot.name, task.id) };
+          const person = userName(task.owner ?? currentPerson());
+          const starterMd = [
+            `# ${bot.name}`,
+            '',
+            '## Job',
+            bot.job,
+            '',
+            '## Startup instructions',
+            `1. Greet ${person} warmly in one short sentence.`,
+            '2. Look around to see what is connected (repos, folders under ~/Source, connectors, accounts, memory).',
+            '3. Post one clean ask_user card proposing:',
+            '   - Concrete steps you can execute right away',
+            '   - What you need to execute them (accounts, repos, missing connectors, or approvals)',
+            '   - Whether to track and optimize a measurable KPI/outcome (suggest a concrete metric if one fits)',
+            '4. Once approved, update this bot.md with your routines, rules, and style, schedule your wake-ups, and start working.',
+            '',
+          ].join('\n');
+          const startupNote = `[Taskdesk: You were just created as the Bot "${bot.name}" (folder: ${bot.dir}, level ${bot.level}: ${LEVELS[bot.level]}, monthly budget $${bot.budget}). Read ${bot.dir}/bot.md and follow its Startup instructions on this first turn. Keep your opening message short and friendly (1 sentence) followed by one clean ask_user card.]`;
+          updateTask(task.id, { bot, title: botTitle(bot), notes: [startupNote] });
+          makeBotDir(task, bot.dir, starterMd);
+          Object.assign(task, { bot, title: botTitle(bot) });
+        }
         if (project) {
           const sidebar = getSettings(ctx.person).sidebar;
           try {
@@ -1063,7 +1143,7 @@ export function register(router: Router) {
         const told = voice ? voicePrompt(task.id, prompt, voice.id) : Promise.resolve();
         if (!autoFolder && !autoPlace) {
           void sendAs(ctx, task.id, prompt, 'continue', undefined, undefined, voice ?? undefined);
-          void told.then(() => summarize(task.id));
+          if (!botSpec) void told.then(() => summarize(task.id));
           return json(res, 200, task);
         }
         if (autoFolder) addEvent(task.id, { kind: 'status', text: 'Taskdesk is choosing the folder…' });
@@ -1095,8 +1175,10 @@ export function register(router: Router) {
     }
     // One page of the archive, newest first (tasklist.ts archivePage): `before` (the last page's `next`), `limit`, `q`.
     if (parts[1] === 'tasks' && parts[2] === 'archive' && parts.length === 3 && method === 'GET') {
-      const page = archivePage(listFor(ctx), archiveQuery(url));
-      return jsonCached(req, res, { tasks: page.tasks.map(slimTask), next: page.next });
+      const list = listFor(ctx);
+      if (url.searchParams.get('counts') === '1') return jsonCached(req, res, archiveCounts(list, ctx.person, isAdmin(ctx)));
+      const page = archivePage(list, archiveQuery(url));
+      return jsonCached(req, res, { tasks: page.tasks.map(slimTask), next: page.next, total: page.total });
     }
     if (parts[1] === 'tasks' && parts[2]) {
       const task = getTask(parts[2]);
@@ -1129,6 +1211,13 @@ export function register(router: Router) {
       // The whole task (the list leaves out its session details, tasklist.ts): the open task's chat and panel.
       if (method === 'GET' && action === undefined && parts.length === 3) return can(ctx, task, 'read') ? json(res, 200, task) : json(res, 404, { error: 'No such chat' });
       if (method === 'GET' && action === 'events') {
+        // One tool step's raw JSON input for "Copy the input as JSON" on the phones (mobile.ts slimEvents omits `input`).
+        if (parts.length === 6 && parts[5] === 'input') {
+          const ev = getEvents(task.id).find((e) => e.id === parts[4]);
+          if (!ev || ev.kind !== 'tool' || ev.hidden) return json(res, 404, { error: 'No such step' });
+          return json(res, 200, { input: ev.input });
+        }
+        if (parts.length !== 4) return json(res, 404, { error: 'Not found' });
         // `?since=<version>`: only what changed after that version (a reconnect, web/chatload.ts). `?limit=N`
         // (`tail` is its older name) with `before=<event id>`: a page, the chat's end without `before` (loading a chat
         // ahead, older pages as the person scrolls up). `?v=1`: the whole chat with its version. None: the whole chat
@@ -1161,7 +1250,24 @@ export function register(router: Router) {
             const start = Math.max(0, end - limit);
             const slice = all.slice(start, end);
             const from = slice.length ? slice[0].id : undefined;
-            return { events: slice, older: start, version: eventsVersion(task.id), ...(from ? { from } : {}) };
+            let older = start;
+            if (!before && start > 0) {
+              const extra: number[] = [];
+              for (const kind of ['ask', 'done', 'stack'] as const) {
+                if (slice.some((e) => e.kind === kind)) continue;
+                for (let j = start - 1; j >= 0; j--) {
+                  if (all[j].kind !== kind) continue;
+                  extra.push(j);
+                  older--;
+                  break;
+                }
+              }
+              if (extra.length) {
+                extra.sort((a, b) => a - b);
+                slice.unshift(...extra.map((j) => all[j]));
+              }
+            }
+            return { events: slice, older, version: eventsVersion(task.id), ...(from ? { from } : {}) };
           }
           const page = eventsPage(task.id, { limit, before });
           return { ...page, events: withItems(page.events, opts) };
@@ -1186,6 +1292,10 @@ export function register(router: Router) {
         res.end(md);
         return true;
       }
+      if (method === 'GET' && action === 'panel' && parts.length === 4) {
+        res.setHeader('Cache-Control', 'no-store');
+        return json(res, 200, phonePanel(task, getEvents(task.id), getSettings().fullContext));
+      }
       if (method === 'GET' && action === 'info') {
         const g = await gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd);
         // A task in a git folder turns Developer on for its owner (web/features.ts).
@@ -1194,6 +1304,7 @@ export function register(router: Router) {
       }
       // The side pane's Files and Changes (taskfiles.ts): the task's folder on this server, read and saved as its owner.
       if (action === 'files' || action === 'changes' || action === 'file') {
+        res.setHeader('Cache-Control', 'no-store');
         if (task.incognito) return json(res, 400, { error: 'Not for an incognito chat: it has no folder on this server.' });
         if (task.place && task.place !== 'mac') return json(res, 409, { error: 'This chat runs on another computer: its files are there.' });
         const owner = task.owner && isMultiplayer() ? getPerson(task.owner) : undefined;
@@ -1430,6 +1541,8 @@ export function register(router: Router) {
           return json(res, 200, { ok: true, newTaskId: nextId });
         }
         if (action === 'todo') {
+          // The person turned off agent edits of their to-dos (settings.ts `agentTodos`).
+          if ((ctx.actor.kind === 'agent' || !!ctx.via) && getSettings(task.owner ?? null).agentTodos === 'off') return json(res, 403, { error: 'This person turned off agent edits of their to-dos (Settings › To-dos › AI agents).' });
           // Ticks or unticks a to-do of the latest done card. The card offers Archive only when none is open.
           const done = [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done' && !e.hidden);
           const index = Number(body.index);
@@ -1461,7 +1574,12 @@ export function register(router: Router) {
             if (task.route) return json(res, 200, { ok: true });
             const start = autoStart(task.owner ?? currentPerson());
             if (!start) return json(res, 400, { error: 'Automatic needs a subscription that is ready: Claude, ChatGPT (Codex) or Google (Antigravity). Add one in ⇧A.' });
-            updateTask(task.id, { provider: start.provider === 'claude' ? undefined : start.provider, model: start.model, route: { pick: 'pending' } });
+            updateTask(task.id, {
+              provider: start.provider === 'claude' ? undefined : start.provider,
+              model: start.model,
+              route: { pick: 'pending' },
+              ...(!isRunning(task.id) ? { liveMessages: engineCan(engineOf(getProvider(start.provider)), 'liveMessages') } : {}),
+            });
             activity(task.id, 'provider', 'Model: Automatic', { by: byOf(ctx, task.id) });
             return json(res, 200, { ok: true });
           }
@@ -1630,6 +1748,7 @@ export function register(router: Router) {
           }
           updateTask(task.id, { place: p.id === 'mac' ? undefined : p.id });
           activity(task.id, 'place', `Moved to ${p.name}${isRunning(task.id) ? ' from the next message' : ''}`, { by: byOf(ctx, task.id) });
+          goOnAfterMove(task.id, p.name);
           // Every place runs with this Mac's account, so a move does not help at a usage limit: the task still waits.
           return json(res, 200, { ok: true, place: p.id });
         }
@@ -1724,9 +1843,19 @@ export function register(router: Router) {
           // An agent (also a Bot on itself, through the api tool) may do all a person does in Bot settings; a higher
           // budget only as a proposal the person approves on a card: a text a Bot reads can never give it more money.
           const byAgent = ctx.actor.kind === 'agent' || !!ctx.via;
+          const goalRequest = body.goal as { action?: string; id?: string } | null | undefined;
+          if (goalRequest?.action === 'preview-track') {
+            const owner = !byAgent && (!isMultiplayer() || (task.owner ?? null) === ctx.person);
+            const goal = metrics(task.bot).find((g) => g.id === goalRequest.id);
+            const job = trackingJob(goal, task.workflow?.jobs ?? [], owner, personZone(task.owner) ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+            if ('error' in job) return json(res, 400, job);
+            return json(res, 200, { firstCheck: job.nextRunAt, timeZone: job.tz });
+          }
           if (body.off === true) {
             if (task.bot) activity(task.id, 'schedule', `No longer a Bot (was ${task.bot.name})`, { by: byOf(ctx, task.id) });
-            updateTask(task.id, { bot: null, ownerOffer: null });
+            const goals = metrics(task.bot);
+            const jobs = goals.length ? task.workflow?.jobs.filter(job => !goals.some(g => g.id === job.id)) : undefined;
+            updateTask(task.id, { bot: null, ownerOffer: null, ...(jobs ? { workflow: jobs.length ? { jobs } : null } : {}) });
             syncOfferCard(task.id);
             dropStaleGrants({ ...task, bot: null });
             return json(res, 200, { ok: true, bot: null });
@@ -1736,7 +1865,8 @@ export function register(router: Router) {
           // Hand the Bot over (`owner`): an offer to someone on its team; it changes hands only when they take it
           // (take-bot). Only the owner's own click: never an agent (a text an agent reads must not give a Bot away).
           const wantOwner = typeof body.owner === 'string' && body.owner ? body.owner : null;
-          const bot = botFrom(body, task.bot, task.id);
+          const bot = botFrom(body, task.bot, task.id, Date.now(), task.bot ? [] :
+            listFor(ctx).flatMap(t => t.bot && t.status !== 'archived' ? [t.bot.face] : []));
           if ('error' in bot) return json(res, 400, { error: bot.error });
           // Who works with the Bot is the person's own click: an agent may take people off its team, but neither adds
           // anyone (they would see the Bot and its cards, and lend it their protected connectors) nor makes someone
@@ -1755,28 +1885,32 @@ export function register(router: Router) {
             bot.budget = task.bot?.budget ?? 0;
             budgetAsk = proposeBudget(task, bot, want, typeof body.why === 'string' ? body.why.trim().slice(0, 400) : '');
           }
-          // Team and manager: people of this Taskdesk; the manager is the owner or on the team.
-          const stranger = [...(bot.team ?? []), ...(bot.manager ? [bot.manager] : [])].find((p) => !getPerson(p));
-          if (stranger) return json(res, 400, { error: `No person "${stranger}" on this Taskdesk.` });
-          if (bot.team?.length) bot.team = bot.team.filter((p) => p !== task.owner);
-          if (bot.manager && bot.manager !== task.owner && !bot.team?.includes(bot.manager)) return json(res, 400, { error: 'The manager is the owner or someone on the team.' });
-          if (bot.manager === task.owner) delete bot.manager;
-          if (!bot.team?.length) {
-            delete bot.team;
-            delete bot.notify;
-          }
+          const peopleError = normalizeBotPeople(bot, task.owner);
+          if (peopleError) return json(res, 400, { error: peopleError });
           const was = task.bot;
           // Its wake-ups are fresh runs: the jobs it has become fresh (bots.ts).
-          const jobs = task.workflow?.jobs;
+          let jobs = task.workflow?.jobs;
+          if (body.goal !== undefined) {
+            if (!task.bot) return json(res, 400, { error: 'Create the Bot first.' });
+            const owner = !byAgent && (!isMultiplayer() || (task.owner ?? null) === ctx.person);
+            const change = changeMetric(task.bot, jobs ?? [], body.goal, owner, personZone(task.owner) ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+            if ('error' in change) return json(res, 400, change);
+            Object.assign(bot, change.fields);
+            jobs = change.jobs;
+          }
           // Someone who left the team: the Bot's access to their protected connectors ends now.
           dropStaleGrants({ ...task, bot });
-          updateTask(task.id, { bot, ...(jobs?.some((j) => !j.fresh) ? { workflow: { jobs: jobs.map((j) => ({ ...j, fresh: true })) } } : {}), ...(!was && task.status === 'archived' ? { status: 'input' as const, pending: 'reply' as const } : {}) });
+          const workflow = jobs && (body.goal !== undefined || jobs.some((j) => !j.fresh))
+            ? jobs.length ? { jobs: jobs.map((j) => ({ ...j, fresh: true })) } : null
+            : undefined;
+          updateTask(task.id, { bot, ...(workflow !== undefined ? { workflow } : {}), ...(!was && task.status === 'archived' ? { status: 'input' as const, pending: 'reply' as const } : {}) });
           if (!was) {
             updateTask(task.id, { title: botTitle(bot) });
             activity(task.id, 'schedule', `Now the Bot ${botTitle(bot)}: $${bot.budget}/month, level ${bot.level} (${LEVELS[bot.level]})`, { by: byOf(ctx, task.id) });
           } else {
             const changed = [was.name !== bot.name && `name ${bot.name}`, was.budget !== bot.budget && `budget $${bot.budget}/month`, was.level !== bot.level && `level ${bot.level} (${LEVELS[bot.level]})`, was.job !== bot.job && 'job', (was.team ?? []).join() !== (bot.team ?? []).join() && `team ${(bot.team ?? []).map((p) => getPerson(p)?.name ?? p).join(', ') || 'none'}`, (was.manager ?? null) !== (bot.manager ?? null) && `manager ${bot.manager ? (getPerson(bot.manager)?.name ?? bot.manager) : 'the owner'}`, (was.notify ?? 'manager') !== (bot.notify ?? 'manager') && (bot.notify === 'team' ? 'asks everyone on the team' : 'asks only the manager')].filter(Boolean);
-            if (changed.length) activity(task.id, 'schedule', `Bot changed: ${changed.join(', ')}`, { by: byOf(ctx, task.id) });
+            // The owner's own clicks post nothing (the panel shows them); an agent's or another person's change stays in the chat.
+            if ((byAgent || ctx.person !== task.owner) && changed.length) activity(task.id, 'schedule', `Bot changed: ${changed.join(', ')}`, { by: byOf(ctx, task.id) });
             // The title follows a new name or face while it is still the Bot's own ("<face> <name>").
             if ((was.name !== bot.name || was.face !== bot.face) && task.title === botTitle(was)) updateTask(task.id, { title: botTitle(bot) });
           }
@@ -1809,7 +1943,7 @@ export function register(router: Router) {
           if (!job) return json(res, 404, { error: 'No such scheduled run.' });
           if (!job.paused) {
             updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, paused: Date.now() } : j)) } });
-            activity(task.id, 'schedule', `Paused the schedule ${job.cron}`, { by: byOf(ctx, task.id) });
+            if (!task.bot || ctx.actor.kind === 'agent' || !!ctx.via || ctx.person !== task.owner) activity(task.id, 'schedule', `Paused the schedule ${job.cron}`, { by: byOf(ctx, task.id) });
           }
           return json(res, 200, { ok: true });
         }
@@ -1820,6 +1954,7 @@ export function register(router: Router) {
           const job = jobs.find((j) => j.id === body.jobId);
           if (!job) return json(res, 404, { error: 'No such scheduled run.' });
           const into = typeof body.to === 'string' ? getTask(body.to) : undefined;
+          if (metrics(task.bot).some(g => g.id === job.id)) return json(res, 400, { error: 'A goal check belongs to its Bot.' });
           if (!into || into.id === task.id) return json(res, 404, { error: 'No such chat to move the schedule to.' });
           if (!can(ctx, into, 'schedule')) return json(res, 403, { error: deniedMessage(into, 'schedule') });
           const there = into.workflow?.jobs ?? [];
@@ -1847,7 +1982,15 @@ export function register(router: Router) {
           activity(into.id, 'schedule', `Took over the schedule "${name}" from "${task.title}"`, { by: byOf(ctx, into.id) });
           return json(res, 200, { ok: true });
         }
-        if (action === 'name-job') {
+        if (action === 'schedule-title' || action === 'schedule-time' || action === 'name-job') {
+          // A phone can rename a routine without gaining the gate (shell command) field.
+          if (action === 'schedule-title' && (typeof body.jobId !== 'string' || !body.jobId || typeof body.title !== 'string' ||
+              Object.keys(body).some(k => k !== 'jobId' && k !== 'title'))) {
+            return json(res, 400, { error: 'Only the title of a routine can be changed here.' });
+          }
+          if (action === 'schedule-time' && (typeof body.cron !== 'string' || Object.keys(body).some(k => !['jobId', 'cron', 'tz'].includes(k)))) {
+            return json(res, 400, { error: 'Only the time of the schedule can be changed here.' });
+          }
           // The person names a scheduled job (shown instead of its prompt). With `gate` (a shell command, or '' to remove
           // it) the same call sets the job's gate, so an existing job gets cheap skips without a new schedule; with `cron` a new time.
           const jobs = task.workflow?.jobs ?? [];
@@ -1885,12 +2028,19 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'run-job') {
+          if (metrics(task.bot).some(g => g.id === body.jobId) && (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && task.owner !== ctx.person))) {
+            return json(res, 403, { error: 'Only the owner can start an extra goal check.' });
+          }
           const err = runJobNow(task.id, String(body.jobId ?? ''));
           if (err) return json(res, err.startsWith('No such') ? 404 : 409, { error: err });
           activity(task.id, 'schedule', 'Run started by hand', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
         if (action === 'resume-job') {
+          // A goal check the owner paused only runs again by the owner's click (like run-job): never by an agent.
+          if (metrics(task.bot).some(g => g.id === body.jobId) && (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && task.owner !== ctx.person))) {
+            return json(res, 403, { error: 'Only the owner can resume a goal check.' });
+          }
           // A job Taskdesk paused after failed runs (countFailure in runner.ts) runs again.
           const jobs = task.workflow?.jobs ?? [];
           const job = jobs.find((j) => j.id === body.jobId);
@@ -1898,7 +2048,7 @@ export function register(router: Router) {
           // A time that passed while it was paused is not made up: the next run is the next time of its cron.
           const nextRunAt = job.nextRunAt > Date.now() ? job.nextRunAt : (nextCron(job.cron, Date.now(), jobZone(task, job)) ?? job.nextRunAt);
           updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, paused: null, failures: 0, nextRunAt } : j)) } });
-          activity(task.id, 'schedule', `Resumed the schedule ${job.cron}`, { by: byOf(ctx, task.id) });
+          if (!task.bot || ctx.actor.kind === 'agent' || !!ctx.via || ctx.person !== task.owner) activity(task.id, 'schedule', `Resumed the schedule ${job.cron}`, { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
         if (action === 'rewind-preview') {
@@ -1996,9 +2146,36 @@ export function register(router: Router) {
           }
           return json(res, 200, { ok: true });
         }
+        if (action === 'phone-terminal' || action === 'phone-terminal-input' || action === 'phone-terminal-read') {
+          if (parts.length !== 4 || personOnly(ctx) || task.status === 'archived' || task.incognito || (task.place && task.place !== 'mac') || (ctx.person && task.owner !== ctx.person)) {
+            return json(res, 403, { error: 'Only the owner can use a terminal in a local chat folder.' });
+          }
+          res.setHeader('Cache-Control', 'no-store');
+          if (action !== 'phone-terminal') {
+            const read = action === 'phone-terminal-read';
+            if (!read && body.stop !== true && (typeof body.data !== 'string' || body.data.length > 16384)) return json(res, 400, { error: 'Invalid input.' });
+            const answer = phoneIO(ctx.person, task.id, body.token, read ? undefined : body.stop === true ? null : body.data as string);
+            return answer ? json(res, 200, answer) : json(res, 404, { error: 'No such terminal.' });
+          }
+          if (body.kind === 'shell') return json(res, 200, phoneSession(openTerminal({ cwd: task.cwd, taskId: task.id, person: true }), false));
+          if (body.kind === 'block') {
+            const cmd = shellBlock(getEvents(task.id).find(e => e.id === body.eventId), body.block);
+            if (!cmd) return json(res, 400, { error: 'This shell block is no longer available.' });
+            return json(res, 200, phoneSession(runCommand(ctx, task.id, { command: cmd, label: cmd.split('\n')[0].slice(0, 80) }), false));
+          }
+          if (body.kind === 'secret' && typeof body.askId === 'string' && typeof body.index === 'number' && Number.isInteger(body.index)) {
+            const ask = found0(task.id, body.askId);
+            const cmd = ask?.commands[body.index];
+            if (ask && !ask.answered && !ask.deciding && !ask.hidden && !ask.closed && cmd?.secret && cmd.where !== 'mac' && cmd.command === body.command) {
+              const id = runCommand(ctx, task.id, cmd, { askId: ask.id, index: body.index });
+              return json(res, 200, phoneSession(id, true));
+            }
+          }
+          return json(res, 400, { error: 'This command is not on an open card.' });
+        }
         if (action === 'card-command') {
           // A command of a question card, run from the iPhone (or any client): only what the agent put on the card,
-          // never free text. Secret commands need the terminal to type into, so they stay on the web.
+          // never free text. A secret needs the interactive phone-terminal path.
           const index = Number(body.index);
           const ask = typeof body.askId === 'string' ? getEvents(task.id).find((e): e is AskEv => e.kind === 'ask' && e.id === body.askId) : undefined;
           const cmd = ask?.commands[index];

@@ -193,6 +193,17 @@ export const DE_CHAT: Record<string, string> = {
   '{n} replies': '{n} Antworten',
   'Shown now; it reaches the server in the background': 'Wird schon angezeigt; erreicht den Server im Hintergrund',
   'Sending': 'Wird gesendet',
+  'Sending now…': 'Wird jetzt gesendet…',
+  'Reads this at the next step.': 'Liest das im nächsten Schritt.',
+  'Starts when this turn ends.': 'Startet nach diesem Durchgang.',
+  'Waiting for the next turn.': 'Wartet auf den nächsten Durchgang.',
+  'Stops the current step and sends this now': 'Stoppt den aktuellen Schritt und sendet das jetzt',
+  'Waiting for the next turn. Send now starts a turn with this message at once':
+    'Wartet auf den nächsten Durchgang. „Jetzt senden“ startet sofort einen Durchgang mit dieser Nachricht',
+  'Reads this at the next step. Send now stops its current step and sends this at once':
+    'Liest das im nächsten Schritt. „Jetzt senden“ stoppt den aktuellen Schritt und sendet es sofort',
+  'Starts when this turn ends. Send now stops its current step and sends this at once':
+    'Startet nach diesem Durchgang. „Jetzt senden“ stoppt den aktuellen Schritt und sendet es sofort',
   'Queued: the agent reads it at its next step. Send now stops its current step and sends this at once':
     'In der Warteschlange: der Agent liest es beim nächsten Schritt. „Jetzt senden“ stoppt seinen aktuellen Schritt und sendet es sofort',
   'Send now': 'Jetzt senden',
@@ -212,6 +223,7 @@ export const DE_CHAT: Record<string, string> = {
   'Waiting for room: {reason}': 'Wartet auf Platz: {reason}',
   'Start now on this server · S': 'Jetzt auf diesem Server starten · S',
   'Start now': 'Jetzt starten',
+  'Start now anyway': 'Trotzdem jetzt starten',
   '{name}’s chat: you can read, reply, answer and stop it': 'Chat von {name}: du kannst ihn lesen, antworten, Fragen beantworten und stoppen',
   '{name}’s chat': 'Chat von {name}',
   'Open the chat that started this one': 'Den Chat öffnen, der diesen gestartet hat',
@@ -222,10 +234,7 @@ export const DE_CHAT: Record<string, string> = {
   'Show subagents in the details panel · ⌘\\': 'Subagenten im Detailbereich zeigen · ⌘\\',
   '{n} subagent': '{n} Subagent',
   '{n} subagents': '{n} Subagenten',
-  "Open the local browser again · V": "Lokalen Browser wieder öffnen · V",
-  "Open the local browser again": "Lokalen Browser wieder öffnen",
   'Preview': 'Vorschau',
-  'Next chat · {n} more need you': 'Nächster Chat · {n} weitere brauchen dich',
   'Remind me later… · H': 'Später erinnern… · H',
   'Unarchive · E': 'Wiederherstellen · E',
   'Server browser · ⇧B': 'Server-Browser · ⇧B',
@@ -238,6 +247,7 @@ export const DE_CHAT: Record<string, string> = {
   'More actions': 'Weitere Aktionen',
 
   // Usage limit banner
+  'Claude login expired.': 'Die Claude-Anmeldung ist abgelaufen.',
   'The Claude login expired. Sign in again (or switch the account), then reply to go on.':
     'Die Claude-Anmeldung ist abgelaufen. Melde dich wieder an (oder wechsle das Konto) und antworte dann, um weiterzumachen.',
   'Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.':
@@ -485,6 +495,9 @@ export const DE_CHAT: Record<string, string> = {
   'Get the comments of a GitHub pull request': 'Die Kommentare eines GitHub-Pull-Requests holen',
 
   // New task (NewSession.tsx)
+  'Create type': 'Erstellungsart',
+  'New task': 'Neuer Chat',
+  'New bot': 'Neuer Bot',
   'A chat that repeats needs written words: type what it should do, or turn Repeat off.': 'Ein wiederholter Chat braucht geschriebenen Text: tippe, was er tun soll, oder schalte „Wiederholen“ aus.',
   'Voice message': 'Sprachnachricht',
   'Add instructions': 'Anweisungen hinzufügen',
@@ -634,15 +647,13 @@ export const DE_CHAT: Record<string, string> = {
   "Previous card": "Vorherige Karte",
   "Open diff": "Diff öffnen",
   "Move task": "Aufgabe verschieben",
+  "Prioritize": "Priorisieren",
   "Open schedule": "Zeitplan öffnen",
-  "From {title}": "Von {title}",
-  "Open task": "Aufgabe öffnen",
+  "Received a message from {title}": "Nachricht von {title} erhalten",
   "another task": "einer anderen Aufgabe",
   // Web parity actions (Camera, preview link copy, account relogin, voice outbox, remind picker, browser zoom)
   "Could not copy the link.": "Der Link ließ sich nicht kopieren.",
   "Take a photo": "Foto aufnehmen",
-  "Camera unavailable. Check your camera permissions or attach a file.": "Kamera nicht verfügbar. Prüfe deine Kameraberechtigungen oder hänge eine Datei an.",
-  "Capture": "Aufnehmen",
   "Start automatic sign-in": "Automatische Anmeldung starten",
   "Delete the unsent voice message": "Nicht gesendete Sprachnachricht löschen",
   "Date and time": "Datum und Uhrzeit",
