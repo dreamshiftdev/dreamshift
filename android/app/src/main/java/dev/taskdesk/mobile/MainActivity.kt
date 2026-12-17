@@ -620,6 +620,7 @@ class MainActivity : ComponentActivity() {
                                         tasks.firstOrNull { it.id == id }?.let { t ->
                                             dev.taskdesk.mobile.ui.BotSheet(t, bots.firstOrNull { it.id == id }, offline,
                                                 run = { name, body, done -> store.botAction(id, name, body, done) }, onDismiss = close,
+                                                previewTracking = { goalId, done -> store.previewGoalTracking(id, goalId, done) },
                                                 // The demo has people for its Bots (Demo.kt), so their sheets show the shared rows too.
                                                 bots = bots, shared = me?.multiplayer == true || (pairing?.isDemo == true && people.isNotEmpty()), me = me?.person, people = people,
                                                 flash = { text -> store.toast.value = Store.Toast(text) })

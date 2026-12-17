@@ -1356,6 +1356,14 @@ class Store(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { if (call { it.action(id, name, body) }) then?.invoke() }
     }
 
+    fun previewGoalTracking(id: String, goalId: String, done: (dev.taskdesk.mobile.api.BotTrackingPreview?) -> Unit) {
+        viewModelScope.launch {
+            var preview: dev.taskdesk.mobile.api.BotTrackingPreview? = null
+            call { preview = it.previewGoalTracking(id, goalId) }
+            done(preview)
+        }
+    }
+
     /** A Bot's sheet: one task action (`bot`, `rename`, `run-job`, `pause-job`, `resume-job`); `done` says whether it
      *  worked. The Bots are read again after it, so the sheet shows the change. */
     fun botAction(id: String, name: String, body: Map<String, Any?>, done: (Boolean) -> Unit = {}) {

@@ -1059,6 +1059,42 @@ struct BotRef: Codable, Equatable {
     var notify: String?
 }
 
+struct BotAILimit: Codable, Equatable {
+    let mode: String
+    let pct: Double?
+    let usd: Double?
+
+    var cap: Double? { mode == "subscription" ? pct : usd }
+    var body: [String: Any] {
+        mode == "subscription" ? ["mode": mode, "pct": pct ?? 0] : ["mode": mode, "usd": usd ?? 0]
+    }
+}
+
+struct BotTrackedGoal: Codable, Equatable, Identifiable {
+    struct Reading: Codable, Equatable { let value: Double? }
+    let id: String
+    let metric: String
+    let unit: String
+    let target: Double
+    let tracking: Bool
+    let readings: [Reading]
+
+    var latestValue: Double? { readings.reversed().compactMap(\.value).first }
+}
+
+struct BotTrackingPreview: Decodable {
+    let firstCheck: Double
+    let timeZone: String
+
+    var firstCheckText: String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.timeZone = TimeZone(identifier: timeZone)
+        return formatter.string(from: Date(timeIntervalSince1970: firstCheck / 1000)) + " · " + timeZone
+    }
+}
+
 struct BotStats: Codable, Identifiable, Equatable {
     struct Info: Codable, Equatable {
         var name: String
@@ -1067,6 +1103,10 @@ struct BotStats: Codable, Identifiable, Equatable {
         var budget: Double
         var level: Int
         var metric: Metric?
+        var aiLimit: BotAILimit?
+        var goal: BotTrackedGoal?
+        var moreGoals: [BotTrackedGoal]?
+        var goals: [BotTrackedGoal] { goal.map { [$0] + (moreGoals ?? []) } ?? [] }
         /// The company it works for (`bot.company`); the Bots list groups by it like the web.
         var company: String?
         /// Its team in the org (`bot.unit`, "Engineering / Platform").
@@ -1088,6 +1128,9 @@ struct BotStats: Codable, Identifiable, Equatable {
     var budgetState: String // ok | near | over
     /// AI use this week, information only.
     var aiCost: Double?
+    var aiSubPct: Double?
+    var aiPaid: Double?
+    var aiLimitState: String?
     var shipped: Int
     var lastWake: Double?
     var nextWake: Double?
@@ -2189,6 +2232,11 @@ struct API {
         if let voice { body["voice"] = voice }
         if voice != nil, voiceText { body["voiceText"] = true }
         _ = try await send("/api/tasks/\(id)/reply", method: "POST", body: body)
+    }
+
+    func previewGoalTracking(_ id: String, goalId: String) async throws -> BotTrackingPreview {
+        let data = try await send("/api/tasks/\(id)/bot", method: "POST", body: ["goal": ["action": "preview-track", "id": goalId]])
+        return try JSONDecoder().decode(BotTrackingPreview.self, from: data)
     }
 
     func action(_ id: String, _ name: String, body: [String: Any] = [:]) async throws {
