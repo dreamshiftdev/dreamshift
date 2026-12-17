@@ -63,7 +63,6 @@ import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.ModelOptions
 import dev.taskdesk.mobile.ModelRows
 import dev.taskdesk.mobile.Project
-import dev.taskdesk.mobile.RepeatKind
 import dev.taskdesk.mobile.RepeatSchedule
 import dev.taskdesk.mobile.Store
 import dev.taskdesk.mobile.api.Folder
@@ -115,6 +114,10 @@ fun NewTaskScreen(
     modelsLoaded: Boolean = true,
     hireApi: dev.taskdesk.mobile.api.Api? = null,
     bots: List<dev.taskdesk.mobile.api.BotStats> = emptyList(),
+    /** Opened from Scheduled ("New scheduled chat"): start with Repeat enabled. */
+    startRepeat: Boolean = false,
+    /** Optional API client for `@` folder reference lookup. */
+    api: dev.taskdesk.mobile.api.Api? = null,
 ) {
     val p = LocalPalette.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -132,10 +135,11 @@ fun NewTaskScreen(
     var projectMenu by remember { mutableStateOf(false) }
     var creatingProject by remember { mutableStateOf(false) }
     var pickedProjectId by rememberSaveable(project?.id) { mutableStateOf(project?.id) }
-    var repeatSchedule by remember { mutableStateOf(RepeatSchedule()) }
+    var repeatSchedule by remember(startRepeat) { mutableStateOf(if (startRepeat) dev.taskdesk.mobile.RepeatSchedule.WEEKDAY_DEFAULT else dev.taskdesk.mobile.RepeatSchedule.OFF) }
+    var folderRef by remember { mutableStateOf(false) }
+    var folderRefFromAt by remember { mutableStateOf(false) }
 
     val activeProject = pickedProjectId?.let { id -> projects.firstOrNull { it.id == id } ?: project?.takeIf { it.id == id } }
-
     // New task's recording lives in Recordings, not here: leaving this screen never ends it (the RecordingPill shows it).
     ShowsRecordingBox(dev.taskdesk.mobile.RecordOwner.NEW_TASK)
     val rec = Recordings.of(dev.taskdesk.mobile.RecordOwner.NEW_TASK)
@@ -190,15 +194,47 @@ fun NewTaskScreen(
             } else {
                 OutlinedTextField(
                     value = prompt,
-                    onValueChange = { prompt = it },
+                    onValueChange = { next ->
+                        val grew = next.length == prompt.length + 1
+                        prompt = next
+                        if (grew && dev.taskdesk.mobile.FolderRefs.atTrigger(next) && api != null && !offline && !(incognito && incognitoOn && project == null)) {
+                            folderRefFromAt = true
+                            folderRef = true
+                        }
+                    },
                     label = { Text(tr("What should the agent do?")) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
                 )
+                val addFiles: (List<Uri>) -> Unit = { next ->
+                    val added = if (next.size > files.size) next.drop(files.size) else emptyList()
+                    var n = files.count { isImageUri(ctx, it) }
+                    var updated = prompt
+                    added.forEach { u -> if (isImageUri(ctx, u)) updated = dev.taskdesk.mobile.Attachments.insertRef(updated, ++n) }
+                    prompt = updated
+                    files = next
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AttachButton(files, { files = it }, enabled = !offline)
+                    AttachButton(files, addFiles, enabled = !offline, onFolderRef = if (api != null && !offline && !(incognito && incognitoOn && project == null)) ({ folderRefFromAt = false; folderRef = true }) else null)
                     if (voiceOn) MicButton(!offline && !sending && Recordings.owner.mayStart(dev.taskdesk.mobile.RecordOwner.NEW_TASK), false) { Recordings.start(ctx, dev.taskdesk.mobile.RecordOwner.NEW_TASK) }
                 }
-                FileChips(files) { files = it }
+                FileChips(files, { files = it }, onInsertRef = { n -> prompt = dev.taskdesk.mobile.Attachments.insertRef(prompt, n) }, onRemoveImage = { n -> prompt = dev.taskdesk.mobile.Attachments.dropRef(prompt, n) })
+            }
+            if (!isIncognito) {
+                Box(Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = repeatSchedule.words { k, v -> tr(k, *v) },
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        label = { Text(tr("Repeat")) },
+                        trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Box(Modifier.matchParentSize().padding(top = 8.dp).clickable { pickingRepeat = true })
+                }
+                if (repeatSchedule.kind != dev.taskdesk.mobile.RepeatSchedule.Kind.OFF) {
+                    Text(tr("First run starts now, then it repeats on this schedule."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                }
             }
             if (incognitoOn) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -214,7 +250,7 @@ fun NewTaskScreen(
                         incognito = on
                         if (on) {
                             pickedProjectId = null
-                            repeatSchedule = repeatSchedule.copy(kind = RepeatKind.OFF)
+                            repeatSchedule = repeatSchedule.copy(kind = dev.taskdesk.mobile.RepeatSchedule.Kind.OFF)
                         }
                     })
                 }
@@ -256,24 +292,6 @@ fun NewTaskScreen(
                         }
                     }
                 }
-                // Repeat on a schedule (web/Repeat.tsx)
-                Box(Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = repeatSchedule.words(),
-                        onValueChange = {},
-                        readOnly = true,
-                        singleLine = true,
-                        label = { Text(tr("Repeat")) },
-                        leadingIcon = { Icon(Glyphs.Repeat, null, tint = if (repeatSchedule.kind == RepeatKind.OFF) p.inkMuted else p.ink, modifier = Modifier.size(20.dp)) },
-                        trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Box(Modifier.matchParentSize().padding(top = 8.dp).clickable { pickingRepeat = true })
-                }
-                if (repeatSchedule.kind != RepeatKind.OFF) {
-                    val firstRun = tr("first run now")
-                    Text("${repeatSchedule.words()} · $firstRun", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-                }
             }
             if (developer && !isIncognito) {
                 val folderDisplay = if (cwd == NewTask.AUTO) tr("Automatic") else cwd.trimEnd('/').substringAfterLast('/').ifEmpty { cwd }
@@ -303,6 +321,7 @@ fun NewTaskScreen(
             if (moreWaiting) Text(if (prompt.isBlank()) tr("Reopen New chat to recover the saved draft.") else tr("Send or clear this draft, then reopen New chat to recover the previous one."), color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
             Button(
                 onClick = {
+                    val isIncognito = incognito && incognitoOn && activeProject == null
                     val cron = if (isIncognito) null else repeatSchedule.toCron()
                     val tz = if (cron != null) ZoneId.systemDefault().id else null
                     onStart(NewTask(prompt, sendCwd, place, sendModel, files, null, isIncognito, sendTraits, if (isIncognito) null else activeProject?.id, cron, tz))
@@ -313,6 +332,16 @@ fun NewTaskScreen(
                 Text(if (sending) tr("Starting…") else tr("Start##verb"), Modifier.busy(sending))
             }
         }
+    }
+    if (pickingRepeat) {
+        RepeatPickerSheet(initial = repeatSchedule, edit = false, onSave = { repeatSchedule = it }, onDismiss = { pickingRepeat = false })
+    }
+    if (folderRef && api != null) {
+        val base = if (cwd == NewTask.AUTO) project?.cwd.orEmpty() else cwd
+        FolderRefPicker(api, base, onPick = { label ->
+            prompt = dev.taskdesk.mobile.FolderRefs.insertFolder(prompt, label, folderRefFromAt)
+            folderRefFromAt = false
+        }, onDismiss = { folderRef = false; folderRefFromAt = false })
     }
     if (picking) {
         val n = NewTask("", "", null, model, emptyList(), null)
@@ -335,13 +364,6 @@ fun NewTaskScreen(
             onDismiss = { pickingFolder = false },
         )
     }
-    if (pickingRepeat) {
-        RepeatPickerDialog(
-            initial = repeatSchedule,
-            onDismiss = { pickingRepeat = false },
-            onDone = { next -> repeatSchedule = next; pickingRepeat = false },
-        )
-    }
     if (creatingProject && onCreateProject != null) {
         ProjectEditDialog(
             project = null,
@@ -352,105 +374,6 @@ fun NewTaskScreen(
                 if (id != null) pickedProjectId = id
                 creatingProject = false
             },
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun RepeatPickerDialog(
-    initial: RepeatSchedule,
-    onDismiss: () -> Unit,
-    onDone: (RepeatSchedule) -> Unit,
-) {
-    val p = LocalPalette.current
-    var draft by remember { mutableStateOf(initial) }
-    var pickingTime by remember { mutableStateOf(false) }
-    val problem = draft.problem
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(tr("Repeat")) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                RepeatKind.entries.forEach { k ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { draft = draft.copy(kind = k) }.padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = draft.kind == k, onClick = { draft = draft.copy(kind = k) })
-                        Spacer(Modifier.width(6.dp))
-                        Text(tr(k.labelKey), color = p.ink)
-                    }
-                }
-                if (draft.kind == RepeatKind.CRON) {
-                    OutlinedTextField(
-                        value = draft.cron,
-                        onValueChange = { draft = draft.copy(cron = it) },
-                        label = { Text(tr("Cron, local time")) },
-                        placeholder = { Text("0 9 * * 1-5") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else if (draft.kind != RepeatKind.OFF) {
-                    if (draft.kind == RepeatKind.WEEK) {
-                        Picker(
-                            tr("Day"),
-                            RepeatSchedule.WEEKDAY_ORDER.map { d -> d.toString() to tr(RepeatSchedule.WEEKDAYS[d]) },
-                            draft.weekday.toString(),
-                        ) { v -> v.toIntOrNull()?.let { draft = draft.copy(weekday = it) } }
-                    }
-                    if (draft.kind == RepeatKind.MONTH) {
-                        Picker(
-                            tr("Day of the month"),
-                            (1..28).map { d -> d.toString() to d.toString() },
-                            draft.date.toString(),
-                        ) { v -> v.toIntOrNull()?.let { draft = draft.copy(date = it) } }
-                    }
-                    Box(Modifier.fillMaxWidth()) {
-                        OutlinedTextField(
-                            value = draft.timeString,
-                            onValueChange = {},
-                            readOnly = true,
-                            singleLine = true,
-                            label = { Text(tr("Time")) },
-                            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Box(Modifier.matchParentSize().padding(top = 8.dp).clickable { pickingTime = true })
-                    }
-                }
-                val firstRun = tr("first run now")
-                Text(
-                    when {
-                        problem != null -> tr(problem)
-                        draft.kind == RepeatKind.OFF -> tr("Runs once, now")
-                        else -> "${draft.words()} · $firstRun"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (problem != null) p.danger else p.inkFaint,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = problem == null, onClick = { onDone(draft) }) { Text(tr("Done")) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
-    )
-
-    if (pickingTime) {
-        val state = rememberTimePickerState(initialHour = draft.hour, initialMinute = draft.minute, is24Hour = true)
-        AlertDialog(
-            onDismissRequest = { pickingTime = false },
-            title = { Text(tr("Time")) },
-            text = { TimePicker(state = state) },
-            confirmButton = {
-                TextButton(onClick = {
-                    draft = draft.copy(hour = state.hour, minute = state.minute)
-                    pickingTime = false
-                }) { Text(tr("Done")) }
-            },
-            dismissButton = { TextButton(onClick = { pickingTime = false }) { Text(tr("Cancel")) } },
         )
     }
 }

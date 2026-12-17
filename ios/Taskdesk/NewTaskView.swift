@@ -4,6 +4,8 @@ struct NewTaskView: View {
     /// New task in a project (Projects.swift): the head says so and the task goes into it (`projectId`); the project's
     /// folder replaces Automatic on the server, a folder picked here wins.
     var project: ProjectsInfo.Project? = nil
+    /// Opened from Scheduled ("New scheduled chat"): start with Repeat enabled.
+    var startRepeat: Bool = false
     let onCreated: (String) -> Void
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -17,6 +19,19 @@ struct NewTaskView: View {
     @State private var place = ""
     /// Incognito: the agent runs in an empty box and knows nothing of the person. No folder, no place.
     @State private var incognito = false
+    /// Repeat on a schedule (web/repeat.ts).
+    @State private var repeatSchedule: RepeatSchedule
+    @State private var pickingRepeat = false
+    @State private var showFolderRef = false
+    @State private var folderRefFromAt = false
+
+    init(project: ProjectsInfo.Project? = nil, startRepeat: Bool = false, onCreated: @escaping (String) -> Void) {
+        self.project = project
+        self.startRepeat = startRepeat
+        self.onCreated = onCreated
+        _repeatSchedule = State(initialValue: startRepeat ? .weekdayDefault : .off)
+        _pickedProjectId = State(initialValue: project?.id)
+    }
     /// The model picked here (nil: the default model; provider "auto": Automatic) and its options (reasoning, speed, …).
     @State private var model: ModelRows.Pick?
     @State private var traits: ModelOptions.Traits = [:]
@@ -30,17 +45,8 @@ struct NewTaskView: View {
     /// The project picked on New task (defaults to `project?.id` when opened from a project).
     @State private var pickedProjectId: String?
     @State private var creatingProject = false
-    /// Repeat on a schedule (RepeatRule.swift).
-    @State private var repeatSchedule = RepeatSchedule()
-    @State private var pickingRepeat = false
     /// The waiting draft this New task took: it waits again when New task closes without Start (#3123).
     @State private var took: WaitingDraft?
-
-    init(project: ProjectsInfo.Project? = nil, onCreated: @escaping (String) -> Void) {
-        self.project = project
-        self.onCreated = onCreated
-        self._pickedProjectId = State(initialValue: project?.id)
-    }
 
     private var activeProject: ProjectsInfo.Project? {
         guard let id = pickedProjectId else { return nil }
@@ -76,7 +82,14 @@ struct NewTaskView: View {
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .allowsHitTesting(false)
                                 }
-                                TextField(livePreview.isEmpty ? tr("What should the agent do?") : "", text: $prompt, axis: .vertical)
+                                TextField(livePreview.isEmpty ? tr("What should the agent do?") : "", text: Binding(get: { prompt }, set: { next in
+                                    let grew = next.count == prompt.count + 1
+                                    prompt = next
+                                    if grew && FolderRefRules.atTrigger(next) && store.api != nil && !store.offline && !incognito {
+                                        folderRefFromAt = true
+                                        showFolderRef = true
+                                    }
+                                }), axis: .vertical)
                                     .lineLimit(4 ... 12).focused($focused)
                                     .pastesFiles(into: files, api: store.api, focused: focused)
                             }
@@ -89,7 +102,11 @@ struct NewTaskView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(alignment: .center, spacing: 8) {
                                 if voice.phase == .idle {
-                                    AttachButton(files: files, api: store.api).composerSlot()
+                                    AttachButton(files: files, api: store.api,
+                                                 onFolderRef: (store.api != nil && !store.offline && !incognito) ? {
+                                                     folderRefFromAt = false
+                                                     showFolderRef = true
+                                                 } : nil).composerSlot()
                                     DictationStatus(dictation: dictation, quietWhileRecording: true)
                                     Spacer()
                                 } else {
@@ -107,7 +124,29 @@ struct NewTaskView: View {
                             DictationJobStatus(box: DictationJobs.newTask)
                         }
                     }
-                    if !files.isEmpty { AttachmentChips(files: files) }
+                    if !files.isEmpty {
+                        AttachmentChips(files: files) { n in
+                            prompt = ImageRefRules.insertRef(prompt, n)
+                        }
+                    }
+                }
+                if !incognito {
+                    Section {
+                        Button { pickingRepeat = true } label: {
+                            HStack(spacing: 8) {
+                                Label(tr("Repeat"), systemImage: "repeat").foregroundStyle(Palette.ink)
+                                Spacer(minLength: 8)
+                                Text(repeatSchedule.words).foregroundStyle(.secondary).lineLimit(1)
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkFaint)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } footer: {
+                        if repeatSchedule.kind != .off {
+                            Text(tr("First run starts now, then it repeats on this schedule."))
+                        }
+                    }
                 }
                 if !voiceOutbox.unsentNewTasks.isEmpty {
                     Section {
@@ -162,23 +201,6 @@ struct NewTaskView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-
-                        Button {
-                            pickingRepeat = true
-                        } label: {
-                            HStack(spacing: 8) {
-                                Text(tr("Repeat")).foregroundStyle(Palette.ink)
-                                Spacer(minLength: 8)
-                                Text(repeatSchedule.words()).foregroundStyle(repeatSchedule.kind == .off ? .secondary : Palette.ink).lineLimit(1)
-                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkFaint)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    } footer: {
-                        if repeatSchedule.kind != .off {
-                            Text("\(repeatSchedule.words()) · \(tr("first run now"))")
-                        }
                     }
                 }
                 if store.me?.caps?.bots == true && !incognito && files.isEmpty && activeProject == nil {
@@ -252,9 +274,6 @@ struct NewTaskView: View {
                     }
                 }
             }
-            .sheet(isPresented: $pickingRepeat) {
-                RepeatPickerSheet(schedule: $repeatSchedule)
-            }
             .sheet(isPresented: $creatingProject) {
                 ProjectEditorSheet(onCreated: { id in pickedProjectId = id })
                     .environmentObject(store)
@@ -265,6 +284,20 @@ struct NewTaskView: View {
                     onCreated(id)
                 }
                 .environmentObject(store)
+            }
+            .sheet(isPresented: $pickingRepeat) {
+                RepeatPickerSheet(initial: repeatSchedule, edit: false) { picked in
+                    repeatSchedule = picked
+                }
+            }
+            .sheet(isPresented: $showFolderRef) {
+                if let api = store.api {
+                    let base = cwd == "auto" ? (activeProject?.cwd ?? "") : cwd
+                    FolderRefPicker(api: api, base: base) { label in
+                        prompt = FolderRefRules.insertFolder(prompt, label: label, replaceTrailingAt: folderRefFromAt)
+                        folderRefFromAt = false
+                    }
+                }
             }
             .navigationTitle(activeProject.map { tr("New chat in {project}", ["project": $0.name]) } ?? tr("New chat"))
             .scrollDismissesKeyboard(.interactively)
@@ -280,6 +313,8 @@ struct NewTaskView: View {
             .onChange(of: store.shared) { _, _ in takeShared() }
             // A dictated text that is ready goes into the box while New task shows (DictationJobs).
             .onAppear {
+                files.onImageAdded = { n in prompt = ImageRefRules.insertRef(prompt, n) }
+                files.onImageRemoved = { n in prompt = ImageRefRules.dropRef(prompt, n) }
                 DictationJobs.shared.show(DictationJobs.newTask) { said in prompt = LiveSpeech.join(prompt, said) }
                 VoiceRecorder.shared.show(DictationJobs.newTask)
             }
@@ -487,6 +522,7 @@ struct NewTaskView: View {
         Task {
             do {
                 let full = await files.composeWhenReady(text)
+                let repeatCron = incognito ? nil : repeatSchedule.toCron()
                 let created = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito,
                                        provider: pick?.provider, model: pick?.model, traits: picks, projectId: projectId, repeatCron: repeatCron, tz: tz)
                 store.finishStarting(id, task: created)

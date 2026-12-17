@@ -248,9 +248,21 @@ fun TaskListScreen(
     /** Settings › App › Sidebar: whether the Later and Scheduled tiles show under Chats on this device. */
     showLater: Boolean = true,
     showScheduled: Boolean = true,
+    /** Scheduled view: start a new chat with Repeat enabled. */
+    onNewScheduled: (() -> Unit)? = null,
+    /** Scheduled view: run-job / pause-job / resume-job / schedule-time / unschedule on a task. */
+    onScheduleAction: ((String, String, Map<String, Any?>) -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
+    var editSchedule by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var deleteSchedule by remember { mutableStateOf<Pair<String, String>?>(null) }
+    fun scheduledRunNow(taskId: String, jobId: String) {
+        onScheduleAction?.invoke(taskId, "run-job", mapOf("jobId" to jobId))
+    }
+    fun scheduledPause(taskId: String, jobId: String, paused: Boolean) {
+        onScheduleAction?.invoke(taskId, if (paused) "resume-job" else "pause-job", mapOf("jobId" to jobId))
+    }
     // Chats: Active (with the working chip, Needs you · Working as two segments); Later, Scheduled and Archived open
     // from the tiles under the list as pages of their own (`sub`), with a way back.
     val segments = if (workingChip) listOf(Segment.ACTIVE, Segment.WORKING) else emptyList()
@@ -447,6 +459,17 @@ fun TaskListScreen(
                         TaskRowSkeleton(i)
                         HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
                     }
+                    if (segment == Segment.FLOWS && pick == null && onNewScheduled != null) item(key = "new-scheduled") {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = onNewScheduled,
+                            enabled = !offline,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Icon(Icons.Filled.Add, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(tr("New scheduled chat"))
+                        }
+                    }
                     // The Archive's first page still loads: its loading rows show below, not "Nothing archived."
                     val archiveWaits = segment == Segment.ARCHIVE && archiveMore && terms.isEmpty()
                     if (loaded && !archiveWaits && sections.all { it.rows.isEmpty() } && botRows.isEmpty()) item(key = "empty") {
@@ -464,7 +487,49 @@ fun TaskListScreen(
                             )
                         }
                     }
-                    (if (byProject) top else sections).forEach { s ->
+                    if (segment == Segment.FLOWS && pick == null) {
+                        val flowTasks = sections.flatMap { it.rows }.map { it.second }.distinctBy { it.id }
+                        flowTasks.forEach { t ->
+                            val own = TeamRule.isMine(t, viewer) && !offline && onScheduleAction != null
+                            val jobs = t.workflow?.jobs.orEmpty()
+                            if (jobs.isEmpty()) {
+                                item(key = "flow-task-${t.id}") {
+                                    TaskRow(t, ViewRule.viewOf(t), unread = Unread.isUnread(t, pinWho), onClick = { onOpen(t.id) })
+                                    HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
+                                }
+                            } else {
+                                jobs.forEachIndexed { idx, job ->
+                                    val jobId = job.id
+                                    item(key = "flow-${t.id}-${jobId ?: idx}") {
+                                        val title = job.title ?: job.about ?: job.prompt ?: t.title
+                                        val isRunning = t.busy || (t.status == "working" && !ViewRule.needsYou(t))
+                                        Column(
+                                            Modifier.fillMaxWidth().clickable { onOpen(t.id) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Text(title, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                if (isRunning) Text(tr("Running"), style = MaterialTheme.typography.labelSmall, color = p.live)
+                                                else if (ViewRule.needsYou(t)) Text(tr("Needs you"), style = MaterialTheme.typography.labelSmall, color = p.ink)
+                                                else if (job.paused != null) Text(tr("Paused"), style = MaterialTheme.typography.labelSmall, color = p.danger)
+                                                Text(dev.taskdesk.mobile.RepeatSchedule.cronWords(job.cron) { k, v -> tr(k, *v) }, style = MaterialTheme.typography.labelSmall, color = p.inkMuted, maxLines = 1)
+                                            }
+                                            if (t.title != title) Text(t.title, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (own && jobId != null) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    androidx.compose.material3.TextButton(enabled = !isRunning, onClick = { scheduledRunNow(t.id, jobId) }) { Text(tr("Run now")) }
+                                                    androidx.compose.material3.TextButton(onClick = { scheduledPause(t.id, jobId, job.paused != null) }) { Text(if (job.paused == null) tr("Pause") else tr("Resume")) }
+                                                    androidx.compose.material3.TextButton(onClick = { editSchedule = Triple(t.id, jobId, job.cron) }) { Text(tr("Edit schedule")) }
+                                                    androidx.compose.material3.TextButton(onClick = { deleteSchedule = t.id to jobId }) { Text(tr("Delete"), color = p.danger) }
+                                                }
+                                            }
+                                        }
+                                        HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    } else (if (byProject) top else sections).forEach { s ->
                         if (s.head != null) item(key = "head-" + s.head.substringBefore(" ·")) {
                             val offer = s.head.startsWith(OFFER_HEAD)
                             Row(Modifier.semantics(mergeDescendants = true) { heading() }.padding(start = 16.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -479,7 +544,7 @@ fun TaskListScreen(
                         rowItems(s.rows)
                     }
                     // Sorted by projects: each project under its heading (chevron, name, count, its menu), then No project.
-                    projectSections.forEach { ps ->
+                    if (segment != Segment.FLOWS || pick != null) projectSections.forEach { ps ->
                         val pid = ps.projectId
                         val proj = pid?.let { id -> projects?.projects?.firstOrNull { it.id == id } }
                         item(key = "project-" + (pid ?: "none")) {
@@ -525,7 +590,6 @@ fun TaskListScreen(
             }
         }
     }
-
     // Rename chat dialog (row.rename)
     renamingTask?.let { t ->
         AlertDialog(
@@ -658,6 +722,33 @@ fun TaskListScreen(
                 }) { Text(tr("Remove project"), color = p.danger) }
             },
             dismissButton = { TextButton(onClick = { removingProject = null }) { Text(tr("Cancel")) } },
+        )
+    }
+    editSchedule?.let { (taskId, jobId, currentCron) ->
+        RepeatPickerSheet(
+            initial = dev.taskdesk.mobile.RepeatSchedule.fromCron(currentCron),
+            edit = true,
+            onSave = { picked ->
+                val cron = picked.toCron()
+                if (cron != null && cron != currentCron) {
+                    onScheduleAction?.invoke(taskId, "schedule-time", mapOf("jobId" to jobId, "cron" to cron, "tz" to java.util.TimeZone.getDefault().id))
+                }
+            },
+            onDismiss = { editSchedule = null },
+        )
+    }
+    deleteSchedule?.let { (taskId, jobId) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { deleteSchedule = null },
+            title = { Text(tr("Delete schedule?")) },
+            text = { Text(tr("The chat stays; it no longer runs on this schedule.")) },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { deleteSchedule = null }) { Text(tr("Cancel")) } },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    deleteSchedule = null
+                    onScheduleAction?.invoke(taskId, "unschedule", mapOf("jobId" to jobId))
+                }) { Text(tr("Delete"), color = p.danger) }
+            },
         )
     }
 }
@@ -878,7 +969,18 @@ internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.t
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // A handover offered to me: the handover mark instead of the status mark (web/takeover.ts offeredToMe).
-        if (offerFrom != null) StatusMark(StatusKind.HANDOVER) else RowMark(RowStatus.mark(RowStatus.input(t, v)))
+        // Bots draw their round Taskdesk avatar with on-Bot status in the same slot so titles start at the same point.
+        if (offerFrom != null) {
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { StatusMark(StatusKind.HANDOVER) }
+        } else if (t.bot != null) {
+            BotFace(
+                face = t.bot.face ?: dev.taskdesk.mobile.BotRules.DEFAULT_FACE,
+                state = BotAvatarState.from(RowStatus.mark(RowStatus.input(t, v))),
+                size = 24.dp,
+            )
+        } else {
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { RowMark(RowStatus.mark(RowStatus.input(t, v))) }
+        }
         Spacer(Modifier.width(12.dp))
         owner?.let { OwnerBadge(it); Spacer(Modifier.width(6.dp)) }
         // Priority: an amber bolt before the title, and how long it still lasts when it has an end.
@@ -897,7 +999,6 @@ internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.t
         if (since != null) {
             Box(Modifier.width(58.dp), contentAlignment = Alignment.CenterEnd) { RunTime(since.toLong()) }
         }
-        if (t.bot != null) Icon(Glyphs.SmartToy, null, tint = p.inkMuted, modifier = Modifier.padding(start = 6.dp).size(16.dp))
     }
 }
 

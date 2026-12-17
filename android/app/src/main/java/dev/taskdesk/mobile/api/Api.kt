@@ -303,6 +303,11 @@ class Api(private val pairing: Pairing) {
     suspend fun me(): Me = json.decodeFromString(Me.serializer(), send("/api/me"))
 
     suspend fun folders(): List<Folder> = json.decodeFromString(ListSerializer(Folder.serializer()), send("/api/folders"))
+
+    suspend fun subfolders(dir: String): List<String> {
+        val o = json.parseToJsonElement(send("/api/folders/sub?dir=${enc(dir)}")).jsonObject
+        return (o["folders"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it.jsonPrimitive.content } ?: emptyList()
+    }
     suspend fun places(fresh: Boolean = false): List<Place> = json.decodeFromString(ListSerializer(Place.serializer()), send(if (fresh) "/api/places?fresh=1" else "/api/places"))
     /** Settings › Environments, as on the web (routes/places.ts lets only an admin change them): an SSH place (checked at once,
      *  its status in the answer), removing one, the default for new tasks. */

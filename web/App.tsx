@@ -8545,7 +8545,7 @@ export function App() {
                     <>
                       <I.message />
                       {tr("Chats")}
-                      {loaded && byTab.input.length > 0 && <span className="count strong">{byTab.input.length}</span>}
+                      {loaded && byTab.input.length > 0 && <Count tone="strong">{byTab.input.length}</Count>}
                     </>
                   ),
                 },
@@ -9064,7 +9064,7 @@ export function App() {
             <button type="button" className={phoneTab === "tasks" ? "on" : ""} onClick={() => setPhoneTab("tasks")}>
               <span className="pt-icon">
                 <I.message />
-                {byTab.input.length > 0 && <span className="pt-badge">{byTab.input.length}</span>}
+                {byTab.input.length > 0 && <Count className="pt-badge">{byTab.input.length}</Count>}
               </span>
               {tr("Chats")}
             </button>
@@ -9080,7 +9080,7 @@ export function App() {
               >
                 <span className="pt-icon">
                   <BotFace face="g:smile" size={21} mascot rowHover />
-                  {loaded && botsNeedCount > 0 && <span className="pt-badge">{botsNeedCount}</span>}
+                  {loaded && botsNeedCount > 0 && <Count className="pt-badge">{botsNeedCount}</Count>}
                 </span>
                 {tr("Bots")}
               </button>
@@ -9091,7 +9091,7 @@ export function App() {
             <button type="button" className={phoneTab === "todos" ? "on" : ""} onClick={() => setPhoneTab("todos")}>
               <span className="pt-icon">
                 <I.check />
-                {todoCount > 0 && <span className="pt-badge">{todoCount}</span>}
+                {todoCount > 0 && <Count className="pt-badge">{todoCount}</Count>}
               </span>
               To-dos
             </button>

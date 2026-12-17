@@ -5,14 +5,8 @@
 .wz-phases { display: flex; align-items: center; gap: 4px; margin: 0 auto; padding: 0; list-style: none; min-width: 0; }
 .wz-phase { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px 3px 4px; border-radius: 999px; font-size: var(--fs-xs); color: var(--ink-faint); white-space: nowrap; }
 .wz-phase + .wz-phase::before { content: ""; width: 14px; height: 1px; margin-right: 4px; background: var(--line); }
-.wz-phase-mark { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: var(--fs-2xs); font-weight: 600; background: var(--surface-strong); color: var(--ink-muted); flex-shrink: 0; line-height: 1; font-variant-numeric: tabular-nums; }
-/* The digit sits in the middle of the circle: trim the line box to the digit (cap height to baseline). */
-.wz-phase-mark > span { display: block; line-height: 1; text-box: trim-both cap alphabetic; }
-.wz-phase-mark svg { width: 11px; height: 11px; }
 .wz-phase.is-done { color: var(--ink-muted); }
-.wz-phase.is-done .wz-phase-mark { background: color-mix(in srgb, var(--live) 16%, transparent); color: var(--add); }
 .wz-phase.is-now { flex: 0 0 auto; color: var(--ink); font-weight: 600; font-size: var(--fs-xs); }
-.wz-phase.is-now .wz-phase-mark { background: var(--action); color: var(--on-action); }
 .wz-phase-short { display: none; font-size: var(--fs-xs); color: var(--ink-faint); }
 .wz-later-room { width: 1px; }
 .wz-top-right { display: inline-flex; align-items: center; gap: 8px; flex-wrap: nowrap; justify-content: flex-end; margin-left: auto; pointer-events: auto; -webkit-app-region: no-drag; }

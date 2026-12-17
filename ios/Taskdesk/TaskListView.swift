@@ -55,6 +55,9 @@ struct TaskListView: View {
     @State private var backToTiles = false
     @State private var deleting: TaskItem?
     @State private var showNew = false
+    @State private var newScheduled = false
+    @State private var editSchedule: ScheduledEditTarget?
+    @State private var deleteSchedule: ScheduledDeleteTarget?
     /// New task in a project (a project's header menu or its page): New task opens preset to it.
     @State private var newProject: ProjectsInfo.Project?
     /// The project page open as a sheet (ProjectView.swift).
@@ -211,14 +214,7 @@ struct TaskListView: View {
             section = chipOf(store.task(id)?.view ?? .input)
             open(id)
         }
-        .alert(tr("Not allowed"), isPresented: Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(store.notice ?? "") }
-        // A new task that did not start (NewTaskView starts it in the background): its text waits in New task.
-        .alert(tr("Not started"), isPresented: Binding(get: { store.failure != nil }, set: { if !$0 { store.failure = nil } })) {
-            Button(tr("Open New chat")) { showNew = true }
-            Button(tr("Later"), role: .cancel) {}
-        } message: { Text(store.failure ?? "") }
+        .modifier(TaskListNoticeAlerts(store: store, showNew: $showNew))
         // Where the person was (LastOpen): saved on every change, opened again on a cold start.
         .modifier(LastOpenTracking(selected: selected, tab: tab, fetched: store.fetched, reopen: reopenLast, save: saveLast))
         #if DEBUG
@@ -346,7 +342,12 @@ struct TaskListView: View {
         .onChange(of: selected) { old, new in
             if new == nil || old == nil { columns = restingColumns }
         }
-        .sheet(isPresented: $showNew, onDismiss: { newProject = nil }) { NewTaskView(project: newProject) { id in open(id) } }
+        .sheet(isPresented: $showNew, onDismiss: { newProject = nil; newScheduled = false }) { NewTaskView(project: newProject, startRepeat: newScheduled) { id in open(id) } }
+        .modifier(ScheduledSheets(store: store, editSchedule: $editSchedule, deleteSchedule: $deleteSchedule))
+    }
+
+    private var withShareSheets: some View {
+        withSelectionSheets
         .sheet(item: $openProject) { p in
             ProjectView(project: p, open: { t in
                 openProject = nil
@@ -379,7 +380,7 @@ struct TaskListView: View {
     }
 
     private var withSheets: some View {
-        withSelectionSheets
+        withShareSheets
         .modifier(ChatDelete(task: $deleting, store: store) { id in
             if selected == id { selected = nil }
         })
@@ -831,7 +832,9 @@ struct TaskListView: View {
             }
         }
         if !pins.isEmpty { Section { ForEach(pins) { t in row(t) } } header: { listHead(tr("Pinned"), pins.count) } }
-        if Projects.shows(store.projects) {
+        if section == .workflows {
+            scheduledRows
+        } else if Projects.shows(store.projects) {
             // Sorted by projects (the person's choice on the computer): one section per project, then the chats in none.
             projectRows(section == .input
                 ? filterMatches(unpinned(store.needsInput)) + filterMatches(unpinned(store.working))
@@ -1526,6 +1529,99 @@ struct TaskListView: View {
         }
     }
 
+    private func scheduledRunNow(_ taskId: String, jobId: String) {
+        Haptics.selection()
+        Task { await store.run(taskId, "run-job", body: ["jobId": jobId]) }
+    }
+
+    private func scheduledPause(_ taskId: String, job: TaskItem.Workflow.Job) {
+        guard let jobId = job.id else { return }
+        Haptics.selection()
+        Task { await store.run(taskId, job.paused == nil ? "pause-job" : "resume-job", body: ["jobId": jobId]) }
+    }
+
+    @ViewBuilder private var scheduledRows: some View {
+        Section {
+            Button {
+                newProject = nil
+                newScheduled = true
+                showNew = true
+            } label: {
+                Label(tr("New scheduled chat"), systemImage: "plus")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .disabled(store.offline)
+            .listRowBackground(Palette.surface)
+        }
+        let rest = unpinned(store.list(.workflows))
+        if !rest.isEmpty {
+            Section {
+                ForEach(rest) { t in
+                    let own = store.canOwn(t)
+                    let jobs = t.workflow?.jobs ?? []
+                    if jobs.isEmpty {
+                        row(t)
+                    } else {
+                        ForEach(jobs.indices, id: \.self) { i in
+                            let job = jobs[i]
+                            scheduledJobRow(t, job: job, own: own)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func scheduledJobRow(_ t: TaskItem, job: TaskItem.Workflow.Job, own: Bool) -> some View {
+        let name = job.title ?? job.about ?? job.prompt ?? t.rowTitle
+        let isRunning = t.busy || (t.status == "working" && !t.needsYou)
+        return VStack(alignment: .leading, spacing: 8) {
+            NavigationLink(value: t.id) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(name).font(.body.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(2)
+                    HStack(spacing: 6) {
+                        if isRunning {
+                            Text(tr("Running")).font(.caption.weight(.medium)).foregroundStyle(Palette.live)
+                        } else if t.needsYou {
+                            Text(tr("Needs you")).font(.caption.weight(.medium)).foregroundStyle(Palette.ink)
+                        } else if job.paused != nil {
+                            Text(tr("Paused")).font(.caption.weight(.medium)).foregroundStyle(Palette.danger)
+                        }
+                        Text(RepeatSchedule.cronWords(job.cron)).font(.caption).foregroundStyle(Palette.inkMuted).lineLimit(1)
+                    }
+                    if t.rowTitle != name {
+                        Text(t.rowTitle).font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
+                    }
+                }
+            }
+            if own, let jobId = job.id, !store.offline {
+                HStack(spacing: 14) {
+                    Button(tr("Run now")) { scheduledRunNow(t.id, jobId: jobId) }
+                        .disabled(isRunning)
+                    Button(job.paused == nil ? tr("Pause") : tr("Resume")) { scheduledPause(t.id, job: job) }
+                    Button(tr("Edit schedule")) { editSchedule = .init(taskId: t.id, jobId: jobId, cron: job.cron) }
+                    Spacer(minLength: 0)
+                    Button(tr("Delete"), role: .destructive) { deleteSchedule = .init(taskId: t.id, jobId: jobId) }
+                }
+                .buttonStyle(.borderless)
+                .font(.caption.weight(.medium))
+            }
+        }
+        .listRowBackground(rowCard(t.id))
+        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 14))
+        .contextMenu {
+            if own, let jobId = job.id, !store.offline {
+                Button(tr("Run now"), systemImage: "play") { scheduledRunNow(t.id, jobId: jobId) }.disabled(isRunning)
+                Button(job.paused == nil ? tr("Pause") : tr("Resume"), systemImage: job.paused == nil ? "pause" : "arrow.clockwise") { scheduledPause(t.id, job: job) }
+                Button(tr("Edit schedule"), systemImage: "pencil") { editSchedule = .init(taskId: t.id, jobId: jobId, cron: job.cron) }
+                Button(tr("Delete"), systemImage: "trash", role: .destructive) { deleteSchedule = .init(taskId: t.id, jobId: jobId) }
+            }
+            rowMenu(t, own: own, canArch: store.canArchive(t))
+        }
+    }
+
     private var empty: String { Self.emptyNote(section, store) }
 
     /// What an empty view says (the list and "Share to…").
@@ -1592,10 +1688,12 @@ struct TaskRow: View, Equatable {
         let text = task.rowText
         let title = task.rowTitle
         let since = task.busy && task.placeWait == nil ? task.turnStartedAt : nil
-        // One line, like the desktop sidebar: the icon, the title, a robot glyph for a Bot, then the run time while it works.
+        // One line, like the desktop sidebar: the icon (or round Bot face with on-Bot status), the title, then the run time while it works.
         HStack(alignment: .center, spacing: 12) {
             if offerFrom != nil {
                 StatusMark(.handover)
+            } else if let bot = task.bot {
+                BotFaceView(face: bot.face ?? BotGlyph.defaultFace, size: 24, state: BotAvatarState.from(mark: RowStatus.mark(task.rowInput)))
             } else {
                 RowMark(mark: RowStatus.mark(task.rowInput))
             }
@@ -1618,7 +1716,6 @@ struct TaskRow: View, Equatable {
             if let since {
                 RunTime(since: since).frame(width: 58, alignment: .trailing)
             }
-            if task.bot != nil { RobotMark().frame(width: 20, alignment: .trailing) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(rowLabel)
@@ -2032,20 +2129,15 @@ struct SafariView: UIViewControllerRepresentable {
     func updateUIViewController(_ vc: SFSafariViewController, context: Context) {}
 }
 
-/// One Bot in the list: face, name, status line (its metric, else its state), the state dot and the spend.
+/// One Bot in the list: round Bot face with on-Bot status, name, status line (its metric, else its state), and spend.
 struct BotRow: View {
     let b: BotStats
     var searchQuery = ""
-    private var dot: DotTone { b.stuck != nil ? .bad : b.needsYou ? .info : b.working ? .ok : .muted }
     var body: some View {
-        // The icon lines up with the name (first line), is never clipped and has no tile.
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            BotFaceView(face: b.bot.face, size: 20)
+        HStack(alignment: .center, spacing: 10) {
+            BotFaceView(face: b.bot.face, size: 28, state: BotAvatarState.from(bot: b))
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Dot(tone: dot)
-                    Text(b.bot.name, highlighting: searchQuery).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
-                }
+                Text(b.bot.name, highlighting: searchQuery).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                 Text((b.isFixed && b.stuck != nil) ? b.stateText : b.bot.metric?.text ?? b.stateText).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(1)
                 Text(b.isAssistant ? tr("In WhatsApp") : b.isInboxManager ? tr("In your Inbox · {n} waiting", ["n": b.ib?.waiting ?? 0]) : "\(b.levelText) · \(b.spendText)").font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
             }
@@ -2308,6 +2400,31 @@ private struct ServerSwitchEffects: ViewModifier {
         content
             .sheet(isPresented: $addServer) { NavigationStack { PairView(onClose: { addServer = false }) }.environmentObject(store) }
             .onChange(of: current) { _, _ in onSwitch() }
+    }
+}
+
+private struct TaskListNoticeAlerts: ViewModifier {
+    @ObservedObject var store: Store
+    @Binding var showNew: Bool
+
+    private var hasNotice: Binding<Bool> {
+        Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })
+    }
+
+    private var hasFailure: Binding<Bool> {
+        Binding(get: { store.failure != nil }, set: { if !$0 { store.failure = nil } })
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .alert(tr("Not allowed"), isPresented: hasNotice) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(store.notice ?? "") }
+            // A new task that did not start (NewTaskView starts it in the background): its text waits in New task.
+            .alert(tr("Not started"), isPresented: hasFailure) {
+                Button(tr("Open New chat")) { showNew = true }
+                Button(tr("Later"), role: .cancel) {}
+            } message: { Text(store.failure ?? "") }
     }
 }
 

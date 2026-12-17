@@ -45,7 +45,7 @@ final class ShareTargetTests: XCTestCase {
     }
 
     func testRepeatScheduleCron() {
-        var r = RepeatSchedule()
+        var r = RepeatSchedule.off
         XCTAssertNil(r.toCron())
         r.kind = .day; r.hour = 8; r.minute = 15
         XCTAssertEqual(r.toCron(), "15 8 * * *")
@@ -53,7 +53,7 @@ final class ShareTargetTests: XCTestCase {
         XCTAssertEqual(r.toCron(), "0 9 * * 1-5")
         r.kind = .week; r.weekday = 3
         XCTAssertEqual(r.toCron(), "0 9 * * 3")
-        r.kind = .month; r.date = 15
+        r.kind = .month; r.dayOfMonth = 15
         XCTAssertEqual(r.toCron(), "0 9 15 * *")
         XCTAssertNil(RepeatSchedule.cronProblem("0 9 * * 1-5"))
         XCTAssertNotNil(RepeatSchedule.cronProblem("*/5 * * * *"))

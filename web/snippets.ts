@@ -60,8 +60,12 @@ export function cleanSnippet(raw: unknown, id: string, now = Date.now()): { snip
   return { snippet: out };
 }
 
-/** Titles before a name, with or without the dot. */
-const TITLES = /^(?:(?:dr|prof|mr|mrs|ms|herr|frau)(?:\.\s*|\s+))+/i;
+/** Titles before a name, with or without the dot: English and German, and the unambiguous Portuguese, Spanish,
+ *  French and Italian ones ("Sr.", "Dra.", "Prof.ª", "Mme", "Dott.ssa"). "Eng.", "Ing." and "Sig." count only with
+ *  the dot ("Eng Lee", "Ing Berg", "Sig Hansen" are names). */
+const TITLES =
+  /^(?:(?:dra?|profa?|mrs?|ms|herr|frau|sra?|srta|dott|mme|mlle|doña|dña)(?:(?:\.(?:ª|º|ra|ssa)|ª|º)(?:\.\s*|\s+|$)|\.\s*|\s+)|(?:eng|ing|sig)\.(?:(?:ª|º|ra|ssa)(?:\.\s*|\s+|$)|\s*))+/iu;
+
 /** A degree or suffix, which may follow a name after a comma. */
 const SUFFIX = /^(?:ph\.?d|mba|md|m\.?sc|b\.?sc|jr|sr)\.?$/i;
 

@@ -1507,6 +1507,9 @@ export type UsageSummary = UsageBreakdown & {
   providers: UsageProvider[];
   actual?: UsageBreakdown;
   plansPending?: boolean;
+  /** The vendors whose plans are still being read (server/routes/usage.ts plansLoading): their subscriptions are
+   *  missing from this answer, so the page shows their costs, the totals and the paid splits as loading. */
+  plansLoading?: UsageVendor[];
   /** ACP agents (Kiro, Cursor, …) tasks ran on in the period: they report no usage, so they are not counted. */
   otherAgents: string[];
 };

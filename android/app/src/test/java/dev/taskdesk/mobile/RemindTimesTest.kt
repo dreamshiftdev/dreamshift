@@ -27,10 +27,10 @@ class RemindTimesTest {
 
     @Test fun repeatSchedule() {
         assertEquals(null, RepeatSchedule().toCron())
-        assertEquals("15 8 * * *", RepeatSchedule(kind = RepeatKind.DAY, hour = 8, minute = 15).toCron())
-        assertEquals("0 9 * * 1-5", RepeatSchedule(kind = RepeatKind.WEEKDAY, hour = 9, minute = 0).toCron())
-        assertEquals("0 9 * * 3", RepeatSchedule(kind = RepeatKind.WEEK, hour = 9, minute = 0, weekday = 3).toCron())
-        assertEquals("0 9 15 * *", RepeatSchedule(kind = RepeatKind.MONTH, hour = 9, minute = 0, date = 15).toCron())
+        assertEquals("15 8 * * *", RepeatSchedule(kind = RepeatSchedule.Kind.DAY, hour = 8, minute = 15).toCron())
+        assertEquals("0 9 * * 1-5", RepeatSchedule(kind = RepeatSchedule.Kind.WEEKDAY, hour = 9, minute = 0).toCron())
+        assertEquals("0 9 * * 3", RepeatSchedule(kind = RepeatSchedule.Kind.WEEK, hour = 9, minute = 0, weekday = 3).toCron())
+        assertEquals("0 9 15 * *", RepeatSchedule(kind = RepeatSchedule.Kind.MONTH, hour = 9, minute = 0, dayOfMonth = 15).toCron())
         assertEquals(null, RepeatSchedule.cronProblem("0 9 * * 1-5"))
         org.junit.Assert.assertNotNull(RepeatSchedule.cronProblem("*/5 * * * *"))
         org.junit.Assert.assertNotNull(RepeatSchedule.cronProblem("0 9 12 4 *"))
