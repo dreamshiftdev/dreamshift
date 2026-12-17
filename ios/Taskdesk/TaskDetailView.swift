@@ -2414,6 +2414,8 @@ struct TaskChat: View {
         if askId != nil || note != nil { Haptics.decide() } else { Haptics.send() }
         if fromBox { draft = "" }
         if sentQuote != nil { quote = nil }
+        // The files leave the box with the text; they come back when sending fails.
+        let takenFiles = files.take(sentFiles)
         error = nil
         // The network runs behind the screen: the reply is already in the chat, and a decision moves on at once.
         let st = store, id = taskId, reply = note == nil ? t : typed
@@ -2422,7 +2424,6 @@ struct TaskChat: View {
                 // In the task's send order: it waits for a voice message sent before it (SendOrder in VoiceOutbox.swift).
                 try await SendOrder.run(id) { try await st.mutate(id, .reply(mode)) { try await api.reply(id, text: reply, mode: mode, askId: askId, note: note) } }
                 if let i = outbox.firstIndex(where: { $0.id == local.id }) { outbox[i].accepted = true }
-                for f in sentFiles { files.remove(f) }
                 await load()
                 await st.refresh()
             } catch {
@@ -2435,6 +2436,7 @@ struct TaskChat: View {
                 if fromBox { Drafts.restore(id, boxText); draft = draft.isEmpty ? boxText : draft.contains(boxText) ? draft : boxText + "\n\n" + draft }
                 // Its quote comes back above the box too, unless another one is there by now.
                 if let sentQuote, quote == nil { quote = sentQuote; QuoteDrafts.set(id, sentQuote) }
+                files.putBack(takenFiles)
                 Haptics.error()
                 self.error = error.localizedDescription
                 if st.task(id) != nil, moved { st.notice = tr("Not sent: {error}", ["error": error.localizedDescription]) }
