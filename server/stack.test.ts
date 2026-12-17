@@ -127,6 +127,29 @@ test('the agent reads each decision with its note and what was left out', () => 
   assert.match(stackSummary(s), /\[ci\] decided → Merge \(not sent yet\)/);
 });
 
+test('the chosen option\'s description and reply reach the agent word for word, in the message and when it reads the stack', () => {
+  const draft = 'Hey Alex,\ngo ahead and remove it :)';
+  const opts = [{ label: 'Send draft', description: draft, reply: 'Send the draft to Alex in the thread' }, { label: 'Skip' }];
+  let s = applyChange(empty, { add: [{ id: 'slack-1', question: 'Reply to Alex?', options: opts }, { id: 'slack-2', question: 'Reply to Bob?', options: opts }, { id: 'plain', question: 'Merge?', options: [{ label: 'Merge' }] }] }).stack!;
+  s = (pick(s, { card: 'slack-1', option: 0, rev: 1 }) as { stack: Stack }).stack;
+  s = (pick(s, { card: 'slack-2', option: 0, rev: 1 }) as { stack: Stack }).stack;
+  s = (pick(s, { card: 'plain', option: 0, rev: 1 }) as { stack: Stack }).stack;
+  assert.equal(s.cards[0].decision?.description, draft);
+  const t = decisionsText(s, s.cards, 'Alice');
+  assert.match(t, /\[slack-1\] Reply to Alex\?\n {2}→ Send draft\n {2}Option text: Hey Alex,\n {4}go ahead and remove it :\)\n {2}Reply: Send the draft to Alex in the thread/);
+  // An option with only a label adds nothing.
+  assert.match(t, /\[plain\] Merge\?\n {2}→ Merge\n\n/);
+  // Read back: in full while the agent still has to act on it, one line once it is done.
+  const r = applyChange(s, { status: [{ id: 'slack-1', state: 'running' }, { id: 'slack-2', state: 'done', note: 'sent' }] }).stack!;
+  const sum = stackSummary(r);
+  assert.match(sum, /\[slack-1\] running → Send draft \(not sent yet\) · Reply to Alex\?\n {4}Option text: Hey Alex,\n {6}go ahead and remove it :\)\n {4}Reply: Send the draft to Alex in the thread/);
+  assert.match(sum, /\[slack-2\] done → Send draft \(not sent yet\) · sent · Reply to Bob\?\n- \[plain\]/);
+  assert.doesNotMatch(sum.split('[slack-2]')[1], /Option text/);
+  // A decision stored before the description was kept reads it from the card's option.
+  const old = { ...s, cards: s.cards.map((c) => (c.id === 'slack-1' ? { ...c, decision: { option: 0, label: 'Send draft', reply: 'Send the draft to Alex in the thread', at: 1 } } : c)) };
+  assert.match(decisionsText(old, [old.cards[0]], 'Alice'), /Option text: Hey Alex,/);
+});
+
 test('unfinished: waiting, running and unsent picks keep the task from done', () => {
   let s = made(['a', 'b']);
   assert.equal(unfinished(s).length, 2);
