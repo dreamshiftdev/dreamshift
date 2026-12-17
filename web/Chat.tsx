@@ -14,7 +14,7 @@ import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState
 import { newMarkIndex, readSeen, saveSeen, seenNow } from "./newmark.ts";
 import { workingText } from "./working.ts";
 import { automationSummary, errorSummary } from "../shared/items/originsummary.ts";
-import { canResume, TaskActions } from "./optimistic.ts";
+import { canResume, canStop, TaskActions } from "./optimistic.ts";
 import {
   api,
   nowLine,
@@ -2735,11 +2735,18 @@ export function Chat(props: {
             </UiButton>
           </div>
         )}
-        {!task.busy && task.status === "working" && !(task.placeWait && hasPrioritizeNotice) && (
+        {!task.busy && task.status === "working" && (
           <div className="working">
-            <span className={botStarting ? undefined : "td-shimmer-text"}>{task.placeWait ? tr("Waiting for room…") : botStarting ? tr("Preparing first steps…") : turnStarting ? tr("Starting…") : tr("Waiting for the orchestrator…")}</span>
-            {/* Start now right at the waiting line when no Waiting for room notice already shows Prioritize above it. */}
-            {task.placeWait && <StartNowButton taskId={task.id} inline />}
+            {!(task.placeWait && hasPrioritizeNotice) && (
+              <>
+                <span className={botStarting ? undefined : "td-shimmer-text"}>{task.placeWait ? tr("Waiting for room…") : botStarting ? tr("Preparing first steps…") : turnStarting ? tr("Starting…") : tr("Waiting for the orchestrator…")}</span>
+                {/* Start now right at the waiting line when no Waiting for room notice already shows Prioritize above it. */}
+                {task.placeWait && <StartNowButton taskId={task.id} inline />}
+              </>
+            )}
+            <UiButton type="button" variant="link" size="sm" className="link-btn" data-hint="stop" onClick={() => actions.stop(task)} aria-keyshortcuts={ariaKeys("X")}>
+              {tr("Stop")} <Kbd hint>X</Kbd>
+            </UiButton>
           </div>
         )}
     </>
@@ -3513,7 +3520,7 @@ export function Chat(props: {
                 )}
                 {/* The mic sits next to the send button; while its text is written down the pill takes its place. */}
                 {!dictation.working && !hold.phase && <VoiceMic voice={voice} />}
-                {voice.recording ? null : task.busy && !draft.trim() && !files.items.length && !dictation.working ? (
+                {voice.recording ? null : canStop(task) && !draft.trim() && !files.items.length && !dictation.working ? (
                   <IconButton className="send stop" onClick={() => actions.stop(task)} tip={tr("Stop · X")} data-hint="stop" label={tr("Stop")}>
                     <I.stop />
                   </IconButton>

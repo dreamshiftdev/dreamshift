@@ -135,6 +135,10 @@ export function useOptimisticTasks(server: Task[]) {
   return { tasks, mutate, add, pending };
 }
 
+/** A task the agent is working on or waiting to run: Stop (X) ends it. */
+export const canStop = (t: Pick<Task, "busy" | "status">): boolean =>
+  t.busy || t.status === "working";
+
 /** A task the agent stopped on (the person's Stop, or an error it could not get past): Resume (X) lets it go on. */
 export const canResume = (t: Pick<Task, "busy" | "status" | "pending">): boolean =>
   !t.busy && t.status === "input" && (t.pending === "error" || t.pending === "stopped");
