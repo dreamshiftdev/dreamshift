@@ -150,7 +150,11 @@ async function sendCached(req: http.IncomingMessage, res: http.ServerResponse, b
     res.end(text);
     return true;
   }
-  body.gz ??= gzip(text, { level: LIST_GZIP_LEVEL }).catch((e) => {
+  // Each full gzip output buffer needs another turn on the event loop. With the default
+  // 16 KiB, a 400 KiB list waits behind startup work 25 times. Size for a typical list
+  // while bounding the temporary buffer, even for an entire chat.
+  const chunkSize = Math.min(512 * 1024, Math.max(16 * 1024, Math.ceil(text.length / 2)));
+  body.gz ??= gzip(text, { level: LIST_GZIP_LEVEL, chunkSize }).catch((e) => {
     body.gz = undefined; // a failed gzip is not kept: the next request tries again
     throw e;
   });
