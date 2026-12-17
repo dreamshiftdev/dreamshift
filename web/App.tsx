@@ -7288,7 +7288,7 @@ export function App() {
             </SetGroup>
   );
   const updateSettings = (
-            <SetAdvanced groups title={tr("Update settings")}>
+            <>
             {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} onNow={updateServerNow} busy={updBusy} desktop={desktopChannel} onMatch={matchDesktop} />}
             {!server && localVersion?.channel && (
               <SetGroup title={tr("This computer")}>
@@ -7332,7 +7332,7 @@ export function App() {
                 ))}
               </SetGroup>
             )}
-            </SetAdvanced>
+            </>
   );
   // Your computer › This computer: its power.
   const thisComputer = !server && (

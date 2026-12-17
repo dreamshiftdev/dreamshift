@@ -271,7 +271,7 @@
       { "title": "", "rows": [
         { "label": "Updates", "on": ["web", "ios", "android"] }
       ] },
-      { "title": "Update settings", "rows": [] },
+      { "title": "Update settings", "on": ["ios", "android"], "why": "the web shows its boxes (Server updates, This computer, Your computers, Versions) open, without a heading of its own", "rows": [] },
       { "title": "Automatic repairs", "rows": [
         { "label": "Nightly check-up", "on": ["web", "ios", "android"] },
         { "label": "Last check-up", "on": ["web", "ios", "android"] }
