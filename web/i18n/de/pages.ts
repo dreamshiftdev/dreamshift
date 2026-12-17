@@ -120,6 +120,7 @@ export const DE_PAGES: Record<string, string> = {
   'weekdays': 'werktags',
   'weekends': 'am Wochenende',
   'Every {n} hours': 'Alle {n} Stunden',
+  'Every {n} hours at :{min}': 'Alle {n} Stunden um :{min}',
   '{lead} at {times}': '{lead} um {times}',
   'Monthly on the {day} at {times}': 'Monatlich am {day} um {times}',
   'Every {n} months on the {day} at {times}': 'Alle {n} Monate am {day} um {times}',

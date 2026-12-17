@@ -155,7 +155,7 @@ import { Badge, Button, CloseX, Count, Dot, Empty, Highlight, IconButton, Notice
 import { ChatSkeleton, SidebarDrawersSkeleton, SidebarTasksSkeleton } from "./skeletons.tsx";
 import { CHAT_STEPS, chatStepsMode, chatStepsOf, type ChatSteps } from "./turnfold.ts";
 import { Input } from "./components/ui/input.tsx";
-import { FolderHead, MAX_FOLDER_DEPTH, NewBotFolderPopover } from "./BotFolders.tsx";
+import { FolderHead, MAX_FOLDER_DEPTH, NewBotFolderPopover, NewFolderButton } from "./BotFolders.tsx";
 import { builderPrompt } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
 import { parseRoute, routeHash, sameRoute, settingsSection, type Route } from "./route.ts";
@@ -3389,6 +3389,7 @@ export function App() {
       await api.action(t.id, "stop").catch(() => {});
       await api.action(t.id, "delete");
     });
+    setCreating(false);
     go({ page: "home" }, true);
     setSideMode("bots");
     // The new task is not in the list yet: put it in now, so its tab opens and the selection does not move on to
@@ -8870,6 +8871,18 @@ export function App() {
             sections.map(({ t, head }) => rowFor(t, head, !phone && !!query.trim()))
           )}
           {loaded && phone && !botsMode && tab === "archived" && archiveNext && !query.trim() && <ArchiveMore key={archiveNext} onMore={() => loadArchive(archiveNext)} />}
+          {loaded && !query.trim() && botsMode && botSort === "folders" && (
+            <NewFolderButton size={phone ? "md" : "sm"} onCreate={(name) => addBotFolder("", name)} />
+          )}
+          {loaded && !query.trim() && !botsMode && projSide.sort === "folders" && (!phone || (phoneTab === "tasks" && (tab === "input" || tab === "working"))) && (
+            <NewFolderButton
+              size={phone ? "md" : "sm"}
+              onCreate={(name) => {
+                const next = addFolder(sidebarRef.current, name);
+                if (next !== sidebarRef.current) saveSidebar({ ...next, sort: "folders" });
+              }}
+            />
+          )}
         </div>
         {phone && phoneTab === "tasks" && loaded && !query.trim() && (tab === "input" || tab === "working") && (
           // The phone's Chats: Later, Scheduled and Archived as one row of tiles under the list; each opens its list.
@@ -8892,33 +8905,6 @@ export function App() {
               );
             })}
           </nav>
-        )}
-        {botsMode && !query.trim() && (
-          <div className="side-bots-bar">
-            <Button
-              variant="ghost"
-              size={phone ? "md" : "sm"}
-              className="side-bots-btn"
-              onClick={() => setHire({})}
-              tip={`${tr("New Bot")} · ⇧N`}
-            >
-              <I.plus />
-              <span>{tr("New Bot")}</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size={phone ? "md" : "sm"}
-              className="side-bots-btn side-bots-folder-btn"
-              onClick={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                setNewBotFolderAt({ x: r.left, y: r.top });
-              }}
-              aria-label={tr("New folder")}
-              tip={tr("New folder")}
-            >
-              <I.folderPlus />
-            </Button>
-          </div>
         )}
         {!loaded && (botsMode || !phone) && <SidebarDrawersSkeleton botsMode={botsMode} />}
         {loaded && !query.trim() && (botsMode || !phone) && (() => {
@@ -9143,6 +9129,8 @@ export function App() {
             developer={devOn}
             projects={sidebarSort.projects}
             initialProject={newTaskProject}
+            initialMode={botsMode ? "bot" : "task"}
+            botBuilder={botsShown ? { companies: companyChoices, units: unitsOf(myBots), onBuild: buildBot } : undefined}
             onStart={(n) => {
               if (n.voice) setNewVoiceOutbox((l) => l.filter((item) => item.task.id !== n.task.id));
               const project = n.project;
