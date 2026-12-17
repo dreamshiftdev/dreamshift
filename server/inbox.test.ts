@@ -558,6 +558,7 @@ test('answered: a reply in one Slack thread of a DM does not close the DM', () =
   assert.equal(inbox.isAnswered({ messages: [m('a', 1), m('b', 2, true)] }), true);
   assert.equal(inbox.isAnswered({ messages: [m('a', 1), m('b', 2, true), m('c', 3)] }), false);
   assert.equal(inbox.isAnswered({ messages: [m('a', 1)] }), false);
+  assert.equal(inbox.isAnswered({ messages: [m('a', 1, true)] }), false, 'only own messages: a mail to oneself answers nobody');
   // A ready draft newer than my last message: a reply is still due.
   assert.equal(inbox.isAnswered({ messages: [m('a', 1), m('b', 2, true)], draft: { text: 'y', at: at(3), by: 'agent', state: 'ready' } as never }), false);
 });

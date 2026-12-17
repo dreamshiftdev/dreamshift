@@ -551,10 +551,11 @@ export function wakeSnoozed(person: string | null, now = Date.now()): InboxThrea
 }
 
 /**
- * Every message from someone else has a later message of the person in the same line: the main line, or the Slack
- * thread it is a reply in (a reply in a thread also answers that thread's root). A reply in one Slack thread of a DM
- * never answers the DM's other messages. A ready draft written after the person's last message means a reply is still
- * due. Email threads have no `reply`, so there it is "the newest message is mine". Pure, tested.
+ * There is a message from someone else, and every message from someone else has a later message of the person in the
+ * same line: the main line, or the Slack thread it is a reply in (a reply in a thread also answers that thread's root).
+ * A reply in one Slack thread of a DM never answers the DM's other messages. A ready draft written after the person's
+ * last message means a reply is still due. Email threads have no `reply`, so there it is "the newest message is mine".
+ * Pure, tested.
  */
 export function isAnswered(t: Pick<InboxThread, 'messages' | 'draft'>): boolean {
   const msgs = t.messages;
@@ -564,7 +565,7 @@ export function isAnswered(t: Pick<InboxThread, 'messages' | 'draft'>): boolean 
   const line = (m: InboxMessage) => (m.reply && m.reply !== m.id && ids.has(m.reply) ? m.reply : '');
   const lastMine = Math.max(...mine.map((m) => m.at));
   if (t.draft?.state === 'ready' && t.draft.at > lastMine) return false;
-  return msgs.every((o) => o.fromMe || mine.some((m) => m.at > o.at && (line(m) === line(o) || m.reply === o.id)));
+  return msgs.some((m) => !m.fromMe) && msgs.every((o) => o.fromMe || mine.some((m) => m.at > o.at && (line(m) === line(o) || m.reply === o.id)));
 }
 
 /** When Taskdesk last changed this thread in the real mailbox (the sync leaves it alone for a moment, `MIRROR_QUIET`). */
