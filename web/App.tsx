@@ -8768,7 +8768,7 @@ export function App() {
                       onPointerCancel: stopBotPointer,
                       label: (
                         <>
-                          <BotFace face="g:smile" size={16} mascot rowHover />
+                          <BotFace face="g:smile" size={28} mascot rowHover />
                           {tr("Bots")}
                         </>
                       ),

@@ -562,7 +562,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
                     onPointerCancel: stopBotPointer,
                     label: (
                       <>
-                        <BotFace face="g:smile" size={16} mascot rowHover />
+                        <BotFace face="g:smile" size={28} mascot rowHover />
                         {tr('New bot')}
                       </>
                     ),

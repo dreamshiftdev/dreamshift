@@ -18,7 +18,8 @@
 /* New task / New bot Segmented switch in the New chat screen (matches sidebar .seg-row > .seg) */
 .ns-mode-bar { display: flex; justify-content: center; margin-bottom: 4px; }
 .ns-mode-bar > .seg { margin: 0; min-width: 240px; }
-.ns-mode-bar > .seg button { padding: 0 12px; gap: 5px; font-size: var(--fs-sm); }
+.ns-mode-bar > .seg button { padding: 0 12px; gap: 5px; height: 30px; font-size: var(--fs-sm); }
+.ns-mode-bar > .seg button > svg:not(.rim) { width: 22px; height: 22px; } /* design-lint: allow match optical size of 28px BotFace rim icon in New task/New bot switch */
 
 .ns-mode-panel { display: flex; flex-direction: column; gap: 12px; width: 100%; }
 @media (prefers-reduced-motion: no-preference) {
