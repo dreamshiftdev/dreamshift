@@ -5,7 +5,7 @@ import { hireBrief } from '../hirebrief.ts';
 import type { Router } from './router.ts';
 import { json, jsonCachedBy, readBody, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
-import { getTask, lastEventAt, listTasks, rawEvents, tasksVersion } from '../store.ts';
+import { eventsRev, getTask, lastEventAt, listTasks, rawEvents, tasksVersion } from '../store.ts';
 import { readConfig, summary } from '../whatsapp.ts';
 import { chatTaskId, linkedLabels } from '../channels.ts';
 import { readChat } from '../chatlog.ts';
@@ -116,16 +116,17 @@ function perOwner<T>(fn: (owner: string | null | undefined) => T): (owner: strin
   };
 }
 
-/** Each Bot's count of PRs shipped in the last 7 days, kept until its chat gets a new event or the hour turns (the
- *  window moves on). Counting it on every build read every Bot's whole chat: a busy Bot's chat is larger than the
+/** Each Bot's count of PRs shipped in the last 7 days, kept until its chat changes (a new event or a patch: a rewind
+ *  hides one, a streamed text grows) or the hour turns (the window moves on). Counting it on every build read every Bot's whole chat: a busy Bot's chat is larger than the
  *  events cache (store.ts EVENTS_BUDGET), so each build read it from disk again and the whole server stood still
  *  for seconds, many times a minute. */
 const shipped = new Map<string, { key: string; n: number }>();
 function shippedCount(id: string, now: number): number {
-  const key = `${lastEventAt(id)}|${Math.floor(now / 3_600_000)}`;
+  const key = `${eventsRev(id)}|${lastEventAt(id)}|${Math.floor(now / 3_600_000)}`;
   const hit = shipped.get(id);
   if (hit?.key === key) return hit.n;
   const n = shippedOf(rawEvents(id), now - 7 * 86_400_000).length;
+  if (shipped.size > 1000) shipped.clear(); // Bots deleted long ago
   shipped.set(id, { key, n });
   return n;
 }

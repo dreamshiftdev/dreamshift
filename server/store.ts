@@ -932,6 +932,10 @@ function readEventsText(taskId: string): string {
 
 /** Below this size a chat file stays as it is. */
 const COMPACT_MIN = 4e6;
+/** Tasks whose compaction failed in this process (not tried again until a restart). */
+const compactFailed = new Set<string>();
+/** The bytes of patch lines in the file storedEvents read last (only patches make a file worth compacting). */
+let patchBytes = 0;
 
 /**
  * Writes a chat file again as its events alone, with every patch in them, when the patches make up more than half of
@@ -940,13 +944,17 @@ const COMPACT_MIN = 4e6;
  * EVENTS_BUDGET), so every read was from disk. Reads the same afterwards (the loader above drops nothing a patch
  * would bring back); never while lines of the task still wait to be written. Returns the file's size.
  */
-function compactEvents(taskId: string, list: ChatEvent[], size: number): number {
-  if (size < COMPACT_MIN || unwritten.has(taskId) || deleted.has(taskId)) return size;
+function compactEvents(taskId: string, list: ChatEvent[], size: number, patchBytes: number): number {
+  if (size < COMPACT_MIN || patchBytes * 2 < size || unwritten.has(taskId) || deleted.has(taskId) || compactFailed.has(taskId)) return size;
   const text = list.length ? `${list.map((e) => JSON.stringify(e)).join('\n')}\n` : '';
   if (text.length * 2 > size) return size;
   try {
     writeAtomic(eventsFile(taskId), text);
   } catch (e) {
+    // The file is as it was (the rename did not happen). No half-written copy stays behind, and no retry on every
+    // read until the next start (a full disk).
+    fs.rmSync(`${eventsFile(taskId)}.tmp`, { force: true });
+    compactFailed.add(taskId);
     console.error(`[store] could not compact the events of ${taskId}: ${(e as Error).message}`);
     return size;
   }
@@ -978,6 +986,7 @@ function storedEvents(taskId: string): ChatEvent[] {
   {
     const seen = new Map<string, ChatEvent>();
     size = text.length;
+    patchBytes = 0;
     for (const line of text.split('\n')) {
       if (!line) continue;
       let rec;
@@ -987,6 +996,7 @@ function storedEvents(taskId: string): ChatEvent[] {
         continue; // half a line from a write that failed (disk full)
       }
       if (rec.patch) {
+        patchBytes += line.length;
         const ev = seen.get(rec.patch);
         if (ev) Object.assign(ev, rec.fields);
         // A field patched to undefined is left out of the JSON line: `unset` names it, so it goes on reading too.
@@ -1006,7 +1016,7 @@ function storedEvents(taskId: string): ChatEvent[] {
   for (const ev of list) {
     if (ev.kind === 'ask' && ev.hidden === 'replaced') delete ev.hidden;
   }
-  size = compactEvents(taskId, list, size);
+  size = compactEvents(taskId, list, size, patchBytes);
   events.set(taskId, list);
   askIndex.set(taskId, list.filter((e) => e.kind === 'ask' || e.kind === 'stack'));
   lastAt.set(taskId, list.reduce((m, e) => Math.max(m, e.at), 0));
