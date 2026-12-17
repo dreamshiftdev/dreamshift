@@ -65,11 +65,11 @@ export function cleanSnippet(raw: unknown, id: string, now = Date.now()): { snip
  *  the dot ("Eng Lee", "Ing Berg", "Sig Hansen" are names). */
 const TITLES =
   /^(?:(?:dra?|profa?|mrs?|ms|herr|frau|sra?|srta|dott|mme|mlle|doña|dña)(?:(?:\.(?:ª|º|ra|ssa)|ª|º)(?:\.\s*|\s+|$)|\.\s*|\s+)|(?:eng|ing|sig)\.(?:(?:ª|º|ra|ssa)(?:\.\s*|\s+|$)|\s*))+/iu;
-/** A faculty or subject after Dr./Prof. ("Dr. med.", "Dr. rer. nat.", "Dr. h.c."). */
-const ACADEMIC = /^(?:(?:med|dent|jur|iur|phil|habil|ing)(?:\.\s+|\s+)|rer\.\s*(?:nat|soc|pol|hum)\.?(?:\s+|$)|h\.\s*c\.?(?:\s+|$))/i;
+/** A faculty or subject after Dr./Prof. ("Dr. med.", "Dr. rer. nat.", "Dr. h.c."), always with its dot so names like "Dr. Phil" stay intact. */
+const ACADEMIC = /^(?:(?:med|dent|jur|iur|phil|habil|ing)\.(?:\s*|$)|rer\.\s*(?:nat|soc|pol|hum)\.(?:\s*|$)|h\.\s*c\.(?:\s*|$))/i;
 
 /** A degree or suffix, which may follow a name after a comma. */
-const SUFFIX = /^(?:ph\.?d|m\.?d|d\.?d\.?s|d\.?v\.?m|j\.?d|m\.?b\.?a|m\.?sc|b\.?sc|m\.?eng|b\.?eng|ll\.?m|m\.a|m\.s|b\.a|b\.s|jr|sr)\.?$/i;
+const SUFFIX = /^(?:ph\.?d|mba|md|m\.?sc|b\.?sc|m\.d|d\.d\.s|d\.v\.m|j\.d|m\.b\.a|m\.eng|b\.eng|ll\.m|m\.a|m\.s|b\.a|b\.s|jr|sr)\.?$/i;
 
 /** A name without the comma parts that are only degrees, so "Doe, Jane" stays and "Jane Doe, PhD" loses ", PhD". */
 function dropSuffixes(name: string): string {

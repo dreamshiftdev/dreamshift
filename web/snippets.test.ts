@@ -163,6 +163,10 @@ test("firstNameOf: names starting like titles and bare titles (#3803)", () => {
     // Eng, Ing and Sig are titles only with the dot.
     ["Eng Lee <e@example.com>", "Eng"],
     ["Ing Berg <i@example.com>", "Ing"],
+    ["Mr Phil Smith <p@example.com>", "Phil"],
+    ["Dr. Phil Smith <p@example.com>", "Phil"],
+    ['"Li, Meng" <m@example.com>', "Meng"],
+    ['"Vance, JD" <j@example.com>', "JD"],
     // A title alone: the first name comes from the address.
     ['"Sra." <maria.souza@example.com>', "Maria"],
     ['"Dra." <info@example.com>', ""],
