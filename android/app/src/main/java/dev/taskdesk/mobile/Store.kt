@@ -726,6 +726,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun reply(text: String, askId: String? = null, files: List<Uri> = emptyList(), voice: ByteArray? = null, failed: (String) -> Unit = {}) {
         val p = pairing.value ?: return
         val id = openTask.value ?: return
+        val serverId = currentServer.value
         if (text.isBlank() && files.isEmpty() && voice == null) return
         // A voice message goes through the outbox: kept until Taskdesk has it, also while offline or across a restart.
         if (voice != null && files.isEmpty()) { VoiceOutbox.send(ctx, id, voice, text, askId); return }
@@ -744,8 +745,14 @@ class Store(app: Application) : AndroidViewModel(app) {
                 refreshNow()
             } catch (e: Exception) {
                 if (e !is ApiException) ErrorLog.add("Reply failed", e)
-                error.value = e.message
-                failed(text)
+                if (currentServer.value == serverId) {
+                    error.value = e.message
+                    failed(text)
+                } else if (serverId != null) {
+                    // The old composer's callback writes live preferences, which now belong to another server.
+                    runCatching { ServerFiles.restoreReply(ctx, serverId, id, text) }
+                        .onFailure { ErrorLog.add("Could not restore reply", it) }
+                }
             } finally {
                 sending.value = false
             }

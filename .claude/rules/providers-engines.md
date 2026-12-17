@@ -49,6 +49,8 @@ On shared servers each ready non-Claude provider account has an immutable source
 
 To resolve an account without starting a task, call POST /api/providers/:id/select-account with an optional account ID in pin. The service uses this member’s saved /account-order, then eligible owned and shared accounts. It checks grants again after the live provider and limit check. It returns account metadata or null.
 
+The loop's Write requires a string for `content` and Edit requires strings for `old_string` and `new_string` and a boolean for `replace_all` when present. An explicit empty string can clear a file or delete a match. Missing or mistyped values return a tool error before any write.
+
 The loop command runner checks for Stop before spawning (including after the first Grep probe). Bash and Grep treat a signal exit as a failed tool call and keep partial output. Tests in `server/agentloop.test.ts`. A restart before a loop turn wrote its session file (it waited for `loopWindow`) left the model without the person's message: after the start that message goes to the model, not the restart note (`unsentLoopMessage` in `server/runner.ts`; test in `server/unsentloop.test.ts`).
 
 The ACP MCP bridge answers an interrupted HTTP response with one JSON-RPC error for that request.

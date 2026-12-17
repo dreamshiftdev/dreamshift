@@ -639,8 +639,26 @@ export function macFailover(taskId: string) {
   const left = macFailoverIn(macAwayFor(person));
   if (left > 0) return armFailover(taskId, left); // after a service restart the Mac gets the full grace too
   moveToServer(taskId);
+  goOnAt(taskId, serverLabel());
+}
+
+/** The turn after a move away from a computer that went offline. */
+function goOnAt(taskId: string, place: string) {
   macResuming.add(taskId);
-  void send(taskId, `Your computer went offline, so this chat moved to ${serverLabel()}. Files that were not committed and pushed there are not here. Check where you stopped and continue.`, 'continue', 'system').finally(() => macResuming.delete(taskId));
+  void send(taskId, `Your computer went offline, so this chat moved to ${place}. Files that were not committed and pushed there are not here. Check where you stopped and continue.`, 'continue', 'system').finally(() => macResuming.delete(taskId));
+}
+
+/** The person moved a task that waits for their computer (routes/tasks.ts, action "place"): the wait ends and it goes on there. */
+export function goOnAfterMove(taskId: string, place: string) {
+  const t = getTask(taskId);
+  if (!t?.macWait) return;
+  macTries.delete(taskId);
+  const timer = failoverTimers.get(taskId);
+  if (timer) clearTimeout(timer);
+  failoverTimers.delete(taskId);
+  updateTask(taskId, { macWait: null });
+  if (running.has(taskId) || macResuming.has(taskId) || !(t.status === 'working' || (t.status === 'input' && t.pending === 'error'))) return;
+  goOnAt(taskId, place);
 }
 
 function armFailover(taskId: string, ms: number) {
@@ -3610,7 +3628,8 @@ async function compactCodex(task: Task, run: Run, provider: Provider, instructio
     run.outcome.error = 'Send a message to Codex before compacting this conversation.';
     return;
   }
-  const child = await codexAppServer(task, provider, 'compact');
+  const selected = codexAccount(task, provider);
+  const child = await codexAppServer(task, provider, 'compact', selected);
   const result = child && await compactCodexThread(child, current.sessionId, run.abort.signal);
   if (run.abort.signal.aborted) return;
   if (!result) {
@@ -3624,6 +3643,12 @@ async function compactCodex(task: Task, run: Run, provider: Provider, instructio
   run.compact = { before, after, manual: true, row: row.id };
   // Codex's app server compacts with its own summary prompt: it takes no instructions. Say so, so they are not lost silently.
   if (instructions) addEvent(task.id, { kind: 'status', text: 'Codex compacted the conversation in its own way: it takes no instructions for what to keep, so the text after /compact was not used. Send it as a message if it still matters.' });
+  // The compaction is a Codex turn of its own: its model calls count like a message's. `replay` skips rows already saved,
+  // should Codex still name the turn before it.
+  if (!task.incognito) {
+    const history = { owner: selected.owner, key: null, ...codexTurnHome(selected) };
+    await completedCodexTurn(task, provider, history, current.sessionId, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', { metered: !!selected.key, replay: true });
+  }
 }
 
 async function runCodex(task: Task, run: Run, provider: Provider, message: string, evIds: string[]) {
@@ -4082,15 +4107,17 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
         ...codexStatus(item.status, done, item.exit_code),
       });
       return;
-    case 'file_change':
+    case 'file_change': {
+      const failed = done && item.status === 'failed';
       upsert({
         kind: 'tool',
         name: 'Edit',
         summary: item.changes.map((c) => `${c.kind} ${c.path}`).join(', ').slice(0, 160),
         input: JSON.stringify(item.changes, null, 2).slice(0, 4000),
         file: item.changes[0]?.path,
-        isError: item.status === 'failed',
-        ...codexStatus(item.status, done),
+        isError: failed,
+        // The SDK's file_change status has no "running": the event stage says whether the patch is still applying.
+        status: !done ? 'running' : failed ? 'failed' : 'completed',
       });
       // A change that went in: its lines added and removed, counted by git once the files are written.
       if (done && item.status !== 'failed' && counts) {
@@ -4098,6 +4125,7 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
         if (evId) counts(evId, item.changes.map((c) => c.path));
       }
       return;
+    }
     case 'mcp_tool_call': {
       if (item.server === 'taskdesk') return;
       const input = (item.arguments && typeof item.arguments === 'object' ? item.arguments : {}) as Record<string, unknown>;
@@ -6029,8 +6057,8 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
 export const HANDOVER_CHARS = 40_000;
 
 /** The conversation as text for an agent or the orchestrator. Too long, it keeps the newest part and the task's first
- *  message of the person (its goal), so a new session never loses what the task is for. `skip`: events left out (the
- *  ones the turn itself delivers). */
+ *  message of the person (its goal), or the compaction summary in its place after a compaction, so a new session never
+ *  loses what the task is for. `skip`: events left out (the ones the turn itself delivers). */
 export function transcript(taskId: string, maxChars = 14000, since = 0, skip?: Set<string>): string {
   const lines: string[] = [];
   let goal = -1;
@@ -6046,6 +6074,7 @@ export function transcript(taskId: string, maxChars = 14000, since = 0, skip?: S
       if (!e.hidden && !skip?.has(e.id) && e.kind === 'compact' && e.summary) {
         startIdx = i + 1;
         effectiveSince = e.at;
+        goal = lines.length;
         lines.push(`[Conversation summary before compaction]\n${e.summary}`);
         break;
       }
@@ -6751,6 +6780,9 @@ export async function forkAt(taskId: string, eventId: string): Promise<{ session
       let seen = 0;
       const cutAt = msgs.findIndex((m) => m.role === 'user' && typeof m.content === 'string' && m.content.includes(ev.text.trim()) && ++seen === ord);
       const kept = cutAt < 0 ? [] : msgs.slice(0, cutAt);
+      // Nothing before this message is in the session (a compaction, a rewind or a move put it into a summary or a
+      // handover): no session, so the route hands the history over.
+      if (!kept.length && people.slice(0, place).some((e) => !e.hidden)) return { sessionId: null, lastUuid: null };
       fs.writeFileSync(path.join(DATA_DIR, 'loop', `${newId}.json`), JSON.stringify({ ...data, id: newId, messages: kept, updatedAt: Date.now() }), { mode: 0o600 });
       return { sessionId: newId, lastUuid: null };
     } catch {
