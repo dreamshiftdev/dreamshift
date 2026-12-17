@@ -1384,6 +1384,7 @@ struct TaskChat: View {
             StackDockCard(event: st, pick: { c, k, note, skip in try await stackPick(st, c, k, note: note, skip: skip) },
                           undo: { c in try await stackUndo(st, c) },
                           ask: { c, text, index in try await stackAsk(st, c, text, index) },
+                          flush: { try await stackFlush(st) },
                           close: { stackClose(st) },
                           keyPickSeq: stackKeyPickSeq,
                           keyPickIndex: stackKeyPickIndex)
@@ -1509,6 +1510,18 @@ struct TaskChat: View {
             store.show(tr("Asked the agent to undo {card}", ["card": c.id]), icon: "arrow.uturn.backward")
         }
         return kind
+    }
+
+    private func stackFlush(_ st: ChatEvent) async throws {
+        guard let api = store.api else { return }
+        if store.offline { throw APIError.viewOnly }
+        let (code, reply) = try await api.stackAction(taskId, "stack-flush", body: ["stack": st.id])
+        if let snap = reply.stack {
+            model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed))
+        } else {
+            _ = await load()
+        }
+        if code == 409 { throw APIError.http(409, reply.error ?? "") }
     }
 
     /// Close a decision stack without deciding the rest: patches the stack closed at once so it leaves the dock
@@ -2486,7 +2499,7 @@ struct CompactRow: View {
 
     private var line: some View {
         HStack(spacing: 6) {
-            Image(systemName: "arrow.down.right.and.arrow.up.left").font(.system(size: 11, weight: .medium))
+            Image(systemName: "arrow.down.right.and.arrow.up.left").font(.caption2.weight(.medium))
             // The server's item (web/stepnote.ts); an older server's event by its fields.
             Text(event.labelKey.map { tr($0, event.labelVars ?? [:]) } ?? (event.trigger == "manual" ? tr("Compacted") : tr("Auto-compacted"))).font(.body)
             Text(event.sizeKey.map { tr($0, event.sizeVars ?? [:]) } ?? (event.after == nil ? tr("{n} tokens", ["n": size(event.before)]) : tr("{before} → {after} tokens", ["before": size(event.before), "after": size(event.after)]))).font(.caption).foregroundStyle(Palette.inkFaint)
@@ -2500,7 +2513,7 @@ struct CompactRow: View {
                 HStack(spacing: 6) {
                     line
                     if event.summary != nil {
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
+                        Image(systemName: "chevron.right").font(.caption2.weight(.bold)).rotationEffect(.degrees(open ? 90 : 0))
                     }
                 }
                 .foregroundStyle(Palette.inkFaint)
@@ -2799,8 +2812,11 @@ struct AskCard: View {
                     ForEach(opts, id: \.offset) { i, o in
                         let on = answer?.picked.contains(i) == true
                         HStack(spacing: 8) {
-                            Image(systemName: on ? "checkmark" : "circle.fill").font(.system(size: on ? 11 : 5, weight: .bold))
-                                .frame(width: 14).foregroundStyle(on ? Palette.ink : Palette.line)
+                            Group {
+                                if on { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Palette.ink) }
+                                else { Dot(tone: .muted, size: .sm, color: Palette.line) }
+                            }
+                            .frame(width: 14)
                             Text(o.label).font(.subheadline.weight(on ? .semibold : .regular)).foregroundStyle(on ? Palette.ink : Palette.inkFaint)
                         }
                         QuestionThread(qa: event.qa, option: i)
@@ -2842,12 +2858,14 @@ struct DoneCard: View {
         return many.isEmpty ? (event.chosen.map { [$0] } ?? []) : many
     }
 
-    /// The first sentence of a summary as plain text, for a one-line preview (web/Chat.tsx `headline`).
+    /// The first sentence of a summary as plain text, for a one-line preview (web/headline.ts `headline`).
     static func headline(_ md: String) -> String {
         let line = md.split(separator: "\n").lazy.map { l in
             String(l).replacingOccurrences(of: #"^[#>*\-\s]+"#, with: "", options: .regularExpression)
                 .replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
-                .replacingOccurrences(of: #"[*_`]"#, with: "", options: .regularExpression)
+                // `_`/`__` only as emphasis: an underscore inside a name (`parse_date`) stays (web/headline.ts `noMarks`).
+                .replacingOccurrences(of: #"(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])"#, with: "$1$3", options: .regularExpression)
+                .replacingOccurrences(of: #"[*`]"#, with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespaces)
         }.first { !$0.isEmpty } ?? ""
         if let r = line.range(of: #"^.+?[.!?](?=\s|$)"#, options: .regularExpression) { return String(line[r]) }
@@ -2885,8 +2903,11 @@ struct DoneCard: View {
                     ForEach(Array(steps.enumerated()), id: \.offset) { i, c in
                         let on = picked.contains(i)
                         HStack(spacing: 8) {
-                            Image(systemName: on ? "checkmark" : "circle.fill").font(.system(size: on ? 11 : 5, weight: .bold))
-                                .frame(width: 14).foregroundStyle(on ? Palette.ink : Palette.line)
+                            Group {
+                                if on { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Palette.ink) }
+                                else { Dot(tone: .muted, size: .sm, color: Palette.line) }
+                            }
+                            .frame(width: 14)
                             Text(c.label + (c.kind == "new" ? " · " + tr("new chat") : c.kind == "remind" ? " · " + tr("reminder") : ""))
                                 .font(.subheadline.weight(on ? .semibold : .regular)).foregroundStyle(on ? Palette.ink : Palette.inkFaint)
                         }
@@ -3219,7 +3240,7 @@ struct MediaView: View {
                         VideoPlayer(player: player).aspectRatio(aspect, contentMode: .fit)
                             .overlay(alignment: .topTrailing) {
                                 Button { player.pause(); onOpen() } label: {
-                                    Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 13, weight: .semibold))
+                                    Image(systemName: "arrow.up.left.and.arrow.down.right").iconSize(.small, weight: .semibold)
                                         .foregroundStyle(.white).frame(width: 32, height: 32).background(.black.opacity(0.45), in: Circle())
                                 }
                                 .padding(8)

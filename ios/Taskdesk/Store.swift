@@ -172,6 +172,50 @@ final class Store: ObservableObject {
     /// the server has none (an older server answers 404): then the list shows no projects, as before.
     @Published var projects: ProjectsInfo?
     private var projectsAt: Date?
+    /// Server health (GET /api/system): disk, memory and CPU warning notice on top of the list.
+    @Published var system: SystemStatus?
+    @Published var fixingSystem = false
+    @Published private var systemHiddenDay: String = ""
+    private var systemAt: Date?
+
+    nonisolated static func localDay(_ date: Date = Date()) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    private func sysHideKey(for p: Pairing? = nil) -> String {
+        "sysNoticeHiddenDay.\((p ?? pairing)?.id ?? "")"
+    }
+
+    /// The system notice to show above the list, or nil when healthy or hidden until tomorrow ("Disk full" never hides).
+    var shownSystem: SystemStatus? {
+        guard let s = system, s.hasProblem else { return nil }
+        if !s.canHide { return s }
+        let hidden = systemHiddenDay.isEmpty ? (UserDefaults.standard.string(forKey: sysHideKey()) ?? "") : systemHiddenDay
+        return hidden == Self.localDay() ? nil : s
+    }
+
+    func hideSystemNotice() {
+        let day = Self.localDay()
+        systemHiddenDay = day
+        UserDefaults.standard.set(day, forKey: sysHideKey())
+    }
+
+    /// Starts or opens the agent chat that frees up disk, memory or CPU (POST /api/system/fix).
+    func fixSystem() async -> TaskItem? {
+        guard let api, !fixingSystem else { return nil }
+        fixingSystem = true
+        defer { fixingSystem = false }
+        do {
+            let t = try await api.fixSystem()
+            server = Store.mergeSome(server, [t])
+            publish()
+            return t
+        } catch {
+            notice = error.localizedDescription
+            return nil
+        }
+    }
     /// A background call that failed after the screen already showed it (a new task that did not start).
     @Published var failure: String?
     /// Dictated text that came while New task was closed: the New task sheet opens with it.
@@ -350,6 +394,9 @@ final class Store: ObservableObject {
         if !madeIssueGroups.isEmpty { madeIssueGroups = [] }
         if projects != nil { projects = nil }
         projectsAt = nil
+        if system != nil { system = nil }
+        systemAt = nil
+        systemHiddenDay = UserDefaults.standard.string(forKey: sysHideKey()) ?? ""
         if !places.isEmpty { places = [] }
         if brokenLogins != 0 { brokenLogins = 0 }
         if serverBrowser { serverBrowser = false }
@@ -690,13 +737,19 @@ final class Store: ObservableObject {
         // The projects change only on the computer (no ETag there): read again at most every 20 s, and after a pull.
         let wantsProjects = projectsAt.map { Date().timeIntervalSince($0) > 20 } ?? true
         async let projectsR = Store.projectsPoll(api, on: wantsProjects)
-        let (t, i, b, p) = await (todosR, issuesR, botsR, projectsR)
+        let wantsSystem = !api.pairing.isDemo && (systemAt.map { Date().timeIntervalSince($0) > 30 } ?? true)
+        async let systemR = Store.systemPoll(api, on: wantsSystem)
+        let (t, i, b, p, sys) = await (todosR, issuesR, botsR, projectsR, systemR)
         guard pairing == api.pairing else { return }
         // An agent's text for the clipboard that waits for this phone (clipboard_set, AgentClipboard.swift).
         await AgentClipboard.takePending(api)
         if case .success(let info)? = p {
             projectsAt = Date()
             if info != projects { withAnimation(.snappy) { projects = info } }
+        }
+        if case .success(let s)? = sys {
+            systemAt = Date()
+            if s != system { withAnimation(.snappy) { system = s } }
         }
         if case .success(let r) = t {
             todosEtag = r.etag
@@ -728,6 +781,12 @@ final class Store: ObservableObject {
     nonisolated private static func projectsPoll(_ api: API, on: Bool) async -> Result<ProjectsInfo?, Error>? {
         guard on else { return nil }
         return await attempt { try await api.projects() }
+    }
+
+    /// Server health (nil result: not asked this time).
+    nonisolated private static func systemPoll(_ api: API, on: Bool) async -> Result<SystemStatus, Error>? {
+        guard on else { return nil }
+        return await attempt { try await api.system() }
     }
 
     /// The list's filter menu: one list ("list") or by projects ("folders"), the person's own setting on the server (the

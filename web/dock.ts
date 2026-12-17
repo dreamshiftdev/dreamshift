@@ -3,7 +3,7 @@
 import { perList } from './evcache.ts';
 import type { ChatEvent, NextStep } from './api.ts';
 import { isPagedAnswer } from './multiask.ts';
-import { openStackOf, type StackEv } from './stack.ts';
+import { monitorStackOf, openStackOf, type StackEv } from './stack.ts';
 import { proposalShown } from './takeover.ts';
 
 type Ev<K extends ChatEvent['kind']> = Extract<ChatEvent, { kind: K }>;
@@ -79,7 +79,11 @@ function dockWalk(events: ChatEvent[], live: boolean, me: string | null = null):
   if (stack) return { asks: [], proposal: null, done: null, stack };
   const proposal = open.findLast((a) => !!a.proposal) ?? null;
   if (proposal) return { asks: [], proposal, done: null };
-  return { asks: [], proposal: null, done: openDoneOf(events) };
+  const done = openDoneOf(events);
+  if (done) return { asks: [], proposal: null, done };
+  const monitor = monitorStackOf(events);
+  if (monitor) return { asks: [], proposal: null, done: null, stack: monitor };
+  return { asks: [], proposal: null, done: null };
 }
 
 /** Where the small Archive goes under the agent's last text, or null. It shows whenever the agent is idle (the task

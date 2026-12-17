@@ -514,7 +514,12 @@ final class ChatModel: ObservableObject {
                 if !after { out.dockDone = d }
             }
         }
-        if dockAsks.isEmpty { out.dockStack = Stacks.openStack(events) }
+        if dockAsks.isEmpty {
+            out.dockStack = Stacks.openStack(events)
+            if out.dockStack == nil, out.dockProposal == nil, out.dockDone == nil {
+                out.dockStack = Stacks.monitorStack(events)
+            }
+        }
         if !dockAsks.isEmpty {
             out.dockIds = Set(dockAsks.map(\.id) + [out.dockProposal?.id].compactMap { $0 })
         } else if let st = out.dockStack {

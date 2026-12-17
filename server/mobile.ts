@@ -397,7 +397,7 @@ const KV_MAX = 30;
 const KV_VALUE_MAX = 240;
 const RESULT_MAX = 1500;
 
-const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'clear', 'remind', 'unremind', 'place', 'card-command', 'stack-pick', 'stack-undo', 'stack-close', 'stack-ask',
+const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'clear', 'remind', 'unremind', 'place', 'card-command', 'stack-pick', 'stack-undo', 'stack-flush', 'stack-close', 'stack-ask',
   // One chat only. routes/tasks.ts checks its normal write right per action and handover.ts checks the owner.
   'delete', 'rewind-preview', 'rewind', 'fork', 'side', 'context', 'slash', 'handover',
   // A Bot from the phone (docs/bots.md): its settings and End Bot, work list and routines.
@@ -484,9 +484,9 @@ export function allowed(method: string, parts: string[]): boolean {
   // Tailscale pairing link (routes/mobile.ts, pairLink: the token of the person this phone's bearer token names, never
   // another's; agents never reach this listener and pairLink refuses them anyway). Only GET; POST /api/mobile/token stays off.
   if (parts[1] === 'mobile' && parts.length === 3 && parts[2] === 'pair') return method === 'GET';
-  // Settings › Environments › Load: the last 1 to 30 days of this server's (or the person's paired computer's)
-  // one-minute samples, read only (routes/system.ts). The rest of /api/system (fixes, folders) stays on the computer.
-  if (parts[1] === 'system' && parts.length === 3 && parts[2] === 'history') return method === 'GET';
+  // System health notice (GET /api/system, POST /api/system/fix — routes/system.ts lets only an admin start a fix)
+  // and Settings › Environments › Load (GET /api/system/history, read only).
+  if (parts[1] === 'system') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && ((parts[2] === 'history' && method === 'GET') || (parts[2] === 'fix' && method === 'POST')));
   if (parts[1] === 'mesh') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'shares' && method === 'GET') || (parts.length === 3 && (parts[2] === 'join' || parts[2] === 'shares') && method === 'POST') || (parts.length === 4 && (parts[2] === 'devices' || parts[2] === 'shares') && method === 'DELETE') || (parts.length === 5 && parts[2] === 'devices' && parts[4] === 'rename' && method === 'POST');
   // Settings › AI providers › Preferred AI model: the model new tasks start on, or Automatic (routes/accounts.ts).
   if (parts[1] === 'use' && parts.length === 2) return method === 'POST';
@@ -588,6 +588,8 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'favorites') return method === 'GET' || method === 'POST';
   // Settings › Notifications › Sound (routes/sounds.ts): list, add, fetch and remove shared notification sounds.
   if (parts[1] === 'sounds') return (parts.length === 2 && (method === 'GET' || method === 'POST')) || (parts.length === 3 && (method === 'GET' || method === 'DELETE'));
+  // Settings › Keybindings (routes/settings.ts): read and change the person's own shortcuts across every device.
+  if (parts[1] === 'keybindings' && parts.length === 2) return method === 'GET' || method === 'POST';
   // clipboard_set (clipboard.ts): the phone takes the newest clip while it is open, or the one a notification's Copy names.
   if (parts[1] === 'clipboard') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && method === 'GET') || (parts.length === 4 && parts[3] === 'copied' && method === 'POST');
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'clipboard') return method === 'POST';
