@@ -79,6 +79,14 @@ test('German: exact texts, templates and translated parts', () => {
   );
 });
 
+test('Spanish owned device names keep their brand casing: iPhone stays iPhone, not IPhone', () => {
+  assert.equal(serverTextIn('es', "Moved to Alex's iPhone 17"), 'Movido a iPhone 17 de Alex');
+  assert.equal(serverTextIn('es', "Moved to Bea's iPhone 17 (2)"), 'Movido a iPhone 17 de Bea (2)');
+  assert.equal(serverTextIn('es', "Moved to Alex's iPhone"), 'Movido a iPhone de Alex');
+  assert.equal(serverTextIn('es', "Moved to Alice's server"), 'Movido a Servidor de Alice');
+  assert.equal(serverTextIn('es', "Moved to Anna's computer"), 'Movido a Ordenador de Anna');
+});
+
 test('the server\'s and a device\'s default name in a server text is German as the server names them: "Max\' Server" after s, ß, x, z', () => {
   assert.equal(serverTextIn('de', "Max's server"), "Max' Server");
   assert.equal(serverTextIn('de', "Moved to Felix's server"), "Verschoben nach Felix' Server");
