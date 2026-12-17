@@ -3,6 +3,8 @@ package dev.taskdesk.mobile
 import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.api.StackCard
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -44,6 +46,15 @@ class StackRuleTest {
                 "queueOf" -> list(Stacks.queue(cards, skipped))
                 "currentOf" -> text(Stacks.current(cards, skipped, str(o["at"]))?.id)
                 "nextAfter" -> text(Stacks.next(cards, skipped, str(o["from"])))
+                "nextAfterPending" -> {
+                    val pending = o["pending"]?.let {
+                        json.decodeFromJsonElement(MapSerializer(String.serializer(), Stacks.PendingPick.serializer()), it)
+                    }.orEmpty()
+                    val eff = Stacks.applyPendingPicks(cards, pending)
+                    text(Stacks.next(eff, skipped, str(o["from"])))
+                }
+                "decisionPhase" -> text(Stacks.decisionPhase(card!!, strs(o["inFlight"]).toSet()))
+                "resolvePickConflict" -> text(Stacks.resolvePickConflict(card!!, o["option"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0, str(o["actor"])))
                 "previousOf" -> text(Stacks.previous(cards, str(o["from"])))
                 "waitsFor" -> list(Stacks.waitsFor(cards, card!!))
                 "countsOf" -> Stacks.counts(cards).let { n ->

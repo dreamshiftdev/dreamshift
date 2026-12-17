@@ -69,6 +69,15 @@ struct TaskListView: View {
     @State private var newProject: ProjectsInfo.Project?
     /// The project page open as a sheet (ProjectView.swift).
     @State private var openProject: ProjectsInfo.Project?
+    /// Creating or editing a project from the list or filter menu (ProjectEditorSheet).
+    @State private var creatingProject = false
+    @State private var editingProject: ProjectsInfo.Project?
+    @State private var removingProject: ProjectsInfo.Project?
+    /// Filtering the chat list by words, or searching the archive on the server.
+    @State private var searchText = ""
+    /// Renaming a chat from its row menu.
+    @State private var renamingTask: TaskItem?
+    @State private var renameText = ""
     /// Folded projects of the list (project ids, "|"-separated), on this device.
     @AppStorage("foldedProjects") private var foldedProjects = ""
     /// "Share to…" (SharePicker.swift): something another app shared, for New task or one of my tasks.
@@ -139,16 +148,25 @@ struct TaskListView: View {
     private func chipOf(_ v: Section4) -> Section4 { v == .working || v == .todos ? .input : v }
     /// One of the tile pages (Later, Scheduled, Archived) is open instead of Chats.
     private var onTilePage: Bool { section != .input }
+    private var searchQuery: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// The chat search (docs/search.md): every term in the title or the folder, in any order; the list keeps its order.
+    private var isSearching: Bool { !SearchMatch.terms(searchText).isEmpty }
+    private func filterMatches(_ tasks: [TaskItem]) -> [TaskItem] {
+        isSearching ? SearchMatch.filter(tasks, searchText) { [$0.title, $0.cwd] } : tasks
+    }
     /// What the open page lists: Chats is Pinned, Needs you, then Working.
     private var list: [TaskItem] {
-        section == .input ? offers + pins + unpinned(store.needsInput) + unpinned(store.working) : offers + unpinned(store.list(section))
+        if section == .archived && isSearching { return store.archiveSearchResults }
+        return section == .input
+            ? offers + pins + filterMatches(unpinned(store.needsInput)) + filterMatches(unpinned(store.working))
+            : offers + filterMatches(unpinned(store.list(section)))
     }
     /// My Pinned group (web/pins.ts): on top of Chats; its tasks are left out below it. The tile pages list their view's
     /// tasks as they are.
-    private var pins: [TaskItem] { section == .input ? store.pinnedTasks.filter { !store.isOffered($0) } : [] }
+    private var pins: [TaskItem] { section == .input ? filterMatches(store.pinnedTasks.filter { !store.isOffered($0) }) : [] }
     /// Handovers offered to me (web/takeover.ts withOffers): on top of every page but Archive, above the pins, in a
     /// group of their own; left out below it.
-    private var offers: [TaskItem] { section == .archived ? [] : store.offeredTasks }
+    private var offers: [TaskItem] { section == .archived ? [] : filterMatches(store.offeredTasks) }
     /// Bots are on for the person (`caps.bots`: Settings › Chats › Show Bots and the server's flag): the Bots tab shows.
     private var botsOn: Bool { store.me?.caps?.bots == true }
     private var hiddenSections: Set<SideRow> { SideHide.read(hiddenSectionsRaw) }
@@ -349,6 +367,14 @@ struct TaskListView: View {
             })
             .environmentObject(store)
         }
+        .modifier(ListSheetsModifier(
+            store: store,
+            creatingProject: $creatingProject,
+            editingProject: $editingProject,
+            removingProject: $removingProject,
+            renamingTask: $renamingTask,
+            renameText: $renameText
+        ))
         // Text, links or files shared from another app (TaskdeskShare): "Share to…" picks New task or one of my tasks,
         // like WhatsApp's chat picker (as on Android). A share while New task is open goes into it (NewTaskView).
         .onChange(of: store.shared, initial: true) { _, s in
@@ -357,27 +383,7 @@ struct TaskListView: View {
             tab = .tasks
             showShare = true
         }
-        .sheet(isPresented: $showShare, onDismiss: {
-            let then = afterShare
-            afterShare = nil
-            if let then { then() } else if store.shared != nil { store.dropShared() }
-        }) {
-            if let s = store.shared {
-                SharePicker(share: s, newTask: {
-                    afterShare = { showNew = true }
-                    showShare = false
-                }, into: { id in
-                    store.sharedInto = Store.SharedInto(task: id, draft: s)
-                    store.shared = nil
-                    afterShare = {
-                        section = chipOf(store.task(id)?.view ?? .input)
-                        open(id)
-                    }
-                    showShare = false
-                }, cancel: { showShare = false })
-                .environmentObject(store)
-            }
-        }
+        .sheet(isPresented: $showShare, onDismiss: dismissShare) { sharePicker }
     }
 
     private var withSheets: some View {
@@ -402,6 +408,30 @@ struct TaskListView: View {
         .sheet(isPresented: $showMac) { NavigationStack { MacView().toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { showMac = false } } } } }
         .sheet(item: $editingTodo) { e in TodoEditor(entry: e, openTask: { id in openFromTodo(id) }).environmentObject(store) }
         .sheet(isPresented: $newTodo) { TodoEditor(entry: nil, defaultGroup: todoFilter == "all" ? nil : todoFilter).environmentObject(store) }
+    }
+
+    private func dismissShare() {
+        let action = afterShare
+        afterShare = nil
+        if let action { action() } else if store.shared != nil { store.dropShared() }
+    }
+
+    @ViewBuilder private var sharePicker: some View {
+        if let s = store.shared {
+            SharePicker(share: s, newTask: {
+                afterShare = { showNew = true }
+                showShare = false
+            }, into: { id in
+                store.sharedInto = Store.SharedInto(task: id, draft: s)
+                store.shared = nil
+                afterShare = {
+                    section = chipOf(store.task(id)?.view ?? .input)
+                    open(id)
+                }
+                showShare = false
+            }, cancel: { showShare = false })
+            .environmentObject(store)
+        }
     }
 
     private func saveLast() {
@@ -768,9 +798,30 @@ struct TaskListView: View {
     }
 
     @ViewBuilder private var listRows: some View {
+        if section == .archived && isSearching {
+            if store.archiveSearchResults.isEmpty && store.archiveSearchLoading {
+                ForEach(0 ..< 4, id: \.self) { i in
+                    TaskRowSkeleton(index: i)
+                        .listRowBackground(Palette.surface)
+                        .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 14))
+                }
+            } else if store.archiveSearchResults.isEmpty {
+                SearchEmptyView(query: searchQuery, things: tr("chats")) { searchText = "" }
+            } else {
+                Section {
+                    ForEach(store.archiveSearchResults) { t in row(t) }
+                    ArchiveSearchMore(query: searchQuery)
+                }
+            }
+        } else {
         if list.isEmpty && store.loaded && !store.updating {
-            Text(empty).font(.subheadline).foregroundStyle(Palette.inkFaint).frame(maxWidth: .infinity).padding(.vertical, 40)
-                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            if isSearching {
+                SearchEmptyView(query: searchQuery, things: tr("chats")) { searchText = "" }
+            } else {
+                Text(empty)
+                    .font(.subheadline).foregroundStyle(Palette.inkFaint).frame(maxWidth: .infinity).padding(.vertical, 40)
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
         }
         // First load (no list from the server yet, also while the app retries): shadow rows in the shape of task cards.
         if list.isEmpty && !store.fetched && (store.updating || store.error == nil) {
@@ -792,17 +843,19 @@ struct TaskListView: View {
             scheduledRows
         } else if Projects.shows(store.projects) {
             // Sorted by projects (the person's choice on the computer): one section per project, then the chats in none.
-            projectRows(section == .input ? unpinned(store.needsInput) + unpinned(store.working) : unpinned(store.list(section)))
+            projectRows(section == .input
+                ? filterMatches(unpinned(store.needsInput)) + filterMatches(unpinned(store.working))
+                : filterMatches(unpinned(store.list(section))))
             if section == .archived {
                 Color.clear.frame(height: 0).listRowBackground(Color.clear).listRowSeparator(.hidden)
                     .task { await store.loadArchive(first: true) }
             }
-            if section == .input { viewTiles }
+            if section == .input && !isSearching { viewTiles }
         } else if section == .input {
             nowRows
-            viewTiles
+            if !isSearching { viewTiles }
         } else {
-            let rest = unpinned(store.list(section))
+            let rest = filterMatches(unpinned(store.list(section)))
             if !rest.isEmpty {
                 // One section, with a head only under Pinned: it is never made anew when the pins come or go.
                 Section { ForEach(rest) { t in row(t) }; ArchiveMore(section: section) } header: { if !pins.isEmpty || !offers.isEmpty { listHead(tr("Chats"), rest.count) } }
@@ -813,6 +866,7 @@ struct TaskListView: View {
                     .task { await store.loadArchive(first: true) }
             }
         }
+        }
     }
 
     /// The list in the person's projects (Projects.swift, the rules of web/projects.ts): a head per project that folds it
@@ -821,7 +875,7 @@ struct TaskListView: View {
     @ViewBuilder private func projectRows(_ chats: [TaskItem]) -> some View {
         let byId = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let folded = foldedProjects.split(separator: "|").map(String.init)
-        let sections = Projects.sections(chats, store.projects, folded: folded, showEmpty: section == .input)
+        let sections = Projects.sections(chats, store.projects, folded: folded, showEmpty: section == .input && !isSearching)
         ForEach(sections, id: \.projectId) { sec in
             Section {
                 ForEach(sec.ids.compactMap { byId[$0] }) { t in row(t) }
@@ -862,6 +916,11 @@ struct TaskListView: View {
             Menu {
                 Button(tr("Open project"), systemImage: "folder") { openProject = p }
                 Button(tr("New chat in {project}", ["project": p.name]), systemImage: "square.and.pencil") { newProject = p; showNew = true }
+                Divider()
+                Button(tr("Project settings"), systemImage: "gearshape") { editingProject = p }
+                    .disabled(store.offline)
+                Button(tr("Remove project"), systemImage: "trash", role: .destructive) { removingProject = p }
+                    .disabled(store.offline)
             } label: {
                 Image(systemName: "ellipsis.circle").font(.body).foregroundStyle(Palette.inkMuted)
                     .frame(width: 32, height: 28).contentShape(Rectangle())
@@ -874,11 +933,11 @@ struct TaskListView: View {
     /// place whether or not something works (a task that starts or stops never makes it anew); while something works
     /// and nothing needs me it says so.
     @ViewBuilder private var nowRows: some View {
-        let needs = unpinned(store.needsInput), working = unpinned(store.working)
+        let needs = filterMatches(unpinned(store.needsInput)), working = filterMatches(unpinned(store.working))
         if !needs.isEmpty || !working.isEmpty {
             Section {
                 ForEach(needs) { t in row(t) }
-                if needs.isEmpty && store.loaded {
+                if needs.isEmpty && store.loaded && !isSearching {
                     Text(store.multiplayer && !store.onlyMine ? tr("Nothing waits for anyone.") : tr("Nothing needs you."))
                         .font(.subheadline).foregroundStyle(Palette.inkFaint).frame(maxWidth: .infinity).padding(.vertical, 8)
                         .listRowBackground(Palette.surface)
@@ -1182,6 +1241,18 @@ struct TaskListView: View {
             .scrollContentBackground(.hidden)
             .background(Palette.bg)
             .environment(\.defaultMinListRowHeight, 56)
+            .pinnedSearch($searchText, prompt: tr("Search chats"))
+            .task(id: "\(section.rawValue)|\(searchQuery)") {
+                guard section == .archived else { return }
+                let q = searchQuery
+                if SearchMatch.terms(q).isEmpty {
+                    await store.searchArchive("", first: true)
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+                await store.searchArchive(q, first: true)
+            }
             .refreshable { store.projectsDue(); await store.refresh() }
             .navigationTitle(pageTitle(section))
             .navigationBarTitleDisplayMode(onTilePage ? .inline : .large)
@@ -1191,6 +1262,7 @@ struct TaskListView: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
                             Haptics.selection()
+                            searchText = ""
                             backToTiles = true
                             withAnimation(.snappy) { section = .input }
                         } label: { Label(tr("Chats"), systemImage: "chevron.backward") }
@@ -1201,7 +1273,7 @@ struct TaskListView: View {
                 }
                 if !onTilePage && ListFilterMenu.shown(store) {
                     // Whose chats show and how they sort, like the desktop sidebar's filter (web/SideSort.tsx).
-                    ToolbarItem(placement: .topBarTrailing) { ListFilterMenu() }
+                    ToolbarItem(placement: .topBarTrailing) { ListFilterMenu(onNewProject: { creatingProject = true }) }
                 }
                 if store.hasBrowser && !onTilePage {
                     // The server browser's live view (no tab of its own): beside the list on two columns, else full screen.
@@ -1378,7 +1450,8 @@ struct TaskListView: View {
             // A link with the task's id as its value: the split view's list selection (a chevron only on one page).
             NavigationLink(value: t.id) {
                 TaskRow(task: t, owner: store.isOffered(t) ? nil : store.rowOwner(t), unread: store.isUnread(t),
-                        offerFrom: store.isOffered(t) ? store.personName(t.ownerOffer?.from) ?? "" : nil).equatable()
+                        offerFrom: store.isOffered(t) ? store.personName(t.ownerOffer?.from) ?? "" : nil,
+                        searchQuery: searchQuery).equatable()
             }
         }
             .listRowBackground(store.isOffered(t) ? AnyView(OfferCard()) : AnyView(rowCard(t.id)))
@@ -1412,7 +1485,12 @@ struct TaskListView: View {
             }
     }
 
-    /// The row's menu (long press; right click on an iPad): Pin, and on my own tasks the swipe actions as buttons.
+    private func renameRow(_ t: TaskItem) {
+        renameText = t.title
+        renamingTask = t
+    }
+
+    /// The row's menu (long press; right click on an iPad): Pin, Mark read/unread, Move to project, and on my own tasks Rename, Later, Archive and Delete.
     @ViewBuilder private func rowMenu(_ t: TaskItem, own: Bool, canArch: Bool) -> some View {
         if t.status != "archived" {
             if store.isPinned(t) {
@@ -1428,14 +1506,40 @@ struct TaskListView: View {
                 Button(tr("Mark as unread"), systemImage: "envelope.badge") { Task { await store.markSeen(t, unread: true) } }
             }
         }
+        if let info = store.projects, !info.projects.isEmpty, !store.offline {
+            let current = Projects.projectOf(info, id: t.id, sideOf: t.sideOf)
+            Menu {
+                ForEach(info.projects) { p in
+                    Button {
+                        Task { await store.moveTask(t.id, toProject: p.id) }
+                    } label: {
+                        if current == p.id { Label(p.name, systemImage: "checkmark") } else { Text(p.name) }
+                    }
+                }
+                Divider()
+                Button {
+                    Task { await store.moveTask(t.id, toProject: nil) }
+                } label: {
+                    if current == nil { Label(tr("No project"), systemImage: "checkmark") } else { Text(tr("No project")) }
+                }
+            } label: {
+                Label(tr("Move to project"), systemImage: "folder")
+            }
+        }
         if own {
+            Button(tr("Rename"), systemImage: "pencil") { renameRow(t) }
             if t.isReminded {
                 Button(tr("Unremind"), systemImage: "bell.slash") { Task { await store.run(t.id, "unremind") } }
             } else if t.status != "archived" {
-                Button(tr("Remind in 1 hour"), systemImage: "clock") {
-                    let until = remindIn(hours: 1)
-                    Task { await store.run(t.id, "remind", body: ["until": until]) }
-                    store.show(tr("Reminder set · back {when}", ["when": RemindTime.text(until)]), undoTask: t.id)
+                Menu {
+                    ForEach(RemindTime.presets(), id: \.label) { pr in
+                        Button(pr.label) {
+                            Task { await store.run(t.id, "remind", body: ["until": pr.at]) }
+                            store.show(tr("Reminder set · back {when}", ["when": RemindTime.text(pr.at)]), undoTask: t.id)
+                        }
+                    }
+                } label: {
+                    Label(tr("Later"), systemImage: "clock")
                 }
             }
         }
@@ -2209,9 +2313,10 @@ struct WhoFilter: View {
 /// projects; the same setting as the computer, POST /api/settings/sidebar-sort). Filled while not at the defaults.
 struct ListFilterMenu: View {
     @EnvironmentObject var store: Store
+    var onNewProject: () -> Void = {}
 
-    /// Anything to pick: the Mine / Everyone switch or projects to sort by.
-    static func shown(_ store: Store) -> Bool { store.showsWho || hasProjects(store) }
+    /// Anything to pick: the Mine / Everyone switch or projects / sort.
+    static func shown(_ store: Store) -> Bool { store.showsWho || store.projects != nil }
     static func hasProjects(_ store: Store) -> Bool { !(store.projects?.projects.isEmpty ?? true) }
 
     var body: some View {
@@ -2225,16 +2330,69 @@ struct ListFilterMenu: View {
                 } label: { Text(tr("Show")) }
                 .pickerStyle(.inline)
             }
-            if Self.hasProjects(store) {
+            if store.projects != nil {
                 Picker(selection: Binding(get: { sort }, set: { v in Haptics.selection(); Task { await store.setListSort(v) } })) {
                     Label(tr("One list"), systemImage: "list.bullet").tag("list")
                     Label(tr("Projects"), systemImage: "folder").tag("folders")
                 } label: { Text(tr("Sort into")) }
                 .pickerStyle(.inline)
+                Divider()
+                Button(tr("New project…"), systemImage: "folder.badge.plus") { onNewProject() }
+                    .disabled(store.offline)
             }
         } label: {
             Label(tr("Sort and filter chats"), systemImage: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
         }
+    }
+}
+
+/// Sheets and alerts for creating/editing/removing projects and renaming a chat from the list.
+private struct ListSheetsModifier: ViewModifier {
+    @ObservedObject var store: Store
+    @Binding var creatingProject: Bool
+    @Binding var editingProject: ProjectsInfo.Project?
+    @Binding var removingProject: ProjectsInfo.Project?
+    @Binding var renamingTask: TaskItem?
+    @Binding var renameText: String
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $creatingProject) {
+                ProjectEditorSheet().environmentObject(store)
+            }
+            .sheet(item: $editingProject) { p in
+                ProjectEditorSheet(project: p).environmentObject(store)
+            }
+            .alert(tr("Rename chat"), isPresented: Binding(get: { renamingTask != nil }, set: { if !$0 { renamingTask = nil } })) {
+                TextField(tr("Title"), text: $renameText)
+                Button(tr("Cancel"), role: .cancel) { renamingTask = nil }
+                Button(tr("Rename")) {
+                    if let t = renamingTask {
+                        let next = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        renamingTask = nil
+                        if !next.isEmpty && next != t.title {
+                            Task { await store.run(t.id, "rename", body: ["title": next]) }
+                        }
+                    }
+                }
+            }
+            .alert(
+                removingProject.map { tr("Remove project {name}", ["name": $0.name]) } ?? tr("Remove project"),
+                isPresented: Binding(get: { removingProject != nil }, set: { if !$0 { removingProject = nil } })
+            ) {
+                Button(tr("Cancel"), role: .cancel) { removingProject = nil }
+                Button(tr("Remove project"), role: .destructive) {
+                    if let p = removingProject {
+                        removingProject = nil
+                        Task {
+                            do { try await store.removeProject(id: p.id) }
+                            catch { store.show(error.localizedDescription) }
+                        }
+                    }
+                }
+            } message: {
+                Text(tr("Remove the project (its chats stay)"))
+            }
     }
 }
 
@@ -2318,6 +2476,20 @@ struct ArchiveMore: View {
                     .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 14))
             }
             .onAppear { Task { await store.loadArchive() } }
+        }
+    }
+}
+
+/// Load the next page of an archive search when its placeholder comes into view.
+struct ArchiveSearchMore: View {
+    @EnvironmentObject var store: Store
+    let query: String
+
+    var body: some View {
+        if store.archiveSearchMore {
+            VStack(alignment: .leading, spacing: 10) { SkeletonRows(count: 2) }
+                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                .onAppear { Task { await store.searchArchive(query, first: false) } }
         }
     }
 }

@@ -28,6 +28,13 @@ final class Store: ObservableObject {
     private var archiveCursor: String?
     private var archiveStarted = false
     private var archiveLoading = false
+    /// Server-side search of archived chats (GET /api/tasks/archive?q=).
+    @Published private(set) var archiveSearchResults: [TaskItem] = []
+    @Published private(set) var archiveSearchMore = false
+    @Published private(set) var archiveSearchLoading = false
+    private var archiveSearchQuery = ""
+    private var archiveSearchCursor: String?
+    private var archiveSearchGen = 0
     private struct Local { var patch: TaskPatch; var at: Date; var seq: Int }
     private var local: [String: Local] = [:]
     /// Tasks this phone just started whose POST /api/tasks is still in flight: kept across list polls so a refresh
@@ -737,6 +744,60 @@ final class Store: ObservableObject {
     /// The person pulled the list: the projects come along now, not after their 20 s.
     func projectsDue() { projectsAt = nil }
 
+    /// Create a new project (POST /api/projects/change). Returns the new project's id.
+    func createProject(name: String, cwd: String = "", instructions: String = "", icon: String? = nil, color: String? = nil) async throws -> String? {
+        guard let api else { throw APIError.http(0, tr("Offline · view only")) }
+        var body: [String: Any] = ["action": "create", "name": name, "cwd": cwd, "instructions": instructions]
+        if let icon { body["icon"] = icon }
+        if let color { body["color"] = color }
+        let res = try await api.changeProject(body)
+        projectsAt = Date()
+        withAnimation(.snappy) { projects = res.sidebar }
+        return res.id
+    }
+
+    /// Update an existing project's folder, instructions, icon or color (POST /api/projects/change).
+    func editProject(id: String, cwd: String, instructions: String, icon: String?, color: String?) async throws {
+        guard let api else { throw APIError.http(0, tr("Offline · view only")) }
+        var body: [String: Any] = ["action": "edit", "id": id, "cwd": cwd, "instructions": instructions]
+        if let icon { body["icon"] = icon }
+        if let color { body["color"] = color }
+        let res = try await api.changeProject(body)
+        projectsAt = Date()
+        withAnimation(.snappy) { projects = res.sidebar }
+    }
+
+    /// Remove a project; its chats remain in the main list (POST /api/projects/change).
+    func removeProject(id: String) async throws {
+        guard let api else { throw APIError.http(0, tr("Offline · view only")) }
+        let res = try await api.changeProject(["action": "remove", "id": id])
+        projectsAt = Date()
+        withAnimation(.snappy) { projects = res.sidebar }
+    }
+
+    /// Move a chat into a project (or out of projects when `projectId` is nil).
+    func moveTask(_ taskId: String, toProject projectId: String?) async {
+        guard let api, var info = projects else { return }
+        let was = info
+        if let projectId { info.taskProjects[taskId] = projectId }
+        else { info.taskProjects.removeValue(forKey: taskId) }
+        withAnimation(.snappy) { projects = info }
+        do {
+            let body: [String: Any] = ["action": "move", "task": taskId, "id": projectId ?? NSNull()]
+            let res = try await api.changeProject(body)
+            projectsAt = Date()
+            withAnimation(.snappy) { projects = res.sidebar }
+            if let projectId, let name = res.sidebar.project(projectId)?.name {
+                show(tr("Moved to {project}", ["project": name]))
+            } else {
+                show(tr("Removed from project"))
+            }
+        } catch {
+            withAnimation(.snappy) { projects = was }
+            show(error.localizedDescription)
+        }
+    }
+
     /// The Bots (only while Bots are on for the person, `caps.bots`; nil otherwise).
     nonisolated private static func botsPoll(_ api: API, etag: String?, on: Bool) async -> Result<(value: [BotStats]?, etag: String?), Error>? {
         guard on else { return nil }
@@ -791,6 +852,43 @@ final class Store: ObservableObject {
         withAnimation(.snappy) { publish() }
     }
 
+    /// Search archived chats on the server (GET /api/tasks/archive?q=).
+    func searchArchive(_ query: String, first: Bool = true) async {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty {
+            archiveSearchGen += 1
+            archiveSearchQuery = ""
+            archiveSearchCursor = nil
+            archiveSearchResults = []
+            archiveSearchMore = false
+            archiveSearchLoading = false
+            return
+        }
+        guard let api else { return }
+        if !first && (archiveSearchLoading || !archiveSearchMore || archiveSearchQuery != q) { return }
+        if first {
+            archiveSearchGen += 1
+            archiveSearchQuery = q
+            archiveSearchCursor = nil
+            archiveSearchResults = []
+            archiveSearchMore = false
+        }
+        let gen = archiveSearchGen
+        archiveSearchLoading = true
+        defer { if archiveSearchGen == gen { archiveSearchLoading = false } }
+        guard let page = try? await api.archive(before: first ? nil : archiveSearchCursor, query: q) else { return }
+        guard archiveSearchGen == gen else { return }
+        if first {
+            archiveSearchResults = page.tasks
+        } else {
+            archiveSearchResults = Store.mergeSome(archiveSearchResults, page.tasks)
+        }
+        archiveSearchCursor = page.next
+        archiveSearchMore = page.next != nil
+        // Also merge into server cache so tapping a search result opens immediately.
+        server = Store.mergeSome(server, page.tasks)
+    }
+
     /// Loads a single task (e.g. an archived agent chat opened from a to-do) so its title and controls appear.
     func ensureTask(_ id: String) async {
         guard task(id) == nil, let api else { return }
@@ -808,6 +906,12 @@ final class Store: ObservableObject {
         archiveCursor = nil
         archiveStarted = false
         archiveMore = true
+        archiveSearchGen += 1
+        archiveSearchQuery = ""
+        archiveSearchCursor = nil
+        archiveSearchResults = []
+        archiveSearchMore = false
+        archiveSearchLoading = false
     }
 
     /// The lists the views read, worked out once per change instead of on every read (a list redraw read them about

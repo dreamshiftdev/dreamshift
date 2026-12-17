@@ -295,6 +295,8 @@ export const AT_CLICK = [
   "stackPick", "stackUndo", "stackClose",
   // Keybindings (Keybindings.tsx): a changed key and "Reset all" record their step, whose undo saves the keys as they were.
   "setKeybinding", "resetKeybindings",
+  // Settings › Environments (Environments.tsx): renaming a device records its undo step at the click.
+  "meshRename", "macRename",
 ];
 /** Calls that change nothing a person would take back: they read, check, open or preview something, or keep an edit
  *  that has its own undo (the file editor's ⌘Z). */

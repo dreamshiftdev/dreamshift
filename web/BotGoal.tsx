@@ -319,18 +319,20 @@ export function GoalTile({ task, goal, onOpen, expanded, controls }: {
       </span>
       <span className="bento-g-name">{goal.metric}</span>
       <span className="bento-g-row">
-        <span className="bento-big">
+        <span className="bento-big bento-g-val">
           {latest == null ? "—" : formatGoalValue(latest, goal.unit, true)}
           {latest != null && showUnit && <small>{goal.unit}</small>}
         </span>
-        {!active && (
-          <span className="bento-badge sm bento-paused-pill" title={tr("Tracking paused")}>
-            <I.pause />
+        <span className="bento-g-badges">
+          {!active && (
+            <span className="bento-badge sm bento-paused-pill" title={tr("Tracking paused")}>
+              <I.pause />
+            </span>
+          )}
+          <span className={`bento-badge sm ${status}`}>
+            {status === "ok" ? <I.check /> : <I.target />}
+            {formatGoalTarget(goal, true)}
           </span>
-        )}
-        <span className={`bento-badge sm ${status}`}>
-          {status === "ok" ? <I.check /> : <I.target />}
-          {formatGoalTarget(goal, true)}
         </span>
       </span>
       <BentoSparkline goal={goal} />

@@ -94,14 +94,20 @@ test('undo: silent before it is sent, reopened after, a question once it runs', 
   let s = made(['a']);
   s = (pick(s, { card: 'a', option: 0, rev: 1 }) as { stack: Stack }).stack;
   const u1 = undo(s, 'a');
-  assert.ok('kind' in u1 && u1.kind === 'silent' && u1.stack.cards[0].state === 'open');
+  assert.ok('kind' in u1 && u1.kind === 'silent' && u1.stack.cards[0].state === 'open' && u1.stack.cards[0].rev === 2);
   s.cards[0].decision!.sent = true;
   const u2 = undo(s, 'a');
-  assert.ok('kind' in u2 && u2.kind === 'reopened' && u2.stack.cards[0].state === 'open');
+  assert.ok('kind' in u2 && u2.kind === 'reopened' && u2.stack.cards[0].state === 'open' && u2.stack.cards[0].rev === 2);
   s.cards[0].state = 'running';
   const u3 = undo(s, 'a');
   assert.ok('kind' in u3 && u3.kind === 'ask' && u3.stack.cards[0].state === 'running');
   assert.ok('error' in undo(made(['b']), 'b'));
+  // closed stack and withdrawn cards refuse undo; closed stack has no unsent flush
+  const closed = { ...s, closed: 'Closed by Janik' };
+  assert.ok('error' in undo(closed, 'a'));
+  assert.equal(flushAt(closed), null);
+  const w = applyChange(s, { withdraw: [{ id: 'a', why: 'gone' }] }).stack!;
+  assert.ok('error' in undo(w, 'a'));
 });
 
 test('picks go to the agent after the grace time, bundled, but never later than the bundle limit', () => {

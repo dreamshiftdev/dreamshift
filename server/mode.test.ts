@@ -544,3 +544,12 @@ const list = (await a.listAccountsFor({ person: 'alice', actor: { kind: 'person'
 console.log(JSON.stringify({ first, second, list }));`;
   assert.deepEqual(inMode({ TASKDESK_MODE: 'server', PEOPLE_JSON }, code), { first: 'added', second: 'known', list: ['one@example.com'] });
 });
+
+test('cloudAccountUrl: returns https origin only for managed servers', async () => {
+  const { cloudAccountUrl } = await import('./mode.ts');
+  assert.equal(cloudAccountUrl({ TASKDESK_MODE: 'server', TASKDESK_CLOUD_URL: 'https://app.taskdesk.dev/billing' }), 'https://app.taskdesk.dev');
+  assert.equal(cloudAccountUrl({ TASKDESK_MODE: 'server', TASKDESK_SECRET_OPENAI_KEY: 'tdai_abc', TASKDESK_OPENAI_BASE_URL: 'https://app.taskdesk.dev/ai/v1' }), 'https://app.taskdesk.dev');
+  assert.equal(cloudAccountUrl({ TASKDESK_MODE: 'server', TASKDESK_SECRET_OPENAI_KEY: 'sk-own', TASKDESK_OPENAI_BASE_URL: 'https://app.taskdesk.dev/ai/v1' }), null);
+  assert.equal(cloudAccountUrl({ TASKDESK_MODE: 'server', TASKDESK_CLOUD_URL: 'http://insecure.example' }), null);
+  assert.equal(cloudAccountUrl({ TASKDESK_CLOUD_URL: 'https://app.taskdesk.dev' }), null);
+});

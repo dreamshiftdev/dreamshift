@@ -10,7 +10,12 @@ final class StackTests: XCTestCase {
         var name: String; var fn: String; var skipped: [String]?; var at: String?; var from: String?; var card: String?
         /// A case may bring its own stack instead of the shared one.
         var stack: StackData?
-        var events: [ChatEvent]?; var want: Want
+        var events: [ChatEvent]?
+        var pending: [String: Stacks.PendingPick]?
+        var inFlight: [String]?
+        var option: Int?
+        var actor: String?
+        var want: Want
     }
     /// `want` is a text, a list of texts, a yes or no, null or an object of numbers.
     enum Want: Decodable, Equatable {
@@ -38,6 +43,13 @@ final class StackTests: XCTestCase {
             case "queueOf": got = .list(Stacks.queue(cards, skipped: c.skipped ?? []))
             case "currentOf": got = text(Stacks.current(cards, skipped: c.skipped ?? [], at: c.at)?.id)
             case "nextAfter": got = text(Stacks.next(cards, skipped: c.skipped ?? [], from: c.from))
+            case "nextAfterPending":
+                let eff = Stacks.applyPendingPicks(cards, pending: c.pending ?? [:])
+                got = text(Stacks.next(eff, skipped: c.skipped ?? [], from: c.from))
+            case "decisionPhase":
+                got = text(Stacks.decisionPhase(try XCTUnwrap(card, c.name), inFlight: Set(c.inFlight ?? [])))
+            case "resolvePickConflict":
+                got = .text(Stacks.resolvePickConflict(try XCTUnwrap(card, c.name), attemptedOption: c.option ?? 0, actorId: c.actor))
             case "previousOf": got = text(Stacks.previous(cards, from: c.from))
             case "waitsFor": got = .list(Stacks.waitsFor(cards, try XCTUnwrap(card, c.name)))
             case "countsOf":

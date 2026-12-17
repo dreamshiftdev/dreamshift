@@ -531,3 +531,29 @@ test('a task waiting for the old owner’s computer stops for the new owner (#37
   const moved = store.getTask(t.id)!;
   assert.deepEqual([moved.owner, moved.macWait, moved.status, moved.pending], ['bob', null, 'input', 'stopped']);
 });
+
+test('handover routeQuestions: owner moves questions to new owner; keep preserves prior routing', async () => {
+  // 1) notify: 'team' + routeQuestions: 'owner' -> moves questions exclusively to the new owner (bob).
+  const t1 = bot();
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t1.id}/bot`, { team: ['bob', 'cid'], notify: 'team' })).status, 200);
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t1.id}/bot`, { owner: 'bob', routeQuestions: 'owner' })).status, 200);
+  assert.equal((await take(ctx('bob'), t1.id)).status, 200);
+  const moved1 = store.getTask(t1.id)!;
+  assert.equal(moved1.owner, 'bob');
+  assert.equal(moved1.bot!.notify, undefined);
+  assert.equal(moved1.bot!.manager, undefined);
+  assert.equal(needsPerson(moved1, 'bob'), true);
+  assert.equal(needsPerson(moved1, 'cid'), false);
+
+  // 2) default owner routing (ann) + routeQuestions: 'keep' -> keeps ann on team as manager so ann still gets questions.
+  const t2 = bot();
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t2.id}/bot`, { team: ['bob'], manager: null, notify: 'manager' })).status, 200);
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t2.id}/bot`, { owner: 'bob', routeQuestions: 'keep' })).status, 200);
+  assert.equal((await take(ctx('bob'), t2.id)).status, 200);
+  const moved2 = store.getTask(t2.id)!;
+  assert.equal(moved2.owner, 'bob');
+  assert.equal(moved2.bot!.manager, 'ann');
+  assert.deepEqual(moved2.bot!.team, ['ann']);
+  assert.equal(needsPerson(moved2, 'ann'), true);
+  assert.equal(needsPerson(moved2, 'bob'), false);
+});

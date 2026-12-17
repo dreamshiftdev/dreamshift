@@ -136,6 +136,9 @@ struct TaskChat: View {
     @State private var turnChangesSheet: [String]?
     /// H on a keyboard: Later's times as a dialog.
     @State private var laterByKey = false
+    /// Hardware keyboard 1–9 trigger forwarded into `StackDockCard` (iPad).
+    @State private var stackKeyPickSeq = 0
+    @State private var stackKeyPickIndex: Int? = nil
     /// The ⋯ menu's Model… (ModelPicker) and Rename (an alert with the title), as Android's chat menu.
     @State private var showModels = false
     /// `@` folder reference picker in the reply box (`FolderRefPicker`).
@@ -173,6 +176,11 @@ struct TaskChat: View {
     @State private var bugReport: BugReportRequest?
     /// Export as Markdown: the server renders the chat (GET /api/tasks/:id/export.md, web/exportmd.ts), the share sheet sends the file.
     @State private var exported: ExportedFile?
+    /// Find in this chat (ChatFind.swift, ⌘F / ⋯ menu).
+    @State private var showFind = false
+    @State private var findQuery = ""
+    @State private var findIndex = -1
+    @State private var findJump = 0
     // Held, not observed: their changes (mic level, finger, live text) must not redraw the chat. The composer row
     // observes them through VoiceObserving, the mic and the recording bar observe the fast parts themselves.
     private var dictation: Dictation { model.dictation }
@@ -468,6 +476,8 @@ struct TaskChat: View {
         // measured on the whole screen with onGeometryChange (ChatLayout), not with a GeometryReader around it, which
         // built the whole chat again on every height change (each frame while the keyboard moves).
         let allRows = d.rows
+        let findMatches = showFind ? ChatFind.matchingRowIds(in: allRows, query: findQuery) : []
+        let activeFindId: String? = (showFind && findIndex >= 0 && findIndex < findMatches.count) ? findMatches[findIndex] : nil
         ScrollViewReader { proxy in
             ScrollView {
                 // A plain VStack: a LazyVStack with a bottom anchor drops rows and jumps while the keyboard or a card changes height.
@@ -488,34 +498,39 @@ struct TaskChat: View {
                     }
                     let last = allRows.last?.id
                     ForEach(allRows.suffix(pageLength)) { r in
-                        switch r {
-                        case let .turn(id, inner, ms, stopped, foldId):
-                            let shownInner = inner.isEmpty ? (foldId.flatMap { model.loadedFolds[$0] } ?? []) : inner
-                            let isLoading = foldId.map { model.loadingFolds.contains($0) } ?? false
-                            TurnFoldLine(label: TurnFold.label(ms: ms, stopped: stopped) { tr($0, $1) }, open: unfolded.contains(id), loading: isLoading) {
-                                if unfolded.contains(id) {
-                                    _ = unfolded.remove(id)
-                                } else {
-                                    _ = unfolded.insert(id)
-                                    if inner.isEmpty, let fid = foldId {
-                                        Task { await model.loadFold(fid) }
+                        VStack(alignment: .leading, spacing: 8) {
+                            switch r {
+                            case let .turn(id, inner, ms, stopped, foldId):
+                                let shownInner = inner.isEmpty ? (foldId.flatMap { model.loadedFolds[$0] } ?? []) : inner
+                                let isLoading = foldId.map { model.loadingFolds.contains($0) } ?? false
+                                TurnFoldLine(label: TurnFold.label(ms: ms, stopped: stopped) { tr($0, $1) }, open: unfolded.contains(id), loading: isLoading) {
+                                    if unfolded.contains(id) {
+                                        _ = unfolded.remove(id)
+                                    } else {
+                                        _ = unfolded.insert(id)
+                                        if inner.isEmpty, let fid = foldId {
+                                            Task { await model.loadFold(fid) }
+                                        }
                                     }
+                                } content: {
+                                    ForEach(TurnFold.groupFileOverlaps(shownInner)) { chatRow($0, last: last) }
                                 }
-                            } content: {
-                                ForEach(TurnFold.groupFileOverlaps(shownInner)) { chatRow($0, last: last) }
+                            default: chatRow(r, last: last)
                             }
-                        default: chatRow(r, last: last)
-                        }
-                        if store.developer, let changed = model.d.turnFiles[r.id], !changed.isEmpty {
-                            Button { turnChangesSheet = changed } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "doc.badge.ellipsis").font(.system(size: 12))
-                                    Text(TurnFold.filesChangedLabel(changed.count) { tr($0, $1) }).font(.callout)
+                            if store.developer, let changed = model.d.turnFiles[r.id], !changed.isEmpty {
+                                Button { turnChangesSheet = changed } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "doc.badge.ellipsis").font(.system(size: 12))
+                                        Text(TurnFold.filesChangedLabel(changed.count) { tr($0, $1) }).font(.callout)
+                                    }
+                                    .foregroundStyle(Palette.inkFaint)
                                 }
-                                .foregroundStyle(Palette.inkFaint)
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
+                        .id(r.id)
+                        .padding(activeFindId == r.id ? 4 : 0)
+                        .background(activeFindId == r.id ? Palette.prioritySoft : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     // The agent's text while it writes (the push stream's `delta`): where its message will be. Only the
                     // bubble observes it; it follows the text to the end while the person is at the newest part.
@@ -609,6 +624,40 @@ struct TaskChat: View {
                 guard let id = quoteJump?.id else { return }
                 if let i = rowIndex(id), i < hiddenRows { shown += hiddenRows - i + 5 }
                 DispatchQueue.main.async { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) }; settleAtEnd() }
+            }
+            .onChange(of: findQuery) { _, q in
+                let matches = ChatFind.matchingRowIds(in: rows, query: q)
+                findIndex = matches.isEmpty ? -1 : matches.count - 1
+                findJump += 1
+            }
+            .onChange(of: findJump) { _, _ in
+                let matches = ChatFind.matchingRowIds(in: rows, query: findQuery)
+                guard findIndex >= 0 && findIndex < matches.count else { return }
+                let id = matches[findIndex]
+                if let i = rows.firstIndex(where: { $0.id == id }) {
+                    if case let .turn(tid, _, _, _, _) = rows[i] { unfolded.insert(tid) }
+                    if i < hiddenRows { shown += hiddenRows - i + 5 }
+                }
+                DispatchQueue.main.async { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) } }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if showFind {
+                    ChatFindBar(
+                        query: $findQuery,
+                        current: findIndex,
+                        total: findMatches.count,
+                        onStep: { delta in
+                            let matches = ChatFind.matchingRowIds(in: rows, query: findQuery)
+                            findIndex = ChatFind.step(current: findIndex, count: matches.count, by: delta)
+                            findJump += 1
+                        },
+                        onClose: {
+                            showFind = false
+                            findQuery = ""
+                            findIndex = -1
+                        }
+                    )
+                }
             }
             // Earlier pages may load once the chat from Taskdesk is in and laid out at its newest part; they load only
             // when the person scrolls up to the oldest shown row.
@@ -851,10 +900,9 @@ struct TaskChat: View {
         .background { KeyCommands(ids: ["reply.open", "cards.pick", "task.archive", "task.remind"]) { id, n in key(id, n) } }
         // H: Later's times (the top bar's menu cannot be opened from a key).
         .confirmationDialog(tr("Remind me later…"), isPresented: $laterByKey, titleVisibility: .visible) {
-            Button(tr("In 1 hour")) { setReminder(remindIn(hours: 1)) }
-            Button(tr("In 3 hours")) { setReminder(remindIn(hours: 3)) }
-            Button(tr("Tomorrow 9:00")) { setReminder(tomorrowMorning()) }
-            Button(tr("Monday 9:00")) { setReminder(RemindTime.nextMonday()) }
+            ForEach(RemindTime.presets(), id: \.label) { pr in
+                Button(pr.label) { setReminder(pr.at) }
+            }
             Button(tr("At…")) { showRemindPicker = true }
             Button(tr("Cancel"), role: .cancel) {}
         }
@@ -1356,7 +1404,9 @@ struct TaskChat: View {
             StackDockCard(event: st, pick: { c, k, note, skip in try await stackPick(st, c, k, note: note, skip: skip) },
                           undo: { c in try await stackUndo(st, c) },
                           ask: { c, text, index in try await stackAsk(st, c, text, index) },
-                          close: { stackClose(st) })
+                          close: { stackClose(st) },
+                          keyPickSeq: stackKeyPickSeq,
+                          keyPickIndex: stackKeyPickIndex)
                 .id(st.id)
         } else if let p = dockProposal {
             SuggestBar(event: p, pick: { i in pickProposal(p, i) }, setTick: { on in setCardTick(p, on) })
@@ -1398,21 +1448,51 @@ struct TaskChat: View {
         if send(o.reply ?? o.label, askId: a.id, note: note) { decided(tr("Sent")) }
     }
 
-    /// A card of the decision stack (Stack.swift): the server checks the card's version and who decided first; a refusal
-    /// comes back to the card. Undo in the note takes the pick back (silently before it reached the agent).
-    private func stackPick(_ st: ChatEvent, _ c: StackCard, _ k: Int, note: String?, skip: [Int]) async throws {
-        guard let api = store.api else { return }
+    /// A card of the decision stack (Stack.swift): applies an optimistic local pick on the model, reconciles the
+    /// authoritative 200/409 stack snapshot immediately so a stale phone never bounces or gets stuck on "Decided already".
+    private func stackPick(_ st: ChatEvent, _ c: StackCard, _ k: Int, note: String?, skip: [Int]) async throws -> StackPickOutcome {
+        guard let api = store.api else { return .ok }
         if store.offline { throw APIError.viewOnly }
+        let hasNote = !(note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let label = k == Stacks.skip ? (hasNote ? tr("Instructions only") : tr("Skipped")) : (c.options[safe: k]?.label ?? "")
+        let pendingPick = Stacks.PendingPick(option: k, label: label, note: note, skip: skip.isEmpty ? nil : skip, rev: c.rev, at: Date().timeIntervalSince1970 * 1000)
+        model.setPendingPick(stackId: st.id, cardId: c.id, pick: pendingPick)
         var body: [String: Any] = ["stack": st.id, "card": c.id, "option": k, "rev": c.rev]
         if let note { body["note"] = note }
         if !skip.isEmpty { body["skip"] = skip }
-        try await api.action(taskId, "stack-pick", body: body)
-        let hasNote = !(note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-        let msg = k == Stacks.skip && !hasNote
-            ? tr("Skipped {card}", ["card": c.id])
-            : tr("Decided {card}: {label}", ["card": c.id, "label": k == Stacks.skip ? tr("Instructions only") : (c.options[safe: k]?.label ?? "")])
-        store.show(msg, undo: { Task { try? await stackUndo(st, c); await load() } }, reopen: nil, icon: "checkmark")
-        await load()
+        let idempKey = "ios-stack-pick-\(UUID().uuidString)"
+        do {
+            let (code, reply) = try await api.stackAction(taskId, "stack-pick", body: body, key: idempKey)
+            model.setPendingPick(stackId: st.id, cardId: c.id, pick: nil)
+            if let snap = reply.stack {
+                model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed))
+            } else if let updatedCard = reply.card {
+                model.patchStack(st.id, card: updatedCard)
+            }
+            if code == 409 {
+                let errMsg = reply.error ?? tr("Decided already.")
+                if reply.stack == nil && reply.card == nil { Task { _ = await load() } }
+                if let serverCard = reply.card ?? reply.stack?.cards.first(where: { $0.id == c.id }) {
+                    switch Stacks.resolvePickConflict(serverCard, attemptedOption: k, actorId: store.me?.person) {
+                    case "same": return .reconciledSame
+                    case "withdrawn": return .withdrawn(errMsg)
+                    case "other": return .decidedOther(errMsg)
+                    default: return .changed(errMsg)
+                    }
+                }
+                if reply.stack?.closed != nil { return .reconciledSame }
+                throw APIError.http(409, errMsg)
+            }
+            let msg = k == Stacks.skip && !hasNote
+                ? tr("Skipped {card}", ["card": c.id])
+                : tr("Decided {card}: {label}", ["card": c.id, "label": label])
+            store.show(msg, undo: { Task { _ = try? await stackUndo(st, c) } }, reopen: nil, icon: "checkmark")
+            if reply.stack == nil { Task { _ = await load() } }
+            return .ok
+        } catch {
+            model.setPendingPick(stackId: st.id, cardId: c.id, pick: nil)
+            throw error
+        }
     }
 
     /// A question on a stack card or one of its options (CardQA.swift): the agent answers into the card; the card
@@ -1422,15 +1502,33 @@ struct TaskChat: View {
         if store.offline { throw APIError.viewOnly }
         var body: [String: Any] = ["stack": st.id, "card": c.id, "text": text]
         if let index { body["index"] = index }
-        try await api.action(taskId, "stack-ask", body: body)
-        await load()
+        let (code, reply) = try await api.stackAction(taskId, "stack-ask", body: body)
+        if let snap = reply.stack {
+            model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed))
+        } else {
+            _ = await load()
+        }
+        if code == 409 { throw APIError.http(409, reply.error ?? "") }
     }
 
-    private func stackUndo(_ st: ChatEvent, _ c: StackCard) async throws {
-        guard let api = store.api else { return }
+    private func stackUndo(_ st: ChatEvent, _ c: StackCard) async throws -> String {
+        guard let api = store.api else { return "silent" }
         if store.offline { throw APIError.viewOnly }
-        try await api.action(taskId, "stack-undo", body: ["stack": st.id, "card": c.id])
-        await load()
+        let (code, reply) = try await api.stackAction(taskId, "stack-undo", body: ["stack": st.id, "card": c.id])
+        model.setPendingPick(stackId: st.id, cardId: c.id, pick: nil)
+        if let snap = reply.stack {
+            model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed))
+        } else if let updatedCard = reply.card {
+            model.patchStack(st.id, card: updatedCard)
+        } else {
+            _ = await load()
+        }
+        if code == 409 { throw APIError.http(409, reply.error ?? "") }
+        let kind = reply.kind ?? "reopened"
+        if kind == "ask" {
+            store.show(tr("Asked the agent to undo {card}", ["card": c.id]), icon: "arrow.uturn.backward")
+        }
+        return kind
     }
 
     /// Close a decision stack without deciding the rest: patches the stack closed at once so it leaves the dock
@@ -1447,10 +1545,15 @@ struct TaskChat: View {
         model.closedStacks[st.id] = tr("Closed by you")
         Task {
             do {
-                try await api.action(taskId, "stack-close", body: ["stack": st.id])
+                let (code, reply) = try await api.stackAction(taskId, "stack-close", body: ["stack": st.id])
+                if code == 409 { throw APIError.http(409, reply.error ?? "") }
+                if let snap = reply.stack {
+                    model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed))
+                    model.closedStacks.removeValue(forKey: st.id)
+                } else if await load() {
+                    model.closedStacks.removeValue(forKey: st.id)
+                }
                 store.show(tr("Closed {title}", ["title": title]), undo: { Task { await stackReopen(st) } }, reopen: nil, icon: "checkmark")
-                await load()
-                model.closedStacks.removeValue(forKey: st.id)
             } catch {
                 model.closedStacks.removeValue(forKey: st.id)
                 Haptics.error()
@@ -1462,8 +1565,11 @@ struct TaskChat: View {
     private func stackReopen(_ st: ChatEvent) async {
         guard let api = store.api, !store.offline else { return }
         model.closedStacks.removeValue(forKey: st.id)
-        try? await api.action(taskId, "stack-close", body: ["stack": st.id, "reopen": true])
-        await load()
+        if let (_, reply) = try? await api.stackAction(taskId, "stack-close", body: ["stack": st.id, "reopen": true]), let snap = reply.stack {
+            model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed))
+        } else {
+            _ = await load()
+        }
     }
 
     /// Several options of a `multi` card, as one answer.
@@ -1857,6 +1963,7 @@ struct TaskChat: View {
             }
             if own { ownerActions(t) }
             Section {
+                Button(tr("Find in chat"), systemImage: "magnifyingglass") { showFind = true }
                 Button(tr("Open a link…"), systemImage: "link") { showLinks = true }
                 if store.pairing?.isDemo == false {
                     Button(tr("Chat details"), systemImage: "info.circle") { showDetails = true }.disabled(store.offline)
@@ -1884,10 +1991,9 @@ struct TaskChat: View {
         } else {
             Menu {
                 // A tap here may show H's hint (PhoneKeys.swift).
-                Button(tr("In 1 hour"), systemImage: "clock") { HardwareKeyboard.shared.tapped("later"); setReminder(remindIn(hours: 1)) }
-                Button(tr("In 3 hours"), systemImage: "clock") { HardwareKeyboard.shared.tapped("later"); setReminder(remindIn(hours: 3)) }
-                Button(tr("Tomorrow 9:00"), systemImage: "sunrise") { HardwareKeyboard.shared.tapped("later"); setReminder(tomorrowMorning()) }
-                Button(tr("Monday 9:00"), systemImage: "calendar") { HardwareKeyboard.shared.tapped("later"); setReminder(RemindTime.nextMonday()) }
+                ForEach(RemindTime.presets(), id: \.label) { pr in
+                    Button(pr.label, systemImage: "clock") { HardwareKeyboard.shared.tapped("later"); setReminder(pr.at) }
+                }
                 Button(tr("At…"), systemImage: "calendar.badge.clock") { showRemindPicker = true }
             } label: { Label(tr("Remind me later…"), systemImage: "clock") }
         }
@@ -2156,6 +2262,9 @@ struct TaskChat: View {
             if let a = focusedAsk {
                 let opts = (a.options ?? []).enumerated().filter { !$0.element.isRemind }.map(\.offset)
                 if opts.indices.contains(i) { pickOption(a, opts[i]) }
+            } else if d.dockStack != nil {
+                stackKeyPickIndex = i
+                stackKeyPickSeq += 1
             } else if let p = dockProposal {
                 if p.options?[safe: i] != nil { pickProposal(p, i) }
             } else if let d = dockDone {
@@ -2224,7 +2333,8 @@ struct TaskChat: View {
     /// The chat's poll (ChatModel: one loop, a load at a time, #1322).
     private func startPoll() { model.startPoll() }
 
-    private func load() async { await model.load() }
+    @discardableResult
+    private func load() async -> Bool { await model.load() }
 
     private static let localPrefix = ChatModel.localPrefix
     private var replyCount: Int { d.replyCount }
@@ -3278,17 +3388,39 @@ enum Drafts {
 /// Reminder times on cards, as in web/when.ts: the four quick picks, and the agent's `at` ("+2h", an ISO time; words
 /// such as "mon 9:00" the Mac resolves, so they show as written).
 enum RemindTime {
-    static func presets(_ now: Date = Date()) -> [(label: String, at: Double)] {
+    struct Preset: Identifiable {
+        var id: String { label }
+        let label: String
+        let at: Double
+    }
+
+    static func presets(_ now: Date = Date()) -> [Preset] {
         let cal = Calendar.current
         let ms = now.timeIntervalSince1970 * 1000
-        let tomorrow = cal.date(bySettingHour: 9, minute: 0, second: 0, of: cal.date(byAdding: .day, value: 1, to: now)!)!
-        var monday = cal.nextDate(after: now, matching: DateComponents(weekday: 2), matchingPolicy: .nextTime)!
-        monday = cal.date(bySettingHour: 9, minute: 0, second: 0, of: monday)!
-        return [(tr("In 1 h"), ms + 3_600_000), (tr("In 3 h"), ms + 3 * 3_600_000), (tr("Tomorrow 9:00"), tomorrow.timeIntervalSince1970 * 1000), (tr("Monday 9:00"), monday.timeIntervalSince1970 * 1000)]
+        let evening = cal.date(bySettingHour: 18, minute: 0, second: 0, of: now)!
+        let late = evening.timeIntervalSince(now) < 3600
+        let tomorrowDay = cal.date(byAdding: .day, value: 1, to: now)!
+        let tomorrowEvening = cal.date(bySettingHour: 18, minute: 0, second: 0, of: tomorrowDay)!
+        let tomorrow = cal.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrowDay)!
+        let monday = nextMonday(now)
+        return [
+            Preset(label: tr("In 1 hour"), at: ms + 3_600_000),
+            Preset(label: tr("In 3 hours"), at: ms + 3 * 3_600_000),
+            late ? Preset(label: tr("Tomorrow evening"), at: tomorrowEvening.timeIntervalSince1970 * 1000)
+                 : Preset(label: tr("This evening"), at: evening.timeIntervalSince1970 * 1000),
+            Preset(label: tr("Tomorrow 9:00"), at: tomorrow.timeIntervalSince1970 * 1000),
+            Preset(label: tr("Monday 9:00"), at: monday),
+            Preset(label: tr("In one week"), at: ms + 7 * 86_400_000),
+        ]
     }
 
     /// Next Monday 9:00 in ms (the Later menu's preset; on a Monday the one a week on, as Android's RemindTimes).
-    static func nextMonday(_ now: Date = Date()) -> Double { presets(now)[3].at }
+    static func nextMonday(_ now: Date = Date()) -> Double {
+        let cal = Calendar.current
+        var monday = cal.nextDate(after: now, matching: DateComponents(weekday: 2), matchingPolicy: .nextTime)!
+        monday = cal.date(bySettingHour: 9, minute: 0, second: 0, of: monday)!
+        return monday.timeIntervalSince1970 * 1000
+    }
 
     /// The time an agent's `at` means now, in ms; nil when only the Mac can read it.
     static func of(_ at: String, now: Date = Date()) -> Double? {
