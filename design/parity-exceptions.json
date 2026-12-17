@@ -45,7 +45,7 @@
       "Key.MetaLeft"
     ],
     "decision": "Main interface review 2026-12-16, exc-palette / search.palette",
-    "review": "2026-12-16: TaskListView adds a hardware-keyboard tab shortcut for Inbox; the phones still have no command palette and expose Inbox actions directly in the UI. #3809 restores keyboard focus in stacked desktop dialogs without adding commands or changing phone controls. Spanish (#4242) and French (#4050) localizations only translates existing Command Palette strings and language commands; phone reachability and absence of a mobile command palette are unchanged."
+    "review": "2026-12-16: TaskListView adds a hardware-keyboard tab shortcut for Inbox; the phones still have no command palette and expose Inbox actions directly in the UI. #3809 restores keyboard focus in stacked desktop dialogs without adding commands or changing phone controls. Spanish (#4242) and French (#4050) localizations only translates existing Command Palette strings and language commands; phone reachability and absence of a mobile command palette are unchanged. 2026-12-17 (#4693): only the agents' prompt line about keyboard shortcuts changed (it also names the command palette and the section beside the chat); the keybindings API now asks before taking a key over, on the web, iPhone and Android alike. Phone command reachability is unchanged."
   },
   "interface.chat.share": {
     "on": [
@@ -150,7 +150,8 @@
       "Beside the chat",
       "todosBeside"
     ],
-    "decision": "Parity closeout 2026-12-17, exc-todos-beside"
+    "decision": "Parity closeout 2026-12-17, exc-todos-beside",
+    "review": "2026-12-17 (#4693): only the agents' prompt line about Settings and keyboard shortcuts changed (its words \"beside the chat\" are about the local browser); no to-do split view changed on any client."
   },
   "settings.passwords.bind-key": {
     "on": [
