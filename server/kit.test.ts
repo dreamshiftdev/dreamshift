@@ -27,7 +27,7 @@ const opt = (f) => (args.includes(f) ? args[args.indexOf(f) + 1] : undefined);
 const [cmd, sub, name] = pos;
 const out = (o) => process.stdout.write(JSON.stringify(o));
 if (cmd === 'list') out({ connectors: Object.entries(st.connectors).map(([n, c]) => ({ name: n, type: 'http', kind: c.kind, state: c.state, waitsFor: c.waitsFor ?? [], describe: n + ' thing' })) });
-else if (cmd === 'gateway' && sub === 'status') out({ person: user.slice(3), port: 7391, connectors: Object.entries(st.connectors).map(([n, c]) => ({ name: n, kind: c.kind, ...(c.kind === 'login' ? { signedIn: !!st.logins[n], renews: true } : {}), ...(c.level ? { level: c.level } : {}), ...(c.clear !== undefined ? { clear: c.clear } : {}), ...(c.sealed !== undefined ? { sealed: c.sealed } : {}) })) });
+else if (cmd === 'gateway' && sub === 'status') out({ person: user.slice(3), port: 7391, connectors: Object.entries(st.connectors).map(([n, c]) => ({ name: n, kind: c.kind, ...(c.kind === 'login' ? { signedIn: !!st.logins[n], renews: true } : {}), ...(c.level ? { level: c.level } : {}), ...(c.clear !== undefined ? { clear: c.clear } : {}), ...(c.sealed !== undefined ? { sealed: c.sealed } : {}), ...(c.codeLogin ? { codeLogin: true, signedIn: false } : {}) })) });
 else if (cmd === 'gateway' && sub === 'login' && args.includes('--start')) { st.lastClientId = opt('--client-id') ?? null; save(); out({ connector: name, url: 'https://auth.example.com/authorize?redirect_uri=' + encodeURIComponent(opt('--redirect')) + (opt('--redirect').startsWith('http://127.0.0.1:') || opt('--redirect').startsWith('https://signin.example.com:8444/') ? '&state=s1' : ''), state: 's1', expiresAt: '2030-01-01T00:00:00Z' }); }
 else if (cmd === 'gateway' && sub === 'login' && opt('--finish')) {
   const u = new URL(opt('--finish'));
@@ -436,4 +436,13 @@ test('gateway sign-in on the own address: the kit gets the client metadata docum
   } finally {
     S.setSigninReturn(null);
   }
+});
+
+test('a Microsoft 365 account that is not signed in needs you, with its code sign-in', async () => {
+  const { summarize } = await import('./logins.ts');
+  const file = path.join(dir, 'td-ms.json');
+  fs.writeFileSync(file, JSON.stringify({ connectors: { 'ms365-work': { kind: 'local', state: 'registered', codeLogin: true } }, secrets: [], logins: {} }));
+  const page = summarize(await kit.gatewayStatus({ id: 'ms', linuxUser: 'td-ms' }), []);
+  assert.equal(page.connectors[0].codeLogin, true);
+  assert.deepEqual(page.broken.map((b) => b.name), ['ms365-work']);
 });

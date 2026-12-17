@@ -286,3 +286,11 @@ test('ms365: addConnector isolates paths per connector; login stages, verifies a
   assert.equal(afterStatus.connectors.find(r => r.name === 'ms-req').signedIn, true)
   assert.equal(afterStatus.connectors.find(r => r.name === 'ms-sib').signedIn, true)
 })
+
+test('ms365: a cache the package encrypted counts as signed in', async () => {
+  const { ms365SigninState } = await import('../lib/signin.mjs')
+  const cache = path.join(dir, 'encrypted-cache.json')
+  fs.writeFileSync(cache, '{"_cacheEnvelope":true,"v":2,"alg":"A256GCM","iv":"","tag":"","data":""}')
+  const c = { recipe: 'ms365', type: 'stdio', email: 'a@outlook.example', env: { MS365_MCP_TOKEN_CACHE_PATH: cache } }
+  assert.equal(ms365SigninState('ms365-work', c).signedIn, true)
+})
