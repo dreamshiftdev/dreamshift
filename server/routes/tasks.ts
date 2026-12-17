@@ -24,7 +24,7 @@ import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, unseenConversation, HANDOVER_CHARS, backOf } from '../runner.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, unseenConversation, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName, isServer } from '../mode.ts';
@@ -2235,7 +2235,8 @@ export function register(router: Router) {
             status: 'input',
             pending: 'reply',
             brief: task.brief,
-            ...(session.sessionId ? { sessionId: session.sessionId, sessionProvider: task.provider ?? 'claude', sessionPlace: task.place ?? 'mac', lastUuid: session.lastUuid } : { notes: [handoverNote(next.id, task.title)] }),
+            // No session copy: its first turn starts a new session, which hears the conversation so far (runTurn).
+            ...(session.sessionId ? { sessionId: session.sessionId, sessionProvider: task.provider ?? 'claude', sessionPlace: task.place ?? 'mac', lastUuid: session.lastUuid } : {}),
           });
           return json(res, 200, { ok: true, newTaskId: next.id, text: ev.text });
         }

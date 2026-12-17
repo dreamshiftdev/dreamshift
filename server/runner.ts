@@ -7132,10 +7132,6 @@ export async function forkAt(taskId: string, eventId: string): Promise<{ session
   }
 }
 
-/** The conversation of a task as a handover note for a new session (a fork without a session copy). */
-export const handoverNote = (taskId: string, from: string) =>
-  buildHandover(taskId, `this chat is a fork of the chat “${from}”. This is a new session.`, '', { maxChars: 12000 }).trimEnd();
-
 /** Cancels a message the person sent while the agent worked and that it has not read yet. */
 export async function cancelQueued(taskId: string, eventId: string) {
   const ev = getEvents(taskId).find((e) => e.id === eventId);
