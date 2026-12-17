@@ -924,5 +924,6 @@
   "Linked with your phone": "Mit deinem Handy verbunden",
   "On its own: link it on the phone (Settings › Your computer)": "Allein: am Handy verbinden (Einstellungen › Dein Computer)",
   "Offline now": "Gerade offline",
-  "Remove {host}": "{host} entfernen"
+  "Remove {host}": "{host} entfernen",
+  "{n} passkeys": "{n} Passkeys"
 }
