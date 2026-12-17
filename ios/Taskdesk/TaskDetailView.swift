@@ -1055,7 +1055,14 @@ struct TaskChat: View {
         }
     }
 
-    /// Edit a queued message: takes it out of the queue and puts its text and quote back into the reply box.
+    /// A message on its way back into the reply box: its files become tiles and its quote shows above the box. Returns its text.
+    private func takeBack(_ raw: String, eventId: String) -> String {
+        let back = QueuedEdit.restore(raw, events: events, eventId: eventId)
+        if let q = back.quote { quote = q }
+        return files.restore(back.text + back.files, api: store.api)
+    }
+
+    /// Edit a queued message: takes it out of the queue and puts its text, quote and files back into the reply box.
     private func editQueuedMessage(_ e: ChatEvent) {
         guard !editingQueued.contains(e.id), let api = store.api, !store.offline else { return }
         Haptics.decide()
@@ -1064,11 +1071,10 @@ struct TaskChat: View {
             do {
                 try await api.action(taskId, "cancel-queued", body: ["eventId": e.id])
                 model.hide(e.id)
-                let restored = QueuedEdit.restore(e.text ?? "", events: events, eventId: e.id)
-                if let q = restored.quote { quote = q }
-                if !restored.text.isEmpty {
+                let text = takeBack(e.text ?? "", eventId: e.id)
+                if !text.isEmpty {
                     let cur = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                    draft = cur.isEmpty ? restored.text : restored.text + "\n\n" + draft
+                    draft = cur.isEmpty ? text : text + "\n\n" + draft
                 }
                 focused = true
             } catch {
@@ -3504,8 +3510,9 @@ private extension TaskChat {
         rewindTarget = ChatRewindTarget(messages: Array(events.filter { ChatHistory.checkpoint(task, $0) }.reversed()))
     }
 
-    func restoreDraft(_ text: String?) {
-        if let text {
+    func restoreDraft(_ message: String?) {
+        if let message {
+            let text = takeBack(message, eventId: "")
             Drafts.restore(taskId, text)
             if draft.isEmpty { draft = text }
             else if !draft.contains(text) { draft = text + "\n\n" + draft }
@@ -3534,7 +3541,12 @@ private extension TaskChat {
                 if let eventId { result = try await api.historyAction(taskId, "fork", ["eventId": eventId]) }
                 else { result = try await api.historyAction(taskId, "side") }
                 guard current == store.pairing else { return }
-                if let text = result.text { Drafts.set(result.newTaskId, text) }
+                if let text = result.text {
+                    // The new chat takes the files out of its draft when it opens (ChatModel).
+                    let back = QueuedEdit.restore(text, events: events, eventId: eventId ?? "")
+                    Drafts.set(result.newTaskId, back.text + back.files)
+                    QuoteDrafts.set(result.newTaskId, back.quote)
+                }
                 let data = try await api.send("/api/tasks/\(API.pathPart(result.newTaskId))")
                 guard current == store.pairing else { return }
                 store.add(try JSONDecoder().decode(TaskItem.self, from: data))

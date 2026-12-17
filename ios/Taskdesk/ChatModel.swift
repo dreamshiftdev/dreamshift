@@ -163,6 +163,8 @@ final class ChatModel: ObservableObject {
         linkAction = OpenURLAction { url in box.handler?(url) ?? .systemAction }
         live = AgentText.of(taskId)
         quote = QuoteDrafts.get(taskId)
+        // A fork's draft lists the message's files (TaskDetailView `branch`): they show as tiles.
+        draftBox.text = files.restore(draftBox.text, api: store.api)
         #if DEBUG
         if let t = UserDefaults.standard.string(forKey: "demoStreaming"), !t.isEmpty { AgentText.demo(taskId, t) }
         #endif
