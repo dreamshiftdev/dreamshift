@@ -1478,8 +1478,11 @@ export async function providerModels(p: Provider, person?: string | null): Promi
       }
       if (agyList) ids.splice(0, ids.length, ...agyList.models.map((m) => m.id));
     } else if (p.kind === 'ollama') {
-      const j = (await getJson(`${p.baseUrl}/api/tags`)) as { models?: { name: string }[] };
-      ids.push(...(j.models ?? []).map((m) => m.name));
+      // Only models that can call tools: every turn sends tools (Claude Code and the own loop alike), and Ollama refuses
+      // them for any other model ("… does not support tools"), embedding models included. An Ollama that lists no
+      // capabilities keeps all its models, as before.
+      const j = (await getJson(`${p.baseUrl}/api/tags`)) as { models?: { name: string; capabilities?: unknown }[] };
+      ids.push(...(j.models ?? []).filter((m) => !Array.isArray(m.capabilities) || m.capabilities.includes('tools')).map((m) => m.name));
     } else if (p.kind === 'lmstudio') {
       const j = (await getJson(`${p.baseUrl}/v1/models`)) as { data?: { id: string }[] };
       ids.push(...(j.data ?? []).map((m) => m.id).filter((id) => !/embed/i.test(id)));
