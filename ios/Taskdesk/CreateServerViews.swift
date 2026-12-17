@@ -674,8 +674,7 @@ struct SetupWizardView: View {
 
     private func stepLine(_ n: Int, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("\(n)").font(.caption.weight(.bold)).foregroundStyle(Palette.inkMuted)
-                .frame(width: 20, height: 20).overlay(Circle().strokeBorder(Palette.line))
+            Count(n, size: .step).firstLineCentered(.subheadline)
             Text(text).font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
         }
     }

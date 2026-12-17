@@ -565,6 +565,7 @@ export const DE_SERVER: Record<string, string> = {
   'What you can write here': 'Was du hier schreiben kannst',
   'That question is closed already.': 'Diese Frage ist schon geschlossen.',
   '⚠️ Taskdesk could not load a file from your message (a bot gets files up to 20 MB).': '⚠️ Taskdesk konnte eine Datei aus deiner Nachricht nicht laden (ein Bot bekommt Dateien bis 20 MB).',
+  'Taskdesk was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.': 'Taskdesk war nicht erreichbar. Deine Nachrichten, die älter als 24 Stunden sind, wurden nicht ausgeführt: Schick sie noch mal, wenn du sie noch brauchst.',
   '⚠️ Taskdesk could not take this message ({error}).': '⚠️ Taskdesk konnte diese Nachricht nicht annehmen ({error}).',
   '⚠️ Taskdesk could not start the chat ({error}).': '⚠️ Taskdesk konnte den Chat nicht starten ({error}).',
   'Linked. This chat is your Taskdesk agent now. Write to start. /help shows the commands.': 'Verknüpft. Dieser Chat ist jetzt dein Taskdesk-Agent. Schreib, um zu starten. /help zeigt die Befehle.',

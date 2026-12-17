@@ -730,7 +730,7 @@ export function register(router: Router) {
           else delete providerCaps[p.id];
           saveSettings({ providerCaps }, owner);
           invalidateProviderStatus(p.id);
-          checkProviderAgain(ctx.person, p.id);
+          checkProviderAgain(owner, p.id);
           return json(res, 200, { ok: true, cap });
         } catch (e) {
           return json(res, 400, { error: (e as Error).message });
@@ -740,8 +740,11 @@ export function register(router: Router) {
         if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only a person can check an account again.' });
         if (p.kind === 'acp' && p.agent) forgetProbe(p.agent, ctx.person);
         invalidateProviderStatus(p.id);
-        checkProviderAgain(ctx.person, p.id);
-        return json(res, 200, withLimit(await providerStatus(p, ctx.person, { refresh: true }), ctx.person));
+        const status = await providerStatus(p, ctx.person, { refresh: true });
+        if (status.sharedFrom && !isAdmin(ctx)) return json(res, 403, { error: 'Only an admin or the account owner can check it again.' });
+        // The limit is stored on the account the row shows (withLimit), which may be a colleague's.
+        checkProviderAgain(status.limitOn ?? ctx.person, p.id);
+        return json(res, 200, withLimit(status, ctx.person));
       }
       // The demo (providers.ts demoPending): a sign-in or a key only marks the provider signed in; nothing runs or is kept.
       if (demoPending(p.id) && (parts[3] === 'login' || parts[3] === 'key')) {
@@ -753,10 +756,10 @@ export function register(router: Router) {
       try {
         if (parts[3] === 'delete') {
           if (!editsProviders(ctx)) return json(res, 403, { error: PROVIDERS_ADMIN });
-          removeProvider(p.id);
+          await removeProvider(p.id);
           clearProviderTracking(p.id);
           if (getSettings(ctx.person).providerEmails?.[p.id]) saveAccountEmail(p.id, ctx.person, '');
-          if (getSettings().use?.provider === p.id) saveSettings({ use: null });
+          for (const who of isMultiplayer() ? listPeople().map((x) => x.id) : [null]) if (getSettings(who).use?.provider === p.id) saveSettings({ use: null }, who);
           return json(res, 200, { ok: true });
         }
         // Keys and sign-in: a terminal where the person types the key (hidden) or signs in. Never through this API.
