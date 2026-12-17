@@ -198,7 +198,10 @@ targets:
   TaskdeskUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [TaskdeskUITests]
+    sources:
+      - TaskdeskUITests
+      - path: ../scripts/chat-canary.scenarios.json  # shared chat scenario catalog (ChatScenarioUITests)
+        buildPhase: resources
     dependencies:
       - target: Taskdesk
     settings:
@@ -306,6 +309,8 @@ targets:
       - path: ../web/phonekeys.cases.json  # the keys with a hardware keyboard: PhoneKeysTests checks PhoneKeys.swift against it
         buildPhase: resources
       - path: ../web/setupflow.cases.json  # one setup wizard for every app: SetupFlowTests replays its phone paths against SetupFlow.swift
+        buildPhase: resources
+      - path: ../scripts/chat-canary.scenarios.json  # shared chat scenario catalog (ChatScenarioTests)
         buildPhase: resources
     dependencies:
       - target: Taskdesk

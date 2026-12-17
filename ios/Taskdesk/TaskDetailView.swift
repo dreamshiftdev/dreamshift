@@ -3258,6 +3258,7 @@ struct MediaView: View {
                         .onTapGesture { onOpen() }
                         .accessibilityAddTraits(.isButton)
                         .accessibilityHint(tr("Opens the image full screen"))
+                        .accessibilityIdentifier("media-image")
                 } else {
                     Palette.surfaceHover.aspectRatio(aspect, contentMode: .fit).overlay { if failed { Image(systemName: "photo").foregroundStyle(Palette.inkFaint) } }.shimmer(!failed)
                 }
