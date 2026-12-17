@@ -221,11 +221,11 @@ function addGroupTo(f: File, owner: string, name: string, o: { color?: string; s
 /** Who sees a group: everyone when it is shared, else its owner. Single-person installs see all. */
 const seesGroup = (me: string, g: Group) => !isMultiplayer() || g.shared || g.owner === me;
 
-/** Who sees an issue: its group's people; without a group its creator and the person who does it. */
+/** Who sees an issue: its creator and the person who does it, also in a private group of someone else, and its group's people. */
 function sees(f: File, me: string, i: Issue): boolean {
   if (!isMultiplayer()) return true;
   const g = i.group ? f.groups.find((x) => x.id === i.group) : undefined;
-  if (g) return seesGroup(me, g);
+  if (g && seesGroup(me, g)) return true;
   return i.creator === me || i.assignee === me;
 }
 
@@ -294,8 +294,8 @@ export const issuesOfTask = (taskId: string) => load().issues.filter((i) => i.ag
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\r/g, '').trim().slice(0, max) : '');
 const isTaskId = (v: unknown) => typeof v === 'string' && /^[0-9a-f]{8}$/.test(v);
 
-/** The fields an issue can get from a request; only the ones given. `title` is the same as `text`. */
-function fieldsOf(f: File, me: string, body: Record<string, unknown>): { error?: string; set: Partial<Issue> } {
+/** The fields an issue can get from a request; only the ones given. `title` is the same as `text`. `was`: the issue it changes. */
+function fieldsOf(f: File, me: string, body: Record<string, unknown>, was?: Issue): { error?: string; set: Partial<Issue> } {
   const set: Partial<Issue> = {};
   if ('title' in body && !('text' in body)) body = { ...body, text: body.title };
   if ('text' in body) {
@@ -317,7 +317,8 @@ function fieldsOf(f: File, me: string, body: Record<string, unknown>): { error?:
     if (!Array.isArray(body.labels)) return { error: 'labels is a list of names.', set };
     set.labels = [...new Set(body.labels.map(cleanLabel).filter((x): x is string => !!x))].slice(0, 12);
   }
-  if ('group' in body) {
+  // The editors send the group back unchanged, also one the person does not see.
+  if ('group' in body && body.group !== was?.group) {
     const g = groupOf(f, me, body.group);
     if ('error' in g) return { error: g.error, set };
     set.group = g.id;
@@ -457,7 +458,7 @@ export function updateIssue(actor: Actor, ref: string, body: Record<string, unkn
   const f = load();
   const i = findIssue(actor.person, ref);
   if (!i) throw new Error('No such issue.');
-  const { error, set } = fieldsOf(f, meOf(actor.person), body);
+  const { error, set } = fieldsOf(f, meOf(actor.person), body, i);
   if (error) throw new Error(error);
   apply(f, i, set, byOf(actor));
   save(f);

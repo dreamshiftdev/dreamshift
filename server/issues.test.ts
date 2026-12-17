@@ -90,6 +90,16 @@ test('groups: keys, shared with the team or private, a move changes the key and 
   assert.throws(() => issues.updateGroup('bob', td.id, { shared: false }), /Only the person who made/);
 });
 
+test('a to-do given away from a private group shows for the person who does it, the rest of the group stays private', () => {
+  const g = issues.addGroup('ann', { name: 'Office', shared: false });
+  const given = issues.addIssue(ann, { title: 'Order the printer', group: g.id, assignee: 'bob' });
+  const own = issues.addIssue(ann, { title: 'Plan the move', group: g.id });
+  assert.equal(issues.findIssue('bob', given.id)?.text, 'Order the printer');
+  assert.equal(issues.findIssue('bob', own.id), undefined);
+  // The editors send the group back unchanged.
+  assert.equal(issues.updateIssue(bob, given.id, { title: 'Order two printers', group: g.id }).group, g.id);
+});
+
 test('fields: status keeps done in step, bad values are refused, a backlog issue has nobody', () => {
   const b = issues.addIssue(ann, { title: 'Someday', assignee: null });
   assert.deepEqual([b.status, b.assignee], ['backlog', null]);
