@@ -609,10 +609,8 @@ export function usePicks(keys: boolean, onSend: (picked: number[]) => void, offs
   return { picked, toggle, send, clear: () => setPicked([]) };
 }
 
-/** One answer for several picked options: each option's reply as a list. */
-export function combineReplies(replies: string[]): string {
-  return replies.length === 1 ? replies[0] : `I pick several of the options:\n${replies.map((r) => `- ${r}`).join("\n")}`;
-}
+/** One answer for several picked options (web/dock.ts, shared with the chat canary). */
+export { combineReplies } from "./dock.ts";
 
 /** The tick box next to an option or a next step. Its name says which one it ticks (`label`): a screen reader moves
  *  from box to box and would otherwise hear the same sentence at each. */
