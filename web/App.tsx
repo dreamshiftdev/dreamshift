@@ -93,14 +93,6 @@ import { isPriority, priorityFirst, rankFirst, priorityLeft, PRIORITY_CHOICES } 
 import { isPinned, pinsAfter, pinSections, PINNED_HEAD, REST_HEAD, withPins } from "./pins.ts";
 // Whose pins the sidebar shows (web/pins.ts): mine; '' in single-user mode.
 const pinWho = () => myId() ?? "";
-// While the sidebar glides in or out (⌘B): its content keeps the open width (css/sidebar-toggle.css). A class on the
-// body, not on .app, whose className React sets on every render.
-let sideGlideTimer: ReturnType<typeof setTimeout> | undefined;
-const sideGlide = () => {
-  document.body.classList.add("side-anim");
-  clearTimeout(sideGlideTimer);
-  sideGlideTimer = setTimeout(() => document.body.classList.remove("side-anim"), 320);
-};
 import { forLists, linkTarget, mainOf, readSidePicks, shownSide, sideChatCounts, sideChatsOf, sideRedirect, stepChat, stepSide } from "./sidechats.ts";
 import { giveSideInput, setSideRoot, sideOwns } from "./chatowner.ts";
 import { SideTabs } from "./SideTabs.tsx";
@@ -233,6 +225,17 @@ import { isTyping, inOverlay } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
 import { lazyPage, PageSkeleton } from "./lazypage.tsx";
 import { inDemo, LEAVE_DEMO_EVENT, OPEN_TASK_EVENT } from "./demolink.ts";
+
+// While the sidebar glides in or out (⌘B): its content keeps the width the column had open (css/sidebar-toggle.css). A
+// class on the body, not on .app, whose className React sets on every render.
+let sideGlideTimer: ReturnType<typeof setTimeout> | undefined;
+const sideGlide = () => {
+  const w = document.querySelector<HTMLElement>(".app > .side")?.getBoundingClientRect().width ?? 0;
+  if (w > 0) document.documentElement.style.setProperty("--side-glide-w", `${w}px`);
+  document.body.classList.add("side-anim");
+  clearTimeout(sideGlideTimer);
+  sideGlideTimer = setTimeout(() => document.body.classList.remove("side-anim"), 320);
+};
 
 // Opened on demand (web/lazypage.tsx): not part of the start bundle.
 const DesignGallery = lazyPage(() => import("./DesignGallery.tsx").then((m) => m.DesignGallery));
