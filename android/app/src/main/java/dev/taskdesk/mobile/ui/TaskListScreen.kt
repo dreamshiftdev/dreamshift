@@ -1049,15 +1049,15 @@ internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.t
         // A handover offered to me: the handover mark instead of the status mark (web/takeover.ts offeredToMe).
         // Bots draw their round Taskdesk avatar with on-Bot status in the same slot so titles start at the same point.
         if (offerFrom != null) {
-            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { StatusMark(StatusKind.HANDOVER) }
+            StatusMark(StatusKind.HANDOVER, size = IconSize.chat)
         } else if (t.bot != null) {
             BotFace(
                 face = t.bot.face ?: dev.taskdesk.mobile.BotRules.DEFAULT_FACE,
                 state = BotAvatarState.from(RowStatus.mark(RowStatus.input(t, v))),
-                size = 24.dp,
+                size = IconSize.chat,
             )
         } else {
-            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { RowMark(RowStatus.mark(RowStatus.input(t, v))) }
+            ChatStatusMark(RowStatus.mark(RowStatus.input(t, v)))
         }
         Spacer(Modifier.width(12.dp))
         owner?.let { OwnerBadge(it); Spacer(Modifier.width(6.dp)) }
@@ -1092,7 +1092,7 @@ private fun RunTime(since: Long) {
 }
 
 @Composable
-private fun RowMark(mark: RowStatus.Mark) {
+internal fun ChatStatusMark(mark: RowStatus.Mark) {
     StatusMark(when (mark) {
         RowStatus.Mark.WORKING -> StatusKind.WORKING
         RowStatus.Mark.QUESTION -> StatusKind.ASKS
@@ -1104,7 +1104,7 @@ private fun RowMark(mark: RowStatus.Mark) {
         RowStatus.Mark.WORKFLOW -> StatusKind.WORKFLOW
         RowStatus.Mark.ARCHIVED -> StatusKind.ARCHIVED
         RowStatus.Mark.IDLE -> StatusKind.IDLE
-    })
+    }, size = IconSize.chat)
 }
 
 /** A segmented control whose segments are as wide as their labels need (weight by length), for five segments on a phone. */

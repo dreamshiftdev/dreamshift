@@ -445,6 +445,9 @@ function connByGuard(person: string | null, guardMac: string): Conn | undefined 
   return undefined;
 }
 
+const macShownLabel = (m: PairedMac, c?: Conn | null) =>
+  m.customName || computerLabel({ label: (c?.ready ? c.label : null) ?? m.label, hostName: (c?.ready ? c.host : null) ?? m.hostName, name: m.name });
+
 export type ResolvedMac =
   | { ok: true; id: string; name: string; primary: boolean; online: boolean; conn?: Conn }
   | { ok: false; error: string };
@@ -463,7 +466,7 @@ export function resolveMac(person: string | null, target?: string | null): Resol
   const view = (m: PairedMac) => {
     const c = map?.get(m.id);
     const online = !!c?.ready;
-    return { ok: true as const, id: m.id, name: (online ? c?.host : undefined) ?? m.name, primary: m.id === pid, online, conn: online ? c : undefined };
+    return { ok: true as const, id: m.id, name: macShownLabel(m, c), primary: m.id === pid, online, conn: online ? c : undefined };
   };
   const raw = target?.trim();
   if (!raw || raw === 'my-mac') {
@@ -474,8 +477,11 @@ export function resolveMac(person: string | null, target?: string | null): Resol
   const byId = list.find((m) => m.id === needle);
   if (byId) return view(byId);
   const low = needle.toLowerCase();
-  // Every name a person or agent may use: the host, the network's name and the display name ("Alice's MacBook Pro").
-  const names = (m: PairedMac) => [map?.get(m.id)?.host ?? m.name, m.name, computerLabel({ label: map?.get(m.id)?.label ?? m.label, hostName: m.hostName, name: m.name })].map((x) => x.toLowerCase());
+  // Every name a person or agent may use: the host, the network's name, the reported display name and the custom name.
+  const names = (m: PairedMac) =>
+    [map?.get(m.id)?.host ?? m.name, m.name, m.customName, computerLabel({ label: map?.get(m.id)?.label ?? m.label, hostName: m.hostName, name: m.name })]
+      .filter((x): x is string => typeof x === 'string' && x.length > 0)
+      .map((x) => x.toLowerCase());
   const exact = list.filter((m) => names(m).includes(low));
   if (exact.length === 1) return view(exact[0]);
   const sub = list.filter((m) => names(m).some((x) => x.includes(low)));
@@ -1119,9 +1125,6 @@ export type PairedMacStatus = Omit<PairedMac, 'label'> & {
   since: number | null;
   info: MacInfo | null;
 };
-
-const macShownLabel = (m: PairedMac, c?: Conn | null) =>
-  m.customName || computerLabel({ label: (c?.ready ? c.label : null) ?? m.label, hostName: (c?.ready ? c.host : null) ?? m.hostName, name: m.name });
 
 /** The person's own custom name for a paired computer (default: the primary one), or null if never renamed. */
 export function macCustomName(person: string | null, macId?: string | null): string | null {

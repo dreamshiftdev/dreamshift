@@ -29,7 +29,7 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group.tsx";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, menuItem } from "./components/ui/dropdown-menu.tsx";
 import { needsYou } from "./view.ts";
-import { LANES, STATUS_NAMES, whoShown, todoStyleOf, dueSections, othersShown, type TodoStyle, PRIORITY_NAMES, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addFieldsFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, boardLaneIds, peopleLaneName, matches, nextWho, quickAddHow, shownFor, mineGroupIds, type AddTarget, type LaneId, type Who } from "./issues.ts";
+import { LANES, STATUS_NAMES, whoShown, todoStyleOf, dueSections, othersShown, type TodoStyle, PRIORITY_NAMES, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addBodyFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, boardLaneIds, peopleLaneName, matches, nextWho, quickAddHow, shownFor, mineGroupIds, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable } from "./undo.ts";
@@ -571,9 +571,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   const addAt = (raw: string, target: AddTarget, label: string) => {
     const title = raw.trim();
     if (!title) return;
-    const g = group !== "all" && group !== "none" ? group : undefined;
-    const init = addFieldsFor(target, me);
-    const fields: IssueFields & { title: string } = { title, tidy: true, ...(g ? { group: g } : {}), status: init.status, assignee: init.assignee, ...(init.labels ? { labels: init.labels } : {}), ...(init.priority !== undefined ? { priority: init.priority } : {}) };
+    const fields = addBodyFor(title, target, me, group);
     undoable(tr("Added “{text}”", { text: title.slice(0, 40) }), () => api.addIssue(fields), (i) => api.deleteIssue(i.id).then(reloadTodos)).then(
       (i) => {
         setData((d) => (d ? { ...d, issues: [...d.issues.filter((x) => x.id !== i.id), i] } : d));

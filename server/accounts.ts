@@ -387,7 +387,10 @@ async function load(): Promise<Account[]> {
     let usage: Usage | null = null;
     let expired = false;
     if (active) {
-      const c = (await readItem(LIVE, user()))?.claudeAiOauth as Creds | undefined;
+      // The active account of the kit is Claude Code's live login: when the CLI reports it logged out, it is expired
+      // here too (as in loadLiveOnly and providerStatus), not only when no saved logins exist.
+      expired = await activeCliExpired();
+      const c = expired ? undefined : ((await readItem(LIVE, user()))?.claudeAiOauth as Creds | undefined);
       if (c?.accessToken && (c.expiresAt ?? 0) > Date.now() + 60_000) usage = await fetchUsage(c.accessToken);
     } else {
       const c = (await readItem(SAVED, a.email))?.claudeAiOauth as Creds | undefined;
@@ -532,7 +535,7 @@ type LimitInfo = { status?: string; resetsAt?: number; rateLimitType?: string; u
  * (`isUsingOverage`: status rejected and overage allowed), e.g. a company account whose organization pays for usage
  * past the included allowance; marking it limited stopped tasks on an account that works (weekly window at 1 %). */
 export const limitStops = (info: LimitInfo) =>
-  info.status === 'rejected' && info.isUsingOverage !== true && info.overageStatus !== 'allowed' && info.overageStatus !== 'allowed_warning';
+  info.status === 'rejected' && !!(info.rateLimitType || info.overageStatus) && info.isUsingOverage !== true && info.overageStatus !== 'allowed' && info.overageStatus !== 'allowed_warning';
 
 /** A rate_limit_event from a session: keep it as the account's last known usage (the session's account in server mode,
  * else the active one). In server mode an exhausted account is limited until its reset (and auto-switch moves on). */
@@ -922,10 +925,15 @@ export async function loginFor(person: string | null, task?: { accountPin?: stri
   }
   if (!person || !getPerson(person)) return null;
   const r = registry();
-  const a = pickForPerson(r, person, accountOrderOf(person), task?.accountPin ?? preferredClaude(person), (id) => {
+  const pin = task?.accountPin ?? preferredClaude(person);
+  const modes = getSettings(person).fallback.modes ?? {};
+  const isAuto = (id: string) => id === pin || (modes[`claude:${id}`] ?? modes['claude'] ?? 'auto') === 'auto';
+  const hasTok = (id: string) => {
     const x = r.accounts.find((y) => y.id === id);
     return !!x && !!tokenOf(x);
-  });
+  };
+  const a = pickForPerson(r, person, accountOrderOf(person), pin, (id) => hasTok(id) && isAuto(id))
+    ?? pickForPerson(r, person, accountOrderOf(person), pin, hasTok);
   if (a?.full) return fullLoginFor(a, person);
   const token = a ? tokenOf(a) : null;
   return a && token ? { accountId: a.id, secrets: { CLAUDE_CODE_OAUTH_TOKEN: token } } : null;
@@ -993,13 +1001,16 @@ function preferredClaude(person: string): string | undefined {
   saveSettings({ preferredAccount: null }, person);
 }
 
-/** The account loginFor would pick now for this person (no token). */
+/** The account loginFor would pick now for this person (no token). Respects per-account `ask` switch mode unless pinned. */
 function accountFor(person: string | null): RegAccount | null {
   if (!person) return null;
   const r = registry();
-  return pickForPerson(r, person, accountOrderOf(person), preferredClaude(person), (id) => {
+  const pref = preferredClaude(person);
+  const modes = getSettings(person).fallback.modes ?? {};
+  const isAuto = (id: string) => id === pref || (modes[`claude:${id}`] ?? modes['claude'] ?? 'auto') === 'auto';
+  return pickForPerson(r, person, accountOrderOf(person), pref, (id) => {
     const x = r.accounts.find((y) => y.id === id);
-    return !!x && !!tokenOf(x);
+    return !!x && !!tokenOf(x) && isAuto(id);
   });
 }
 

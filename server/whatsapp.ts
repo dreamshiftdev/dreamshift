@@ -29,6 +29,7 @@ import { chatTaskId, inbound, inOrder, newChat as newChatCore, outgoingMd, ownWo
 import { MEDIA_MAX, readMediaFor, uploadsDir } from './routes/media.ts';
 import { getPerson } from './people.ts';
 import { setAside } from './setaside.ts';
+import { isInside } from './safefile.ts';
 
 type Baileys = typeof import('baileys');
 type Socket = ReturnType<Baileys['makeWASocket']>;
@@ -132,13 +133,13 @@ export function notesDir(notes: string | null | undefined, home: string): string
   if (!notes || typeof notes !== 'string') return fallback;
   const rel = notes.startsWith('~/') ? notes.slice(2) : notes === '~' ? '' : notes;
   const abs = path.resolve(home, rel);
-  return abs === home || abs.startsWith(home.endsWith('/') ? home : `${home}/`) ? abs : fallback;
+  return isInside(home, abs) ? abs : fallback;
 }
 
 /** The chat's folder of a person, for the session start (runner.ts). */
 export const chatNotesDir = (person: string | null, home: string) => notesDir(readConfig(person).notes, home);
 /** The same folder as the agent's prompt names it: "~/…" (its home on any place). */
-export const chatNotesShown = (person: string | null, home: string) => `~/${path.relative(home, chatNotesDir(person, home)) || '.'}`.replace(/\/\.$/, '');
+export const chatNotesShown = (person: string | null, home: string) => `~/${path.relative(home, chatNotesDir(person, home)).split(path.sep).join('/') || '.'}`.replace(/\/\.$/, '');
 
 // ---------- config ----------
 

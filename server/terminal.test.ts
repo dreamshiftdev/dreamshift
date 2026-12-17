@@ -107,12 +107,18 @@ test('writeTerminal types into a running terminal (a sign-in code from the phone
   setTerminalGrace(60_000);
   let id = '';
   const exited = new Promise<number>((resolve) => {
-    id = openTerminal({ cwd: dir, command: READ_BACK, onExit: (code) => resolve(code) });
+    // The second read keeps the shell open until the test has seen the answer: output a shell prints right
+    // before it exits can miss the buffer on a busy machine (node-pty gives up on it 200 ms after the exit).
+    const command = `${READ_BACK}${process.platform === 'win32' ? ' & set /p _=' : '; read -r _'}`;
+    id = openTerminal({ cwd: dir, command, onExit: (code) => resolve(code) });
   });
-  await until('terminal ready', () => /ready/.test(terminalOutput(id)?.output ?? ''), 5_000);
+  const output = () => terminalOutput(id)?.output ?? '';
+  // "ready" on a line of its own: the buffer starts with the command, which has the word in it too.
+  await until('terminal ready', () => /\nready\r?\n/.test(output()), 5_000, { detail: output });
   assert.equal(writeTerminal(id, '4/0AbCd\r'), true);
+  await until('the code read back', () => /got:4\/0AbCd/.test(output()), 10_000, { detail: output });
+  assert.equal(writeTerminal(id, '\r'), true);
   await within(exited, 10_000);
-  assert.match(terminalOutput(id)?.output ?? '', /got:4\/0AbCd/);
   assert.equal(writeTerminal(id, 'more\r'), false);
   assert.equal(writeTerminal('nope', 'x'), false);
 });

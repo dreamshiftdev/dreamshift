@@ -783,6 +783,8 @@ server.listen(PORT, '127.0.0.1', () => {
   // Sessions that resume now wait for the server browser (browserReady in runner.ts), so they keep their browser tools.
   if (isServer() && !DEMO) planBrowsers();
   recover();
+  // Before the timers: a reminder that came due while the service was off fires in their first tick and must notify.
+  if (!DEMO) startPush();
   startTimers();
   // Open previews reload when the agent writes their file again (server/previewwatch.ts).
   startPreviewWatch();
@@ -815,7 +817,6 @@ server.listen(PORT, '127.0.0.1', () => {
   // The server's own sign-in address on its Taskdesk network's public name (signinreturn.ts), when mesh.sh set it up.
   if (isServer() && !DEMO) startSigninReturn();
   startMobile(api, sendMedia, (req, socket, head, url, ctx) => browserWss.handleUpgrade(req, socket, head, (ws) => handleLiveView(ws, url, ctx)));
-  if (!DEMO) startPush();
   // WhatsApp chats (whatsapp.ts): the links saved before connect again. Off with TASKDESK_WHATSAPP=off.
   if (!DEMO && process.env.TASKDESK_WHATSAPP !== 'off') startWhatsApp(isMultiplayer() ? listPeople().map((p) => p.id) : [null]);
   // The assistant chat on every messenger (channels.ts): the other adapters connect again too.

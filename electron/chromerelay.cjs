@@ -69,6 +69,20 @@ function withRelay(requestHeaders, reqUrl, origin, port) {
   return { ...requestHeaders, [RELAY_HEADER]: relayUrl(port) };
 }
 
+/**
+ * The relay's own answer to the confirm page's pair call (pure): JSON with the reason and, for an extension origin,
+ * CORS, so the page can read it. Without CORS Chrome hands the page only "Failed to fetch", the same as when Local
+ * network access blocks it, and the person cannot tell the two apart.
+ */
+function ownReply(origin, status, error) {
+  const body = JSON.stringify({ error });
+  const headers = { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-length': String(Buffer.byteLength(body)) };
+  if (EXT_ORIGIN.test(String(origin || ''))) Object.assign(headers, { 'access-control-allow-origin': String(origin), vary: 'Origin' });
+  return { status, headers, body };
+}
+/** What the person reads when the desktop app cannot reach the server for them. */
+const NO_SERVER = 'The Taskdesk desktop app is not connected to your Taskdesk server right now. Check that it shows your server, then click Connect again.';
+
 const refuse = (socket, status) => socket.end(`HTTP/1.1 ${status}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`);
 
 /**
@@ -78,9 +92,13 @@ const refuse = (socket, status) => socket.end(`HTTP/1.1 ${status}\r\nconnection:
 function createRelay({ upstream, log = () => {} }) {
   const own = () => server.address()?.port ?? 0;
   const server = http.createServer((req, res) => {
+    const reply = (status, error) => {
+      const r = ownReply(req.headers.origin, status, error);
+      res.writeHead(r.status, r.headers).end(r.body);
+    };
     if (kindOf(req) !== 'pair') return void res.writeHead(404, { 'content-length': '0' }).end();
     const up = upstream();
-    if (!up) return void res.writeHead(503, { 'content-length': '0' }).end();
+    if (!up) return void reply(503, NO_SERVER);
     const headers = {};
     for (const [k, v] of forwardHeaders(req.rawHeaders, `127.0.0.1:${up.port}`, up.secret, own())) headers[k] = v;
     const fwd = http.request({ host: '127.0.0.1', port: up.port, method: 'POST', path: UPSTREAM.pair, headers }, (r) => {
@@ -89,7 +107,7 @@ function createRelay({ upstream, log = () => {} }) {
     });
     fwd.on('error', (e) => {
       log(`pair: ${e.message}`);
-      if (!res.headersSent) res.writeHead(502, { 'content-length': '0' });
+      if (!res.headersSent) return void reply(502, NO_SERVER);
       res.end();
     });
     req.pipe(fwd);
@@ -139,4 +157,4 @@ function createRelay({ upstream, log = () => {} }) {
   };
 }
 
-module.exports = { EXT_ORIGIN, RELAY_HEADER, PORT_HEADER, UPSTREAM, relayUrl, kindOf, forwardHeaders, withRelay, createRelay };
+module.exports = { EXT_ORIGIN, RELAY_HEADER, PORT_HEADER, UPSTREAM, relayUrl, kindOf, forwardHeaders, withRelay, ownReply, createRelay };

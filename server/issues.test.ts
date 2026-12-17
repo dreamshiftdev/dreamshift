@@ -90,6 +90,16 @@ test('groups: keys, shared with the team or private, a move changes the key and 
   assert.throws(() => issues.updateGroup('bob', td.id, { shared: false }), /Only the person who made/);
 });
 
+test('a to-do given away from a private group shows for the person who does it, the rest of the group stays private', () => {
+  const g = issues.addGroup('ann', { name: 'Office', shared: false });
+  const given = issues.addIssue(ann, { title: 'Order the printer', group: g.id, assignee: 'bob' });
+  const own = issues.addIssue(ann, { title: 'Plan the move', group: g.id });
+  assert.equal(issues.findIssue('bob', given.id)?.text, 'Order the printer');
+  assert.equal(issues.findIssue('bob', own.id), undefined);
+  // The editors send the group back unchanged.
+  assert.equal(issues.updateIssue(bob, given.id, { title: 'Order two printers', group: g.id }).group, g.id);
+});
+
 test('fields: status keeps done in step, bad values are refused, a backlog issue has nobody', () => {
   const b = issues.addIssue(ann, { title: 'Someday', assignee: null });
   assert.deepEqual([b.status, b.assignee], ['backlog', null]);
@@ -439,6 +449,21 @@ test('the Linear import: statuses, keys, labels, people by email; again only the
   assert.equal(next.key, 'LIN-389', 'new ones go on after the highest imported number');
 });
 
+test('agentTodos: an agent cannot restore a removed personal to-do by sending assignee: agent', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { saveSettings } = await import('./settings.ts');
+  saveSettings({ agentTodos: 'off' }, 'ann');
+  const task = store.createTask({ prompt: 'restore todos', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const ctx = { person: 'ann', actor: { kind: 'agent' as const, taskId: task.id, person: 'ann' }, via: task.id };
+  const mine = issues.addIssue(ann, { title: 'Call the bank' });
+  issues.removeIssue('ann', mine.id);
+  try {
+    assert.equal((await callApi(ctx, 'POST', '/api/issues/restore', { issue: { id: mine.id, assignee: 'agent' } })).status, 403);
+  } finally {
+    saveSettings({ agentTodos: 'ask' }, 'ann');
+  }
+});
+
 test('the API: an agent\'s call is the agent in the activity; ?task= lists a task\'s issues', async () => {
   const { callApi } = await import('./tools.ts');
   const task = store.createTask({ prompt: 'api task', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
@@ -523,4 +548,17 @@ test('agentTodos: server guard and prompt rules for auto, ask (default) and off'
   const askPrompt = agentAppend('Ann', { agentTodos: 'ask' });
   assert.match(askPrompt, /tick it yourself/);
   assert.match(askPrompt, /only when Ann tells you to/);
+});
+
+test('agentTodos: an agent that assigns a to-do by display name meets that person\'s setting', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { saveSettings } = await import('./settings.ts');
+  saveSettings({ agentTodos: 'off' }, 'ann');
+  const task = store.createTask({ prompt: 'agent todos', cwd: dir, model: 'm', owner: 'bob' } as Parameters<typeof store.createTask>[0]);
+  const ctx = { person: 'bob', actor: { kind: 'agent' as const, taskId: task.id, person: 'bob' }, via: task.id };
+  try {
+    assert.equal((await callApi(ctx, 'POST', '/api/issues', { title: 'Call Ann', assignee: 'Ann' })).status, 403);
+  } finally {
+    saveSettings({ agentTodos: 'ask' }, 'ann');
+  }
 });

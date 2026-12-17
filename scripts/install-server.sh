@@ -254,6 +254,11 @@ PKGS=(ca-certificates curl gnupg git jq rsync sudo acl unzip build-essential pyt
 # cmake: scripts/server/dictation.sh builds whisper.cpp with it (speech to text, below).
 [ "${WITH_DICTATION:-0}" != 1 ] || PKGS+=(cmake)
 have keepassxc-cli || PKGS+=(keepassxc)
+# pkgs:backup-sqlite3 (scripts/server-backup.test.mjs runs this block)
+# sqlite3: taskdesk-backup (set up by scripts/server/backup.sh) dumps the Taskdesk network's database with it, and an
+# update brings the new taskdesk-backup (below) but runs no backup.sh.
+[ ! -f /usr/local/sbin/taskdesk-backup ] || have sqlite3 || PKGS+=(sqlite3)
+# pkgs:backup-sqlite3 end
 node_ok() { have node && node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)'; }
 if ! node_ok; then
   apt_key https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key /etc/apt/keyrings/nodesource.asc || fail "NodeSource's signing key did not download."

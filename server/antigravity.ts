@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { EventEmitter } from 'node:events';
 import type { Readable, Writable } from 'node:stream';
+import { recordRawEvent } from './engines/rawrecord.ts';
 
 /** What Acp needs of the agent's process: a ChildProcess, or a RelayChild (relaychild.ts) when agy runs under the relay. */
 export type AcpChild = EventEmitter & { stdin: Writable | null; stdout: Readable | null; stderr?: Readable | null };
@@ -239,6 +240,7 @@ export class Acp {
   }
 
   private handle(m: Msg) {
+    if (m.method || m.error) recordRawEvent('acp', m);
     if (m.method) {
       if (m.method === 'session/update') {
         const u = (m.params as { update?: Record<string, unknown> } | undefined)?.update;

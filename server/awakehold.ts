@@ -137,6 +137,8 @@ export class Holder {
   private child: ChildProcess | null = null;
   /** Why the last holder ended by itself (denied, PowerShell missing), else null. */
   lastError: string | null = null;
+  /** The end reason last logged: the minute's re-check starts a refused holder again, so log each reason once. */
+  private logged: string | null = null;
   private platform: NodeJS.Platform;
   private spawn: Spawn;
   private env: NodeJS.ProcessEnv;
@@ -185,13 +187,15 @@ export class Holder {
       if (this.child !== child) return;
       this.child = null;
       this.lastError = why;
-      this.log(`keep awake: the holder ended: ${why}`);
+      if (why !== this.logged) this.log(`keep awake: the holder ended: ${why}`);
+      this.logged = why;
     };
     child.on('error', (e) => gone(e.message));
     child.on('exit', (code, signal) => gone(err.trim() || `exit ${code ?? signal}`));
   }
 
   private stop(): void {
+    this.logged = null; // chats stopped: the next refusal is news again
     const child = this.child;
     if (!child) return;
     this.child = null;

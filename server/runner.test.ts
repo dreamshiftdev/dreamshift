@@ -297,11 +297,23 @@ test('an account its organization turned off is skipped: the task goes on with t
 });
 
 test('other providers are refused in multiplayer', async () => {
-  const task = store.createTask({ prompt: 'p', cwd: work, model: 'x', provider: 'openrouter', owner: 'sam' });
+  // Another engine family than any ready provider here: a removed provider moves only within its own family (replaceRemoved).
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'x', provider: 'antigravity', owner: 'sam' });
   await send(task.id, 'hi', 'continue');
   // The provider is not configured here, so it is the removed-provider error; either way nothing ran.
   assert.ok(!fs.existsSync(path.join(log, `${unitForTask(task.id)}.args`)));
   assert.equal(store.getTask(task.id)!.pending, 'limit');
+  store.deleteTask(task.id);
+});
+
+test('a removed provider moves to the closest ready one of its engine family and goes on', async () => {
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'x', provider: 'openrouter', owner: 'sam', traits: { thought_level: 'high' } });
+  await send(task.id, 'hi', 'continue');
+  const t = store.getTask(task.id)!;
+  assert.equal(t.provider, undefined, 'on Claude now: the same engine family, set to switch by itself');
+  assert.deepEqual(t.traits, { thought_level: 'high' }, 'its effort stays');
+  assert.ok(store.getEvents(task.id).some((e) => e.kind === 'activity' && e.text.startsWith('Moved from openrouter to Claude') && /openrouter was removed/.test(e.text)), 'the chat says why it moved');
+  assert.equal(t.limitRemoved ?? null, null);
   store.deleteTask(task.id);
 });
 
@@ -700,7 +712,7 @@ test('a waiting Codex re-login skips the target login and can resume on a differ
   assert.match(args, /--account\ncodex-2\n/);
 
   store.updateTask(task.id, { limitFrom: { provider: 'codex-fb', model: '' } });
-  assert.equal(returnFromLimit(), 0);
+  assert.equal(await returnFromLimit(), 0);
   assert.equal(task.limitFrom, null);
 });
 
@@ -841,7 +853,7 @@ test('a failed-turn wait goes on only through the live check, never by the way b
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   t.mock.timers.tick(10 * 60_000 + 1);
   // When
-  const back = returnFromLimit();
+  const back = await returnFromLimit();
   t.mock.timers.reset();
   // Then
   assert.equal(back, 0);
@@ -1368,6 +1380,17 @@ test('OpenRouter in-flight 402 counts as short-lived (the task retries on its pr
   assert.ok(!TRANSIENT_LIMIT.test('402 Insufficient credits. Add more using https://openrouter.ai/settings/credits'));
 });
 
+test('a busy Claude server (429, "not your usage limit") is no used-up account: the turn is tried again', async () => {
+  const { handleMessage, crashRetryDelay } = await import('./runner.ts');
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'bob' });
+  const run = { outcome: { limit: null } } as Parameters<typeof handleMessage>[2];
+  const text = 'API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited';
+  handleMessage(task.id, { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', isUsingOverage: false } } as never, run, new Map());
+  handleMessage(task.id, { type: 'assistant', parent_tool_use_id: null, error: 'rate_limit', message: { content: [{ type: 'text', text }] } } as never, run, new Map());
+  assert.equal(run.outcome.limit, null);
+  assert.equal(crashRetryDelay(`Claude Code returned an error result: ${text}`, 1, 2), 30);
+});
+
 test('a bare Claude Code crash is tried again twice, an error with a cause is not', async () => {
   const { crashRetryDelay } = await import('./runner.ts');
   const d = (e: string | undefined, n: number) => crashRetryDelay(e, n, 2);
@@ -1464,6 +1487,9 @@ test('a task on the Mac waits for it when the session ended because the Mac was 
   assert.ok(!macWentAway('ENOSPC: no space left on device', false));
   assert.ok(!macWentAway(undefined, false));
   assert.ok(macWentAway('Could not create /Users/sam/Source on the Mac: The Mac went offline while it ran.', true), 'the folder step on the Mac');
+  assert.ok(macWentAway('Could not create /repo on the Mac: The computer went offline while it ran.', true), 'the folder step, in the words the channel says now');
+  assert.ok(macWentAway('Codex Exec exited with code 1: The computer went offline while it ran.', false), 'Codex');
+  assert.ok(macWentAway('The computer went offline while it ran.', false), 'an ACP agent');
 });
 
 test('failOverAllowed: only a task on the Mac place of a server, never incognito or when turned off', async () => {
@@ -1538,6 +1564,9 @@ test('neverStarted: a new task whose start a restart cut off (folder or place ch
   assert.equal(neverStarted({ ...base, busy: true }), false);
   assert.equal(neverStarted({ ...base, status: 'input' }), false);
   assert.equal(neverStarted({ ...base, pending: 'limit' }), false);
+  const onComputer = { ...base, place: 'my-mac' };
+  assert.equal(neverStarted(onComputer), true);
+  assert.equal(neverStarted({ ...onComputer, macWait: 1 }), false, 'the chat is already waiting for its computer');
   assert.equal(neverStarted({ ...base, lostSession: true }), false, 'a lost session waits for its retry: the first prompt must not go again');
 });
 
@@ -1785,7 +1814,7 @@ test('all Claude accounts already limited before a turn starts: falls back to a 
     const settings = await import('./settings.ts');
     const down = ownTask('sam');
     store.updateTask(down.id, { provider: undefined, model: 'opus', limitFrom: { provider: 'codex-fb', model: 'gpt-test' } });
-    returnFromLimit();
+    await returnFromLimit();
     assert.equal(store.getTask(down.id)!.provider, undefined, 'stays on Claude, higher in the order');
     assert.equal(store.getTask(down.id)!.limitFrom, null);
 
@@ -1793,7 +1822,7 @@ test('all Claude accounts already limited before a turn starts: falls back to a 
     settings.saveSettings({ fallback: { by: 'order', order: ['codex-fb', 'claude'], modes: {} } }, 'sam');
     const left = ownTask('sam');
     store.updateTask(left.id, { provider: undefined, model: 'opus', limitFrom: { provider: 'codex-fb', model: 'gpt-test' } });
-    returnFromLimit();
+    await returnFromLimit();
     assert.equal(store.getTask(left.id)!.provider, 'codex-fb', 'back on Codex');
     assert.equal(store.getTask(left.id)!.model, 'gpt-test');
     assert.equal(store.getTask(left.id)!.limitFrom, null);
@@ -1802,7 +1831,7 @@ test('all Claude accounts already limited before a turn starts: falls back to a 
     // own default instead, else every turn there fails and the task bounces between providers.
     const stale = ownTask('sam');
     store.updateTask(stale.id, { provider: undefined, model: 'opus', limitFrom: { provider: 'codex-fb', model: 'claude-opus-5-5' } });
-    returnFromLimit();
+    await returnFromLimit();
     assert.equal(store.getTask(stale.id)!.provider, 'codex-fb', 'back on Codex');
     assert.equal(store.getTask(stale.id)!.model, '', 'the Codex default, not the Claude model');
     const { fitModel } = await import('./runner.ts');
@@ -1840,7 +1869,7 @@ test('a task moved to the person\'s computer after a limit does not go back to a
     // It left Codex at its limit for Claude, then moved to Sam's computer: Codex has room again, the task stays.
     const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' }, place: 'my-mac' });
     store.updateTask(task.id, { provider: undefined, model: 'opus', limitFrom: { provider: 'codex-fb', model: 'gpt-test' } });
-    returnFromLimit();
+    await returnFromLimit();
     let t = store.getTask(task.id)!;
     assert.equal(t.provider, undefined, 'still on Claude');
     assert.deepEqual(t.limitFrom, { provider: 'codex-fb', model: 'gpt-test' }, 'remembers Codex for later');
@@ -1849,7 +1878,7 @@ test('a task moved to the person\'s computer after a limit does not go back to a
     const settings = await import('./settings.ts');
     settings.saveSettings({ fallback: { by: 'order', order: ['codex-fb', 'claude'], modes: {} } }, 'sam');
     store.updateTask(task.id, { place: undefined });
-    returnFromLimit();
+    await returnFromLimit();
     t = store.getTask(task.id)!;
     assert.equal(t.provider, 'codex-fb', 'back on Codex');
     assert.equal(t.limitFrom, null);
@@ -1934,7 +1963,7 @@ test('resumeLimited skips tasks on the person\'s computer when moving to a provi
   }
 });
 
-test('resumeOnFallback never moves a task whose provider was removed (#1369)', async () => {
+test('resumeOnFallback leaves a task whose removed provider has no known kind or close replacement for the person to pick (#1369)', async () => {
   fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
     { id: 'codex-fb', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] },
   ]));
@@ -1996,7 +2025,8 @@ test('freshRun: moving to another provider starts a new session instead of resum
   fs.writeFileSync(readStdin, '');
   const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-b', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
   const startedAt = Date.now() - 1000;
-  store.addEvent(task.id, { kind: 'user', text: 'original fresh job prompt', by: 'system', mode: 'continue' });
+  store.addEvent(task.id, { kind: 'user', text: `original fresh job prompt ${'and more '.repeat(20)}to its last word`, by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'j1' } });
+  store.addEvent(task.id, { kind: 'assistant', text: 'a long run '.repeat(5000) });
   store.updateTask(task.id, { freshRun: { jobId: 'j1', sessionId: 'old-codex-a-session', sessionProvider: 'codex-a', lastUuid: null, startedAt } });
   try {
     await send(task.id, 'Codex A failed, continue', 'continue', 'system');
@@ -2004,7 +2034,7 @@ test('freshRun: moving to another provider starts a new session instead of resum
     const stdin = fs.readFileSync(path.join(log, `${unitForTask(task.id)}.stdin`), 'utf8');
     assert.ok(!args.includes('old-codex-a-session'), 'does not resume the previous provider session id');
     assert.ok(stdin.includes('this chat moved to Codex B'), 'hands over the fresh run to the new provider');
-    assert.ok(stdin.includes('original fresh job prompt'), 'includes the fresh run transcript since startedAt');
+    assert.ok(/original fresh job prompt [a-z ]+ to its last word/.test(stdin), 'includes the fresh run transcript since startedAt, its whole prompt also when the run was long');
   } finally {
     store.deleteTask(task.id);
     fs.rmSync(readStdin, { force: true });

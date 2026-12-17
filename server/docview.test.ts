@@ -109,6 +109,9 @@ test('number formats: dates, times, decimals, thousands, percent, currency', () 
   assert.equal(formatNumber(5.5678, '000.##'), '005.57');
   assert.equal(formatNumber(1234.5, '#,##0.##'), '1,234.5');
   assert.doesNotThrow(() => formatNumber(1.5, `0.${'0'.repeat(120)}`));
+  // A ? after the point is a decimal too (1.25 with "0.??" showed 1): shown when not zero, like a #.
+  assert.equal(formatNumber(1.25, '0.??'), '1.25');
+  assert.equal(formatNumber(1.5, '0.0??'), '1.5');
 });
 
 test('Excel preview shows AM and PM for 12-hour clocks', () => {
@@ -237,6 +240,14 @@ test('CSV preview ignores quoted separators when the sample ends inside a cell',
   assert.deepEqual(rows[2], ['43', note]);
 });
 
+test('CSV preview keeps a semicolon file when a space sits before a quoted comma', async () => {
+  const csv = 'Name; "a, b, c, d"; "e, f"\nx;y;z\n';
+  assert.equal(guessSep(csv), ';');
+  const rows = populatedPreviewRows(await documentPage('csv', 'notes.csv', Buffer.from(csv), ''));
+  assert.deepEqual(rows[0], ['Name', 'a, b, c, d', 'e, f']);
+  assert.deepEqual(rows[1], ['x', 'y', 'z']);
+});
+
 test('viewer libraries: only the files the viewer pages load', () => {
   assert.ok(libFile('pdfjs/build/pdf.min.mjs'));
   assert.ok(libFile('pdfjs/web/pdf_viewer.css'));
@@ -308,6 +319,20 @@ test('xlsx: hidden rows and columns are left out, as Excel shows the sheet', () 
   assert.ok(html.includes('<tr><th>3</th><td>a3</td><td data-c="2">c3</td>'));
   assert.ok(html.includes('colspan="2"') && !html.includes('colspan="3"'), 'A4:C4 spans the two shown columns');
   assert.ok(html.includes('<td data-c="4"></td><td data-c="5">f6</td>'), 'D6:E6 starts hidden: E6 is a cell of its own');
+});
+
+test('xlsx: built-in date ids of East Asian and Thai Excel show dates, not serial numbers; a written-out format wins', () => {
+  const ids = [31, 57, 58, 72, 56, 76, 62];
+  const buf = zip({
+    'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`,
+    'xl/styles.xml': `<styleSheet><numFmts><numFmt numFmtId="58" formatCode="0.0"/></numFmts><cellXfs><xf numFmtId="0"/>${ids.map((id) => `<xf numFmtId="${id}"/>`).join('')}</cellXfs></styleSheet>`,
+    'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row r="1"><c r="A1" s="1"><v>46023</v></c><c r="B1" s="2"><v>46023</v></c><c r="C1" s="3"><v>46023</v></c><c r="D1" s="4"><v>46023</v></c><c r="E1" s="5"><v>0.75</v></c><c r="F1" s="6"><v>0.5</v></c><c r="G1" s="7"><v>1234.5</v></c></row></sheetData></worksheet>',
+  });
+  const html = xlsxPage('s.xlsx', buf, '');
+  const cells = [...html.matchAll(/<td[^>]*>([^<]+)<\/td>/g)].map((m) => m[1]);
+  // 31 (yyyy"年"m"月"d"日"), 57 (a Japanese era date), 72 (Thai m/d/yy): a date; 58 is written out as 0.0 by the file.
+  assert.deepEqual(cells, ['2026-01-01', '2026-01-01', '46023.0', '2026-01-01', '18:00:00', '12:00', '1,234.50']);
 });
 
 test('pptx: slides in order, placeholders placed by the layout, text sizes, pictures, theme colours', () => {

@@ -75,6 +75,10 @@ import SwiftUI
         plain = [:]
     }
 
+    func openForTests(vault slug: String, token: String = "", key: P256.KeyAgreement.PrivateKey) {
+        opened[slug] = (token, key)
+    }
+
     func value(_ v: PwVault, _ it: PwItem, _ field: String) -> String? {
         let k = "\(v.slug)/\(it.id)/\(field)"
         if let s = plain[k] { return s }
@@ -120,10 +124,23 @@ import SwiftUI
     /// site): only the changed fields go, each sealed here to the vault's key. Shut, only the title, website and folder
     /// change (`values` empty, `card` nil). `card`: the card fields as typed.
     func save(_ api: API?, vault v: PwVault, item: PwItem?, kind: String = "login", title: String, url: String, folder: String? = nil, values: [String: String], card: PwCardValue? = nil) async -> Bool {
-        guard let api, let page else { return false }
+        guard let api else { return false }
+        busy = true
+        defer { busy = false }
+        guard await save(vault: v, item: item, kind: kind, title: title, url: url, folder: folder, values: values, card: card, send: { body in
+            _ = try await api.send("/api/vault/passwords/item", method: "POST", body: body)
+        }) else { return false }
+        await load(api)
+        publishAutoFill()
+        return true
+    }
+
+    func save(vault v: PwVault, item: PwItem?, kind: String = "login", title: String, url: String, folder: String? = nil, values: [String: String], card: PwCardValue? = nil, send: ([String: Any]) async throws -> Void) async -> Bool {
+        guard let page else { return false }
         let id = item?.id ?? PwCrypto.newId()
         let k = item?.kind ?? kind
         var fields: [String: Any] = [:]
+        var nextPlain: [String: String] = [:]
         error = nil
         do {
             for (f, val) in values {
@@ -133,7 +150,7 @@ import SwiftUI
                     let s = try PwCrypto.seal(val, vault: v, person: page.person, item: id, field: f)
                     fields[f] = ["v": s.v, "epk": s.epk, "box": s.box, "kid": s.kid]
                 }
-                plain["\(v.slug)/\(id)/\(f)"] = val
+                nextPlain["\(v.slug)/\(id)/\(f)"] = val
             }
             let wasCard = item.flatMap { value(v, $0, "card") }.flatMap { PwCardValue.parse($0) }
             var body: [String: Any] = ["vault": v.slug, "id": id, "fields": fields]
@@ -144,18 +161,15 @@ import SwiftUI
                 body["fields"] = fields
                 body["last4"] = String(card.number.suffix(4))
                 if let e = card.listExp { body["exp"] = e }
-                plain["\(v.slug)/\(id)/card"] = json
+                nextPlain["\(v.slug)/\(id)/card"] = json
             }
             body["title"] = PwCardValue.title(kind: k, title: title, url: url, username: values["username"] ?? "", card: card, notes: values["notes"] ?? "")
             // A passkey keeps its site (the relying party).
             if k != "passkey", item?.urls.first ?? "" != url { body["urls"] = url.isEmpty ? [] : [url] }
             if item == nil { body["kind"] = kind }
             if let f = folder?.trimmingCharacters(in: .whitespaces), f != (item?.folder ?? "") { body["folder"] = f }
-            busy = true
-            defer { busy = false }
-            _ = try await api.send("/api/vault/passwords/item", method: "POST", body: body)
-            await load(api)
-            publishAutoFill()
+            try await send(body)
+            for (key, val) in nextPlain { plain[key] = val }
             return true
         } catch {
             self.error = error.localizedDescription

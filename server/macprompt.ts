@@ -5,10 +5,10 @@
 // agent's reason stays on the phone's popup.
 import { execFileSync } from 'node:child_process';
 
-export type Lang = 'de' | 'es' | 'en';
+export type Lang = 'de' | 'es' | 'fr' | 'en';
 
 let lang: Lang | null = null;
-/** The computer's language (macOS: the first of AppleLanguages), German, Spanish or English; read once. */
+/** The computer's language (macOS: the first of AppleLanguages), German, Spanish, French or English; read once. */
 export function macLang(): Lang {
   if (lang) return lang;
   let first = '';
@@ -18,7 +18,7 @@ export function macLang(): Lang {
   } catch {
     first = process.env.LANG ?? '';
   }
-  lang = /^de(?:[-_.]|$)/i.test(first) ? 'de' : /^es(?:[-_.]|$)/i.test(first) ? 'es' : 'en';
+  lang = /^de(?:[-_.]|$)/i.test(first) ? 'de' : /^es(?:[-_.]|$)/i.test(first) ? 'es' : /^fr(?:[-_.]|$)/i.test(first) ? 'fr' : 'en';
   return lang;
 }
 export const _setLang = (l: Lang | null) => void (lang = l);
@@ -57,6 +57,7 @@ export function loginLine(o: { sites: string[]; items: { title: string; host: st
   const title =
     l === 'de' ? `Taskdesk: dich bei ${sites} anmelden?`
     : l === 'es' ? `Taskdesk: ¿iniciar sesión en ${sites}?`
+    : l === 'fr' ? `Taskdesk\u00a0: vous connecter à ${sites}\u202f?`
     : `Taskdesk: sign you in to ${sites}?`;
   return {
     title,
@@ -70,10 +71,12 @@ export function cardLine(o: { sites: string[]; amount?: string; card: string; ta
   const once =
     l === 'de' ? (o.submit ? 'Eine Zahlung, Taskdesk drückt auf Bezahlen' : 'Eine Zahlung, der Agent drückt auf Bezahlen')
     : l === 'es' ? (o.submit ? 'Un pago, Taskdesk pulsa pagar' : 'Un pago, el agente pulsa pagar')
+    : l === 'fr' ? (o.submit ? 'Un paiement, Taskdesk clique sur Payer' : 'Un paiement, l’agent clique sur Payer')
     : o.submit ? 'One payment, Taskdesk presses pay' : 'One payment, the agent presses pay';
   const title =
     l === 'de' ? `Taskdesk: ${o.amount ? `${o.amount} ` : ''}auf ${sites} bezahlen?`
     : l === 'es' ? `Taskdesk: ¿pagar ${o.amount ? `${o.amount} ` : ''}en ${sites}?`
+    : l === 'fr' ? `Taskdesk\u00a0: payer ${o.amount ? `${o.amount} ` : ''}sur ${sites}\u202f?`
     : `Taskdesk: pay ${o.amount ? `${o.amount} ` : ''}on ${sites}?`;
   return {
     title,
@@ -87,6 +90,7 @@ export function secretLine(o: { sites: string[]; taskTitle: string; minutes: num
   const title =
     l === 'de' ? `Taskdesk: einen Agenten ${sites} nutzen lassen?`
     : l === 'es' ? `Taskdesk: ¿dejar que un agente use ${sites}?`
+    : l === 'fr' ? `Taskdesk\u00a0: autoriser un agent à utiliser ${sites}\u202f?`
     : `Taskdesk: let an agent use ${sites}?`;
   return { title, info: join([o.taskTitle, duration(o.minutes), o.source]) };
 }
@@ -96,6 +100,7 @@ export function changeLine(o: { lines: string[]; taskTitle: string }, l: Lang = 
   const title =
     l === 'de' ? 'Taskdesk: dein 1Password ändern?'
     : l === 'es' ? 'Taskdesk: ¿cambiar tu 1Password?'
+    : l === 'fr' ? 'Taskdesk\u00a0: modifier votre 1Password\u202f?'
     : 'Taskdesk: change your 1Password?';
   return { title, info: [o.lines.join('\n'), o.taskTitle].filter(Boolean).join('\n') };
 }

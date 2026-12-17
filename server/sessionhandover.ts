@@ -4,6 +4,7 @@
 import type { ChatEvent, Option, Task } from './store.ts';
 import type { StackCard } from './stack.ts';
 import type { ToolCall } from './toolcalls.ts';
+import { EDIT_TOOLS } from './gitplace.ts';
 import { clip } from '../web/imagerefs.ts';
 
 type UserEv = Extract<ChatEvent, { kind: 'user' }>;
@@ -157,17 +158,22 @@ export type TranscriptOpts = {
   maxChars?: number;
   since?: number;
   skip?: Set<string>;
+  /** The job whose scheduled run goes on: the prompt of that run stays whole. */
+  job?: string;
 };
 
 /** Formats a task's chronological conversation for the orchestrator or a new session handover. */
 export function formatTranscript(opts: TranscriptOpts): string {
-  const { task, events, toolCalls, ownerLabel, personName, isPersonMessage, isThinking, maxChars = 14000, since = 0, skip } = opts;
+  const { task, events, toolCalls, ownerLabel, personName, isPersonMessage, isThinking, maxChars = 14000, since = 0, skip, job } = opts;
+  const current = job ? events.findLast((e) => e.kind === 'user' && e.origin?.kind === 'automation' && e.origin.jobId === job) : undefined;
   const lines: string[] = [];
   let goal = -1;
-  let startIdx = 0;
-  let effectiveSince = since;
+  // Nothing from before the last /clear.
+  const cleared = events.findLastIndex((e) => !e.hidden && e.kind === 'activity' && e.act === 'clear');
+  let startIdx = cleared + 1;
+  let effectiveSince = cleared < 0 ? since : Math.max(since, events[cleared].at);
   if (!since) {
-    for (let i = events.length - 1; i >= 0; i--) {
+    for (let i = events.length - 1; i >= startIdx; i--) {
       const e = events[i];
       if (!e.hidden && !skip?.has(e.id) && e.kind === 'compact' && e.summary) {
         startIdx = i + 1;
@@ -191,7 +197,7 @@ export function formatTranscript(opts: TranscriptOpts): string {
     if (ev.at < since || ev.hidden || skip?.has(ev.id)) continue;
     quietUntil(ev.at);
     if (ev.kind === 'user') {
-      const routine = routineInfo(ev, task);
+      const routine = ev === current ? null : routineInfo(ev, task);
       if (routine) {
         if (!seenRoutines.has(routine.key)) {
           seenRoutines.add(routine.key);
@@ -200,7 +206,7 @@ export function formatTranscript(opts: TranscriptOpts): string {
           lines.push(`[scheduled run "${routine.label}" (repeat)]`);
         }
       } else {
-        if (goal < 0 && isPersonMessage(ev)) goal = lines.length;
+        if (ev === current || (goal < 0 && isPersonMessage(ev))) goal = lines.length;
         lines.push(`[${isPersonMessage(ev) ? (ev.person ? personName(ev.person) : ownerLabel) : ev.by}] ${ev.text}`);
       }
     }
@@ -220,7 +226,7 @@ export function formatTranscript(opts: TranscriptOpts): string {
     const firstIn = goal >= 0 && tail(maxChars).includes(lines[goal]);
     out = first && !firstIn ? `${first}\n…\n${tail(maxChars - first.length)}` : `…\n${tail(maxChars)}`;
   }
-  return out;
+  return scrubSecrets(out);
 }
 
 export type HandoverSummaryOpts = {
@@ -235,12 +241,13 @@ export type HandoverSummaryOpts = {
 /** Fixed, non-truncated handover summary block that is never cut even when the transcript exceeds HANDOVER_CHARS. */
 export function handoverSummary(opts: HandoverSummaryOpts): string {
   const { task, events, ownerLabel, personName, isPersonMessage, skip } = opts;
-  const visible = events.filter((e) => !e.hidden && !skip?.has(e.id));
+  const cleared = events.findLastIndex((e) => !e.hidden && e.kind === 'activity' && e.act === 'clear');
+  const visible = events.slice(cleared + 1).filter((e) => !e.hidden && !skip?.has(e.id));
   const sections: string[] = [];
 
   // 1. Chat goal / title / brief / bot folder
   const personMsgs = visible.filter((e): e is UserEv => e.kind === 'user' && isPersonMessage(e));
-  const firstGoal = personMsgs[0]?.text?.trim() || task.prompt?.trim() || '';
+  const firstGoal = personMsgs[0]?.text?.trim() || (cleared < 0 ? task.prompt?.trim() : '') || '';
   const headerLines = [`Title: ${task.title}`];
   if (firstGoal) headerLines.push(`Goal: ${firstGoal}`);
   if (task.brief?.trim()) headerLines.push(`Brief: ${task.brief.trim()}`);
@@ -262,15 +269,15 @@ export function handoverSummary(opts: HandoverSummaryOpts): string {
     sections.push(`Running subagents:\n${subLines.join('\n')}`);
   }
 
-  // 4. Changed files (tracked from tool events)
+  // 4. Changed files (successful edit tool events only; tool events may carry `file` for reads or failed edits)
   const fileStats = new Map<string, { added: number; removed: number }>();
   for (const e of visible) {
-    if (e.kind === 'tool' && e.file) {
-      const prev = fileStats.get(e.file) ?? { added: 0, removed: 0 };
-      prev.added += e.added ?? 0;
-      prev.removed += e.removed ?? 0;
-      fileStats.set(e.file, prev);
-    }
+    if (e.kind !== 'tool' || !e.file || e.isError || e.status === 'failed') continue;
+    if (!EDIT_TOOLS.has(e.name) && e.added === undefined && e.removed === undefined) continue;
+    const prev = fileStats.get(e.file) ?? { added: 0, removed: 0 };
+    prev.added += e.added ?? 0;
+    prev.removed += e.removed ?? 0;
+    fileStats.set(e.file, prev);
   }
   if (fileStats.size) {
     const fileLines = [...fileStats.entries()].map(([f, st]) => {
@@ -308,7 +315,7 @@ export function handoverSummary(opts: HandoverSummaryOpts): string {
     sections.push(`Last ${lastAssistant.length} assistant message(s) verbatim:\n${asstLines.join('\n')}`);
   }
 
-  return `--- Handover summary (always complete, never truncated) ---\n${sections.join('\n\n')}\n--- End handover summary ---`;
+  return scrubSecrets(`--- Handover summary (always complete, never truncated) ---\n${sections.join('\n\n')}\n--- End handover summary ---`);
 }
 
 /** Explicit instructions for a new session taking over after a model/provider/place/owner switch. */

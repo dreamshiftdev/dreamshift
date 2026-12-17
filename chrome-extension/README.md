@@ -14,7 +14,12 @@ agent (browser_mac) -> chrome-devtools-mcp -> Taskdesk server (/chromebridge) <-
 1. Open Taskdesk **Settings › Agent browser** and click **Add to Chrome** in the **Your Chrome** row (or install
    "Taskdesk" from the Chrome Web Store).
 2. Click **Connect** in the same row. Chrome opens the extension's confirm page: "Allow agents on <your Taskdesk> to see
-   and control your Chrome tabs?". Click **Connect** there.
+   and control your Chrome tabs?". Click **Connect** there. The page says **Connected** only once Taskdesk accepted the
+   extension's own connection (the background worker's WebSocket, through the desktop app's relay: the challenge
+   answered); until then it shows **Connecting…**, and after 15 seconds **Not connected yet** with the reason.
+   - Chrome 142 and newer ask before an extension page may reach `127.0.0.1` (**Local network access**) and report a
+     block only as "Failed to fetch". The page then says so and opens Chrome's settings for Taskdesk, where Local
+     network access is set to **Allow**.
    - No tab opened (another browser, another computer)? Click the Taskdesk button in Chrome's toolbar and paste the
      connect code from the row's menu (**Copy connect code**).
 3. Done: the toolbar button shows "Connected to <host>", how many tabs agents can see and which chats use one.

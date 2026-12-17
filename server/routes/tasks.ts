@@ -18,7 +18,7 @@ import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, repor
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
 import { expandHome, json, jsonCached, jsonCachedBy, jsonVersioned, readBody, route } from './router.ts';
-import { archiveCounts, archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
+import { archiveCounts, archivePage, archiveQuery, forPhone, listOf, phoneTask, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
@@ -216,7 +216,7 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
     if (then.askId) patchEvent(task.id, then.askId, { answered: true });
     return { newTaskId: twin.id };
   }
-  const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: title || then.reply.split('\n')[0].slice(0, 80), place: task.place, parentTaskId: task.id, ...(routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, task.owner) });
+  const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: title || clip(then.reply.split('\n')[0], 80), place: task.place, parentTaskId: task.id, ...(routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, task.owner) });
   // No turn now: it waits in Later, and when it is due its first message starts the session (fireReminders).
   updateTask(next.id, { status: 'input', pending: null, remindAt: until, remindThen: { reply: prompt, ...(ctx.person ? { by: ctx.person } : {}) } });
   if (then.askId) patchEvent(task.id, then.askId, { answered: true });
@@ -990,6 +990,12 @@ export function register(router: Router) {
         // An agent's list depends on what it may read: built each time. A person's is the same for all their windows
         // until a task changes (store.ts tasksVersion).
         if (ctx.actor.kind === 'agent') return jsonCached(req, res, listOf(listFor(ctx), url).map(slimTask));
+        if (forPhone(url)) {
+          return jsonCachedBy(req, res, `phone|${ctx.person ?? ''}|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => {
+            const now = Date.now();
+            return listOf(listFor(ctx), url).map((t) => phoneTask(t, now));
+          });
+        }
         return jsonCachedBy(req, res, `web|${ctx.person ?? ''}|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => listOf(listFor(ctx), url).map(slimTask));
       }
       if (method === 'POST') {
@@ -1490,9 +1496,8 @@ export function register(router: Router) {
             void sendAs(ctx, task.id, ex.text, 'wait', undefined, ex.note);
             return json(res, 200, { ok: true });
           }
-          if (asked.existing) return json(res, 200, { ok: true, question: asked.question });
           if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
-          void send(task.id, asked.chat, 'wait', 'person', undefined, { person: actorPerson(ctx) ?? null, explain: asked.note, cardQ: asked.ref });
+          if (!asked.existing) void send(task.id, asked.chat, 'wait', 'person', undefined, { person: actorPerson(ctx) ?? null, explain: asked.note, cardQ: asked.ref });
           const stackSnap = action === 'stack-ask' ? stackSnapshotOf(task.id, String(body.stack ?? '')) : undefined;
           return json(res, 200, { ok: true, question: asked.question, ...(stackSnap ? { stack: stackSnap } : {}) });
         }
@@ -1756,7 +1761,7 @@ export function register(router: Router) {
           if (isRunning(task.id)) return json(res, 409, { error: 'The agent is working: clear the conversation when it is done.' });
           if (!task.sessionId) return json(res, 200, { ok: true, already: true });
           updateTask(task.id, { sessionId: null, lastUuid: null, resumeAt: null, contextUsed: undefined, reportedContext: undefined });
-          activity(task.id, 'provider', 'Conversation cleared: the next message starts a new session', { by: byOf(ctx, task.id) });
+          activity(task.id, 'clear', 'Conversation cleared: the next message starts a new session', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
         if (action === 'compact') {
@@ -1851,6 +1856,10 @@ export function register(router: Router) {
           const status = stopped ? 'input' : body.status as Task['status'];
           const pending = stopped ? 'stopped' : PENDINGS.includes(String(body.pending)) ? (body.pending as Task['pending']) : null;
           const remindAt = Number.isFinite(Number(body.remindAt)) && Number(body.remindAt) > Date.now() ? Number(body.remindAt) : null;
+          const rawThen = body.remindThen && typeof body.remindThen === 'object' ? (body.remindThen as { reply?: unknown; askId?: unknown }) : null;
+          const remindThen = remindAt !== null && rawThen && typeof rawThen.reply === 'string' && rawThen.reply
+            ? { reply: rawThen.reply, ...(typeof rawThen.askId === 'string' && rawThen.askId ? { askId: rawThen.askId } : {}) }
+            : null;
           // The state before the undo, read before updateTask changes the task.
           const was = { status: task.status, remindAt: task.remindAt };
           const now = Date.now();
@@ -1859,7 +1868,7 @@ export function register(router: Router) {
           const back = (body.jobs === true ? (task.endedJobs ?? []) : [])
             .filter((j) => !set.some((x) => (goalIds.has(j.id) ? x.id === j.id : !goalIds.has(x.id) && normalizeCron(x.cron) === normalizeCron(j.cron))))
             .map((j) => (j.nextRunAt > now ? j : { ...j, nextRunAt: nextCron(j.cron, now, jobZone(task, j)) ?? j.nextRunAt }));
-          updateTask(task.id, { status, pending, remindAt, ...(back.length ? { workflow: { jobs: [...set, ...back] } } : {}), ...(body.jobs === true ? { endedJobs: null } : {}) });
+          updateTask(task.id, { status, pending, remindAt, remindThen, ...(back.length ? { workflow: { jobs: [...set, ...back] } } : {}), ...(body.jobs === true ? { endedJobs: null } : {}) });
           if (body.status === 'archived' && was.status !== 'archived') archiveSideChats(task);
           if (was.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
           else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
@@ -1955,12 +1964,10 @@ export function register(router: Router) {
           const wantLevel = byAgent && bot.level > (task.bot?.level ?? 1) ? bot.level : null;
           if (wantLevel !== null) bot.level = task.bot?.level ?? 1;
           // A higher budget from an agent is only a proposal: the budget stays and the person gets a card (answerProposal).
+          // The proposal is made after the checks below, so a rejected change leaves no budget card behind.
           let budgetAsk: string | null = null;
-          if (byAgent && raisesBudget(task.bot, bot)) {
-            const want = bot.budget;
-            bot.budget = task.bot?.budget ?? 0;
-            budgetAsk = proposeBudget(task, bot, want, typeof body.why === 'string' ? body.why.trim().slice(0, 400) : '');
-          }
+          const want = byAgent && raisesBudget(task.bot, bot) ? bot.budget : null;
+          if (want !== null) bot.budget = task.bot?.budget ?? 0;
           const peopleError = normalizeBotPeople(bot, task.owner);
           if (peopleError) return json(res, 400, { error: peopleError });
           const was = task.bot;
@@ -1974,6 +1981,8 @@ export function register(router: Router) {
             Object.assign(bot, change.fields);
             jobs = change.jobs;
           }
+          // Only after every check above passed: a rejected Bot change leaves no budget card behind.
+          if (want !== null) budgetAsk = proposeBudget(task, bot, want, typeof body.why === 'string' ? body.why.trim().slice(0, 400) : '');
           // Someone who left the team: the Bot's access to their protected connectors ends now.
           dropStaleGrants({ ...task, bot });
           const workflow = jobs && (body.goal !== undefined || jobs.some((j) => !j.fresh))
@@ -2360,7 +2369,7 @@ async function githubTask(ctx: Ctx, report: Report, from: Task | null | undefine
   // An approved draft (offerDraft): the agent posts exactly that text; `note` is the person's addition at Send.
   const draft = stored?.draft;
   const prompt = githubReportPrompt({ n: userName(owner ?? null) || 'The person', repo: reportRepo(), kind: report.kind, note: draft ? note : (report.text ?? ''), report: json.length > 20_000 ? `${json.slice(0, 20_000)}\n…` : json, fromTask: from?.id, ...(draft ? { approved: draft } : {}) });
-  const title = `${report.kind === 'idea' ? 'Idea' : 'Bug'} on GitHub: ${(draft?.title || report.text || report.summary || 'Taskdesk error').split('\n')[0].slice(0, 60)}`;
+  const title = `${report.kind === 'idea' ? 'Idea' : 'Bug'} on GitHub: ${clip((draft?.title || report.text || report.summary || 'Taskdesk error').split('\n')[0], 60)}`;
   const next = createTask({ prompt, cwd: projectsRoot(home), provider: want, model, title, ...(from ? { parentTaskId: from.id } : {}), ...origin(ctx, owner) });
   void sendAs(ctx, next.id, prompt, 'continue');
   if (from) activity(next.id, 'report', 'Started from', { ref: refOf(from.id) });
@@ -2407,7 +2416,7 @@ export async function startTaskFromWebhook(
     cwd,
     provider,
     model,
-    ...(opts.title ? { title: opts.title.slice(0, 90) } : {}),
+    ...(opts.title ? { title: clip(opts.title, 90) } : {}),
     ...(auto ? { route: { pick: 'pending' } as const } : {}),
     ...(place !== 'mac' ? { place } : {}),
     ...origin(ctx),

@@ -392,6 +392,13 @@ test('vault ids drop accents instead of splitting the word', async () => {
   assert.equal(slugOf('Acme (Freigabe)'), 'acme-freigabe');
 });
 
+test('a vault whose name only gives the same id is another vault, not the same one set up again', async () => {
+  const { slugOf, sameVaultName } = await import('./onepass.ts');
+  assert.equal(slugOf('Личное'), slugOf('Работа'));
+  assert.equal(sameVaultName('Личное', 'Работа'), false);
+  assert.equal(sameVaultName('Privat', ' privat '), true);
+});
+
 // ---------- what is shown is what is signed (review of #367, 28.11.) ----------
 
 const restoreMac = () => {

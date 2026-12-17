@@ -277,7 +277,9 @@ function checkPing(execFile = require('node:child_process').execFile, platform =
   return timeout(
     new Promise((resolve) => {
       try {
-        execFile(cmd, args, { timeout: TIMEOUT_MS, windowsHide: true }, (err) => resolve(!err));
+        // Windows' ping also exits 0 when a router or this computer answers "Destination host unreachable" (no internet
+        // behind the Wi-Fi): only an echo reply of the address has TTL= (in every language).
+        execFile(cmd, args, { timeout: TIMEOUT_MS, windowsHide: true }, (err, stdout) => resolve(!err && (platform !== 'win32' || /TTL=/i.test(String(stdout || '')))));
       } catch {
         resolve(null);
       }

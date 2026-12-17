@@ -805,6 +805,16 @@ test('a failed approval on the phone is not a denial: the agent learns why and m
   assert.equal(b.state.fills.length, 0);
 });
 
+test('a failed approval marked non-retryable is hidden and refused by retryLogin', async () => {
+  await setup();
+  const q = sl.requestLogin({ person: 'alice', taskId: 't32', taskTitle: 'x', reason: 'bank', site: 'mybank.de', host: 'banking.mybank.de', vaults: ['privat-auf-anfrage'], item: { vault: 'privat-auf-anfrage', id: ids.bank, title: 'Bank' } });
+  const failed = sl.failLogin('alice', q.grant.id, '1Password: item is not in an active state');
+  assert.equal(failed.retry, false);
+  assert.equal(_failedApprovals('alice').some((r) => r.id === failed.id), false, 'not offered in the failed list');
+  assert.throws(() => sl.retryLogin('alice', failed.id), /cannot be tried again/);
+  assert.equal(sl.loginGrantsOf('alice').filter((x) => x.retryOf === failed.id).length, 0);
+});
+
 test('a 1Password rate limit pauses the vault: login_fill and card_fill say so at once and ask nobody', async () => {
   await setup();
   const b = browser('https://admin.example.com/');

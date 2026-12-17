@@ -912,6 +912,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** Saves one shared or picked file on the Taskdesk; its path goes into the message. */
     private suspend fun upload(api: Api, uri: Uri): String {
+        FileNames.serverPath(uri)?.let { return it }
         val cr = ctx.contentResolver
         val name = FileNames.of(ctx, uri)
         val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cr.openInputStream(uri)?.use { it.readBytes() } }
@@ -1812,7 +1813,12 @@ class Store(app: Application) : AndroidViewModel(app) {
             }
             if (!ok || p != pairing.value) return@launch
             val chat = next ?: return@launch
-            chat.text?.let { Drafts.set(getApplication(), chat.newTaskId, it) }
+            chat.text?.let {
+                // The new chat takes the files out of its draft when it opens (ChatScreen).
+                val back = QueuedEdit.restore(it, emptyList(), "")
+                Drafts.set(getApplication(), chat.newTaskId, back.text + back.files)
+                Drafts.setQuote(getApplication(), chat.newTaskId, back.quote?.let { q -> Drafts.SavedQuote(q.who, q.excerpt) })
+            }
             created?.let { includeTask(it) }
             if (openTask.value == id) open(chat.newTaskId)
         }

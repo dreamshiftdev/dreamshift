@@ -225,6 +225,10 @@ test('re2SafePattern and engineSafeSchema drop Perl-only regexes (Canva lookahea
   assert.equal(re2SafePattern('(foo)\\1'), false);
   assert.equal(re2SafePattern('a++'), false);
   assert.equal(re2SafePattern('a*+'), false);
+  // Other Perl/ECMA forms Go's RE2 parser rejects must also drop the pattern from tool schemas.
+  for (const bad of ['(?P=name)', '(?#comment)a', '(?|a|b)', '\\Z', '\\G', '\\k<name>', '\\K', '\\C', '\\R', '\\X', '[a', 'a\\']) assert.equal(re2SafePattern(bad), false, bad);
+  assert.equal(re2SafePattern('(?P<word>[a-z]+)'), true);
+  assert.equal(re2SafePattern('(?i:abc)'), true);
   // Resend's RFC-style email pattern has `+` and `?` inside `[...]`: valid RE2 and must stay.
   const resendEmail = "^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$";
   assert.equal(re2SafePattern(resendEmail), true);

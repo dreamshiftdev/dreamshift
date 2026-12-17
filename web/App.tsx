@@ -2,7 +2,7 @@ import { PHONE_QUERY, useMedia } from "./useMedia.ts";
 import { BotDetails, BotTopBento, type BentoViewKind } from "./BotDetails.tsx";
 import type { AskGoal } from "./BotGoal.tsx";
 import { expression } from "./botface.ts";
-import { ariaKeys, keyText, isPanelKey, modKey } from "./keys.ts";
+import { ariaKeys, keyText, isPanelKey, modKey, onlyModKey } from "./keys.ts";
 import { buildBotSidebar, isModHoldEnd, isModHoldKey, jumpDigit, jumpIndexMap, jumpLabel, MOD_HOLD_DELAY_MS, type BotFolderNode } from "./sidejump.ts";
 import { environmentsAction } from "./envaction.ts";
 import { setCustomKeys, type KeyAction } from "./keymap.ts";
@@ -24,9 +24,10 @@ import {
   type Task,
 } from "./api.ts";
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
+import { keepMessage } from "./imagerefs.ts";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
-import { chatOf as storedChat, hasChat, liveEvent, loadedChats, olderOf, partStart, setChat as storeChat, setOlder, updateChat } from "./eventstore.ts";
-import { applyDelta, chatLoadError, chatsToTrim, newerVersion, openChatToLoad, prependPage, reloadOnReconnect, trimChat } from "./chatload.ts";
+import { chatOf as storedChat, endSync, finishSync, hasChat, liveEvent, loadedChats, olderOf, setChat as storeChat, setOlder, startSync, updateChat } from "./eventstore.ts";
+import { chatLoadError, chatsToTrim, newerVersion, openChatToLoad, prependPage, reloadOnReconnect, trimChat } from "./chatload.ts";
 import { CHAT_CAP, CHAT_PAGE, CHAT_TAIL } from "./chattail.ts";
 import { reportError } from "./errors.ts";
 import { OPEN_FIND } from "./find.ts";
@@ -51,7 +52,7 @@ import { SoundPick } from "./SoundPick.tsx";
 import { agentCommandAllowed, agentTarget, openOnRaise } from "./stayput.ts";
 import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { PROJECT_SETTINGS, ProjectPage } from "./ProjectPage.tsx";
-import { type Draft, notStarted, readWaiting, rescueStart, saveWaiting } from "./newdraft.ts";
+import { type Draft, type PendingStart, interruptedStart, notStarted, readWaiting, rescueStart, saveWaiting } from "./newdraft.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { joinSaid, type Dictated } from "./voicetext.ts";
@@ -106,7 +107,7 @@ import { LANGUAGES, getLang, langOf, serverText, setLang, t as tr, useLang, type
 import { setThemePref, themeOf, useThemePref } from "./theme.ts";
 
 // ⌘K's language commands, each written in the language it switches to (i18n-ignore: each language names itself).
-const SWITCH_TO: Record<Lang, string> = { en: "Switch to English", de: "Auf Deutsch umstellen", es: "Cambiar a español" };
+const SWITCH_TO: Record<Lang, string> = { en: "Switch to English", de: "Auf Deutsch umstellen", es: "Cambiar a español", fr: "Passer en français" };
 import { LOAD_MACHINE, LoadPage } from "./Load.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
 import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, ComputerPlacement, YourChrome, PendingComputerNotice, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, useApprovalPrompts, MAC_TASKS, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
@@ -171,7 +172,7 @@ import { appendStream, clearStream } from "./streamstore.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
 import { readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS, type SideRow } from "./sidehide.ts";
-import { canResume, KeptUnsent, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
+import { canResume, canStop, KeptUnsent, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { doneInInbox, stepFromLeft, upNext } from "./inbox.ts";
 
 /**
@@ -608,14 +609,17 @@ export function App() {
     const reload = () => loadEvents(id, id === selectedRef.current, true, partialRef.current.has(id));
     const version = versionsRef.current.get(id);
     if (!version) return reload();
-    api.eventsSince(id, version)
+    // Live events go on meanwhile: eventstore.ts puts the answer in before the ones newer than it.
+    const sync = startSync(id, version);
+    const instead = () => void (endSync(id, sync) && reload());
+    api.eventsSince(id, sync.since)
       .then((d) => {
-        if (!("events" in d)) return reload();
-        updateChat(id, (list) => (list ? applyDelta(list, d, partStart(id)) : list));
+        if (!("events" in d)) return instead();
+        if (!finishSync(id, sync, d)) return;
         if (newerVersion(d.version, versionsRef.current.get(id))) versionsRef.current.set(id, d.version!);
         chatLoadedRef.current(id);
       })
-      .catch(reload);
+      .catch(instead);
   }, [loadEvents]);
   syncChatRef.current = syncChat;
   // The next older page of a chat loaded in part (scrolling up, "Show earlier"); `all`: every page (a jump to a quote
@@ -671,7 +675,7 @@ export function App() {
   useEffect(() => setWaiting((list) => notStarted(list, (id) => serverTasks.some((t) => t.id === id))), [serverTasks]);
   // Starts not through yet (their project and schedule): a reload now puts the draft back under New task, not under a task that
   // may never exist (keepDraft, #2976).
-  const starting = useRef(new Map<string, Pick<Draft, 'project' | 'repeat'>>());
+  const starting = useRef(new Map<string, PendingStart>());
   const takeDraft = useCallback((draft: Draft) => {
     setWaiting((list) => list.filter((d) => d !== draft));
   }, []);
@@ -2068,11 +2072,11 @@ export function App() {
       openOnSelect.current = t.id;
       setSelected(t.id);
       noteSent();
-      starting.current.set(t.id, { project: project ?? null, ...(repeat ? { repeat } : {}) });
+      starting.current.set(t.id, { project, folder, files, repeat });
       // `id`: the start may have gone through (its answer got lost): Start again sends the same id (#2973).
       // With its uploaded files (#2970): the text's "[image #n]" keeps its file.
       const bringBack = async (error?: string, pickedFolder?: string, id?: string) => {
-        const back = text ? await (files ?? Promise.resolve([])).catch(() => []) : [];
+        const back = text ? await (files?.settled ?? Promise.resolve([])).catch(() => []) : [];
         if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, ...(back.length ? { files: back } : {}), ...(repeat ? { repeat } : {}), error, ...(id ? { id } : {}) }]);
         else if (error) flash(error); // Voice only: there are no words to recover.
         setCreating(true);
@@ -2142,11 +2146,7 @@ export function App() {
         remindAt: null,
         archivedAt: undefined,
       };
-      try {
-        localStorage.setItem(`draft:${id}`, ev.text);
-      } catch {
-        // storage blocked
-      }
+      keepMessage(id, ev.text);
       storeChat(id, evs.slice(0, at).filter((e) => !("local" in e && e.local)));
       setSelected(id);
       flash(tr("Forked into a new chat"), { undo: true });
@@ -2886,7 +2886,7 @@ export function App() {
           }
           // Into the loaded chat (rewound or cancelled: out of it, and out of the number keys). Only what shows that chat
           // draws again (web/eventstore.ts).
-          liveEvent(msg.taskId, msg.event);
+          liveEvent(msg.taskId, msg.event, typeof msg.rev === "string" ? msg.rev : undefined);
           // The chat's version moves with its live events (server/store.ts eventsVersion), for the next reconnect's delta.
           if (typeof msg.rev === "string" && hasChat(msg.taskId) && newerVersion(msg.rev, versionsRef.current.get(msg.taskId))) versionsRef.current.set(msg.taskId, msg.rev);
         } else if (msg.type === "secrets") {
@@ -4019,15 +4019,15 @@ export function App() {
   // it; Z puts that back and opens the task where it then is.
   // `what` is one key with {title} (the task's quoted title goes in), e.g. "Archived {title}".
   const remember = useCallback((t: Task, what: string, vars: Record<string, string> = {}, reminder = false, jobs = false) => {
-    const before = { id: t.id, title: t.title, status: t.status, pending: t.pending, remindAt: t.remindAt ?? null, busy: !!t.busy };
+    const before = { id: t.id, title: t.title, status: t.status, pending: t.pending, remindAt: t.remindAt ?? null, remindThen: t.remindThen ?? null, busy: !!t.busy };
     // Working between turns (no turn running): the archive's stop ends that, so Undo brings it back stopped, with
     // Resume, as the service does (routes/tasks.ts restore, #2616).
     if (before.status === "working" && !before.busy) Object.assign(before, { status: "input", pending: "stopped" });
     // A reminder may rename the task for Later (server runner.ts); taking the reminder back takes that name back too.
     record(tr(what, { ...vars, title: quote(t.title) }), async () => {
       if (!tasksRef.current.some((x) => x.id === before.id)) throw new Error(tr("The chat is gone."));
-      const p = mutateRef.current(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt }, () =>
-        api.restore(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, resume: before.busy, ...(jobs ? { jobs } : {}) }),
+      const p = mutateRef.current(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, remindThen: before.remindThen }, () =>
+        api.restore(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, remindThen: before.remindThen, resume: before.busy, ...(jobs ? { jobs } : {}) }),
       );
       const now = tasksRef.current.find((x) => x.id === before.id);
       if (reminder && now && now.title !== before.title) void api.rename(before.id, before.title).catch(() => {});
@@ -4050,7 +4050,7 @@ export function App() {
     const start = starting.current.get(taskId);
     if (start) {
       // A start still on its way (the page goes): under New task, with its id. Written now, the page may not draw again.
-      const d: Draft = { text: t, ...start, id: taskId };
+      const d = interruptedStart(taskId, t, start);
       saveWaiting(rescueStart(readWaiting(), d));
       setWaiting((list) => rescueStart(list, d));
       return;
@@ -4829,6 +4829,17 @@ export function App() {
     if (t) setSide(false);
     setPanel(!panel || besideSettings || side);
   }, [changePanel, panel, besideSettings, side, setPanel]);
+  const openBotGoal = useCallback((goalId: string) => {
+    const t = openTaskRef.current;
+    if (t && panelOpenRef.current) {
+      changePanel(t, hidePanel);
+      setLauncher(false);
+    }
+    if (t) setSide(false);
+    setSettings(null);
+    setBotInitialView({ view: "goal", param: goalId, nonce: Date.now() });
+    setPanel(true);
+  }, [changePanel, setPanel]);
   // The agent's `ui` panel action: the open task's Details tab on or off.
   const uiPanelRef = useRef((show: boolean) => void show);
   uiPanelRef.current = (show: boolean) => {
@@ -5157,7 +5168,7 @@ export function App() {
         label: tr("Stop the agent"),
         group: "This chat",
         keys: "X",
-        when: !!task?.busy,
+        when: !!task && canStop(task),
         run: () => task && void stopTask(task),
       },
       {
@@ -6763,8 +6774,9 @@ export function App() {
         setPalette((p) => !p);
         return;
       }
-      // ⌘F (Ctrl+F): find in the open task's chat. Without an open task the key does nothing of ours.
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && selectedRef.current) {
+      // ⌘F (Ctrl+F): find in the open task's chat. Without an open task the key does nothing of ours. ⌃⌘F stays the
+      // Mac's full screen (`onlyModKey`).
+      if (onlyModKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && selectedRef.current) {
         e.preventDefault();
         window.dispatchEvent(new Event(OPEN_FIND));
         return;
@@ -6997,7 +7009,7 @@ export function App() {
       else if (sk === "O" && mp) act(toggleOnlyMine);
       else if (k === "o" && mp && !onlyMine) act(() => setWho((w) => nextWho(w)));
       else if (k === "i" && task && task.status !== "archived" && !task.channel && !sideKeys) act(() => void setPinned(task, !isPinned(task, pinWho())));
-      else if (k === "x" && kt?.busy)
+      else if (k === "x" && kt && canStop(kt))
         act(() => void stopTask(kt));
       else if (k === "x" && kt && canResume(kt))
         act(() => void resumeTask(kt));
@@ -7288,7 +7300,8 @@ export function App() {
             </SetGroup>
   );
   const updateSettings = (
-            <SetAdvanced groups title={tr("Update settings")}>
+            <div className="set-adv-groups" role="group" aria-label={tr("Update settings")}>
+              {updatesGroup}
             {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} onNow={updateServerNow} busy={updBusy} desktop={desktopChannel} onMatch={matchDesktop} />}
             {!server && localVersion?.channel && (
               <SetGroup title={tr("This computer")}>
@@ -7332,7 +7345,7 @@ export function App() {
                 ))}
               </SetGroup>
             )}
-            </SetAdvanced>
+            </div>
   );
   // Your computer › This computer: its power.
   const thisComputer = !server && (
@@ -7434,7 +7447,7 @@ export function App() {
             <SetTitle title={tr("App")} />
             <SetGroup>
               <SetRow label={tr("Language")}>
-                <Segmented as="span" label={tr("Language")} value={lang} options={[{ value: "en", label: "English" }, { value: "de", label: "Deutsch" }, { value: "es", label: "Español" }]} onChange={(v) => changeLanguage(v as Lang)} /> {/* i18n-ignore: each language names itself */}
+                <Segmented as="span" label={tr("Language")} value={lang} options={[{ value: "en", label: "English" }, { value: "de", label: "Deutsch" }, { value: "es", label: "Español" }, { value: "fr", label: "Français" }]} onChange={(v) => changeLanguage(v as Lang)} /> {/* i18n-ignore: each language names itself */}
               </SetRow>
               <SetRow label={tr("Appearance")} tip={tr("Light, dark, or the look of your system; this device")}>
                 <Segmented as="span" label={tr("Appearance")} value={themeChoice} options={[{ value: "system", label: tr("System") }, { value: "light", label: tr("Light") }, { value: "dark", label: tr("Dark") }]} onChange={(v) => setThemePref(themeOf(v))} />
@@ -7550,7 +7563,6 @@ export function App() {
         return (
           <>
             <SetTitle title={tr("Maintenance")} />
-            {updatesGroup}
             {updateSettings}
             {care === null && (
               <SetGroup title={tr("Automatic repairs")}>
@@ -7875,6 +7887,7 @@ export function App() {
       key={task.id}
       task={botTask ?? task}
       onBotDetails={botId ? togglePanel : undefined}
+      onOpenBotGoal={botId ? openBotGoal : undefined}
       botDetailsExpanded={!!botId && (wideDetails ? detailsShown : panel)}
       setupSession={setupTaskOpen}
       events={events[task.id]}
@@ -8755,7 +8768,7 @@ export function App() {
                       onPointerCancel: stopBotPointer,
                       label: (
                         <>
-                          <BotFace face="g:smile" size={28} mascot rowHover />
+                          <BotFace face="g:smile" size={16} mascot rowHover />
                           {tr("Bots")}
                         </>
                       ),
@@ -9255,7 +9268,7 @@ export function App() {
         {phone && (
           <nav className="phone-tabs" aria-label={tr("Environments")}>
             <button type="button" className={phoneTab === "tasks" ? "on" : ""} onClick={() => setPhoneTab("tasks")}>
-              <span className="pt-icon">
+              <span className="pt-icon pt-chat">
                 <I.message />
                 {byTab.input.length > 0 && <Count className="pt-badge">{byTab.input.length}</Count>}
               </span>
@@ -9271,8 +9284,8 @@ export function App() {
                 onPointerLeave={stopBotPointer}
                 onPointerCancel={stopBotPointer}
               >
-                <span className="pt-icon">
-                  <BotFace face="g:smile" size={26} mascot rowHover />
+                <span className="pt-icon pt-chat">
+                  <BotFace face="g:smile" mascot rowHover />
                   {loaded && botsNeedCount > 0 && <Count className="pt-badge">{botsNeedCount}</Count>}
                 </span>
                 {tr("Bots")}

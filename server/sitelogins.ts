@@ -29,7 +29,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
 import { registrable } from './loginfill.ts';
-import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, type OpRunner, runOp, slugOf } from './onepass.ts';
+import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, type OpRunner, runOp, sameVaultName, slugOf } from './onepass.ts';
 import { type ManagerId, ITEM_ID, isManagerId, managerFor, managerOfToken } from './pwmanagers.ts';
 import { type Sealed, isMacKeyText, isSealed, keyCode } from './sealed.ts';
 import { checkSigned } from './macguardsig.ts';
@@ -602,7 +602,7 @@ export function putVault(person: string, input: { /** Taskdesk's own vaults (pws
   const c = cfgOf(person);
   const had = c.vaults.find((x) => x.slug === slug);
   // Another vault whose name gives the same id (every name in Cyrillic, Japanese, … gives "vault"): never replace it.
-  if (had && had.manager !== 'taskdesk' && input.manager !== 'taskdesk' && had.name.toLowerCase() !== name.toLowerCase()) throw new Error(`"${had.name}" is set up already with the same id as "${name}" (${slug}). Rename one of them in your password manager, or remove "${had.name}" first (POST /api/site-logins/remove).`);
+  if (had && had.manager !== 'taskdesk' && input.manager !== 'taskdesk' && !sameVaultName(had.name, name)) throw new Error(`"${had.name}" is set up already with the same id as "${name}" (${slug}). Rename one of them in your password manager, or remove "${had.name}" first (POST /api/site-logins/remove).`);
   // Set up again by the person: no longer removed.
   if (c.removed?.[slug] !== undefined) delete c.removed[slug];
   if (had && had.tier !== tier) throw new Error(`${had.name} is ${had.tier === 'free' ? 'free' : 'on request'} now. To change its tier, remove it first (POST /api/site-logins/remove), then set it up again.`);
@@ -1749,6 +1749,7 @@ export function retryLogin(person: string, grantId: string, now = Date.now()): L
   if (g.state !== 'ended' || g.endedBy !== 'error' || now - (g.decidedAt ?? g.createdAt) > RETRY_MS) throw new Error('This request cannot be tried again: the agent asks again if it still needs it.');
   const paused = pausedNote(person, g.vaults, now);
   if (paused) throw new Error(paused);
+  if (g.retry === false) throw new Error('This request cannot be tried again: the agent asks again if it still needs it.');
   const open = load().grants.find((x) => x.retryOf === g.id && (x.state === 'pending' || x.state === 'approving'));
   if (open) return open;
   const copy: LoginGrant = {

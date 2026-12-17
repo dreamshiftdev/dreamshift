@@ -204,6 +204,11 @@ export function proposalButtons<O extends { label: string; more?: boolean }>(opt
   return { main: decline ? shown.slice(0, -1) : shown, decline, more };
 }
 
+/** One answer for several picked options: each option's reply as a list. */
+export function combineReplies(replies: string[]): string {
+  return replies.length === 1 ? replies[0] : `I pick several of the options:\n${replies.map((r) => `- ${r}`).join('\n')}`;
+}
+
 /** The message a pick with a note becomes (same as withNote in server/asks.ts): the reply, then the note. */
 export function withNote(reply: string, note: string | undefined): string {
   const n = note?.trim() ?? '';

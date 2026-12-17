@@ -203,7 +203,7 @@ export function SiteLoginRequests({ taskId, prompts }: { taskId?: string; prompt
         <div className="login-request" key={r.id}>
           <span className="login-request-main">
             {head(r.id, failedTitle(r), (
-              <IconButton size="sm" className="login-request-x" label={tr("Hide")} tip={tr("Hide this failed request")} onClick={() => setHiddenFailed((prev) => new Set(prev).add(r.id))}>
+              <IconButton size="sm" className="login-request-x" label={tr("Hide")} tip={tr("Hide this failed request")} onClick={() => (prompts ? prompts.putOff(r.id) : setHiddenFailed((prev) => new Set(prev).add(r.id)))}>
                 <I.close />
               </IconButton>
             ))}

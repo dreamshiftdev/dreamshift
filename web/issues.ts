@@ -159,6 +159,13 @@ export function addFieldsFor(target: AddTarget, me: string): { status: IssueStat
   return { status: 'todo', assignee: target.who };
 }
 
+/** The new to-do a column's or section's + sends: all its target sets. A group section's own group goes before the group
+ *  filter (`filter`: a group's id, "all" or "none"), like on the phone apps. */
+export function addBodyFor(title: string, target: AddTarget, me: string, filter: string) {
+  const { startAgent: _, ...fields } = addFieldsFor(target, me);
+  return { title, tidy: true, ...(filter !== 'all' && filter !== 'none' ? { group: filter } : {}), ...fields };
+}
+
 /** The order inside a lane: urgent first by priority (none last), then the manual order (smaller first), newest first. */
 export function byPriority<T extends { priority: number; order?: number; at: number }>(a: T, b: T): number {
   const p = (x: T) => (x.priority === 0 ? 5 : x.priority);

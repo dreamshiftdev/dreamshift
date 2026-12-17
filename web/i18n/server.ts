@@ -10,11 +10,14 @@ import { DE } from './de.ts';
 import { DE_SERVER } from './de/server.ts';
 import { ES } from './es.ts';
 import { ES_SERVER } from './es/server.ts';
+import { FR } from './fr.ts';
+import { FR_SERVER } from './fr/server.ts';
 
-type Lang = 'en' | 'de' | 'es';
+type Lang = 'en' | 'de' | 'es' | 'fr';
 const SERVER_DICTS: Record<Exclude<Lang, 'en'>, { server: Record<string, string>; ui: Record<string, string> }> = {
   de: { server: DE_SERVER, ui: DE },
   es: { server: ES_SERVER, ui: ES },
+  fr: { server: FR_SERVER, ui: FR },
 };
 
 /** The placeholders whose value is itself a server text (or a list of them, "a, b"), translated again. A place can be
@@ -33,16 +36,23 @@ export const DEVICE_WORDS: Record<Lang, { computer: string; windows: string; lin
   en: { computer: 'computer', windows: 'Windows PC', linux: 'Linux computer', android: 'Android phone', iphone: 'iPhone', ipad: 'iPad', your: 'Your' },
   de: { computer: 'Computer', windows: 'Windows-PC', linux: 'Linux-Computer', android: 'Android-Handy', iphone: 'iPhone', ipad: 'iPad', your: 'Dein' },
   es: { computer: 'ordenador', windows: 'PC con Windows', linux: 'ordenador Linux', android: 'móvil Android', iphone: 'iPhone', ipad: 'iPad', your: 'Tu' },
+  fr: { computer: 'ordinateur', windows: 'PC Windows', linux: 'ordinateur Linux', android: 'téléphone Android', iphone: 'iPhone', ipad: 'iPad', your: 'Votre' },
 };
 
-/** A place named for its owner in English ("Max's server", "Alex's MacBook Pro", "Bea's Windows PC (2)") in German or Spanish; null for any other text. */
+/** A place named for its owner in English ("Max's server", "Alex's MacBook Pro", "Bea's Windows PC (2)") in German, Spanish or French; null for any other text. */
 function ownedPlace(s: string, lang: Exclude<Lang, 'en'>): string | null {
   const m = /^(.+?)'s (.+?)( \(\d+\))?$/s.exec(s);
   if (!m) return null;
   const word = (Object.keys(DEVICE_WORDS.en) as (keyof (typeof DEVICE_WORDS)['en'])[]).find((k) => DEVICE_WORDS.en[k] === m[2]);
   if (lang === 'es') {
-    const model = m[2] === 'server' ? 'Servidor' : word ? DEVICE_WORDS.es[word] : m[2];
-    return `${model.charAt(0).toUpperCase()}${model.slice(1)} de ${m[1]}${m[3] ?? ''}`;
+    const base = m[2] === 'server' ? 'servidor' : word ? DEVICE_WORDS.es[word] : m[2];
+    const model = /^[a-zà-öø-ÿ][a-zà-öø-ÿ]/.test(base) ? base.charAt(0).toUpperCase() + base.slice(1) : base;
+    return `${model} de ${m[1]}${m[3] ?? ''}`;
+  }
+  if (lang === 'fr') {
+    const model = m[2] === 'server' ? 'Serveur' : word ? DEVICE_WORDS.fr[word] : m[2];
+    const ofFr = /^[aeiouyhàâéèêëîïôöùûü]/i.test(m[1]) ? `d’${m[1]}` : `de ${m[1]}`;
+    return `${model} ${ofFr}${m[3] ?? ''}`;
   }
   const model = m[2] === 'server' ? 'Server' : word ? DEVICE_WORDS.de[word] : m[2];
   return `${possessive(m[1], 'de')} ${model}${m[3] ?? ''}`;
@@ -98,6 +108,7 @@ function deep(lang: Exclude<Lang, 'en'>, dict: Record<string, string>, ui: Recor
 const caches: Record<Exclude<Lang, 'en'>, Map<string, string>> = {
   de: new Map<string, string>(),
   es: new Map<string, string>(),
+  fr: new Map<string, string>(),
 };
 
 function translateIn(lang: Exclude<Lang, 'en'>, dict: Record<string, string>, ui: Record<string, string>, s: string, depth: number, nested: boolean): string | null {

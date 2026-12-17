@@ -6,13 +6,13 @@ import { caps, isServer, publicHosts } from '../mode.ts';
 import { applyBrowserNetwork, browserRoutes, browserStatus, hasProfile, importInto, issueTicket, ownedProfile, sensitiveStatus, setBrowserRoute, setSensitive } from '../browser.ts';
 import { getConf as macBrowserConf, listSites, macBrowserStatus, openChrome, preview as previewLogin, saveConf as saveMacBrowser, sendTarget, sendToServer, startShare, stopShare } from '../macbrowser.ts';
 import { NO_RELAY_TEXT, PHONE_NO_RELAY_TEXT, RELAY_HEADER, bridgeUrlFor, phoneBridgeUrl, chromeBridgeOnline, chromeStoreId, chromeStoreUrl, isRelayUrl, pairOffer, pairedStoreId, chromeBridgeStatus, extensionExtra, extensionFiles, extensionZip, getOrCreateBridgeToken, listChromeTabs, reloadBridgeExtension, rotateBridgeToken, shareChromeTab, unshareChromeTab } from '../chromebridge.ts';
-import { extFeatureOn, notInStoreText, refreshStoreVersion, storeChannel, storeVersion } from '../chromestore.ts';
+import { extFeatureOn, notInStoreText, refreshStoreVersion, storeChannel, storeChecked, storeVersion } from '../chromestore.ts';
 import { getTask } from '../store.ts';
 import { serverUpdate } from '../serverupdate.ts';
 import { can, isAdmin } from '../authz.ts';
 import { homeIpStatus, markHomeIpReady, parseUpstream, removeUpstream, saveUpstream, setAlways, testUpstream } from '../homeip.ts';
 import { userName } from '../settings.ts';
-import { type MacBrowserOp, computerChromePort, installChromeOnMac, macBrowserOnMac, macStatus, openChromeStoreOnMac, pairedComputers } from '../macchannel.ts';
+import { type MacBrowserOp, computerChromePort, installChromeOnMac, macBrowserOnMac, macStatus, macStatusOf, openChromeStoreOnMac, pairedComputers } from '../macchannel.ts';
 import { viaPhoneListener } from './webhooks.ts';
 import { framable } from '../framecheck.ts';
 
@@ -136,11 +136,15 @@ export function register(router: Router) {
         return { channel, id: chromeStoreId(channel) };
       };
       if (method === 'GET' && parts.length === 2) {
-        void refreshStore(); // the status shows the last answer; never waits for the store
+        // The status shows the last answer and does not wait for the store, except for the first answer after a start:
+        // before it the beta item counts as not live, so Settings would link the stable item and Connect (which waits)
+        // a moment later target the beta one (issue #4672). The check gives up after 4 s.
+        if (storeChecked(chromeStoreId('stable')) && storeChecked(chromeStoreId('beta'))) void refreshStore();
+        else await refreshStore();
         const s = store();
         // The default paired computer, where the phone app's Open on my computer opens the Web Store page (null: none).
         const pc = pairedComputers(ctx.person).find((c) => c.primary) ?? null;
-        const computer = pc ? { name: pc.name, platform: pc.platform, online: pc.online } : null;
+        const computer = pc ? { name: pc.label, platform: pc.platform, online: pc.online } : null;
         return json(res, 200, { ...chromeBridgeStatus(ctx.person), macOnline: macStatus(ctx.person).online, computer, dir: '~/.taskdesk/chrome-extension', serverUrl: wssUrl, storeUrl: chromeStoreUrl(s.channel), storeVersion: storeVersion(s.id), storeChannel: s.channel });
       }
       if (method === 'GET' && parts[2] === 'download' && parts.length === 3) {
@@ -190,13 +194,16 @@ export function register(router: Router) {
         const s = store();
         if (!s.id) return json(res, 409, { error: 'This server names no Chrome Web Store item for the extension. Use Developer install on your computer.' });
         const body = await readBody(req);
-        const r = await openChromeStoreOnMac(ctx.person, s.id, typeof body.mac === 'string' && body.mac ? body.mac : undefined);
+        const macId = typeof body.mac === 'string' && body.mac ? body.mac : undefined;
+        const r = await openChromeStoreOnMac(ctx.person, s.id, macId);
         if (r.exitCode !== 0) return json(res, r.offline ? 409 : 400, { error: r.error || 'Could not open the Chrome Web Store on your computer.' });
         let meta: { openedChrome?: boolean; hasChrome?: boolean } = {};
         try {
           meta = JSON.parse(r.output) as typeof meta;
         } catch {}
-        return json(res, 200, { ok: true, computer: r.mac ?? null, openedChrome: !!meta.openedChrome, hasChrome: !!meta.hasChrome });
+        const st = macStatusOf(ctx.person, macId);
+        const computer = ('label' in st ? st.label : null) ?? r.mac ?? null;
+        return json(res, 200, { ok: true, computer, openedChrome: !!meta.openedChrome, hasChrome: !!meta.hasChrome });
       }
       if (method === 'POST' && parts[2] === 'code' && parts.length === 3) {
         if (agent) return json(res, 403, { error: 'Only the person can connect Chrome, in Settings › Agent browser › Your Chrome.' });

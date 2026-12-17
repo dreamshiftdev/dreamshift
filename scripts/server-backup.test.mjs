@@ -334,3 +334,25 @@ test('taskdesk-backup: a restore to / puts the dump back as Headscale\'s databas
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('install-server.sh adds sqlite3 on update only when backups are set up and sqlite3 is missing', () => {
+  const src = fs.readFileSync(new URL('./install-server.sh', import.meta.url), 'utf8');
+  const start = src.indexOf('# pkgs:backup-sqlite3 (');
+  const end = src.indexOf('# pkgs:backup-sqlite3 end');
+  assert.ok(start > 0 && end > start, 'pkgs:backup-sqlite3 block missing in install-server.sh');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-pkgs-test-'));
+  try {
+    const marker = path.join(tmp, 'taskdesk-backup');
+    const code = src.slice(start, end).replaceAll('/usr/local/sbin/taskdesk-backup', marker);
+    for (const [backup, sqlite, expected] of [[true, false, 'curl sqlite3'], [true, true, 'curl'], [false, false, 'curl']]) {
+      if (backup) fs.writeFileSync(marker, '');
+      else fs.rmSync(marker, { force: true });
+      const script = `set -euo pipefail\nhave() { [ "$1" != sqlite3 ] || [ ${sqlite ? 1 : 0} = 1 ]; }\nPKGS=(curl)\n${code}\necho "\${PKGS[*]}"`;
+      const r = spawnSync('bash', ['-c', script], { encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.stdout.trim(), expected);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

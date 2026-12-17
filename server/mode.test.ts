@@ -243,7 +243,7 @@ test('server mode: a weekly limit that extra usage pays for keeps the account us
      console.log(JSON.stringify({ now: a.claudeLogin().account, ready: a.serverAccountReady(),
        stops: [a.limitStops({ status: 'rejected' }), a.limitStops({ status: 'rejected', overageStatus: 'rejected' }), a.limitStops({ status: 'rejected', isUsingOverage: true }), a.limitStops({ status: 'allowed' })] }));`,
   ) as Record<string, any>;
-  assert.deepEqual(r, { now: 'a', ready: true, stops: [true, true, false, false] });
+  assert.deepEqual(r, { now: 'a', ready: true, stops: [false, true, false, false] });
 });
 
 test('server mode: terminals get the active account so claude works there; on the Mac they do not', () => {

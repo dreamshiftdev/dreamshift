@@ -216,6 +216,7 @@ export const ES_CORE: Record<string, string> = {
   "Every {day} {time}": "Cada {day} a las {time}",
   "Every month on the {date} {time}": "Cada mes el día {date} a las {time}",
   "{n}st": "{n}",
+  "{n}st##1": "{n}",
   "{n}nd": "{n}",
   "{n}rd": "{n}",
   "{n}th": "{n}",

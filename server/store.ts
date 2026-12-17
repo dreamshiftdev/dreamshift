@@ -227,6 +227,11 @@ export type Task = {
    *  another account or provider, the end of a limit. Its job and where the task was before the run, until the turn
    *  that goes on starts (runner.ts; a fresh run keeps its job in freshRun). Kept across a restart. */
   runOn?: { jobId: string; prior?: { status: Status; pending: Pending } } | null;
+  /** The turn that runs answers the person's question (runner.ts settleTurn: an Explain click, a message that asks
+   *  something, one in mode `wait`): the mode a restart resumes it in, the state from before and the question's chat
+   *  events. Written when a turn starts, cleared when it settles, so a turn a restart cut off still ends as a question
+   *  turn (resumeAfterRestart): back where the task was, with no orchestrator. */
+  questionTurn?: { mode: 'wait' | 'continue'; before?: { status: Status; pending: Pending }; askedIds?: string[] } | null;
   /** A card waits for the person (a question, a Mac command): the task shows in Needs input, also while its agent still
    *  works. A suggestion of Taskdesk (merge, split, bug report, …) counts only while the agent does not work, so a working
    *  task stays in Working (waitsOnCard). Kept by addEvent/patchEvent (syncAsking) and updateTask. */
@@ -273,7 +278,7 @@ export type Task = {
 };
 
 /** What an activity row says happened (its icon). */
-export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'priority' | 'page' | 'widget' | 'import' | 'clipboard' | 'overlap';
+export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'clear' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'priority' | 'page' | 'widget' | 'import' | 'clipboard' | 'overlap';
 
 export type CreatedBy = { kind: 'person'; person: string } | { kind: 'agent'; taskId: string } | { kind: 'workflow'; taskId: string };
 
@@ -770,6 +775,13 @@ function rememberOwnSession(id: string) {
   } catch {}
 }
 
+/** Called when a task leaves Archive (stackflow.ts reschedules picks that waited while it was archived). */
+const leaveArchiveListeners = new Set<(taskId: string) => void>();
+export function onLeaveArchive(fn: (taskId: string) => void) {
+  leaveArchiveListeners.add(fn);
+  return () => leaveArchiveListeners.delete(fn);
+}
+
 export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   const task = getTask(id);
   if (!task) return undefined;
@@ -827,9 +839,12 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (followersMayChange) syncFollowersFrom(id);
   // A task that leaves Archive, by whatever way (unarchive, undo, a reply, a card answer, a reminder), takes back the
   // side chats that were put away with it: `archivedAt` is gone from the task now, so this is the one place that knows it.
-  if (wasArchived && task.status !== 'archived' && wasArchivedAt && !task.sideOf) {
-    for (const s of tasks) {
-      if (s.sideOf === id && s.status === 'archived' && (s.archivedAt ?? 0) >= wasArchivedAt) updateTask(s.id, { status: 'input', pending: null });
+  if (wasArchived && task.status !== 'archived') {
+    for (const fn of leaveArchiveListeners) fn(id);
+    if (wasArchivedAt && !task.sideOf) {
+      for (const s of tasks) {
+        if (s.sideOf === id && s.status === 'archived' && (s.archivedAt ?? 0) >= wasArchivedAt) updateTask(s.id, { status: 'input', pending: null });
+      }
     }
   }
   if (closing) {
@@ -930,6 +945,39 @@ function readEventsText(taskId: string): string {
   }
 }
 
+/** Below this size a chat file stays as it is. */
+const COMPACT_MIN = 4e6;
+/** Tasks whose compaction failed in this process (not tried again until a restart). */
+const compactFailed = new Set<string>();
+/** The bytes of patch lines in the file storedEvents read last (only patches make a file worth compacting). */
+let patchBytes = 0;
+
+/**
+ * Writes a chat file again as its events alone, with every patch in them, when the patches make up more than half of
+ * it: each change of a card stack writes all its cards again, and a busy Bot's chat grew to 160 MB of which 33 MB were
+ * events. Reading such a file took the server a second each time, and it left the events cache at once (larger than
+ * EVENTS_BUDGET), so every read was from disk. Reads the same afterwards (the loader above drops nothing a patch
+ * would bring back); never while lines of the task still wait to be written. Returns the file's size.
+ */
+function compactEvents(taskId: string, list: ChatEvent[], size: number, patchBytes: number): number {
+  if (size < COMPACT_MIN || patchBytes * 2 < size || unwritten.has(taskId) || deleted.has(taskId) || compactFailed.has(taskId)) return size;
+  const text = list.length ? `${list.map((e) => JSON.stringify(e)).join('\n')}\n` : '';
+  if (text.length * 2 > size) return size;
+  try {
+    writeAtomic(eventsFile(taskId), text);
+  } catch (e) {
+    // The file is as it was (the rename did not happen). No half-written copy stays behind, and no retry on every
+    // read until the next start (a full disk).
+    fs.rmSync(`${eventsFile(taskId)}.tmp`, { force: true });
+    compactFailed.add(taskId);
+    console.error(`[store] could not compact the events of ${taskId}: ${(e as Error).message}`);
+    return size;
+  }
+  broken.delete(taskId);
+  console.log(`[store] compacted the events of ${taskId}: ${(size / 1e6).toFixed(1)} MB → ${(text.length / 1e6).toFixed(1)} MB`);
+  return text.length;
+}
+
 function storedEvents(taskId: string): ChatEvent[] {
   // Newest use last (the Map keeps insertion order): trimEvents drops from the front.
   eventsUsed.delete(taskId);
@@ -953,6 +1001,7 @@ function storedEvents(taskId: string): ChatEvent[] {
   {
     const seen = new Map<string, ChatEvent>();
     size = text.length;
+    patchBytes = 0;
     for (const line of text.split('\n')) {
       if (!line) continue;
       let rec;
@@ -962,6 +1011,7 @@ function storedEvents(taskId: string): ChatEvent[] {
         continue; // half a line from a write that failed (disk full)
       }
       if (rec.patch) {
+        patchBytes += line.length;
         const ev = seen.get(rec.patch);
         if (ev) Object.assign(ev, rec.fields);
         // A field patched to undefined is left out of the JSON line: `unset` names it, so it goes on reading too.
@@ -981,6 +1031,7 @@ function storedEvents(taskId: string): ChatEvent[] {
   for (const ev of list) {
     if (ev.kind === 'ask' && ev.hidden === 'replaced') delete ev.hidden;
   }
+  size = compactEvents(taskId, list, size, patchBytes);
   events.set(taskId, list);
   askIndex.set(taskId, list.filter((e) => e.kind === 'ask' || e.kind === 'stack'));
   lastAt.set(taskId, list.reduce((m, e) => Math.max(m, e.at), 0));

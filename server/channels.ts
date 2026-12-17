@@ -277,11 +277,19 @@ export function claimCode(id: ChannelId, owner: string | null, text: string, now
 
 // ---------- text ----------
 
-/** Markdown as plain chat text (WhatsApp style): **bold** → *bold*, headings bold, [label](url) → label (url). */
+/** A heading's own bold marks (`## **Summary**`): the heading is bold already, and a bold inside it would close it. */
+export const unbold = (h: string) => h.replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1');
+
+/** Markdown as plain chat text (WhatsApp style): **bold** → *bold*, headings bold, [label](url) → label (url).
+ *  Fenced and inline code stay as written: nothing inside it is a mark, a link or a tag (set aside as `toSlack` does). */
 export function toChatText(md: string): string {
+  const code: string[] = [];
+  const aside = (m: string) => `\u0000${code.push(m) - 1}\u0000`;
   return md
-    .replace(/\r/g, '')
-    .replace(/^#{1,6}\s+(.+)$/gm, '*$1*')
+    .replace(/[\r\u0000]/g, '')
+    .replace(/```[\s\S]*?```/g, aside)
+    .replace(/`([^`\n]+)`/g, aside)
+    .replace(/^#{1,6}\s+(.+)$/gm, (_m, h: string) => `*${unbold(h)}*`)
     .replace(/\*\*(.+?)\*\*/g, '*$1*')
     .replace(/__(.+?)__/g, '*$1*')
     .replace(/~~(.+?)~~/g, '~$1~')
@@ -289,7 +297,8 @@ export function toChatText(md: string): string {
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, url: string) => (label === url ? url : `${label} (${url})`))
     .replace(/<\/?[a-z][^>]*>/gi, '')
     .replace(/\n{3,}/g, '\n\n')
-    .trim();
+    .trim()
+    .replace(/\u0000(\d+)\u0000/g, (m, i: string) => code[Number(i)] ?? m);
 }
 
 /** Markdown without any marks, for messengers that show none (iMessage, an email's plain part). */
@@ -329,9 +338,12 @@ export function chunks(text: string, max = 3500): string[] {
     if (cut < max / 2) cut = pairSafe(rest, max);
     if (cut < 1) cut = rest.length;
     let part = rest.slice(0, cut).trim();
-    rest = rest.slice(cut).trim();
-    // A cut inside a code block: close it here and open it again in the next part, so both render as code.
     const fence = openFence(part);
+    const after = rest.slice(cut);
+    // In a code block, cut at a line end, the next line keeps its indent (Python and YAML need it): only the blank
+    // lines at the cut go. Anywhere else, and after a cut at a space, the spaces at the cut go too.
+    rest = fence !== null && after.startsWith('\n') ? after.replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd() : after.trim();
+    // A cut inside a code block: close it here and open it again in the next part, so both render as code.
     if (fence !== null && rest) {
       const tag = fence.length <= 32 ? fence : '';
       const reopened = '```' + tag + '\n' + rest;

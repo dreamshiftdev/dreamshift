@@ -4,7 +4,7 @@ import { openModel, openState, refreshOpenModels } from '../openmodels.ts';
 import { AUTO_MODEL, AUTO_PROVIDER, isAuto } from '../modelroute.ts';
 import os from 'node:os';
 import type { Router } from './router.ts';
-import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, allowedOrigin, json, readBody, route } from './router.ts';
+import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, allowedOrigin, json, jsonGz, readBody, route } from './router.ts';
 import { checkProviderAgain, confirmGoogleVerification, googleVerificationAt, noteProviderStatus, providerLimitedUntil, resumeAfterSignIn, resumeLimited, resumeOnServerAccount } from '../runner.ts';
 import { GOOGLE_VERIFICATION } from '../antigravity.ts';
 import { plainText } from '../../web/termlinks.ts';
@@ -59,7 +59,7 @@ import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { dropModels, setLocalKey, storeKeyFor } from '../providers.ts';
 import { openTerminal, terminalOutput, writeTerminal } from '../terminal.ts';
 import { PASTE_CODE, providerSignInOf } from '../providersignin.ts';
-import { autoStart, autoSwitchOf, defaultProvider, invalidateClaudeLogin, subscriptionOf, subscriptionsFor, subscriptionsShown, switchModes } from '../modelready.ts';
+import { autoStart, autoSwitchOf, defaultProvider, invalidateClaudeLogin, providersInOrder, subscriptionOf, subscriptionsFor, subscriptionsShown, switchModes } from '../modelready.ts';
 import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
 import { MAC_PLACE, macAgentProblem } from '../macplace.ts';
@@ -243,7 +243,7 @@ export async function inUseFor(providers: ProviderStatus[], person: string | nul
   const s = getSettings(who);
   const claudeRoom = s.fallback.by === 'room' ? await Promise.race([claudeRoomFor(who).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 5000))]) : null;
   const modes = { ...switchModes(who), ...(s.fallback.modes ?? {}) };
-  return inUseFromStatuses(providers, s.use, subscriptionsShown(who).map((p) => p.id), s.fallback.by, claudeRoom, Date.now(), getSettings(who).preferredAccount, modes);
+  return inUseFromStatuses(providers, s.use, providersInOrder(who).map((p) => p.id), s.fallback.by, claudeRoom, Date.now(), getSettings(who).preferredAccount, modes);
 }
 
 /**
@@ -253,10 +253,11 @@ export async function inUseFor(providers: ProviderStatus[], person: string | nul
  */
 export function foldAccounts(all: ProviderStatus[], person: string | null | undefined): ProviderStatus[] {
   const byId = new Map(all.map((st) => [st.id, st]));
-  return shownProviders().flatMap((p) => {
+  const configured = listProviders();
+  return shownProviders(configured).flatMap((p) => {
     const st = byId.get(p.id);
     if (!st) return [];
-    const rawAccounts = orderedAccountsOf(p.id, person).map((a) => byId.get(a.id)).filter((a): a is ProviderStatus => !!a);
+    const rawAccounts = orderedAccountsOf(p.id, person, configured).map((a) => byId.get(a.id)).filter((a): a is ProviderStatus => !!a);
     if (rawAccounts.length < 2) return [st];
     const accounts = (p.kind === 'codex' || p.kind === 'antigravity') ? (() => {
       const winners = new Map<string, ProviderStatus>();
@@ -279,13 +280,15 @@ export function foldAccounts(all: ProviderStatus[], person: string | null | unde
     const limits = accounts.map((a) => a.limitedUntil ?? null);
     const limitedUntil = limits.every((l) => !!l) ? Math.min(...(limits as number[])) : null;
     const { limitedUntil: _own, ...rest } = st;
+    const name = p.id !== baseIdOf(p.id) && KINDS[p.kind]?.label ? KINDS[p.kind].label : st.name;
     return [{
       ...rest,
+      name,
       ready: accounts.some((a) => a.ready),
       status: next.status,
       ...(next.usage ? { usage: next.usage } : { usage: undefined }),
       ...(limitedUntil ? { limitedUntil } : {}),
-      accountOrder: getSettings(person).providerAccountOrder?.[p.id] ?? [],
+      accountOrder: getSettings(person).providerAccountOrder?.[baseIdOf(p.id)] ?? getSettings(person).providerAccountOrder?.[p.id] ?? [],
       accountIds: accounts.map((a) => a.id),
       accounts,
     }];
@@ -509,11 +512,13 @@ export function register(router: Router) {
       if (method === 'GET') {
         // ?fast=1 returns the configured provider list and settings synchronously (no live CLI/network checks), so the
         // Models page can lay out every section with skeleton cards at once and fill each vendor in as its status lands.
-        if (url.searchParams.get('fast') === '1')
+        if (url.searchParams.get('fast') === '1') {
+          const configured = listProviders();
           return json(res, 200, {
-            providers: catalogExisting(shownProviders()).map((p) => {
-              const ids = accountsOf(p.id).map((a) => a.id);
-              return ids.length > 1 ? { ...p, accountIds: ids } : p;
+            providers: catalogExisting(shownProviders(configured)).map((p) => {
+              const ids = accountsOf(p.id, configured).map((a) => a.id);
+              const name = ids.length > 1 && p.id !== baseIdOf(p.id) && KINDS[p.kind]?.label ? KINDS[p.kind].label : p.name;
+              return ids.length > 1 ? { ...p, name, accountIds: ids } : p;
             }),
             use: shownUse(getSettings().use),
             routeMode: getSettings().routeMode ?? 'balanced',
@@ -522,6 +527,7 @@ export function register(router: Router) {
             switchModes: switchModes(ctx.person),
             preferredAccount: getSettings(ctx.person).preferredAccount,
           });
+        }
         const refresh = url.searchParams.get('refresh') === '1';
         const providers = foldAccounts(await mapLimit(listProviders(), 4, (p) => providerStatus(p, ctx.person, { cached: !refresh, refresh }).then((st) => withLimit(st, ctx.person))), ctx.person);
         const subscriptions = subscriptionsShown(ctx.person).map((p) => p.id);
@@ -530,7 +536,7 @@ export function register(router: Router) {
         if (current) {
           return json(res, 200, { offers: summarizeLimitOffers(providers, current, subscriptions, Date.now(), url.searchParams.get('away') === '1') });
         }
-        return json(res, 200, {
+        return jsonGz(req, res, 200, {
           providers,
           // The one account across every agent that the next new task takes (web/inuse.ts): every screen shows only this.
           inUse: await inUseFor(providers, ctx.person),

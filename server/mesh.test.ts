@@ -365,9 +365,20 @@ test('renameDevice: person can rename their own mesh device; removing clears the
   assert.equal(customDeviceName(alice, '2'), null);
   assert.deepEqual(await renameDevice(alice, '2', '   '), { ok: false, status: 400, error: 'The name is empty.' });
   assert.equal((await renameDevice(bob, '2', 'Not Bob')).ok, false, 'cannot rename another person’s device');
+  assert.equal((await renameDevice(aliceAgent, '2', 'By agent')).ok, false, 'an agent cannot rename a device');
+  assert.equal(customDeviceName(alice, '2'), null);
   assert.deepEqual(await renameDevice(alice, '2', '  Work MacBook  '), { ok: true, name: 'Work MacBook' });
   assert.equal(customDeviceName(alice, '2'), 'Work MacBook');
   assert.equal(customDeviceName(bob, '2'), null);
   assert.equal(await removeDevice(alice, '2'), true);
   assert.equal(customDeviceName(alice, '2'), null, 'removing the device forgets its custom name');
+});
+
+test('DELETE /api/mesh/devices/:id also forgets a paired computer', async () => {
+  fakeHeadscale();
+  const paired = { id: '2', name: 'alice-mac', pairedAt: 1 };
+  fs.writeFileSync(path.join(data, 'mac.json'), JSON.stringify({ macs: { alice: paired }, all: { alice: [paired] }, primary: { alice: '2' }, pending: {}, pendingAll: {} }));
+  const { callApi } = await import('./tools.ts');
+  assert.equal((await callApi(alice, 'DELETE', '/api/mesh/devices/2')).status, 200);
+  assert.deepEqual((await import('./macchannel.ts')).macStatus('alice').macs, []);
 });

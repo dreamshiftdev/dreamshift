@@ -392,7 +392,8 @@ export function addProvider(input: { kind: string; name?: string; baseUrl?: stri
   const p: Provider = {
     id,
     kind,
-    name: (input.name ?? '').trim().slice(0, 40) || (id === base ? label : `${label} ${id.split('-').pop()}`),
+    // Subscription accounts (Codex, Antigravity) never get custom/numbered names: they are identified by email.
+    name: kind === 'codex' || kind === 'antigravity' ? label : (input.name ?? '').trim().slice(0, 40) || (id === base ? label : `${label} ${id.split('-').pop()}`),
     ...(spec ? { agent: spec.id } : {}),
     ...(baseUrl ? { baseUrl } : {}),
     ...(key ? { key } : {}),
@@ -731,14 +732,24 @@ export function baseIdOf(id: string): string {
 
 /** The accounts of provider `base` in the saved order: the provider itself first, then its further accounts by number. */
 export function accountsOf(base: string, list: Provider[] = listProviders()): Provider[] {
-  const num = (id: string) => (id === base ? 0 : Number(id.slice(base.length + 1)));
-  return list.filter((p) => p.id === base || (baseIdOf(p.id) === base && p.id !== base)).sort((a, b) => num(a.id) - num(b.id));
+  // `base` may be the head of a group whose first provider is gone (`codex-2`, headIdOf): its group is its agent's.
+  const kind = baseIdOf(base);
+  const num = (id: string) => (id === kind ? 0 : Number(id.slice(kind.length + 1)));
+  return list.filter((p) => baseIdOf(p.id) === kind).sort((a, b) => num(a.id) - num(b.id));
+}
+
+/** The provider that stands for `id`'s group in the lists: its agent's first provider (`codex`), or, when that one was
+ *  removed, the lowest-numbered account left (`codex-2`), so the further accounts stay one group. */
+export function headIdOf(id: string, list: Provider[] = listProviders()): string {
+  const kind = baseIdOf(id);
+  if (kind === id && !/^(codex|antigravity)$/.test(id)) return id;
+  return accountsOf(kind, list)[0]?.id ?? id;
 }
 
 /** The providers as the pickers and lists show them: one per agent, its further accounts folded in (an account whose
  *  provider is gone shows by itself). */
 export function shownProviders(list: Provider[] = listProviders()): Provider[] {
-  return list.filter((p) => baseIdOf(p.id) === p.id || !list.some((x) => x.id === baseIdOf(p.id)));
+  return list.filter((p) => headIdOf(p.id, list) === p.id);
 }
 
 /** An account's place in the person's order of provider `base`'s accounts (`providerAccountOrder[base]`: account ids,
@@ -752,7 +763,7 @@ export function accountRank(order: string[], account: string, grants: string[] =
 export function orderedAccountsOf(base: string, person: string | null | undefined, list: Provider[] = listProviders()): Provider[] {
   const accounts = accountsOf(base, list);
   if (accounts.length < 2) return accounts;
-  const order = getSettings(person).providerAccountOrder?.[base] ?? [];
+  const order = getSettings(person).providerAccountOrder?.[baseIdOf(base)] ?? getSettings(person).providerAccountOrder?.[base] ?? [];
   const viewer = person && perPerson() ? getPerson(person) : undefined;
   const grants = (id: string) => (viewer ? providerShares.list(id, viewer, listPeople()).map((g) => g.id) : []);
   const rank = new Map(accounts.map((a, i) => [a.id, accountRank(order, a.id, grants(a.id)) * 1000 + i]));
@@ -871,11 +882,12 @@ export async function codexPlan(person: string | null | undefined, account?: str
   return plan;
 }
 
-/** Reads the signed-in ChatGPT plan's rate limits from Codex's own app-server over stdio (no model call, ~100 ms). */
-async function readCodexUsage(bin: string, person: string | null | undefined, timeout = 6_000, account?: string): Promise<UsageWindow[] | null> {
-  const raw = await readCodexLimits(bin, person, timeout, account);
+/** One app-server startup per signed-in account. Keep partial answers if either request fails. */
+export async function readCodexStatus(bin: string, person: string | null | undefined, account?: string) {
+  const [raw, identity] = await codexRequests(bin, person, ['account/rateLimits/read', 'account/read'], 6_000, account);
   if (raw !== undefined) codexPlans.set(planKey(person, account), { plan: codexPlanOf(raw), at: Date.now() });
-  return raw ? parseCodexRateLimits(raw) : null;
+  const email = providerEmail((identity as { account?: { email?: unknown } } | null)?.account?.email);
+  return { usage: raw ? parseCodexRateLimits(raw) : null, email };
 }
 
 /** Codex app-server's `account/rateLimits/read` result; null when it answered with an error (no ChatGPT sign-in),
@@ -886,6 +898,13 @@ function readCodexLimits(bin: string, person: string | null | undefined, timeout
 
 /** One request to `codex app-server` as the person: its result, null on an error answer, undefined without an answer. */
 function codexRpc(bin: string, person: string | null | undefined, method: string, timeout = 6_000, account?: string): Promise<unknown> {
+  return codexRequests(bin, person, [method], timeout, account).then(([result]) => result);
+}
+
+/** Match replies by id, since the local identity can arrive before the network limits. */
+function codexRequests(bin: string, person: string | null | undefined, methods: string[], timeout: number, account?: string): Promise<unknown[]> {
+  const results = new Array<unknown>(methods.length);
+  const pending = new Set(methods.map((_, index) => index + 2));
   return new Promise((resolve) => {
     let settled = false;
     let buf = '';
@@ -893,19 +912,19 @@ function codexRpc(bin: string, person: string | null | undefined, method: string
     try {
       child = codexSpawn(bin, ['app-server', '--listen', 'stdio://'], person, account);
     } catch {
-      return resolve(undefined);
+      return resolve(results);
     }
-    const done = (raw: unknown) => {
+    const done = () => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       child.stdin?.end();
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-      resolve(raw);
+      resolve(results);
     };
-    const timer = setTimeout(() => done(undefined), timeout);
-    child.on('error', () => done(undefined));
-    child.on('exit', () => done(undefined));
+    const timer = setTimeout(done, timeout);
+    child.on('error', done);
+    child.on('close', done);
     child.stdin?.on('error', () => {});
     child.stdout?.setEncoding('utf8');
     child.stdout?.on('data', (chunk: string) => {
@@ -921,11 +940,14 @@ function codexRpc(bin: string, person: string | null | undefined, method: string
           continue;
         }
         if (msg.id === 1) {
-          if (msg.error) return done(undefined);
+          if (msg.error) return done();
           child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'initialized', params: {} })}\n`);
-          child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method, params: {} })}\n`);
-        } else if (msg.id === 2) {
-          return done(msg.error ? null : msg.result);
+          methods.forEach((method, index) => {
+            child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id: index + 2, method, params: {} })}\n`);
+          });
+        } else if (typeof msg.id === 'number' && pending.delete(msg.id)) {
+          results[msg.id - 2] = msg.error ? null : msg.result;
+          if (!pending.size) return done();
         }
       }
     });
@@ -1196,7 +1218,8 @@ export async function clearDuplicateAccountLogin(p: Provider, person: string | n
   const target = expectedEmail.trim().toLowerCase();
   if (!target || (p.kind !== 'antigravity' && p.kind !== 'codex')) return false;
   const account = accountOf(p);
-  if (!perPerson() && account) return false;
+  // A single-user computer supports Codex's own CODEX_HOME account folders; Antigravity's need a shared server's wrapper.
+  if (!perPerson() && account && p.kind === 'antigravity') return false;
   if (p.kind === 'antigravity') {
     const script = `
       const fs = require('node:fs');
@@ -1481,8 +1504,11 @@ export async function providerModels(p: Provider, person?: string | null): Promi
       }
       if (agyList) ids.splice(0, ids.length, ...agyList.models.map((m) => m.id));
     } else if (p.kind === 'ollama') {
-      const j = (await getJson(`${p.baseUrl}/api/tags`)) as { models?: { name: string }[] };
-      ids.push(...(j.models ?? []).map((m) => m.name));
+      // Only models that can call tools: every turn sends tools (Claude Code and the own loop alike), and Ollama refuses
+      // them for any other model ("… does not support tools"), embedding models included. An Ollama that lists no
+      // capabilities keeps all its models, as before.
+      const j = (await getJson(`${p.baseUrl}/api/tags`)) as { models?: { name: string; capabilities?: unknown }[] };
+      ids.push(...(j.models ?? []).filter((m) => !Array.isArray(m.capabilities) || m.capabilities.includes('tools')).map((m) => m.name));
     } else if (p.kind === 'lmstudio') {
       const j = (await getJson(`${p.baseUrl}/v1/models`)) as { data?: { id: string }[] };
       ids.push(...(j.data ?? []).map((m) => m.id).filter((id) => !/embed/i.test(id)));
@@ -1790,9 +1816,13 @@ export function providerStatus(p: Provider, person?: string | null, opts?: { cac
         if (previous && kept?.length) status = { ...raw, usage: kept, checkedAt: previous.at };
       }
     }
-    const finalStatus = takesCap(p)
-      ? { ...status, cap: getSettings(status.sharedFrom ?? person).providerCaps?.[p.id], checkedAt: status.checkedAt ?? now }
+    // Subscription accounts (Codex, Antigravity) are identified by email, never by legacy custom/numbered names.
+    const normalized = p.kind === 'codex' || p.kind === 'antigravity'
+      ? { ...status, name: status.email || KINDS[p.kind].label }
       : status;
+    const finalStatus = takesCap(p)
+      ? { ...normalized, cap: getSettings(normalized.sharedFrom ?? person).providerCaps?.[p.id], checkedAt: normalized.checkedAt ?? now }
+      : normalized;
     // Only cache ready results: a transient failure or sign-out must allow immediate retry and sign-in polling.
     if (current) {
       if (cacheable && finalStatus.ready) statusCache.set(key, { at: now, status: finalStatus });
@@ -1893,12 +1923,11 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
       const r = await cliRun('codex', bin, ['login', 'status'], source, 15_000, undefined, account);
       const signedIn = r.ok && !/not logged in/i.test(r.out);
       if (!signedIn) return { ok: false as const, usage: [] as UsageWindow[], out: r.out, verified: false };
-      const usage = await readCodexUsage(bin, source, 6_000, account);
-      return { ok: true as const, usage: usage ?? [], out: r.out, verified: usage != null };
+      const { usage, email } = await readCodexStatus(bin, source, account);
+      return { ok: true as const, email, usage: usage ?? [], out: r.out, verified: usage != null };
     });
     if (checked.result.ok && (checked.source || !perPerson())) {
-      const identity = await codexRpc(bin, checked.source, 'account/read', 6_000, account);
-      const email = providerEmail((identity as { account?: { email?: unknown } } | null)?.account?.email);
+      const email = checked.result.email;
       const plan = chatgptPlanName(codexPlans.get(planKey(checked.source, account))?.plan);
       const from = checked.shared && checked.source ? { sharedFrom: checked.source } : {};
       const mark = checked.source ? { limitOn: checked.source, ...(checked.hits.length ? { limitHits: checked.hits } : {}) } : {};

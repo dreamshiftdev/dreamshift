@@ -29,6 +29,12 @@ export type InboxMessage = {
   files?: string[];
 };
 
+/** Each edit is a fresh object, including when someone types the same text again. */
+export type ReplyEdit = { text: string; dirty: boolean };
+export function replyAfterSave(current: ReplyEdit, submitted: ReplyEdit, saved: string): ReplyEdit {
+  return current === submitted ? { text: saved, dirty: false } : current;
+}
+
 export type InboxDraft = {
   text: string;
   at: number;
@@ -53,9 +59,11 @@ export type InboxThread = {
   summary?: string;
   messages: InboxMessage[];
   /** List responses only. Full threads have the messages themselves. */
-  searchParticipants?: { from: string; to: string; sent: boolean; received: boolean };
+  searchParticipants?: { from: string; to: string; sent: boolean; received: boolean; hasAttachment?: boolean };
   state: ThreadState;
   draft?: InboxDraft;
+  /** A held non-code send kept apart from a newer ready draft until the agent reports it sent or failed. */
+  pendingSend?: { text: string; at: number };
   unread?: boolean;
   snoozeUntil?: number;
   /** When Taskdesk last changed it in the real mailbox (server/inbox.ts markMirrored). */
@@ -414,4 +422,13 @@ export function readable(t: string): string {
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+/** A first message can fail while a different conversation's composer is open. */
+export type FirstMessage = { draft: string; sent: string | null };
+export function firstMessages(state: Map<string, FirstMessage>, action: { id: string; value: FirstMessage | null }) {
+  const next = new Map(state);
+  if (action.value && (action.value.draft || action.value.sent)) next.set(action.id, action.value);
+  else next.delete(action.id);
+  return next;
 }

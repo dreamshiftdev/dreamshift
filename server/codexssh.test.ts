@@ -154,7 +154,8 @@ test('a Codex turn that fails on an SSH place is not looked up there: its usage 
   await until('the turn failed', () => !store.getTask(t.id)?.busy && store.getEvents(t.id).some((e) => /Invalid input there/.test((e as { text?: string }).text ?? '')), 30_000, {
     detail: () => JSON.stringify(store.getEvents(t.id).map((e) => [e.kind, (e as { text?: string }).text?.slice(0, 200)])),
   });
-  assert.deepEqual(runs().slice(before), ['exec']);
+  // Its own servers are listed there first (mcp list); after the failed exec nothing runs there.
+  assert.deepEqual(runs().slice(before), ['mcp', 'exec']);
 });
 
 test('a Bot below level 3 keeps Codex here: its level is checked by hooks that run only here', async () => {
