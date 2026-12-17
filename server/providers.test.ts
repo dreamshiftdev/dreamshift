@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { accountOf, antigravityErrorStatus, cannotRunText, catalogExisting, claudeCannotRun, defaultKeyName, dropModelNotice, firstWorking, inferProvider, pickKey, probeAntigravity, refusedModel, takesCap, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
+import { roomOf } from './fallback.ts';
+import { providerLimit } from '../web/vendors.ts';
 
 const claude: Provider = { id: 'claude', kind: 'claude', name: 'Claude', models: ['opus', 'sonnet'] };
 const openrouter: Provider = { id: 'openrouter', kind: 'openrouter', name: 'OpenRouter', models: ['moonshotai/kimi-k3.1-pro', 'shared/model'] };
@@ -112,10 +114,18 @@ test('parseCodexRateLimits reads single and multi-bucket Codex rate-limit snapsh
     }),
     [
       { group: 'Codex', window: '5h', pct: 25, resetsAt: 1_796_485_410_000 },
-      { group: 'GPT-5.3 Spark', window: 'day', pct: 100, resetsAt: 1_796_489_000_000 },
+      { group: 'GPT-5.3 Spark', window: 'day', pct: 100, resetsAt: 1_796_489_000_000, oneModel: true },
     ],
   );
   assert.deepEqual(parseCodexRateLimits(null), []);
+});
+
+test('a full ChatGPT plan with an empty meter of one model has no room', () => {
+  const resetsAt = Math.floor(Date.now() / 1000) + 86_400;
+  const week = (usedPercent: number) => ({ primary: { usedPercent, windowDurationMins: 10080, resetsAt } });
+  const usage = parseCodexRateLimits({ rateLimitsByLimitId: { codex: week(100), codex_bengalfox: { limitName: 'GPT-5.3-Codex-Spark', ...week(0) } } });
+  assert.equal(roomOf(usage), 0);
+  assert.deepEqual(providerLimit({ usage }), { resetsAt: resetsAt * 1000 });
 });
 
 test('parseOpenRouterUsage turns resetting spending caps into usage windows and ignores prepaid balances', () => {

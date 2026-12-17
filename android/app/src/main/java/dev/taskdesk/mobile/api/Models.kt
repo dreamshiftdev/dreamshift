@@ -653,7 +653,7 @@ data class ChatEvent(
 
     /** One account of a provider on a shared server: whose it is (`source`), its owner (a person or "company") and who it is shared with ("*": everyone). */
     @Serializable data class AccountGrant(val id: String = "", val source: String = "", val owner: String = "", val sharedWith: List<String> = emptyList(), val email: String? = null)
-    @Serializable data class Window(val group: String = "", val window: String = "", val pct: Double = 0.0, val resetsAt: Double? = null)
+    @Serializable data class Window(val group: String = "", val window: String = "", val pct: Double = 0.0, val resetsAt: Double? = null, val oneModel: Boolean = false)
 }
 /** GET /api/providers. [inUse]: the one account across every agent that new tasks take (web/inuse.ts, worked out by
  *  the server), read by Api.providersPage from the raw answer, since JSON null (none) and a missing field (a server
