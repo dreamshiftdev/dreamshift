@@ -407,8 +407,9 @@ export function register(router: Router) {
     // history instead of the server's (loadhistory.ts keeps it while the computer is online).
     if (parts[1] === 'system' && parts[2] === 'history' && method === 'GET') {
       const days = Math.min(30, Math.max(1, Math.round(Number(url.searchParams.get('days')) || 7)));
-      const paired = isServer() ? macStatusOf(ctx.person).paired : null;
-      const computer = paired ? { name: paired.name } : null;
+      const st = isServer() ? macStatusOf(ctx.person) : null;
+      const paired = st?.paired ?? null;
+      const computer = st && 'label' in st ? { name: st.label } : null;
       if (url.searchParams.get('machine') === 'computer') {
         if (!paired) return json(res, 404, { error: 'No computer is paired.' });
         return json(res, 200, { ...loadHistory(days, computerDir(ctx.person)), computer });
