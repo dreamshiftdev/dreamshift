@@ -130,6 +130,25 @@ test('the time zone report updates only the caller’s time zone', async () => {
   assert.equal(settings.getSettings('ana').timeZone, 'Asia/Tokyo');
 });
 
+test('keybindings API: taking a key another action uses moves the clashing action instead of leaving two on one key', async () => {
+  const { callApi } = await import('./tools.ts');
+  const caller = { person: 'ana', actor: { kind: 'person', person: 'ana' } } as const;
+  settings.saveSettings({ keybindings: {} }, 'ana');
+  try {
+    const r = await callApi(caller, 'POST', '/api/keybindings', { id: 'tasks.palette', keys: 'G' });
+    assert.equal(r.status, 200);
+    const list = r.body as { keybindings: Record<string, string>; actions: { id: string; keys: string[]; clashes: string[] }[] };
+    assert.equal(list.keybindings['tasks.palette'], 'G');
+    assert.equal(list.keybindings['tasks.todos'], '', 'the G T sequence was cleared');
+    assert.deepEqual(list.actions.find((a) => a.id === 'tasks.todos')!.keys, []);
+    assert.deepEqual(list.actions.find((a) => a.id === 'tasks.palette')!.clashes, []);
+    for (const a of list.actions) assert.ok(!a.clashes.includes('tasks.palette'), a.id);
+    assert.equal(settings.getSettings('ana').keybindings['tasks.todos'], '');
+  } finally {
+    settings.saveSettings({ keybindings: {} }, 'ana');
+  }
+});
+
 test("keybindingsOf keeps only well-formed keys of the person (Settings › Keybindings)", async () => {
   const { keybindingsOf } = await import("./settings.ts");
   assert.deepEqual(keybindingsOf({ "task.archive": "⇧E", "tasks.palette": "", bad: "X", "Task.Up": "X", "task.long": "x".repeat(41), "task.num": 3 }), { "task.archive": "⇧E", "tasks.palette": "" });

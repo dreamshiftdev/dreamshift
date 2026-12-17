@@ -10,7 +10,7 @@ import { chatStepsMode, chatStepsOf } from '../../web/turnfold.ts';
 import { featuresOf } from '../../web/features.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { KEYMAP, actionById, changeable, clashes, keysOf, normKeys, withKeys } from '../../web/keymap.ts';
+import { KEYMAP, actionById, changeable, clashes, keysOf, normKeys, reassignKeys } from '../../web/keymap.ts';
 import { AGENT_TODOS, agentTodosOf, NAME_RULE, favoritesOf, getSettings, type Settings, languageOf, memoryModeOf, saveSettings, setOwnName, useMacOf, MAC_TASKS } from '../settings.ts';
 import { broadcast } from '../store.ts';
 import { fallbackOf } from '../fallback.ts';
@@ -222,7 +222,11 @@ export function register(router: Router) {
           if (!changeable(a)) return json(res, 400, { error: `${a.id} cannot get other keys (${a.fixed ?? 'no key'})` });
           if (body.keys !== null && typeof body.keys !== 'string') return json(res, 400, { error: 'keys: a key text like "⇧⌘J" or "G X", "" for no key, or null for the default' });
           if (typeof body.keys === 'string' && body.keys !== '' && !normKeys(body.keys)) return json(res, 400, { error: `keys: "${body.keys}" is no key. Write it the Mac's way: ⌃ ⌥ ⇧ ⌘ then one key (A–Z, 0–9, a symbol, ↵ esc Tab ⌫ ↑ ↓ ← → Space); two steps with a space ("G X")` });
-          map = withKeys(a, body.keys as string | null, map);
+          // The web asks before taking a key over; phone and API callers send one binding, so move/clear the actions
+          // that clashed here too instead of leaving two actions on the same key.
+          const keys = body.keys as string | null;
+          const taken = typeof keys === 'string' && keys ? clashes(a, keys, map) : [];
+          map = reassignKeys(a, keys, map, taken).next ?? map;
         }
         saveSettings({ keybindings: map });
       }
