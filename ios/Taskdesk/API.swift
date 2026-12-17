@@ -1650,7 +1650,8 @@ struct API {
     /// The list without the archive (server/tasklist.ts: slim, gzipped). `etag`: the list the app has; nil `tasks`
     /// means it did not change (a 304 without a body, the usual answer of the 4-second poll).
     func tasks(etag: String? = nil) async throws -> (tasks: [TaskItem]?, etag: String?) {
-        let r = try await exchange("/api/tasks?archived=none", timeout: 10, ifNoneMatch: etag)
+        // `for=phone`: without the fields the app never reads (server tasklist.ts phoneTask), about half the size.
+        let r = try await exchange("/api/tasks?archived=none&for=phone", timeout: 10, ifNoneMatch: etag)
         if r.notModified { return (nil, r.etag ?? etag) }
         return (try Perf.interval("list decode") { try JSONDecoder().decode([TaskItem].self, from: r.data) }, r.etag)
     }

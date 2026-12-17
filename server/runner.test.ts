@@ -297,11 +297,23 @@ test('an account its organization turned off is skipped: the task goes on with t
 });
 
 test('other providers are refused in multiplayer', async () => {
-  const task = store.createTask({ prompt: 'p', cwd: work, model: 'x', provider: 'openrouter', owner: 'sam' });
+  // Another engine family than any ready provider here: a removed provider moves only within its own family (replaceRemoved).
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'x', provider: 'antigravity', owner: 'sam' });
   await send(task.id, 'hi', 'continue');
   // The provider is not configured here, so it is the removed-provider error; either way nothing ran.
   assert.ok(!fs.existsSync(path.join(log, `${unitForTask(task.id)}.args`)));
   assert.equal(store.getTask(task.id)!.pending, 'limit');
+  store.deleteTask(task.id);
+});
+
+test('a removed provider moves to the closest ready one of its engine family and goes on', async () => {
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'x', provider: 'openrouter', owner: 'sam', traits: { thought_level: 'high' } });
+  await send(task.id, 'hi', 'continue');
+  const t = store.getTask(task.id)!;
+  assert.equal(t.provider, undefined, 'on Claude now: the same engine family, set to switch by itself');
+  assert.deepEqual(t.traits, { thought_level: 'high' }, 'its effort stays');
+  assert.ok(store.getEvents(task.id).some((e) => e.kind === 'activity' && e.text.startsWith('Moved from openrouter to Claude') && /openrouter was removed/.test(e.text)), 'the chat says why it moved');
+  assert.equal(t.limitRemoved ?? null, null);
   store.deleteTask(task.id);
 });
 
@@ -1934,7 +1946,7 @@ test('resumeLimited skips tasks on the person\'s computer when moving to a provi
   }
 });
 
-test('resumeOnFallback never moves a task whose provider was removed (#1369)', async () => {
+test('resumeOnFallback leaves a task whose removed provider has no known kind or close replacement for the person to pick (#1369)', async () => {
   fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
     { id: 'codex-fb', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] },
   ]));

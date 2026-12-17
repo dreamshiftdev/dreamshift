@@ -238,7 +238,7 @@ export function register(router: Router) {
     return json(res, 200, {
       ...summary,
       ...report,
-      total: { ...summary.total, perUse: summary.total.paid, subscriptions, paid: summary.total.paid + subscriptions },
+      total: { ...summary.total, cost: split.work, perUse: summary.total.paid, subscriptions, paid: summary.total.paid + subscriptions },
       daily: summary.daily.map((d) => ({ ...d, paid: d.paid + subscriptions / span })),
     });
   });

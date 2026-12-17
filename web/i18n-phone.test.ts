@@ -4,13 +4,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DE } from './i18n/de.ts';
 import { ES } from './i18n/es.ts';
+import { FR } from './i18n/fr.ts';
 // @ts-ignore: plain .mjs script
 import { scanApp, scanSource, keysUsed, dictFiles, dictOf, engineKeys } from '../scripts/i18n-phone-scan.mjs';
 
 const APPS = ['ios', 'android'] as const;
-const LANGS: readonly { code: 'de' | 'es'; name: string; web: Record<string, string> }[] = [
+const LANGS: readonly { code: 'de' | 'es' | 'fr'; name: string; web: Record<string, string> }[] = [
   { code: 'de', name: 'German', web: DE },
   { code: 'es', name: 'Spanish', web: ES },
+  { code: 'fr', name: 'French', web: FR },
 ];
 const marks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
 

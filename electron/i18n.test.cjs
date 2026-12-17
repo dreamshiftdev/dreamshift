@@ -35,7 +35,7 @@ test('German keeps every placeholder of its English key', () => {
 test('tr: German, English fallback, placeholders filled', () => {
   assert.equal(i18n.tr('de', 'Add Server…'), 'Server hinzufügen …');
   assert.equal(i18n.tr('en', 'Add Server…'), 'Add Server…');
-  assert.equal(i18n.tr('fr', 'Add Server…'), 'Add Server…');
+  assert.equal(i18n.tr('xx', 'Add Server…'), 'Add Server…');
   assert.equal(i18n.tr('de', 'Not a known key {x}', { x: 1 }), 'Not a known key 1');
   assert.equal(i18n.tr('de', 'Connect to {host}', { host: 'example.com' }), 'Mit example.com verbinden');
   assert.equal(i18n.tr('en', 'Connect to {host}', {}), 'Connect to {host}');
@@ -146,4 +146,14 @@ test('Spanish keeps every placeholder and covers every key the app uses', () => 
   assert.deepEqual([...new Set(missing)], []);
   assert.equal(i18n.langOf('es'), 'es');
   assert.equal(i18n.tr('es', 'Settings…'), 'Ajustes…');
+});
+
+test('French keeps every placeholder and covers every key the app uses', () => {
+  const marks = (s) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
+  for (const [en, fr] of Object.entries(i18n.FR)) assert.equal(marks(fr), marks(en), en);
+  const used = keysUsed();
+  const missing = used.filter((u) => !(u.key in i18n.FR)).map((u) => `${u.file}: ${u.key}`);
+  assert.deepEqual([...new Set(missing)], []);
+  assert.equal(i18n.langOf('fr'), 'fr');
+  assert.equal(i18n.tr('fr', 'Settings…'), 'Paramètres…');
 });
