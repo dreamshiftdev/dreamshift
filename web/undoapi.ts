@@ -295,7 +295,7 @@ export const AT_CLICK = [
   // Decision stack (Stack.tsx): a pick records its undo (stackUndo), close records reopen (stackClose); stackUndo itself is the way back.
   "stackPick", "stackUndo", "stackClose",
   // Keybindings (Keybindings.tsx): a changed key and "Reset all" record their step, whose undo saves the keys as they were.
-  "setKeybinding", "resetKeybindings",
+  "setKeybinding", "changeKeybindings", "resetKeybindings",
   // Settings › Environments (Environments.tsx): renaming a device records its undo step at the click.
   "meshRename", "macRename",
 ];
