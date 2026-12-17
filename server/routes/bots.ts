@@ -129,6 +129,6 @@ function managerOf(person: string | null): ((aiCost: number, now: number, aiUsag
   const t = d.manager ? getTask(d.manager) : undefined;
   const on = autoOf(person).on;
   if (!t || !on || t.status === 'archived' || (person !== null && t.owner !== person)) return null;
-  const fn = (aiCost: number, now: number, aiUsage = { subPct: 0, paidUsd: 0 }) => managerStats(t, d, on, aiCost, now, aiUsage);
+  const fn = (aiCost: number, now: number, aiUsage = { subPct: 0, paidUsd: 0 }) => managerStats(t, d, on, aiCost, now, aiUsage, personZone(t.owner));
   return Object.assign(fn, { task: { id: t.id } });
 }
