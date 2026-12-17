@@ -74,7 +74,7 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .center-empty h2 { margin: 0; font-size: var(--fs-xl); font-weight: 600; }
 .center-empty p { margin: 0 0 10px; }
 .drag-strip { position: absolute; top: 0; left: 0; right: 0; height: 44px; -webkit-app-region: drag; }
-.chat { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.chat { --chat-gutter: 28px; position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .chat-head button, .chat-head input, .chat-head .chip { -webkit-app-region: no-drag; }
 .chat-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .title-btn { border: 0; background: none; padding: 3px 6px; margin-left: -6px; border-radius: var(--radius-xs); font-weight: 600; font-size: var(--fs-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 420px; display: inline-block; height: auto; text-align: left; }
@@ -83,7 +83,7 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .chat-actions { display: flex; gap: 2px; flex: none; }
 /* overflow-anchor: the chat keeps the row in view in place itself (ChatScroll.tsx), the same in every browser. */
 .chat-scroll { flex: 1; overflow-y: auto; overflow-anchor: none; }
-.chat-body { max-width: var(--w-read); margin: 0 auto; padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 14px; }
+.chat-body { max-width: var(--w-read); margin: 0 auto; padding: 24px var(--chat-gutter) 32px; display: flex; flex-direction: column; gap: 14px; }
 
 /* Messages */
 .md { overflow-wrap: anywhere; font-size: var(--fs-md); line-height: 23px; }
@@ -347,7 +347,8 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 @media (max-width: 980px) {
   .app, .app.with-panel { grid-template-columns: min(var(--side-w, 260px), 34vw) minmax(0, 1fr); }
   .panel { display: none; }
-  .chat-body { padding: 20px 20px 28px; }
+  .chat { --chat-gutter: 20px; }
+  .chat-body { padding-block: 20px 28px; }
   .chat-foot { padding: 0 16px 12px; }
   .chat-foot .composer-hint { display: none; }
   .chip { display: none; }
@@ -481,14 +482,14 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .attach-meta { font-size: var(--fs-xs); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .attach.bad .attach-meta { color: var(--danger, #dc2626); }
 /* Images in the composer: tiles like Conductor's (a click opens them full size; number, × on hover). */
-.attach-tile { position: relative; flex: none; width: 132px; height: 72px; border-radius: 10px; }
+.attach-tile { position: relative; isolation: isolate; flex: none; width: 132px; height: 72px; border-radius: 10px; }
 .attach-tile-open { display: block; width: 100%; height: 100%; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); cursor: zoom-in; transition: border-color .15s ease, box-shadow .15s ease; }
 .attach-tile-open img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
 .attach-tile:hover .attach-tile-open, .attach-tile-open:focus-visible { border-color: var(--ink-faint); box-shadow: 0 0 0 1px var(--ink-faint); outline: none; }
 .attach-tile.busy .attach-tile-open img { opacity: .55; }
 .attach-tile.bad .attach-tile-open { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
-.count.attach-tile-n { position: absolute; z-index: 81; left: 6px; bottom: 6px; color: var(--on-tile); background: rgb(20 18 16 / .7); pointer-events: none; }
-.attach-tile-x { position: absolute; z-index: 81; top: 5px; right: 5px; width: 22px; height: 22px; padding: 0; display: grid; place-items: center; border: 1px solid rgb(255 255 255 / .18); border-radius: 50%; background: #1c1917; color: #f4f2ee; cursor: pointer; opacity: 0; transform: scale(.85); transition: opacity .12s ease, transform .15s ease; }
+.count.attach-tile-n { position: absolute; z-index: 1; left: 6px; bottom: 6px; color: var(--on-tile); background: rgb(20 18 16 / .7); pointer-events: none; }
+.attach-tile-x { position: absolute; z-index: 1; top: 5px; right: 5px; width: 22px; height: 22px; padding: 0; display: grid; place-items: center; border: 1px solid rgb(255 255 255 / .18); border-radius: 50%; background: #1c1917; color: #f4f2ee; cursor: pointer; opacity: 0; transform: scale(.85); transition: opacity .12s ease, transform .15s ease; }
 .attach-tile-x svg { width: 12px; height: 12px; }
 .attach-tile:hover .attach-tile-x, .attach-tile-x:focus-visible { opacity: 1; transform: scale(1); }
 @media (hover: none) { .attach-tile-x { opacity: 1; transform: none; } }
@@ -591,7 +592,7 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .pick-note kbd { font: 600 10px/1 var(--font-mono); padding: 2px 4px; border-radius: var(--radius-2xs); box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
 .attach-tile.picked { box-shadow: 0 0 0 2px rgb(47 111 235 / .55); }
 .attach-tile.picked .attach-tile-open img { object-fit: contain; object-position: center; background: repeating-conic-gradient(var(--surface-hover) 0 25%, var(--surface) 0 50%) 0 0 / 12px 12px; }
-.attach-tile-pick { position: absolute; z-index: 81; right: 6px; bottom: 6px; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; color: #fff; background: #2f6feb; pointer-events: none; }
+.attach-tile-pick { position: absolute; z-index: 1; right: 6px; bottom: 6px; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; color: #fff; background: #2f6feb; pointer-events: none; }
 .attach-tile-pick svg { width: 12px; height: 12px; }
 .attach.picked .attach-icon { color: #2f6feb; }
 .attach.picked { border-color: rgb(47 111 235 / .45); }
@@ -623,7 +624,6 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .cc-bar .cc-search { flex: 1; height: 32px; }
 .cc-bar .cc-search input { width: auto; flex: 1; min-width: 0; }
 .cc-group-pick { max-width: 40%; }
-.cc-how { flex: none; min-width: 76px; justify-content: center; }
 .cc-n { color: var(--ink-faint); margin-left: 4px; }
 .cc-mine { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0; }
 .cc-mine-label { font-size: var(--fs-xs); color: var(--ink-faint); margin-right: 2px; }
@@ -1096,7 +1096,6 @@ div.out-row { cursor: default; }
 .msg-act, .goal-card .icon-btn { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-faint); }
 .msg-act:hover, .goal-card .icon-btn:hover { background: var(--surface-hover); color: var(--ink); }
 .msg-act.text { padding: 0 8px; font-size: var(--fs-xs); font-weight: 500; color: var(--ink-muted); }
-.msg-queued { font-size: var(--fs-2xs); font-weight: 500; color: var(--ink-muted); padding: 2px 7px; border-radius: 9px; box-shadow: 0 0 0 1px var(--line); margin-right: 2px; }
 
 /* Copy button on code blocks */
 .md pre { position: relative; }
@@ -1831,7 +1830,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   /* The ⋯ menu stays on the phone too: its actions (Export as Markdown, Rename, …) have no other way in without a keyboard. */
   .phone .chat-actions > .head-menu { display: inline-grid; place-items: center; width: 44px; height: 44px; color: var(--ink); }
   .phone .chat-actions svg { width: 21px; height: 21px; }
-  .phone .chat-body { padding: 16px 14px 20px; }
+  .phone .chat { --chat-gutter: 14px; }
+  .phone .chat-body { padding-block: 16px 20px; }
   .phone .chat-foot { padding: 6px 12px calc(env(safe-area-inset-bottom) + 6px); border-top: 0.5px solid var(--line); background: var(--bg); }
   .phone .chat-foot .composer-hint { display: none; }
   .phone .chat-foot .composer { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 8px; padding: 0; background: none; box-shadow: none; border-radius: 0; }

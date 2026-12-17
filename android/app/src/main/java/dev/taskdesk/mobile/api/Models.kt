@@ -102,7 +102,7 @@ data class TaskItem(
         @Serializable data class Last(val at: Double = 0.0, val end: String = "report", val text: String = "")
     }
     /** A Bot: its name and, on a shared server, its team, manager and who it asks (`notify`: manager | team). */
-    @Serializable data class BotRef(val name: String? = null, val team: List<String>? = null, val manager: String? = null, val notify: String? = null)
+    @Serializable data class BotRef(val name: String? = null, val team: List<String>? = null, val manager: String? = null, val notify: String? = null, val face: String? = null)
     /** `text` in English; a step's line also has its label `key` with `vars` (+ `sub`), shown in the app's language. */
     @Serializable data class NowLine(val text: String = "", val step: Int? = null, val of: Int? = null, val key: String? = null, val vars: Map<String, String>? = null, val sub: LabelPart? = null) {
         /** The line in the app's language (web api.ts nowText): a step's key with its vars, else the text (a plan step's
@@ -234,6 +234,7 @@ data class ChatEvent(
     val links: List<Link>? = null,
     val commands: List<Command>? = null,
     val offer: Boolean? = null,
+    val shellBlocks: List<String>? = null,
     val browser: String? = null,
     val approval: Approval? = null,
     val proposal: Proposal? = null,
@@ -389,6 +390,9 @@ data class ChatEvent(
     /** Questions on the card; an open one moves it to the end of the queue (Stacks.queue). */
     val qa: List<CardQuestion>? = null,
 )
+
+@Serializable data class StackSnapshot(val id: String? = null, val title: String? = null, val cards: List<StackCard> = emptyList(), val closed: String? = null)
+@Serializable data class StackActionReply(val ok: Boolean? = null, val error: String? = null, val kind: String? = null, val card: StackCard? = null, val stack: StackSnapshot? = null)
 
 /** A folder for a new task (GET /api/folders). */
 @Serializable data class Folder(val path: String = "", val recent: Boolean = false) {
@@ -828,6 +832,8 @@ data class ChatEvent(
 
 /** A saved attachment (POST /api/upload) and a saved voice recording (POST /api/voice). */
 @Serializable data class Upload(val path: String = "", val name: String = "", val size: Long = 0)
+
+@Serializable data class ArchiveCounts(val total: Int? = null, val mine: Int? = null)
 
 /** One page of the archive (GET /api/tasks/archive, server/tasklist.ts): newest first; `next` null at the end. */
 @Serializable data class ArchivePage(val tasks: List<TaskItem> = emptyList(), val next: String? = null)

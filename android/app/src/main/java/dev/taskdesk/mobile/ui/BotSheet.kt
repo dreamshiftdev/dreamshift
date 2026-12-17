@@ -212,12 +212,12 @@ fun BotSheet(
                     }
                     SheetHead("Bot")
                     SheetGroup {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(e.face, { edit = e.copy(face = it) }, singleLine = true, placeholder = { Icon(Glyphs.BotTab, null, Modifier.size(IconSize.inline)) }, label = { Text(tr("Face")) },
-                                textStyle = MaterialTheme.typography.bodyLarge.copy(textAlign = TextAlign.Center), modifier = Modifier.width(84.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            BotFace(face = e.face.ifBlank { BotRules.DEFAULT_FACE }, size = 40.dp)
                             OutlinedTextField(e.name, { edit = e.copy(name = it) }, singleLine = true, label = { Text(tr("Name")) },
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words), modifier = Modifier.weight(1f))
                         }
+                        BotColorPicker(face = e.face.ifBlank { BotRules.DEFAULT_FACE }, onPick = { edit = e.copy(face = it) })
                         OutlinedTextField(e.job, { edit = e.copy(job = it) }, minLines = 2, maxLines = 6, label = { Text(tr("Job")) },
                             placeholder = { Text(tr("What it owns, in one or two sentences")) }, modifier = Modifier.fillMaxWidth())
                     }
@@ -249,17 +249,36 @@ fun BotSheet(
                                             modifier = Modifier.semantics { role = Role.RadioButton })
                                     }
                                 }
+                                if (e.offers && e.owner != task.owner) {
+                                    Text(tr("Also change where questions go to?"), style = MaterialTheme.typography.labelLarge, color = p.inkMuted)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(
+                                            selected = e.routeQuestions == "owner",
+                                            onClick = { edit = e.copy(routeQuestions = "owner") },
+                                            label = { Text(tr("Send to {name}", "name" to nameOf(e.owner))) },
+                                            modifier = Modifier.semantics { role = Role.RadioButton },
+                                        )
+                                        FilterChip(
+                                            selected = e.routeQuestions == "keep",
+                                            onClick = { edit = e.copy(routeQuestions = "keep") },
+                                            label = { Text(tr("Keep current")) },
+                                            modifier = Modifier.semantics { role = Role.RadioButton },
+                                        )
+                                    }
+                                }
                             }
                             SheetFoot(BotRules.ownerHint(e, nameOf(e.owner)))
                         }
                     }
-                    Spacer(Modifier.size(8.dp))
-                    SheetGroup {
-                        TextButton(onClick = { confirmEnd = true }, enabled = !offline && busy == null, contentPadding = PaddingValues(0.dp)) {
-                            Text(tr("End Bot…"), color = p.danger, modifier = Modifier.busy(busy == "end"))
+                    if (stats.channel == null) {
+                        Spacer(Modifier.size(8.dp))
+                        SheetGroup {
+                            TextButton(onClick = { confirmEnd = true }, enabled = !offline && busy == null, contentPadding = PaddingValues(0.dp)) {
+                                Text(tr("End Bot…"), color = p.danger, modifier = Modifier.busy(busy == "end"))
+                            }
                         }
+                        SheetFoot(tr("The chat and its routines stay; it is a normal chat again."))
                     }
-                    SheetFoot(tr("The chat and its routines stay; it is a normal chat again."))
                 }
             }
         }

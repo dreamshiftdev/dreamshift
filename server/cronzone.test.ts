@@ -84,6 +84,16 @@ test('across daylight saving time it stays 9:00 in Los Angeles', () => {
   assert.equal(iso(nextCron('0 9 * * *', at('2027-03-27T08:00:00Z'), 'Europe/Berlin')), '2027-03-28T07:00:00.000Z');
 });
 
+test('interval jobs run through the repeated hour while fixed times run once (#2476)', () => {
+  // Los Angeles falls back from 1:59 PDT to 1:00 PST at 09:00 UTC.
+  assert.equal(iso(nextCron('*/15 * * * *', at('2027-11-07T08:45:00Z'), LA)), '2027-11-07T09:00:00.000Z');
+  assert.equal(iso(nextCron('*/15 * * * *', at('2027-11-07T09:00:00Z'), LA)), '2027-11-07T09:15:00.000Z');
+  assert.equal(iso(nextCron('0 * * * *', at('2027-11-07T08:00:00Z'), LA)), '2027-11-07T09:00:00.000Z');
+  assert.equal(iso(nextCron('30 1 * * *', at('2027-11-07T09:10:00Z'), LA)), '2027-11-08T09:30:00.000Z');
+  // Lord Howe falls back only 30 minutes, from 1:59 to 1:30.
+  assert.equal(iso(nextCron('*/15 * * * *', at('2027-04-03T14:45:00Z'), 'Australia/Lord_Howe')), '2027-04-03T15:00:00.000Z');
+});
+
 test('a time the clock skipped still runs that day when its next run is planned after the jump (#2468)', () => {
   // 14 Mar 2027, 3:05 PDT: the clock went from 2:00 to 3:00 five minutes ago, and 2:30 runs at 3:30 (10:30 UTC).
   assert.equal(iso(nextCron('30 2 * * *', at('2027-03-14T10:05:00Z'), LA)), '2027-03-14T10:30:00.000Z');
