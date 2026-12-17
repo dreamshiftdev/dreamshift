@@ -22,7 +22,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-class ApiException(val code: Int, message: String) : Exception(message)
+class ApiException(val code: Int, message: String, val body: String? = null) : Exception(message)
 
 /**
  * The phone listener's calls (server/mobile.ts; the same allowlist as the iPhone app, ios/Taskdesk/API.swift):
@@ -227,7 +227,7 @@ class Api(private val pairing: Pairing) {
         if (!r.isSuccessful) {
             val msg = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
             ErrorLog.add("$where: HTTP ${r.code}${msg?.let { " $it" } ?: ""}")
-            throw ApiException(r.code, if (r.code == 401) tr("The connection token is wrong. Connect again.") else msg ?: tr("Error {code}", "code" to r.code))
+            throw ApiException(r.code, if (r.code == 401) tr("The connection token is wrong. Connect again.") else msg ?: tr("Error {code}", "code" to r.code), body = text)
         }
         return text
     }
@@ -539,6 +539,21 @@ class Api(private val pairing: Pairing) {
      *  unarchive, remind, unremind, stop, resume, rename, priority, card-command, bot, take-bot. The answer's JSON text. */
     suspend fun action(id: String, name: String, body: Map<String, Any?> = emptyMap()): String =
         send("/api/tasks/$id/$name", "POST", body)
+
+    /** Decision stack action (`stack-pick`, `stack-undo`, `stack-ask`, `stack-close`): parses the authoritative `card`
+     *  and `stack` snapshot on both 200 and 409 so a stale client self-heals immediately instead of bouncing. */
+    suspend fun stackAction(id: String, name: String, body: Map<String, Any?> = emptyMap(), key: String? = null): Pair<Int, StackActionReply> {
+        fun decode(raw: String?, ok: Boolean, fallbackError: String? = null): StackActionReply =
+            raw?.takeIf { it.isNotBlank() }?.let { runCatching { json.decodeFromString(StackActionReply.serializer(), it) }.getOrNull() }
+                ?: StackActionReply(ok = ok, error = fallbackError)
+        return try {
+            val raw = send("/api/tasks/$id/$name", "POST", body, key = key)
+            200 to decode(raw, ok = true)
+        } catch (e: ApiException) {
+            if (e.code == 409) 409 to decode(e.body, ok = false, fallbackError = e.message)
+            else throw e
+        }
+    }
 
     /** The task's dev servers (GET /api/tasks/<id>/devservers, server/devservers.ts, docs/devservers.md): the Previews
      *  list's Dev servers section. Only the task's owner may run them (routes/devservers.ts). */

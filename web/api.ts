@@ -486,6 +486,24 @@ export const sendKey = () => `web-${Array.from(crypto.getRandomValues(new Uint8A
 /** A new task's key: from its id, the same on every try (the phone apps' `new-task:<id>`, #2973). */
 export const newTaskKey = (id: string) => `new-task:${id}`;
 
+/** Structured HTTP error carrying status and JSON body (e.g. 409 conflict with authoritative `card`/`stack`). */
+export class ApiError extends Error {
+  status: number;
+  data: Record<string, unknown>;
+  constructor(status: number, message: string, data: Record<string, unknown> = {}) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.data = data;
+  }
+}
+
+export type StackSnapshot = StackData & { id: string };
+export type StackPickReply = { ok: true; card: StackCard; stack?: StackSnapshot };
+export type StackUndoReply = { ok: true; kind: 'silent' | 'reopened' | 'ask'; card?: StackCard; stack?: StackSnapshot };
+export type StackCloseReply = { ok: true; already?: boolean; reopened?: boolean; stack?: StackSnapshot };
+export type StackAskReply = { ok: true; question?: CardQuestion; stack?: StackSnapshot };
+
 async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: number, key?: string): Promise<T> {
   if (method !== 'GET' && viewOnly) throw new Error(VIEW_ONLY);
   // Coalesce identical concurrent GET requests (e.g. startup calls to /api/settings, /api/setup, /api/account)
@@ -502,7 +520,10 @@ async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: 
       ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error((data as { error?: string }).error ?? `HTTP ${res.status}`);
+    if (!res.ok) {
+      const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
+      throw new ApiError(res.status, typeof payload.error === 'string' ? payload.error : `HTTP ${res.status}`, payload);
+    }
     return data as T;
   })();
   if (method === 'GET' && !body && !timeoutMs) {
@@ -947,11 +968,15 @@ const rawApi = {
    *  nothing is picked and the card keeps its buttons. */
   explain: (id: string, cardId: string, index: number, text?: string) => call('POST', `/api/tasks/${id}/explain`, { cardId, index, ...(text?.trim() ? { text: text.trim() } : {}) }),
   /** A question on a decision stack's card (or one of its options): the agent answers into the card. */
-  stackAsk: (id: string, stack: string, card: string, text: string, index?: number) => call('POST', `/api/tasks/${id}/stack-ask`, { stack, card, text, ...(index !== undefined ? { index } : {}) }),
+  stackAsk: (id: string, stack: string, card: string, text: string, index?: number) =>
+    call<StackAskReply>('POST', `/api/tasks/${id}/stack-ask`, { stack, card, text, ...(index !== undefined ? { index } : {}) }),
   /** A decision stack: the person's pick of an option on a card (`rev`: the version they saw), and its undo. */
-  stackPick: (id: string, stack: string, card: string, option: number, rev: number, opts: { note?: string; skip?: number[] } = {}) => call('POST', `/api/tasks/${id}/stack-pick`, { stack, card, option, rev, ...opts }),
-  stackUndo: (id: string, stack: string, card: string) => call('POST', `/api/tasks/${id}/stack-undo`, { stack, card }),
-  stackClose: (id: string, stack: string, reopen?: boolean) => call('POST', `/api/tasks/${id}/stack-close`, { stack, ...(reopen ? { reopen: true } : {}) }),
+  stackPick: (id: string, stack: string, card: string, option: number, rev: number, opts: { note?: string; skip?: number[] } = {}, key?: string) =>
+    call<StackPickReply>('POST', `/api/tasks/${id}/stack-pick`, { stack, card, option, rev, ...opts }, undefined, key),
+  stackUndo: (id: string, stack: string, card: string) =>
+    call<StackUndoReply>('POST', `/api/tasks/${id}/stack-undo`, { stack, card }),
+  stackClose: (id: string, stack: string, reopen?: boolean) =>
+    call<StackCloseReply>('POST', `/api/tasks/${id}/stack-close`, { stack, ...(reopen ? { reopen: true } : {}) }),
   account: () => call<AccountInfo>('GET', '/api/account'),
   // `tz`: the activity row names the time in the zone the person saw it in (routes/tasks.ts remindLabel).
   remind: (id: string, until: number, from?: RemindFrom) => call('POST', `/api/tasks/${id}/remind`, { until, ...from, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }),

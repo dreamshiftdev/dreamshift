@@ -158,6 +158,7 @@ enum InterfaceActions {
         "stack.explain-more",
         "stack.overview",
         "stack.past",
+        "stack.back-to-open",
         "proposal.merge",
         "proposal.split",
         "proposal.brief",

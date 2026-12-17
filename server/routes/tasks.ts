@@ -1,7 +1,7 @@
 import { metrics } from '../goaltypes.ts';
 import { changeMetric, trackingJob } from '../botgoal.ts';
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
-import { closeStack, pickCard, undoCard } from '../stackflow.ts';
+import { closeStack, pickCard, stackSnapshotOf, undoCard } from '../stackflow.ts';
 import path from 'node:path';
 import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
 import { projectChats } from '../projectcontext.ts';
@@ -280,7 +280,7 @@ async function slashData(task: Task, name: SlashOutName): Promise<SlashData> {
 
 /** Requests that start or feed a turn of the task (a message, an answer, a next step, a resume): refused while a task
  *  taken over waits to move, since they would run in the old owner's session. Stop and the takeover itself pass. */
-const TURN_ACTIONS = new Set(['reply', 'next', 'explain', 'stack-ask', 'stack-pick', 'slash', 'compact', 'send-now', 'resume', 'start-now', 'voice-retry', 'voice-cancel', 'side', 'work', 'run-job']);
+const TURN_ACTIONS = new Set(['reply', 'next', 'explain', 'stack-ask', 'stack-pick', 'stack-undo', 'slash', 'compact', 'send-now', 'resume', 'start-now', 'voice-retry', 'voice-cancel', 'side', 'work', 'run-job']);
 
 function actionOf(method: string, action: string | undefined, body: Record<string, unknown>): Action | null {
   // A slash command's result in the chat (/context, /status, …): it adds a row to the chat, like a message.
@@ -1446,7 +1446,8 @@ export function register(router: Router) {
           if (asked.existing) return json(res, 200, { ok: true, question: asked.question });
           if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
           void send(task.id, asked.chat, 'wait', 'person', undefined, { person: actorPerson(ctx) ?? null, explain: asked.note, cardQ: asked.ref });
-          return json(res, 200, { ok: true, question: asked.question });
+          const stackSnap = action === 'stack-ask' ? stackSnapshotOf(task.id, String(body.stack ?? '')) : undefined;
+          return json(res, 200, { ok: true, question: asked.question, ...(stackSnap ? { stack: stackSnap } : {}) });
         }
         if (action === 'next') {
           // A next-step button on the done card: go on here, or start a new task in the same folder. A new task never

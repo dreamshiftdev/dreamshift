@@ -175,18 +175,23 @@ test('closeStack closes a stack without deciding the rest, clears asking, and ca
   assert.equal(flow.stackWaitsIn(t.id), true);
 
   const closed = flow.closeStack(t.id, st.id, 'Tim');
-  assert.deepEqual(closed, { ok: true });
+  assert.equal(closed.ok, true);
+  assert.equal(closed.stack?.closed, 'Closed by Tim');
   assert.equal(flow.stackWaitsIn(t.id), false);
   assert.deepEqual(flow.stackUnfinished(t.id), []);
   assert.equal(store.getTask(t.id)!.asking, false);
   assert.equal(flow.stacksOf(t.id)[0].closed, 'Closed by Tim');
 
   // Idempotent close
-  assert.deepEqual(flow.closeStack(t.id, st.id, 'Tim'), { ok: true, already: true });
+  const again = flow.closeStack(t.id, st.id, 'Tim');
+  assert.equal(again.ok, true);
+  assert.equal('already' in again && again.already, true);
 
   // Undo reopens it
   const reopened = flow.closeStack(t.id, st.id, 'Tim', true);
-  assert.deepEqual(reopened, { ok: true, reopened: true });
+  assert.equal(reopened.ok, true);
+  assert.equal('reopened' in reopened && reopened.reopened, true);
+  assert.equal(reopened.stack?.closed, undefined);
   assert.equal(flow.stackWaitsIn(t.id), true);
   assert.equal(store.getTask(t.id)!.asking, true);
   assert.equal(flow.stacksOf(t.id)[0].closed, undefined);
@@ -217,4 +222,44 @@ test('adding new cards after every card of the previous stack finished starts a 
   assert.ok(!r3.error, r3.text);
   assert.equal(flow.stacksOf(t.id).length, 2);
   assert.deepEqual(flow.stacksOf(t.id)[1].cards.map((c) => c.id), ['pr-2', 'pr-3']);
+});
+
+test('pickCard returns authoritative stack on 200 and 409; undoCard does not block on agent turn; closing stops pending flush', async () => {
+  sent.length = 0;
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm' });
+  flow.changeStack(t.id, { title: 'Two', add: cards });
+  const st = flow.currentStack(t.id)!;
+  const now = Date.now();
+  const p1 = flow.pickCard(t.id, st.id, { card: 'pr-1', option: 0, rev: 1, by: 'janik' }, now);
+  assert.ok(p1.ok && p1.stack.cards[0].state === 'decided' && p1.stack.cards[1].state === 'open');
+  // Duplicate pick gets 409 WITH authoritative full stack + card so desynced clients self-heal immediately
+  const dup = flow.pickCard(t.id, st.id, { card: 'pr-1', option: 0, rev: 1, by: 'janik' }, now + 50);
+  assert.ok(!dup.ok && dup.status === 409 && dup.card?.state === 'decided' && dup.stack?.cards.length === 2);
+
+  // Closing during the 5 s grace window cancels flushing so the agent is not woken on a closed stack
+  flow.closeStack(t.id, st.id, 'Janik');
+  assert.equal(store.getTask(t.id)!.stackDue, undefined);
+  await flow.flushStacks(t.id, now + 20_000);
+  assert.equal(sent.length, 0);
+
+  // Reopen, flush, then undoCard must return immediately even if sender() hangs for an agent turn
+  flow.closeStack(t.id, st.id, 'Janik', true);
+  await flow.flushStacks(t.id, now + 20_000);
+  assert.equal(sent.length, 1);
+  let release = () => {};
+  flow.setStackSender((taskId, text) => {
+    toSent(taskId, text);
+    return new Promise<void>((r) => (release = r));
+  });
+  try {
+    const u = await Promise.race([
+      flow.undoCard(t.id, st.id, 'pr-1', 'Janik'),
+      new Promise<never>((_, rej) => setTimeout(() => rej(new Error('undoCard blocked on sender')), 200)),
+    ]);
+    assert.ok(u.ok && u.kind === 'reopened' && u.stack.cards[0].state === 'open');
+    assert.equal(sent.length, 2);
+  } finally {
+    release();
+    flow.setStackSender(toSent);
+  }
 });

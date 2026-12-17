@@ -81,11 +81,11 @@ class CardActions(
     val openBrowser: (String?) -> Unit = {},
     /** The card's form sent, or a card with several questions (`more`): the text as one answer to the card (MultiAsk.text). */
     val answer: (ChatEvent, String) -> Unit = { _, _ -> },
-    /** The decision stack (StackCards.kt): a pick (`failed` brings the card back when the server refuses it) and undo. */
-    val stackPick: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, option: Int, note: String?, skip: List<Int>, failed: () -> Unit) -> Unit = { _, _, _, _, _, _ -> },
-    val stackUndo: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard) -> Unit = { _, _ -> },
-    /** A question on a stack card (`index` null: the whole card); `done` says whether the server took it. */
-    val stackAsk: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, text: String, index: Int?, done: (Boolean) -> Unit) -> Unit = { _, _, _, _, _ -> },
+    /** The decision stack (StackCards.kt): a pick (reconciles 200/409 server snapshots) and undo. */
+    val stackPick: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, option: Int, note: String?, skip: List<Int>, done: (dev.taskdesk.mobile.Stacks.PickOutcome) -> Unit) -> Unit = { _, _, _, _, _, _ -> },
+    val stackUndo: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, done: (String?, String?) -> Unit) -> Unit = { _, _, _ -> },
+    /** A question on a stack card (`index` null: the whole card); `done` receives `(ok, error)`. */
+    val stackAsk: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, text: String, index: Int?, done: (Boolean, String?) -> Unit) -> Unit = { _, _, _, _, _ -> },
     /** Close a decision stack without deciding the rest (optimistic, rolls back on refusal). */
     val stackClose: (stack: ChatEvent) -> Unit = {},
     /** A card's tickbox (Report to Taskdesk on a blocked-site card): the person's tap. */

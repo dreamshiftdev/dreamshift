@@ -520,7 +520,8 @@ fun ChatScreen(
     var cardOpened by remember(taskId) { mutableStateOf<String?>(null) }
     var cardOpenedAt by remember(taskId) { mutableStateOf(0) }
     val sentAfter = dockCardId?.let { Cards.sentAfterCard(events, it) } ?: 0
-    val folded = dockCardId?.let { Cards.cardFolded(it, sent = sentAfter, fold = cardFold, opened = cardOpened, openedAt = cardOpenedAt) } ?: false
+    // A decision stack stays open across chat messages (docs/cards.md "Decision stack") and never auto-folds into a blank bar.
+    val folded = dockCardId?.takeIf { dockCard?.kind != "stack" }?.let { Cards.cardFolded(it, sent = sentAfter, fold = cardFold, opened = cardOpened, openedAt = cardOpenedAt) } ?: false
     val openCards = remember(cards, chatLinks) {
         CardActions(
             { c, i -> dev.taskdesk.mobile.KeyHints.tapped(ctx, "option"); cards.pick(c, i) },

@@ -136,6 +136,9 @@ struct TaskChat: View {
     @State private var turnChangesSheet: [String]?
     /// H on a keyboard: Later's times as a dialog.
     @State private var laterByKey = false
+    /// Hardware keyboard 1–9 trigger forwarded into `StackDockCard` (iPad).
+    @State private var stackKeyPickSeq = 0
+    @State private var stackKeyPickIndex: Int? = nil
     /// The ⋯ menu's Model… (ModelPicker) and Rename (an alert with the title), as Android's chat menu.
     @State private var showModels = false
     /// `@` folder reference picker in the reply box (`FolderRefPicker`).
@@ -1356,7 +1359,9 @@ struct TaskChat: View {
             StackDockCard(event: st, pick: { c, k, note, skip in try await stackPick(st, c, k, note: note, skip: skip) },
                           undo: { c in try await stackUndo(st, c) },
                           ask: { c, text, index in try await stackAsk(st, c, text, index) },
-                          close: { stackClose(st) })
+                          close: { stackClose(st) },
+                          keyPickSeq: stackKeyPickSeq,
+                          keyPickIndex: stackKeyPickIndex)
                 .id(st.id)
         } else if let p = dockProposal {
             SuggestBar(event: p, pick: { i in pickProposal(p, i) }, setTick: { on in setCardTick(p, on) })
@@ -1398,21 +1403,51 @@ struct TaskChat: View {
         if send(o.reply ?? o.label, askId: a.id, note: note) { decided(tr("Sent")) }
     }
 
-    /// A card of the decision stack (Stack.swift): the server checks the card's version and who decided first; a refusal
-    /// comes back to the card. Undo in the note takes the pick back (silently before it reached the agent).
-    private func stackPick(_ st: ChatEvent, _ c: StackCard, _ k: Int, note: String?, skip: [Int]) async throws {
-        guard let api = store.api else { return }
+    /// A card of the decision stack (Stack.swift): applies an optimistic local pick on the model, reconciles the
+    /// authoritative 200/409 stack snapshot immediately so a stale phone never bounces or gets stuck on "Decided already".
+    private func stackPick(_ st: ChatEvent, _ c: StackCard, _ k: Int, note: String?, skip: [Int]) async throws -> StackPickOutcome {
+        guard let api = store.api else { return .ok }
         if store.offline { throw APIError.viewOnly }
+        let hasNote = !(note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let label = k == Stacks.skip ? (hasNote ? tr("Instructions only") : tr("Skipped")) : (c.options[safe: k]?.label ?? "")
+        let pendingPick = Stacks.PendingPick(option: k, label: label, note: note, skip: skip.isEmpty ? nil : skip, rev: c.rev, at: Date().timeIntervalSince1970 * 1000)
+        model.setPendingPick(stackId: st.id, cardId: c.id, pick: pendingPick)
         var body: [String: Any] = ["stack": st.id, "card": c.id, "option": k, "rev": c.rev]
         if let note { body["note"] = note }
         if !skip.isEmpty { body["skip"] = skip }
-        try await api.action(taskId, "stack-pick", body: body)
-        let hasNote = !(note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-        let msg = k == Stacks.skip && !hasNote
-            ? tr("Skipped {card}", ["card": c.id])
-            : tr("Decided {card}: {label}", ["card": c.id, "label": k == Stacks.skip ? tr("Instructions only") : (c.options[safe: k]?.label ?? "")])
-        store.show(msg, undo: { Task { try? await stackUndo(st, c); await load() } }, reopen: nil, icon: "checkmark")
-        await load()
+        let idempKey = "ios-stack-pick-\(UUID().uuidString)"
+        do {
+            let (code, reply) = try await api.stackAction(taskId, "stack-pick", body: body, key: idempKey)
+            model.setPendingPick(stackId: st.id, cardId: c.id, pick: nil)
+            if let snap = reply.stack {
+                model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed))
+            } else if let updatedCard = reply.card {
+                model.patchStack(st.id, card: updatedCard)
+            }
+            if code == 409 {
+                let errMsg = reply.error ?? tr("Decided already.")
+                if reply.stack == nil && reply.card == nil { Task { _ = await load() } }
+                if let serverCard = reply.card ?? reply.stack?.cards.first(where: { $0.id == c.id }) {
+                    switch Stacks.resolvePickConflict(serverCard, attemptedOption: k, actorId: store.me?.person) {
+                    case "same": return .reconciledSame
+                    case "withdrawn": return .withdrawn(errMsg)
+                    case "other": return .decidedOther(errMsg)
+                    default: return .changed(errMsg)
+                    }
+                }
+                if reply.stack?.closed != nil { return .reconciledSame }
+                throw APIError.http(409, errMsg)
+            }
+            let msg = k == Stacks.skip && !hasNote
+                ? tr("Skipped {card}", ["card": c.id])
+                : tr("Decided {card}: {label}", ["card": c.id, "label": label])
+            store.show(msg, undo: { Task { _ = try? await stackUndo(st, c) } }, reopen: nil, icon: "checkmark")
+            if reply.stack == nil { Task { _ = await load() } }
+            return .ok
+        } catch {
+            model.setPendingPick(stackId: st.id, cardId: c.id, pick: nil)
+            throw error
+        }
     }
 
     /// A question on a stack card or one of its options (CardQA.swift): the agent answers into the card; the card
@@ -1422,15 +1457,33 @@ struct TaskChat: View {
         if store.offline { throw APIError.viewOnly }
         var body: [String: Any] = ["stack": st.id, "card": c.id, "text": text]
         if let index { body["index"] = index }
-        try await api.action(taskId, "stack-ask", body: body)
-        await load()
+        let (code, reply) = try await api.stackAction(taskId, "stack-ask", body: body)
+        if let snap = reply.stack {
+            model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed))
+        } else {
+            _ = await load()
+        }
+        if code == 409 { throw APIError.http(409, reply.error ?? "") }
     }
 
-    private func stackUndo(_ st: ChatEvent, _ c: StackCard) async throws {
-        guard let api = store.api else { return }
+    private func stackUndo(_ st: ChatEvent, _ c: StackCard) async throws -> String {
+        guard let api = store.api else { return "silent" }
         if store.offline { throw APIError.viewOnly }
-        try await api.action(taskId, "stack-undo", body: ["stack": st.id, "card": c.id])
-        await load()
+        let (code, reply) = try await api.stackAction(taskId, "stack-undo", body: ["stack": st.id, "card": c.id])
+        model.setPendingPick(stackId: st.id, cardId: c.id, pick: nil)
+        if let snap = reply.stack {
+            model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed))
+        } else if let updatedCard = reply.card {
+            model.patchStack(st.id, card: updatedCard)
+        } else {
+            _ = await load()
+        }
+        if code == 409 { throw APIError.http(409, reply.error ?? "") }
+        let kind = reply.kind ?? "reopened"
+        if kind == "ask" {
+            store.show(tr("Asked the agent to undo {card}", ["card": c.id]), icon: "arrow.uturn.backward")
+        }
+        return kind
     }
 
     /// Close a decision stack without deciding the rest: patches the stack closed at once so it leaves the dock
@@ -1447,10 +1500,15 @@ struct TaskChat: View {
         model.closedStacks[st.id] = tr("Closed by you")
         Task {
             do {
-                try await api.action(taskId, "stack-close", body: ["stack": st.id])
+                let (code, reply) = try await api.stackAction(taskId, "stack-close", body: ["stack": st.id])
+                if code == 409 { throw APIError.http(409, reply.error ?? "") }
+                if let snap = reply.stack {
+                    model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed))
+                    model.closedStacks.removeValue(forKey: st.id)
+                } else if await load() {
+                    model.closedStacks.removeValue(forKey: st.id)
+                }
                 store.show(tr("Closed {title}", ["title": title]), undo: { Task { await stackReopen(st) } }, reopen: nil, icon: "checkmark")
-                await load()
-                model.closedStacks.removeValue(forKey: st.id)
             } catch {
                 model.closedStacks.removeValue(forKey: st.id)
                 Haptics.error()
@@ -1462,8 +1520,11 @@ struct TaskChat: View {
     private func stackReopen(_ st: ChatEvent) async {
         guard let api = store.api, !store.offline else { return }
         model.closedStacks.removeValue(forKey: st.id)
-        try? await api.action(taskId, "stack-close", body: ["stack": st.id, "reopen": true])
-        await load()
+        if let (_, reply) = try? await api.stackAction(taskId, "stack-close", body: ["stack": st.id, "reopen": true]), let snap = reply.stack {
+            model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed))
+        } else {
+            _ = await load()
+        }
     }
 
     /// Several options of a `multi` card, as one answer.
@@ -2156,6 +2217,9 @@ struct TaskChat: View {
             if let a = focusedAsk {
                 let opts = (a.options ?? []).enumerated().filter { !$0.element.isRemind }.map(\.offset)
                 if opts.indices.contains(i) { pickOption(a, opts[i]) }
+            } else if d.dockStack != nil {
+                stackKeyPickIndex = i
+                stackKeyPickSeq += 1
             } else if let p = dockProposal {
                 if p.options?[safe: i] != nil { pickProposal(p, i) }
             } else if let d = dockDone {
@@ -2224,7 +2288,8 @@ struct TaskChat: View {
     /// The chat's poll (ChatModel: one loop, a load at a time, #1322).
     private func startPoll() { model.startPoll() }
 
-    private func load() async { await model.load() }
+    @discardableResult
+    private func load() async -> Bool { await model.load() }
 
     private static let localPrefix = ChatModel.localPrefix
     private var replyCount: Int { d.replyCount }

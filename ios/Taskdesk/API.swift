@@ -2069,6 +2069,42 @@ struct API {
         _ = try await send("/api/tasks/\(id)/\(name)", method: "POST", body: body)
     }
 
+    struct StackSnapshot: Decodable, Equatable {
+        var id: String?
+        var title: String?
+        var cards: [StackCard]
+        var closed: String?
+    }
+
+    struct StackActionReply: Decodable {
+        var ok: Bool?
+        var error: String?
+        var kind: String?
+        var card: StackCard?
+        var stack: StackSnapshot?
+    }
+
+    /// Decision stack action (`stack-pick`, `stack-undo`, `stack-ask`, `stack-close`): parses the authoritative `card`
+    /// and `stack` snapshot on both 200 and 409 so a stale client self-heals immediately instead of bouncing.
+    func stackAction(_ id: String, _ name: String, body: [String: Any] = [:], key: String? = nil) async throws -> (status: Int, reply: StackActionReply) {
+        let path = "/api/tasks/\(id)/\(name)"
+        if API.viewOnly, !direct, !API.decidesHere(path) { throw APIError.viewOnly }
+        let (data, http) = try await perform({
+            request(path, method: "POST", body: body)
+        }, key: key, keyedAlways: key != nil) { try await API.session.data(for: $0) }
+        let code = http.statusCode
+        if (200 ..< 300).contains(code) || code == 409 {
+            let decoded = (try? JSONDecoder().decode(StackActionReply.self, from: data)) ?? {
+                let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+                return StackActionReply(ok: (200 ..< 300).contains(code), error: msg)
+            }()
+            return (code, decoded)
+        }
+        let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String ?? ""
+        ErrorLog.add("POST \(API.logPath(path)): \(code) \(msg)")
+        throw APIError.http(code, msg)
+    }
+
     /// `voice`: a recording as the task (`prompt` may be empty then; the title says "Voice message" until the transcript is in).
     /// `id`: picked by the app; it is also the send's Idempotency-Key (`newTaskKey`), so the same new task sent again (a
     /// try whose answer was lost, Open New task after "Not started", the voice outbox) never starts a second task.

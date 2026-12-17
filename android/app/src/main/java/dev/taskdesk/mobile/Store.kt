@@ -150,6 +150,45 @@ class Store(app: Application) : AndroidViewModel(app) {
     private var closedStacks = mapOf<Pair<String, String>, String>()
     private fun closedFor(taskId: String): Map<String, String> =
         closedStacks.entries.filter { it.key.first == taskId }.associate { it.key.second to it.value }
+    /** Optimistic local stack picks in flight: keyed by (taskId, stackId) -> (cardId -> PendingPick). */
+    private var pendingPicks = mapOf<Pair<String, String>, Map<String, Stacks.PendingPick>>()
+    private fun pendingFor(taskId: String): Map<String, Map<String, Stacks.PendingPick>> =
+        pendingPicks.entries.filter { it.key.first == taskId }.associate { it.key.second to it.value }
+    private fun applyingStackLocal(taskId: String, list: List<ChatEvent>): List<ChatEvent> =
+        Stacks.applyingPendingPicks(Stacks.applyingClosed(list, closedFor(taskId)), pendingFor(taskId))
+    private fun setPendingPick(taskId: String, stackId: String, cardId: String, pick: Stacks.PendingPick?) {
+        val key = taskId to stackId
+        val cur = pendingPicks[key].orEmpty()
+        val next = if (pick != null) cur + (cardId to pick) else cur - cardId
+        pendingPicks = if (next.isEmpty()) pendingPicks - key else pendingPicks + (key to next)
+        if (openTask.value == taskId) events.value = applyingStackLocal(taskId, events.value)
+    }
+    private fun patchStackLocal(taskId: String, stackId: String, reply: dev.taskdesk.mobile.api.StackActionReply) {
+        val snap = reply.stack
+        val card = reply.card
+        if (snap == null && card == null) return
+        val key = taskId to stackId
+        val updatedCards = snap?.cards ?: events.value.firstOrNull { it.id == stackId && it.kind == "stack" }?.cards?.map { c -> if (c.id == card?.id) card else c }
+        if (updatedCards != null) {
+            pendingPicks[key]?.let { cur ->
+                val pruned = Stacks.prunePendingPicks(updatedCards, cur)
+                pendingPicks = if (pruned.isEmpty()) pendingPicks - key else pendingPicks + (key to pruned)
+            }
+        }
+        if (openTask.value == taskId) {
+            events.value = applyingStackLocal(
+                taskId,
+                events.value.map { e ->
+                    if (e.id != stackId || e.kind != "stack") e
+                    else e.copy(
+                        title = snap?.title ?: e.title,
+                        cards = updatedCards ?: e.cards,
+                        closed = if (snap != null) snap.closed else e.closed,
+                    )
+                },
+            )
+        }
+    }
 
     /** The in-app banner of a priority task that just entered Needs you while its chat is not open (Priority.headsUp). */
     val headsUp = MutableStateFlow<TaskItem?>(null)
@@ -513,7 +552,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         // marked by the next list load after its create answered (refreshNow, Unread.seeOpen).
         id?.takeIf { it !in starting }?.let { i -> tasks.value.firstOrNull { it.id == i }?.let { markSeen(it, false) } }
         if (id != null && headsUp.value?.id == id) headsUp.value = null
-        events.value = id?.let { Stacks.applyingClosed(cache.events(it), closedFor(it)) }.orEmpty()
+        events.value = id?.let { applyingStackLocal(it, cache.events(it)) }.orEmpty()
         refresh()
     }
 
@@ -659,7 +698,14 @@ class Store(app: Application) : AndroidViewModel(app) {
                 if (ev != null && pairing.value == p) {
                     VoiceOutbox.settle(id, ev)
                     if (gen == chatLoadGen && openTask.value == id) {
-                        events.value = Stacks.applyingClosed(ev, closedFor(id))
+                        ev.filter { it.kind == "stack" }.forEach { st ->
+                            val key = id to st.id
+                            pendingPicks[key]?.let { cur ->
+                                val pruned = Stacks.prunePendingPicks(st.cards.orEmpty(), cur)
+                                pendingPicks = if (pruned.isEmpty()) pendingPicks - key else pendingPicks + (key to pruned)
+                            }
+                        }
+                        events.value = applyingStackLocal(id, ev)
                         chatLoaded.value = true
                         chatLoadError.value = null
                         chatLoggedError = null
@@ -1235,45 +1281,137 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (leave && openTask.value == id) open(null)
     }
 
-    /** A card of the decision stack (docs/cards.md "Decision stack"): the server checks the card's version and who
-     *  decided first; a refusal shows as the error and brings the card back (`failed`). Undo in the toast takes it back. */
-    fun stackPick(id: String, stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, option: Int, note: String?, skip: List<Int>, failed: () -> Unit) {
+    /** A card of the decision stack (docs/cards.md "Decision stack"): overlays an optimistic pick locally and reconciles
+     *  the authoritative 200/409 server snapshot immediately so rapid taps or stale 4s polls never bounce back. */
+    fun stackPick(
+        id: String,
+        stack: ChatEvent,
+        card: dev.taskdesk.mobile.api.StackCard,
+        option: Int,
+        note: String?,
+        skip: List<Int>,
+        done: (Stacks.PickOutcome) -> Unit,
+    ) {
+        if (offline.value) {
+            done(Stacks.PickOutcome.Failed(tr("Offline: view only.")))
+            return
+        }
+        val p = pairing.value
+        if (p == null) {
+            done(Stacks.PickOutcome.Failed(tr("Did not go through.")))
+            return
+        }
+        val hasNote = !note.isNullOrBlank()
+        val label = if (option == Stacks.SKIP) (if (hasNote) tr("Instructions only") else tr("Skipped")) else (card.options.getOrNull(option)?.label ?: "")
+        val pendingPick = Stacks.PendingPick(option = option, label = label, note = note, skip = skip.ifEmpty { null }, rev = card.rev, at = System.currentTimeMillis().toDouble())
+        setPendingPick(id, stack.id, card.id, pendingPick)
         val body = buildMap<String, Any?> {
             put("stack", stack.id); put("card", card.id); put("option", option); put("rev", card.rev)
             if (note != null) put("note", note)
             if (skip.isNotEmpty()) put("skip", skip)
         }
+        val idempKey = "android-stack-pick-${java.util.UUID.randomUUID()}"
         viewModelScope.launch {
-            if (call { it.action(id, "stack-pick", body) }) {
-                val hasNote = !note.isNullOrBlank()
+            try {
+                val (code, reply) = Api(p).stackAction(id, "stack-pick", body, key = idempKey)
+                setPendingPick(id, stack.id, card.id, null)
+                patchStackLocal(id, stack.id, reply)
+                if (code == 409) {
+                    val errMsg = reply.error ?: tr("Decided already.")
+                    if (reply.stack == null && reply.card == null) refreshNow()
+                    val serverCard = reply.card ?: reply.stack?.cards?.firstOrNull { it.id == card.id }
+                    if (serverCard != null) {
+                        val outcome = when (Stacks.resolvePickConflict(serverCard, option, me.value?.person)) {
+                            "same" -> Stacks.PickOutcome.ReconciledSame
+                            "withdrawn" -> Stacks.PickOutcome.Withdrawn(errMsg)
+                            "other" -> Stacks.PickOutcome.DecidedOther(errMsg)
+                            else -> Stacks.PickOutcome.Changed(errMsg)
+                        }
+                        done(outcome)
+                        return@launch
+                    }
+                    if (reply.stack?.closed != null) {
+                        done(Stacks.PickOutcome.ReconciledSame)
+                        return@launch
+                    }
+                    done(Stacks.PickOutcome.Failed(errMsg))
+                    return@launch
+                }
                 val msg = if (option == Stacks.SKIP && !hasNote) tr("Skipped {card}", "card" to card.id)
-                else tr("Decided {card}: {label}", "card" to card.id, "label" to if (option == Stacks.SKIP) tr("Instructions only") else (card.options.getOrNull(option)?.label ?: ""))
+                else tr("Decided {card}: {label}", "card" to card.id, "label" to label)
                 toast.value = Toast(msg, { stackUndo(id, stack, card) })
-            } else failed()
+                done(Stacks.PickOutcome.Ok)
+                if (reply.stack == null) refreshNow()
+            } catch (e: ApiException) {
+                setPendingPick(id, stack.id, card.id, null)
+                done(Stacks.PickOutcome.Failed(e.message ?: tr("Did not go through.")))
+            } catch (e: Exception) {
+                ErrorLog.add("stack-pick failed", e)
+                setPendingPick(id, stack.id, card.id, null)
+                done(Stacks.PickOutcome.Failed(e.message ?: tr("Did not go through.")))
+            }
         }
     }
 
     /** A question on a decision stack's card (`index` null: the whole card): the agent answers into the card, which
-     *  waits at the end of the queue meanwhile (Stacks.queue). `done` says whether the server took it. */
-    fun stackAsk(id: String, stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, text: String, index: Int?, done: (Boolean) -> Unit = {}) {
+     *  waits at the end of the queue meanwhile (Stacks.queue). `done` receives `(ok, error)`. */
+    fun stackAsk(id: String, stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, text: String, index: Int?, done: (Boolean, String?) -> Unit = { _, _ -> }) {
+        if (offline.value) { done(false, tr("Offline: view only.")); return }
+        val p = pairing.value ?: run { done(false, tr("Did not go through.")); return }
         val body = buildMap<String, Any?> {
             put("stack", stack.id); put("card", card.id); put("text", text.trim())
             if (index != null) put("index", index)
         }
-        viewModelScope.launch { done(call { it.action(id, "stack-ask", body) }) }
+        viewModelScope.launch {
+            try {
+                val (code, reply) = Api(p).stackAction(id, "stack-ask", body)
+                patchStackLocal(id, stack.id, reply)
+                if (code == 409) done(false, reply.error ?: tr("Did not go through."))
+                else {
+                    done(true, null)
+                    if (reply.stack == null) refreshNow()
+                }
+            } catch (e: Exception) {
+                if (e !is ApiException) ErrorLog.add("stack-ask failed", e)
+                done(false, e.message ?: tr("Did not go through."))
+            }
+        }
     }
 
-    fun stackUndo(id: String, stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard) {
-        viewModelScope.launch { call { it.action(id, "stack-undo", mapOf("stack" to stack.id, "card" to card.id)) } }
+    fun stackUndo(id: String, stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, done: (String?, String?) -> Unit = { _, _ -> }) {
+        if (offline.value) { done(null, tr("Offline: view only.")); return }
+        val p = pairing.value ?: run { done(null, tr("Did not go through.")); return }
+        viewModelScope.launch {
+            try {
+                val (code, reply) = Api(p).stackAction(id, "stack-undo", mapOf("stack" to stack.id, "card" to card.id))
+                setPendingPick(id, stack.id, card.id, null)
+                patchStackLocal(id, stack.id, reply)
+                if (code == 409) {
+                    done(null, reply.error ?: tr("Did not go through."))
+                    return@launch
+                }
+                val kind = reply.kind ?: "reopened"
+                if (kind == "ask") toast.value = Toast(tr("Asked the agent to undo {card}", "card" to card.id))
+                done(kind, null)
+                if (reply.stack == null) refreshNow()
+            } catch (e: Exception) {
+                if (e !is ApiException) ErrorLog.add("stack-undo failed", e)
+                done(null, e.message ?: tr("Did not go through."))
+            }
+        }
     }
 
     /** Close a decision stack without deciding the rest: patches it closed at once so it leaves the dock immediately;
      *  `stack-close` runs behind, and a refusal rolls the patch back with the reason as a toast. */
     fun stackClose(id: String, stack: ChatEvent) {
+        if (offline.value) {
+            toast.value = Toast(tr("Not closed: {error}", "error" to tr("Offline: view only.")))
+            return
+        }
         val reason = tr("Closed by you")
         val title = stack.title ?: tr("Decisions")
         closedStacks = closedStacks + ((id to stack.id) to reason)
-        if (openTask.value == id) events.value = Stacks.applyingClosed(events.value, mapOf(stack.id to reason))
+        if (openTask.value == id) events.value = applyingStackLocal(id, events.value)
         viewModelScope.launch {
             val p = pairing.value
             if (p == null) {
@@ -1281,10 +1419,16 @@ class Store(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             try {
-                Api(p).action(id, "stack-close", mapOf("stack" to stack.id))
+                val (code, reply) = Api(p).stackAction(id, "stack-close", mapOf("stack" to stack.id))
+                if (code == 409) throw ApiException(409, reply.error ?: tr("Did not go through."))
+                patchStackLocal(id, stack.id, reply)
                 toast.value = Toast(tr("Closed {title}", "title" to title), undo = { stackReopen(id, stack) })
-                refreshNow()
-                closedStacks = closedStacks - (id to stack.id)
+                if (reply.stack != null) {
+                    closedStacks = closedStacks - (id to stack.id)
+                } else {
+                    refreshNow()
+                    closedStacks = closedStacks - (id to stack.id)
+                }
             } catch (e: ApiException) {
                 val msg = if (e.code == 403) e.message.takeUnless { it.isNullOrBlank() } ?: tr("Only the owner can do this.") else (e.message ?: tr("Did not go through."))
                 rollbackStackClose(id, stack.id, msg)
@@ -1305,7 +1449,14 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     private fun stackReopen(id: String, stack: ChatEvent) {
         closedStacks = closedStacks - (id to stack.id)
-        viewModelScope.launch { call { it.action(id, "stack-close", mapOf("stack" to stack.id, "reopen" to true)) } }
+        val p = pairing.value ?: return
+        viewModelScope.launch {
+            runCatching {
+                val (_, reply) = Api(p).stackAction(id, "stack-close", mapOf("stack" to stack.id, "reopen" to true))
+                patchStackLocal(id, stack.id, reply)
+                if (reply.stack == null) refreshNow()
+            }
+        }
     }
 
     /** A card's form sent, or all answers of a card with several questions (`more`, MultiAsk.text): one answer to that card. */
