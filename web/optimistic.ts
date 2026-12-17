@@ -139,6 +139,10 @@ export function useOptimisticTasks(server: Task[]) {
 export const canResume = (t: Pick<Task, "busy" | "status" | "pending">): boolean =>
   !t.busy && t.status === "input" && (t.pending === "error" || t.pending === "stopped");
 
+/** A task the person can stop: while a turn runs, and while it works between turns (starting, the orchestrator deciding, a voice message transcribing). */
+export const canStop = (t: Pick<Task, "busy" | "status">): boolean =>
+  !!t.busy || t.status === "working";
+
 /** Task actions for parts of the UI below App (the chat header, the stop buttons). */
 export const TaskActions = createContext<{ stop: (t: Task) => unknown; resume: (t: Task) => unknown; rename: (t: Task, title: string) => unknown }>({
   stop: () => {},
