@@ -455,6 +455,10 @@ export function register(router: Router) {
       ]);
     }
     if (parts[1] === 'accounts' && parts.length === 2 && method === 'GET') return json(res, 200, await listAccounts(url.searchParams.get('refresh') === '1'));
+    // Adding, signing in and removing a Claude account and installing Claude Code are the person's own
+    // (docs/AGENTS-SETUP.md): an agent gets 403 (#4076). The list and a switch (the `accounts` tool) stay open to agents.
+    if (parts[1] === 'accounts' && method === 'POST' && byAgent(ctx) && (parts[2] === 'add' || parts[2] === 'install-claude' || parts[2] === 'login' || (parts[3] === 'delete' && parts.length === 4)))
+      return json(res, 403, { error: 'Only the person adds, signs in or removes a Claude account, in Settings › AI providers.' });
     // Single computer: add a Claude account with setup-token through the API (the phone, the app), as on a shared server.
     if (parts[1] === 'accounts' && method === 'POST' && !isServer() && (parts[2] === 'add' || parts[3] === 'delete')) {
       if (DEMO) return json(res, 400, { error: 'Adding accounts is not available in demo mode.' });

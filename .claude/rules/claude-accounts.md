@@ -7,6 +7,7 @@ paths:
   - "web/claudefromcomputer.ts"
   - "server/signinoncomputer.ts"
   - "web/signinoncomputer.ts"
+  - "server/accountsagent.test.ts"
 ---
 
 `server/accounts.ts`: Claude accounts and usage (taskdesk, else the terminal login), Chrome profiles, connectors from `~/.claude.json`.
@@ -18,3 +19,5 @@ The service renews a saved (not active) login only through the kit (`refreshSlot
 The Keychain reads of Claude Code's login and the saved logins (`readItem` in `server/accounts.ts`) are async with a 30 s timeout, never sync: a connector request reads the login each time, and a sync `security` stops every task (#3391). `updateLive` runs one update after the other, since two at once would each write back the other's old copy. Still sync: the setup-token accounts' tokens (`readLocalToken`, the kit's `keychainRead`), the kit's `renewSaved` that `refreshSlot` calls, and the write in `writeItem`. Tests `server/keychainreads.test.ts`.
 
 A person's own Claude subscription (moved from their computer, `adoptMovedAccount`; "Use Claude from {computer}", `adoptComputerAccount`; the Claude sign-in after the move, `startAddAccount` with `own`) is stored with owner the person and `sharedWith: []`: no teammate's task picks it or gets its token, and `sharedLogin` skips it. Only an admin changes its sharing (⇧A). Tests `server/joinhandover.test.ts`.
+
+On a computer, adding a Claude account (`POST /api/accounts/add` and its `/<id>`, `/code`, `/cancel` steps), removing one (`/:email/delete`), signing in (`/login`) and installing Claude Code (`/install-claude`) are the person's own (docs/AGENTS-SETUP.md: connecting the model stays the person's): an agent (`byAgent`) gets 403 (#4076). The list (`GET /api/accounts`) and a switch (`/switch`, the `accounts` tool near a limit) stay open to agents. A shared server keeps its own rules (`multiplayer` in `server/routes/accounts.ts`: the re-login run adds an account through the API there). Tests `server/accountsagent.test.ts`.
