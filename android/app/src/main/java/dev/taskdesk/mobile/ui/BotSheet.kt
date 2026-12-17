@@ -341,7 +341,7 @@ fun BotSheet(
                                 Text(tr("End Bot…"), color = p.danger, modifier = Modifier.busy(busy == "end"))
                             }
                         }
-                        SheetFoot(tr("The chat and its routines stay; it is a normal chat again."))
+                        SheetFoot(tr("Its routines stop and it moves to Ended Bots."))
                     }
                 }
             }
@@ -350,8 +350,8 @@ fun BotSheet(
     if (confirmEnd) AlertDialog(
         onDismissRequest = { confirmEnd = false },
         title = { Text(tr("End the Bot?")) },
-        text = { Text(tr("The chat and its routines stay.")) },
-        confirmButton = { TextButton(onClick = { confirmEnd = false; act("bot", mapOf("off" to true), "end", onDismiss) }) { Text(tr("End Bot"), color = p.danger) } },
+        text = { Text(tr("Its routines stop.")) },
+        confirmButton = { TextButton(onClick = { confirmEnd = false; act("archive", mapOf("endJobs" to true), "end", onDismiss) }) { Text(tr("End Bot"), color = p.danger) } },
         dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text(tr("Cancel")) } },
     )
     trackingPrompt?.let { (goal, preview) ->
