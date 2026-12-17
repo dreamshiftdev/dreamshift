@@ -121,6 +121,8 @@ fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [perso
 fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Server' }));
 
 const store = await import('./store.ts');
+const voice = await import('./voice.ts');
+const { benchWav } = await import('./speech/bench.ts');
 const { send, isRunning } = await import('./runner.ts');
 const { openDoneOf } = await import('../web/dock.ts');
 // The runner may still write its log while the process exits: a leftover tmp folder is fine, a crash is not.
@@ -262,4 +264,15 @@ test('Submit on a card with several questions answers it: no question turn, the 
   assert.equal(isAnswered(task.id, card.id), true);
   await until('the orchestrator looked at the stop', () => judged() > before);
   assert.match(JSON.parse(turnInput('Which region should it run in?')).content, /answered your card "Which region should it run in\?" with this pick/);
+});
+
+test('a voice question after a done card: the chat goes back to the done card', async () => {
+  voice._resetVoice(async () => 'Why was the first run slow?');
+  const task = newTask();
+  store.addEvent(task.id, { kind: 'done', summary: 'Shipped.', links: [], nextSteps: [] });
+  store.updateTask(task.id, { status: 'input', pending: 'done' });
+  const v = voice.saveVoice(benchWav(2), 'sam');
+  await send(task.id, '', 'continue', 'person', undefined, { person: 'sam', voice: { id: v.id, seconds: v.seconds } });
+  await until('the turn settled', () => !isRunning(task.id) && store.getTask(task.id)?.pending != null);
+  assert.equal(store.getTask(task.id)?.pending, 'done');
 });
