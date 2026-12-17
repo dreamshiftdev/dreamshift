@@ -128,11 +128,16 @@ function firstLineBrief(text: string, max = 160): string {
 export function routineInfo(ev: UserEv, task?: Task): RoutineInfo | null {
   if (ev.origin?.kind === 'automation') {
     const jobId = ev.origin.jobId;
-    if (jobId === 'setup') return null;
-    const job = jobId ? task?.workflow?.jobs.find((j) => j.id === jobId) : undefined;
-    const label = job?.title?.trim() || jobId || 'scheduled run';
-    const brief = job?.about?.trim() || firstLineBrief(job?.prompt || ev.text, 160);
-    return { key: `job:${jobId || label}`, label, ...(job?.cron ? { cron: job.cron } : {}), brief };
+    if (!jobId || jobId === 'setup') return null;
+    const job = task?.workflow?.jobs.find((j) => j.id === jobId);
+    // Only a real workflow job's scheduled prompt collapses. Inbox manager messages (jobId "inbox"), care repair
+    // prompts (which carry the failed job's id) and unknown automation notices stay verbatim in handovers.
+    if (!job || ev.text.startsWith('[Taskdesk care:')) return null;
+    const p = job.prompt?.trim() ?? '';
+    if (p.length >= 20 && !ev.text.includes(p)) return null;
+    const label = job.title?.trim() || jobId;
+    const brief = job.about?.trim() || firstLineBrief(p || ev.text, 160);
+    return { key: `job:${jobId}`, label, ...(job.cron ? { cron: job.cron } : {}), brief };
   }
   if (ev.by === 'system' && task?.workflow?.jobs?.length) {
     for (const job of task.workflow.jobs) {
