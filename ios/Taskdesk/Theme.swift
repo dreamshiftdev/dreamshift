@@ -100,7 +100,7 @@ struct CardHead: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: icon).font(.system(size: 10, weight: .bold))
+            Image(systemName: icon).font(.caption2.weight(.bold))
                 .frame(width: 22, height: 22)
                 .background(strong ? Palette.ink : Palette.surfaceStrong, in: Circle())
                 .foregroundStyle(strong ? Palette.onInk : Palette.inkMuted)
@@ -126,14 +126,8 @@ struct DockFoldButton: View {
 
     var body: some View {
         if let fold {
-            Button(action: fold) {
-                Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Palette.inkMuted)
-                    .frame(width: 30, height: 26)
-                    .background(Palette.surfaceStrong, in: Capsule())
-                    .contentShape(Rectangle().inset(by: -8))
-            }
-            .buttonStyle(.plain)
+            Button(action: fold) { Image(systemName: "chevron.down") }
+            .buttonStyle(IconButtonStyle(filled: true))
             .accessibilityLabel(tr("Fold the card away"))
         }
     }
@@ -245,14 +239,7 @@ struct LinkChips: View {
                 ForEach(links, id: \.self) { l in
                     if let u = URL(string: l.url) {
                         Link(destination: u) {
-                            HStack(spacing: 5) {
-                                Image(systemName: "link").font(.caption2).foregroundStyle(Palette.inkMuted)
-                                Text(l.label).font(.footnote).lineLimit(1)
-                            }
-                            .padding(.horizontal, 10).frame(height: 28)
-                            .background(Palette.surfaceHover, in: Capsule())
-                            .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
-                            .foregroundStyle(Palette.ink)
+                            ChipText(text: l.label, lead: .icon("link")).chipLook(size: .sm)
                         }
                         .contextMenu { LinkMenu(url: u) } // the other way than Settings › App › Links › Open links in, or Copy
                     }
@@ -366,20 +353,6 @@ struct OfflineNote: View {
     var body: some View {
         Label(since.map { tr("Offline · view only. Showing the list from {time}; sending works again when {host} is reachable.", ["time": listTime($0), "host": Host.name]) }
               ?? tr("Offline · view only. Showing the last copy; sending works again when {host} is reachable.", ["host": Host.name]), systemImage: "wifi.slash")
-            .font(.footnote).foregroundStyle(Palette.inkMuted)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-}
-
-/// Transition banner: this phone reaches the server over Tailscale, which the next release drops; says to join the
-/// Taskdesk network (ServerInfo.tailscaleNotice). In a box like OfflineNote, at the top of the task list and of
-/// Settings › Environments. Remove with the Tailscale code (TAS-298).
-struct TailscaleNote: View {
-    var text: String
-    var body: some View {
-        Label(text, systemImage: "exclamationmark.triangle")
             .font(.footnote).foregroundStyle(Palette.inkMuted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 8)

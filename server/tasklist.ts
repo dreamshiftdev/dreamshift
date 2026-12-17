@@ -1,10 +1,11 @@
 // The task list as the apps load it (GET /api/tasks on the web and the phone listener). A server's list grew to
 // several MB: hundreds of archived tasks, and per task fields only the open task needs (its session's slash
-// commands, connectors, subagents). Over Tailscale or mobile data that was the seconds before the phone app showed
+// commands, connectors, subagents). Over the Taskdesk network or mobile data that was the seconds before the phone app showed
 // anything, every 4 s again. So a list is slim (no session details), the archive comes in pages as the person scrolls,
 // and the answer is gzipped with an ETag, so an unchanged list costs one small 304. Pure, tested in tasklist.test.ts.
 
 import type { Task } from './store.ts';
+import { viewFor } from '../web/view.ts';
 import { HEAVY } from '../web/tasksync.ts';
 import { matches as searchMatches } from '../web/search.ts';
 
@@ -85,6 +86,22 @@ export function archivePage<T extends Pick<Task, 'id' | 'title' | 'prompt' | 'cw
   const tasks = after.slice(0, limit);
   const last = tasks[tasks.length - 1];
   return { tasks, next: after.length > limit && last ? `${archivedTime(last)}_${last.id}` : null, total };
+}
+
+/** Counts for the Archive tile, before pagination. A scheduled workflow stays in Scheduled and a handover
+ *  offered to the viewer stays in Needs you. The web sidebar gives ended Bots a section of their own. */
+export function archiveCounts(list: Task[], person: string | null, admin: boolean) {
+  let total = 0, mine = 0, chats = 0, myChats = 0;
+  for (const t of list) {
+    if (t.status !== 'archived' || viewFor(t, person) !== 'archived') continue;
+    total++;
+    if (!t.bot) chats++;
+    if (person === null || (t.owner ? t.owner === person : admin)) {
+      mine++;
+      if (!t.bot) myChats++;
+    }
+  }
+  return { total, mine, chats, myChats };
 }
 
 export function parseCursor(s: string | null | undefined): { time: number; id: string } | null {

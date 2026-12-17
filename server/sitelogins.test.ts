@@ -14,7 +14,7 @@ const sealed = await import('./sealed.ts');
 const op = await import('./onepass.ts');
 const flow = await import('./loginflow.ts');
 const { FILL_FN, sameSiteFrame } = await import('./loginfill.ts');
-const { _personOf, _openRequests, _phoneOnly } = await import('./routes/sitelogins.ts');
+const { _personOf, _openRequests, _phoneOnly, _macGuards, _failedApprovals } = await import('./routes/sitelogins.ts');
 
 // ---------- fakes ----------
 
@@ -729,7 +729,7 @@ test('the browser scrubs a filled password from everything agents get (evaluate,
   assert.ok(!last.includes(encodeURIComponent(PASSWORD)) && !last.includes('postDataEntries'));
 });
 
-test('setup routes refuse requests that start on the server itself (tailscale serve names the node owner)', async () => {
+test('setup routes refuse requests that start on the server itself (they act as nobody)', async () => {
   const { fromThisMachine } = await import('./identity.ts');
   const req = (xff?: string, unix = true) => ({ headers: xff ? { 'x-forwarded-for': xff } : {}, socket: { server: { address: () => (unix ? '/run/taskdesk/http.sock' : { port: 1 }) } } }) as never;
   const mine = new Set(['100.64.0.34']);
@@ -781,6 +781,7 @@ test('a failed approval on the phone is not a denial: the agent learns why and m
   assert.equal(failed.endedBy, 'error');
   assert.equal(failed.failedOn, 'phone');
   assert.equal(failed.retry, true);
+  assert.ok(_failedApprovals('alice').some((r) => r.id === g.id && r.error.length > 0), 'failed retryable approval shows on the web card');
   const r = await p;
   assert.ok(r.isError);
   assert.doesNotMatch(r.text, /denied the login|do not try another way/i);
@@ -795,6 +796,7 @@ test('a failed approval on the phone is not a denial: the agent learns why and m
   assert.equal(again.state, 'pending');
   assert.deepEqual(again.items, g.items);
   assert.equal(again.retryOf, g.id);
+  assert.equal(_failedApprovals('alice').some((r) => r.id === g.id), false, 'retried failure leaves the failed list');
   assert.equal(sl.retryLogin('alice', g.id).id, again.id);
   // Only a failed request can be tried again, and only by its person.
   assert.throws(() => sl.retryLogin('bob', g.id));
@@ -943,7 +945,7 @@ test('a site that locks server sign-ins (Meta): a warning card first, the fill o
   assert.equal(riskyOf('paypal.com'), 'PayPal');
   assert.equal(riskyOf('whatsapp.com'), null);
 
-  // A server with a home IP (here its own settings name the careful exit, like Taskdesk Cloud) never warns again.
+  // A server with a residential IP (here its own settings name the careful exit, like Taskdesk Cloud) never warns again.
   process.env.TASKDESK_BROWSER_EXITS = 'careful=http://127.0.0.1:9';
   try {
     const later = store.createTask({ prompt: 'x', cwd: os.tmpdir(), model: 'sonnet' });

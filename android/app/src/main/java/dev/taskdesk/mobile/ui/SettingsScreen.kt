@@ -186,10 +186,10 @@ fun SettingsScreen(
             "todos" -> actions.call?.let { TodosSettingsPage(it, me?.multiplayer == true, offline, actions, onImport = { SettingsNav.page = "todo-import" }, onBack = close) } ?: close()
             // Import to-dos: a page inside To-dos (the spec's `parent`); back goes to To-dos.
             "todo-import" -> actions.call?.let { TodoImportPage(it, offline) { SettingsNav.page = "todos" } } ?: close()
-            "notifications" -> NotificationsPage(demo, close)
+            "notifications" -> NotificationsPage(demo, offline, actions.api, close)
             "voice" -> VoicePage(me, serverState?.isServer ?: (me?.multiplayer == true), offline, actions, close)
             "app" -> AppPage(offline, demo, actions, close)
-            "keybindings" -> KeybindingsPage(close)
+            "keybindings" -> KeybindingsPage(actions.call, offline, demo, close)
             "accounts" -> AiModelsPage(me, accounts, providers, offline, usageRefreshing, actions, close, loaded = usageLoaded, inUse = inUse)
             "care" -> CarePage(
                 actions.loadCare, actions.setCare, offline, bugReports, actions.reportBug,
@@ -212,7 +212,8 @@ fun SettingsScreen(
             "webhooks" -> actions.call?.let { WebhooksPage(it, offline, close) } ?: close()
             "connector-github" -> actions.call?.let { GithubPage(it, offline, actions.openUrl, close) } ?: close()
             "browser" -> actions.call?.let { AgentBrowserPage(it, admin, offline, actions.openBrowser?.let { o -> { close(); o() } }, openUrl = actions.openUrl, server = isServer, computer = actions.computer != null, onBack = close) } ?: close()
-            "home-ip" -> actions.call?.let { HomeIpPage(it, admin, offline, actions.openUrl, onBack = close) } ?: close()
+            // Residential IP; "home-ip" and "browser-sites" are its old ids (until 2026-12 two pages), still sent by older cards and agents.
+            "residential-ip", "home-ip", "browser-sites" -> actions.call?.let { ResidentialIpPage(it, admin, offline, actions.openUrl, onBack = close) } ?: close()
             "people" -> actions.call?.let { PeoplePage(it, offline, close) } ?: close()
             else -> close()
         }
@@ -289,7 +290,7 @@ private fun ProfileRow(name: String?, onClick: () -> Unit) {
             Text(n.firstOrNull()?.uppercase() ?: "?", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = p.ink) // i18n-ignore: an initial
         }
         Text(tr(SettingsTree.profile.label), color = p.ink, modifier = Modifier.weight(1f).padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint, modifier = Modifier.padding(start = 4.dp).size(20.dp))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint, modifier = Modifier.padding(start = 4.dp).size(IconSize.row))
     }
 }
 
@@ -351,7 +352,7 @@ internal fun SettingsRow(title: String, value: String? = null, danger: Boolean =
             value, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
             modifier = Modifier.weight(1f).padding(start = 12.dp).shimmer(loading),
         )
-        if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint, modifier = Modifier.padding(start = 4.dp).size(20.dp))
+        if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint, modifier = Modifier.padding(start = 4.dp).size(IconSize.row))
     }
 }
 

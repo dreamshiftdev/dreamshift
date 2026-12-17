@@ -612,6 +612,39 @@ if [ "${SHOTS_ONLY:-}" = connect ]; then
   kill %1 2>/dev/null || true
   exit 0
 fi
+# SHOTS_ONLY=lists: Settings lists with icon columns (in-app demo).
+if [ "${SHOTS_ONLY:-}" = lists ]; then
+  lists_rendered() {
+    (cd "$ROOT" && node --input-type=module - "$1" <<'JS'
+import { readFileSync } from 'node:fs';
+import { decodePng } from './scripts/pngdiff.mjs';
+const { width, height, data } = decodePng(readFileSync(process.argv[2]));
+let ink = 0;
+for (let i = width * Math.floor(height * 0.15); i < width * Math.floor(height * 0.9); i++) {
+  if (data[i * 4] < 128) ink++;
+}
+process.exitCode = ink < width * height * 0.001 ? 1 : 0;
+JS
+    )
+  }
+  lists_shot() {
+    local file="$OUT/$1.png"
+    shot "$@"
+    for _ in 1 2 3 4; do
+      lists_rendered "$file" && return 0
+      sleep 5
+      xcrun simctl io "$DEV" screenshot "$file"
+    done
+    lists_rendered "$file" || { echo "Blank lists screenshot: $file" >&2; return 1; }
+  }
+  lists_shot lists-connectors 12 -demoApp 1 -demoSettings 1 -demoPage logins
+  lists_shot lists-keys 12 -demoApp 1 -demoSettings 1 -demoPage keys
+  lists_shot lists-computer 12 -demoApp 1 -demoSettings 1 -demoPage computer
+  lists_shot lists-passwords 12 -demoApp 1 -demoSettings 1 -demoPage passwords
+  lists_shot lists-environments 12 -demoApp 1 -demoSettings 1 -demoEnvironments 1
+  kill %1 2>/dev/null || true
+  exit 0
+fi
 if [ "${SHOTS_ONLY:-}" = remind ]; then
   # A busy simulator sometimes shows only the status bar at capture time. Check for ink
   # below it and retry the capture without restarting the app.
