@@ -1078,8 +1078,17 @@ data class KeybindingAction(
     val clashes: List<String> = emptyList(),
 )
 
+/** The keys are taken (POST /api/keybindings): nothing was saved; Settings asks, then sends again with `take`. */
+@Serializable
+data class KeybindingAsk(
+    val id: String = "",
+    val keys: String = "",
+    val taken: List<String> = emptyList(),
+)
+
 @Serializable
 data class KeybindingList(
+    val ask: KeybindingAsk? = null,
     val keybindings: Map<String, String> = emptyMap(),
     val actions: List<KeybindingAction> = emptyList(),
 )

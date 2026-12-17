@@ -368,8 +368,9 @@ class Api(private val pairing: Pairing) {
     suspend fun setFavorites(list: List<dev.taskdesk.mobile.ModelRows.Pick>) { send("/api/settings/favorites", "POST", mapOf("favorites" to list.map { mapOf("provider" to it.provider, "model" to it.model) })) }
     /** Settings › Keybindings (GET/POST /api/keybindings): read, change one key, or reset all to defaults. */
     suspend fun keybindings(): KeybindingList = json.decodeFromString(KeybindingList.serializer(), send("/api/keybindings"))
-    suspend fun setKeybinding(id: String, keys: String?): KeybindingList =
-        json.decodeFromString(KeybindingList.serializer(), send("/api/keybindings", "POST", mapOf("id" to id, "keys" to keys)))
+    /** Keys other actions use come back as `ask` (nothing saved); `take` (their ids) moves them off after a yes. */
+    suspend fun setKeybinding(id: String, keys: String?, take: List<String>? = null): KeybindingList =
+        json.decodeFromString(KeybindingList.serializer(), send("/api/keybindings", "POST", mapOf("id" to id, "keys" to keys) + (if (take != null) mapOf("take" to take) else emptyMap())))
     suspend fun resetKeybindings(): KeybindingList =
         json.decodeFromString(KeybindingList.serializer(), send("/api/keybindings", "POST", mapOf("reset" to true)))
     /** Slow client: the server may ask each provider for its limits first (the iPhone waits 35 s too). */

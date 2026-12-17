@@ -1774,8 +1774,11 @@ struct API {
     func keybindings() async throws -> KeybindingList {
         try JSONDecoder().decode(KeybindingList.self, from: await send("/api/keybindings", timeout: 15))
     }
-    func setKeybinding(id: String, keys: String?) async throws -> KeybindingList {
-        try JSONDecoder().decode(KeybindingList.self, from: await send("/api/keybindings", method: "POST", body: ["id": id, "keys": keys ?? NSNull()], timeout: 15))
+    /// Keys other actions use come back as `ask` (nothing saved); `take` (their ids) moves them off after a yes.
+    func setKeybinding(id: String, keys: String?, take: [String]? = nil) async throws -> KeybindingList {
+        var body: [String: Any] = ["id": id, "keys": keys ?? NSNull()]
+        if let take { body["take"] = take }
+        return try JSONDecoder().decode(KeybindingList.self, from: await send("/api/keybindings", method: "POST", body: body, timeout: 15))
     }
     func resetKeybindings() async throws -> KeybindingList {
         try JSONDecoder().decode(KeybindingList.self, from: await send("/api/keybindings", method: "POST", body: ["reset": true], timeout: 15))

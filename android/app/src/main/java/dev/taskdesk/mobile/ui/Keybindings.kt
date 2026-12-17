@@ -38,6 +38,7 @@ import dev.taskdesk.mobile.KeyHints
 import dev.taskdesk.mobile.PhoneKeys
 import dev.taskdesk.mobile.SettingsTree
 import dev.taskdesk.mobile.api.KeybindingAction
+import dev.taskdesk.mobile.api.KeybindingAsk
 import dev.taskdesk.mobile.api.KeybindingList
 import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.delay
@@ -65,6 +66,7 @@ internal fun KeybindingsPage(
     var editing by remember { mutableStateOf<KeybindingAction?>(null) }
     var draft by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf<KeybindingAsk?>(null) }
 
     LaunchedEffect(call, demo) {
         if (call == null || demo) return@LaunchedEffect
@@ -98,12 +100,14 @@ internal fun KeybindingsPage(
         }
     }
 
-    fun saveKey(id: String, keys: String?) {
+    fun saveKey(id: String, keys: String?, take: List<String>? = null) {
         if (call == null || saving) return
         saving = true
+        val body = mapOf("id" to id, "keys" to keys) + (if (take != null) mapOf("take" to take) else emptyMap())
         scope.launch {
-            runCatching { keybindingsJson.decodeFromString(KeybindingList.serializer(), call("/api/keybindings", "POST", mapOf("id" to id, "keys" to keys))) }
-                .onSuccess { actions = it.actions; loaded = true; error = null; editing = null }
+            runCatching { keybindingsJson.decodeFromString(KeybindingList.serializer(), call("/api/keybindings", "POST", body)) }
+                // Taken by other actions: the edit dialog stays and asks first, like the web.
+                .onSuccess { actions = it.actions; loaded = true; error = null; if (it.ask != null) asking = it.ask else editing = null }
                 .onFailure { error = it.message ?: it.toString(); editing = null }
             saving = false
         }
@@ -237,6 +241,22 @@ internal fun KeybindingsPage(
             },
             dismissButton = {
                 TextButton(onClick = { editing = null }, enabled = !saving) { Text(tr("Cancel")) }
+            },
+        )
+    }
+
+    // Like the web: a key another action uses is taken over only after a yes.
+    val ask = asking
+    if (ask != null) {
+        val names = ask.taken.joinToString(", ") { id -> actions.firstOrNull { it.id == id }?.let { tr(it.label) } ?: id }
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            text = { Text(tr("{keys} is used by {names}.", "keys" to ask.keys, "names" to names), color = p.ink) },
+            confirmButton = {
+                TextButton(onClick = { asking = null; saveKey(ask.id, ask.keys, ask.taken) }, enabled = !saving) { Text(tr("Use it here")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { asking = null }) { Text(tr("Cancel")) }
             },
         )
     }
