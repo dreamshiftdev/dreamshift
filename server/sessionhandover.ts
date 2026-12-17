@@ -164,10 +164,12 @@ export function formatTranscript(opts: TranscriptOpts): string {
   const { task, events, toolCalls, ownerLabel, personName, isPersonMessage, isThinking, maxChars = 14000, since = 0, skip } = opts;
   const lines: string[] = [];
   let goal = -1;
-  let startIdx = 0;
-  let effectiveSince = since;
+  // Nothing from before the last /clear.
+  const cleared = events.findLastIndex((e) => !e.hidden && e.kind === 'activity' && e.act === 'clear');
+  let startIdx = cleared + 1;
+  let effectiveSince = cleared < 0 ? since : Math.max(since, events[cleared].at);
   if (!since) {
-    for (let i = events.length - 1; i >= 0; i--) {
+    for (let i = events.length - 1; i >= startIdx; i--) {
       const e = events[i];
       if (!e.hidden && !skip?.has(e.id) && e.kind === 'compact' && e.summary) {
         startIdx = i + 1;
@@ -235,12 +237,13 @@ export type HandoverSummaryOpts = {
 /** Fixed, non-truncated handover summary block that is never cut even when the transcript exceeds HANDOVER_CHARS. */
 export function handoverSummary(opts: HandoverSummaryOpts): string {
   const { task, events, ownerLabel, personName, isPersonMessage, skip } = opts;
-  const visible = events.filter((e) => !e.hidden && !skip?.has(e.id));
+  const cleared = events.findLastIndex((e) => !e.hidden && e.kind === 'activity' && e.act === 'clear');
+  const visible = events.slice(cleared + 1).filter((e) => !e.hidden && !skip?.has(e.id));
   const sections: string[] = [];
 
   // 1. Chat goal / title / brief / bot folder
   const personMsgs = visible.filter((e): e is UserEv => e.kind === 'user' && isPersonMessage(e));
-  const firstGoal = personMsgs[0]?.text?.trim() || task.prompt?.trim() || '';
+  const firstGoal = personMsgs[0]?.text?.trim() || (cleared < 0 ? task.prompt?.trim() : '') || '';
   const headerLines = [`Title: ${task.title}`];
   if (firstGoal) headerLines.push(`Goal: ${firstGoal}`);
   if (task.brief?.trim()) headerLines.push(`Brief: ${task.brief.trim()}`);

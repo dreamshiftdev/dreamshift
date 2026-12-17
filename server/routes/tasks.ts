@@ -1705,7 +1705,7 @@ export function register(router: Router) {
           if (isRunning(task.id)) return json(res, 409, { error: 'The agent is working: clear the conversation when it is done.' });
           if (!task.sessionId) return json(res, 200, { ok: true, already: true });
           updateTask(task.id, { sessionId: null, lastUuid: null, resumeAt: null, contextUsed: undefined, reportedContext: undefined });
-          activity(task.id, 'provider', 'Conversation cleared: the next message starts a new session', { by: byOf(ctx, task.id) });
+          activity(task.id, 'clear', 'Conversation cleared: the next message starts a new session', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
         if (action === 'compact') {
