@@ -27,10 +27,13 @@ let n = 0;
 let hang: (() => void) | null = null;
 let hangThread = '';
 let failThread = '';
+let offline = false;
+const gmailInbox = new Set<string>();
 const real = globalThis.fetch;
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const u = new URL(String(input instanceof Request ? input.url : input));
   if (u.hostname !== 'gmail.googleapis.com') return real(input, init);
+  if (offline) throw new TypeError('fetch failed');
   const ok = (j: unknown) => new Response(JSON.stringify(j), { status: 200 });
   if (u.pathname.endsWith('/profile')) return ok({ emailAddress: 'me@example.com', historyId: '1' });
   if (u.pathname.endsWith('/messages/send')) {
@@ -41,7 +44,11 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     n++;
     return ok({ id: `m-sent-${n}`, threadId: b.threadId ?? `t-new-${n}` });
   }
-  if (u.pathname.endsWith('/modify')) return ok({});
+  if (u.pathname.endsWith('/modify')) {
+    if (String(init?.body).includes('"addLabelIds":["INBOX"]')) gmailInbox.add(u.pathname.split('/').at(-2)!);
+    return ok({});
+  }
+  if (u.pathname.endsWith('/threads')) return ok({ threads: [...gmailInbox].map((id) => ({ id })) });
   const th = u.pathname.match(/\/threads\/([^/]+)$/)?.[1];
   if (th) {
     const head = (from: string, subject: string) => [{ name: 'From', value: from }, { name: 'To', value: 'me@example.com' }, { name: 'Subject', value: subject }, { name: 'Message-ID', value: `<${th}@example.com>` }];
@@ -55,7 +62,7 @@ const { LOCAL_CTX } = await import('./ctx.ts');
 const out = await import('./inboxsend.ts');
 const inbox = await import('./inbox.ts');
 const { sendHeld, mirror } = await import('./routes/inbox.ts');
-const { applyResults } = await import('./inboxsync.ts');
+const { applyResults, syncPerson } = await import('./inboxsync.ts');
 
 let now = Date.UTC(2026, 11, 9, 10, 0);
 out.startOutbox({ send: sendHeld, mirror: (p, b, a) => mirror(p, b, a), now: () => now }, { timer: false });
@@ -438,4 +445,19 @@ test('a failed cancel leaves the send waiting, so the retry saves the cancellati
   assert.equal((await api('POST', `/api/inbox/outbox/${key}/cancel`)).status, 200);
   out.resetOutboxCache();
   assert.equal(out.readOut(null).items.find((i) => i.id === key)?.state, 'cancelled');
+});
+
+test('a reminder due while Gmail cannot be reached: the next sync puts the mail back, the conversation stays in the Inbox', async () => {
+  const id = await thread('t-back');
+  inbox.updateThread(null, id, { snoozeUntil: 1 }, 'person');
+  offline = true;
+  const [woke] = inbox.wakeSnoozed(null);
+  await mirror(null, { state: 'done', unread: false, snoozeUntil: 1 }, woke); // as the minute clock does (startInboxTimer)
+  offline = false;
+  delete process.env.TASKDESK_INBOX_SYNC;
+  await syncPerson(null);
+  process.env.TASKDESK_INBOX_SYNC = 'off';
+  assert.ok(gmailInbox.has('t-back'));
+  assert.equal(inbox.findThread(null, id)!.state, 'needs');
+  assert.equal(inbox.findThread(null, id)!.unread, true);
 });

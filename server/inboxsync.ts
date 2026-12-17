@@ -318,6 +318,10 @@ export function mirrorActions(before: MirrorState | undefined, after: MirrorStat
 /** The mirror action(s) when sync closes a thread to Done (archive in Gmail, mark read in Slack). */
 export const doneMirrorActions = (channel: string): MirrorAction[] => (channel === 'slack' ? ['read'] : ['archive']);
 
+/** Conversations that came back here while Gmail could not be reached: the next sync puts them into the Gmail inbox
+ *  before it reads it, else it would take them as archived there. */
+const notBackYet = new Set<string>();
+
 /** Does `actions` on the person's real mailbox, in code, as the person, and notes when (so the next sync does not undo
  *  it from a list read a moment before). A failure is only logged: the Inbox's own state is what the person sees. */
 export async function mirrorInCode(person: string | null, t: Pick<InboxThread, 'id' | 'ext' | 'messages'>, s: InboxSource, actions: MirrorAction[]): Promise<void> {
@@ -327,13 +331,11 @@ export async function mirrorInCode(person: string | null, t: Pick<InboxThread, '
   for (const action of actions) {
     try {
       const r = (await kit(person, { mirror: { channel: s.channel, connector: s.connector, account: s.account, ext: t.ext, action, ...(ts ? { ts } : {}) } })) as { ok?: boolean; error?: string };
-      if (r && r.ok === false) {
-        console.error(`[inbox] ${action} ${t.id}: ${r.error}`);
-        markMirrored(person, t.id, 0); // not done there: the next sync shows the mailbox as it really is
-      }
+      if (r && r.ok === false) throw new Error(r.error);
     } catch (e) {
       console.error(`[inbox] ${action} ${t.id}: ${(e as Error).message}`);
-      markMirrored(person, t.id, 0);
+      if (action === 'inbox') return void notBackYet.add(t.id); // the sync leaves it alone and tries again (syncPerson)
+      markMirrored(person, t.id, 0); // not done there: the next sync shows the mailbox as it really is
     }
   }
 }
@@ -418,6 +420,10 @@ export async function syncPerson(person: string | null): Promise<void> {
   if (!sources.length) return;
   running.add(k);
   try {
+    for (const t of readInbox(person).threads.filter((x) => notBackYet.delete(x.id))) {
+      const s = readInbox(person).sources.find((x) => x.id === t.source);
+      if (s) await mirrorInCode(person, t, s, mirrorActions({ state: 'done' }, t, s.channel));
+    }
     const out = (await kit(person, { sources })) as { results?: SyncResult[] };
     const jobs: { id: string; archive: true }[] = applyResults(person, out.results ?? []);
     // "Remind me if no reply" (inboxsend.ts): a reply that came in with this run ends it; one that came due stays in the Inbox.
