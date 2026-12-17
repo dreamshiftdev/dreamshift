@@ -248,6 +248,8 @@ class MainActivity : ComponentActivity() {
                 val archiveSearchResults by store.archiveSearchResults.collectAsState()
                 val archiveSearchMore by store.archiveSearchMore.collectAsState()
                 val archiveSearchLoading by store.archiveSearchLoading.collectAsState()
+                val archiveSearchQuery by store.archiveSearchQuery.collectAsState()
+                val archiveSearchFailed by store.archiveSearchFailed.collectAsState()
                 // A page of a task's preview: beside the chat when the window has room (a foldable, two screens, a
                 // tablet: ui/Beside.kt), else full screen over the chat.
                 // Kept across folding and unfolding (the activity starts again), so the page stays open.
@@ -418,6 +420,7 @@ class MainActivity : ComponentActivity() {
                         archiveMine = if (pairing?.isDemo == true) archiveKey.size else counts?.mine,
                         onArchiveMore = store::loadArchive,
                         archiveSearchResults = archiveSearchResults, archiveSearchMore = archiveSearchMore, archiveSearchLoading = archiveSearchLoading,
+                        archiveSearchQuery = archiveSearchQuery, archiveSearchFailed = archiveSearchFailed,
                         onArchiveSearch = store::searchArchive,
                         onRename = store::renameRow,
                         onMoveProject = { t, pid -> store.moveTaskToProject(t.id, pid) },
@@ -770,6 +773,10 @@ class MainActivity : ComponentActivity() {
                                                 handing = handingTodo,
                                                 doneMs = personal.doneWindowMs,
                                             )
+                                        } else {
+                                            androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
+                                                dev.taskdesk.mobile.ui.TodoListSkeleton()
+                                            }
                                         }
                                     }
                                     Store.Tab.BOTS -> dev.taskdesk.mobile.ui.BotsScreen(

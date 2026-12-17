@@ -498,15 +498,19 @@ struct AIModelsView: View {
                             }
                         }
                     }
+                    if accounts == nil && error == nil {
+                        ProviderCardSkeleton(index: 0)
+                    }
                     if let providerError {
                         Button { Task { await load(refresh: false) } } label: {
                             Label(providerError + " · " + tr("Retry"), systemImage: "arrow.clockwise")
                                 .font(.footnote).foregroundStyle(Palette.inkMuted)
                         }
                     } else if loadingProviders {
+                        ProviderCardSkeleton(index: 1)
                         ShimmerText(tr("Checking providers…"), font: .caption)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 4).padding(.top, 6)
+                        .padding(.horizontal, 4).padding(.top, 2)
                     }
                     // A Developer detail, as on the web (`devOn &&` around Compact long chats at).
                     if fullContext != nil, ListSettings.developer(store.personal) { advancedBlock }
@@ -627,6 +631,12 @@ struct AIModelsView: View {
             if providers != nil && accounts != nil && readySubs.count > 1 {
                 Divider().overlay(Palette.line)
                 subscriptionOrder
+            } else if (loadingProviders || (accounts == nil && error == nil)) && (providerPreview.count + shown.count) > 1 {
+                Divider().overlay(Palette.line)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(tr(A.subscriptionOrder)).font(.subheadline).foregroundStyle(Palette.ink)
+                    SkeletonRows(count: 2, meta: false, trailing: .badge)
+                }
             }
         }
         .padding(14)

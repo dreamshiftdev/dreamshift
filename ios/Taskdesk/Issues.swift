@@ -371,11 +371,16 @@ extension Store {
             let r = try await api.issues(etag: nil)
             issuesEtag = r.etag
             if let l = r.value, l != issueList { issueList = l }
+            issuesLoaded = true
+            issuesUnsupported = false
         } catch APIError.http(let code, _) where code == 404 || code == 403 {
             issuesEtag = nil
             if issueList != nil { issueList = nil }
+            issuesLoaded = true
+            issuesUnsupported = true
         } catch {
-            // Offline or slow: keep what was there.
+            // Offline or slow: keep what was there, settle loading state.
+            issuesLoaded = true
         }
     }
 
