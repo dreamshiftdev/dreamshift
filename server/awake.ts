@@ -17,6 +17,7 @@ import { listTasks, onChange, type Task } from './store.ts';
 import { getSettings } from './settings.ts';
 import { awakeCount } from './awakelease.ts';
 import { Holder, awakeStateFor, holderPlatform, probeLinux, windowsReady } from './awakehold.ts';
+import { isServer } from './mode.ts';
 import { viewOf } from '../web/view.ts';
 
 const KIT_DIR = path.resolve(import.meta.dirname, '..', 'kit');
@@ -161,6 +162,7 @@ async function apply(): Promise<void> {
 
 /** Re-checks now (serialized: a change while a check runs leads to one more check). */
 export function recheckAwake(): void {
+  if (isServer()) return; // server mode has no keep awake (mode.ts): the computer is not the person's desktop
   if (busyApply) {
     again = true;
     return;
@@ -185,7 +187,7 @@ let lastWant: boolean | null = null;
 
 /** `tickMs`: how often to re-check without a task change (tests make it short). */
 export function startAwake({ tickMs = TICK_MS }: { tickMs?: number } = {}): void {
-  if (!supported()) return;
+  if (!supported() || isServer()) return;
   // Task changes come often (every event); only a change of "any task working" needs an update at once.
   onChange((msg) => {
     const type = (msg as { type?: string })?.type;
