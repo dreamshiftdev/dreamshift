@@ -7926,10 +7926,10 @@ function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
 }
 
 /** The person's messages whose chat rows still say "Queued" after a restart, with no list holding them (`waiting`,
- *  Task.unread): the session that had them ended with the old service. An Explain click (or a question on a card)
+ *  Task.unread, FreshRun.unread): the session that had them ended with the old service. An Explain click (or a question on a card)
  *  carries a note the row does not keep, and a voice message whose text is not ready goes out by itself (resumeVoice). */
 export function notRead(t: Task, waiting: Task['queue'], unsentId?: string): Pushed[] {
-  const held = new Set([...waiting, ...(t.unread ?? [])].flatMap((q) => q.evIds ?? []));
+  const held = new Set([...waiting, ...(t.unread ?? []), ...(t.freshRun?.unread ?? [])].flatMap((q) => q.evIds ?? []));
   return getEvents(t.id)
     .filter((e): e is Extract<ChatEvent, { kind: 'user' }> => e.kind === 'user' && !!e.queued && e.by === 'person' && !e.explain && e.voice?.state !== 'pending' && e.id !== unsentId && !held.has(e.id))
     .map((e) => ({ text: e.text, evIds: [e.id] }));
