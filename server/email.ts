@@ -256,8 +256,9 @@ const noComments = (h: string) => {
  * one of `trusted` or a host under it (RFC 8601 says a provider removes such headers that come from outside). Each
  * result counts only with the properties of its own clause: dmarc=pass for header.from, dkim=pass for header.d/i,
  * spf=pass for smtp.mailfrom, each for the From domain or a domain under it.
- * Of those, only the topmost counts (`headers` are in mail order, top first): the provider adds its verdict above
- * the headers the mail came with, so one below it that names the provider was written by the sender.
+ * Of those, only the topmost with a dmarc, dkim or spf result counts (`headers` are in mail order, top first): the
+ * provider adds its verdict above the headers the mail came with, so one below it that names the provider was written
+ * by the sender. iCloud and Fastmail write others (bimi, arc, x-csa) above their verdict.
  */
 export function senderVerified(headers: string[], from: string, trusted: string[]): boolean {
   const d = domainOf(from);
@@ -268,6 +269,7 @@ export function senderVerified(headers: string[], from: string, trusted: string[
     const [id, ...clauses] = noComments(raw).split(';').map((c) => c.trim());
     const authserv = id.split(' ')[0];
     if (!trusted.some((t) => under(authserv, t))) continue;
+    if (!clauses.some((c) => /^(dmarc|dkim|spf)=/.test(c))) continue;
     for (const c of clauses) {
       // The whole value up to the next space (a quoted one without its quotes), its domain after the last "@": a value
       // with anything else in it (header.d=example.com_x.evil.test) is no domain, never its first part, and an empty
