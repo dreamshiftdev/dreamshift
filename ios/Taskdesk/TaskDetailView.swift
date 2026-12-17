@@ -364,6 +364,13 @@ struct TaskChat: View {
                 }
             }
         case let .tools(list): ToolGroup(tools: list, live: isWorking && r.id == last, developer: store.developer, taskId: taskId)
+        case let .fileOverlaps(alerts):
+            TurnFoldLine(label: tr("File overlap"), open: unfolded.contains(r.id)) {
+                if unfolded.contains(r.id) { _ = unfolded.remove(r.id) }
+                else { _ = unfolded.insert(r.id) }
+            } content: {
+                ForEach(alerts, id: \.id) { ActivityRow(event: $0, details: true) }
+            }
         case .turn: EmptyView()
         }
     }
@@ -495,7 +502,7 @@ struct TaskChat: View {
                                     }
                                 }
                             } content: {
-                                ForEach(shownInner) { chatRow($0, last: last) }
+                                ForEach(TurnFold.groupFileOverlaps(shownInner)) { chatRow($0, last: last) }
                             }
                         default: chatRow(r, last: last)
                         }
@@ -2426,12 +2433,14 @@ struct CompactRow: View {
 enum ChatRow: Identifiable, Equatable {
     case event(ChatEvent)
     case tools([ChatEvent])
+    case fileOverlaps([ChatEvent])
     /// A finished turn folded into one line "Worked for 2m 3s" (TurnFold.swift, the person's "Steps in the chat").
     indirect case turn(id: String, rows: [ChatRow], ms: Double?, stopped: Bool, foldId: String? = nil)
     var id: String {
         switch self {
         case let .event(e): return e.id
         case let .tools(list): return "tools-" + (list.first?.id ?? "")
+        case let .fileOverlaps(alerts): return alerts.first?.id ?? ""
         case let .turn(id, _, _, _, _): return id
         }
     }

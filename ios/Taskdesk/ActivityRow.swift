@@ -63,12 +63,13 @@ enum Activities {
 /// Strictly one line when folded; if clipped by the viewport, a chevron expands the full text.
 struct ActivityRow: View {
     let event: ChatEvent
+    var details = false
     @State private var open = false
     @State private var renderedWidth: CGFloat = 0
     @State private var naturalWidth: CGFloat = 0
 
     private var overflows: Bool { naturalWidth > renderedWidth + 1 && renderedWidth > 0 }
-    private var expandable: Bool { overflows || open }
+    private var expandable: Bool { !details && (overflows || open) }
 
     private var time: String {
         Calendar.current.isDateInToday(event.date) ? event.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.shared.locale)) : event.date.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(L10n.shared.locale))
@@ -94,7 +95,7 @@ struct ActivityRow: View {
         let textView = Text(line)
             .font(.body)
             .foregroundStyle(Palette.inkFaint)
-            .lineLimit(open ? nil : 1)
+            .lineLimit(open || details ? nil : 1)
             .truncationMode(.tail)
             .multilineTextAlignment(.leading)
             .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { w in

@@ -589,6 +589,7 @@
   "Fold finished turns": "Fertige Runden einklappen",
   "Hide steps": "Schritte ausblenden",
   "Worked": "Gearbeitet",
+  "File overlap": "Überschneidende Dateien",
   "Worked for {time}": "{time} gearbeitet",
   "Stopped after {time}": "Nach {time} gestoppt",
   "Stopped": "Gestoppt",
