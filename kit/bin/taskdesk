@@ -12,7 +12,7 @@ import { builtinSecret } from '../lib/googleclient.mjs'
 import { checkSecret, hasCheck } from '../lib/secretcheck.mjs'
 import { COMPUTER_PARTS, computerBundle, exportTo, importBundle, importFromComputer, useLocal, useServer } from '../lib/export.mjs'
 import { TOKEN_NAME, checkConnector, ensureToken, loginState, finishLogin, gatewayConfig, gatewayPort, isOpen, loadLogins, sameUrl, login as gatewayLogin, ownPerson, serveWhenReady, startLogin } from '../lib/gateway.mjs'
-import { LOG, WATCH_LOG, agentStatus, watchStatus, availableProfiles, loadConfig, needs, setup, strictMode, strictState } from '../lib/setup.mjs'
+import { LOG, WATCH_LOG, agentStatus, watchStatus, availableProfiles, loadConfig, needs, readConfigForWrite, setup, strictMode, strictState } from '../lib/setup.mjs'
 import { applyStrict, strictSeenAt } from '../lib/strict.mjs'
 import { focusState } from '../lib/focus.mjs'
 import { awakeState, recheckAwake } from '../lib/awake.mjs'
@@ -711,7 +711,7 @@ async function main() {
       }
       if (sub === 'profiles') {
         if (!args.length) throw new Error('taskdesk chrome profiles <profile name or folder…> | all')
-        const cfg = readJson(path.join(CONFIG_DIR, 'config.json'), {})
+        const cfg = readConfigForWrite()
         if (args.length === 1 && args[0] === 'all') delete cfg.chromeProfiles
         else cfg.chromeProfiles = args
         writeJson(path.join(CONFIG_DIR, 'config.json'), cfg)

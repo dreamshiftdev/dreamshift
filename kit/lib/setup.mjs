@@ -27,15 +27,39 @@ const WATCH = 'com.taskdesk.kit.watch'
 const LOG = path.join(HOME, 'Library', 'Logs', 'taskdesk-sync.log')
 const WATCH_LOG = path.join(HOME, 'Library', 'Logs', 'taskdesk-watch.log')
 
-export const loadConfig = () => {
-  const c = readJson(CONFIG, {}) ?? {}
+/** An object file a caller is about to rewrite. No file is {}. A file that does not parse throws, so one bad
+ *  byte cannot replace this computer's choices with only the ones just given. */
+function readObjectForWrite(file) {
+  let text
+  try {
+    text = fs.readFileSync(file, 'utf8')
+  } catch (err) {
+    if (err.code === 'ENOENT') return {}
+    throw err
+  }
+  if (!text.trim()) return {}
+  try {
+    const data = JSON.parse(text)
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new SyntaxError('not an object')
+    return data
+  } catch (err) {
+    const at = err instanceof SyntaxError ? err.message.match(/line \d+ column \d+/)?.[0] : null
+    const shown = file.startsWith(HOME) ? `~${file.slice(HOME.length)}` : file
+    throw Object.assign(new Error(`${shown} is not valid JSON${at ? ` (${at})` : ''}, so Taskdesk left it as it is.`), { code: 'BAD_JSON' })
+  }
+}
+/** config.json for a caller that writes it back (setup, `taskdesk chrome profiles`). Callers that only look use loadConfig. */
+export const readConfigForWrite = () => readObjectForWrite(CONFIG)
+
+export const loadConfig = ({ forWrite = false } = {}) => {
+  const c = (forWrite ? readConfigForWrite() : readJson(CONFIG, {})) ?? {}
   return { ...c, profiles: Array.isArray(c.profiles) ? c.profiles : [], strict: c.strict ?? false }
 }
 export { availableProfiles }
 const profile = name => profileJson(name, undefined, null)
 
 export async function setup({ profiles, profileDirs, strict, focus, awake, usage, usageThreshold, coordinator, coordinatorDir, coordinatorPort, ste, contextWindow, contextThreshold, rotate, partnerCheck, partnerName, partnerSlack, partnerDm, partnerInterval } = {}) {
-  const config = loadConfig()
+  const config = loadConfig({ forWrite: true })
   // More folders with profiles (private ones that are not part of the kit), searched after the kit's own.
   if (profileDirs) config.profileDirs = [...new Set([...(config.profileDirs ?? []), ...profileDirs.map(d => path.resolve(d.replace(/^~(?=\/|$)/, HOME)))])]
   if (profiles) {
