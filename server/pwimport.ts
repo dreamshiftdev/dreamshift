@@ -608,7 +608,7 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
             else if (key === 'address' && !card.zip) card.zip = str(obj(value).zip);
             else if (/zip|postal/i.test(id) && !card.zip) card.zip = str(value);
             else if (!username && key === 'string' && /^username$/i.test(id + '')) username = str(value);
-            else if (!password && key === 'concealed' && /^password$/i.test(id)) password = str(value);
+            else if (!password && key === 'concealed' && /^(password|credential)$/i.test(id)) password = str(value);
           }
         }
         const isCard = it.categoryUuid === '002' || !!card.number;

@@ -1,3 +1,6 @@
+import { projectChange } from '../projectchange.ts';
+import { can } from '../authz.ts';
+import { getTask } from '../store.ts';
 import { baseIdOf } from '../providers.ts';
 import { addProjectFile, projectFileList, PROJECT_FILE_BYTES, removeProjectFile } from '../projectfiles.ts';
 import { sidebarOf } from '../../web/sidesort.ts';
@@ -116,6 +119,17 @@ export function register(router: Router) {
       const sidebar = getSettings(ctx.person).sidebar;
       return json(res, 200, saveSettings({ sidebar: sidebarOf({ ...sidebar, sort: body.sort }) }, ctx.person).sidebar);
     }
+    if (parts[1] === 'projects' && parts[2] === 'change' && parts.length === 3 && method === 'POST') {
+      const body = await readBody(req);
+      if (body.action === 'move') {
+        const task = typeof body.task === 'string' && getTask(body.task);
+        if (!task || !can(ctx, task, 'read')) return json(res, 404, { error: 'Chat not found.' });
+      }
+      const result = projectChange(getSettings(ctx.person).sidebar, body);
+      if ('error' in result) return json(res, 400, result);
+      const sidebar = saveSettings({ sidebar: result.sidebar }, ctx.person).sidebar;
+      return json(res, 200, { sidebar, id: result.id });
+    }
     if (parts[1] === 'projects' && parts[3] === 'files' && parts.length === 4) {
       const id = parts[2];
       const exists = () => getSettings(ctx.person).sidebar.projects.some((p) => p.id === id);
@@ -164,7 +178,7 @@ export function register(router: Router) {
     // The UI language from the phone apps (mobile.ts allows it): each person's own, the same one the web uses.
     if (parts[1] === 'settings' && parts[2] === 'language' && parts.length === 3 && method === 'POST') {
       const body = await readBody(req);
-      if (body.language !== 'en' && body.language !== 'de') return json(res, 400, { error: 'language must be en or de' });
+      if (body.language !== 'en' && body.language !== 'de' && body.language !== 'es' && body.language !== 'fr') return json(res, 400, { error: 'language must be en, de, es or fr' });
       return json(res, 200, { language: saveSettings({ language: languageOf(body.language) }).language });
     }
     // Settings › Profile on the phone apps (mobile.ts allows it): the person's own name. Only the person, never an agent
@@ -380,7 +394,7 @@ export function register(router: Router) {
         if (typeof body.namesInAppLanguage === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ namesInAppLanguage: body.namesInAppLanguage }));
         // UI language (web/i18n.ts) is each person's own too.
         if (typeof body.language === 'string' && Object.keys(body).length === 1) {
-          if (body.language !== 'en' && body.language !== 'de') return json(res, 400, { error: 'language must be en or de' });
+          if (body.language !== 'en' && body.language !== 'de' && body.language !== 'es' && body.language !== 'fr') return json(res, 400, { error: 'language must be en, de, es or fr' });
           return json(res, 200, saveSettings({ language: languageOf(body.language) }));
         }
         // Compact at 400k or 1M (fullContext): each person's own default for their tasks.

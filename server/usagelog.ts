@@ -60,9 +60,15 @@ export type UsageRow = {
   metered?: true;
 };
 
-/** ACP reports total tokens for a prompt turn, which can contain several model calls. */
-type AntigravityTurn = { t: number; p?: string; task?: string; antigravityTokens: number };
-type LedgerRow = UsageRow | AntigravityTurn;
+/** ACP reports total tokens for a prompt turn, which can contain several model calls.
+ * `am`: the model as Antigravity names it (`gemini-4-neon-high`); not `m`, which marks a per-call row. */
+export type AntigravityTurn = { t: number; p?: string; task?: string; antigravityTokens: number; am?: string };
+export type LedgerRow = UsageRow | AntigravityTurn;
+
+/** Total tokens of one ledger row across all AI providers and engines. */
+export function tokensOfRow(r: LedgerRow): number {
+  return 'antigravityTokens' in r ? r.antigravityTokens : r.i + r.o + r.cr + r.cw;
+}
 
 export const usageDir = () => path.join(DATA_DIR, 'usage');
 const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
@@ -181,9 +187,36 @@ function recordUsageRow(key: string, row: UsageRow): void {
   else queueRow(key, old ? { ...row, t: old.row.t } : row);
 }
 
-export function observeAntigravityTurn(person: string | undefined, tokens: unknown, task?: string): void {
+export function observeAntigravityTurn(person: string | undefined, tokens: unknown, task?: string, model?: string): void {
   if (typeof tokens !== 'number' || !Number.isSafeInteger(tokens) || tokens <= 0) return;
-  queueRow(Symbol(), { t: Date.now(), ...(person ? { p: person } : {}), ...(task ? { task } : {}), antigravityTokens: tokens });
+  queueRow(Symbol(), { t: Date.now(), ...(person ? { p: person } : {}), ...(task ? { task } : {}), antigravityTokens: tokens, ...(model ? { am: model } : {}) });
+}
+
+/** Antigravity's default model: what a turn recorded without its model most likely ran on. */
+const AGY_DEFAULT_MODEL = 'gemini-4-neon';
+
+/**
+ * The model of an Antigravity model id in the price list: without its effort (`gemini-4-neon-high` → `gemini-4-neon`,
+ * `claude-opus-5-5-low` → `claude-opus-5-5`); the orchestrators by the model they run on.
+ */
+export function agyListModel(id: string | undefined): string {
+  const m = (id ?? '').trim().toLowerCase().replace(/-(low|medium|high|xhigh|max)$/, '');
+  const orch = /^gemini-pro-orchestrator(?:-(\w+))?$/.exec(m);
+  if (orch) return `gemini-4-${orch[1] ?? 'carbon'}`;
+  return m || AGY_DEFAULT_MODEL;
+}
+
+/**
+ * ACP gives one total across multiple calls. Use a fixed estimate so changing the date range or
+ * the viewer doesn't reprice a turn. Approximate a cached agent workload (97% cache reads,
+ * 2.6% fresh input including cache writes, 0.4% output). Never apply a single-call long-context
+ * surcharge to the sum of many calls. Older rows lack a model, so use the Gemini session default.
+ */
+function agyCostOf(turn: AntigravityTurn): number {
+  const model = agyListModel(turn.am);
+  const price = priceIn(priceList(), model.startsWith('gemini-') ? `google/${model}` : model);
+  if (!price) return 0;
+  return turn.antigravityTokens * (0.97 * price.cr + 0.026 * price.i + 0.004 * price.o) / 1e6;
 }
 
 function queueRow(key: string | symbol, row: LedgerRow): void {
@@ -822,8 +855,14 @@ export function costSplit(rows: UsageRow[], fees: FeeLike[], o: CostSplitOptions
     }
   }
   for (const row of o.antigravity ?? []) {
-    getP('antigravity').planRows++;
+    const cost = agyCostOf(row);
+    const p = getP('antigravity');
+    p.planRows++;
+    p.calls++;
+    p.value += cost;
+    list.add(row, 'antigravity', cost);
     tally.add(row.t, row.p ?? 'unknown', row.antigravityTokens);
+    // Keep actual plan fees allocated by measured tokens, independent of list-price estimates.
     addUsage(groupOf('antigravity', row.p), { row, value: 0, tokens: row.antigravityTokens });
   }
   for (const fee of fees) {

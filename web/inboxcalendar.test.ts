@@ -20,6 +20,17 @@ test('dayRange: midnight to midnight in the zone, 23 and 25 hours on the summer-
   assert.deepEqual(dayRange('2026-12-11', 'UTC'), [Date.UTC(2026, 11, 11), Date.UTC(2026, 11, 12)]);
 });
 
+test('dayRange: where the clocks jump at midnight the day starts at the jump (Chile, Cuba, the Azores)', () => {
+  // On 2026-09-06 Chile goes from 00:00 to 01:00: that day has no midnight and is 23 hours long, the day before 24.
+  const [a, b] = dayRange('2026-09-05', 'America/Santiago');
+  const [c, d] = dayRange('2026-09-06', 'America/Santiago');
+  assert.equal(b, c);
+  assert.equal(b - a, 24 * H);
+  assert.equal(d - c, 23 * H);
+  assert.equal(dayOf(c, 'America/Santiago'), '2026-09-06');
+  assert.equal(dayOf(c - 60_000, 'America/Santiago'), '2026-09-05');
+});
+
 test('dayOf, shiftDay, parseDay, zoneOf', () => {
   // 23:30 UTC on the 10th is already the 11th in Berlin.
   assert.equal(dayOf(Date.UTC(2026, 11, 10, 23, 30), 'Europe/Berlin'), '2026-12-11');
@@ -61,6 +72,13 @@ test('joinLink: Meet, a conference add-on, then a Zoom, Teams or Webex link in t
   assert.equal(joinKind('https://zoom.us/my/jane'), 'zoom');
   assert.equal(joinKind('https://teams.live.com/meet/9876'), 'teams');
   assert.equal(joinKind('https://example.com'), null);
+});
+
+test('joinLink: a link in the description that ends a sentence opens without the full stop or comma after it', () => {
+  // The kit passes the description's links on as they stand in the text (kit/lib/inboxsync.mjs urlsOf).
+  assert.deepEqual(joinLink({ urls: ['https://meet.google.com/abc-defg-hij,'] }), { url: 'https://meet.google.com/abc-defg-hij', kind: 'meet' });
+  assert.deepEqual(joinLink({ urls: ['https://us02web.zoom.us/j/123456789.'] }), { url: 'https://us02web.zoom.us/j/123456789', kind: 'zoom' });
+  assert.deepEqual(joinLink({ urls: ['https://example.com/agenda.', 'https://teams.microsoft.com/meet/9876?p=abc;'] }), { url: 'https://teams.microsoft.com/meet/9876?p=abc', kind: 'teams' });
 });
 
 test('toEvent: timed and all-day events, cancelled left out, a location that is only the link dropped', () => {
