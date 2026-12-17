@@ -438,6 +438,9 @@ test('gmailReply modes: Reply only to the sender, Forward with its block, typed 
   const picked = s.gmailReply(th, 'me@example.com', 'ok', undefined, { mode: 'all', msg: 'a' })
   assert.deepEqual([picked.to, picked.cc], [['Jane <jane@example.com>'], ['max@example.com']])
   assert.match(dec(picked), /^In-Reply-To: <a@mail>$/m)
+  // The phone apps send only what was typed: a Cc without a To comes on top of the original recipients.
+  const added = s.gmailReply(th, 'me@example.com', 'ok', undefined, { mode: 'all', msg: 'a', cc: 'dan@example.com' })
+  assert.deepEqual([added.to, added.cc], [['Jane <jane@example.com>'], ['max@example.com', 'dan@example.com']])
   const typed = s.gmailReply(th, 'me@example.com', 'ok', 'boss@example.com', { cc: 'x@example.com, me@example.com' })
   assert.deepEqual([typed.to, typed.cc], [['boss@example.com'], ['x@example.com']])
   assert.throws(() => s.gmailReply(th, 'me@example.com', 'fyi', undefined, { mode: 'forward' }), /forward it to/)

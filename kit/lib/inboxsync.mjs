@@ -968,7 +968,8 @@ export function forwardBlock(m) {
  * Reply-To, else From), the others it went to in Cc (never the person). "reply": only its sender. "forward": to `to`
  * (required), "Fwd: " subject, the text with the message's forwarded block below it. `msg` picks the message (default
  * the newest from someone else). "Re: " subject, In-Reply-To and References keep it in the same thread for everyone.
- * `to` / `cc` (recipients the person typed) replace the ones worked out. Pure, tested.
+ * `to` / `cc` (recipients the person typed) replace the ones worked out, except in a Reply all where `cc` without `to`
+ * is added to the original recipients. Pure, tested.
  */
 /** The message a reply or forward is about: `msg` when it is in the thread, else the newest from someone else. Pure. */
 export function pickMessage(th, me, msg) {
@@ -1004,7 +1005,7 @@ export function gmailReply(th, me, text, to, opts = {}) {
   if (!primary.length && !to && mode !== 'forward') primary = addrs('To').filter(a => key(a) && key(a) !== me)
   const seen = new Set([me, ...primary.map(key)])
   const cc = []
-  for (const a of typedCc ?? (to || mode !== 'all' ? [] : [...addrs('To'), ...addrs('Cc')])) {
+  for (const a of [...(to === undefined && mode === 'all' ? [...addrs('To'), ...addrs('Cc')] : []), ...(typedCc ?? [])]) {
     const k = key(a)
     if (!k || seen.has(k)) continue
     seen.add(k)

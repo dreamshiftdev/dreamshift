@@ -101,7 +101,7 @@ export function sendInput(t: Pick<InboxThread, 'ext' | 'messages'>, s: InboxSour
   const mode = how.mode === 'reply' || how.mode === 'forward' ? how.mode : undefined;
   // A forward's attachments the person kept: their numbers in the message (default all).
   const files = mode === 'forward' && Array.isArray(how.files) ? [...new Set(how.files.filter((n): n is number => Number.isInteger(n) && n >= 0 && n < 100))] : undefined;
-  return { ...base, ext: t.ext, ...(mode ? { mode } : {}), ...(msg ? { msg } : {}), ...(own(how.to) ? { to: own(how.to) } : {}), ...(own(how.cc) ? { cc: own(how.cc) } : {}), ...(files ? { files } : {}) };
+  return { ...base, ext: t.ext, ...(mode ? { mode } : {}), ...(msg ? { msg } : {}), ...(typeof how.to === 'string' ? { to: own(how.to) ?? '' } : {}), ...(own(how.cc) ? { cc: own(how.cc) } : {}), ...(files ? { files } : {}) };
 }
 
 /** A mail thread as it looks (HTML, recipients, attachments), read from Gmail when the person opens it. Kept a short
