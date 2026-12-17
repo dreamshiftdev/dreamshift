@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type http from 'node:http';
+import { Readable } from 'node:stream';
 import { createECDH, generateKeyPairSync, sign } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -37,6 +39,8 @@ const sealed = await import('./sealed.ts');
 const onServer = await import('./itemsonmac.ts');
 const mac = await import('./macitemlogins.ts');
 const vsdk = await import('./vaultsdk.ts');
+const { vaultRoute } = await import('./mobile.ts');
+const { LOCAL_CTX } = await import('./ctx.ts');
 
 // A fake 1Password SDK (vaultsdk.ts runs the real one): each call becomes the op call these tests describe, so the
 // fakes below answer in op's JSON (list, get, create/edit with a template, delete with --archive).
@@ -728,6 +732,14 @@ test('the iPhone sends its own list of a vault it holds a token for; never for o
   const view = sl.phoneView(PERSON) as unknown as { listTokens: Record<string, unknown>; phoneVaults: string[] };
   assert.deepEqual(Object.keys(view.listTokens), ['privat']);
   assert.ok(view.phoneVaults.includes('server'));
+});
+
+test('the phone sends the list of a vault with 200 logins', async () => {
+  const index = Array.from({ length: 200 }, (_, i) => ({ id: `aaaaaaaaaaphone${String(i).padStart(4, '0')}`, title: `Shop number ${i}`, hosts: [`shop${i}.example.com`], user: 'x@example.org' }));
+  const req = Readable.from([Buffer.from(JSON.stringify({ vault: 'privat', index, cards: [] }))]) as unknown as http.IncomingMessage;
+  const res = { writeHead() {}, end() {} } as unknown as http.ServerResponse;
+  await vaultRoute({ ...LOCAL_CTX, person: PERSON }, req, res, 'POST', ['api', 'vault', 'logins', 'list']);
+  assert.equal(sl.vaultsOf(PERSON).find((v) => v.slug === 'privat')?.index?.length, 200);
 });
 
 test('vaultops listing: reads only new or changed items; a failed read keeps the list and says so', async () => {
