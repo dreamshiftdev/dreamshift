@@ -2343,10 +2343,12 @@ export function App() {
   );
   // Settings › Maintenance (docs/care.md): one status call, loaded while the section is open (every 30 s).
   const [care, setCare] = useState<CareStatus | null>(null);
+  // A failed first read ends the Updates row's "Checking…" (this computer's update state comes from it).
+  const [careFailed, setCareFailed] = useState(false);
   useEffect(() => {
     if (settings !== "care") return;
     let live = true;
-    const load = () => api.care().then((c) => live && setCare(c)).catch(() => {});
+    const load = () => api.care().then((c) => live && (setCare(c), setCareFailed(false))).catch(() => live && setCareFailed(true));
     load();
     const t = setInterval(load, 30_000);
     return () => {
@@ -3233,7 +3235,8 @@ export function App() {
         setTasks((live) => mergeSome(live, page.tasks));
         setArchiveNext(page.next);
       })
-      .catch(() => {})
+      // A first page that fails ends the Archive's shimmer (it waits for `archiveNext`), it never shimmers for good.
+      .catch(() => before === null && setArchiveNext((n) => (n === undefined ? null : n)))
       .finally(() => {
         archiveBusy.current = false;
       });
@@ -3284,8 +3287,14 @@ export function App() {
         setTasks((live) => mergeSome(live, page.tasks));
         setArchiveFound({ q, ids: new Set(page.tasks.map((t) => t.id)) });
       },
+      undefined,
+      () => setArchiveFound({ q, ids: new Set() }),
     );
   }, [loaded, tab, phone, query]);
+  // While the service still searches the archive (or its first page is on the way), the list is not complete yet:
+  // it shows a shimmer where more rows will come, never "Nothing here" or "No chats match" too early.
+  const archiveSearching = loaded && !!query.trim() && (!phone || tab === "archived") && archiveFound.q !== query.trim();
+  const archiveFirstPage = archiveNext === undefined;
   // The open task in full (the list leaves out its session details: slash commands, connectors, subagents), and a
   // task the list does not have (a link to an archived one) loaded on its own. Once per task and page load.
   // Wait while a newly started task is still being created on the server (no 404 before POST /api/tasks finishes).
@@ -7275,7 +7284,8 @@ export function App() {
                 const srv = server && srvUpdate ? updateLabel(srvUpdate) : null;
                 const line = care ? updateLine(care.update) : null;
                 // A server whose update state isn't read yet (or can't be read) is not "Up to date": that is unknown.
-                const unread = server && !srvUpdate && !line?.warn ? srvUpdateRead : null;
+                // This computer's comes with the Maintenance status: "Checking…" until it is here, never "Up to date" first.
+                const unread = server ? (!srvUpdate && !line?.warn ? srvUpdateRead : null) : care === null && !careFailed ? ("loading" as const) : null;
                 const badge = updateReady ? { tone: "now" as const, text: tr("New version ready") } : updBusy ? { tone: "now" as const, text: tr("Updating…") } : appUpdate ? { tone: "now" as const, text: tr("Update ready") } : srv ? srv : line?.warn ? { tone: "warn" as const, text: line.text.split(/[;:]/)[0] } : unread ? null : { tone: "ok" as const, text: tr("Up to date") };
                 const canUpdate = updateReady || appUpdate || updBusy || macUpdater() || !!(server && srvUpdate?.installed);
                 const waiting = srvUpdate?.state === "waiting";
@@ -7849,6 +7859,7 @@ export function App() {
   // Later and Workflows (web/TaskPages.tsx): a row opens its task, the sidebar's list stays on its view.
   const taskPageProps = {
     now,
+    loading: !loaded,
     where: (t: Task) => (t.bot ? t.bot.name : t.incognito ? "Incognito" : folderName(t.cwd)),
     owner: (t: Task) => (mp && !isMine(t) ? personName(t.owner) : null),
     onOpen: (t: Task) => {
@@ -8118,7 +8129,7 @@ export function App() {
       markOf={inboxMark}
     />
   ) : todosPage && !(phone && phoneTab === "todos") ? (
-    <IssuesPage tasks={tasks} multi={mp} onOpenTask={todoProps.onOpen} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />
+    <IssuesPage tasks={tasks} tasksLoaded={loaded} multi={mp} onOpenTask={todoProps.onOpen} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />
   ) : laterPage ? (
     <LaterPage {...taskPageProps} tasks={byTab.reminders} onBack={() => closePage("later")} onBackNow={(t) => {
       remember(t, "Brought back {title}");
@@ -8998,6 +9009,8 @@ export function App() {
                 );
               })()
             )
+          ) : sidebarRows.length === 0 && (archiveSearching || (listTab === "archived" && archiveFirstPage && !query.trim())) ? (
+            <SidebarTasksSkeleton rows={3} label={tr("Loading")} />
           ) : sidebarRows.length === 0 ? (
             query.trim() ? (
               <SearchEmpty className="side-empty" query={query} things={tr("chats")} onClear={() => {
@@ -9062,6 +9075,7 @@ export function App() {
           ) : (
             sections.map(({ t, head }) => rowFor(t, head, !phone && !!query.trim()))
           )}
+          {archiveSearching && sidebarRows.length > 0 && <SidebarTasksSkeleton rows={2} label={tr("Loading more…")} />}
           {loaded && phone && !botsMode && tab === "archived" && archiveNext && !query.trim() && <ArchiveMore key={archiveNext} onMore={() => loadArchive(archiveNext)} />}
           {loaded && !query.trim() && botsMode && botSort === "folders" && (
             <NewFolderButton size={phone ? "md" : "sm"} onCreate={(name) => addBotFolder("", name)} />
@@ -9135,7 +9149,13 @@ export function App() {
                     <div className="side-drawer-body" aria-hidden={!open} inert={!open}>
                       <div className="side-drawer-inner">
                         <div className="side-drawer-list">
-                          {g.rows.length === 0 ? <div className="side-drawer-empty">{tr("Nothing here")}</div> : g.rows.map((t) => rowFor(t, null, true, undefined, g.id))}
+                          {g.rows.length === 0 && g.more && archiveFirstPage ? (
+                            <SidebarTasksSkeleton rows={3} label={tr("Loading")} />
+                          ) : g.rows.length === 0 ? (
+                            <div className="side-drawer-empty">{tr("Nothing here")}</div>
+                          ) : (
+                            g.rows.map((t) => rowFor(t, null, true, undefined, g.id))
+                          )}
                           {open && g.more && archiveNext && !query.trim() && <ArchiveMore key={archiveNext} onMore={() => loadArchive(archiveNext)} />}
                         </div>
                       </div>
@@ -9549,7 +9569,7 @@ export function App() {
 
       {sideSplit && (
         <SidePane count={sideCount} onPage={showTodos} onClose={() => setSide(false)} onShare={setSideShare}>
-          <IssuesPage side tasks={tasks} multi={mp} onOpenTask={todoProps.onOpen} flash={flash} onBack={() => setSide(false)} />
+          <IssuesPage side tasks={tasks} tasksLoaded={loaded} multi={mp} onOpenTask={todoProps.onOpen} flash={flash} onBack={() => setSide(false)} />
         </SidePane>
       )}
       {addingProvider && <ProviderWizard onClose={() => (setAddingProvider(false), void refreshModels())} />}
@@ -9653,6 +9673,7 @@ export function App() {
       {linkPicker && task && (
         <LinkPicker
           links={taskLinks(events[task.id] ?? [])}
+          loading={!events[task.id]}
           onClose={() => setLinkPicker(false)}
         />
       )}

@@ -139,6 +139,8 @@ export function FolderPicker({ folders, current, onPick, onClose, loading = fals
             </div>
           );
         })}
+        {/* A search typed before the folders are in: more matches are on their way, not "that is all". */}
+        {loading && !!q.trim() && <SkeletonRows rows={2} leading="icon" label={tr('Loading…')} />}
       </div>
     </div>
   );

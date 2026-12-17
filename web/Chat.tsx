@@ -2192,10 +2192,13 @@ export function Chat(props: {
   onOlderRef.current = props.onOlder;
   // Every loaded row drawn: the next older page first (App.tsx loadOlder), then more rows once it is in.
   const moreAfterLoad = useRef(false);
+  // The next older page is on its way: the button shimmers (scrolling up asks too), so the chat's top does not look final.
+  const [olderBusy, setOlderBusy] = useState(false);
   const showEarlier = useCallback(() => {
     if (drawnRef.current >= itemsLenRef.current && olderRef.current > 0 && onOlderRef.current) {
       moreAfterLoad.current = true;
-      onOlderRef.current().catch(() => (moreAfterLoad.current = false));
+      setOlderBusy(true);
+      onOlderRef.current().catch(() => (moreAfterLoad.current = false)).finally(() => setOlderBusy(false));
       return;
     }
     setCount((c) => moreCount(Math.max(c, drawnRef.current), itemsLenRef.current));
@@ -3312,7 +3315,7 @@ export function Chat(props: {
             <>
               {(hiddenRows > 0 || older > 0) && (
                 <div className="chat-earlier">
-                  <Button size="sm" variant="ghost" onClick={showEarlier} data-tip={tr("Scrolling up shows them too")}>
+                  <Button size="sm" variant="ghost" busy={olderBusy} onClick={showEarlier} data-tip={tr("Scrolling up shows them too")}>
                     {hiddenRows === 0 ? tr("Show earlier items") : hiddenRows === 1 ? tr("Show 1 earlier item") : tr("Show {n} earlier items", { n: Math.min(hiddenRows, MORE) })}
                   </Button>
                 </div>
