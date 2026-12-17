@@ -136,6 +136,14 @@ const KEYCHAIN_TIMEOUT = 30_000;
 /** Never sync: the service has one event loop, and a connector request or a page load must not stop it (#3391). */
 async function readItem(service: string, account: string): Promise<Record<string, unknown> | null> {
   if (!caps.keychain) return service === LIVE ? readJson<Record<string, unknown> | null>(CRED_FILE, null) : null;
+  if (process.platform !== 'darwin') {
+    const raw = keychainRead(service, account);
+    try {
+      return raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  }
   const out = await new Promise<string | null>((resolve) => {
     execFile('security', ['find-generic-password', '-s', service, '-a', account, '-g'], { encoding: 'utf8', timeout: KEYCHAIN_TIMEOUT }, (e, _stdout, stderr) => resolve(e ? null : stderr));
   });
@@ -156,6 +164,7 @@ async function writeItem(service: string, account: string, value: Record<string,
     fs.renameSync(`${CRED_FILE}.tmp`, CRED_FILE);
     return;
   }
+  if (process.platform !== 'darwin') return keychainWrite(service, account, text);
   execFileSync('security', ['add-generic-password', '-U', '-s', service, '-a', account, '-X', Buffer.from(text, 'utf8').toString('hex')], { stdio: 'ignore' });
   const back = await readItem(service, account);
   if (JSON.stringify(back) !== text) throw new Error('Keychain write could not be verified.');
