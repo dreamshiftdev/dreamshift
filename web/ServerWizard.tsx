@@ -388,7 +388,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
                 k={String(i + 1)}
                 title={o.title}
                 icon={o.icon}
-                badge={o.badge}
+                badge={o.badge ? <Badge size="sm" tone="now">{o.badge}</Badge> : undefined}
                 disabled={o.disabled}
                 onPick={() => !o.disabled && setWhere(o.id)}
               />
