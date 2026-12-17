@@ -29,6 +29,7 @@ import { doneTodosOf, isPlanTool, nowOf, openTodosOf, planOf, type Now, type Pla
 import type { SessionCommand } from '../web/slash.ts';
 import { fromDisk, intern, keepOnly, listsKey, TaskFileCache } from './taskfile.ts';
 import { setAside } from './setaside.ts';
+import { forgetToolCalls } from './toolcalls.ts';
 
 export const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
 import type { Reaction } from '../web/reactions.ts';
@@ -822,6 +823,7 @@ export function deleteTask(id: string) {
   }
   for (const m of [askIndex, lastAt, revs]) m.delete(id);
   taskFile.forget(id);
+  forgetToolCalls(id);
   // Its published pages (publish.ts) go with it: their links stop working.
   try {
     unpublishTask(path.join(DATA_DIR, 'published'), id);

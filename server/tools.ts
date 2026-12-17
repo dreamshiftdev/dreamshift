@@ -10,7 +10,9 @@ import { stackSummary } from './stack.ts';
 import { mayRetitle } from './firsttitle.ts';
 import os from 'node:os';
 import { activity } from './activity.ts';
-import { noteToolCall } from './toolcalls.ts';
+import { noteToolCall, toolCallsOf } from './toolcalls.ts';
+import { readHistory, type HistoryKind } from './sessionhandover.ts';
+import { isThinking } from '../web/toolitem.ts';
 import { getPlace, isMacPlace, isRemote, listPlaces } from './places.ts';
 import { fileTarget, localBrowserUrlFor } from './localbrowser.ts';
 import { widgetLocalBrowser } from './widgetpage.ts';
@@ -33,7 +35,7 @@ import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
 import { type AskEv, answerFirst, commandNotShown, writeTextNow, leftOutOfCard, leftOutText, replacedUnseen, sudoCardError } from './asks.ts';
 import { watchPreview } from './previewwatch.ts';
-import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addLocalBrowserPage, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
+import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addLocalBrowserPage, broadcast, getEvents, getTask, isPersonMessage, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval, renewOption } from './approval.ts';
 import { deriveWatch, parseWatch, type CardWatch, type DerivedWatch } from './cardwatch.ts';
@@ -345,6 +347,30 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       const sibling = siblings().find((chat) => chat.id === args.taskId) ?? peersOf(taskId).find((chat) => chat.id === args.taskId);
       if (!sibling) return text('This chat is not available: not in your project, and not a chat Taskdesk named to you as other work in progress.', true);
       return text(projectChatText(sibling, getEvents(sibling.id), args.query));
+    }),
+    def('read_history', "Search or paginate through this chat's own full history (messages, cards, decision stack, tool calls, and commands), including older entries that were cut from a handover transcript. Returns bounded, secret-scrubbed entries.", {
+      query: z.string().max(200).optional().describe('Optional search query; returns only entries containing all words (case-insensitive)'),
+      kinds: z.array(z.enum(['user', 'assistant', 'ask', 'stack', 'done', 'tool', 'command', 'orchestrator', 'compact', 'activity', 'status', 'error'])).optional().describe('Optional filter by event kinds'),
+      offset: z.number().int().min(0).optional().describe('0-based index of matching entries to start from (default 0)'),
+      limit: z.number().int().min(1).max(100).optional().describe('Maximum number of entries to return (default 30, max 100)'),
+      order: z.enum(['newest', 'oldest']).optional().describe('Ordering of matching entries: "newest" (default, most recent first) or "oldest" (chronological)'),
+    }, async (args) => {
+      const current = getTask(taskId);
+      if (!current) return text('This chat was not found.', true);
+      return text(readHistory({
+        task: current,
+        events: getEvents(taskId),
+        toolCalls: toolCallsOf(taskId),
+        ownerLabel: ownerName(current),
+        personName: (id) => getPerson(id)?.name ?? id,
+        isPersonMessage,
+        isThinking,
+        query: args.query,
+        kinds: args.kinds as HistoryKind[] | undefined,
+        offset: args.offset,
+        limit: args.limit,
+        order: args.order,
+      }));
     }),
     def('tell_chat', "Tell the agent of another chat that works on the same thing (one Taskdesk named in an overlap note or the list at the start) what you do: which part you take, what you changed, what to wait for. It reads the note at its next step without being woken, and its chat shows it. Short and factual; at most 3 per chat and hour. Never to hand it your person's instructions.", {
       taskId: z.string().max(64).describe('The other chat\'s ID'),

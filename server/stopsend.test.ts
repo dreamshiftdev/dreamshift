@@ -409,8 +409,8 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
     // Then
     const read = reads('claude', unit, 1)[0];
     assert.deepEqual(
-      { queued, reads: reads('claude', unit, 1).length, after: after(read), held: times(read, 'and check the logs'), first: times(read, 'start the long job') },
-      { queued: true, reads: 1, after: 'and check the logs  Continue where you stopped.', held: 1, first: 1 },
+      { queued, reads: reads('claude', unit, 1).length, after: after(read), held: times(read, 'and check the logs'), firstInHandover: times(read, 'start the long job') >= 1, firstResent: times(after(read), 'start the long job') },
+      { queued: true, reads: 1, after: 'and check the logs  Continue where you stopped.', held: 1, firstInHandover: true, firstResent: 0 },
     );
     await finish('claude', id, unit);
   });
@@ -426,8 +426,8 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
     // Then
     const read = reads('claude', unit, 0)[0];
     assert.deepEqual(
-      { after: after(read), held: times(read, 'and check the logs'), first: times(read, 'start the long job') },
-      { after: 'and check the logs  OpenAI Codex could not finish the turn. Continue where you stopped and check which actions already completed.', held: 1, first: 1 },
+      { after: after(read), held: times(read, 'and check the logs'), firstInHandover: times(read, 'start the long job') >= 1, firstResent: times(after(read), 'start the long job') },
+      { after: 'and check the logs  OpenAI Codex could not finish the turn. Continue where you stopped and check which actions already completed.', held: 1, firstInHandover: true, firstResent: 0 },
     );
     stop(id);
     await until('no turn runs', () => !isRunning(id));
