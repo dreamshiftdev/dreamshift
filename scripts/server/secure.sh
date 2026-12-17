@@ -74,7 +74,7 @@ ssh_state() {
   elif locked; then echo private
   else echo public; fi
 }
-# harden.sh leaves SSH as it was, passwords included, when no account here has a key (Taskdesk network).
+# harden.sh leaves SSH as it was, passwords included, when no account here has a key (Dreamshift network).
 keys_only() {
   # Ubuntu 24.04 starts sshd per connection (ssh.socket): /run/sshd may be missing, and sshd -T fails without it.
   [ -d /run/sshd ] || install -d -m 0755 /run/sshd 2>/dev/null || true

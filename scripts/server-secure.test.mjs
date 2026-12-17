@@ -172,7 +172,7 @@ test('harden.sh and secure.sh: the Dreamshift network is the only way in, a runn
   assert.deepEqual(run({ network: '', env: '', tsUp: false }), ['harden=none', 'secure=none']);
 });
 
-// Without any SSH key harden.sh leaves passwords on (Taskdesk network). The real secure.sh and secure.mjs in a temp
+// Without any SSH key harden.sh leaves passwords on (Dreamshift network). The real secure.sh and secure.mjs in a temp
 // folder; harden.sh and the system's commands are stand-ins.
 test('secure.sh apply: with SSH passwords still on, the app is not told "keys only"', async () => {
   const { execFileSync } = await import('node:child_process');
