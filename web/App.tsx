@@ -136,6 +136,7 @@ import { DONE_WINDOWS, GROUPINGS, ORDER_FIELDS, TODOS_DISPLAY, TODOS_GROUP, TODO
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
 import { boldRow, isUnread } from "./unread.ts";
+import { projectOf } from "./projects.ts";
 import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize, sidebarEntries, sidebarOf, updateProject, withGroupProjects } from "./sidesort.ts";
 import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, inboxOpensChannels, useInbox } from "./InboxPage.tsx";
 import { SendingToast, UndoSendRow } from "./SendTiming.tsx";
@@ -2103,6 +2104,9 @@ export function App() {
         // storage blocked
       }
       storeChat(id, evs.slice(0, at).filter((e) => !("local" in e && e.local)));
+      // The service puts the fork into this chat's project (POST /fork): its row shows there at once.
+      const project = from.channel ? null : projectOf(sidebarRef.current, from);
+      if (project) setSidebarSort((x) => ({ ...x, taskProjects: { ...x.taskProjects, [id]: project } }));
       setSelected(id);
       flash(tr("Forked into a new chat"), { undo: true });
       record(tr("Forked {title}", { title: quote(from.title) }), async () => {

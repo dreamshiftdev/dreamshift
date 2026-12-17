@@ -4,7 +4,7 @@ import { changeMetric, trackingJob } from '../botgoal.ts';
 import { closeStack, pickCard, undoCard } from '../stackflow.ts';
 import path from 'node:path';
 import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
-import { projectChats } from '../projectcontext.ts';
+import { chatProject, projectChats } from '../projectcontext.ts';
 import { pinsAfter } from '../../web/pins.ts';
 import { tailParam } from '../../web/chattail.ts';
 import { promptTitle } from '../firsttitle.ts';
@@ -386,6 +386,19 @@ export function sendAs(ctx: Ctx, taskId: string, text: string, mode: 'wait' | 'c
 const asText = (v: VoiceRef | null, on: boolean): VoiceRef | null => (v && on ? { ...v, asText: true } : v);
 
 const found0 = (taskId: string, askId: string) => getEvents(taskId).find((e): e is AskEv => e.id === askId && e.kind === 'ask');
+
+/** Puts a new chat into a project of its owner's sidebar. False: that could not be saved, and the chat is gone again. */
+function joinProject(taskId: string, projectId: string, person: string | null): boolean {
+  const { sidebar } = getSettings(person);
+  try {
+    saveSettings({ sidebar: { ...sidebar, taskProjects: { ...sidebar.taskProjects, [taskId]: projectId } } }, person);
+    return true;
+  } catch (e) {
+    deleteTask(taskId);
+    console.error('[projects] could not save chat membership:', e instanceof Error ? e.message : e);
+    return false;
+  }
+}
 
 /** Multiplayer: who a new task belongs to and who started it (a person, or the agent of a task). Single-user:
  *  nothing (the task stays as before). */
@@ -1108,16 +1121,7 @@ export function register(router: Router) {
           makeBotDir(task, bot.dir, starterMd);
           Object.assign(task, { bot, title: botTitle(bot) });
         }
-        if (project) {
-          const sidebar = getSettings(ctx.person).sidebar;
-          try {
-            saveSettings({ sidebar: { ...sidebar, taskProjects: { ...sidebar.taskProjects, [task.id]: project.id } } }, ctx.person);
-          } catch (e) {
-            deleteTask(task.id);
-            console.error('[projects] could not save chat membership:', e instanceof Error ? e.message : e);
-            return json(res, 500, { error: 'Could not save the chat in this project.' });
-          }
-        }
+        if (project && !joinProject(task.id, project.id, ctx.person)) return json(res, 500, { error: 'Could not save the chat in this project.' });
         // A task that runs in a git folder turns Developer on for its person (web/features.ts); off the request's path.
         if (!body.channel) void gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd).then((g) => g.branch && noteGitFolder(task.owner ?? null), () => {});
         if (fromTodo) {
@@ -2102,6 +2106,10 @@ export function register(router: Router) {
           if (!fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this chat does not exist any more.' });
           const session = await forkAt(task.id, ev.id);
           const next = createTask({ id: typeof body.id === 'string' ? body.id : undefined, prompt: task.prompt, cwd: task.cwd, provider: task.provider ?? 'claude', model: task.model, title: `${task.title} (fork)`.slice(0, 90), place: task.place, parentTaskId: task.id, ...origin(ctx, task.owner) });
+          // It stays in the project of the chat it comes from: its agent gets the same instructions, chats and files.
+          const owner = next.owner ?? null;
+          const project = chatProject(getSettings(owner).sidebar, task);
+          if (project && !joinProject(next.id, project.id, owner)) return json(res, 500, { error: 'Could not save the chat in this project.' });
           copyEvents(task.id, next.id, ev.id);
           addEvent(next.id, { kind: 'status', text: `Forked from “${task.title}” before “${ev.text.split('\n')[0].slice(0, 80)}”.` });
           updateTask(next.id, {
