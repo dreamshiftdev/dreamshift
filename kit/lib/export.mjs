@@ -17,7 +17,7 @@ import { GATEWAY_TOKEN, blockers, thisMachine, loadConnectors, loginsOf, registe
 import { DEFAULT_PORT, GATEWAY_FILE, LOGINS, loadLogins, validPerson, validPort } from './gateway.mjs'
 import os from 'node:os'
 import { getSecret, hasSecret, secretExists, setSecret, setSecrets } from './secrets.mjs'
-import { CONFIG_DIR, HOME, KIT, PROGRAM_NAME, readJson, tryRun, writeJson } from './util.mjs'
+import { CONFIG_DIR, HOME, KIT, PROGRAM_NAME, readClaudeSettings, readJson, tryRun, writeJson } from './util.mjs'
 import { isProxyGateway, mayCall, meshGatewayBase, onMesh, proxyHeaders, readLive, sshDest } from './meshlive.mjs'
 import { INDEX, localSide, mergeIndex, planSync, remoteSide, saveMemoryConfig, sshRemote, syncSides, targetOf } from './memsync.mjs'
 import { MEMORY_NAME, listMemory, readMemory, writeMemory } from './memory-io.mjs'
@@ -195,8 +195,13 @@ export function importBundle(b, { claude = 'claude', plugins = true } = {}) {
   }
   const settingsFile = path.join(HOME, '.claude', 'settings.json')
   if (forAgents && Object.keys(b.settings ?? {}).length) {
-    writeJson(settingsFile, { ...readJson(settingsFile, {}), ...b.settings }, { mode: 0o644 })
-    ok('settings:', Object.keys(b.settings).join(', '))
+    try {
+      writeJson(settingsFile, { ...readClaudeSettings(settingsFile), ...b.settings }, { mode: 0o644 })
+      ok('settings:', Object.keys(b.settings).join(', '))
+    } catch (err) {
+      if (err.code !== 'BAD_SETTINGS') throw err
+      bad('settings:', Object.keys(b.settings).join(', '), err.message)
+    }
   }
 
   const have = loadLogins()

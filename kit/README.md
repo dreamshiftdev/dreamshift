@@ -63,7 +63,7 @@ taskdesk setup
 taskdesk add linear
 ```
 
-You need macOS, [Node.js 20+](https://nodejs.org) and [Claude Code](https://code.claude.com). Both steps are safe to run again; after them, everything goes through `taskdesk`. Teams pass their profile: `taskdesk setup --profile myteam`.
+You need macOS, [Node.js 20+](https://nodejs.org) and [Claude Code](https://code.claude.com). Both steps are safe to run again; after them, everything goes through `taskdesk`. If your `~/.claude/settings.json` is not valid JSON (a trailing comma, a comment), setup leaves it as it is, skips the settings step and tells you; correct the file and run setup again. Teams pass their profile: `taskdesk setup --profile myteam`.
 
 ## What you get
 

@@ -16,7 +16,7 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { BIN, CONFIG_DIR, HOME, NODE, readJson, writeJson } from './util.mjs'
+import { BIN, CONFIG_DIR, HOME, NODE, readClaudeSettings, readJson, writeJson } from './util.mjs'
 
 const SETTINGS = path.join(HOME, '.claude', 'settings.json')
 const CONFIG = path.join(CONFIG_DIR, 'config.json')
@@ -36,7 +36,7 @@ const command = () => `'${NODE}' '${BIN}' statusline`
 
 /** Turns the statusLine on (keeping an existing one as chained) or off (putting it back). */
 export function applyUsage(on) {
-  const s = readJson(SETTINGS, {})
+  const s = readClaudeSettings(SETTINGS)
   const c = config()
   const current = s.statusLine
   if (on) {

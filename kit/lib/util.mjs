@@ -35,6 +35,29 @@ export function readJson(file, fallback) {
   }
 }
 
+/**
+ * ~/.claude/settings.json for a caller that writes it back. The file is the person's own, often edited by hand: no file
+ * or an empty one is {}, but one that does not parse throws (code BAD_SETTINGS), so it is never written over. Callers
+ * that only look use readJson.
+ */
+export function readClaudeSettings(file) {
+  let text
+  try {
+    text = fs.readFileSync(file, 'utf8')
+  } catch (err) {
+    if (err.code === 'ENOENT') return {}
+    throw err
+  }
+  if (!text.trim()) return {}
+  try {
+    return JSON.parse(text)
+  } catch (err) {
+    // Only the place: the parser's own message can quote the file, which may hold keys (env).
+    const at = err.message.match(/line \d+ column \d+/)?.[0]
+    throw Object.assign(new Error(`${file.replace(HOME, '~')} is not valid JSON${at ? ` (${at})` : ''}, so Taskdesk left it as it is. Correct the file, then run: taskdesk setup`), { code: 'BAD_SETTINGS' })
+  }
+}
+
 /** Writes atomically (temp file + rename), mode 600 unless told otherwise. */
 export function writeJson(file, data, { indent = 2, mode = 0o600 } = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true })

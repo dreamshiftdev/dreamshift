@@ -15,7 +15,7 @@ import { rotationOn } from './context.mjs'
 import { cronFor, doctorLine as partnerLine, partnerConfig, validMinutes } from './partner.mjs'
 import { applyCoordinator, coordinatorSkills, restoreSkill, takeOverSkills } from './coordinator.mjs'
 import { agentStatus as launchdStatus, installAgent } from './launchd.mjs'
-import { BIN, CONFIG_DIR, HOME, KIT, UPDATING, has, readJson, tryRun, writeJson } from './util.mjs'
+import { BIN, CONFIG_DIR, HOME, KIT, UPDATING, has, readClaudeSettings, readJson, tryRun, writeJson } from './util.mjs'
 import { availableProfiles, missingNote, profileDir, profileJson, profileRoots } from './profiles.mjs'
 
 const CONFIG = path.join(CONFIG_DIR, 'config.json')
@@ -195,7 +195,14 @@ function sharedRules(profiles) {
 }
 
 function settings(strict, focus, awake, usage, profiles) {
-  const s = readJson(SETTINGS, {})
+  let s
+  try {
+    s = readClaudeSettings(SETTINGS)
+  } catch (err) {
+    // Like a connector that cannot be set up: this step is skipped, the rest of setup goes on.
+    if (err.code !== 'BAD_SETTINGS') throw err
+    return console.log(`  ! ${err.message}`)
+  }
   // Transcripts are the sessions; Claude Code deletes them after 30 days by default.
   if ((s.cleanupPeriodDays ?? 0) < 3650) s.cleanupPeriodDays = 3650
   writeJson(SETTINGS, s, { mode: 0o644 })
