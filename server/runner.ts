@@ -47,6 +47,7 @@ import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, gateResult, i
 import { jobLast } from './worklist.ts';
 import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
+import { movesOn } from '../web/dock.ts';
 import { type AskEv, answerNote, cardBeforeAnswer, cardWithoutText, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, languageName, saveSettings, macTasksOf, useMacOf, userName } from './settings.ts';
 import { projectInstructions } from './projectcontext.ts';
@@ -1836,6 +1837,12 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
         return;
       }
       run.mode = mode;
+      // A turn that began with a question: one more question is answered with it; a message that moves the work on
+      // (web/dock.ts movesOn) ends the way back to the state before, so the turn's end is judged like any other.
+      if (run.asked && ev.kind === 'user' && movesOn(ev)) {
+        if (by === 'person' && asksQuestion(text)) run.askedIds = [...(run.askedIds ?? []), ...ids];
+        else run.before = undefined;
+      }
       const hadCard = !!(run.outcome.ask || run.outcome.done);
       // A scheduled run that put up no card of its own is at work, not lingering after one.
       const atWork = scheduledRuns.has(taskId) && !openAsks(taskId).some((a) => a.at >= (getTask(taskId)?.turnStartedAt ?? 0));
