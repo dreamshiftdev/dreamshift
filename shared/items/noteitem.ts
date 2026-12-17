@@ -52,6 +52,7 @@ const STATUS: Def[] = [
   ['Cloning {origin} into {dir} on your computer…', 'info', 'folder'],
   ['Created the empty folder {dir} on {place} ({cwd} is not a git repository with an origin, so nothing was copied).', 'info', 'folder'],
   ['Created the empty folder {dir} on your computer (it was not there).', 'info', 'folder'],
+  ['Created the empty folder {dir} on {place} (it was not there).', 'info', 'folder'],
   ['Setup on {place}: {error}', 'warn', 'warn'],
   ['Could not bring {who} Claude setup to {place}: {error}. The session runs with the last copy.', 'warn', 'warn'],
   ['Dreamshift is choosing the folder…', 'info', 'folder'],

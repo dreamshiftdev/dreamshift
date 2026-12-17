@@ -12,6 +12,7 @@
   "Cloning {origin} into {dir} on your computer…": "Klont {origin} nach {dir} auf deinem Computer…",
   "Created the empty folder {dir} on {place} ({cwd} is not a git repository with an origin, so nothing was copied).": "Leeren Ordner {dir} auf {place} angelegt ({cwd} ist kein Git-Repository mit Origin, deshalb wurde nichts kopiert).",
   "Created the empty folder {dir} on your computer (it was not there).": "Leeren Ordner {dir} auf deinem Computer angelegt (er war nicht da).",
+  "Created the empty folder {dir} on {place} (it was not there).": "Leeren Ordner {dir} auf {place} angelegt (er war nicht da).",
   "Setup on {place}: {error}": "Einrichtung auf {place}: {error}",
   "Could not bring {who} Claude setup to {place}: {error}. The session runs with the last copy.": "Konnte {who} Claude-Einrichtung nicht nach {place} bringen: {error}. Die Sitzung läuft mit der letzten Kopie.",
   "Dreamshift is choosing the folder…": "Dreamshift wählt den Ordner…",
