@@ -94,7 +94,7 @@ import { isPinned, pinsAfter, pinSections, PINNED_HEAD, REST_HEAD, withPins } fr
 // Whose pins the sidebar shows (web/pins.ts): mine; '' in single-user mode.
 const pinWho = () => myId() ?? "";
 import { forLists, linkTarget, mainOf, readSidePicks, shownSide, sideChatCounts, sideChatsOf, sideRedirect, stepChat, stepSide } from "./sidechats.ts";
-import { giveSideInput, setSideRoot, sideOwns } from "./chatowner.ts";
+import { giveSideInput, setSideRoot, sideFirst, sideOwns, startInput } from "./chatowner.ts";
 import { SideTabs } from "./SideTabs.tsx";
 import { Peek } from "./Peek.tsx";
 import { RESYNC_MS, loadRetryMs, mergeLoaded, mergeSome } from "./tasksync.ts";
@@ -3178,6 +3178,15 @@ export function App() {
     setTimeout(() => sideComposerRef.current?.focus(), 0);
   }, []);
   const closeSideComposer = useCallback(() => setSideComposing(false), []);
+  // A task opened with a side chat beside it: the keys start in the chat that waits for the person (the main chat unless
+  // only the side chat does), and the side chat's reply box is folded, so it cannot take the cursor when it mounts.
+  const sideChatNow = useRef({ task, sideChat });
+  sideChatNow.current = { task, sideChat };
+  useEffect(() => {
+    const { task: t, sideChat: s } = sideChatNow.current;
+    setSideComposing(false);
+    startInput(!!t && sideFirst(t, s));
+  }, [selected]);
   // The embedded chat's root (chatowner.ts: the app's chat keys go to it while the person works in it).
   const sideRootRef = useCallback((el: HTMLDivElement | null) => setSideRoot(el), []);
   const sideMoveId = sideMove?.side.id;

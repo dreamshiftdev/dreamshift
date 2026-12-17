@@ -3,10 +3,16 @@
 // reach only one of them, decided when the key or event comes: the side chat while the person works in it (their last
 // click or focus was inside it), else the main chat. Every chat listener asks `owns(embedded)`.
 import { createContext, useContext } from "react";
+import { needsYou, type ViewTask } from "./view.ts";
 
 /** The rule: the side chat owns the input while it is on screen and the person's last click or focus was in it. */
 export function sideHasInput(s: { mounted: boolean; lastInside: boolean }): boolean {
   return s.mounted && s.lastInside;
+}
+/** Which of the two chats a newly opened task starts with: the side chat only when it waits for the person and the main
+ *  chat does not (the main chat wins a tie, it is the one the person opened). */
+export function sideFirst(main: ViewTask, side: ViewTask | null): boolean {
+  return !!side && needsYou(side) && !needsYou(main);
 }
 /** Whether a chat gets the app's chat keys and events now. `embedded`: the side chat in the side panel. */
 export function ownsInput(embedded: boolean, sideInput: boolean): boolean {
@@ -47,6 +53,12 @@ export function setSideRoot(el: HTMLElement | null) {
 export function giveSideInput() {
   if (root) lastInside = true;
   else wanted = true;
+}
+
+/** A task was opened: the input starts where `sideFirst` says, not where it was in the task before. */
+export function startInput(side: boolean) {
+  wanted = side && !root;
+  lastInside = side && !!root;
 }
 
 /** Whether the side chat in the side panel has the input now. */
