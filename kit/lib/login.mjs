@@ -122,6 +122,8 @@ function checkGoogleAccount(dir, email) {
 
 function checkMs365Account(cachePath, selectedPath, expected) {
   const cache = readJson(cachePath, null)
+  // The package encrypts its cache and already refuses any account other than MS365_MCP_EXPECTED_USERNAME.
+  if (cache?._cacheEnvelope === true) return
   const want = typeof expected === 'string' ? expected.trim() : ''
   if (!cache || !ms365AccountMatch(cache, null)) {
     throw new Error(`Microsoft did not save a sign-in for ${want || 'this account'}.`)
@@ -236,6 +238,11 @@ export async function login(name, { fresh = false } = {}) {
       fs.mkdirSync(path.dirname(msDest), { recursive: true, mode: 0o700 })
       fs.chmodSync(msStageCache, 0o600)
       fs.renameSync(msStageCache, msDest)
+      const msStageKey = path.join(msStage, '.cache-key')
+      if (fs.existsSync(msStageKey)) {
+        fs.chmodSync(msStageKey, 0o600)
+        fs.renameSync(msStageKey, path.join(path.dirname(msDest), '.cache-key'))
+      }
       if (msSelectedDest) {
         if (msStageSelected && fs.existsSync(msStageSelected)) {
           fs.mkdirSync(path.dirname(msSelectedDest), { recursive: true, mode: 0o700 })
