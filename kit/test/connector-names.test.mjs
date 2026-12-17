@@ -57,3 +57,14 @@ test('a plain name stays unquoted in the helper, and a saved odd name is quoted 
   spawnSync('/bin/sh', ['-c', reg[odd].headersHelper], { env: process.env, encoding: 'utf8' })
   assert.equal(fs.existsSync(path.join(root, 'pwned')), false)
 })
+
+test('a second address on the same host is a connector of its own, and the first keeps its sign-in', async () => {
+  saveConnectors({})
+  const [shop, blog] = ['shop', 'blog'].map(p => `https://mcp.base.example/mcp?project_ref=${p}`)
+  const logins = path.join(process.env.TASKDESK_KIT_HOME, 'gateway-logins.json')
+  await addConnector(shop, { noPrompt: true, quiet: true })
+  fs.writeFileSync(logins, JSON.stringify({ base: { serverUrl: shop, accessToken: 'at' } }))
+  for (const url of [blog, blog]) await addConnector(url, { noPrompt: true, quiet: true })
+  assert.deepEqual(Object.entries(loadConnectors()).map(([n, c]) => [n, c.url]), [['base', shop], ['base-2', blog]])
+  assert.equal(JSON.parse(fs.readFileSync(logins, 'utf8')).base?.accessToken, 'at')
+})

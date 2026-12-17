@@ -167,7 +167,14 @@ export async function addConnector(input, { name: wanted, account, email, client
   let note
   let accountEnv
   if (/^https?:\/\//.test(input)) {
-    name = named(slug(new URL(input).hostname.replace(/^(mcp|api)\./, '').split('.')[0]))
+    const base = named(slug(new URL(input).hostname.replace(/^(mcp|api)\./, '').split('.')[0]))
+    name = base
+    // A name nobody typed never takes the place of a connector at another address (two projects on one host).
+    if (!wanted && !label) {
+      const saved = loadConnectors()
+      const bare = u => (u ?? '').replace(/\/+$/, '')
+      for (let n = 2; saved[name] && bare(saved[name].url) !== bare(input); n++) name = `${base}-${n}`
+    }
     c = { source: 'url', type: 'http', url: input }
   } else {
     const found = await resolve(input)
