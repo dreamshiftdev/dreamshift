@@ -80,9 +80,12 @@ export type ServerWizardProps = {
   onLocal: () => void;
   /** A preset from the desktop app (where.html ?provider=&size=). */
   preset?: { provider?: string; size?: string };
+  /** Keep an answer without moving on (S2's hosting company pick, before Continue): survives a remount on this
+   *  screen (an app restart mid-pick). Not on where.html, whose flow does not survive a remount anyway. */
+  mark?: (patch: Answers) => void;
 };
 
-export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, onLocal, preset }: ServerWizardProps) {
+export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, onLocal, preset, mark }: ServerWizardProps) {
   const tr = useT();
   const tn = useTN();
   const app = setupApp();
@@ -95,7 +98,16 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
   const [where, setWhere] = useState<'rent' | 'existing'>(a.where === 'existing' ? 'existing' : 'rent');
   // S2b's marked answer ("I already have a server": install Taskdesk vs already installed).
   const [ownChoice, setOwnChoice] = useState<NonNullable<Answers['ownServer']>>(a.ownServer ?? 'install');
-  const [host, setHost] = useState<string>(a.host ?? preset?.provider ?? (canRent ? REC_HOST : 'other'));
+  // S2's pick: kept in the flow's answers at once (not only once the person goes on), so a remount on this screen
+  // before Continue (an app restart mid-pick) restores it instead of falling back to the recommended host (#1332).
+  const [host, setHostState] = useState<string>(a.host ?? preset?.provider ?? (canRent ? REC_HOST : 'other'));
+  const setHost = useCallback(
+    (id: string) => {
+      setHostState(id);
+      mark?.({ host: id });
+    },
+    [mark],
+  );
   const [other, setOther] = useState<string>(a.other ?? 'lightsail');
   const [code, setCode] = useState('');
   const [joinErr, setJoinErr] = useState('');

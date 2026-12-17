@@ -388,6 +388,12 @@ export function forward(f: Flow, c: Ctx, patch: Answers = {}): { flow: Flow; con
   return { flow: { at: to, history, answers }, connect: !!e.connect, commit: !!e.commit };
 }
 
+/** Keep an answer without moving on (a pick made before Continue): so it survives a remount of the wizard on the same
+ *  screen (an app restart mid-pick) instead of only the screen that follows setting it. Never moves `at` or `history`. */
+export function mark(f: Flow, patch: Answers): Flow {
+  return { ...f, answers: { ...f.answers, ...patch } };
+}
+
 /** Straight to a screen (an agent did the screen shown, a setup that runs already, Start over): Back returns here. */
 export function jump(f: Flow, to: ScreenId, opts: { commit?: boolean } = {}): Flow {
   if (f.at === to) return f;

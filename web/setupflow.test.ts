@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DE } from './i18n/de.ts';
-import { END, PHONE_WHY_KEYS, PHASES, PHONE, SCREENS, WORDS, allContexts, back, begin, canBack, casesJson, company, decode, encode, flowMarkdown, forward, isShown, jump, menuTourContext, phaseStates, recommendedHost, walk, type Ctx, type ScreenId } from './setupflow.ts';
+import { END, PHONE_WHY_KEYS, PHASES, PHONE, SCREENS, WORDS, allContexts, back, begin, canBack, casesJson, company, decode, encode, flowMarkdown, forward, isShown, jump, mark, menuTourContext, phaseStates, recommendedHost, walk, type Ctx, type ScreenId } from './setupflow.ts';
 
 const desktopMac: Ctx = { app: true, onServer: false, canLocal: true, computer: true, mac: true, bring: true, keys: true };
 const windowsStart: Ctx = { app: true, onServer: false, canLocal: false, computer: false, mac: false, bring: false, keys: true };
@@ -152,6 +152,23 @@ test('the phase bar: Server ticked on a server, no server phase in a browser, "T
   // No Extras screen applies: no Extras phase.
   const bare = { ...browserServer, bring: false };
   assert.deepEqual(phaseStates(begin(bare), bare).map((p) => p.id), ['you', 'ai', 'start']);
+});
+
+test('mark (S2 host pick before Continue) survives a remount on the same screen, unlike relying on forward alone (#1332)', () => {
+  const c = desktopMac;
+  const f = forward(begin(c), c, { where: 'rent' }).flow;
+  assert.equal(f.at, 'host');
+  // Without mark, a pick not yet sent through forward (Continue) never reaches the saved answers: a remount on this
+  // screen (an app restart mid-pick) would fall back to the recommended host, the bug reported in #1332.
+  assert.equal(f.answers.host, undefined);
+  assert.equal(decode(encode(f))?.answers.host, undefined);
+  // mark keeps the pick in the flow's answers right away, without moving `at` or `history`.
+  const picked = mark(f, { host: 'hetzner' });
+  assert.equal(picked.at, 'host');
+  assert.deepEqual(picked.history, f.history);
+  assert.equal(picked.answers.host, 'hetzner');
+  // A remount on the same screen (round-tripping through local storage, as tourresume.ts does) keeps it.
+  assert.equal(decode(encode(picked))?.answers.host, 'hetzner');
 });
 
 test('jump (an agent did the screen shown, Start over) and the saved flow', () => {

@@ -34,7 +34,7 @@ import { SetupFrame, WizardScreen, footKey, type Foot } from './SetupShell.tsx';
 import { ServerWizard } from './ServerWizard.tsx';
 import { setupApp } from './setupapp.ts';
 import { isServerMode } from './mode.ts';
-import { END, menuTourContext, back as flowBack, begin, forward, isScreen, isShown, jump as flowJump, phaseStates, screenDef, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
+import { END, menuTourContext, back as flowBack, begin, forward, isScreen, isShown, jump as flowJump, mark as flowMark, phaseStates, screenDef, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
 const onMac = /Mac/.test(navigator.platform || navigator.userAgent);
@@ -258,6 +258,8 @@ export function Onboarding({
   );
   const goBack = useCallback(() => setFlow((f) => (f ? flowBack(f) : f)), []);
   const jumpTo = useCallback((to: ScreenId, commit = false) => setFlow((f) => (f ? flowJump(f, to, { commit }) : f)), []);
+  // A pick before Continue (S2's hosting company): kept at once, so it survives a remount on the same screen.
+  const markAnswer = useCallback((patch: Answers) => setFlow((f) => (f ? flowMark(f, patch) : f)), []);
   const toLocal = useCallback(() => {
     setWarn(false);
     setFlow((f) => {
@@ -491,7 +493,7 @@ export function Onboarding({
   if (serverPhase) {
     return (
       <SetupFrame phases={phases} later={laterProp}>
-        <ServerWizard flow={flow} ctx={ctx} go={go} jump={jumpTo} back={goBack} warn={warn} setWarn={setWarn} onLocal={toLocal} />
+        <ServerWizard flow={flow} ctx={ctx} go={go} jump={jumpTo} back={goBack} warn={warn} setWarn={setWarn} onLocal={toLocal} mark={markAnswer} />
       </SetupFrame>
     );
   }
