@@ -387,7 +387,10 @@ async function load(): Promise<Account[]> {
     let usage: Usage | null = null;
     let expired = false;
     if (active) {
-      const c = (await readItem(LIVE, user()))?.claudeAiOauth as Creds | undefined;
+      // The active account of the kit is Claude Code's live login: when the CLI reports it logged out, it is expired
+      // here too (as in loadLiveOnly and providerStatus), not only when no saved logins exist.
+      expired = await activeCliExpired();
+      const c = expired ? undefined : ((await readItem(LIVE, user()))?.claudeAiOauth as Creds | undefined);
       if (c?.accessToken && (c.expiresAt ?? 0) > Date.now() + 60_000) usage = await fetchUsage(c.accessToken);
     } else {
       const c = (await readItem(SAVED, a.email))?.claudeAiOauth as Creds | undefined;
