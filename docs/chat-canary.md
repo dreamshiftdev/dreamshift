@@ -1,10 +1,10 @@
 # Chat canary
 
-Chats are what Taskdesk is for: a message with images and files, an answer on every model, every kind of card, every
+Chats are what Dreamshift is for: a message with images and files, an answer on every model, every kind of card, every
 click on a card, a model switch in the middle of a chat. The unit tests check each part against fakes and recorded
 streams. They stay green when a provider changes its CLI, its events, its tool schemas or its limits, so a broken chat
 was first seen by the people who use it. The chat canary closes that gap: it runs the same chat scenarios against the
-real models through a real Taskdesk, every night.
+real models through a real Dreamshift, every night.
 
 ## What it does
 
@@ -36,7 +36,7 @@ Besides the scenarios, every row of every chat must fit the ChatItem contract
 
 During every canary run the instance also records each engine's native raw event stream (`TASKDESK_RECORD_RAW_STREAMS`,
 `server/engines/rawrecord.ts`: Claude SDK messages, Codex app-server/SDK events, ACP `session/update` notifications,
-and Taskdesk's own loop events) under `<out>/raw-streams/<engine>.ndjson`. At the end of the run `streamDiff`
+and Dreamshift's own loop events) under `<out>/raw-streams/<engine>.ndjson`. At the end of the run `streamDiff`
 (`scripts/chat-canary-lib.mjs`) compares the observed event signatures against `server/engines/fixtures/<engine>/`
 (plus `server/fixtures/codex-appserver/` for Codex), writes `stream-diff.json`, and lists any unknown provider event
 types under `## Stream drift vs fixtures` in `report.md`. New event types also wake the nightly check so they are
@@ -50,7 +50,7 @@ expected next steps or media, a code word from the image, the file, the note or 
 
 To catch UI, card interaction, upload, media and handover regressions on every pull request without paying for live
 models, `node scripts/chat-e2e.mjs` runs the same scenario catalog (`scripts/chat-canary.scenarios.json`) against
-two deterministic fake OpenAI/Ollama servers (`scripts/chat-e2e-fakes.mjs`) through a real Taskdesk test instance
+two deterministic fake OpenAI/Ollama servers (`scripts/chat-e2e-fakes.mjs`) through a real Dreamshift test instance
 and the real built web UI in headless Chrome (`scripts/headless.mjs`):
 
 - Real `<input type="file">` uploads (`image-in`, `file-in`)
@@ -64,10 +64,10 @@ and the real built web UI in headless Chrome (`scripts/headless.mjs`):
 ## Red, green, skipped
 
 - **Passed** ✅: every step of the scenario held.
-- **Failed** ❌: a step did not hold, a turn ended with an error, or a row broke the contract. This is a bug in Taskdesk
-  or a change of the provider that Taskdesk must follow.
+- **Failed** ❌: a step did not hold, a turn ended with an error, or a row broke the contract. This is a bug in Dreamshift
+  or a change of the provider that Dreamshift must follow.
 - **Skipped** ⏭️: the provider is not set up on this machine, every account of it is at its usage limit, or the
-  scenario needs a second engine. Taskdesk moving the chat to another provider because of a limit also counts as
+  scenario needs a second engine. Dreamshift moving the chat to another provider because of a limit also counts as
   skipped. A skip is never red, so a used-up plan never blocks a release.
 
 A limit never moves a canary chat to another provider: the run sets every provider's switch mode to `ask`. Switching
@@ -88,7 +88,7 @@ Sign-ins come from the environment, never from the command line:
 
 | Variable | What |
 | --- | --- |
-| `CANARY_CLAUDE_TOKENS` | Claude tokens (`claude setup-token`), whitespace-separated. Each becomes an account of the instance; Taskdesk goes on with the next at a limit. |
+| `CANARY_CLAUDE_TOKENS` | Claude tokens (`claude setup-token`), whitespace-separated. Each becomes an account of the instance; Dreamshift goes on with the next at a limit. |
 | `CANARY_CODEX_HOMES` | Codex sign-in folders (`CODEX_HOME`), colon-separated. The first is the instance's `codex`, the others its `codex-2`, `codex-3`, … |
 | `CANARY_AGY_HOMES` | Homes with an Antigravity sign-in (`.gemini`), colon-separated. The first with capacity left is used. |
 | `CANARY_OPENROUTER_KEY` | An OpenRouter key, for an engine like `openrouter:moonshotai/kimi-k2`. |
@@ -108,7 +108,7 @@ canary and keeps the report under `~/.taskdesk/chat-canary/<run>` with `latest` 
 `CANARY_PUBLISH_STATUS=1` is set, it also publishes a GitHub commit status (`context: "chat-canary"`, `success` or
 `failure`) on the tested commit so `promote.yml` on GitHub Actions can enforce the 24 h release gate.
 
-`scripts/chat-canary-gate.mjs` is the cheap gate for a Taskdesk scheduled check right after it: on a fresh green report
+`scripts/chat-canary-gate.mjs` is the cheap gate for a Dreamshift scheduled check right after it: on a fresh green report
 with no stream drift and no open `chat-canary` GitHub issue it prints `TASKDESK_SKIP` and exits 1 (zero AI cost). On a
 red report, unknown raw-stream event types, a missing or stale report (> 26 h), or a green report while a `chat-canary`
 issue is still open, it exits 0 with the matrix so the agent wakes up, verifies that the failure is real, opens or

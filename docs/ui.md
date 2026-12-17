@@ -1,6 +1,6 @@
 # UI rules (web, desktop app, phone apps)
 
-Taskdesk uses one look everywhere: shadcn's components (Radix + Tailwind v4, in `web/components/ui/`) on our own
+Dreamshift uses one look everywhere: shadcn's components (Radix + Tailwind v4, in `web/components/ui/`) on our own
 tokens, with Geist. The tokens (colors, type, radii, spacing, layers) come from `design/tokens.json`; the shared
 React parts are in `web/ui.tsx`; the gallery `#/design` shows all of them. The iPhone (`ios/Taskdesk/Theme.swift`) and
 Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Where things are and how to build new UI:

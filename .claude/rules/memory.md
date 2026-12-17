@@ -16,7 +16,7 @@ Memory (docs/memory.md is the spec): one memory per person that every engine sha
 
 The nightly curator reads up to 400 of the person's newest messages across all eligible tasks, grouped by task with each message's preceding agent text (`dayMessages`, tested in `server/memory.test.ts`).
 
-On the Taskdesk network the sync host is the server's network name and ssh goes through the desktop app's loopback forward (`kit/lib/meshlive.mjs`, read at every run and only while the app that wrote it runs, server host keys pinned, the person's own ssh config for that name wins; skipped quietly while the app is closed).
+On the Dreamshift network the sync host is the server's network name and ssh goes through the desktop app's loopback forward (`kit/lib/meshlive.mjs`, read at every run and only while the app that wrote it runs, server host keys pinned, the person's own ssh config for that name wins; skipped quietly while the app is closed).
 
 See also (notes that name the same files; read them before you change shared rules): `nightly-care-retro`, `taskdesk-network-mesh`.
 
