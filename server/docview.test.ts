@@ -123,6 +123,22 @@ test('Excel preview shows AM and PM for 12-hour clocks', () => {
   assert.equal(formatNumber(0.75, 'h:mm'), '18:00');
 });
 
+test('number formats: sections with conditions are picked by their condition ("in K" and "in M" formats)', () => {
+  const km = '[>=1000000]0.0,,"M";[>=1000]0.0,"K";0';
+  assert.equal(formatNumber(1234567, km), '1.2M', 'millions');
+  assert.equal(formatNumber(1234, km), '1.2K', 'thousands, not 0.0');
+  assert.equal(formatNumber(5, km), '5', 'the third section, not 0.0');
+  assert.equal(formatNumber(-5000, km), '-5000', 'a negative number falls to the third section and keeps its sign');
+  // One condition: what does not meet it takes the second section.
+  assert.equal(formatNumber(0.5, '[<1]0.00;#,##0'), '0.50');
+  assert.equal(formatNumber(1234.5, '[<1]0.00;#,##0'), '1,235');
+  assert.equal(formatNumber(-2, '[<0](0.00);0.00'), '(2.00)', 'a section that writes its own sign');
+  assert.equal(formatNumber(7, '[=1]0;[=2]0.0'), '7', 'no section fits: General');
+  // Formats without conditions are as before.
+  assert.equal(formatNumber(-5, '0;(0)'), '(5)');
+  assert.equal(formatNumber(0, '0;-0;"zero"'), '0');
+});
+
 test('Excel preview: a clock without hours starts at the minutes (built-in mm:ss and mm:ss.0)', () => {
   const sec = (n: number) => n / 86400;
   assert.equal(formatNumber(sec(65), 'mm:ss'), '01:05');
