@@ -16,7 +16,7 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { BIN, CONFIG_DIR, HOME, NODE, readJson, writeJson } from './util.mjs'
+import { BIN, CONFIG_DIR, HOME, NODE, readJson, readOwnJson, writeJson } from './util.mjs'
 
 const SETTINGS = path.join(HOME, '.claude', 'settings.json')
 const CONFIG = path.join(CONFIG_DIR, 'config.json')
@@ -29,7 +29,7 @@ const WINDOWS = [
   ['sevenDay', 'seven_day', 'week', 'weekly limit'],
 ]
 
-const config = () => readJson(CONFIG, {})
+const config = () => readOwnJson(CONFIG, {})
 export const threshold = (c = config()) => (Number.isFinite(c.usageThreshold) ? c.usageThreshold : DEFAULT_THRESHOLD)
 const ours = sl => typeof sl?.command === 'string' && /taskdesk['"]? statusline\b/.test(sl.command)
 const command = () => `'${NODE}' '${BIN}' statusline`

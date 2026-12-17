@@ -13,7 +13,7 @@
 import fs from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
-import { CONFIG_DIR, HOME, readJson, tryRun, writeJson } from './util.mjs'
+import { CONFIG_DIR, HOME, readJson, readOwnJson, tryRun, writeJson } from './util.mjs'
 import { APP_TOKEN_KEY, appTokenAt } from './github.mjs'
 import { builtinSecret } from './googleclient.mjs'
 import { LINK_NAME, callLink, parseLink } from './vaultlink.mjs'
@@ -42,7 +42,7 @@ function saveStore(all) {
 }
 function fileWrite(service, account, value) {
   if (service === 'Claude Code-credentials') return writeJson(CLAUDE_CREDS, JSON.parse(value))
-  const all = readJson(STORE, {})
+  const all = readOwnJson(STORE, {}, { then: 'run the command again' })
   all[service] = { ...all[service], [account]: value }
   saveStore(all)
   touchMeta(service, account)
@@ -53,7 +53,7 @@ function fileDelete(service, account) {
     fs.rmSync(CLAUDE_CREDS, { force: true })
     return had
   }
-  const all = readJson(STORE, {})
+  const all = readOwnJson(STORE, {}, { then: 'run the command again' })
   if (all[service]?.[account] === undefined) return false
   delete all[service][account]
   if (!Object.keys(all[service]).length) delete all[service]
@@ -66,7 +66,7 @@ function fileDelete(service, account) {
 
 /** { "<service>": { "<account>": { updatedAt, check?: { ok, at, detail } } } }, 600 next to the store. */
 export const META = path.join(CONFIG_DIR, 'secrets-meta.json')
-export const readMeta = () => readJson(META, {})
+export const readMeta = () => readOwnJson(META, {}, { then: 'run the command again' })
 /** patch null: forget the entry; else merge it in (updatedAt now when the patch has no check). */
 export function touchMeta(service, account, patch = {}) {
   const all = readMeta()
@@ -466,7 +466,7 @@ export function setSecrets(values) {
     for (const n of names) setSecret(n, values[n])
     return names
   }
-  const all = readJson(STORE, {})
+  const all = readOwnJson(STORE, {}, { then: 'run the command again' })
   all[SERVICE] = { ...all[SERVICE], ...Object.fromEntries(names.map(n => [n, values[n]])) }
   saveStore(all)
   for (const n of names) touchMeta(SERVICE, n)

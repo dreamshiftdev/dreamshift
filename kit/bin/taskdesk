@@ -33,7 +33,7 @@ import { login } from '../lib/login.mjs'
 import { appTokenAt, githubCommand, loadToken } from '../lib/github.mjs'
 import { googleAccount, ms365EmailOf, ms365SigninState, recordSignin, setMaxAge, signinState } from '../lib/signin.mjs'
 import { update, versionLines } from '../lib/update.mjs'
-import { BIN, CONFIG_DIR, HOME, KIT, NODE, readJson, tryRun, writeJson } from '../lib/util.mjs'
+import { BIN, CONFIG_DIR, HOME, KIT, NODE, readJson, readOwnJson, tryRun, writeJson } from '../lib/util.mjs'
 import { missingNote, profileDir, profileJson } from '../lib/profiles.mjs'
 import { budgetLines } from '../lib/budget.mjs'
 import { plansCommand } from '../lib/plans.mjs'
@@ -707,7 +707,7 @@ async function main() {
       }
       if (sub === 'profiles') {
         if (!args.length) throw new Error('taskdesk chrome profiles <profile name or folder…> | all')
-        const cfg = readJson(path.join(CONFIG_DIR, 'config.json'), {})
+        const cfg = readOwnJson(path.join(CONFIG_DIR, 'config.json'), {})
         if (args.length === 1 && args[0] === 'all') delete cfg.chromeProfiles
         else cfg.chromeProfiles = args
         writeJson(path.join(CONFIG_DIR, 'config.json'), cfg)
