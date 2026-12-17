@@ -64,12 +64,14 @@ const CALL_MS = 15 * 60_000
 export function storeAt(dir, name) {
   if (!validPerson(name) || !fs.existsSync(path.join(dir, 'secrets.json'))) return null
   const logins = path.join(dir, 'gateway-logins.json')
+  const own = path.resolve(dir) === path.resolve(CONFIG_DIR)
   return {
     name,
     dir,
     connectors: () => readJson(path.join(dir, 'connectors.json'), { connectors: {} }).connectors ?? {},
     // GITHUB_APP_TOKEN: the person's GitHub App token (lib/github.mjs), read fresh each call.
-    secret: n => (n === APP_TOKEN_KEY ? appTokenAt(dir) : (readJson(path.join(dir, 'secrets.json'), {})['taskdesk']?.[n] ?? null)),
+    // The gateway's own folder goes through getSecret (the person's vault when linked); other folders (tests) read their file.
+    secret: n => (n === APP_TOKEN_KEY ? appTokenAt(dir) : own ? getSecret(n) : (readJson(path.join(dir, 'secrets.json'), {})['taskdesk']?.[n] ?? null)),
     logins: () => readJson(logins, {}),
     saveLogin(n, entry) {
       const all = readJson(logins, {})
@@ -95,6 +97,20 @@ export function tailnetAddresses(ifaces = os.networkInterfaces()) {
       if (a.family === 'IPv4' && /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a.address)) out.push(a.address)
     }
   return out
+}
+
+/** Which keys a local connector would start with now (a hash, in memory only), or null when one cannot be read: Taskdesk
+ *  may be restarting, and the running server has its key. */
+function keyStamp(store, c) {
+  const h = crypto.createHash('sha256')
+  const own = path.resolve(store.dir) === path.resolve(CONFIG_DIR)
+  for (const n of secretsOf(c)) {
+    // The gateway's own folder keeps its keys in the person's vault; GITHUB_APP_TOKEN and other folders go through store.secret.
+    const v = own && n !== APP_TOKEN_KEY ? getSecret(n) : store.secret(n)
+    if (v === null) return null
+    h.update(JSON.stringify([n, v]))
+  }
+  return h.digest('hex')
 }
 
 const isOAuth = c => (c.type === 'http' || c.type === 'sse') && !secretsOf(c).length
@@ -939,10 +955,12 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
       // it (it may hold the token in memory); a new sign-in starts a fresh one too.
       const g = signinState(name, c, { dir: store.dir })
       const key = `${JSON.stringify(c)}${g ? `|${g.signedIn}` : ''}`
-      if (locals.get(id)?.key !== key) {
-        locals.get(id)?.l.stop()
+      const keys = keyStamp(store, c)
+      const had = locals.get(id)
+      if (had?.key !== key || (keys !== null && had.keys !== keys)) {
+        had?.l.stop()
         // `taskdesk run` with this person's folder: their connectors.json and keys, nobody else's.
-        locals.set(id, { key, l: new Local(name, [...runCommand(), name], { ...process.env, TASKDESK_KIT_HOME: store.dir }, idleMs) })
+        locals.set(id, { key, keys, l: new Local(name, [...runCommand(), name], { ...process.env, TASKDESK_KIT_HOME: store.dir }, idleMs) })
       }
       if (keep) {
         let one = null

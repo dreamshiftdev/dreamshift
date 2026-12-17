@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,7 +37,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -85,12 +85,28 @@ class TodoActions(
     /** A new group by name; `made` gets it (null when it failed). */
     val addGroup: (name: String, made: (TodoGroup?) -> Unit) -> Unit = { _, _ -> },
     /** Removes a group; its to-dos stay, without a group. */
+    val editGroup: (TodoGroup, String, String) -> Unit,
     val removeGroup: (String) -> Unit = {},
     /** "Let an agent do it": a new task does the to-do (`note`: the person's own text along with it) and opens. */
     val handOff: (TodoRules.Entry, String?) -> Unit = { _, _ -> },
 )
 
 /** The to-do list (docs/todos.md): own to-dos and the open to-dos of done cards by due date, group chips to filter. */
+/** Layout-coupled loading skeleton for To-dos: section heads + round tick checkbox + title + due/group meta. */
+@Composable
+private fun TodoListSkeleton() {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        listOf(3, 2).forEachIndexed { sec, count ->
+            Box(Modifier.padding(start = 16.dp, top = if (sec == 0) 8.dp else 16.dp, bottom = 6.dp)) {
+                Skeleton(width = if (sec == 0) 76.dp else 94.dp, height = 12.dp, radius = 4.dp)
+            }
+            SkeletonRows(count, leading = SkeletonLeading.CHECK, trailing = SkeletonTrailing.VALUE, divided = true)
+            if (sec == 0) HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 52.dp))
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodosScreen(
@@ -129,15 +145,15 @@ fun TodosScreen(
         Column(Modifier.padding(pad).fillMaxSize()) {
             // All, each group (a long press removes it) and + for a new one.
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(selected = filter == null, onClick = { filter = null }, label = { Text(tr("All")) })
+                Chip(role = androidx.compose.ui.semantics.Role.RadioButton, on = filter == null, onClick = { filter = null }, label = tr("All"))
                 groups.forEach { g -> GroupChip(g, filter == g.id, onClick = { filter = if (filter == g.id) null else g.id }, onLongClick = if (offline) null else ({ removing = g })) }
-                if (!offline) FilterChip(selected = false, onClick = { newGroup = true }, label = { Icon(Icons.Filled.Add, tr("New group"), Modifier.size(16.dp)) })
+                if (!offline) Chip(on = false, onClick = { newGroup = true }, label = null, role = androidx.compose.ui.semantics.Role.Button, leading = { Icon(Icons.Filled.Add, tr("New group"), Modifier.size(IconSize.inline)) })
             }
             if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             val shown = entries.filter { filter == null || it.group == filter }
             val doneRows = done(filter)
-            if (shown.isEmpty() && doneRows.isEmpty() && loading) { SkeletonRows(4); return@Column }
+            if (shown.isEmpty() && doneRows.isEmpty() && loading) { TodoListSkeleton(); return@Column }
             if (shown.isEmpty() && doneRows.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(tr("Nothing to do."), color = p.inkFaint) }
                 return@Column
@@ -163,7 +179,7 @@ fun TodosScreen(
                             val tint = if (b == "Overdue" || b == "Urgent") p.danger else p.inkFaint
                             Icon(if (isFolded) Icons.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown, if (isFolded) tr("Unfold") else tr("Fold"), tint = tint, modifier = Modifier.size(18.dp))
                             Text(TodoRules.bucketName(b), style = MaterialTheme.typography.labelMedium, color = tint, modifier = Modifier.padding(start = 4.dp))
-                            if (isFolded) Text("${rows.size}", style = MaterialTheme.typography.labelMedium, color = tint, modifier = Modifier.padding(start = 6.dp))
+                            if (isFolded) Count(rows.size, modifier = Modifier.padding(start = 6.dp))
                         }
                     }
                     if (!isFolded) items(rows, key = { it.key }) { e ->
@@ -176,7 +192,8 @@ fun TodosScreen(
                 if (doneRows.isNotEmpty()) {
                     item(key = "h-done") {
                         Row(Modifier.fillMaxWidth().clickable { showDone = !showDone }.padding(start = 16.dp, top = 16.dp, bottom = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(tr("Done") + " ${doneRows.size}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = p.inkFaint)
+                            Text(tr("Done"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = p.inkFaint)
+                            Count(doneRows.size, modifier = Modifier.padding(start = 6.dp))
                             Icon(if (showDone) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowRight, if (showDone) tr("Hide done to-dos") else tr("Show done to-dos"), tint = p.inkFaint, modifier = Modifier.size(18.dp))
                         }
                     }
@@ -190,13 +207,14 @@ fun TodosScreen(
     }
     if (newGroup) NewGroupDialog(tr("Name, e.g. Private"), onDismiss = { newGroup = false }) { n -> newGroup = false; actions.addGroup(n) { g -> if (g != null) filter = g.id } }
     removing?.let { g ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text(g.name) },
-            text = { Text(tr("Remove the group? Its to-dos stay, without a group.")) },
-            confirmButton = { TextButton(onClick = { removing = null; if (filter == g.id) filter = null; actions.removeGroup(g.id) }) { Text(tr("Remove group"), color = p.danger) } },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text(tr("Cancel")) } },
-        )
+        NameColorDialog(tr("Group"), g.name, g.color, { removing = null }, {
+            removing = null
+            if (filter == g.id) filter = null
+            actions.removeGroup(g.id)
+        }) { name, color ->
+            removing = null
+            actions.editGroup(g, name, color ?: g.color)
+        }
     }
     if (adding) TodoEditor(null, groups, addGroup = actions.addGroup, onDismiss = { adding = false }, onDelete = null) { t, n, g, d, r -> adding = false; actions.save(null, t, n, g, d, r) }
     editing?.let { e ->
@@ -217,26 +235,15 @@ fun TodosScreen(
 }
 
 /** A group's chip: a tap filters, a long press offers to remove it. */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GroupChip(g: TodoGroup, on: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
-    val p = LocalPalette.current
-    val shape = RoundedCornerShape(8.dp)
-    Row(
-        Modifier.clip(shape).background(if (on) p.ink.copy(alpha = 0.1f) else Color.Transparent, shape).border(1.dp, if (on) p.ink.copy(alpha = 0.4f) else p.line, shape)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = tr("Remove group"))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (on) Icon(Icons.Filled.Check, null, Modifier.size(16.dp).padding(end = 4.dp), tint = p.ink)
-        Box(Modifier.size(7.dp).background(groupColor(g.color, p.inkFaint), CircleShape))
-        Text(g.name, style = MaterialTheme.typography.labelLarge, color = p.ink, modifier = Modifier.padding(start = 6.dp))
-    }
+    Chip(g.name, on, onClick, leading = { Dot(groupColor(g.color, LocalPalette.current.inkFaint), PartSize.sm) },
+        onLongClick = onLongClick, onLongClickLabel = tr("Remove group"))
 }
 
 /** A name for a new group. */
 @Composable
-private fun NewGroupDialog(hint: String, onDismiss: () -> Unit, onAdd: (String) -> Unit) {
+internal fun NewGroupDialog(hint: String, onDismiss: () -> Unit, onAdd: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -252,7 +259,7 @@ private fun NewGroupDialog(hint: String, onDismiss: () -> Unit, onAdd: (String) 
 private fun DoneRow(d: TodoRules.Done, group: TodoGroup?, enabled: Boolean, onUntick: () -> Unit) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClickLabel = tr("Not done"), onClick = onUntick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
-        Box(Modifier.padding(top = 2.dp).size(22.dp).background(p.inkFaint.copy(alpha = 0.25f), CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Check, null, tint = p.inkMuted, modifier = Modifier.size(16.dp)) }
+        TickMark(true)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(d.text, color = p.inkFaint, textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -265,9 +272,7 @@ private fun DoneRow(d: TodoRules.Done, group: TodoGroup?, enabled: Boolean, onUn
 private fun TodoRow(e: TodoRules.Entry, group: TodoGroup?, enabled: Boolean, onTick: () -> Unit, onClick: () -> Unit) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
-        Box(
-            Modifier.padding(top = 2.dp).size(22.dp).border(1.5.dp, p.inkFaint, CircleShape).clickable(enabled = enabled, onClick = onTick),
-        )
+        TickMark(false, Modifier.clickable(enabled = enabled, onClickLabel = tr("Mark as done"), onClick = onTick))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(e.text, color = p.ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -285,7 +290,7 @@ private fun TodoRow(e: TodoRules.Entry, group: TodoGroup?, enabled: Boolean, onT
                 }
                 group?.let { g ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(7.dp).background(groupColor(g.color, p.inkFaint), CircleShape))
+                        Dot(groupColor(g.color, p.inkFaint), PartSize.sm)
                         Text(g.name, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(start = 4.dp))
                     }
                 }
@@ -347,10 +352,9 @@ private fun TodoEditor(
                 DueAndReminders(due, { due = it }, remind) { remind = it }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     allGroups.forEach { g ->
-                        FilterChip(selected = group == g.id, onClick = { group = if (group == g.id) null else g.id }, label = { Text(g.name) },
-                            leadingIcon = if (group == g.id) ({ Icon(Icons.Filled.Check, null, Modifier.size(16.dp)) }) else null)
+                        Chip(on = group == g.id, onClick = { group = if (group == g.id) null else g.id }, label = g.name)
                     }
-                    FilterChip(selected = false, onClick = { newGroup = true }, label = { Text(tr("New group…")) })
+                    ActionChip(tr("New group…"), onClick = { newGroup = true })
                 }
                 if (onAgent != null) {
                     TextButton(onClick = { onAgent(notes.takeIf { !agentIsOpen && e != null && e.ownId != null && it.trim() != e.notes.orEmpty().trim() && it.isNotBlank() }) }) {
@@ -378,7 +382,14 @@ internal fun DueAndReminders(due: String?, onDue: (String?) -> Unit, remind: Set
     var pickDay by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            val today = java.time.LocalDate.now()
+            val monday = today.with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY))
+            listOf(tr("Today") to today, tr("Tomorrow") to today.plusDays(1), tr("Next Monday") to monday).forEach { (text, date) ->
+                TextButton(onClick = { onDue(date.toString() + due.orEmpty().drop(10)) }) { Text(text) }
+            }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { pickDay = true }) { Text(due?.let { tr("Due: {when}", "when" to TodoRules.label(it).first) } ?: tr("Add a due day")) }
             if (due != null) {
                 TextButton(onClick = { pickTime = true }) { Text(if (TodoRules.hasTime(due)) tr("Change time") else tr("At a time")) }
@@ -392,10 +403,9 @@ internal fun DueAndReminders(due: String?, onDue: (String?) -> Unit, remind: Set
                 // A step the web set that is not in the list shows too, so saving here never drops it.
                 (TodoRules.STEPS.map { it.first } + remind).distinct().forEach { min ->
                     val on = min in remind
-                    FilterChip(
-                        selected = on, onClick = { onRemind(if (on) remind - min else remind + min) },
-                        label = { Text(tr("{time} before", "time" to TodoRules.remindLabel(min))) },
-                        leadingIcon = if (on) ({ Icon(Icons.Filled.Check, null, Modifier.size(16.dp)) }) else null,
+                    Chip(
+                        on = on, onClick = { onRemind(if (on) remind - min else remind + min) },
+                        label = tr("{time} before", "time" to TodoRules.remindLabel(min)),
                     )
                 }
             }

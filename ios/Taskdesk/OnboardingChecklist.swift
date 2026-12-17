@@ -67,7 +67,7 @@ struct SetupChecklistSheet: View {
                     if let page {
                         ForEach(page.items.filter { $0.state != "na" }) { item in itemCard(item) }
                     } else if error == nil {
-                        SkeletonRows(count: 4)
+                        SkeletonRows(count: 4, meta: false, leading: .check, trailing: .chevron)
                     }
                 }
                 .padding(16)
@@ -136,11 +136,7 @@ struct SetupChecklistSheet: View {
 
     private func action(_ title: String, _ item: SetupItemRow, _ act: String, primary: Bool = false) -> some View {
         Button { Task { await run(item.id, act) } } label: {
-            Text(title).font(.footnote.weight(.semibold))
-                .padding(.horizontal, 12).frame(height: 32)
-                .background(primary ? Palette.ink : Color.clear, in: Capsule())
-                .overlay(Capsule().strokeBorder(primary ? Color.clear : Palette.line, lineWidth: 1))
-                .foregroundStyle(primary ? Palette.onInk : Palette.ink)
+            CapsuleLabel(title, primary: primary, small: true)
         }
         .buttonStyle(PressableStyle())
         .disabled(busy != nil)
@@ -148,10 +144,10 @@ struct SetupChecklistSheet: View {
 
     @ViewBuilder private func icon(_ state: String) -> some View {
         switch state {
-        case "done": Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.live)
-        case "running": ShimmerMark()
-        case "skipped", "declined": Image(systemName: "minus.circle").foregroundStyle(Palette.inkFaint)
-        default: Image(systemName: "circle").foregroundStyle(Palette.inkMuted)
+        case "done": StatusMark(.done, size: .inline)
+        case "running": StatusMark(.working, size: .inline)
+        case "skipped", "declined": StatusMark(.canceled, size: .inline)
+        default: StatusMark(.todo, size: .inline)
         }
     }
 

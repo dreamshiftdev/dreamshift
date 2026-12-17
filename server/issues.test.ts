@@ -128,6 +128,28 @@ test('labels: made when used, renamed and removed everywhere', () => {
   assert.deepEqual(issues.findIssue('ann', i.id)!.labels, []);
 });
 
+test('Manage tags: an unused tag survives reload for its creator alone', () => {
+  const name = 'Launch';
+  const tag = issues.setLabel('ann', { name, color: '#123456' });
+  assert.deepEqual(tag, { name, color: '#123456' });
+  const seesTag = (person: string, value: string) => issues.listIssues(person).labels.find((l) => l.name === value);
+  issues.resetIssuesCache();
+  assert.deepEqual(seesTag('ann', name), tag);
+  assert.equal(seesTag('bob', name), undefined);
+  assert.ok(!issues.listIssues('ann', { task: 'none' }).labels.length);
+  issues.setLabel('bob', { name });
+  issues.setLabel('ann', { was: name, name: 'Release', color: '#abcdef' });
+  assert.deepEqual(seesTag('ann', 'Release'), { name: 'Release', color: '#abcdef' });
+  assert.equal(seesTag('ann', name), undefined);
+  assert.deepEqual(seesTag('bob', name), tag);
+  assert.equal(seesTag('bob', 'Release'), undefined);
+  issues.removeLabel('bob', 'Release');
+  assert.ok(seesTag('ann', 'Release'));
+  issues.removeLabel('ann', 'Release');
+  assert.equal(seesTag('ann', 'Release'), undefined);
+  issues.removeLabel('bob', name);
+});
+
 test('labels: Bob cannot rename, recolour or remove a label on Ann\'s private issue', () => {
   const a = issues.addIssue(ann, { title: 'Ann alone', labels: ['secret'] });
   const b = issues.addIssue(bob, { title: 'Bob alone', labels: ['secret'] });
@@ -306,6 +328,47 @@ test('done-card to-dos are issues of the task\'s person: once each, ticked both 
   assert.equal(kept.card, undefined);
 });
 
+test("a teammate's tick, edit and delete of a done card's to-do stay, and the owner's card follows", () => {
+  // Given: Bob does one, nobody does one in a shared group, and Ann still has one there.
+  const task = store.createTask({ prompt: 'Trip', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const card = store.addEvent(task.id, { kind: 'done', summary: 'Trip booked', links: [], todos: [{ text: 'Pack' }, { text: 'Pay' }, { text: 'Print' }] });
+  issues.syncCardTodos(task.id);
+  const [pack, pay, print] = [0, 1, 2].map((i) => issues.issueOfCard(task.id, i)!);
+  const team = issues.addGroup('ann', { name: 'Trip team' });
+  issues.updateIssue(ann, pack.id, { assignee: 'bob' });
+  issues.updateIssue(ann, pay.id, { group: team.id, assignee: null });
+  issues.updateIssue(ann, print.id, { group: team.id });
+
+  // When: Bob changes all three, then the card syncs again (a restart, a change of the card).
+  issues.updateIssue(bob, pack.id, { text: 'Packed', due: '2099-05-01', status: 'done' });
+  issues.updateIssue(bob, pay.id, { status: 'done' });
+  issues.removeIssue('bob', print.id);
+  issues.syncCardTodos(task.id);
+
+  // Then
+  const packed = issues.findIssue('ann', pack.id)!;
+  assert.deepEqual([packed.text, packed.due, packed.status], ['Packed', '2099-05-01', 'done']);
+  assert.equal(issues.findIssue('ann', pay.id)!.status, 'done');
+  assert.equal(issues.issueOfCard(task.id, 2), undefined, 'a deleted one stays gone');
+  const { todos } = store.getEvents(task.id).find((e) => e.id === card.id) as { todos: { text: string; due?: string; done?: boolean }[] };
+  assert.deepEqual(todos.map((t) => [t.text, t.due, t.done]), [['Packed', '2099-05-01', true], ['Pay', undefined, true], ['Print', undefined, true]]);
+});
+
+test("a teammate's Undo leaves a to-do the owner opened again on the card alone", () => {
+  const task = store.createTask({ prompt: 'Trip', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const card = store.addEvent(task.id, { kind: 'done', summary: 'Trip booked', links: [], todos: [{ text: 'Pack' }] });
+  issues.syncCardTodos(task.id);
+  const pack = issues.issueOfCard(task.id, 0)!;
+  issues.updateIssue(ann, pack.id, { assignee: 'bob' });
+  issues.removeIssue('bob', pack.id);
+  store.patchEvent(task.id, card.id, { todos: [{ text: 'Pack for two' }] });
+  issues.syncCardTodos(task.id);
+
+  assert.equal(issues.restoreIssue('bob', pack.id).text, 'Pack');
+  issues.syncCardTodos(task.id);
+  assert.equal(issues.issueOfCard(task.id, 0)!.text, 'Pack for two');
+});
+
 test('an unreadable card history keeps the existing board items', () => {
   issues.watchTasks();
   const task = store.createTask({ prompt: 'Trip', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
@@ -431,4 +494,33 @@ test('changing only the assignee re-arms a reminder still ahead in their zone', 
   const moved = issues.updateIssue(ann, issue.id, { assignee: 'bob' });
   const { send } = dueFires(due, [], moved.fired ?? [], Date.parse('2026-12-12T18:00Z'), issues.issueZone(moved));
   assert.deepEqual(send.map((f) => f.before), [0]);
+});
+
+test('agentTodos: server guard and prompt rules for auto, ask (default) and off', async () => {
+  const { agentAppend, todoRule } = await import('./prompts.ts');
+  const offFor = (p: string) => p === 'ann';
+  // New issue without assignee defaults to the person -> refused when off.
+  assert.ok(issues.agentTodoRefusal('ann', undefined, { title: 'Pay bill' }, offFor));
+  assert.ok(issues.agentTodoRefusal('ann', undefined, { title: 'Pay bill', assignee: 'me' }, offFor));
+  // Backlog (assignee: null) or agent's own issue: allowed even when off.
+  assert.equal(issues.agentTodoRefusal('ann', undefined, { title: 'Refactor', assignee: null }, offFor), null);
+  assert.equal(issues.agentTodoRefusal('ann', undefined, { title: 'Chat work', assignee: 'agent' }, offFor), null);
+  // Editing or deleting Ann's own to-do: refused; editing an agent issue: allowed.
+  assert.ok(issues.agentTodoRefusal('ann', { assignee: 'ann' }, { status: 'done' }, offFor));
+  assert.ok(issues.agentTodoRefusal('ann', { assignee: 'ann' }, undefined, offFor));
+  assert.equal(issues.agentTodoRefusal('ann', { assignee: 'agent' }, { status: 'review' }, offFor), null);
+  // Reassigning a backlog issue to Ann: refused; to Bob (not off): allowed.
+  assert.ok(issues.agentTodoRefusal('bob', { assignee: null }, { assignee: 'ann' }, offFor));
+  assert.equal(issues.agentTodoRefusal('bob', { assignee: null }, { assignee: 'bob' }, offFor), null);
+
+  // Prompt rules for all three modes.
+  assert.equal(todoRule('Ann', 'auto'), '');
+  assert.match(todoRule('Ann', 'ask'), /only when Ann tells you to/);
+  assert.match(todoRule('Ann', 'off'), /turned off agent edits of their to-dos/);
+  const offPrompt = agentAppend('Ann', { agentTodos: 'off' });
+  assert.doesNotMatch(offPrompt, /tick it yourself/);
+  assert.match(offPrompt, /only for the backlog/);
+  const askPrompt = agentAppend('Ann', { agentTodos: 'ask' });
+  assert.match(askPrompt, /tick it yourself/);
+  assert.match(askPrompt, /only when Ann tells you to/);
 });

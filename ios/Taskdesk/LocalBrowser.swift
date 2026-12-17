@@ -275,7 +275,7 @@ struct PreviewsSheet: View {
                         Button { dismiss() } label: { Label(tr("Close"), systemImage: "xmark") }.keyboardShortcut(.cancelAction)
                     }
                 }
-                .navigationDestination(for: TaskPreview.self) { p in PreviewPage(preview: p, api: api, close: { dismiss() }) }
+                .navigationDestination(for: TaskPreview.self) { p in PreviewPage(preview: p, api: api, close: { dismiss() }, taskId: taskId) }
         }
     }
 }
@@ -335,8 +335,7 @@ struct PreviewsList: View {
         let doing = busy[s.name]
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
-                Circle().fill(s.running ? Palette.live : Palette.inkFaint).frame(width: 8, height: 8).frame(width: 24)
-                    .accessibilityLabel(s.running ? tr("Running") : tr("Stopped"))
+                Dot(tone: s.running ? .ok : .muted, label: s.running ? tr("Running") : tr("Stopped")).frame(width: 24)
                 Button {
                     if s.running, let u = s.url { open(TaskPreview(url: u, label: s.name, at: Date().timeIntervalSince1970 * 1000)) }
                 } label: {
@@ -418,7 +417,7 @@ struct PreviewPane: View {
     var body: some View {
         Group {
             if !list, let p = open ?? pick(start) {
-                PreviewPage(preview: p, api: store.api, close: onClose, inline: true, back: { list = true })
+                PreviewPage(preview: p, api: store.api, close: onClose, taskId: taskId, inline: true, back: { list = true })
                     .id(p)
             } else {
                 VStack(spacing: 0) {
@@ -457,10 +456,8 @@ struct PreviewPending: View {
                     .foregroundStyle(Palette.ink).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 6)
-            Button(tr("Open local browser"), action: open)
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.onInk)
-                .padding(.horizontal, 14).frame(height: 32)
-                .background(Palette.ink, in: Capsule())
+            Button(action: open) { CapsuleLabel(tr("Open local browser"), primary: true, small: true) }
+                .buttonStyle(PressableStyle())
         }
         .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 8)
         .background(Palette.infoSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -491,7 +488,7 @@ struct PreviewButton: View {
             .background(unseen ? Palette.infoSoft : Palette.surfaceHover, in: Capsule())
             .overlay(alignment: .topTrailing) {
                 if unseen {
-                    Circle().fill(Palette.info).frame(width: 8, height: 8)
+                    Dot(tone: .info)
                         .overlay(Circle().strokeBorder(Palette.bg, lineWidth: 1.5))
                         .offset(x: 2, y: -2)
                         .accessibilityHidden(true)
@@ -564,6 +561,7 @@ struct PreviewPage: View {
     let preview: TaskPreview
     let api: API?
     var close: () -> Void
+    var taskId: String? = nil
     var inline = false
     /// Inline with several pages: back to their list.
     var back: (() -> Void)? = nil
@@ -571,6 +569,11 @@ struct PreviewPage: View {
     /// Taskdesk network, a page on another port of the server: its share, once made (or why it could not be).
     @State private var portShare: URL?
     @State private var portError: String?
+    @State private var address = ""
+    @State private var editingAddress = false
+    @State private var marking: BrowserMark?
+    @State private var draft: BrowserDraft?
+    @State private var captureError = false
 
     private var link: PreviewLink { PreviewLink.resolve(preview.url, paired: api != nil, net: NetCtx.current) }
     private var start: URL? {
@@ -586,7 +589,7 @@ struct PreviewPage: View {
     var body: some View {
         VStack(spacing: 0) {
             if inline {
-                PreviewHead(title: title, back: back, close: close) { if start != nil { shareMenu } }
+                PreviewHead(title: title, back: back, close: close) { shareMenu }
                 Divider()
             }
             content
@@ -602,12 +605,31 @@ struct PreviewPage: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { close() } label: { Label(tr("Close"), systemImage: "xmark") }.keyboardShortcut(.cancelAction)
                 }
-                if start != nil {
-                    ToolbarItem(placement: .primaryAction) { shareMenu }
-                    ToolbarItemGroup(placement: .bottomBar) { navButtons }
-                }
+                ToolbarItem(placement: .primaryAction) { shareMenu }
+                if start != nil { ToolbarItemGroup(placement: .bottomBar) { navButtons } }
             }
         }
+        .alert(tr("Address"), isPresented: $editingAddress) {
+            TextField(tr("Search Google or type an address"), text: $address)
+                .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+            Button(tr("Go")) { if let destination { web.open(destination) } }.disabled(destination == nil)
+            Button(tr("Cancel"), role: .cancel) {}
+        }
+        .alert(tr("Nothing to pick there."), isPresented: $captureError) { Button(tr("OK")) {} }
+        .sheet(item: $draft) { item in
+            if let api, let taskId { BrowserComment(draft: item, api: api, taskId: taskId) }
+        }
+    }
+
+    private var destination: URL? {
+        guard let s = PreviewAddress.parse(address),
+              case .web(let u) = PreviewLink.resolve(s, paired: api != nil, net: NetCtx.current) else { return nil }
+        return u
+    }
+
+    private var shownAddress: String {
+        guard let url = web.url, url.scheme != PreviewScheme.scheme, url.scheme != ShareScheme.scheme else { return appLink(web.url) }
+        return url.absoluteString
     }
 
     @ViewBuilder private var content: some View {
@@ -624,6 +646,11 @@ struct PreviewPage: View {
                     Text(e)
                 } actions: {
                     Button(tr("Try again")) { portError = nil } // the progress view's task asks again
+                    if taskId != nil, api?.pairing.isDemo == false {
+                        Button(tr("Ask the agent to start it")) {
+                            draft = BrowserDraft(url: preview.url, prompt: tr("Please start or fix this preview and open it again.") + " " + preview.url)
+                        }
+                    }
                 }
                 .frame(maxHeight: .infinity)
             } else {
@@ -647,6 +674,14 @@ struct PreviewPage: View {
             .overlay { if let e = web.failed { failure(e) } }
             .overlay(alignment: .top) {
                 if web.loading { PartProgress(value: web.progress * 100, size: .xs) }
+            }
+            .overlay {
+                BrowserMarkOverlay(mode: $marking) { mode, start, end in
+                    Task {
+                        do { draft = try await web.capture(mode, from: start, to: end, url: shownAddress) }
+                        catch { captureError = true }
+                    }
+                }
             }
             .onAppear { web.attach(api); web.open(u) }
     }
@@ -674,6 +709,22 @@ struct PreviewPage: View {
     /// shared page, or a page of the server on the Taskdesk network, opens in no browser: only Copy link.
     @ViewBuilder private var shareMenu: some View {
         Menu {
+            if start != nil, api?.pairing.isDemo != true {
+                Button(tr("Search Google or type an address"), systemImage: "magnifyingglass") {
+                    address = shownAddress
+                    editingAddress = true
+                }
+            }
+            if taskId != nil, api?.pairing.isDemo == false {
+                if start != nil, web.failed == nil {
+                    Button(tr("Pick an element"), systemImage: "scope") { marking = .element }
+                    Button(tr("Screenshot of an area"), systemImage: "crop") { marking = .area }
+                }
+                Button(tr("Ask the agent to start it"), systemImage: "play") {
+                    draft = BrowserDraft(url: preview.url, prompt: tr("Please start or fix this preview and open it again.") + " " + preview.url)
+                }
+                Divider()
+            }
             if let u = web.url ?? start, u.scheme != PreviewScheme.scheme, u.scheme != ShareScheme.scheme,
                NetLinks.route(u.absoluteString, NetCtx.current) == .web {
                 ShareLink(item: u) { Label(tr("Share"), systemImage: "square.and.arrow.up") }
@@ -682,7 +733,7 @@ struct PreviewPage: View {
             } else {
                 Button { UIPasteboard.general.string = appLink(web.url ?? start) } label: { Label(tr("Copy link"), systemImage: "doc.on.doc") }
             }
-        } label: { Label(tr("Share"), systemImage: "square.and.arrow.up") }
+        } label: { Label(tr("More"), systemImage: "ellipsis.circle") }
     }
 
     @ViewBuilder private var navButtons: some View {
@@ -710,6 +761,11 @@ struct PreviewPage: View {
             Text(e)
         } actions: {
             Button(tr("Try again")) { web.reload() }
+            if taskId != nil, api?.pairing.isDemo == false {
+                Button(tr("Ask the agent to start it")) {
+                    draft = BrowserDraft(url: preview.url, prompt: tr("Please start or fix this preview and open it again.") + " " + preview.url)
+                }
+            }
         }
         .background(Palette.bg)
     }
@@ -1240,9 +1296,7 @@ struct PickedList: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
                             if p.n > 0 {
-                                Text(tr("image #{n}", ["n": p.n])).font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkMuted)
-                                    .padding(.horizontal, 5).padding(.vertical, 1)
-                                    .background(Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                Badge(tr("image #{n}", ["n": p.n]), size: .sm)
                             }
                             Text(p.what).font(.caption).foregroundStyle(Palette.ink).lineLimit(2).truncationMode(.tail)
                         }

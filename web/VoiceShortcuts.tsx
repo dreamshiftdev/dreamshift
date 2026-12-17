@@ -3,13 +3,12 @@
 // menu View › Dictation shows the same).
 import { useEffect, useState } from "react";
 import { useT } from "./i18n.ts";
-import { keyText } from "./keys.ts";
 import { recordingKeys } from "./keymap.ts";
 import { SetGroup, SetRow } from "./Settings.tsx";
 import { Button, IconButton, Kbd } from "./ui.tsx";
 import { I } from "./icons.tsx";
 import { record } from "./undo.ts";
-import { accelOf, accelText } from "./accel.ts";
+import { accelKeys, accelOf } from "./accel.ts";
 
 type Hold = { fn: boolean; key: string | null; label: string | null };
 type DictKeys = { hold: Hold | null; toggle: string; taken: boolean };
@@ -23,37 +22,31 @@ const app = () => (window as Window & { taskdeskApp?: DesktopKeys }).taskdeskApp
 
 const TOGGLE_DEFAULT = "Control+Alt+D";
 const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
-const MOD_NAME: Record<string, string> = { "⌃": "Ctrl", "⌥": "Alt", "⇧": "Shift", "⌘": "Ctrl" };
-
-/** Every key its own key cap ("⌃⌥D" → ⌃ ⌥ D; Ctrl Alt D outside the Mac), "or" between alternatives. */
-function caps(text: string, mac: boolean, orWord: string) {
-  return text.split(" or ").map((one, i) => {
-    const m = /^([⌃⌥⇧⌘]*)(.+)$/.exec(one.trim());
-    const parts = m ? [...m[1]].map((c) => (mac ? c : MOD_NAME[c])).concat(m[2]) : [one];
-    return (
-      <span key={i} className="keys-part">
-        {i > 0 && <span className="muted"> {orWord} </span>}
-        {parts.map((k, j) => (
-          <Kbd key={j}>{k}</Kbd>
-        ))}
-      </span>
-    );
-  });
-}
+const isWindows = () => /^Win/.test(navigator.platform);
+/** An accelerator as one text: "⌃⌥D" on the Mac, "Ctrl+Alt+D" (Super as Win or Super) elsewhere. */
+const accelLabel = (acc: string) => accelKeys(acc, isMac(), isWindows()).join(isMac() ? "" : "+");
 
 /** One key field: its keys as key caps, a click records new ones. */
-function KeyField({ keys, recording, onClick, label, mine, onReset, resetTip }: { keys: string; recording: string | null; onClick: () => void; label: string; mine?: boolean; onReset?: () => void; resetTip?: string }) {
+function KeyField({ keys, recording, onClick, label, mine, onReset, resetTip }: { keys: string[]; recording: string | null; onClick: () => void; label: string; mine?: boolean; onReset?: () => void; resetTip?: string }) {
   const tr = useT();
-  const mac = isMac();
   return (
     <span className="kb-cell">
       {mine && onReset && (
-        <IconButton size="xs" label={resetTip ?? ""} tip={resetTip} onClick={onReset}>
+        <IconButton size="sm" label={resetTip ?? ""} tip={resetTip} onClick={onReset}>
           <I.rewind />
         </IconButton>
       )}
       <Button size="sm" variant="outline" className={`kb-key${recording ? " kb-rec" : ""}${mine ? " kb-mine" : ""}`} tip={recording ? undefined : tr("Change the key")} onClick={onClick}>
-        {recording ?? (keys ? caps(keys, mac, tr("or")) : <span className="muted">{tr("No key")}</span>)}
+        {recording ??
+          (keys.length ? (
+            <span className="keys-part">
+              {keys.map((k, j) => (
+                <Kbd key={j}>{k}</Kbd>
+              ))}
+            </span>
+          ) : (
+            <span className="muted">{tr("No key")}</span>
+          ))}
         <span className="sr-only">{tr("Change the key for {name}", { name: label })}</span>
       </Button>
     </span>
@@ -73,7 +66,7 @@ export function VoiceShortcuts({ flash }: { flash: (text: string) => void }) {
   const setDictKeys = async (patch: { fn?: boolean; key?: string; toggle?: string }, undo: { fn?: boolean; key?: string; toggle?: string }) => {
     const ok = await desktop?.setDictShortcuts?.(patch);
     await load();
-    if (ok === false && patch.toggle) flash(tr("{keys} is taken by another app. Pick another key.", { keys: keyText(accelText(patch.toggle)) }));
+    if (ok === false && patch.toggle) flash(tr("{keys} is taken by another app. Pick another key.", { keys: accelLabel(patch.toggle) }));
     else record(tr("Changed a voice shortcut"), () => desktop?.setDictShortcuts?.(undo).then(() => load()));
   };
 
@@ -116,7 +109,7 @@ export function VoiceShortcuts({ flash }: { flash: (text: string) => void }) {
             {dict?.hold ? (
               <span className="kb-cell">
                 {!holdDefault(dict.hold) && (
-                  <IconButton size="xs" label={tr("Back to {keys}", { keys: "fn" })} tip={tr("Back to {keys}", { keys: "fn" })} onClick={() => void setDictKeys({ fn: true, key: "fn" }, { fn: dict.hold!.fn, key: dict.hold!.key ?? "fn" })}>
+                  <IconButton size="sm" label={tr("Back to {keys}", { keys: "fn" })} tip={tr("Back to {keys}", { keys: "fn" })} onClick={() => void setDictKeys({ fn: true, key: "fn" }, { fn: dict.hold!.fn, key: dict.hold!.key ?? "fn" })}>
                     <I.rewind />
                   </IconButton>
                 )}
@@ -138,12 +131,12 @@ export function VoiceShortcuts({ flash }: { flash: (text: string) => void }) {
         <SetRow label={tr("Hands-free")} tip={tr("Press once to start dictating, again to stop.")} {...(dict?.taken ? { status: tr("Another app has this key. Pick another one.") } : {})}>
           {dict ? (
             <KeyField
-              keys={accelText(dict.toggle)}
+              keys={accelKeys(dict.toggle, mac, isWindows())}
               label={tr("Hands-free")}
               recording={rec === "toggle" ? tr("Press keys…") : null}
               onClick={() => setRec((r) => (r === "toggle" ? null : "toggle"))}
               mine={dict.toggle !== TOGGLE_DEFAULT}
-              resetTip={tr("Back to {keys}", { keys: keyText(accelText(TOGGLE_DEFAULT)) })}
+              resetTip={tr("Back to {keys}", { keys: accelLabel(TOGGLE_DEFAULT) })}
               onReset={() => void setDictKeys({ toggle: TOGGLE_DEFAULT }, { toggle: dict.toggle })}
             />
           ) : (

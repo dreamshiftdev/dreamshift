@@ -23,7 +23,12 @@ import { setAside } from './setaside.ts';
 export type WebSub = { endpoint: string; p256dh: string; auth: string; person: string | null; name?: string; at: number; off?: string[] };
 
 /** What a notification shows and does (web/sw.js reads the same fields). */
-export type WebNote = { title: string; body?: string; tag?: string; taskId?: string; url?: string; urgent?: boolean };
+export type WebNote = { title: string; body?: string; tag?: string; taskId?: string; url?: string; urgent?: boolean;
+  taskVersion?: string;
+  actions?: { action: 'answer' | 'reply' | 'remind' | 'archive'; title: string }[];
+  askId?: string;
+  answer?: string;
+};
 
 const SUBS_FILE = path.join(DATA_DIR, 'webpush-subs.json');
 const KEY_FILE = path.join(DATA_DIR, 'webpush-vapid.json');
@@ -147,7 +152,10 @@ export function vapid(env: NodeJS.ProcessEnv = process.env): Vapid | null {
       ecdh.generateKeys();
       const raw = ecdh.getPrivateKey();
       d = b64url(Buffer.concat([Buffer.alloc(32 - raw.length), raw])); // always 32 bytes (see vapidFrom)
-      fs.writeFileSync(KEY_FILE, JSON.stringify({ d }), { mode: 0o600 });
+      // Whole or not at all: a half-written key file reads as garbage later and would silently rotate the key.
+      const tmp = `${KEY_FILE}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ d }), { mode: 0o600 });
+      fs.renameSync(tmp, KEY_FILE);
     }
     cachedVapid = vapidFrom(d, subject);
   } catch (e) {

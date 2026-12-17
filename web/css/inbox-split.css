@@ -9,8 +9,8 @@
 .ib-row:hover { background: var(--surface-hover); }
 .ib-row.sel { background: color-mix(in srgb, var(--info) 10%, transparent); }
 .ib-row.sel::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-radius: var(--radius-2xs) 0 0 var(--radius-2xs); background: var(--info); }
-.ib-udot { width: 6px; height: 6px; border-radius: 50%; }
-.ib-row.unread .ib-udot { background: var(--info); }
+.ib-udot { visibility: hidden; }
+.ib-row.unread .ib-udot { visibility: visible; }
 .ib-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 .ib-row.unread .ib-who { font-weight: 650; }
 .ib-line { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; overflow: hidden; }
@@ -46,7 +46,7 @@
   .ib-row-wrap.leaving .ib-row, .ib-split > .ib-thread { animation: none; }
 }
 /* A narrow list (a window of about 800 px with the sidebar, or the thread beside it): a shorter sender column. */
-.ib-colmain > .ib-list { container-type: inline-size; }
+.ib-colmain > .ib-list { container-type: inline-size; padding-left: max(0px, calc((100% - var(--w-page)) / 2)); padding-right: max(0px, calc((100% - var(--w-page)) / 2)); }
 @container (max-width: 640px) {
   .ib-row { grid-template-columns: 6px 15px minmax(64px, 118px) minmax(0, 1fr) 84px; gap: 8px; }
   .ib-subj { max-width: 72%; }

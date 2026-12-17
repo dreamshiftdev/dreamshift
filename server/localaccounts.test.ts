@@ -18,10 +18,12 @@ process.env.TASKDESK_ACCOUNT_USAGE = 'off'; // no calls to Anthropic with the fa
 fs.mkdirSync(process.env.HOME, { recursive: true });
 
 const TOKEN = 'sk-ant-oat01-LocalLocalLocalLocal0123456789_-abcdef'; // private-scan: allow fake token
+const TOKEN2 = 'sk-ant-oat01-SecondSecondSecond0123456789_-abcdef'; // private-scan: allow fake token
 const bin = path.join(root, 'fake-claude');
 fs.writeFileSync(
   bin,
   `#!${process.execPath}
+if (process.argv[2] === 'auth' && process.argv[3] === 'status' && process.env.FAKE_AUTH_OUT) { process.stdout.write(process.env.FAKE_AUTH_OUT); process.exit(0); }
 if (process.argv[2] !== 'setup-token') process.exit(9);
 process.stdout.write('Use the url below\\r\\nhttps://claude.ai/oauth/authorize?client_id=x&state=s\\r\\nPaste code here if prompted > ');
 process.stdin.setRawMode?.(true);
@@ -30,6 +32,7 @@ process.stdin.on('data', (d) => {
   const s = String(d);
   if (s !== '\\r') { buf += s; return; }
   if (buf.trim() === 'good#code-1') { process.stdout.write('\\r\\nToken: ${TOKEN}\\r\\n'); setTimeout(() => process.exit(0), 50); }
+  else if (buf.trim() === 'good#code-2') { process.stdout.write('\\r\\nToken: ${TOKEN2}\\r\\n'); setTimeout(() => process.exit(0), 50); }
   else process.stdout.write('\\r\\nOAuth error: That code wasn\\'t accepted.\\r\\n');
 });
 `,
@@ -39,6 +42,7 @@ process.env.TASKDESK_CLAUDE = bin;
 
 const accounts = await import('./accounts.ts');
 const providers = await import('./providers.ts');
+const { invalidateClaudeLogin } = await import('./modelready.ts');
 const { allowed } = await import('./mobile.ts');
 
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -93,9 +97,17 @@ test('another flow id, a wrong code, cancel', async () => {
 });
 
 test('switching and removing: the newest account is active, switching goes back', async () => {
+  // Reusing the first account's token under a second email is refused.
+  const dup = await accounts.startAddAccountLocal({ email: 'second@example.com', plan: 'Max' });
+  await waitFor(dup.id, ['url', 'failed']);
+  accounts.addAccountCodeLocal(dup.id, 'good#code-1');
+  const dupEnd = await waitFor(dup.id, ['done', 'failed']);
+  assert.equal(dupEnd.state, 'failed');
+  assert.match(dupEnd.message ?? '', /already used by alex@example\.com/);
+
   const v0 = await accounts.startAddAccountLocal({ email: 'second@example.com', plan: 'Max' });
   await waitFor(v0.id, ['url', 'failed']);
-  accounts.addAccountCodeLocal(v0.id, 'good#code-1');
+  accounts.addAccountCodeLocal(v0.id, 'good#code-2');
   assert.equal((await waitFor(v0.id, ['done', 'failed'])).state, 'done');
   let list = await accounts.listAccounts();
   assert.deepEqual(list.map((a) => [a.email, a.active, a.plan]), [['alex@example.com', false, ''], ['second@example.com', true, 'Max']]);
@@ -139,4 +151,21 @@ test('a provider key typed in the app goes where readKey reads it; empty removes
 test('the phone may set a provider key on a single computer', () => {
   assert.equal(allowed('POST', ['api', 'providers', 'openrouter', 'key']), true);
   assert.equal(allowed('POST', ['api', 'accounts', 'login']), false);
+});
+
+test('a stale CLI login stays visible but is expired and not ready', async () => {
+  const file = path.join(process.env.HOME!, '.claude.json');
+  fs.writeFileSync(file, JSON.stringify({ oauthAccount: { emailAddress: 'stale@example.com' } }));
+  process.env.FAKE_AUTH_OUT = '{"loggedIn":false}';
+  invalidateClaudeLogin();
+  try {
+    assert.equal((await accounts.listAccounts()).find((a) => a.email === 'stale@example.com')?.expired, true);
+    const status = await providers.providerStatus(providers.getProvider('claude'));
+    assert.equal(status.ready, false);
+    assert.match(status.status, /Login expired/);
+  } finally {
+    delete process.env.FAKE_AUTH_OUT;
+    invalidateClaudeLogin();
+    fs.rmSync(file);
+  }
 });

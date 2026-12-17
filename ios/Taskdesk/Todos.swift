@@ -91,6 +91,18 @@ enum TodoRules {
         }
     }
 
+    static func changingDay(_ date: Date, to day: Date) -> Date {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return Calendar.current.date(bySettingHour: c.hour ?? 9, minute: c.minute ?? 0, second: 0, of: day) ?? day
+    }
+    static func nextMonday(_ date: Date) -> Date {
+        let days = (8 - Calendar.current.component(.weekday, from: date)) % 7 + 1
+        return Calendar.current.date(byAdding: .day, value: days, to: date) ?? date
+    }
+    static func dueString(_ date: Date, timed: Bool) -> String {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return dayString(date) + (timed ? String(format: "T%02d:%02d", c.hour ?? 0, c.minute ?? 0) : "")
+    }
     static func dayString(_ d: Date) -> String {
         let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
@@ -190,17 +202,6 @@ extension Store {
     }
 }
 
-/// A small coloured dot and the group's name.
-struct GroupTag: View {
-    let group: TodoGroup
-    var body: some View {
-        HStack(spacing: 4) {
-            Circle().fill(Color(personHex: group.color) ?? Palette.inkFaint).frame(width: 7, height: 7)
-            Text(group.name)
-        }
-    }
-}
-
 /// The chips above the list: All, each group, and + for a new one. The filter is remembered on this device.
 struct TodoGroupChips: View {
     @EnvironmentObject var store: Store
@@ -208,24 +209,49 @@ struct TodoGroupChips: View {
     @State private var adding = false
     @State private var name = ""
 
+    @State private var changing: TodoGroup?
+    private func saveGroup(_ group: TodoGroup, name: String, color: String) {
+        Task {
+            guard let api = store.api else { return }
+            do {
+                try await api.editTodoGroup(group.id, name: name, color: color)
+                await store.refresh()
+                store.issueUndo(tr("Saved")) { api in
+                    try await api.editTodoGroup(group.id, name: group.name, color: group.color)
+                    await store.refresh()
+                }
+            } catch { store.notice = error.localizedDescription }
+        }
+    }
+
     init(filter: Binding<String>) { _filter = filter }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                chip(tr("All"), on: filter == "all") { filter = "all" }
+                Chip(tr("All"), on: filter == "all") { filter = "all" }
                 ForEach(store.todoGroups) { g in
-                    Button { filter = filter == g.id ? "all" : g.id } label: { GroupTag(group: g).padding(.horizontal, 10).frame(height: 28) }
-                        .buttonStyle(ChipStyle(on: filter == g.id))
+                    Chip(g.name, on: filter == g.id, lead: .dot(Color(personHex: g.color))) { filter = filter == g.id ? "all" : g.id }
                         .contextMenu {
+                            Button(tr("Rename")) { changing = g; name = g.name }
+                            Button(tr("Next colour")) {
+                                let colors = TodoImportWords.colors
+                                let next = ((colors.firstIndex(of: g.color) ?? -1) + 1) % colors.count
+                                saveGroup(g, name: g.name, color: colors[next])
+                            }
                             Button(role: .destructive) { Task { try? await store.api?.deleteTodoGroup(g.id); if filter == g.id { filter = "all" }; await store.refresh() } } label: { Label(tr("Remove group (its to-dos stay)"), systemImage: "trash") }
                         }
                 }
-                Button { adding = true } label: { Image(systemName: "plus").padding(.horizontal, 10).frame(height: 28) }
-                    .buttonStyle(ChipStyle(on: false)).accessibilityLabel(tr("New group"))
+                Chip(action: { adding = true }) { Image(systemName: "plus").iconSize(.small, weight: .semibold) }
+                    .accessibilityLabel(tr("New group"))
             }
-            .font(.footnote)
             .padding(.horizontal, 16)
+        }
+        .alert(tr("Rename"), isPresented: Binding(get: { changing != nil }, set: { if !$0 { changing = nil } }), presenting: changing) { g in
+            TextField(tr("Name"), text: $name)
+            Button(tr("Save")) { saveGroup(g, name: name, color: g.color); name = "" }
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button(tr("Cancel"), role: .cancel) { name = "" }
         }
         .alert(tr("New group"), isPresented: $adding) {
             TextField(tr("Name, e.g. Private"), text: $name)
@@ -237,22 +263,6 @@ struct TodoGroupChips: View {
             }
             Button(tr("Cancel"), role: .cancel) { name = "" }
         }
-    }
-
-    private func chip(_ text: String, on: Bool, _ tap: @escaping () -> Void) -> some View {
-        Button(action: tap) { Text(text).padding(.horizontal, 12).frame(height: 28) }.buttonStyle(ChipStyle(on: on))
-    }
-}
-
-struct ChipStyle: ButtonStyle {
-    var on: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(on ? Palette.onInk : Palette.inkMuted)
-            .background(on ? Palette.ink : Palette.surfaceStrong, in: Capsule())
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .contentShape(.hoverEffect, Capsule())
-            .hoverEffect(.highlight)
     }
 }
 
@@ -293,11 +303,16 @@ struct TodoEditor: View {
                 Section(tr("Group")) {
                     Picker(tr("Group"), selection: $group) {
                         Text(tr("None")).tag(String?.none)
-                        ForEach(store.todoGroups) { g in GroupTag(group: g).tag(Optional(g.id)) }
+                        ForEach(store.todoGroups) { g in DotLabel(text: g.name, color: Color(personHex: g.color), style: .body).tag(Optional(g.id)) }
                     }
                     Button(tr("New group…")) { newGroup = true }
                 }
                 Section {
+                    HStack {
+                        Button(tr("Today")) { quickDay(Date()) }
+                        Button(tr("Tomorrow")) { quickDay(Calendar.current.date(byAdding: .day, value: 1, to: Date())!) }
+                        Button(tr("Next Monday")) { quickDay(TodoRules.nextMonday(Date())) }
+                    }.buttonStyle(.borderless)
                     Toggle(tr("Due date"), isOn: $hasDue.animation())
                     if hasDue {
                         DatePicker(tr("Day"), selection: $date, displayedComponents: .date)
@@ -397,6 +412,11 @@ struct TodoEditor: View {
         openTask?(id)
     }
 
+    private func quickDay(_ day: Date) {
+        hasDue = true
+        date = TodoRules.changingDay(date, to: day)
+    }
+
     private func save() async {
         busy = true
         var due: Any = NSNull()
@@ -430,8 +450,8 @@ struct TodoRowView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Button(action: tick) {
-                Image(systemName: done ? "checkmark.square.fill" : "square").font(.system(size: 20)).foregroundStyle(done ? Palette.inkFaint : Palette.inkMuted)
-                    .frame(width: 28, height: 28).contentShape(Rectangle())
+                Checkbox(on: done)
+                    .frame(minWidth: 28, minHeight: 28).contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(done ? tr("Not done: {text}", ["text": entry.text]) : tr("Done: {text}", ["text": entry.text]))
@@ -450,13 +470,13 @@ struct TodoRowView: View {
                         // The priority, like the To-dos page's rows (urgent spelled out in red).
                         if entry.priority > 0 && !done {
                             HStack(spacing: 3) {
-                                Image(systemName: IssueRules.priorityIcon(entry.priority))
+                                PriorityGlyph(priority: entry.priority, size: 11)
                                 if entry.priority == 1 { Text(tr("Urgent")).fontWeight(.medium) }
                             }
                             .foregroundStyle(entry.priority == 1 ? Palette.danger : Palette.inkMuted)
                             .accessibilityLabel(tr(IssueRules.priorities[entry.priority]))
                         }
-                        if let group { GroupTag(group: group).foregroundStyle(Palette.inkFaint) }
+                        if let group { DotLabel(text: group.name, color: Color(personHex: group.color), size: .sm, style: .caption).foregroundStyle(Palette.inkFaint) }
                         if let t = entry.task, entry.own == nil { Text(IssueKey.split(t.title).title).foregroundStyle(Palette.inkFaint).lineLimit(1) }
                     }
                     .font(.caption)

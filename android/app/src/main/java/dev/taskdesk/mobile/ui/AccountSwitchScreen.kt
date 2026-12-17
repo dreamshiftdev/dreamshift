@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -111,7 +112,20 @@ fun AccountSwitchScreen(api: Api, login: Boolean?, offline: Boolean, onSwitched:
         note?.let { n -> item { NoteRow(n) } }
         error?.let { e -> item { Text(e, color = p.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
         when {
-            accounts == null && error == null -> item { SkeletonRows(3) }
+            accounts == null && error == null -> items(2, key = { "acct-skel-$it" }) { i ->
+                Panel {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Skeleton(width = 20.dp, height = 20.dp, radius = 10.dp)
+                            Skeleton(width = if (i == 0) 136.dp else 112.dp, height = 14.dp)
+                            Spacer(Modifier.weight(1f))
+                            Skeleton(width = 64.dp, height = 18.dp, radius = 9.dp)
+                        }
+                        Skeleton(width = if (i == 0) 156.dp else 124.dp, height = 11.dp)
+                        Skeleton(height = 6.dp, radius = 3.dp)
+                    }
+                }
+            }
             accounts != null && shown.isEmpty() -> item { Foot(tr("No Claude account yet.")) }
         }
         shown.forEach { a ->
@@ -167,11 +181,7 @@ private fun AccountCard(a: AccountUsage, onUse: (() -> Unit)?, onRelogin: (() ->
             }
             // The one badge set of every account row (SettingsRules.rowState).
             SettingsRules.rowBadge(row)?.let { b ->
-                Text(
-                    b.text, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
-                    color = if (b.bad) p.danger else if (b.strong) p.onInk else p.inkMuted,
-                    modifier = Modifier.background(if (b.bad) p.danger.copy(alpha = 0.12f) else if (b.strong) p.ink else p.surfaceStrong, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
-                )
+                AccountBadge(b)
             }
         }
         val problem = a.problem
@@ -185,7 +195,7 @@ private fun AccountCard(a: AccountUsage, onUse: (() -> Unit)?, onRelogin: (() ->
             Bar(tr("5 hours"), u?.fiveHour)
             Bar(tr("Week"), u?.sevenDay)
         }
-        AccountFooter(tasks = a.tasks?.size ?: 0, usableAgain = row.usableAgain, checked = SettingsRules.checkedAgo(a.checkedAt ?: a.usage?.at))
+        AccountFooter(tasks = a.tasks?.size, usableAgain = row.usableAgain, checked = SettingsRules.checkedAgo(a.usage?.at ?: a.checkedAt))
         if (onUse != null || onRelogin != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
             onRelogin?.let { r ->
                 if (onUse == null) Button(onClick = r, enabled = enabled) { Text(tr("Sign in again")) }

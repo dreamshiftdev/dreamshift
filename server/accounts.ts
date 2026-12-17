@@ -6,6 +6,7 @@
 // /etc/taskdesk/env; each new Claude session gets the active one (serveraccounts.ts picks it and switches at a limit).
 // Multiplayer (server mode with people.json): the accounts are in a registry with owners (serveraccounts.ts), their
 // tokens in the token store (tokenstore.ts); loginFor(person, task) picks one per turn. See the end of this file.
+import { getSettings, saveSettings } from './settings.ts';
 import { actingPerson, can } from './authz.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,6 +19,7 @@ import { type Person, getPerson, isMultiplayer, listPeople } from './people.ts';
 import type { Ctx } from './ctx.ts';
 import { listTasks } from './store.ts';
 import { claudeInstalled } from './claudebin.ts';
+import { claudeLoginWorks } from './modelready.ts';
 import { cancelFullFlow, freshToken, getFullFlow, isFullFlow, scopesOf, startFullLogin, submitFullCode } from './claudelogin.ts';
 import { type SetupView, cancelSetupFlow, deleteFullLogin, writeFullLogin, claudeForSetup, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
 import { keychainDelete, keychainRead, keychainWrite } from '../kit/lib/secrets.mjs';
@@ -412,15 +414,22 @@ async function load(): Promise<Account[]> {
   return out;
 }
 
+/** Only a definite logout counts. Older CLIs may not answer. */
+async function cliLoginExpired(): Promise<boolean> {
+  const cli = claudeForSetup();
+  return !!cli && (await claudeLoginWorks(cli)) === false;
+}
+
 /** Without taskdesk: only the login Claude Code uses now, with its usage. */
 async function loadLiveOnly(): Promise<Account[]> {
   const me = cliLogin();
   if (!me) return [];
-  const c = (await readItem(LIVE, user()))?.claudeAiOauth as Creds | undefined;
+  const expired = await cliLoginExpired();
+  const c = expired ? undefined : ((await readItem(LIVE, user()))?.claudeAiOauth as Creds | undefined);
   const usage = c?.accessToken && (c.expiresAt ?? 0) > Date.now() + 60_000 ? await fetchUsage(c.accessToken) : null;
   if (usage) saveUsage(me.email, usage);
   const shown = usage ?? loadCache()[me.email] ?? null;
-  return [{ n: 1, ...me, active: true, expired: false, usage: shown ? resetPassed(shown) : null, source: usage ? 'live' : shown ? 'cached' : 'none' }];
+  return [{ n: 1, ...me, active: true, expired, usage: shown ? resetPassed(shown) : null, source: usage ? 'live' : shown ? 'cached' : 'none' }];
 }
 
 /** A window whose reset time has passed is back at 0%. */
@@ -787,6 +796,9 @@ export async function startAddAccountLocal(body: { account?: unknown; email?: un
     onToken: (token) => {
       const idx = localIndex();
       if (!again && idx.accounts.some((a) => a.email === email)) throw new Error(`${email} is added already.`);
+      const clean = token.trim();
+      const sameTok = idx.accounts.find((a) => a.email !== email && readLocalToken(a.email)?.trim() === clean);
+      if (sameTok) throw new Error(`This token is already used by ${sameTok.email}.`);
       keychainWrite(LOCAL_TOKENS, email, token);
       if (!again) {
         idx.accounts.push({ email, plan, addedAt: Date.now() });
@@ -910,7 +922,7 @@ export async function loginFor(person: string | null, task?: { accountPin?: stri
   }
   if (!person || !getPerson(person)) return null;
   const r = registry();
-  const a = pickForPerson(r, person, accountOrderOf(person), task?.accountPin, (id) => {
+  const a = pickForPerson(r, person, accountOrderOf(person), task?.accountPin ?? preferredClaude(person), (id) => {
     const x = r.accounts.find((y) => y.id === id);
     return !!x && !!tokenOf(x);
   });
@@ -963,11 +975,29 @@ export function sharedLogin(): { accountId: string; secrets: Record<string, stri
   return null;
 }
 
+export function selectedClaude(ctx: Ctx, key: string): string {
+  const a = accountByKey(key);
+  if (!mayUse(a, me(ctx).id)) throw new Forbidden('This account is unavailable.');
+  return a.id;
+}
+
+function preferredClaude(person: string): string | undefined {
+  const pref = getSettings(person).preferredAccount;
+  if (pref?.agent !== 'claude') return;
+  const r = registry();
+  const picked = pickForPerson(r, person, [], pref.account, (id) => {
+    const a = r.accounts.find((x) => x.id === id);
+    return !!a && !!tokenOf(a);
+  });
+  if (picked?.id === pref.account) return pref.account;
+  saveSettings({ preferredAccount: null }, person);
+}
+
 /** The account loginFor would pick now for this person (no token). */
 function accountFor(person: string | null): RegAccount | null {
   if (!person) return null;
   const r = registry();
-  return pickForPerson(r, person, accountOrderOf(person), null, (id) => {
+  return pickForPerson(r, person, accountOrderOf(person), preferredClaude(person), (id) => {
     const x = r.accounts.find((y) => y.id === id);
     return !!x && !!tokenOf(x);
   });
@@ -1002,6 +1032,11 @@ export function claudeConfigured(person: string | null): boolean {
   if (!mp()) return srv().accounts.length > 0 || !!readJson<{ claudeAiOauth?: { accessToken?: string } } | null>(CRED_FILE, null)?.claudeAiOauth?.accessToken;
   if (!person) return false;
   return registry().accounts.some((a) => mayUse(a, person) && !a.rejected && !!tokenOf(a));
+}
+
+/** Setup tokens and server logins are independent of the local CLI. */
+export async function activeCliExpired(): Promise<boolean> {
+  return !isServer() && !localActive() && cliLoginExpired();
 }
 
 /**
@@ -1447,6 +1482,9 @@ export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email
     return startSetupToken({
       startedBy: p.id,
       onToken: (token) => {
+        const clean = token.trim();
+        const sameTok = registry().accounts.find((y) => y.id !== id && tokenOf(y)?.trim() === clean);
+        if (sameTok) throw new Error(`This token is already used by ${sameTok.email}.`);
         writeToken(id, token);
         const x = registry().accounts.find((y) => y.id === id);
         if (x) {
@@ -1485,6 +1523,9 @@ export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email
     onToken: (token) => {
       const r = registry();
       if (known(r)) throw new Error(`${email} is added already.`);
+      const clean = token.trim();
+      const sameTok = r.accounts.find((a) => tokenOf(a)?.trim() === clean);
+      if (sameTok) throw new Error(`This token is already used by ${sameTok.email}.`);
       writeToken(id, token);
       r.accounts.push({ id, label, email, plan, org: '', owner, sharedWith: sharedWith.filter((s) => s !== owner) });
       if (r.removed?.includes(id)) r.removed = r.removed.filter((x) => x !== id);
@@ -1591,7 +1632,7 @@ export async function adoptMovedAccount(personId: string, a: { email: string; pl
   const named = await tokenEmail(a.token.trim());
   if (named && named !== email) return 'mismatch';
   const r = registry();
-  if (r.accounts.some((x) => x.id === id || x.email.toLowerCase() === email)) return 'known';
+  if (r.accounts.some((x) => x.id === id || x.email.toLowerCase() === email || tokenOf(x)?.trim() === a.token.trim())) return 'known';
   writeToken(id, a.token.trim());
   r.accounts.push({ id, label: id.toUpperCase().replace(/-/g, '_'), email, plan: String(a.plan ?? '').slice(0, 40), org: '', owner: personId, sharedWith: [] });
   if (r.removed?.includes(id)) r.removed = r.removed.filter((x) => x !== id);
@@ -1664,6 +1705,35 @@ export function reloginNow(ctx: Ctx, key: string): string {
   return id;
 }
 let reloginStarter: ((a: { id: string; email: string; owner: string }, person: string | null, force: boolean) => string | null) | null = null;
+/** Index of the active cached subscription weekly % (fallback 5h %) for a person's Claude subscription accounts; null when none cached. */
+export function cachedClaudeSubPct(person?: string | null, now = Date.now()): number | null {
+  const pcts: number[] = [];
+  const pick = (u: { sevenDay?: { pct: number; resetsAt: number | null } | null; fiveHour?: { pct: number; resetsAt: number | null } | null } | null | undefined) => {
+    if (!u) return null;
+    const w = u.sevenDay && (u.sevenDay.resetsAt === null || u.sevenDay.resetsAt > now)
+      ? u.sevenDay
+      : u.fiveHour && (u.fiveHour.resetsAt === null || u.fiveHour.resetsAt > now)
+        ? u.fiveHour
+        : null;
+    return w && Number.isFinite(w.pct) ? Math.max(0, Math.min(100, w.pct)) : null;
+  };
+  if (mp()) {
+    const r = registry();
+    const list = person ? r.accounts.filter((a) => !a.rejected && mayUse(a, person)) : r.accounts.filter((a) => !a.rejected);
+    for (const a of list) {
+      const p = pick(a.usage);
+      if (p !== null) pcts.push(p);
+    }
+  } else {
+    const cache = loadCache();
+    for (const u of Object.values(cache)) {
+      const p = pick(u);
+      if (p !== null) pcts.push(p);
+    }
+  }
+  return pcts.length ? pcts.reduce((a, b) => a + b, 0) / pcts.length : null;
+}
+
 /** index.ts: how to start a re-login run (relogin.ts), kept out of this module's imports. */
 export const setReloginStarter = (fn: typeof reloginStarter) => void (reloginStarter = fn);
 
