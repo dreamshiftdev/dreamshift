@@ -236,7 +236,6 @@ enum InterfaceActions {
         "todos.import",
         "todos.own-groups",
         "todos.quick-due",
-        "todos.agent-todos",
         "inbox.list",
         "inbox.search",
         "inbox.send",
