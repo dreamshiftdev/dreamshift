@@ -1413,6 +1413,15 @@ test('a busy Claude server (429, "not your usage limit") is no used-up account: 
   assert.equal(crashRetryDelay(`Claude Code returned an error result: ${text}`, 1, 2), 30);
 });
 
+test("a subagent refused at its own model's limit leaves the chat without a limit", async () => {
+  const { handleMessage } = await import('./runner.ts');
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'bob' });
+  const run = { outcome: { limit: null } } as Parameters<typeof handleMessage>[2];
+  handleMessage(task.id, { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'seven_day_sonnet', overageStatus: 'rejected', isUsingOverage: false } } as never, run, new Map());
+  handleMessage(task.id, { type: 'assistant', parent_tool_use_id: 'toolu_a1', error: 'rate_limit', message: { content: [{ type: 'text', text: "You've hit your Sonnet limit · resets Dec 20, 11pm (UTC)" }] } } as never, run, new Map());
+  assert.equal(run.outcome.limit, null);
+});
+
 test('a bare Claude Code crash is tried again twice, an error with a cause is not', async () => {
   const { crashRetryDelay } = await import('./runner.ts');
   const d = (e: string | undefined, n: number) => crashRetryDelay(e, n, 2);
