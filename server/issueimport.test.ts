@@ -183,3 +183,10 @@ test('GitHub: the repository picker lists every page, not only the first 100', a
   assert.equal(repos[149].name, 'acme/r150');
   assert.ok(fs.readFileSync(asked, 'utf8').split('\n').includes('--paginate'));
 });
+
+test('CSV import: a newer export under another file name closes the to-do done there and adds none', () => {
+  const v1 = 'ID,Title,Status,Project,Created\nLIN-12,Fix the login page,Todo,,2026-12-01T10:00:00.000Z\n';
+  importCsv(null, v1, 'issues.csv');
+  importCsv(null, v1.replace('Todo,', 'Done,Website'), 'issues (1).csv');
+  assert.deepEqual(issues.listIssues(null).issues.filter((i) => i.text === 'Fix the login page').map((i) => i.status), ['done']);
+});

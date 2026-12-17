@@ -481,8 +481,8 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
     const created = csvDate(cell(r, 'created'), createdDayFirst);
     const notes = cell(r, 'notes');
     const url = cell(r, 'url');
-    // The same row again (the same file once more, or a newer export): its id, else its title, group and date.
-    const ext = `${groupName.toLowerCase()}/${id || createHash('sha1').update(`${text}\n${created ?? ''}`).digest('hex').slice(0, 12)}`;
+    // The same row again: its id with its created time (which stays when the issue moves or the file has another name), else group + id or hash.
+    const ext = `${(id && cell(r, 'created')) || groupName.toLowerCase()}/${id || createHash('sha1').update(`${text}\n${created ?? ''}`).digest('hex').slice(0, 12)}`;
     items.push({
       ext: { csv: ext, ...(/^https?:\/\//.test(url) ? { url } : {}) },
       key,
