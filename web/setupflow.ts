@@ -402,6 +402,14 @@ export function back(f: Flow): Flow {
 
 export const canBack = (f: Flow) => f.history.length > 0;
 
+/** "Finish later" (top right, Esc) on a screen: in the server phase the "Only on this computer?" warning (none on the
+ *  first screen, or where this computer cannot run Taskdesk); after it setup closes with 'none', so no agent starts. */
+export function finishLater(at: Target, c: Ctx): 'warn' | 'none' | undefined {
+  if (at === END || at === 'where') return undefined;
+  if (screenDef(at).phase === 'server') return c.canLocal ? 'warn' : undefined;
+  return 'none';
+}
+
 /** The screens left on this path from here (the shown ones only), END last. */
 export function ahead(f: Flow, c: Ctx): Target[] {
   const out: Target[] = [];

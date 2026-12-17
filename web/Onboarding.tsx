@@ -35,7 +35,7 @@ import { SetupFrame, WizardScreen, footKey, type Foot } from './SetupShell.tsx';
 import { ServerWizard } from './ServerWizard.tsx';
 import { setupApp } from './setupapp.ts';
 import { isServerMode } from './mode.ts';
-import { END, menuTourContext, back as flowBack, begin, forward, isShown, jump as flowJump, phaseStates, screenDef, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
+import { END, menuTourContext, back as flowBack, begin, finishLater, forward, isShown, jump as flowJump, phaseStates, screenDef, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
 const onMac = /Mac/.test(navigator.platform || navigator.userAgent);
@@ -384,8 +384,9 @@ export function Onboarding({
   // No sessions to bring: the computer's setup gets the main button at once ("Read my computer").
   const sessionsFirst = !bringBoth || (!sessionsDone && hasSessions !== false);
 
-  // "Finish later" (top right, Esc): in the server phase it means only this computer (the warning); the first screen has none.
-  const later = !at || at === END || at === 'where' ? undefined : serverPhase ? (ctx?.canLocal ? () => setWarn(true) : undefined) : end;
+  // "Finish later" (top right, Esc): the warning in the server phase, else setup closes and no agent starts.
+  const laterDoes = at && ctx ? finishLater(at, ctx) : undefined;
+  const later = !laterDoes ? undefined : laterDoes === 'warn' ? () => setWarn(true) : () => finish(laterDoes);
 
   // ---- the footer of the screen shown
   const first = nameGuess(setup?.name);
@@ -494,7 +495,7 @@ export function Onboarding({
   if (at === 'practice')
     return (
       <div className="tour tour-practice">
-        <Practice onDone={practiced} onEnd={firstRun ? end : () => finish("none")} />
+        <Practice onDone={practiced} onEnd={() => finish('none')} />
       </div>
     );
 
