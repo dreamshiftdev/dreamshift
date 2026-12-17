@@ -13,7 +13,7 @@ The kit is part of Taskdesk, so everyone runs the same version of it: a change g
 | Hooks (focus, awake), the watcher, the sync job, the status page code | Which profiles, and which options (`--focus`, `--awake`, `--usage`, `--coordinator`, `--strict` …) |
 | Recipes (pinned connector versions) | The coordinator's state folder (`--coordinator-dir`) and port |
 
-Each Mac's choices live in `~/.config/taskdesk/config.json`. Setup writes every flag you give it there and reads it back when a flag is missing, so a plain `taskdesk setup` repeats exactly this Mac's setup without asking. Taskdesk's update relies on that.
+Each Mac's choices live in `~/.config/taskdesk/config.json`. Setup writes every flag you give it there and reads it back when a flag is missing, so a plain `taskdesk setup` repeats exactly this Mac's setup without asking. Taskdesk's update relies on that. If the file is not valid JSON (a trailing comma), setup and `taskdesk chrome profiles` leave it as it is and stop with a message that says so; correct the file and run setup again.
 
 ## Where rules go
 
