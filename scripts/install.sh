@@ -354,7 +354,7 @@ HAS_GO=0
 # The app's version is Dreamshift's own (package.json), like the Windows and Linux builds; part of the stamp, so a release
 # rebuilds the app once and it never shows an old number.
 APP_VERSION="$(node -p "require('./package.json').version")"
-APP_STAMP="recipe 4 | v$APP_VERSION | ${SIGN_ID:-adhoc} | go $HAS_GO | $(cat "${APP_FILES[@]}" "${MESH_FILES[@]}" native/fnkey.swift native/allowpanel.swift assets/Taskdesk.icns node_modules/electron/package.json | shasum | cut -c1-40)"
+APP_STAMP="recipe 5 | v$APP_VERSION | ${SIGN_ID:-adhoc} | go $HAS_GO | $(cat "${APP_FILES[@]}" "${MESH_FILES[@]}" native/fnkey.swift native/allowpanel.swift assets/Taskdesk.icns assets/Taskdesk.png assets/Dreamshift.png node_modules/electron/package.json | shasum | cut -c1-40)"
 STAMP_FILE="$APP/Contents/Resources/app/.build"
 if [ -d "$APP" ] && [ "${FORCE_APP:-0}" != 1 ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$APP_STAMP" ]; then
   ok "App: unchanged, stays open ($APP)"
@@ -381,6 +381,10 @@ else
   printf '{"name":"taskdesk","productName":"Taskdesk","version":"%s","main":"main.cjs"}\n' "$APP_VERSION" > "$STAGE/Contents/Resources/app/package.json"
   printf '%s\n' "$APP_STAMP" > "$STAGE/Contents/Resources/app/.build"
   cp assets/Taskdesk.icns "$STAGE/Contents/Resources/electron.icns"
+  # The v0.6.0 brand icons the app switches the Dock to after the reveal (electron/brand.cjs brandIconPath): main.cjs
+  # looks in <its folder>/../assets, which is Contents/Resources/assets here. Without them the Dock kept Taskdesk.
+  mkdir -p "$STAGE/Contents/Resources/assets"
+  cp assets/Taskdesk.png assets/Dreamshift.png "$STAGE/Contents/Resources/assets/"
   P="$STAGE/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleName Dreamshift" -c "Set :CFBundleDisplayName Dreamshift" -c "Set :CFBundleIdentifier dev.taskdesk.app" \
     -c "Set :CFBundleShortVersionString $APP_VERSION" -c "Set :CFBundleVersion $APP_VERSION" "$P"
