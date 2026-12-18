@@ -181,6 +181,18 @@ function linkAction(lstat, { target = null, targetExists = false, app = '', path
 /** Whether the person said yes to computer use: only an explicit yes (the tour's "on", Settings › Your computer › Computer use). */
 const consented = (settings) => settings?.features?.computerUse === true;
 
+/** Cua Driver's two macOS switches out of `cua-driver permissions status --json` (read-only, never prompts); anything
+ *  else (an old version, an error text) counts as off. The welcome tour's permissions screen in the Mac app on a server
+ *  reads them here, on the person's Mac (server/macperms.ts is the same for a Mac's own service). */
+function parsePermissions(out) {
+  try {
+    const j = JSON.parse(String(out ?? ''));
+    return { accessibility: j?.accessibility === true, screenRecording: j?.screen_recording === true };
+  } catch {
+    return { accessibility: false, screenRecording: false };
+  }
+}
+
 /** The welcome tour asks the app to install (server/installer.ts on the desktop app's service): file names in ~/.taskdesk. */
 const REQUEST_FILE = 'cua-install-request.json';
 const RESULT_FILE = 'cua-install-result.json';
@@ -306,11 +318,12 @@ const INSTALLS = new Set(['windows', 'mac']);
  * installed one keeps its updates). `skip()`: a reason not to run now (the Mac: the service here is not the app's).
  * `requestDir`: where the welcome tour's install request comes in (the Mac's ~/.taskdesk).
  */
-function createKeeper({ platform, arch = process.arch, env = process.env, stateFile, tmpRoot = os.tmpdir(), fetchImpl = globalThis.fetch, run = runFile, exists = fs.existsSync, read = readText, log = () => {}, onChange = () => {}, now = Date.now, firstAfter = 60_000, every = 3600_000, appsDir = '/Applications', home = os.homedir(), uid = process.getuid?.(), consent = async () => true, skip = async () => null, requestDir = null } = {}) {
+function createKeeper({ platform, arch = process.arch, env = process.env, stateFile, tmpRoot = os.tmpdir(), fetchImpl = globalThis.fetch, run = runFile, exists = fs.existsSync, read = readText, log = () => {}, onChange = () => {}, now = Date.now, firstAfter = 60_000, every = 3600_000, appsDir = '/Applications', home = os.homedir(), uid = process.getuid?.(), consent = async () => true, skip = async () => null, requestDir = null, consentEvery = 0 } = {}) {
   let busy = null;
   let timer = null;
   let first = null;
   let watch = null;
+  let yes = null;
   const readState = () => {
     try {
       return JSON.parse(fs.readFileSync(stateFile, 'utf8')) || {};
@@ -602,6 +615,24 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     return busy;
   }
 
+  // `consentEvery`: while the driver is missing, look this often for the person's yes to computer use (the settings
+  // read only, no network beyond it), so a yes installs within that time instead of at the next hourly check. A failed
+  // install waits for the next day as before (checkNow), so a missing admin right never loops.
+  let asking = false;
+  async function onYes() {
+    if (asking || busy || bin()) return false;
+    asking = true;
+    try {
+      if (!(await consent())) return false;
+      await check();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      asking = false;
+    }
+  }
+
   // The welcome tour's install on the desktop app's service (server/installer.ts) asks the app through two files in
   // ~/.taskdesk instead of running trycua's script: one installer for /Applications/CuaDriver.app, never two at once.
   let lastRequest = 0;
@@ -632,6 +663,7 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
   return {
     check,
     serveRequest,
+    onYes,
     /** The driver's path when it is there (and not turned off), else null. */
     path: bin,
     start() {
@@ -644,14 +676,19 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
         watch = setInterval(() => void serveRequest(), 2000);
         watch.unref?.();
       }
+      if (consentEvery > 0) {
+        yes = setInterval(() => void onYes(), consentEvery);
+        yes.unref?.();
+      }
     },
     stop() {
       clearTimeout(first);
       clearInterval(timer);
       clearInterval(watch);
-      first = timer = watch = null;
+      clearInterval(yes);
+      first = timer = watch = yes = null;
     },
   };
 }
 
-module.exports = { plistVersion, updateBlocked, BLOCKED_WAIT_MS, MIN_AGE_MS, newer, pickRelease, versionOf, parseSums, zipName, checkDownloads, windowsBin, ownRoot, powershellPath, unpackCommand, UNPACK, wanted, due, find, createKeeper, TELEMETRY_OFF, MAC_APP, MAC_REQUIREMENT, macTarName, macTop, checkEntries, macVerifyArgs, linkAction, consented, REQUEST_FILE, RESULT_FILE };
+module.exports = { plistVersion, updateBlocked, BLOCKED_WAIT_MS, MIN_AGE_MS, newer, pickRelease, versionOf, parseSums, zipName, checkDownloads, windowsBin, ownRoot, powershellPath, unpackCommand, UNPACK, wanted, due, find, createKeeper, TELEMETRY_OFF, MAC_APP, MAC_REQUIREMENT, macTarName, macTop, checkEntries, macVerifyArgs, linkAction, consented, parsePermissions, REQUEST_FILE, RESULT_FILE };

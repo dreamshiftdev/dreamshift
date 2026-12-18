@@ -132,6 +132,14 @@ test('Mac: ~/.local/bin/cua-driver is pointed again only when it is a dangling l
   assert.equal(c.linkAction(link, { target: '/Applications/CuaDriver.app.evil/x', targetExists: true, app, paths: P }), 'leave');
 });
 
+test('permissions: Cua Driver\'s two switches from its status JSON', () => {
+  assert.deepEqual(c.parsePermissions('{"accessibility": true, "screen_recording": true, "daemon_running": true}'), { accessibility: true, screenRecording: true });
+  assert.deepEqual(c.parsePermissions('{"accessibility": true, "screen_recording": false}'), { accessibility: true, screenRecording: false });
+  assert.deepEqual(c.parsePermissions('{"accessibility": "yes"}'), { accessibility: false, screenRecording: false }, 'only a real true counts');
+  assert.deepEqual(c.parsePermissions('error: unknown command'), { accessibility: false, screenRecording: false });
+  assert.deepEqual(c.parsePermissions(undefined), { accessibility: false, screenRecording: false });
+});
+
 test('consent: only an explicit yes to computer use', () => {
   assert.equal(c.consented({ features: { computerUse: true } }), true);
   assert.equal(c.consented({ features: { computerUse: false } }), false);
@@ -542,4 +550,20 @@ test('updates once a day to a newer release; TASKDESK_CUA_UPDATE=0 keeps the ins
 test('Linux: nothing is installed', async () => {
   const k = c.createKeeper({ platform: 'linux', env: { PATH: '' }, stateFile: '/nonexistent/x.json', fetchImpl: async () => assert.fail('no network'), run: async () => assert.fail('nothing runs') });
   assert.deepEqual(await k.check(), { did: 'nothing' });
+});
+
+test('onYes: a missing driver is checked as soon as the person says yes, never before, never twice at once', async () => {
+  let yes = false;
+  let checks = 0;
+  let there = false;
+  const k = c.createKeeper({ platform: 'mac', env: {}, stateFile: path.join(os.tmpdir(), `td-cua-yes-${process.pid}.json`), exists: () => there, consent: async () => yes, skip: async () => { checks++; return 'test: stop here'; }, fetchImpl: async () => assert.fail('no network'), run: async () => assert.fail('nothing runs') });
+  assert.equal(await k.onYes(), false, 'no yes: nothing runs');
+  assert.equal(checks, 0);
+  yes = true;
+  const [a, b] = await Promise.all([k.onYes(), k.onYes()]);
+  assert.deepEqual([a, b].sort(), [false, true], 'one check at a time');
+  assert.equal(checks, 1);
+  there = true;
+  assert.equal(await k.onYes(), false, 'installed: nothing to do');
+  assert.equal(checks, 1);
 });

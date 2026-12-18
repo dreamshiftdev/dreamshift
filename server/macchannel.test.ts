@@ -831,3 +831,10 @@ test('renameMac: custom name shows ahead of reported label and survives reconnec
     mc.unpair('ann');
   }
 });
+
+test('a Mac\'s Cua Driver report (hello, stats): its two switches, strict booleans; nothing when it is not there', () => {
+  assert.deepEqual(mc.cuaThereOf({ accessibility: true, screenRecording: true }), { accessibility: true, screenRecording: true });
+  assert.deepEqual(mc.cuaThereOf({ accessibility: true, screenRecording: 'yes' }), { accessibility: true, screenRecording: false });
+  assert.equal(mc.cuaThereOf(undefined), undefined, 'not installed there, or a Mac too old to say');
+  assert.equal(mc.cuaThereOf('ready'), undefined);
+});

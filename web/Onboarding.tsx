@@ -98,7 +98,8 @@ export function Onboarding({
     if (!firstRun) return;
     api.sessionSources().then((r) => setHasSessions(rowsOf(r.sources).length > 0), () => setHasSessions(false));
   }, [firstRun]);
-  const mac = canAllowMac();
+  // The Mac app on a server only with its own Cua Driver calls (an older one leaves the permissions to the setup chat).
+  const mac = canAllowMac(server);
   // What holds for this window (web/setupflow.ts Ctx). The server phase only in the desktop app on its own computer
   // (not a server). ⌘K › Welcome tour: the computer-use question and the three things only.
   // The tour from the menu needs nothing of the setup info: it starts at once, also while /api/setup is slow or fails.
@@ -344,7 +345,7 @@ export function Onboarding({
     if (!ctx || !firstRun) return null;
     const steps = ['hello', 'use', 'model', 'github'];
     if (ctx.computer) steps.push('computer');
-    if (ctx.mac && !server) steps.push('access');
+    if (ctx.mac) steps.push('access');
     steps.push('intro');
     return steps;
   }, [ctx, firstRun, server]);
@@ -631,7 +632,7 @@ export function Onboarding({
 
       {at === 'access' && (
         <WizardScreen id={at} mascot={say} title={tr('Allow two macOS permissions')} lede={tr('macOS asks for two permissions for Cua Driver, the helper agents use for apps. Press Allow: a window walks you through both, and the tick turns on by itself.')} foot={foot}>
-          <AllowMac only="computer" />
+          <AllowMac only="computer" onServer={server} />
         </WizardScreen>
       )}
 

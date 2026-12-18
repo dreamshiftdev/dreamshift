@@ -70,6 +70,11 @@ const calls = {
   // The first-start permissions screen: Dreamshift's own macOS permissions, and ask for one (prompt or System Settings pane).
   permissions: () => ipcRenderer.invoke('permissions:status'),
   askPermission: (kind) => ipcRenderer.invoke('permissions:ask', String(kind)),
+  // Cua Driver on this computer for that screen when the service is a server: its state, its install now, its own guide.
+  // On every platform; only a Mac answers (its two switches are macOS privacy permissions), the others answer null.
+  cuaStatus: () => ipcRenderer.invoke('cua:status'),
+  cuaInstall: () => ipcRenderer.invoke('cua:install'),
+  cuaGrant: () => ipcRenderer.invoke('cua:grant'),
   // Update Now (⇧U, ⌘K): the newest Dreamshift for this computer. Answers 'restarting', 'downloading', 'latest', 'error',
   // 'off' (Windows, Linux), 'notice' (a Linux .deb/.rpm: it opened the download) or true/false (Mac). The Mac runs its
   // update job; Windows and the Linux AppImage update themselves from GitHub Releases (updater.cjs).

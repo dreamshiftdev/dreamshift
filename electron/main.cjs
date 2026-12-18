@@ -603,6 +603,52 @@ ipcMain.handle('permissions:ask', async (e, kind) => {
   return true;
 });
 
+// The welcome tour's permissions screen in the Mac app on a server (web/AllowMac.tsx): Cua Driver's state on this Mac,
+// its install now and its own permission guide. The service on a server is not the person's Mac, so the screen asks
+// the app here; on a Mac's own service it asks the service (GET /api/mac-permissions, POST /api/install). Reading the
+// status runs only an installed driver (read-only, never prompts); the install is the keeper's own (startCuaOnMac),
+// started by the person's click on the screen, never a second installer.
+let cuaInstall = null; // { state: 'running' | 'done' | 'failed', error? }
+ipcMain.handle('cua:status', async (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!MAC) return null;
+  const bin = cuaDriverBin();
+  const extra = { install: cuaInstall?.state ?? null, ...(cuaInstall?.error ? { error: cuaInstall.error } : {}), canInstall: !!cua };
+  if (!bin) return { installed: false, accessibility: false, screenRecording: false, ...extra };
+  const out = await new Promise((resolve) => execFile(bin, ['permissions', 'status', '--json'], { timeout: 15_000, env: { ...process.env, ...cuaDriver.TELEMETRY_OFF } }, (_err, stdout) => resolve(String(stdout ?? ''))));
+  return { installed: true, ...cuaDriver.parsePermissions(out), ...extra };
+});
+ipcMain.handle('cua:install', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!MAC) return null;
+  if (cuaDriverBin()) return 'present';
+  if (!cua) return 'unavailable';
+  if (cuaInstall?.state === 'running') return 'running';
+  cuaInstall = { state: 'running' };
+  cua.check({ request: true }).then(
+    (r) => {
+      const ok = r?.did !== 'failed' && !!cuaDriverBin();
+      cuaInstall = ok ? { state: 'done' } : { state: 'failed', error: String(r?.error || r?.skipped || 'Cua Driver did not install.').slice(0, 300) };
+    },
+    (err) => {
+      cuaInstall = { state: 'failed', error: String(err?.message || err).slice(0, 300) };
+    },
+  );
+  return 'running';
+});
+// Cua Driver's own guide window for its two switches: the fallback when the drag helper (permissions:ask 'cua') cannot run.
+ipcMain.handle('cua:grant', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const bin = MAC ? cuaDriverBin() : null;
+  if (!bin) return false;
+  try {
+    spawn(bin, ['permissions', 'grant'], { detached: true, stdio: 'ignore', env: { ...process.env, ...cuaDriver.TELEMETRY_OFF } }).unref();
+    return true;
+  } catch {
+    return false;
+  }
+});
+
 // Settings › Environments › Connection › Add server… (also File › Server › Add Server…): the start page with Cancel; a server
 // it connects to joins the saved ones and becomes the current one.
 ipcMain.handle('server:change', (e) => {
@@ -1941,6 +1987,9 @@ function startCuaOnMac() {
     requestDir: homeDataDir(),
     log: (...a) => console.log('[cua]', ...a),
     consent: async () => cuaDriver.consented(await settingsAt(LOCAL_URL)) || (!SELF_SERVICE && cuaDriver.consented(await settingsAt(URL, meshHeaders()))),
+    // A yes to computer use (Settings, the setup chat, the tour) installs a missing driver within half a minute, not at
+    // the next hourly check.
+    consentEvery: 30_000,
     // A service here that is not the app's (a checkout, a service run by hand) has its own installer.
     skip: async () => {
       try {
@@ -1969,6 +2018,7 @@ function startComputer() {
     // Like the Mac: a missing Cua Driver is installed only after the person's yes to computer use (the server's tour,
     // Settings › Your computer › Computer use), never unasked; an installed one is kept current.
     consent: async () => cuaDriver.consented(await settingsAt(URL, meshHeaders())),
+    consentEvery: 30_000,
     onChange: () => computer?.refresh(),
   });
   cua.start();

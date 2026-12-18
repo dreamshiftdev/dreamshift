@@ -584,6 +584,7 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Opening the permission guide…": "Anleitung für die Berechtigungen wird geöffnet…",
   "Another installation is running. Try again when it finishes.": "Eine andere Installation läuft. Versuche es danach erneut.",
   "Could not start the Cua Driver install. Try again.": "Die Installation von Cua Driver konnte nicht gestartet werden. Versuche es erneut.",
+  "This Dreamshift app cannot install Cua Driver. The setup chat helps you install it.": "Diese Dreamshift-App kann Cua Driver nicht installieren. Der Einrichtungs-Chat hilft dir dabei.",
   "Could not turn on computer use. Try again.": "Die Computernutzung konnte nicht aktiviert werden. Versuche es erneut.",
   "Could not open the permission guide. Try again.": "Die Anleitung für die Berechtigungen konnte nicht geöffnet werden. Versuche es erneut.",
   "Cua Driver did not install. Check your internet connection and try again.": "Cua Driver wurde nicht installiert. Prüfe deine Internetverbindung und versuche es erneut.",
@@ -711,6 +712,7 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Needs your computer: connect it to this server with the desktop app": "Braucht deinen Computer: Verbinde ihn mit der Desktop-App mit diesem Server",
   "Ready on your computer": "Bereit auf deinem Computer",
   "Install and allow it on your computer": "Auf deinem Computer installieren und erlauben",
+  "Allow Accessibility and Screen Recording for Cua Driver on your computer": "Auf deinem Computer Bedienungshilfen und Bildschirmaufnahme für Cua Driver erlauben",
   "Agents can also finish work in desktop apps, not only on websites. They click and type in the background with Cua Driver, so you keep your mouse and keyboard. If needed, the setup chat helps you install Cua Driver and grant permissions.": "Agenten können Arbeit auch in Desktop-Apps erledigen, nicht nur auf Websites. Sie klicken und tippen mit Cua Driver im Hintergrund, Maus und Tastatur bleiben bei dir. Bei Bedarf hilft dir der Einrichtungs-Chat, Cua Driver zu installieren und Berechtigungen zu erteilen.",
   // Bring in chats (web/ImportSessions.tsx)
   "Bring in chats": "Chats übernehmen",
