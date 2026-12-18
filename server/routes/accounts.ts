@@ -59,6 +59,7 @@ import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { dropModels, setLocalKey, storeKeyFor } from '../providers.ts';
 import { openTerminal, terminalOutput, writeTerminal } from '../terminal.ts';
 import { PASTE_CODE, providerSignInOf } from '../providersignin.ts';
+import { cancelCodexLogin, getCodexLogin, startCodexLogin, submitCodexCallback } from '../codexlogin.ts';
 import { autoStart, autoSwitchOf, defaultProvider, invalidateClaudeLogin, providersInOrder, subscriptionOf, subscriptionsFor, subscriptionsShown, switchModes } from '../modelready.ts';
 import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
@@ -68,6 +69,19 @@ import { exchangeOpenRouterCode, openRouterLogin, takeOpenRouterLogin } from '..
 import { signinReturnOrigin, startLink } from '../signinreturn.ts';
 
 const mp = () => isServer() && isMultiplayer();
+/** True only when the browser is on the same computer as this local (non-server-mode) service, with no proxy hops. */
+const isLocalDirect = (req: http.IncomingMessage): boolean => {
+  if (isServer()) return false;
+  const addr = req.socket?.remoteAddress ?? '';
+  const host = String(req.headers.host ?? '');
+  return (
+    !req.headers['x-forwarded-for'] &&
+    !req.headers['x-forwarded-host'] &&
+    !req.headers['forwarded'] &&
+    (addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1') &&
+    /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)
+  );
+};
 /** The provider list is one file for everyone (providers.json): on a shared server only an admin, as a person (not
  * their agent), adds, edits or removes a provider, since its address and key name decide where every person's prompts
  * and keys go. Keys and sign-ins stay each person's own. */
@@ -642,6 +656,46 @@ export function register(router: Router) {
         if (!PASTE_CODE.test(code)) return json(res, 400, { error: 'Paste the code from the sign-in page.' });
         if (!writeTerminal(parts[4], `${code}\r`)) return json(res, 409, { error: 'The sign-in has ended. Start it again.' });
         return json(res, 200, { ok: true });
+      }
+      return false;
+    }
+    // Codex browser sign-in through `codex app-server` (`account/login/start { type: "chatgpt" }`, codexlogin.ts):
+    // works without enabling device-code sign-in in ChatGPT settings. Desktop app catches the loopback redirect;
+    // remote browsers/phones paste the redirected URL and the server forwards it to Codex's local listener.
+    if (parts[1] === 'providers' && parts[2] && parts[3] === 'codex-login') {
+      if (DEMO) return json(res, 403, { error: 'Not available in demo mode.' });
+      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'The sign-in is the person’s own.' });
+      if (isMultiplayer() && (ctx.actor.kind !== 'person' || !ctx.person)) return json(res, 403, { error: 'Only a signed-in person can sign in to a provider.' });
+      const p = listProviders().find((x) => x.id === parts[2]);
+      if (!p || p.kind !== 'codex') return json(res, 404, { error: 'No such Codex provider.' });
+      res.setHeader('cache-control', 'no-store');
+      const person = ctx.person ?? null;
+      const localLoopback = isLocalDirect(req);
+      try {
+        if (parts.length === 4 && method === 'POST') {
+          if (person) providerShares.forget(p.id, person);
+          duplicateNotices.delete(loginKey(person, p.id));
+          recentLogins.set(loginKey(person, p.id), Date.now());
+          const flow = await startCodexLogin({
+            provider: p,
+            person,
+            onSuccess: () => completedLogin(p, person),
+          });
+          return json(res, 200, { ...flow, localLoopback });
+        }
+        if (parts.length === 5 && method === 'GET') {
+          return json(res, 200, { ...getCodexLogin(parts[4], p.id, person), localLoopback });
+        }
+        if (parts.length === 6 && parts[5] === 'callback' && method === 'POST') {
+          const urlStr = String((await readBody(req)).url ?? '');
+          return json(res, 200, { ...(await submitCodexCallback(parts[4], p.id, person, urlStr)), localLoopback });
+        }
+        if (parts.length === 6 && parts[5] === 'cancel' && method === 'POST') {
+          return json(res, 200, { ...cancelCodexLogin(parts[4], p.id, person), localLoopback });
+        }
+      } catch (e) {
+        const msg = (e as Error).message;
+        return json(res, msg === 'No such sign-in.' ? 404 : 400, { error: msg });
       }
       return false;
     }

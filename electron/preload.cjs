@@ -183,7 +183,7 @@ const calls = {
   },
   // One-click AI provider sign-in (Claude, Codex, Antigravity): loopback listener on this computer hands the callback
   // URL back to the renderer, which completes the sign-in through the server's authenticated API.
-  loopbackOAuthStart: (provider) => ipcRenderer.invoke('loopback-oauth:start', String(provider)),
+  loopbackOAuthStart: (provider, port) => ipcRenderer.invoke('loopback-oauth:start', String(provider), port),
   loopbackOAuthExpect: (url) => ipcRenderer.invoke('loopback-oauth:expect', String(url)),
   loopbackOAuthReply: (reqId, result) => ipcRenderer.invoke('loopback-oauth:reply', String(reqId), result),
   loopbackOAuthCancel: () => ipcRenderer.invoke('loopback-oauth:cancel'),

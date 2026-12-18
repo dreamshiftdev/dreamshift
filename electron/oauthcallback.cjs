@@ -40,7 +40,7 @@ function stateOf(authorizeUrl) {
  * Only Host 127.0.0.1:<port> (and localhost:<port> when host='localhost') (DNS rebinding), GET <path> with that state
  * and a code or an error. port: try this one first, else any free one.
  */
-function listen({ connector, label, okText, finish, done, waitMs = WAIT_MS, port: wanted = 0, path: cbPath = CALLBACK_PATH, host = '127.0.0.1' }) {
+function listen({ connector, label, okText, finish, done, waitMs = WAIT_MS, port: wanted = 0, exactPort = false, path: cbPath = CALLBACK_PATH, host = '127.0.0.1' }) {
   if (!CONNECTOR_NAME.test(String(connector || ''))) return Promise.reject(new Error('No such connector.'));
   if (typeof cbPath !== 'string' || !/^\/[A-Za-z0-9/_-]{1,64}$/.test(cbPath)) return Promise.reject(new Error('Invalid callback path.'));
   if (host !== '127.0.0.1' && host !== 'localhost') return Promise.reject(new Error('Invalid callback host.'));
@@ -112,10 +112,15 @@ function listen({ connector, label, okText, finish, done, waitMs = WAIT_MS, port
       resolve({ redirect: `http://${host}:${port}${cbPath}`, port, expect: (state) => (expected = state ? String(state) : null), close });
     });
     const tryPort = (p) => {
-      srv.once('error', (err) => (p ? tryPort(0) : reject(err)));
+      srv.once('error', (err) => (p && !exactPort ? tryPort(0) : reject(err)));
       srv.listen(p, '127.0.0.1');
     };
-    tryPort(Number.isInteger(wanted) && wanted >= 1024 && wanted <= 65535 ? wanted : 0);
+    const validPort = Number.isInteger(wanted) && wanted >= 1024 && wanted <= 65535;
+    if (exactPort && !validPort) {
+      reject(new Error('Invalid loopback port'));
+      return;
+    }
+    tryPort(validPort ? wanted : 0);
   });
 }
 

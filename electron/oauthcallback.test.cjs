@@ -112,4 +112,12 @@ test('custom loopback host=localhost and path=/callback accepts localhost and 12
   } finally {
     w.close();
   }
+  // exactPort rejects instead of silently binding another port when busy or invalid.
+  await assert.rejects(listen({ connector: 'codex', path: '/auth/callback', host: 'localhost', port: 80, exactPort: true, finish: async () => ({ ok: true }) }), /Invalid loopback port/);
+  const hold = await listen({ connector: 'codex', path: '/auth/callback', host: 'localhost', finish: async () => ({ ok: true }) });
+  try {
+    await assert.rejects(listen({ connector: 'codex', path: '/auth/callback', host: 'localhost', port: hold.port, exactPort: true, finish: async () => ({ ok: true }) }));
+  } finally {
+    hold.close();
+  }
 });

@@ -129,6 +129,9 @@ export const UNDO_TABLE: Record<string, Entry> = {
   providerKey: { what: () => t("Saved a provider key"), why: SECRET },
   setProviderKey: { what: () => t("Saved a provider key"), why: SECRET },
   providerLogin: { what: () => t("Signed in to a provider"), why: SECRET },
+  codexLoginStart: { what: () => t("Signed in to a provider"), why: SECRET },
+  codexLoginCallback: { what: () => t("Sent the sign-in code"), why: SECRET },
+  codexLoginCancel: { what: () => t("Cancelled ChatGPT sign-in"), why: () => t("Change it again in Models.") },
   // Claude accounts
   loginAccount: { what: () => t("Signed in to Claude"), why: SECRET },
   addAccount: { what: () => t("Added a Claude account"), why: SECRET },

@@ -79,6 +79,7 @@ export const ES_UNDO: Record<string, string> = {
   "Opened a sign-in page on your computer": "Página de inicio de sesión abierta en tu ordenador",
   "Close the page there; nothing was signed in yet.": "Cierra la página allí; aún no se ha iniciado sesión.",
   "Sent the sign-in code": "Código de inicio de sesión enviado",
+  "Cancelled ChatGPT sign-in": "Inicio de sesión de ChatGPT cancelado",
   "Cancelled the Claude key on your computer": "Clave de Claude cancelada en tu ordenador",
   "Start it again on the AI account screen.": "Iníciala de nuevo en la pantalla de Cuenta de IA.",
   "Removed a Claude account": "Cuenta de Claude eliminada",

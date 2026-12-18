@@ -531,44 +531,56 @@ const stopLoopbackWait = () => {
   for (const [, p] of loopbackPending) p({ ok: false, error: 'Sign-in cancelled.' });
   loopbackPending.clear();
 };
-ipcMain.handle('loopback-oauth:start', async (e, raw) => {
+ipcMain.handle('loopback-oauth:start', async (e, raw, rawPort) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
   const provider = String(raw || '');
   const spec = Object.hasOwn(LOOPBACK_PROVIDERS, provider) ? LOOPBACK_PROVIDERS[provider] : null;
   if (!spec) return null;
+  let reqPort = null;
+  if (rawPort !== undefined) {
+    if (typeof rawPort !== 'number' || !Number.isInteger(rawPort) || rawPort < 1024 || rawPort > 65535) return null;
+    reqPort = rawPort;
+  }
   stopLoopbackWait();
   const seq = loopbackSeq;
   const sender = e.sender;
-  const w = await oauthListen.listen({
-    connector: provider,
-    label: spec.label,
-    okText: spec.okText,
-    path: spec.path,
-    host: spec.host,
-    port: spec.port,
-    finish: (url) =>
-      new Promise((resolve) => {
-        if (sender.isDestroyed() || !sameOrigin(sender.getURL())) return resolve({ ok: false, error: 'Dreamshift window closed.' });
-        const reqId = `lb-${++loopbackReqSeq}`;
-        const timer = setTimeout(() => {
-          loopbackPending.delete(reqId);
-          resolve({ ok: false, error: 'The sign-in took too long to finish.' });
-        }, 60_000);
-        timer.unref?.();
-        loopbackPending.set(reqId, (r) => {
-          clearTimeout(timer);
-          loopbackPending.delete(reqId);
-          resolve(r);
-        });
-        sender.send('loopback-oauth:callback', { reqId, provider, url });
-      }),
-    done: () => {
-      if (loopbackWait === w) loopbackWait = null;
-      if (!win || win.isDestroyed()) return;
-      if (win.isMinimized()) win.restore();
-      win.show();
-    },
-  });
+  let w;
+  try {
+    w = await oauthListen.listen({
+      connector: provider,
+      label: spec.label,
+      okText: spec.okText,
+      path: spec.path,
+      host: spec.host,
+      port: reqPort ?? spec.port,
+      // When the provider's CLI already chose the port (Codex), bind that exact port or return null for paste fallback.
+      exactPort: reqPort !== null || provider === 'codex',
+      finish: (url) =>
+        new Promise((resolve) => {
+          if (sender.isDestroyed() || !sameOrigin(sender.getURL())) return resolve({ ok: false, error: 'Dreamshift window closed.' });
+          const reqId = `lb-${++loopbackReqSeq}`;
+          const timer = setTimeout(() => {
+            loopbackPending.delete(reqId);
+            resolve({ ok: false, error: 'The sign-in took too long to finish.' });
+          }, 60_000);
+          timer.unref?.();
+          loopbackPending.set(reqId, (r) => {
+            clearTimeout(timer);
+            loopbackPending.delete(reqId);
+            resolve(r);
+          });
+          sender.send('loopback-oauth:callback', { reqId, provider, url });
+        }),
+      done: () => {
+        if (loopbackWait === w) loopbackWait = null;
+        if (!win || win.isDestroyed()) return;
+        if (win.isMinimized()) win.restore();
+        win.show();
+      },
+    });
+  } catch {
+    return null;
+  }
   if (seq !== loopbackSeq) {
     w.close();
     return null;

@@ -79,6 +79,7 @@ export const FR_UNDO: Record<string, string> = {
   "Opened a sign-in page on your computer": "Page de connexion ouverte sur votre ordinateur",
   "Close the page there; nothing was signed in yet.": "Fermez la page là-bas ; rien n’a encore été connecté.",
   "Sent the sign-in code": "Code de connexion envoyé",
+  "Cancelled ChatGPT sign-in": "Connexion à ChatGPT annulée",
   "Cancelled the Claude key on your computer": "Création de la clé Claude annulée sur votre ordinateur",
   "Start it again on the AI account screen.": "Relancez-la depuis l’écran Compte IA.",
   "Removed a Claude account": "Compte Claude supprimé",

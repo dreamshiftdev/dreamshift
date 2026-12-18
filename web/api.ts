@@ -925,6 +925,10 @@ const rawApi = {
   setProviderKey: (id: string, value: string) => call<ProviderStatus>('POST', `/api/providers/${id}/key`, { value }),
   authorizeOpenRouter: (id: string) => call<{ url: string }>('POST', `/api/providers/${id}/authorize`, {}),
   providerLogin: (id: string, method?: string) => call<{ terminalId: string }>('POST', `/api/providers/${id}/login`, method ? { method } : {}),
+  codexLoginStart: (id: string) => call<CodexLoginFlow>('POST', `/api/providers/${encodeURIComponent(id)}/codex-login`, {}),
+  codexLoginStatus: (id: string, flowId: string) => call<CodexLoginFlow>('GET', `/api/providers/${encodeURIComponent(id)}/codex-login/${encodeURIComponent(flowId)}`),
+  codexLoginCallback: (id: string, flowId: string, url: string) => call<CodexLoginFlow>('POST', `/api/providers/${encodeURIComponent(id)}/codex-login/${encodeURIComponent(flowId)}/callback`, { url }),
+  codexLoginCancel: (id: string, flowId: string) => call<CodexLoginFlow>('POST', `/api/providers/${encodeURIComponent(id)}/codex-login/${encodeURIComponent(flowId)}/cancel`, {}),
   use: (provider: string, model: string) => call<{ ok: boolean; use: Use; resumed: number }>('POST', '/api/use', { provider, model }),
   setModel: (id: string, provider: string, model: string) => call('POST', `/api/tasks/${id}/model`, { provider, model }),
   /** The task's context window (⇧K): `full` = the model's 1M (compacts only near it), `default` = 400k. From the next turn. */
@@ -1622,6 +1626,7 @@ export type TeamAccount = Account & {
   tasks: { id: string; title: string; owner: string | null }[];
 };
 export type AddFlow = { id: string; state: 'starting' | 'url' | 'code-sent' | 'done' | 'failed' | 'cancelled'; url: string | null; message: string; startedBy: string; accountId: string | null; startedAt: number; loopback?: boolean };
+export type CodexLoginFlow = { id: string; providerId: string; state: 'starting' | 'url' | 'done' | 'failed' | 'cancelled'; url: string | null; loopbackPort: number | null; localLoopback?: boolean; message: string; startedBy: string | null; startedAt: number };
 
 export type BrowserStatus = {
   enabled: boolean;
