@@ -422,7 +422,8 @@ export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' 
   const list = loadSaved();
   const i = list.findIndex((p) => p.id === id);
   if (i < 0) throw new Error('Unknown provider.');
-  const next: Provider = { ...list[i], ...(patch.name !== undefined ? { name: String(patch.name).trim().slice(0, 40) || list[i].name } : {}), ...(patch.models ? { models: patch.models } : {}) };
+  // clip, not slice: a rename never leaves half an emoji (the same limit as addProvider).
+  const next: Provider = { ...list[i], ...(patch.name !== undefined ? { name: clip(String(patch.name).trim(), 40) || list[i].name } : {}), ...(patch.models ? { models: patch.models } : {}) };
   if (patch.loop !== undefined) {
     if (patch.loop && !LOOP_KINDS.has(next.kind)) throw new Error(`${next.name} cannot run on Dreamshift's own agent loop.`);
     if (patch.loop) next.loop = true;
