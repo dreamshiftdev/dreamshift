@@ -14,6 +14,16 @@ test("emphasis marks still go", () => {
   assert.equal(headline("\n\n> _Shipped_ it!"), "Shipped it!");
 });
 
+test("a Markdown link reads as its text", () => {
+  assert.equal(plainLine("Merge [the PR](https://example.com/pull/1) now?"), "Merge the PR now?");
+  assert.equal(noMarks("See [the docs](https://example.com/a_b) here"), "See the docs here");
+  // Inline code keeps its signs, a link inside it too.
+  assert.equal(noMarks("Run `[code](x)` first"), "Run [code](x) first");
+  // Not a link: brackets alone stay.
+  assert.equal(noMarks("See [image #1] and [notes]"), "See [image #1] and [notes]");
+  assert.equal(headline("Shipped [the fix](https://example.com/1). More."), "Shipped the fix.");
+});
+
 test("a numbered list ahead of the first sentence is not the sentence", () => {
   assert.equal(headline("1. Fixed the login bug.\n2. Added tests."), "Fixed the login bug.");
   assert.equal(headline("- 2. step one done. Then more."), "step one done.");
