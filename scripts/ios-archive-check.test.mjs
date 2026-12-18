@@ -5,8 +5,9 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const SCRIPT = new URL('./ios-archive-check.sh', import.meta.url).pathname
+const SCRIPT = fileURLToPath(new URL('./ios-archive-check.sh', import.meta.url))
 const BUNDLE = 'dev.example.app'
 
 const xml = body => `<?xml version="1.0" encoding="UTF-8"?>
