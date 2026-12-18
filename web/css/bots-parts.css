@@ -1691,11 +1691,6 @@
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
-.bento-hire-team-pills {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
 .bento-hire-tpl-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

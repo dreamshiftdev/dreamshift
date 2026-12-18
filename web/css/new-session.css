@@ -2,9 +2,8 @@
 /* New task view like Claude Code's start screen: a title top left, then one centered column (title, folder chips, composer, starters). */
 .new.ns { flex-direction: column; align-items: stretch; justify-content: flex-start; padding: 0 28px 16px; }
 .ns-head { padding: 14px 0 0; font-size: var(--fs-sm); color: var(--ink-muted); }
-/* One centered column, like Claude Code's start screen: a title, the folder chips (recent first), the composer, and the
-   starters (Hire a Bot) as small chips below it. */
-.ns-center { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; padding: 24px 0 8vh; }
+/* Top-aligned column so switching between New task and New bot keeps the top switch fixed in place. */
+.ns-center { flex: 1 0 auto; display: flex; align-items: flex-start; justify-content: center; padding: clamp(24px, 10vh, 104px) 0 48px; }
 .ns-stack { width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 12px; }
 .ns-title { margin: 0 0 4px; text-align: center; font-size: var(--fs-xl, 22px); font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
 .ns-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
