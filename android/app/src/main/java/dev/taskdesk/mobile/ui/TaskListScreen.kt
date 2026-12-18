@@ -414,7 +414,7 @@ fun TaskListScreen(
             val found = { t: TaskItem -> dev.taskdesk.mobile.SearchMatch.matchesTerms(listOf(t.title, t.cwd), terms) }
             val rows = listFor(shown, segment, workingChip = workingChip, smartOrder = smartOrder, botsOn = botsOn, viewer = viewer).filter { it.second.id !in hidden && found(it.second) }
             val pinWho = viewer.person ?: ""
-            val sections = sectionsWithPins(rows, shown.filter { it.id !in hidden && found(it) }, segment, pinWho)
+            val sections = sectionsWithPins(rows, tasks.filter { it.id !in hidden && found(it) }, segment, pinWho)
             // Sorted by projects (web/projects.ts): Pinned stays on top, the other rows go under their project's heading.
             val byProject = pick == null && dev.taskdesk.mobile.Projects.showsProjects(projects)
             // Handovers offered to me and Pinned stay on top; the other rows go under their projects.

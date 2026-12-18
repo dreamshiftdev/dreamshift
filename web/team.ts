@@ -43,6 +43,13 @@ export function isMine(t: Pick<Task, 'owner'>): boolean {
   return t.owner ? t.owner === me.person : me.admin === true;
 }
 
+/** Whether a sidebar row shows its owner's avatar: everyone's when viewing Everyone (except own Bots in Bots view),
+ *  and always a teammate's chat (e.g. a pinned chat of a teammate while filtered to Mine). */
+export function showRowOwner(t: Pick<Task, 'owner'>, who: Who, botsMode = false): boolean {
+  if (!me.multiplayer || !t.owner) return false;
+  return (who === 'all' && !botsMode) || !isMine(t);
+}
+
 /** Things only the owner of a task may do (server/authz.ts). Reply, answer, next step, stop and resume are shared. */
 export type OwnerAction = 'archive' | 'unarchive' | 'delete' | 'rename' | 'remind' | 'schedule' | 'model' | 'place' | 'command' | 'terminal' | 'open-claude' | 'browser';
 

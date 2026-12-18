@@ -102,7 +102,7 @@ import { giveSideInput, setSideRoot, sideOwns } from "./chatowner.ts";
 import { SideTabs } from "./SideTabs.tsx";
 import { Peek } from "./Peek.tsx";
 import { RESYNC_MS, loadRetryMs, mergeLoaded, mergeSome } from "./tasksync.ts";
-import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
+import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, showRowOwner, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { HANDOVER_EVENT, OFFER_HEAD, handoverShown, offeredToMe, withOffers } from "./takeover.ts";
 import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
@@ -3396,7 +3396,8 @@ export function App() {
     const fromStats = botPool.map((b) => byId.get(b.id)).filter((x): x is Task => !!x && !x.channel);
     const seen = new Set(fromStats.map((t) => t.id));
     // A Bot the live list does not have yet (just hired or unarchived); an archived one there is an ended Bot (archivedBots).
-    const extra = filterTasks(tasks, who).filter((t) => !!t.bot && !t.channel && t.status !== "archived" && !seen.has(t.id));
+    // Pinned Bots stay visible regardless of the Mine / Everyone filter.
+    const extra = tasks.filter((t) => !!t.bot && !t.channel && t.status !== "archived" && !seen.has(t.id) && (isPinned(t, pinWho()) || filterTasks([t], who).length > 0));
     return [...fromStats, ...extra];
   }, [botPool, tasks, who]);
   // Dreamshift's fixed Bots (the Personal Assistant, the Inbox manager): their chats are not in the lists (`tasks`), so the
@@ -3632,12 +3633,15 @@ export function App() {
   // at the bottom of the sidebar (`SideDrawers`).
   const listTab: View = phone ? tab : tab === "working" && workingTab ? "working" : "input";
   const list = useMemo(() => {
-    // Pinned tasks (web/pins.ts, I) head every list but Archive, whatever list they are in.
+    // Pinned tasks (web/pins.ts, I) head every list but Archive, whatever list or filter they are in.
     const tab = listTab;
     const rows = tab === "input" && !workingTab ? [...byTab.input, ...byTab.working] : byTab[tab];
     const every = [...byTab.input, ...byTab.working, ...byTab.workflows, ...byTab.reminders];
+    const q = query.trim();
+    const pr = q ? prQuery(q.toLowerCase()) : null;
+    const pinPool = q ? tasks.filter((t) => taskMatches(t, query) || (!!pr && hasPr(t.prs, pr))) : tasks;
     // A handover offered to me waits on top of every list, above the pins (web/takeover.ts).
-    const base = withOffers(withPins(rows, every, tab === "archived", pinWho()), every, tab === "archived", myId());
+    const base = withOffers(withPins(rows, pinPool, tab === "archived", pinWho()), every, tab === "archived", myId());
     // A search shows only its matches: the open task does not keep a row there.
     // A task the person just decided on (now in Working, Archive or Later) stays open in the chat, without a row here.
     // The WhatsApp chat opens from Bots only: it never gets a row.
@@ -8526,9 +8530,9 @@ export function App() {
               );
             })()}
           </span>
-          {mp && who === "all" && t.owner && (!botsMode || theirs) && (
+          {showRowOwner(t, who, botsMode) && (
             <span className="srow-col srow-own">
-              <Avatar person={t.owner} size={18} title={theirs ? personName(t.owner) : tr("You")} />
+              <Avatar person={t.owner!} size={18} title={theirs ? personName(t.owner) : tr("You")} />
             </span>
           )}
           {((t.bot && anyTimerRow) || (t.busy && t.turnStartedAt && !t.placeWait)) && <span className="srow-col srow-tm">{t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}</span>}
