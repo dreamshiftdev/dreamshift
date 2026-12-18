@@ -6,6 +6,7 @@
 // runs in (asPerson); outside any person's scope it is the server's own settings.json. The name is the person's name
 // from people.json.
 import { sidebarOf } from '../web/sidesort.ts';
+import { clip } from '../web/imagerefs.ts';
 import type { Sidebar } from '../web/api.ts';
 import { AGENT_TODOS, agentTodosOf, doneWindowOf, todoStyleOf, type AgentTodos, type DoneWindow, type TodoStyle } from '../web/issues.ts';
 export { AGENT_TODOS, agentTodosOf, type AgentTodos };
@@ -232,7 +233,8 @@ export function saveSettings(patch: Partial<Settings>, person: string | null = c
   // Choosing Preferred AI model (Automatic or a specific model) ends any temporary manual account override; changing
   // fallback order or auto/ask modes for later leaves the active override intact until its limit.
   if (patch.preferredAccount === undefined && patch.use !== undefined) next.preferredAccount = null;
-  next.name = (person && getPerson(person)?.name) || String(next.name ?? '').trim().slice(0, 40) || guessName();
+  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+  next.name = (person && getPerson(person)?.name) || clip(String(next.name ?? '').trim(), 40) || guessName();
   const file = fileOf(person);
   // Keep what other modules keep in the same file (serveraccounts.ts: a person's accountOrder).
   let raw: Record<string, unknown> = {};
