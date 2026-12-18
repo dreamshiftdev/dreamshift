@@ -300,6 +300,39 @@ le_fallback() {
   le_other_name "$host" "$ip"
 }
 
+# ufw_shadow_rules [TARGETS]: prints catch-all iptables INPUT rules targeting TARGETS (default: REJECT|DROP) that sit
+# ahead of ufw-before-input and therefore shadow ufw. Returns 0 if at least one is found, 1 otherwise.
+ufw_shadow_rules() {
+  local targets="${1:-REJECT|DROP}" re="" rules="" line="" found=1
+  re="^-A INPUT -j (${targets})( --reject-with [a-z0-9-]+)?$"
+  have iptables || return 1
+  rules="$(iptables -S INPUT 2>/dev/null)" || return 1
+  printf '%s\n' "$rules" | grep -qxF -- '-A INPUT -j ufw-before-input' || return 1
+  while IFS= read -r line; do
+    [ "$line" = '-A INPUT -j ufw-before-input' ] && break
+    if [[ $line =~ $re ]]; then
+      printf '%s\n' "$line"
+      found=0
+    fi
+  done <<<"$rules"
+  return "$found"
+}
+
+# ufw_clear_shadow_reject: removes catch-all iptables INPUT REJECT rules sitting ahead of ufw-before-input (e.g.
+# Oracle Cloud Ubuntu's stock /etc/iptables/rules.v4 rule) so ufw's allow rules actually take effect (#5123).
+ufw_clear_shadow_reject() {
+  local shadow="" line=""
+  local -a args=()
+  shadow="$(ufw_shadow_rules REJECT || true)"
+  [ -n "$shadow" ] || return 0
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    read -r -a args <<<"${line#-A }"
+    run iptables -D "${args[@]}"
+    ok "iptables: removed catch-all INPUT rule ahead of ufw ($line)"
+  done <<<"$shadow"
+}
+
 # run CMD...: runs it, or prints it in a dry run.
 run() {
   if dry; then printf '    would run: %s\n' "$*"; return 0; fi
