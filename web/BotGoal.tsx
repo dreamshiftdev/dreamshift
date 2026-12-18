@@ -214,7 +214,8 @@ const hasGoalValue = (goal: Goal) => goal.readings.some((reading) => reading.val
 const BOT_GRAPH_EVENT = "taskdesk:bot-graph";
 
 export function useChatGraph(task: Task) {
-  const available = task.channel ? [] : metrics(task.bot).filter(hasGoalReadings);
+  // Every Bot with goals gets the chart, the fixed ones (Inbox manager, assistant chat) too.
+  const available = metrics(task.bot).filter(hasGoalReadings);
   const preference = `bot-graph:${task.id}`;
   const readChoice = () => {
     try {
