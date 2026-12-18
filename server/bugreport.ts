@@ -185,7 +185,7 @@ export function watchServiceLog() {
     console[level] = (...args: unknown[]) => {
       try {
         const text = args.map((a) => (a instanceof Error ? `${a.name}: ${a.message}\n${a.stack ?? ''}` : typeof a === 'string' ? a : safeJson(a))).join(' ');
-        serviceLines.push({ at: Date.now(), text: mask(text, []).slice(0, 2000) }); // masked before the cut: a cut secret keeps no part
+        serviceLines.push({ at: Date.now(), text: clip(mask(text, []), 2000) }); // masked before the cut: a cut secret keeps no part
         if (serviceLines.length > 300) serviceLines.splice(0, serviceLines.length - 300);
       } catch {
         // never break logging
@@ -410,7 +410,7 @@ export function buildReport(input: BuildInput): Report {
   if (include.errors) {
     // The client's performance lines go after its errors, each marked `perf:` (the schema stays as the receiver knows it).
     const perf = (input.clientPerf ?? []).filter((x) => typeof x === 'string' && x.trim()).slice(-PERF_LINES).map((x) => `perf: ${m(x).slice(0, PERF_LINE_MAX)}`);
-    const client = [...clientErrorsOf(input.person).map(m), ...(input.clientErrors ?? []).filter((x) => typeof x === 'string').slice(-10).map((x) => m(x).slice(0, 2000)), ...perf];
+    const client = [...clientErrorsOf(input.person).map(m), ...(input.clientErrors ?? []).filter((x) => typeof x === 'string').slice(-10).map((x) => clip(m(x), 2000)), ...perf];
     const service = serviceLinesFor(task?.id).map(m);
     if (client.length || service.length) report.errors = { ...(client.length ? { client } : {}), ...(service.length ? { service } : {}) };
   }

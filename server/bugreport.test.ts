@@ -166,6 +166,11 @@ test('buildReport: the phone\'s performance lines go after its errors, marked, o
   assert.equal(off.errors, undefined);
 });
 
+test('buildReport: a long client error is cut at 2,000 without half an emoji', () => {
+  const r = br.buildReport({ person: null, text: 'x', clientErrors: [`${'a'.repeat(1999)}📅tail`] });
+  assert.equal(r.errors?.client?.[0], 'a'.repeat(1999));
+});
+
 test('deliver: sent, refused on 400, kept on anything else', async () => {
   const a = await br.sendReport({ person: null, text: 'one' }, ok());
   assert.equal(a.status, 'sent');
