@@ -471,7 +471,7 @@ export function grepFiles(cwd: string, where: string, pattern: string, glob: str
   let failed = false;
   const fail = (e: unknown) => ((failed = true), console.error((e as Error).message));
   // matchesGlob's wildcards skip a leading dot, rg's do not.
-  const undot = (s: string) => s.replace(/(^|\/)\./g, '$1\uE000');
+  const undot = (s: string) => s.replace(/(^|[\\/])\./g, '$1\uE000');
   const negated = glob.startsWith('!');
   const wanted = glob.slice(negated ? 1 : 0);
   // As rg: a glob without a slash matches the name, one with a slash the path from the chat folder.
