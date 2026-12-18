@@ -504,7 +504,7 @@ export function statsOf(t: Task, events: readonly ChatEvent[] | number, aiCost: 
   const state = budgetState(bot.budget, spent);
   const limitState = aiLimitState(bot.aiLimit, aiUsage);
   // Paused after failed runs (countFailure in runner.ts) is stuck; a routine the person paused by hand is not.
-  const paused = jobs.find((j) => j.paused && (j.failures ?? 0) >= 3);
+  const paused = jobs.find((j) => j.paused && j.pauseReason === 'failures');
   const stuck =
     stuckReason(t)
     ?? (limitState === 'over' ? { why: 'AI usage limit reached', since: t.updatedAt }

@@ -24,11 +24,15 @@ A later run of the same job that ends well marks its open failures fixed. Incogn
 
 ## 2. Repair at once
 
+If you pause a job by hand before its queued repair starts, Dreamshift drops that repair and leaves the job paused.
+Care can resume a paused job only when the scheduler recorded repeated failures as the reason. Jobs saved
+without a pause reason stay paused until explicitly resumed.
+
 At the **first** failure of a scheduled job (any kind but `stuck`, and a turn error only in a scheduled run), Dreamshift
 starts a repair turn in that chat, without a card (`startRepairs`, every 30 s from the timer): the failure, the job's
 cron, gate and prompt, and the instruction to find the cause, fix it within the chat's (or Bot's) level on this machine
 (its folder, scripts, gate and schedule, the person's own installed Dreamshift; never other people's things, production,
-money or messages to others; never a looser limit), run it again, resume a paused job, tell Dreamshift what it found
+money or messages to others; never a looser limit), run it again, resume a job paused after repeated failures, tell Dreamshift what it found
 (`POST /api/care/failures/<id>`) and ask the person only when only they can fix it. It ends like a scheduled run: a
 `Quiet: repaired …` end keeps the chat in Scheduled.
 

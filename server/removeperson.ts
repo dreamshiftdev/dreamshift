@@ -70,9 +70,9 @@ export async function removePerson(id: string, now = Date.now()): Promise<Remove
       stopped++;
     }
     const jobs = t.workflow?.jobs;
-    if (jobs?.some((j) => !j.paused)) {
+    if (jobs?.length) {
       paused += jobs.filter((j) => !j.paused).length;
-      updateTask(t.id, { workflow: { ...t.workflow, jobs: jobs.map((j) => (j.paused ? j : { ...j, paused: now })) } });
+      updateTask(t.id, { workflow: { ...t.workflow, jobs: jobs.map((j) => ({ ...j, paused: j.paused ?? now, pauseReason: 'review' as const })) } });
     }
   }
   const notes: string[] = [];

@@ -278,10 +278,10 @@ test('statsOf: a routine paused by hand is not stuck; one paused after failed ru
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
   const b = bots.botFrom({ name: 'P', job: 'j' }, null, t.id);
   if ('error' in b) throw new Error(b.error);
-  const job = { id: 'p1', cron: '0 9 * * *', prompt: 'x', nextRunAt: Date.now() + 1000, fresh: true, paused: Date.now() };
+  const job = { id: 'p1', cron: '0 9 * * *', prompt: 'x', nextRunAt: Date.now() + 1000, fresh: true, paused: Date.now(), failures: 3, pauseReason: 'manual' as const };
   store.updateTask(t.id, { status: 'input', pending: null, bot: b, workflow: { jobs: [job] } });
   assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck, null);
-  store.updateTask(t.id, { workflow: { jobs: [{ ...job, failures: 3 }] } });
+  store.updateTask(t.id, { workflow: { jobs: [{ ...job, pauseReason: 'failures' }] } });
   assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck?.why, 'paused after failed runs');
 });
 
