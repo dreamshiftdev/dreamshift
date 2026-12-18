@@ -387,7 +387,8 @@ function awakeSetHere(wanted: unknown): { ok: true; awake: { on: boolean; ready:
   if (typeof wanted !== 'boolean') return { ok: false, error: 'on must be true or false' };
   if (process.platform !== 'darwin' && process.platform !== 'linux') return { ok: false, error: 'Keep awake is not supported on this computer.' };
   try {
-    saveSettings(wanted ? { keepAwake: true, awakeServer: true, awakeComputerUse: true } : { awakeServer: false, awakeComputerUse: false });
+    // Only the server part: the Mac's own "while an agent uses apps" switch stays as the person set it there.
+    saveSettings(wanted ? { keepAwake: true, awakeServer: true } : { awakeServer: false });
     awakeSettingChanged();
     awakeLast = null;
     const cur = awakeHere();

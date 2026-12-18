@@ -57,6 +57,7 @@ export function register(router: Router) {
       }
       // Settings › Your computer › Keep awake: whether a paired computer stays awake while this server runs chats or tools there.
       if (parts[2] === 'awake' && parts.length === 3) {
+        if (agent) return json(res, 403, { error: 'Only the person can do this, in Settings › Your computer.' });
         if (typeof body.on !== 'boolean') return json(res, 400, { error: 'on must be true or false' });
         const r = await setAwakeOn(ctx.person, typeof body.mac === 'string' ? body.mac : undefined, body.on);
         return r.ok ? json(res, 200, { ok: true, awake: r.awake, ...macStatus(ctx.person) }) : json(res, r.status, { error: r.error });
