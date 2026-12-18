@@ -107,7 +107,8 @@ export function subscriptionPctFrom(ids: Set<string>, sl: SubLedger, planPct?: P
     const live = planPct?.[k];
     let pct: number;
     if (typeof live === 'number' && Number.isFinite(live) && live >= 0) {
-      const share = o.cost > 0 ? Math.min(1, b.cost / o.cost) : o.tok > 0 ? Math.min(1, b.tok / o.tok) : 0;
+      // Cost when both have one; tokens when the Bot's model has no list price (cost 0) but the owner's rows do.
+      const share = o.cost > 0 && b.cost > 0 ? Math.min(1, b.cost / o.cost) : o.tok > 0 ? Math.min(1, b.tok / o.tok) : 0;
       pct = live * share;
     } else if (b.cost > 0) {
       pct = (b.cost / WEEKLY_SUBSCRIPTION_FALLBACK_USD) * 100;

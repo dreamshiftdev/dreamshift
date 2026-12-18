@@ -461,3 +461,13 @@ test('GET /api/bots: editing a fixed Bot keeps one row', async () => {
   const rows = (await callApi(LOCAL_CTX, 'GET', '/api/bots')).body as { id: string }[];
   assert.equal(rows.filter((b) => b.id === chat.id).length, 1);
 });
+
+test('subscriptionPctFrom: an unpriced Bot still counts its share of the plan by tokens', () => {
+  const owner = new Map([['claude', { cost: 10, tok: 100 }]]);
+  // A Bot whose model has no list price (cost 0) but whose tokens are real: its share comes from the tokens.
+  const unpriced = new Map([['bot1', new Map([['claude', { cost: 0, tok: 90 }]])]]);
+  assert.equal(bots.subscriptionPctFrom(new Set(['bot1']), { owner, byTask: unpriced }, { claude: 50 }), 45);
+  // With a list price, the cost share stays the one used.
+  const priced = new Map([['bot1', new Map([['claude', { cost: 5, tok: 90 }]])]]);
+  assert.equal(bots.subscriptionPctFrom(new Set(['bot1']), { owner, byTask: priced }, { claude: 50 }), 25);
+});
