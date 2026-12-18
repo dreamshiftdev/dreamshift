@@ -5,7 +5,7 @@
 import { setImmediate, setTimeout } from 'node:timers/promises';
 import type { Router } from './router.ts';
 import { json, jsonGz, readBody, route } from './router.ts';
-import { SOURCES, VENDORS, detectPlan, feeRows, loadPicks, planPrices, savePick, type FeeRow, type Sub } from '../fees.ts';
+import { SOURCES, VENDORS, detectPlan, feeRows, loadPicks, planPrices, savePick, type FeeRow, type Picks, type Sub } from '../fees.ts';
 import { KINDS, accountEmailOf, accountOf, codexPlan, googleAccountPlan, listProviders, type Kind } from '../providers.ts';
 import { agentSpec } from '../acpagents.ts';
 import { kitJson } from '../kit.ts';
@@ -43,6 +43,22 @@ function feeAccounts(ctx: Ctx, all: boolean): { id: string; label: string; owner
   return loadRegistry()
     .accounts.filter((a) => all || (!!ctx.person && a.owner === ctx.person))
     .map((a) => ({ id: a.id, label: accountName(a), owner: a.owner }));
+}
+
+/** Accounts with the same email (a shared account and the `-connectors` login next to it) are one Claude subscription:
+ *  one fee on the account whose plan is known (Anthropic's profile, else a pick, else the first), carried by all their calls. */
+function perSubscription(accounts: ReturnType<typeof feeAccounts>, detected: Record<string, string | null>, picks: Picks): Sub[] {
+  const groups = new Map<string, ReturnType<typeof feeAccounts>>();
+  for (const a of accounts) {
+    const key = a.label.includes('@') ? `email:${a.label.toLowerCase()}` : `id:${a.id}`;
+    const g = groups.get(key);
+    if (g) g.push(a);
+    else groups.set(key, [a]);
+  }
+  return [...groups.values()].map((g) => {
+    const chosen = g.find((a) => detected[a.id]) ?? g.find((a) => picks[a.id]) ?? g[0];
+    return g.length > 1 ? { ...chosen, ids: g.map((a) => a.id) } : chosen;
+  });
 }
 
 /** The ChatGPT and Google AI plans behind Codex and Antigravity: each person's own sign-in (admins: everyone's), only
@@ -197,7 +213,8 @@ export function register(router: Router) {
     const { detected, engines } = snapshot;
     const loading = plansLoading(snapshot);
     const prices = Object.fromEntries(VENDORS.map((v) => [v, planPrices(v)])) as Record<(typeof VENDORS)[number], ReturnType<typeof planPrices>>;
-    const fees: FeeRow[] = feeRows([...accounts, ...engines], detected, loadPicks(DATA_DIR), Object.fromEntries(VENDORS.map((v) => [v, prices[v].plans])), span);
+    const picks = loadPicks(DATA_DIR);
+    const fees: FeeRow[] = feeRows([...perSubscription(accounts, detected, picks), ...engines], detected, picks, Object.fromEntries(VENDORS.map((v) => [v, prices[v].plans])), span);
     const split = costSplit(rows, fees, { from, to, antigravity: agTurns, label: (k) => KINDS[k as Kind]?.label ?? k, names, title: titleOf });
     const report = {
       ...split,
