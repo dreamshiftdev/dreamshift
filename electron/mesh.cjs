@@ -336,6 +336,10 @@ function errorText(stderr, code) {
     .map((l) => l.replace(/^\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d /, '').trim())
     .filter(Boolean);
   const last = lines.pop() || `The Dreamshift network stopped (exit ${code}).`;
+  // A join that timed out: the helper names the step that failed (mesh/meshclient/reach.go).
+  const timedOut = /joining the mesh timed out: (.*?)(?::\s*tsnet\.Up: .*)?$/.exec(last);
+  if (timedOut) return `This computer cannot reach the server’s network: ${timedOut[1]}.`;
+  if (/context deadline exceeded/i.test(last)) return 'This computer cannot reach the server’s network in time. Check its network, firewall or VPN.';
   if (/invalid key|authkey|auth key|expired|not valid|key.*(used|unknown)/i.test(last)) return 'The invite link is used up or expired (they hold 30 minutes). Make a new one in Settings › Environments › Add › Add computer.';
   if (/address already in use|bind/i.test(last)) return 'The port of the Dreamshift network is taken on this computer.';
   return last.length > 300 ? `${last.slice(0, 300)}…` : last;
