@@ -63,7 +63,7 @@ import { getPerson, isMultiplayer, listPeople, onPersonRemoved, personByLogin } 
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
 import { isLocalBrowserPath, localBrowserAccess, serveLocalBrowser } from './localbrowser.ts';
-import { SHARE_HEADER, SHARE_PREFIX, canAccessShare, getShare, parseSharePath, shareIdOf, proxyShare, proxyShareUpgrade, shareOriginUrl } from './meshshare.ts';
+import { SHARE_HEADER, SHARE_PREFIX, canAccessShare, getShare, parseSharePath, shareIdOf, proxyShare, proxyShareUpgrade, sendShareNotFound, shareOriginUrl } from './meshshare.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, failed, json, markSocketConn, meshName, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
 import { MAIL_IMG, serveMailImage } from './mailimg.ts';
@@ -312,7 +312,7 @@ const onRequest: http.RequestListener = (req, res) => {
   if (shareHostId) {
     const share = getShare(shareHostId);
     if (!share) {
-      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Share link not found.');
+      sendShareNotFound(req, res);
       return;
     }
     if (!canAccessShare(share, ctx.person, isMultiplayer())) {
@@ -358,7 +358,7 @@ const onRequest: http.RequestListener = (req, res) => {
     const parsed = parseSharePath(url.pathname);
     const share = parsed ? getShare(parsed.id) : undefined;
     if (!parsed || !share) {
-      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Share link not found.');
+      sendShareNotFound(req, res);
       return;
     }
     if (!canAccessShare(share, ctx.person, isMultiplayer())) {

@@ -172,9 +172,11 @@ test('devShare: on the Dreamshift network a dev server gets one share link (the 
   assert.match(a ?? '', /^taskdesk:\/\/netshare\/[a-f0-9]{16}$/);
   const b = devShare(task, 'web', 5199, { create: true, env: mesh });
   assert.equal(b, a, 'a restart keeps the link');
-  assert.equal(devShare(task, 'web', 5199, { env: mesh }), a, 'the list finds it without making one');
+  const c = devShare(task, 'web', 5201, { create: true, env: mesh });
+  assert.equal(c, a, 'an autoPort port change keeps the same deterministic link');
+  assert.equal(devShare(task, 'web', 5201, { env: mesh }), a, 'the list finds it without making one');
   const id = a!.split('/').pop()!;
-  assert.equal(getShare(id)?.port, 5199);
+  assert.equal(getShare(id)?.port, 5201);
   for (const s of listShares(null, false)) if (s.task === task.id) deleteShare(s.id, null, false, true);
 });
 

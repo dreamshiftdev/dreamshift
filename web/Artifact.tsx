@@ -646,6 +646,8 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
         // not attached yet
       }
     };
+    const isSharePreview = canonicalLink(given.url).startsWith("taskdesk://netshare/") || preview.url.includes(".share.");
+    let notFoundCandidate = false;
     const onStop = () => {
       setLoading(false);
       sync();
@@ -654,6 +656,20 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
           .executeJavaScript("document.contentType?.startsWith('text/plain') ? (document.body?.innerText || '').slice(0, 500) : ''")
           .then((txt) => {
             if (typeof txt === "string" && failedRef.current) setFailedDetail(shareErrorDetail(txt));
+          })
+          .catch(() => {});
+      } else if (notFoundCandidate) {
+        notFoundCandidate = false;
+        void wv
+          .executeJavaScript(
+            "Boolean(document.querySelector('[data-dreamshift-share-error=\"not_found\"]')) || (document.contentType?.startsWith('text/plain') && (document.body?.innerText || '').trim() === 'Share link not found.')",
+          )
+          .then((gone) => {
+            if (gone === true) {
+              failedRef.current = "HTTP_404_SHARE";
+              setFailed("HTTP_404_SHARE");
+              setFailedDetail("");
+            }
           })
           .catch(() => {});
       }
@@ -667,11 +683,12 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       setFailed(next);
       setFailedDetail("");
     };
-    // Dreamshift's share proxy returns HTTP 502/503/504 on upstream failures: Electron does not
-    // emit did-fail-load for HTTP errors, only did-navigate with httpResponseCode. Show the dead-server state instead
-    // of a blank white pane.
+    // Dreamshift's share proxy returns HTTP 502/503/504 on upstream failures and 404 on missing shares: Electron does
+    // not emit did-fail-load for HTTP errors, only did-navigate with httpResponseCode. Show the dead-server state
+    // instead of a blank white pane or raw plain-text error.
     const onNavigate = (e: Event) => {
       const code = (e as Event & { httpResponseCode?: number }).httpResponseCode;
+      notFoundCandidate = isSharePreview && code === 404;
       const next = code === 502 || code === 503 || code === 504 ? `HTTP_${code}` : "";
       failedRef.current = next;
       setFailed(next);
@@ -735,15 +752,31 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   // The dev server this page belongs to (the task's .taskdesk/launch.json, server/devservers.ts): Dreamshift starts and
   // restarts it in one click. Looked up again when the page fails or when entering the chat, so a running server counts.
   const [dev, setDev] = useState<DevServer | null>(null);
+  const [devList, setDevList] = useState<DevServer[]>([]);
   const [devBusy, setDevBusy] = useState<"" | "start" | "restart">("");
   const [devErr, setDevErr] = useState<{ error: string; log: string } | null>(null);
   useEffect(() => {
     setDevErr(null);
   }, [taskId, preview.url]);
   useEffect(() => {
-    if (framed || !shown || !taskId || !/^https?:\/\//.test(preview.url)) return setDev(null);
+    if (framed || !shown || !taskId || !/^https?:\/\//.test(preview.url)) {
+      setDev(null);
+      setDevList([]);
+      return;
+    }
     let gone = false;
-    api.devServers(taskId).then((l) => !gone && setDev(devServerFor(preview.url, l.servers)), () => !gone && setDev(null));
+    api.devServers(taskId).then(
+      (l) => {
+        if (gone) return;
+        setDevList(l.servers);
+        setDev(devServerFor(preview.url, l.servers));
+      },
+      () => {
+        if (gone) return;
+        setDevList([]);
+        setDev(null);
+      },
+    );
     return () => {
       gone = true;
     };
@@ -768,18 +801,19 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       gone = true;
     };
   }, [taskId, dev?.name, dev?.running, failed, failedDetail, devBusy, tr]);
-  const runDev = async (kind: "start" | "restart") => {
-    if (!dev || devBusy) return;
+  const runDev = async (kind: "start" | "restart", target?: DevServer) => {
+    const picked = target ?? dev;
+    if (!picked || devBusy) return;
     setDevBusy(kind);
     setDevErr(null);
     setFailedDetail("");
     try {
-      const r = kind === "start" ? await api.devServerStart(taskId, dev.name) : await api.devServerRestart(taskId, dev.name);
+      const r = kind === "start" ? await api.devServerStart(taskId, picked.name) : await api.devServerRestart(taskId, picked.name);
       if (r.ok) {
         afterStartRef.current = true;
         failedRef.current = "";
         setFailed("");
-        setDev((d) => (d ? { ...d, running: true, url: r.url ?? d.url, port: r.port ?? d.port } : d));
+        setDev({ ...picked, running: true, url: r.url ?? picked.url, port: r.port ?? picked.port });
         const movedTo = devStartTarget(r.url, preview.url, location.origin);
         if (movedTo) void ref.current?.loadURL(movedTo).catch(() => {});
         else reload();
@@ -1045,12 +1079,23 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
         const where = localBrowserAddress(preview.url);
         const askUrl = canonicalLink(given.url).startsWith("taskdesk://netshare/") ? given.url : preview.url;
         const shownErr = dev ? devErr : upstreamErr ? { error: upstreamErr, log: "" } : null;
+        const runningDevs = why === "gone" && !dev ? devList.filter((s) => s.running && s.url) : [];
+        const activeFallback = runningDevs.length === 1 ? runningDevs[0] : null;
+        const startFallback = why === "gone" && !dev && !activeFallback && devList.length === 1 ? devList[0] : null;
         return (
           <Empty
             page
             className="preview-dead"
             icon={<I.unplugged />}
-            title={why === "stopped" ? tr("This page's server is not running") : why === "local" ? tr("This page on your computer does not answer") : tr("This page did not load")}
+            title={
+              why === "gone"
+                ? tr("This preview link is no longer active")
+                : why === "stopped"
+                  ? tr("This page's server is not running")
+                  : why === "local"
+                    ? tr("This page on your computer does not answer")
+                    : tr("This page did not load")
+            }
             actions={
               <>
                 {shownErr && (
@@ -1105,6 +1150,37 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
                       </Button>
                     </div>
                   )
+                ) : activeFallback ? (
+                  <div className="preview-dead-row">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      icon={<I.play />}
+                      onClick={() => {
+                        const target = devStartTarget(activeFallback.url, preview.url, location.origin);
+                        if (target) {
+                          failedRef.current = "";
+                          setFailed("");
+                          setDev(activeFallback);
+                          void ref.current?.loadURL(target).catch(() => {});
+                        }
+                      }}
+                    >
+                      {tr("Open active preview")}
+                    </Button>
+                    <Button size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:send", { detail: { taskId, text: restartAsk({ url: askUrl, label: preview.label ?? "" }) } }))}>
+                      {tr("Ask the agent to start it")}
+                    </Button>
+                  </div>
+                ) : startFallback ? (
+                  <div className="preview-dead-row">
+                    <Button variant="primary" size="sm" icon={<I.play />} busy={devBusy === "start"} disabled={!!devBusy} onClick={() => void runDev("start", startFallback)}>
+                      {devBusy ? tr("Starting…") : tr("Start server")}
+                    </Button>
+                    <Button size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:send", { detail: { taskId, text: restartAsk({ url: askUrl, label: preview.label ?? "" }) } }))}>
+                      {tr("Ask the agent to start it")}
+                    </Button>
+                  </div>
                 ) : (
                   <div className="preview-dead-row">
                     <Button
@@ -1134,6 +1210,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
           >
             {!dev && (
               <>
+                {why === "gone" && tr("This preview link has ended or was replaced by a newer server.")}
                 {why === "stopped" && tr("Nothing answers at its address any more. The chat that started it may have stopped it when it was done.")}
                 {why === "local" && tr("Is its server still running?")}
               </>

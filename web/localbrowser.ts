@@ -78,11 +78,13 @@ export function localBrowserAgo(at: number, now: number): string {
 
 /** Why a page in the local browser did not load, from the webview's error: `local` a page on the person's computer,
  *  `stopped` nothing listens at its address any more (its dev server ended, or its task closed the port when it was
- *  done; a proxy in front answers HTTP 502 with an empty body when the local port is closed), `other` the rest (or when
- *  the dev server is known to be running and the failure is an HTTP/upstream error). */
-export function localBrowserFailure(url: string, error: string, serverRunning = false): 'local' | 'stopped' | 'other' {
+ *  done; a proxy in front answers HTTP 502 with an empty body when the local port is closed), `gone` a share link that
+ *  no longer exists (HTTP 404 from the share proxy), `other` the rest (or when the dev server is known to be running
+ *  and the failure is an HTTP/upstream error). */
+export function localBrowserFailure(url: string, error: string, serverRunning = false): 'local' | 'stopped' | 'gone' | 'other' {
   const local = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?(\/|$)/i.test(url);
   if (local) return serverRunning ? 'other' : 'local';
+  if (error === 'HTTP_404_SHARE') return 'gone';
   if (serverRunning) return 'other';
   return /ERR_CONNECTION_REFUSED|ERR_ADDRESS_UNREACHABLE|HTTP_50[234]/.test(error) ? 'stopped' : 'other';
 }
