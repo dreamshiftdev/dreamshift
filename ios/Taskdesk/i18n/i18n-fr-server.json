@@ -104,6 +104,7 @@
   "Copy: {title}": "Copier : {title}",
   "Could not bring {who} Claude setup to {place}: {error}. The session runs with the last copy.": "Impossible de transférer la configuration Claude ({who}) vers {place} : {error}. La session s’exécute avec la dernière copie.",
   "Created the empty folder {dir} on your computer (it was not there).": "Dossier vide {dir} créé sur votre ordinateur (il n’existait pas).",
+  "Created the empty folder {dir} on {place} (it was not there).": "Dossier vide {dir} créé sur {place} (il n’existait pas).",
   "Created the empty folder {dir} on {place} ({cwd} is not a git repository with an origin, so nothing was copied).": "Dossier vide {dir} créé sur {place} ({cwd} n’est pas un dépôt Git avec un origin, rien n’a donc été copié).",
   "Cursor's coding agent with your Cursor plan (cursor-agent login).": "L’agent de code de Cursor avec votre forfait Cursor (cursor-agent login).",
   "Done": "Terminé",

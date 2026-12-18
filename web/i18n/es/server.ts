@@ -209,6 +209,7 @@ export const ES_SERVER: Record<string, string> = {
   "Cloning {origin} into {dir} on {place}…": "Clonando {origin} en {dir} en {place}…",
   "Cloning {origin} into {dir} on your computer…": "Clonando {origin} en {dir} en tu ordenador…",
   "Created the empty folder {dir} on {place} ({cwd} is not a git repository with an origin, so nothing was copied).": "Se creó la carpeta vacía {dir} en {place} ({cwd} no es un repositorio Git con origin, así que no se copió nada).",
+  "Created the empty folder {dir} on {place} (it was not there).": "Se creó la carpeta vacía {dir} en {place} (no existía).",
   "Created the empty folder {dir} on your computer (it was not there).": "Se creó la carpeta vacía {dir} en tu ordenador (no existía).",
   "Setup on {place}: {error}": "Configuración en {place}: {error}",
   "Could not bring {who} Claude setup to {place}: {error}. The session runs with the last copy.": "No se pudo llevar la configuración de Claude ({who}) a {place}: {error}. La sesión se ejecuta con la última copia.",

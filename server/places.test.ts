@@ -2,6 +2,7 @@
 // same name is still refused as taken.
 import { after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,7 +15,7 @@ process.env.HOME = dir;
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 beforeEach(() => fs.rmSync(file, { force: true }));
 
-const { listPlaces, removePlace, savePlace } = await import('./places.ts');
+const { listPlaces, prepareFolder, removePlace, savePlace } = await import('./places.ts');
 
 const add = (name: string, n: number) => savePlace({ name, ssh: `user@192.0.2.${n}` });
 
@@ -70,4 +71,27 @@ test('duplicate SSH host and duplicate name on edit are rejected', () => {
   assert.throws(() => savePlace({ id: otherHome.id, name: 'dev box', ssh: 'alice@192.0.2.50', home: '/srv/alt' }), /already there/);
   // Editing a place in place with its own name and host succeeds.
   assert.equal(savePlace({ id: first.id, name: 'Dev box', ssh: 'alice@192.0.2.50' }).id, first.id);
+});
+
+test('a chat below the top of a repository gets that folder on the place, and the repository its own path', async () => {
+  const there = path.join(dir, 'there');
+  const origin = path.join(dir, 'origin.git');
+  const mono = path.join(dir, 'mono');
+  const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@example.com', ...a], { stdio: 'ignore' });
+  // ssh: runs the command here, with the other machine's home.
+  fs.mkdirSync(there);
+  fs.writeFileSync(path.join(dir, 'ssh'), `#!/bin/sh\nfor a; do :; done\nHOME='${there}' exec /bin/sh -c "$a"\n`, { mode: 0o755 });
+  process.env.PATH = `${dir}:${process.env.PATH}`;
+  git('init', '-q', '--bare', origin);
+  git('clone', '-q', origin, mono);
+  fs.mkdirSync(path.join(mono, 'web'));
+  fs.writeFileSync(path.join(mono, 'web', 'app.ts'), 'x');
+  git('-C', mono, 'add', '.');
+  git('-C', mono, 'commit', '-qm', 'one');
+  git('-C', mono, 'push', '-q', 'origin', 'HEAD');
+  const box = savePlace({ name: 'Box', ssh: 'box.example.com', home: there });
+  const web = await prepareFolder(box, path.join(mono, 'web'), () => {});
+  assert.equal(web, path.join(there, 'mono', 'web'));
+  assert.deepEqual(fs.readdirSync(web), ['app.ts']);
+  assert.ok(fs.existsSync(path.join(there, 'mono', '.git')));
 });
