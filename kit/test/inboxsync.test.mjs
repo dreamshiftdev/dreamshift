@@ -892,11 +892,12 @@ test('gmailChange / gmailAction: star, trash and labels on the thread; only the 
   const fetcher = async (url, init = {}) => {
     const u = new URL(url)
     calls.push([init.method ?? 'GET', u.pathname, init.body ? JSON.parse(init.body) : null])
-    if (u.pathname.endsWith('/labels')) return new Response(JSON.stringify({ labels: [{ id: 'INBOX', name: 'INBOX', type: 'system' }, { id: 'Label_9', name: 'Zoo', type: 'user' }, { id: 'Label_3', name: 'Kunden', type: 'user', color: { backgroundColor: '#16a765' } }] }), { status: 200 })
+    if (u.pathname.endsWith('/labels')) return new Response(JSON.stringify({ labels: [{ id: 'INBOX', name: 'INBOX', type: 'system' }, { id: 'Label_9', name: 'Zoo', type: 'user' }, { id: 'Label_3', name: 'Kunden', type: 'user', color: { backgroundColor: '#16a765' } }, { id: 'Label_7', name: `${'a'.repeat(199)}📅tail`, type: 'user' }] }), { status: 200 })
     return new Response('{}', { status: 200 })
   }
   const base = { connector: 'google-work', account: 'me@example.com' }
-  assert.deepEqual(await s.gmailAction({ ...base, op: 'list' }, { fetcher, dir }), { ok: true, labels: [{ id: 'Label_3', name: 'Kunden', color: '#16a765' }, { id: 'Label_9', name: 'Zoo' }] })
+  // The long label name is cut at 200 without half an emoji.
+  assert.deepEqual(await s.gmailAction({ ...base, op: 'list' }, { fetcher, dir }), { ok: true, labels: [{ id: 'Label_7', name: 'a'.repeat(199) }, { id: 'Label_3', name: 'Kunden', color: '#16a765' }, { id: 'Label_9', name: 'Zoo' }] })
   assert.deepEqual(await s.gmailAction({ ...base, ext: 't1', op: 'star' }, { fetcher, dir }), { ok: true })
   assert.deepEqual(calls.at(-1), ['POST', '/gmail/v1/users/me/threads/t1/modify', { addLabelIds: ['STARRED'] }])
   await s.gmailAction({ ...base, ext: 't1', op: 'trash' }, { fetcher, dir })

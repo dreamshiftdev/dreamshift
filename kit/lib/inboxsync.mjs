@@ -1274,7 +1274,7 @@ export async function gmailAction(a, { fetcher = fetch, dir = CONFIG_DIR } = {})
     const token = await googleToken(c, fetcher, dir)
     if (a.op === 'list') {
       const j = await getJson(fetcher, `${GMAIL}/labels`, token)
-      const labels = (j.labels ?? []).filter(l => l.type === 'user' && LABEL_ID.test(String(l.id))).map(l => ({ id: l.id, name: String(l.name ?? '').slice(0, 200), ...(l.color?.backgroundColor ? { color: l.color.backgroundColor } : {}) }))
+      const labels = (j.labels ?? []).filter(l => l.type === 'user' && LABEL_ID.test(String(l.id))).map(l => ({ id: l.id, name: cutText(String(l.name ?? ''), 200), ...(l.color?.backgroundColor ? { color: l.color.backgroundColor } : {}) }))
       return { ok: true, labels: labels.sort((x, y) => x.name.localeCompare(y.name)) }
     }
     if (!a.ext) return { ok: false, error: 'no mail thread' }
