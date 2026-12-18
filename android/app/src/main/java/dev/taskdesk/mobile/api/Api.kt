@@ -587,6 +587,11 @@ class Api(private val pairing: Pairing) {
         return runCatching { json.parseToJsonElement(text).jsonObject["text"]?.jsonPrimitive?.content }.getOrNull().orEmpty().trim()
     }
 
+    suspend fun previewGoalTracking(id: String, goalId: String): BotTrackingPreview =
+        json.decodeFromString(BotTrackingPreview.serializer(), action(id, "bot", mapOf(
+            "goal" to mapOf("action" to "preview-track", "id" to goalId),
+        )))
+
     /** A task action of the phone listener's allowlist (server/mobile.ts TASK_ACTIONS): next, todo, explain, archive,
      *  unarchive, remind, unremind, stop, resume, rename, priority, card-command, bot, take-bot. The answer's JSON text. */
     suspend fun action(id: String, name: String, body: Map<String, Any?> = emptyMap()): String =

@@ -60,7 +60,8 @@
       "ACTION_SEND",
       "ShareLink"
     ],
-    "decision": "Main interface review 2026-12-16, exc-share-secret / chat.share"
+    "decision": "Main interface review 2026-12-16, exc-share-secret / chat.share",
+    "review": "2026-12-17: the only watch-word hits were the share link builders (shareLink) taking the deep-link scheme from a constant (dreamshift:// alias); no share sheet or export changed on any client, so the difference still holds."
   },
   "interface.approval.connector": {
     "on": [
@@ -152,7 +153,7 @@
       "todosBeside"
     ],
     "decision": "Parity closeout 2026-12-17, exc-todos-beside",
-    "review": "2026-12-17 (#4693): only the agents' prompt line about Settings and keyboard shortcuts changed (its words \"beside the chat\" are about the local browser); no to-do split view changed on any client. 2026-12-17 (TAS-719): the rename Taskdesk → Dreamshift changes only the name in texts on every client (labels, prompts, notifications); which devices offer, sign or approve this, and how, is unchanged."
+    "review": "2026-12-18 (#4738): only a CSS comment in the AI providers priority list says \"Settings beside the chat\" (the narrow row layout); no to-do split view changed on any client. 2026-12-17 (TAS-719): the rename Taskdesk → Dreamshift changes only the name in texts on every client (labels, prompts, notifications); which devices offer, sign or approve this, and how, is unchanged."
   },
   "settings.passwords.bind-key": {
     "on": [
@@ -223,7 +224,8 @@
       "ACTION_SEND",
       "ActivityView"
     ],
-    "decision": "Previously approved in settings.actions.json at 1d3cab0e2"
+    "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
+    "review": "2026-12-17: the only watch-word hits were the share link builders (shareLink) taking the deep-link scheme from a constant (dreamshift:// alias); no share sheet or export changed on any client, so the difference still holds."
   },
   "settings.places.leave-demo": {
     "on": [

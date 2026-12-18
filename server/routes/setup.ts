@@ -23,7 +23,7 @@ import { DEMO, json, readBody, route } from './router.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
 import { canAttachTerminal, ctxPerson, personHome, trackTerminal } from '../authz.ts';
 import { githubDeviceOf } from '../ghdevice.ts';
-import { MODE, isServer } from '../mode.ts';
+import { MODE, cloudAccountUrl, isServer } from '../mode.ts';
 import { getProvider, listProviders, shownProviders } from '../providers.ts';
 import { defaultProvider } from '../modelready.ts';
 import { parseServerAccounts } from '../serveraccounts.ts';
@@ -42,7 +42,7 @@ import { starRepo } from '../githubstar.ts';
 import { modelFor } from './accounts.ts';
 import { claudeConfigured, forgetGhToken } from '../accounts.ts';
 import { broadcast, createTask, getTask, type Task } from '../store.ts';
-import { STEP_ACTIONS, cleanSteps, computerEffect, computerOn, defaultSteps, isRetiredStep, isStepId, loadTour, retiredNote, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
+import { STEP_ACTIONS, cleanSteps, cloudFirstName, computerEffect, computerOn, defaultSteps, isRetiredStep, isStepId, loadTour, retiredNote, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
 import { invalidateClaudeLogin, modelsReady } from '../modelready.ts';
 import { INSTALL_IDS, demoStatus, installStatus, startInstall, type InstallId } from '../installer.ts';
 import { claudeBin } from '../runner.ts';
@@ -58,6 +58,7 @@ import { GH_LOGIN_CARD, forgetGithubLogin, ghLoginCommand, githubApp, githubAppP
 import { openTerminal, terminalOutput } from '../terminal.ts';
 import { ACTIONS, applyAction, isItemId, sessionItems, isMailConnector, itemsFor, loadStored, loginsState, openItems, phoneState, resolve, saveStored, serverCuaState, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
 import { createServerPreset, desktopOpen } from '../desktopwindows.ts';
+import { kitLink } from '../kitcmd.ts';
 
 /** WhatsApp: the cheap summary of `GET /api/whatsapp` (available, linked, state, masked number, allowed count). */
 function whatsappState(person: string | null): Detected {
@@ -247,14 +248,17 @@ export async function startMovedSetup(ctx: Ctx, o: { title: string; lead: string
 // Each effect runs through the same functions as the app's own buttons; `by` is "agent" when a task's agent calls it.
 const macHere = platform === 'mac' && process.platform === 'darwin';
 /** The kit's command for Cua Driver's connector: install.sh's link, else the one on the PATH (the desktop app's own). */
-const kitCommand = () => (fs.existsSync(path.join(os.homedir(), '.local/bin/taskdesk')) ? path.join(os.homedir(), '.local/bin/taskdesk') : 'taskdesk');
+const kitCommand = () => kitLink() ?? 'dreamshift';
 /** Demo mode: when the made-up install started (installer.ts `demoStatus`). */
 let demoInstallAt: number | null = null;
 const stepsOf = (t: Tour): StepId[] => t.steps?.length ? t.steps : defaultSteps(macHere, isServer());
 const tourFinished = () => getSettings().onboardedAt !== null;
 const tourView = (person: string | null) => {
   const t = loadTour(person);
-  return view(t, stepsOf(t), tourFinished());
+  const cloud = !!cloudAccountUrl();
+  const finished = tourFinished();
+  const firstName = cloud && !finished && !t.marks.hello ? cloudFirstName(person) : undefined;
+  return view(t, stepsOf(t), finished, cloud, firstName);
 };
 const whoOf = (ctx: Ctx): Who => (ctx.actor.kind === 'agent' || ctx.via ? 'agent' : 'person');
 class Refused extends Error {
@@ -332,6 +336,12 @@ async function onboardingRoute(ctx: Ctx, body: Record<string, unknown>) {
   // An outside agent over plain HTTP (Claude Code in a terminal) says so with `by: "agent"`; a task's agent is known.
   const by: Who = body.by === 'agent' ? 'agent' : whoOf(ctx);
   let t = loadTour(person);
+  if (body.action === 'welcome') {
+    if (cloudAccountUrl() && !tourFinished() && !t.cloudWelcomeAt) {
+      saveTour(person, { ...t, cloudWelcomeAt: Date.now() });
+    }
+    return tourView(person);
+  }
   if (body.action === 'steps') {
     const steps = cleanSteps(body.steps, macHere, isServer());
     if (!steps) throw new Refused(`steps: a list of ${defaultSteps(macHere, isServer()).join(', ')}`, 400);

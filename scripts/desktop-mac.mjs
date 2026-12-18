@@ -128,9 +128,9 @@ export function infoPlistEdits(version) {
     ['CFBundleIconFile', 'string', 'Taskdesk.icns'],
     ['LSMinimumSystemVersion', 'string', MIN_MACOS],
     ['LSApplicationCategoryType', 'string', 'public.app-category.productivity'],
-    ['CFBundleURLTypes', 'json', JSON.stringify([{ CFBundleURLName: 'Taskdesk', CFBundleURLSchemes: ['taskdesk'] }])],
+    ['CFBundleURLTypes', 'json', JSON.stringify([{ CFBundleURLName: 'Taskdesk', CFBundleURLSchemes: ['taskdesk', 'dreamshift'] }])], // both names (electron/deeplink.cjs)
     ['NSMicrophoneUsageDescription', 'string', 'Dreamshift turns what you say into text when you hold fn (dictation).'],
-    ['NSAppleEventsUsageDescription', 'string', 'Dreamshift opens links in Google Chrome and puts its window next to Chrome.'],
+    ['NSSpeechRecognitionUsageDescription', 'string', 'Dreamshift turns what you say into text when you hold fn (dictation).'],
     // macOS 15+ asks "Allow Dreamshift to find devices on local networks?" (#1283); without this text the alert gives no
     // reason. Dreamshift itself only needs the local network for a server on it (the rest goes to loopback or out).
     ['NSLocalNetworkUsageDescription', 'string', LOCAL_NETWORK_TEXT],
