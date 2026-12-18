@@ -35,6 +35,20 @@ test('permalink, channelInfo, fileOf, resolveEmoji, emojiNames', () => {
   assert.deepEqual([...v.emojiNames({ text: 'hi :wave::skin-tone-2: :party:', reactions: [{ name: '+1::skin-tone-3' }] })].sort(), ['+1', 'party', 'wave'])
 })
 
+test('members: a display name cut at 80 keeps a whole emoji', async () => {
+  // A team of its own per run: the members cache lives in the real home on Windows (os.homedir ignores HOME), so a
+  // fixed team id would read an earlier run's cache.
+  const team = `T-emoji-${Math.random().toString(36).slice(2, 8)}`
+  const fetcher = async (url) => {
+    const m = new URL(url).pathname.slice('/api/'.length)
+    if (m === 'auth.test') return ok({ ok: true, user_id: 'ME', team_id: team, url: 'https://acme.slack.com/' })
+    if (m === 'users.list') return ok({ ok: true, members: [{ id: 'U9', name: 'long', profile: { display_name: `${'n'.repeat(79)}📅tail` } }], response_metadata: { next_cursor: '' } })
+    return ok({ ok: false })
+  }
+  const r = await v.slackView({ op: 'members', connector: 'slack-acme' }, { fetcher, dir })
+  assert.equal(r.members[0].name, 'n'.repeat(79))
+})
+
 function fakeSlack() {
   const asked = []
   const fetcher = async (url, init = {}) => {

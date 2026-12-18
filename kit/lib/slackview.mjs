@@ -297,7 +297,7 @@ export async function members(c, { fetcher = fetch, now = Date.now() } = {}) {
       const name = u.profile?.display_name || u.profile?.real_name || u.real_name || u.name
       if (!name) continue
       const full = u.profile?.real_name || u.real_name
-      out.push({ id: u.id, name: String(name).slice(0, 80), ...(full && full !== name ? { full: String(full).slice(0, 120) } : {}), ...(u.profile?.image_48 || u.profile?.image_72 ? { avatar: u.profile.image_48 || u.profile.image_72 } : {}) })
+      out.push({ id: u.id, name: cutText(String(name), 80), ...(full && full !== name ? { full: cutText(String(full), 120) } : {}), ...(u.profile?.image_48 || u.profile?.image_72 ? { avatar: u.profile.image_48 || u.profile.image_72 } : {}) })
     }
     cursor = r.response_metadata?.next_cursor || undefined
   } while (cursor && out.length < MEMBERS_MAX)
