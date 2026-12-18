@@ -181,7 +181,8 @@ export function registerDevice(input: { token?: unknown; env?: unknown; name?: u
   const token = fcm ? String(input.token ?? '') : String(input.token ?? '').toLowerCase();
   if (!validToken({ token, platform: fcm ? 'fcm' : undefined })) throw new Error('Bad device token');
   const env: ApnsEnv = input.env === 'production' ? 'production' : 'development';
-  const name = typeof input.name === 'string' ? input.name.slice(0, 80) : undefined;
+  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+  const name = typeof input.name === 'string' ? clip(input.name, 80) : undefined;
   const off = kindsOf(input.off);
   const sid = sidOf(input.sid);
   const d: Device = { token, env, person, ...(name ? { name } : {}), at: Date.now(), ...(input.muted === true ? { muted: true } : {}), ...(off.length ? { off } : {}), ...(fcm ? { platform: 'fcm' as const } : {}), ...(more.bundle ? { bundle: more.bundle } : {}), ...(more.project ? { project: more.project } : {}), ...(more.key ? { key: more.key } : {}), ...(more.relay ? { relay: more.relay } : {}), ...(sid ? { sid } : {}), ...(input.badgeSum === true ? { badgeSum: true as const } : {}) };
