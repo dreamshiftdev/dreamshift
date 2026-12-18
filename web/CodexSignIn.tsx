@@ -22,7 +22,7 @@ type LoopbackOAuthApi = {
   loopbackOAuthCancel?: () => Promise<void>;
   onLoopbackOAuthCallback?: (cb: (ev: { reqId: string; provider: string; url: string }) => void) => () => void;
 };
-const desktopLoopback = (): LoopbackOAuthApi | undefined => (window as unknown as { taskdeskApp?: LoopbackOAuthApi }).taskdeskApp;
+const desktopLoopback = (): LoopbackOAuthApi | undefined => (window as unknown as { dreamshiftApp?: LoopbackOAuthApi }).dreamshiftApp;
 
 export function useCodexSignIn(onConnected: (provider: ProviderStatus) => void, onDeviceCode?: (provider: ProviderStatus) => void) {
   const tr = useT();

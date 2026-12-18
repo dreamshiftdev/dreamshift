@@ -19,7 +19,7 @@ type LoopbackOAuthApi = {
   loopbackOAuthCancel?: () => Promise<void>;
   onLoopbackOAuthCallback?: (cb: (ev: { reqId: string; provider: string; url: string }) => void) => () => void;
 };
-const desktopLoopback = (): LoopbackOAuthApi | undefined => (window as unknown as { taskdeskApp?: LoopbackOAuthApi }).taskdeskApp;
+const desktopLoopback = (): LoopbackOAuthApi | undefined => (window as unknown as { dreamshiftApp?: LoopbackOAuthApi }).dreamshiftApp;
 
 /** `computer`: the person's paired computer while it is online (a server only, server/signinoncomputer.ts): Codex and
  *  Antigravity can open their page there; `onComputer`: open it there by itself once the link is known (the click that

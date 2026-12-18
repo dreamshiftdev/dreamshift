@@ -15,7 +15,7 @@ process.env.TASKDESK_MOBILE = '0';
 
 const store = await import('./store.ts');
 const { transcript, buildHandover, HANDOVER_CHARS } = await import('./runner.ts');
-const { taskdeskTools } = await import('./tools.ts');
+const { dreamshiftTools } = await import('./tools.ts');
 const { noteToolCall, clearToolCallsCache } = await import('./toolcalls.ts');
 const { READ_HISTORY_MAX_CHARS, handoverSummary } = await import('./sessionhandover.ts');
 
@@ -237,7 +237,7 @@ test('4 & 5. read_history MCP tool searches, paginates, scrubs secrets, and incl
   // Simulate restart for tool calls
   clearToolCallsCache();
 
-  const readHistoryTool = taskdeskTools(t.id, () => ({ ask: null, done: null })).find((d) => d.name === 'read_history')!;
+  const readHistoryTool = dreamshiftTools(t.id, () => ({ ask: null, done: null })).find((d) => d.name === 'read_history')!;
   assert.ok(readHistoryTool, 'read_history tool is registered');
 
   // 1. Search by query
@@ -273,7 +273,7 @@ test('4 & 5. read_history MCP tool searches, paginates, scrubs secrets, and incl
   for (let i = 0; i < 40; i++) {
     store.addEvent(big.id, { kind: 'assistant', text: `Entry ${i}: ${'w'.repeat(1500)}` });
   }
-  const bigTool = taskdeskTools(big.id, () => ({ ask: null, done: null })).find((d) => d.name === 'read_history')!;
+  const bigTool = dreamshiftTools(big.id, () => ({ ask: null, done: null })).find((d) => d.name === 'read_history')!;
   const bounded = toolText(await bigTool.handler({ limit: 100 }));
   assert.ok(bounded.length <= READ_HISTORY_MAX_CHARS + 500, `bounded output: ${bounded.length}`);
   assert.ok(bounded.includes('nextOffset:'), 'reports nextOffset when truncated by char budget');
