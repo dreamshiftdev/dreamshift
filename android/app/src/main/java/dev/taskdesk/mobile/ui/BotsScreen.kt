@@ -77,6 +77,7 @@ fun BotsScreen(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onOpen: (String) -> Unit,
+    botSheet: (@Composable (id: String, onDismiss: () -> Unit) -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     var showEnded by rememberSaveable { mutableStateOf(false) }
@@ -94,12 +95,14 @@ fun BotsScreen(
     var company by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var hire by rememberSaveable { mutableStateOf(false) }
+    var settingsBotId by remember(key) { mutableStateOf<String?>(null) }
     var edit by remember(key) { mutableStateOf<BoardEdit?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val filtered = state != "" || company != null || query.isNotBlank()
     val shown = ordered.filter { BotBoard.matches(it, query, state, company) }
     if (hire) HireBot(api, bots, "", { hire = false }) { hire = false; onRefresh(); onOpen(it) }
+    settingsBotId?.let { id -> botSheet?.invoke(id) { settingsBotId = null } }
     edit?.let { change ->
         BotBoardDialog(change, bots, empty, busy || offline, error, { edit = null; error = null }) { moves, folders ->
             busy = true
@@ -172,7 +175,10 @@ fun BotsScreen(
                                         if (r.bot.channel == "inbox" && onManager != null)
                                             TextButton(onClick = onManager) { Text(tr("Settings")) }
                                         if (r.bot.channel == null)
-                                            BotRowMenu(r.bot, ordered, !offline, { edit = it }) { target ->
+                                            BotRowMenu(
+                                                r.bot, ordered, !offline, { edit = it },
+                                                onSettings = if (botSheet != null) ({ settingsBotId = r.bot.id }) else null,
+                                            ) { target ->
                                                 val ids = ordered.map { it.id }.toMutableList()
                                                 java.util.Collections.swap(ids, ids.indexOf(r.bot.id), ids.indexOf(target))
                                                 order = ids

@@ -786,6 +786,15 @@ class MainActivity : ComponentActivity() {
                                         loaded = loaded, offline = offline, refreshing = refreshing,
                                         onRefresh = { store.pullRefresh(); store.loadBots() },
                                         onOpen = { tid -> store.open(tid) },
+                                        botSheet = { id, close ->
+                                            androidx.compose.runtime.LaunchedEffect(id) { store.loadBots() }
+                                            tasks.firstOrNull { it.id == id }?.let { t ->
+                                                dev.taskdesk.mobile.ui.BotSheet(t, bots.firstOrNull { it.id == id }, offline,
+                                                    run = { name, body, done -> store.botAction(id, name, body, done) }, onDismiss = close,
+                                                    bots = bots, shared = me?.multiplayer == true || (pairing?.isDemo == true && people.isNotEmpty()), me = me?.person, people = people,
+                                                    flash = { text -> store.toast.value = Store.Toast(text) })
+                                            }
+                                        },
                                     )
                                     Store.Tab.SETTINGS -> SettingsScreen(
                                         me, autoNext, accounts, providers, pairing!!.baseUrl, offline, usageRefreshing,
