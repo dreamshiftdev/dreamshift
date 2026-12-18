@@ -318,3 +318,25 @@ test('a refresh token Claude refused for good is not sent again until the person
   await assert.rejects(login.freshToken(id));
   assert.equal(hits, 2);
 });
+
+test('a renewal never writes over a sign-in made while it ran', async () => {
+  const id = accounts.accountOrderOf('kim')[0];
+  const l = store.readFullLogin(id)!;
+  store.writeFullLogin(id, `sk-ant-oat01-${'z'.repeat(30)}`, { ...l, refreshToken: 'rt-old', expiresAt: Date.now() + 60_000, refreshTokenExpiresAt: Date.now() + 30 * 86_400_000 });
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let asked = false;
+  login._setLoginFetch((async (_u: string, init: { body: string }) => {
+    assert.equal((JSON.parse(init.body) as { refresh_token: string }).refresh_token, 'rt-old');
+    asked = true;
+    await gate;
+    return new Response(JSON.stringify({ access_token: `sk-ant-oat01-${'r'.repeat(30)}`, refresh_token: 'rt-renewed', expires_in: 3600, scope: FULL }), { status: 200 });
+  }) as unknown as typeof fetch);
+  const renewing = login.freshToken(id, true);
+  await until('the renewal is under way', () => asked);
+  // The person signs in again meanwhile: its own, newer refresh token stays.
+  store.writeFullLogin(id, `sk-ant-oat01-${'y'.repeat(30)}`, { ...l, refreshToken: 'rt-signed-in', expiresAt: Date.now() + 8 * 3600_000 });
+  release();
+  await renewing.catch(() => {});
+  assert.equal(store.readFullLogin(id)!.refreshToken, 'rt-signed-in');
+});
