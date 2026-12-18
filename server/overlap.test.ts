@@ -318,3 +318,86 @@ test('automatic notices stay within the hourly limit across different matches', 
   assert.equal(o.checkOverlaps(now + 60_000), 0);
   assert.equal(o.checkOverlaps(now + 3600_000), 1);
 });
+
+test('named peers from startNoteFor, topicNoteFor and tell_chat survive a service restart', async () => {
+  archiveAll();
+  o.resetOverlap();
+  const a = chat('Visible texts sprint', 'ann');
+  const b = chat('Coordinator plan', 'ann');
+  store.updateTask(b.id, { status: 'working', busy: true });
+  store.addEvent(b.id, { kind: 'assistant', text: 'Coordinator status update.' });
+
+  // Turn 1 start list names b to a; a sends a first tell_chat before a restart.
+  assert.match(o.startNoteFor(store.getTask(a.id)!), new RegExp(`- ${b.id} · `));
+  assert.match(out(await tool(a.id, 'tell_chat').handler({ taskId: b.id, text: 'PR opened.' }) as never), /^Sent\./);
+
+  // Later chats start after turn 1; a topic shift matches c while unrelated stays unknown.
+  const c = chat('Android keyboard shortcuts', 'bob');
+  const unrelated = chat('Unrelated task', 'bob');
+  store.updateTask(c.id, { status: 'working', busy: true });
+  store.addEvent(c.id, { kind: 'assistant', text: 'Shortcut implementation note.' });
+  const topicText = 'Also check Android keyboard shortcuts';
+  assert.match(o.topicNoteFor(store.getTask(a.id)!, topicText), new RegExp(c.id));
+
+  // Simulate a service restart (clears memory, keeps overlap.json on disk).
+  o.resetOverlap();
+
+  // Sender a can still send follow-up tell_chat notes and read b after the restart.
+  assert.match(out(await tool(a.id, 'tell_chat').handler({ taskId: b.id, text: 'PR queued.' }) as never), /^Sent\./);
+  assert.match(out(await tool(a.id, 'tell_chat').handler({ taskId: b.id, text: 'PR merged.' }) as never), /^Sent\./);
+  assert.match(out(await tool(a.id, 'read_chat').handler({ taskId: b.id }) as never), /Coordinator status update/);
+  assert.match(out(await tool(b.id, 'tell_chat').handler({ taskId: a.id, text: 'Acknowledged.' }) as never), /^Sent\./);
+
+  // Topic peer survives restart too and is not repeated on another turn.
+  assert.equal(o.topicNoteFor(store.getTask(a.id)!, topicText), '');
+  assert.match(out(await tool(a.id, 'read_chat').handler({ taskId: c.id }) as never), /Shortcut implementation note/);
+
+  // Unrelated chat stays blocked; archiving b revokes access even while in overlap.json.
+  assert.match(out(await tool(unrelated.id, 'tell_chat').handler({ taskId: a.id, text: 'hi' }) as never), /^Not sent/);
+  store.updateTask(b.id, { status: 'archived', busy: false });
+  assert.match(out(await tool(a.id, 'tell_chat').handler({ taskId: b.id, text: 'too late' }) as never), /^Not sent/);
+  assert.match(out(await tool(a.id, 'read_chat').handler({ taskId: b.id }) as never), /not available/);
+});
+
+test('parent and child chats (createdBy, parentTaskId, linkPeers) can always coordinate across restarts', async () => {
+  archiveAll();
+  o.resetOverlap();
+  const parent = chat('Migration coordinator', 'ann');
+  store.updateTask(parent.id, { status: 'working', busy: true });
+  store.addEvent(parent.id, { kind: 'assistant', text: 'Coordinator tracks all parts.' });
+  const child = store.createTask({
+    prompt: 'Handle part 1 and report back',
+    cwd: repo,
+    model: 'opus',
+    title: 'Part 1 visible texts',
+    owner: 'ann',
+    createdBy: { kind: 'agent', taskId: parent.id },
+  });
+  const split = store.createTask({
+    prompt: 'Split follow-up',
+    cwd: repo,
+    model: 'opus',
+    title: 'Follow-up split',
+    owner: 'ann',
+    parentTaskId: parent.id,
+  });
+  const linkedA = chat('Single-user parent', 'ann');
+  const linkedB = chat('Single-user child', 'ann');
+  const outsider = chat('Other work', 'bob');
+
+  // Even without startNoteFor and across a restart, parent <-> child works in both directions.
+  o.linkPeers(linkedA.id, linkedB.id);
+  o.resetOverlap();
+  assert.match(out(await tool(child.id, 'tell_chat').handler({ taskId: parent.id, text: 'Part 1 merged.' }) as never), /^Sent\./);
+  assert.match(out(await tool(child.id, 'read_chat').handler({ taskId: parent.id }) as never), /Coordinator tracks all parts/);
+  assert.match(out(await tool(parent.id, 'tell_chat').handler({ taskId: child.id, text: 'Thanks, moving to part 4.' }) as never), /^Sent\./);
+  assert.match(out(await tool(split.id, 'tell_chat').handler({ taskId: parent.id, text: 'Split ready.' }) as never), /^Sent\./);
+  assert.match(out(await tool(parent.id, 'tell_chat').handler({ taskId: split.id, text: 'Got it.' }) as never), /^Sent\./);
+  assert.match(out(await tool(linkedB.id, 'tell_chat').handler({ taskId: linkedA.id, text: 'Done.' }) as never), /^Sent\./);
+  assert.match(out(await tool(linkedA.id, 'tell_chat').handler({ taskId: linkedB.id, text: 'Confirmed.' }) as never), /^Sent\./);
+
+  // Outsider stays blocked, and incognito parent revokes access immediately.
+  assert.match(out(await tool(outsider.id, 'tell_chat').handler({ taskId: parent.id, text: 'nope' }) as never), /^Not sent/);
+  store.updateTask(parent.id, { incognito: true });
+  assert.match(out(await tool(child.id, 'tell_chat').handler({ taskId: parent.id, text: 'blocked' }) as never), /^Not sent/);
+});
