@@ -35,7 +35,8 @@ export const hasOpenQuestion = (list: CardQuestion[] | undefined) => !!list?.som
 
 /** An already-open question on the same card with the same text and option. */
 export function findOpenDuplicate(list: CardQuestion[] | undefined, q: string, option?: number): CardQuestion | undefined {
-  const normQ = q.trim().slice(0, 2000);
+  // clip, not slice (also below, the stored text): the key and the question must be cut the same way to match.
+  const normQ = clip(q.trim(), 2000);
   const normOpt = Number.isInteger(option) && (option as number) >= 0 ? option : undefined;
   return list?.find((item) => openQuestion(item) && item.q === normQ && item.option === normOpt);
 }
@@ -50,7 +51,7 @@ export function addQuestion(
   if (dup) return { list: list ?? [], question: dup, existing: true };
   const question: CardQuestion = {
     id: q.id ?? newQuestionId(),
-    q: q.q.trim().slice(0, 2000),
+    q: clip(q.q.trim(), 2000),
     ...(Number.isInteger(q.option) && (q.option as number) >= 0 ? { option: q.option } : {}),
     ...(q.by ? { by: q.by } : {}),
     at: q.at ?? now,
