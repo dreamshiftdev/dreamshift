@@ -13,7 +13,7 @@ import { I } from './icons.tsx';
 import { type PointerEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { record } from './undo.ts';
 import { ROUTE_MODE_INFO } from './modelpicker.ts';
-import { api, logoKey, signsIn, urlEditable, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type ProviderAccountGrant, type RouteMode, type SwitchMode, type TeamAccount, type Use } from './api.ts';
+import { api, logoKey, signsIn, urlEditable, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type ProviderAccountGrant, type RouteMode, type SessionSource, type SwitchMode, type TeamAccount, type Use } from './api.ts';
 import { Skeleton } from './components/ui/skeleton.tsx';
 import { OrderChoice, TopLabel, useSubscriptionOrder } from './SubscriptionOrder.tsx';
 import { FlatProviderList } from './FlatProviderList.tsx';
@@ -32,11 +32,14 @@ import { ModelPicker } from './ModelPicker.tsx';
 import { AUTO_PICK, isAutoPick, modelName, modelsUseRev, refreshModels, seedModels, setCachedUse, useModels } from './Models.tsx';
 import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
 import { amAdmin, moveInOrder, myId, personName, sortByRank } from './team.ts';
-import { CloseButton, Embedded, Surface } from './surface.tsx';
+import { CloseButton, Embedded, keyAway, Surface } from './surface.tsx';
+import { inOverlay } from './typing.ts';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
 import { t, uiLocale, useT } from './i18n.ts';
 import { NO_PROVIDER, byVendor, providerGroups, providerLimit, providerRank, providerWins } from './vendors.ts';
-import { Badge, Button, Kbd, Notice, Segmented, Shimmer } from "./ui.tsx";
+import { Badge, Button, Dialog, Kbd, Notice, Segmented, Shimmer } from "./ui.tsx";
+import { ImportSessions } from './ImportSessions.tsx';
+import { rowsOf } from './sessionpick.ts';
 import { SetTitle } from './Settings.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Checkbox } from './components/ui/checkbox.tsx';
@@ -214,6 +217,49 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const [capFor, setCapFor] = useState<string | null>(null);
   const [adding, setAdding] = useState<{ again?: TeamAccount; upgrade?: TeamAccount } | null>(null);
   const [addKind, setAddKind] = useState<ProviderKind | 'any' | null>(null);
+  const [offerImport, setOfferImport] = useState<SessionSource[] | null>(null);
+  const importOfferedRef = useRef(false);
+  const importKeyRef = useRef<((e: KeyboardEvent) => boolean) | null>(null);
+  const importDialogRef = useRef<HTMLDivElement | null>(null);
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const anyDialogOpenRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+  const maybeOfferImport = (wasFirstClaude: boolean) => {
+    if (!wasFirstClaude || importOfferedRef.current) return;
+    void api.sessionSources().then((r) => {
+      if (!mountedRef.current || importOfferedRef.current || anyDialogOpenRef.current) return;
+      const ownScrim = surfaceRef.current?.closest('.scrim') ?? null;
+      if (typeof document !== 'undefined' && [...document.querySelectorAll('.scrim')].some((el) => el !== ownScrim)) return;
+      if (rowsOf(r.sources).length > 0) {
+        importOfferedRef.current = true;
+        setOfferImport(r.sources);
+      }
+    }, () => {});
+  };
+  useEffect(() => {
+    if (!offerImport) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || keyAway(importDialogRef.current) || inOverlay(e)) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!importKeyRef.current?.(e)) setOfferImport(null);
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if ((e.key === 'Enter' || e.key === ' ') && target?.closest('button, a, [role="button"], [role="radio"]')) return;
+      if (importKeyRef.current?.(e)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [offerImport]);
   // The preferred model's picker: a Popover under its button (Radix keeps it on screen, closes it on Esc or a click outside).
   const [picker, setPicker] = useState(false);
   const uid = useId();
@@ -545,8 +591,9 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       ? (p) => onSignIn(p.signIn ? tr('{name}: sign in with {with}', { name: p.name, with: p.signIn }) : tr('{name}: sign in', { name: p.name }), () => api.providerLogin(p.id, 'device'))
       : undefined,
   );
+  anyDialogOpenRef.current = !!(adding || addKind || emailFor || offerImport || googleLogin.dialog || codexLogin.dialog);
   useKeys((e) => {
-    if (adding || addKind || emailFor || googleLogin.dialog || codexLogin.dialog) return false;
+    if (adding || addKind || emailFor || offerImport || googleLogin.dialog || codexLogin.dialog) return false;
     // An open ⋯ menu takes its own Esc (RowMenu); the page stays.
     if (e.key === 'Escape' && rowMenuOpen()) return false;
     if (e.key === 'Escape') return (typing() ? (document.activeElement as HTMLElement).blur() : onClose(), true);
@@ -890,7 +937,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   };
 
   return (
-    <Surface onClose={onClose} className="acct-dialog models-page pcards-page">
+    <Surface ref={surfaceRef} onClose={onClose} className="acct-dialog models-page pcards-page">
       {/* The head like T3 Code's provider settings: title and what the page does on the left, Refresh and the one
           primary action, Add provider (A), on the right; it wraps under the text on a narrow window. */}
       <SetTitle title={tr('AI providers')}>
@@ -1016,9 +1063,11 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           upgrade={adding.upgrade}
           onCancel={() => setAdding(null)}
           onDone={(m) => {
+            const wasFirst = !adding.again && !adding.upgrade && accounts !== null && !accounts.some((a) => a.mayUse);
             setAdding(null);
             onSaved(m);
             load();
+            maybeOfferImport(wasFirst);
           }}
         />
       )}
@@ -1027,12 +1076,30 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       {/* The wizard opens as its own dialog over the page, also inside Settings (not at the page's end). */}
       {googleLogin.dialog}
       {codexLogin.dialog}
+      {offerImport && (
+        <Embedded.Provider value={false}>
+          <Dialog ref={importDialogRef} className="acct-dialog" onClose={() => setOfferImport(null)}>
+            <h2>{tr('Bring in chats')}</h2>
+            <ImportSessions
+              initialSources={offerImport}
+              bindKeys={(fn) => (importKeyRef.current = fn)}
+            />
+            <div className="dialog-bar">
+              <Button variant="ghost" size="sm" onClick={() => setOfferImport(null)}>
+                {tr('Close')}
+              </Button>
+            </div>
+          </Dialog>
+        </Embedded.Provider>
+      )}
       {addKind && (
         <Embedded.Provider value={false}>
           <ProviderWizard
             initialKind={addKind === 'any' ? undefined : addKind}
             existing={providers.flatMap((p) => p.accounts ?? [p])}
             onClose={(result) => {
+              const connectedClaude = !!(result?.connected && result.provider?.kind === 'claude');
+              const wasFirstClaude = connectedClaude && accounts !== null && !accounts.some((a) => a.mayUse);
               setAddKind(null);
               if (result?.provider) {
                 const updated = result.provider;
@@ -1042,7 +1109,11 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
                   setCheckingIds((ids) => (ids.includes(updated.id) ? ids : [...ids, updated.id]));
                 }
               }
-              providersChanged();
+              if (connectedClaude) {
+                load();
+                void refreshModels();
+              } else providersChanged();
+              maybeOfferImport(wasFirstClaude);
             }}
           />
         </Embedded.Provider>

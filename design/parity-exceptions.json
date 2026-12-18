@@ -167,7 +167,7 @@
       "bindKey"
     ],
     "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
-    "review": "2026-12-16 Passwords icon columns (web/PasswordVaults.tsx): Bind key stays a button on the computer's device row; still bound by the signed helper with Touch ID on that computer."
+    "review": "2026-12-18 (session import): watch-word match is only ImportSessions' keyboard-binding prop bindKeys in web/ModelsPage.tsx; password vault key binding is unchanged. 2026-12-16 Passwords icon columns (web/PasswordVaults.tsx): Bind key stays a button on the computer's device row; still bound by the signed helper with Touch ID on that computer."
   },
   "settings.browser.chrome-download": {
     "on": [
