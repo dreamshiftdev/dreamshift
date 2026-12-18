@@ -167,6 +167,12 @@ test('CSV: separators, quotes, the columns of Jira, Asana and Trello, dates and 
   assert.deepEqual(['2026-12-16', '16/Dec/26 10:00 AM', '12/16/2026', '16.12.2026', 'Dec 16, 2026', 'soon'].map((d) => csvDate(d)), ['2026-12-16', '2026-12-16', '2026-12-16', '2026-12-16', '2026-12-16', null]);
   // Day first (UK, Europe, India): a column decides it by a first number over 12, as a spreadsheet does.
   assert.equal(csvDate('16/12/2026', true), '2026-12-16');
+  assert.deepEqual(
+    ['2027-02-29', '04/31/2027', '31.04.2027', '30/Feb/27', '1900-02-29'].map((d) => csvDate(d)),
+    [null, null, null, null, null],
+  );
+  assert.equal(csvDate('29/Feb/28'), '2028-02-29');
+  assert.equal(csvDate('2000-02-29'), '2000-02-29');
   assert.equal(dayFirstDates(['', '05/01/2026', '16/12/2026']), true);
   assert.equal(dayFirstDates(['05/01/2026', '12/16/2026']), false, 'US');
   assert.equal(dayFirstDates(['05/01/2026', '06/02/2026']), false, 'nothing tells: US, as before');

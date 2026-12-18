@@ -408,7 +408,12 @@ export function csvPriority(s: string): number {
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
-const ymd = (y: number, m: number, d: number) => (m >= 1 && m <= 12 && d >= 1 && d <= 31 ? `${y < 100 ? 2000 + y : y}-${pad(m)}-${pad(d)}` : null);
+function ymd(y: number, m: number, d: number): string | null {
+  if (m < 1 || m > 12 || d < 1) return null;
+  const year = y < 100 ? 2000 + y : y;
+  const lastDay = new Date(Date.UTC(year, m, 0)).getUTCDate();
+  return d <= lastDay ? `${year}-${pad(m)}-${pad(d)}` : null;
+}
 
 const SLASH_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/;
 
