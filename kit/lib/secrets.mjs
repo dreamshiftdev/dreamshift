@@ -40,9 +40,30 @@ function saveStore(all) {
   fs.chmodSync(path.dirname(STORE), 0o700)
   writeJson(STORE, all)
 }
+/** The object in `file` for a caller that writes the whole file back. No file is {}. A file that does not parse
+ *  throws, so it is never replaced with an empty object (a trailing comma would otherwise delete every key). */
+function readObjectForWrite(file) {
+  let text
+  try {
+    text = fs.readFileSync(file, 'utf8')
+  } catch (err) {
+    if (err.code === 'ENOENT') return {}
+    throw err
+  }
+  if (!text.trim()) return {}
+  try {
+    const data = JSON.parse(text)
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new SyntaxError('not an object')
+    return data
+  } catch (err) {
+    const at = err instanceof SyntaxError ? err.message.match(/line \d+ column \d+/)?.[0] : null
+    const shown = file.startsWith(HOME) ? `~${file.slice(HOME.length)}` : file
+    throw Object.assign(new Error(`${shown} is not valid JSON${at ? ` (${at})` : ''}, so Taskdesk left it as it is.`), { code: 'BAD_JSON' })
+  }
+}
 function fileWrite(service, account, value) {
   if (service === 'Claude Code-credentials') return writeJson(CLAUDE_CREDS, JSON.parse(value))
-  const all = readJson(STORE, {})
+  const all = readObjectForWrite(STORE)
   all[service] = { ...all[service], [account]: value }
   saveStore(all)
   touchMeta(service, account)
@@ -53,7 +74,7 @@ function fileDelete(service, account) {
     fs.rmSync(CLAUDE_CREDS, { force: true })
     return had
   }
-  const all = readJson(STORE, {})
+  const all = readObjectForWrite(STORE)
   if (all[service]?.[account] === undefined) return false
   delete all[service][account]
   if (!Object.keys(all[service]).length) delete all[service]
@@ -69,7 +90,7 @@ export const META = path.join(CONFIG_DIR, 'secrets-meta.json')
 export const readMeta = () => readJson(META, {})
 /** patch null: forget the entry; else merge it in (updatedAt now when the patch has no check). */
 export function touchMeta(service, account, patch = {}) {
-  const all = readMeta()
+  const all = readObjectForWrite(META)
   if (patch === null) {
     if (!all[service]?.[account]) return
     delete all[service][account]
@@ -466,7 +487,7 @@ export function setSecrets(values) {
     for (const n of names) setSecret(n, values[n])
     return names
   }
-  const all = readJson(STORE, {})
+  const all = readObjectForWrite(STORE)
   all[SERVICE] = { ...all[SERVICE], ...Object.fromEntries(names.map(n => [n, values[n]])) }
   saveStore(all)
   for (const n of names) touchMeta(SERVICE, n)

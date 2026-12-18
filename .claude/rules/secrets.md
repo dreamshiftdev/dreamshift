@@ -11,6 +11,7 @@ paths:
   - "kit/test/migrate.test.mjs"
   - "server/secrets.test.ts"
   - "kit/test/vaultlink.test.mjs"
+  - "kit/test/secrets-badjson.test.mjs"
   - "web/Secrets.tsx"
   - "web/secretlist.ts"
   - "web/secretlink.tsx"
@@ -30,6 +31,7 @@ Secrets (Settings › Passwords and keys › Keys, docs/secrets.md): keys for pr
 - Secrets never reach the phones' vault payloads (`phoneVaultsOf`) or website `itemsOf`.
 - Messenger tokens: `MESSENGER_KEYS` in `server/channels.ts`; `secret.json` keeps the rest.
 - Tests: `server/secrets.test.ts`, `kit/test/vaultlink.test.mjs`; `server/modelready.test.ts` runs the apiKeyHelper through a real kit link.
+- The file store (`secrets.json`, and `secrets-meta.json`) is left as it is when it is not valid JSON. A write treats a missing file as empty, and refuses a file that does not parse, so one bad byte cannot replace every key with the one just set. Test `kit/test/secrets-badjson.test.mjs`.
 - Tests never touch the system Keychain (#1883): `pnpm test` sets `TASKDESK_KIT_SECRETS=file` for the whole run, so keys in tests stay in the file store on a Mac too. Code that runs macOS's `security` must check it, as `kit/lib/secrets.mjs`, `server/tokenstore.ts` and the kit's move of old Keychain items do (`kit/lib/migrate.mjs`, which then leaves those items as they are; `kit/test/migrate.test.mjs` simulates macOS with a fake `security`): a test with a HOME of its own has no keychain there.
 - UI: `web/Secrets.tsx` (G K; list logic `web/secretlist.ts`, tested), links back from Connectors and AI providers with `SecretLink` (`web/secretlink.tsx`). ⌘K "New key" calls `newSecret` (`web/secretlink.tsx`), the same pending hand-over as `openSecret`: the page loads on its first opening and takes it then (never a timed key press). The shared count is `GET /api/secrets/needs` (`needsOf`: the page's own needs, connectors, a total with a connector's missing key once); a key change and the move refresh the connectors' state first. A model provider's readiness check notes the key's check (`noteSecretCheck`): one result on both pages. Phones: a read-only pointer only.
 - Card watches (`server/cardwatch.ts`, `secretSince` in `runner.ts` `watchDeps`): a card with `taskdesk secret set NAME` closes once `findSecret` lists the key with `updatedAt` after the card; list metadata only, never `readSecretFor`/`serverSecret` (no value read, no "Asks you" prompt, no use noted). Note `card-watch`.
