@@ -146,7 +146,7 @@ type LoopbackOAuthApi = {
   loopbackOAuthCancel?: () => Promise<void>;
   onLoopbackOAuthCallback?: (cb: (ev: { reqId: string; provider: string; url: string }) => void) => () => void;
 };
-const desktopLoopback = (): LoopbackOAuthApi | undefined => (window as unknown as { taskdeskApp?: LoopbackOAuthApi }).taskdeskApp;
+const desktopLoopback = (): LoopbackOAuthApi | undefined => (window as unknown as { dreamshiftApp?: LoopbackOAuthApi }).dreamshiftApp;
 
 export function AddAccount({ again, upgrade, openBrowser = false, dialog = false, own = false, connectorsByDefault = false, onDone, onCancel }: { again?: TeamAccount; upgrade?: TeamAccount; openBrowser?: boolean; dialog?: boolean; own?: boolean; connectorsByDefault?: boolean; onDone: (message: string) => void; onCancel: () => void }) {
   const tr = useT();
