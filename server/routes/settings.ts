@@ -198,6 +198,15 @@ export function register(router: Router) {
       if (typeof body.on !== 'boolean') return json(res, 400, { error: 'on must be true or false' });
       return json(res, 200, { on: saveSettings({ namesInAppLanguage: body.on }).namesInAppLanguage });
     }
+    // v0.6.0 rebrand reveal completion (web, desktop, iOS, Android; mobile.ts allows it): each person's own, never an agent.
+    if (parts[1] === 'settings' && parts[2] === 'brand-revealed' && parts.length === 3 && method === 'POST') {
+      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person completes the rebrand reveal.' });
+      const body = await readBody(req);
+      if (typeof body.revealed !== 'boolean') return json(res, 400, { error: 'revealed must be true or false' });
+      const saved = saveSettings({ brandRevealed: body.revealed });
+      broadcast({ type: 'me', ...(ctx.person ? { person: ctx.person } : {}) });
+      return json(res, 200, { brandRevealed: saved.brandRevealed });
+    }
     // The person's favorite models (the model picker's stars): the whole list in their order. The person and their own
     // agents may set it.
     // GET: the list alone, for the phone apps' model picker (mobile.ts allows GET and POST, not the whole settings).
@@ -432,6 +441,12 @@ export function register(router: Router) {
         // Which side products show (web/features.ts): each person's own.
         if (body.features && typeof body.features === 'object' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ features: featuresOf({ ...getSettings().features, ...(body.features as object) }) }));
         if (typeof body.workingChip === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ workingChip: body.workingChip }));
+        if (typeof body.brandRevealed === 'boolean' && Object.keys(body).length === 1) {
+          if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person completes the rebrand reveal.' });
+          const saved = saveSettings({ brandRevealed: body.brandRevealed });
+          broadcast({ type: 'me', ...(ctx.person ? { person: ctx.person } : {}) });
+          return json(res, 200, saved);
+        }
         // Multiplayer: the name is each person's own (people.json, `setOwnName`), also with the tour's `onboarded`.
         // On a shared server a name is how people see each other: never an agent's (also not the person's own agent).
         if (isMultiplayer() && typeof body.name === 'string' && (ctx.actor.kind === 'agent' || ctx.via)) return json(res, 403, { error: 'Only the person changes their name.' });
@@ -443,13 +458,19 @@ export function register(router: Router) {
           if (!Object.keys(body).length) return json(res, 200, getSettings());
         }
         if (!isAdmin(ctx)) {
-          if (typeof body.onboarded === 'boolean') return json(res, 200, saveSettings({ onboardedAt: body.onboarded ? Date.now() : null }));
+          if (typeof body.onboarded === 'boolean') {
+            const firstOnboard = body.onboarded && getSettings().onboardedAt === null;
+            return json(res, 200, saveSettings({ onboardedAt: body.onboarded ? Date.now() : null, ...(firstOnboard ? { brandRevealed: true } : {}) }));
+          }
           if (Object.keys(body).length) return json(res, 403, { error: 'Only an admin can change the settings.' });
           return json(res, 200, getSettings());
         }
         const patch: Partial<ReturnType<typeof getSettings>> = {};
         if (typeof body.name === 'string') patch.name = body.name;
-        if (body.onboarded === true) patch.onboardedAt = Date.now();
+        if (body.onboarded === true) {
+          patch.onboardedAt = Date.now();
+          if (getSettings().onboardedAt === null) patch.brandRevealed = true;
+        }
         if (body.onboarded === false) patch.onboardedAt = null;
         if (typeof body.keepAwake === 'boolean') patch.keepAwake = body.keepAwake;
         if (typeof body.awakeServer === 'boolean') patch.awakeServer = body.awakeServer;

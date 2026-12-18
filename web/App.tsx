@@ -1,4 +1,7 @@
 import { PHONE_QUERY, useMedia } from "./useMedia.ts";
+import { applyWebBrand, brandState, parseBrandOverride, readLocalBrand, writeLocalBrand, type Brand, type BrandOverride } from "./brand.ts";
+import { BrandReveal } from "./BrandReveal.tsx";
+import { BrandMark, BrandWordmark } from "./Logo.tsx";
 import { BotDetails, BotTopBento, type BentoViewKind } from "./BotDetails.tsx";
 import type { AskGoal } from "./BotGoal.tsx";
 import { expression } from "./botface.ts";
@@ -843,6 +846,8 @@ export function App() {
   // 14 days after the first start (`setupBoxShown`); ⌘K "Show Set up in the sidebar" brings it back.
   const [appsClosed, setAppsClosed] = useState(true);
   const [onboardedAt, setOnboardedAt] = useState<number | null>(null);
+  const [brandRevealed, setBrandRevealed] = useState<boolean | null>(null);
+  const [brandOverride, setBrandOverride] = useState<BrandOverride | null>(() => parseBrandOverride(window.location.search));
   const [setupForced, setSetupForced] = useState(false);
   // The UI language (web/i18n.ts): English or German, each person's own.
   const [lang] = useLang();
@@ -861,6 +866,7 @@ export function App() {
         (s) => {
           setAppsClosed(s.appsBoxClosed === true);
           setOnboardedAt(s.onboardedAt ?? null);
+          setBrandRevealed(s.brandRevealed === true);
           // The person's time zone for their scheduled jobs ("Every day 9:00" is 9:00 here, server/cronzone.ts).
           const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
           if (tz && s.timeZone !== tz) api.setTimeZone(tz).catch(() => {});
@@ -1200,7 +1206,12 @@ export function App() {
           settingsRead.current = true;
           firstStart.current = !s.onboardedAt;
           if (!s.onboardedAt) setTour(true);
+          setOnboardedAt(s.onboardedAt ?? null);
+          setBrandRevealed(s.brandRevealed === true);
           setStartKnown(true);
+        } else {
+          setOnboardedAt(s.onboardedAt ?? null);
+          setBrandRevealed(s.brandRevealed === true);
         }
         setKeepAwake(s.keepAwake);
         setAwakeFor({ awakeServer: s.awakeServer !== false, awakeComputerUse: s.awakeComputerUse !== false });
@@ -3761,14 +3772,39 @@ export function App() {
         ?.scrollIntoView({ block: "nearest" });
   }, [loaded, selected, tab, drawers]);
 
+  // v0.6.0 brand & rebrand reveal state (web/brand.ts): existing users start as Taskdesk and switch after the reveal.
+  const brandReady = startKnown || brandOverride !== null;
+  const brandDecision = useMemo(() => {
+    if (!brandReady) return { brand: (readLocalBrand() ?? "taskdesk") as Brand, showReveal: false };
+    return brandState({
+      existingUser: onboardedAt !== null,
+      revealed: brandRevealed === true || readLocalBrand() === "dreamshift",
+      override: brandOverride,
+    });
+  }, [brandReady, onboardedAt, brandRevealed, brandOverride]);
+  const brand = brandDecision.brand;
+  const showBrandReveal = brandDecision.showReveal && !tour;
+  const completeBrandReveal = useCallback(() => {
+    if (brandOverride === "reveal") {
+      setBrandOverride("dreamshift");
+      return;
+    }
+    setBrandRevealed(true);
+    writeLocalBrand("dreamshift");
+    api.setBrandRevealed(true).catch(() => {});
+  }, [brandOverride]);
+
   // Needs the person: Needs you plus the workflows with a badge.
   const needing = useMemo(
     () => [...byTab.input, ...byTab.workflows.filter((r) => needsYouShown(r))],
     [byTab],
   );
   useEffect(() => {
-    document.title = needing.length ? `(${needing.length}) Dreamshift` : "Dreamshift";
-  }, [needing.length]);
+    if (!brandReady) return;
+    applyWebBrand(brand, needing.length);
+    if (!brandOverride) writeLocalBrand(brand);
+    (window as Window & { taskdeskApp?: { setBrand?: (b: Brand) => void } }).taskdeskApp?.setBrand?.(brand);
+  }, [brandReady, brand, needing.length, brandOverride]);
 
   // In a browser (server mode, or the web UI on the Mac): a system notification when a task newly needs the person
   // and the tab is in the background. The Mac app does not use it.
@@ -8662,8 +8698,8 @@ export function App() {
               onClick={goHome}
               onKeyDown={(e) => { if (e.key === "Enter") e.stopPropagation(); }}
             >
-              <svg className="side-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" /><circle cx="11.1" cy="18.5" r="4.5" fill="var(--live)" /></svg>
-              <span>Dreamshift</span>
+              <BrandMark brand={brand} className={brand === "dreamshift" ? "side-logo side-logo-ds" : "side-logo"} />
+              <BrandWordmark brand={brand} />
             </Button>
           )}
         </div>
@@ -9625,6 +9661,7 @@ export function App() {
         />
       )}
       {switchOpen && <BindSwitchDialog key={switchOpen.mac ?? switchOpen.host} mac={switchOpen.mac} host={switchOpen.host} label={switchOpen.label} flow={switchOpen.flow} onClose={closeSwitch} flash={flash} />}
+      {showBrandReveal && <BrandReveal onComplete={completeBrandReveal} />}
       {tour && startKnown && (
         <Onboarding
           firstRun={firstStart.current}

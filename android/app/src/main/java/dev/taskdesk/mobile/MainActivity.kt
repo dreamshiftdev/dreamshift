@@ -85,6 +85,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_SID = "sid"
         /** A notification button of a server the app must switch to first (NotificationActions' action name). */
         const val EXTRA_ACTION = "notifyAction"
+        /** Optional debug/preview override for the v0.6.0 rebrand reveal ("reveal" | "taskdesk" | "dreamshift"). */
+        const val EXTRA_BRAND = "brand"
     }
 
     private val store: Store by viewModels()
@@ -99,6 +101,8 @@ class MainActivity : ComponentActivity() {
     private val netHook: (String) -> Boolean = { url -> openNet(url) }
     /** A pairing or invite link opened from outside, waiting for the person's Connect (handle). */
     private val linkOffer = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** Debug/preview override for the v0.6.0 rebrand reveal (EXTRA_BRAND). */
+    private val brandOverride = kotlinx.coroutines.flow.MutableStateFlow<BrandOverride?>(null)
     /** Android's "may Dreamshift read this one SMS?" screen (SMS User Consent). */
     private val smsConsent = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
         dev.taskdesk.mobile.vault.SmsConsent.result(r.resultCode, r.data)
@@ -153,6 +157,33 @@ class MainActivity : ComponentActivity() {
                 val offline by store.offline.collectAsState()
                 val me by store.me.collectAsState()
                 val savedMe by store.savedMe.collectAsState()
+                // v0.6.0 rebrand reveal: fresh installs switch silently to Dreamshift; existing users keep Taskdesk until the reveal finishes.
+                val brandOv by brandOverride.collectAsState()
+                var brandRevealedLocal by remember { mutableStateOf(BrandPrefs.isRevealed(this@MainActivity)) }
+                LaunchedEffect(pairing, brandRevealedLocal) {
+                    if (pairing == null && !brandRevealedLocal) {
+                        BrandPrefs.setFreshInstall(this@MainActivity, true)
+                        BrandPrefs.setRevealed(this@MainActivity, true)
+                        brandRevealedLocal = true
+                        BrandIcon.apply(this@MainActivity, Brand.DREAMSHIFT)
+                    }
+                }
+                val brandDecision = remember(pairing, me?.brandRevealed, brandRevealedLocal, brandOv) {
+                    val isDemo = pairing?.isDemo == true
+                    val existing = pairing != null && !isDemo && !BrandPrefs.isFreshInstall(this@MainActivity)
+                    BrandRules.decide(
+                        existingUser = existing,
+                        revealed = brandRevealedLocal || me?.brandRevealed == true,
+                        override = brandOv,
+                    )
+                }
+                LaunchedEffect(me?.brandRevealed) {
+                    if (me?.brandRevealed == true && !brandRevealedLocal && brandOv == null) {
+                        BrandPrefs.setRevealed(this@MainActivity, true)
+                        brandRevealedLocal = true
+                        BrandIcon.apply(this@MainActivity, Brand.DREAMSHIFT)
+                    }
+                }
                 // The person's language from the server: the same setting the web uses.
                 LaunchedEffect(me?.language) { me?.language?.let { I18n.set(this@MainActivity, it); TaskdeskApp.createChannels(this@MainActivity) } }
                 val whoPick by store.who.collectAsState()
@@ -481,6 +512,20 @@ class MainActivity : ComponentActivity() {
                                     onConnect = { code, done -> if (!store.pair(code, done)) done(false) },
                                     onDemo = store::tryDemo,
                                 )
+                            }
+                        }
+                        // One-time v0.6.0 rebrand reveal for existing users updating from Taskdesk.
+                        brandDecision.showReveal && !tour -> dev.taskdesk.mobile.ui.BrandRevealOverlay {
+                            if (brandOv == BrandOverride.REVEAL) {
+                                brandOverride.value = BrandOverride.DREAMSHIFT
+                            } else {
+                                BrandPrefs.setRevealed(this@MainActivity, true)
+                                brandRevealedLocal = true
+                                BrandIcon.apply(this@MainActivity, Brand.DREAMSHIFT)
+                                val pNow = pairing
+                                if (pNow != null && !pNow.isDemo) {
+                                    lifecycleScope.launch { runCatching { Api(pNow).setBrandRevealed(true) } }
+                                }
                             }
                         }
                         // The server's welcome tour after the pairing (once per launch while it is not finished).
@@ -1098,6 +1143,7 @@ class MainActivity : ComponentActivity() {
             store.loadTeam()
         }
         val task = intent?.getStringExtra(EXTRA_TASK)?.takeIf { it.isNotBlank() }
+        intent?.getStringExtra(EXTRA_BRAND)?.let { raw -> brandOverride.value = BrandRules.parseOverride(raw) }
         val page = intent?.getStringExtra(EXTRA_OPEN)
         val sid = intent?.getStringExtra(EXTRA_SID)
         if (sid != null && store.servers.value.none { it.id == sid }) return

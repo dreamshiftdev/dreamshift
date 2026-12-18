@@ -122,6 +122,7 @@ export function includeFile(rel) {
   if (SHARED_SHELL.includes(rel)) return true;
   if (['package.json', 'pnpm-lock.yaml', 'LICENSE'].includes(rel)) return true;
   if (rel === 'ios/Taskdesk/Assets.xcassets/AppIcon.appiconset/icon.png') return true;
+  if (rel === 'ios/Taskdesk/Assets.xcassets/DreamshiftIcon.appiconset/icon.png') return true;
   if (/^web\/[^/]+\.(ts|json)$/.test(rel)) return true;
   if (/^web\/i18n\/.+\.ts$/.test(rel)) return true; // server/push.ts imports web/i18n/server.ts
   if (/^shared\/.+\.(ts|json)$/.test(rel)) return true; // the chat's item model and feed rules (shared/items, shared/feed)

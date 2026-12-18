@@ -176,6 +176,8 @@ const calls = {
   },
   // The page's language (web/i18n.ts, at start and on every change): the app's menus and dialogs follow it (i18n.cjs).
   setLanguage: (lang) => ipcRenderer.send('app:lang', String(lang)),
+  // The active v0.6.0 brand ('taskdesk' before the reveal, 'dreamshift' after): Dock, window icon, title, and menus follow it.
+  setBrand: (brand) => ipcRenderer.send('app:brand', String(brand)),
   // The person's own keys (web/keymap.ts, Settings › Keybindings): the menu's accelerators follow them.
   // The local browser shows any http(s) site in a session of its own (main.cjs WEB_PARTITION): an older app refuses them.
   localBrowser: () => true,

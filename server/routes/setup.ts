@@ -351,7 +351,9 @@ async function onboardingRoute(ctx: Ctx, body: Record<string, unknown>) {
   if (body.action === 'finish') {
     const then = body.then === 'agent' ? 'agent' : 'none';
     // The same end as the tour's own: onboarded, then (with a ready model) the setup task.
-    saveSettings({ onboardedAt: Date.now() });
+    // A fresh install completing onboarding on v0.6.0+ starts directly as Dreamshift (no rebrand reveal needed).
+    const firstOnboard = getSettings().onboardedAt === null;
+    saveSettings({ onboardedAt: Date.now(), ...(firstOnboard ? { brandRevealed: true } : {}) });
     t = { ...t, finishedAt: Date.now(), finishedBy: by, then };
     delete t.task;
     let note: string | undefined;

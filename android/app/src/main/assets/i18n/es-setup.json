@@ -407,5 +407,9 @@
   "This code is wrong, used or expired. Make a new one on the computer.": "Este código es incorrecto, ya se ha usado o ha caducado. Crea uno nuevo en el ordenador.",
   "Too many wrong codes. Wait 10 minutes, then try again.": "Demasiados códigos incorrectos. Espera 10 minutos e inténtalo de nuevo.",
   "The server sent no Dreamshift code.": "El servidor no envió ningún código de Dreamshift.",
-  "This is an old Tailscale code. Dreamshift now connects through the Dreamshift network: make a phone code in Settings › Environments › Dreamshift network on a device that is in already.": "Este es un código antiguo de Tailscale. Dreamshift se conecta ahora a través de la red de Dreamshift: crea un código de móvil en Ajustes › Entornos › Red de Dreamshift en un dispositivo que ya esté dentro."
+  "This is an old Tailscale code. Dreamshift now connects through the Dreamshift network: make a phone code in Settings › Environments › Dreamshift network on a device that is in already.": "Este es un código antiguo de Tailscale. Dreamshift se conecta ahora a través de la red de Dreamshift: crea un código de móvil en Ajustes › Entornos › Red de Dreamshift en un dispositivo que ya esté dentro.",
+  "Taskdesk is now Dreamshift": "Taskdesk ahora es Dreamshift",
+  "Taskdesk is now": "Taskdesk ahora es",
+  "Same chats, agents, and settings — a new name and mark.": "Los mismos chats, agentes y ajustes: un nuevo nombre y una nueva marca.",
+  "Continue to Dreamshift": "Continuar a Dreamshift"
 }

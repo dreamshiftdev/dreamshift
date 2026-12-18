@@ -503,6 +503,8 @@ class Api(private val pairing: Pairing) {
     suspend fun setName(name: String): String = json.decodeFromString(NameReply.serializer(), send("/api/settings/name", "POST", mapOf("name" to name))).name
     /** Settings › Profile › Task names in the app's language (POST /api/settings/names-in-app-language {on}), the person's own. */
     suspend fun setNamesInAppLanguage(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/names-in-app-language", "POST", mapOf("on" to on))).on
+    /** Persists v0.6.0 rebrand reveal completion (POST /api/settings/brand-revealed {revealed}). */
+    suspend fun setBrandRevealed(revealed: Boolean) { send("/api/settings/brand-revealed", "POST", mapOf("revealed" to revealed)) }
     /** The person's own switches (GET /api/settings/personal): smartOrder, bots, onlyMine, sameTask, quietFyi, fullContext, defaultFolder. */
     suspend fun personal(): JsonObject = json.parseToJsonElement(send("/api/settings/personal")).jsonObject
     /** Saves one of them (POST /api/settings/personal, one key at a time; defaultFolder a path or null); the whole view back. */

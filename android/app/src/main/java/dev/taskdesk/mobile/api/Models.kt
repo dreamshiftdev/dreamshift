@@ -493,6 +493,8 @@ data class ChatEvent(
     val incognito: Boolean? = null,
     /** New tasks are named in the app's language (web Settings › Profile); null: an older server that does not say it. */
     val namesInAppLanguage: Boolean? = null,
+    /** v0.6.0 rebrand reveal completion (BrandReveal.kt). */
+    val brandRevealed: Boolean? = null,
 ) {
     /** `dictation`: speech to text works on the server (whisper.cpp or a cloud key); false: no mic anywhere. */
     @Serializable data class Caps(val bots: Boolean? = null, val dictation: Boolean? = null)

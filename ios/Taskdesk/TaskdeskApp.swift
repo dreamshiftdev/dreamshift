@@ -148,12 +148,15 @@ struct RootView: View {
 
     @MainActor init(store: Store) {
         self.store = store
-        _paired = State(initialValue: store.pairing != nil)
+        let isPaired = store.pairing != nil
+        // Fresh installs with no saved pairing start directly as Dreamshift without playing the v0.6.0 rebrand reveal.
+        if !isPaired && !BrandIcon.isRevealedLocally { BrandIcon.isFreshInstall = true }
+        _paired = State(initialValue: isPaired)
     }
 
     var body: some View {
         Group {
-            if paired { TaskListView().modifier(OnboardingGate(store: store)) } else { SetupWizardView() }
+            if paired { TaskListView().modifier(OnboardingGate(store: store)).modifier(BrandRevealGate(store: store)) } else { SetupWizardView() }
         }
         .onReceive(store.$pairing.map { $0 != nil }.removeDuplicates()) { p in if p != paired { paired = p } }
         // A new server's setup that was being watched goes on (Create my server, CreateServer.swift).

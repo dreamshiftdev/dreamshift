@@ -68,6 +68,10 @@ export const ES_CORE: Record<string, string> = {
   // Settings: sections and groups
   "Dreamshift": "Dreamshift",
   "Accounts": "Cuentas",
+  "Taskdesk is now Dreamshift": "Taskdesk ahora es Dreamshift",
+  "Taskdesk is now": "Taskdesk ahora es",
+  "Same chats, agents, and settings — a new name and mark.": "Los mismos chats, agentes y ajustes: un nuevo nombre y una nueva marca.",
+  "Continue to Dreamshift": "Continuar a Dreamshift",
   "App": "App",
   "AI": "IA",
   "Back to": "Volver a",

@@ -52,10 +52,6 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <!-- Each link below also under the new name, dreamshift:// (DeepLink.kt makes it taskdesk:// for the handlers). The
                  data elements of one filter combine as every scheme with every host, so with one host per filter the second
                  scheme adds exactly dreamshift://<that host> and nothing else. -->
@@ -111,6 +107,35 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+
+        <!-- v0.6.0 switchable launcher aliases (BrandReveal.kt): existing users keep the Taskdesk launcher icon and
+             label until the in-app reveal completes, then switch to .LauncherDreamshift via PackageManager. -->
+        <activity-alias
+            android:name=".LauncherTaskdesk"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher"
+            android:label="Taskdesk"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherDreamshift"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_dreamshift"
+            android:roundIcon="@mipmap/ic_launcher_dreamshift"
+            android:label="Dreamshift"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Verification codes: an otpauth:// link (a site's QR code, a tapped link) to keep in a vault (docs/passwords.md). -->
         <activity

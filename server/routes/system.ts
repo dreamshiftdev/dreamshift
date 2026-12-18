@@ -354,8 +354,8 @@ export function register(router: Router) {
       // computer, or a shared server); a single-user server takes them in its env file.
       const cloud = cloudAccountUrl();
       const cloudField = cloud ? { cloudUrl: cloud } : {};
-      if (!p) return json(res, 200, { ...cloudField, person: null, name: userName(), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, ...chatStepsMe(), caps: capsFor(ctx) });
-      return json(res, 200, { ...cloudField, person: p.id, name: p.name, admin: p.admin, avatar: avatarUrl(p.id), multiplayer: true, addsAccounts: true, people: withAvatars(publicPeople()), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, ...chatStepsMe(), caps: capsFor(ctx) });
+      if (!p) return json(res, 200, { ...cloudField, person: null, name: userName(), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, brandRevealed: getSettings().brandRevealed, ...chatStepsMe(), caps: capsFor(ctx) });
+      return json(res, 200, { ...cloudField, person: p.id, name: p.name, admin: p.admin, avatar: avatarUrl(p.id), multiplayer: true, addsAccounts: true, people: withAvatars(publicPeople()), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, brandRevealed: getSettings().brandRevealed, ...chatStepsMe(), caps: capsFor(ctx) });
     }
     // Multiplayer: who is on this Dreamshift (names and colors for owners and authors); single-user: nobody.
     if (parts[1] === 'people' && parts.length === 2 && method === 'GET') {

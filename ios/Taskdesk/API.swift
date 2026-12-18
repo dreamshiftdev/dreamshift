@@ -1028,6 +1028,7 @@ struct Me: Codable, Equatable {
     var voice: Bool? // the person's voice input switch (the mic); nil from an older server: on
     var language: String? // the person's UI language, "en" or "de" (web/i18n.ts, I18n.swift); nil from an older server
     var namesInAppLanguage: Bool? // new tasks are named in the app's language (the web's Settings › Sessions › New tasks); nil: the server does not send it yet, the switch stays hidden
+    var brandRevealed: Bool? // v0.6.0 rebrand reveal completion (BrandReveal.swift)
     var caps: MeCaps? // what the server has set up (server/caps.ts); nil from an older server
     /// The mic shows: voice input is on and speech to text works on the server (caps.dictation). nil fields (an older
     /// server) count as yes, as before.
@@ -2115,6 +2116,11 @@ struct API {
     func setNamesInAppLanguage(on: Bool) async throws -> Bool {
         let r = try JSONDecoder().decode(MacAuto.self, from: await send("/api/settings/names-in-app-language", method: "POST", body: ["on": on], timeout: 15))
         return r.on
+    }
+
+    /// Persists v0.6.0 rebrand reveal completion on the server (POST /api/settings/brand-revealed).
+    func setBrandRevealed(_ revealed: Bool) async throws {
+        _ = try await send("/api/settings/brand-revealed", method: "POST", body: ["revealed": revealed], timeout: 15)
     }
 
     /// Settings › Sessions: the person's own switches and default folder (settings.ts, GET/POST /api/settings/personal).

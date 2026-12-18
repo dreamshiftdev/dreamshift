@@ -31,7 +31,30 @@
     </script>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icon-512.png" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='10.5' fill='%231C1917'/%3E%3Cg transform='translate(5.5 5.5) scale(.77)'%3E%3Ccircle cx='24' cy='24' r='14' fill='none' stroke='%23FAFAF8' stroke-width='5' stroke-linecap='round' stroke-dasharray='60.9 27.0' transform='rotate(-112 24 24)'/%3E%3Ccircle cx='11.1' cy='18.5' r='4.5' fill='%234ADE80'/%3E%3C/g%3E%3C/svg%3E" />
+    <link rel="icon" type="image/svg+xml" href="/brand/taskdesk-icon.svg" />
+    <script>
+      // Pre-paint brand favicon and title (web/brand.ts): existing users keep Taskdesk until the v0.6.0 reveal completes.
+      (function () {
+        var b = null;
+        try {
+          var q = new URLSearchParams(location.search).get('brand');
+          if (q === 'reveal' || q === 'taskdesk') b = 'taskdesk';
+          else if (q === 'dreamshift') b = 'dreamshift';
+          else b = localStorage.getItem('taskdesk-brand');
+        } catch (e) {}
+        if (b === 'taskdesk') {
+          document.title = 'Taskdesk';
+          document.documentElement.dataset.brand = 'taskdesk';
+        } else if (b === 'dreamshift') {
+          document.title = 'Dreamshift';
+          document.documentElement.dataset.brand = 'dreamshift';
+          var icon = document.querySelector('link[rel="icon"]');
+          if (icon) icon.setAttribute('href', '/brand/dreamshift-icon.svg');
+          var touch = document.querySelector('link[rel="apple-touch-icon"]');
+          if (touch) touch.setAttribute('href', '/brand/dreamshift-icon-square.png');
+        }
+      })();
+    </script>
     <style>
       /* Boot: the shape of the app (sidebar rows + chat stream) with the shimmer of web/css/motion.css until React
          draws (docs/ui.md, "Loading and motion"); never a blank white page. Colours are bg, sidebar, surface-strong, surface-hover. */

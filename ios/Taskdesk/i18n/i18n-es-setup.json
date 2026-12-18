@@ -387,5 +387,9 @@
   "{provider} cannot be reached from this phone right now. Check the internet connection and try again.": "No se puede acceder a {provider} desde este móvil ahora mismo. Comprueba la conexión a internet y vuelve a intentarlo.",
   "This is an old Tailscale code. Dreamshift now connects through the Dreamshift network: make a phone code in Settings › Environments › Dreamshift network on a device that is in already.": "Este es un código antiguo de Tailscale. Dreamshift se conecta ahora a través de la red de Dreamshift: crea un código de móvil en Ajustes › Entornos › Red de Dreamshift en un dispositivo que ya esté dentro.",
   "Welcome to Dreamshift Cloud": "Te damos la bienvenida a Dreamshift Cloud",
-  "Give your AI agents a task and they’ll keep working on your private server, even when you close the app.": "Dales una tarea a tus agentes de IA y seguirán trabajando en tu servidor privado aunque cierres la aplicación."
+  "Give your AI agents a task and they’ll keep working on your private server, even when you close the app.": "Dales una tarea a tus agentes de IA y seguirán trabajando en tu servidor privado aunque cierres la aplicación.",
+  "Taskdesk is now Dreamshift": "Taskdesk ahora es Dreamshift",
+  "Taskdesk is now": "Taskdesk ahora es",
+  "Same chats, agents, and settings — a new name and mark.": "Los mismos chats, agentes y ajustes: un nuevo nombre y una nueva marca.",
+  "Continue to Dreamshift": "Continuar a Dreamshift"
 }

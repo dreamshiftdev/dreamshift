@@ -73,6 +73,9 @@ if (args.includes('--fingerprint')) {
     'assets/Taskdesk.ico',
     'assets/Taskdesk.png',
     'assets/Taskdesk.icns',
+    'assets/Dreamshift.ico',
+    'assets/Dreamshift.png',
+    'assets/Dreamshift.icns',
     'scripts/build-desktop.mjs',
     'scripts/desktop-linux.mjs',
     'scripts/desktop-mac.mjs',
@@ -151,7 +154,7 @@ function copyApp(app) {
     fs.copyFileSync(path.join(root, 'electron', f), path.join(app, 'electron', f));
   }
   fs.mkdirSync(path.join(app, 'assets'), { recursive: true });
-  for (const f of ['Taskdesk.ico', 'Taskdesk.png']) fs.copyFileSync(path.join(root, 'assets', f), path.join(app, 'assets', f));
+  for (const f of ['Taskdesk.ico', 'Taskdesk.png', 'Dreamshift.ico', 'Dreamshift.png']) fs.copyFileSync(path.join(root, 'assets', f), path.join(app, 'assets', f));
   fs.writeFileSync(
     path.join(app, 'package.json'),
     // desktopName: the Linux desktop entry the window belongs to (electron/linux.cjs).

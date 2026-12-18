@@ -3,7 +3,7 @@
 // service and start it themselves when no server is set (localservice.cjs); a server stays the second choice on the
 // start page. Windows has no local service and no AppleScript: the app shows a Dreamshift server (its address on the
 // start page or `--server=…`).
-const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeTheme, net, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, session, shell, systemPreferences } = require('electron');
+const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, session, shell, systemPreferences } = require('electron');
 const updater = require('./updater.cjs');
 // Squirrel gives the shortcut hook 15 seconds. Handle it before loading the normal desktop startup modules.
 if (process.platform === 'win32' && updater.handleSquirrelEvent(app)) return;
@@ -33,6 +33,7 @@ const allowPanel = require('./allowpanel.cjs');
 const platform = require('./platform.cjs');
 const { externalAllowed } = require('./links.cjs');
 const deeplink = require('./deeplink.cjs');
+const brand = require('./brand.cjs');
 // The channel a server this app sets up installs and follows (#1104): the app's own, also on a new install before its
 // first update check (asked at the start, nothing written).
 const ownChannel = updater.ownChannel({ pointer: updater.releaseSource({ fetch: (u, o) => net.fetch(u, o) }).pointer, current: app.getVersion() });
@@ -189,6 +190,35 @@ function setPref(key, value) {
 // The menus, dialogs and start pages follow the language the page uses (web/i18n.ts tells it through preload's
 // setLanguage); kept in prefs.json so the start page before the server answers speaks it too.
 i18n.setLang(readPrefs().lang);
+// v0.6.0 rebrand reveal: existing installs keep Taskdesk icon/title until the in-app reveal completes, then switch to
+// Dreamshift and persist brandRevealed in prefs.json. Fresh installs start directly as Dreamshift.
+const APP_ROOT = path.join(__dirname, '..');
+const HAS_EXISTING_STATE = fs.existsSync(PREFS_FILE) || fs.existsSync(path.join(app.getPath('userData'), 'server.json')) || fs.existsSync(path.join(os.homedir(), '.taskdesk', 'settings.json'));
+let currentBrand = brand.initialDesktopBrand({ prefs: readPrefs(), hasExistingState: HAS_EXISTING_STATE });
+function applyDesktopBrand(next, persist = false) {
+  const b = brand.brandOf(next);
+  const changed = b !== currentBrand;
+  currentBrand = b;
+  if (persist && b === 'dreamshift' && readPrefs().brandRevealed !== true) setPref('brandRevealed', true);
+  const iconFile = brand.brandIconPath(APP_ROOT, b, process.platform);
+  const title = brand.brandTitle(b);
+  try {
+    if (fs.existsSync(iconFile)) {
+      const img = nativeImage.createFromPath(iconFile);
+      if (!img.isEmpty()) {
+        if (MAC && app.dock) app.dock.setIcon(img);
+        if (!MAC && win && !win.isDestroyed()) win.setIcon(img);
+      }
+    }
+  } catch (err) {
+    console.log('[brand] icon switch failed:', err?.message || err);
+  }
+  try {
+    const opts = appVersion.aboutOptions(appVersion.readShown(app));
+    app.setAboutPanelOptions({ ...opts, applicationName: title, ...(fs.existsSync(iconFile) ? { iconPath: iconFile } : {}) });
+  } catch {}
+  if (changed) menu();
+}
 const { installFrontGuard } = require('./frontguard.cjs');
 let win = null;
 let guardAutoRaise;
@@ -727,6 +757,12 @@ ipcMain.on('app:lang', (e, lang) => {
   const next = i18n.langOf(lang);
   if (readPrefs().lang !== next) setPref('lang', next);
   if (i18n.setLang(next)) menu();
+});
+// The active v0.6.0 brand (web/App.tsx): Dock, window icon, About panel, and menus switch live after the reveal completes.
+ipcMain.on('app:brand', (e, next) => {
+  if (!fromTaskdesk(e)) return;
+  if (next !== 'taskdesk' && next !== 'dreamshift') return;
+  applyDesktopBrand(next, next === 'dreamshift');
 });
 // The person's own keys (web/keymap.ts, at start and on every change): default key text → their key, "" no key.
 ipcMain.on('app:keys', (e, map) => {
@@ -1452,7 +1488,8 @@ function keepDockIcon() {
 let mainOpened = false; // the main window was opened in this run (lifecycle.afterAllClosed)
 function createWindow() {
   mainOpened = true;
-  win = new BrowserWindow(mainWindowOptions(startBounds(), path.join(__dirname, 'preload.cjs'), undefined, undefined, nativeTheme.shouldUseDarkColors));
+  const initialIcon = MAC ? null : brand.brandIconPath(APP_ROOT, currentBrand, process.platform);
+  win = new BrowserWindow(mainWindowOptions(startBounds(), path.join(__dirname, 'preload.cjs'), undefined, initialIcon, nativeTheme.shouldUseDarkColors));
   guardAutoRaise = installFrontGuard(win);
   taskbarDetails(win);
   win.once('ready-to-show', () => {
@@ -2002,17 +2039,17 @@ function menu() {
       ],
     }]),
     ...(!MAC ? [] : [{
-      label: 'Dreamshift',
+      label: brand.brandTitle(currentBrand),
       submenu: [
-        role('about', 'About Dreamshift'),
+        role('about', currentBrand === 'taskdesk' ? 'About Taskdesk' : 'About Dreamshift'),
         { label: L('Update Now ({key})', { key: platform.keyLabel('Shift+U') }), click: () => updateNow() },
         { type: 'separator' },
         ...appItems,
         { type: 'separator' },
-        role('hide', 'Hide Dreamshift'),
+        role('hide', currentBrand === 'taskdesk' ? 'Hide Taskdesk' : 'Hide Dreamshift'),
         role('hideOthers', 'Hide Others'),
         { type: 'separator' },
-        role('quit', 'Quit Dreamshift'),
+        role('quit', currentBrand === 'taskdesk' ? 'Quit Taskdesk' : 'Quit Dreamshift'),
       ],
     },
     {
@@ -2113,7 +2150,7 @@ function menu() {
     // Report a Bug (⇧Q, ⌘K): the page's report dialog (web/BugReport.tsx), with a picture of the window (window:capture).
     MAC
       ? { label: L('Help'), role: 'help', submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true)] }
-      : { label: L('Help'), submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true), { type: 'separator' }, role('about', 'About Dreamshift')] },
+      : { label: L('Help'), submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true), { type: 'separator' }, role('about', currentBrand === 'taskdesk' ? 'About Taskdesk' : 'About Dreamshift')] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -3279,7 +3316,7 @@ function startLocalService() {
 app.whenReady().then(async () => {
   if (WEB_DIR) appPage.serve(protocol, WEB_DIR);
   // About Dreamshift: "Version 0.3.3 (build 195)", the version every platform shows (docs/RELEASING.md, "Version names").
-  app.setAboutPanelOptions(appVersion.aboutOptions(appVersion.readShown(app)));
+  applyDesktopBrand(currentBrand, false);
   void ownChannel.get();
   if (process.env.TASKDESK_UPDATE_TEST === '1') return;
   if (await offerInstall()) return;
