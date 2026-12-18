@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cronText, nextRunText } from "./cron.ts";
-import { setLang } from "./i18n.ts";
+import { setLang, type Lang } from "./i18n.ts";
 
 setLang("en");
+// The date follows the system's locale, as in the app (en-GB: "1 Jan", en-US: "Jan 1"), like ago.test.ts.
+const monthDay = (m: number, d: number) =>
+  new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(2024, m - 1, d)));
 
 const CASES: [string, string, string?][] = [
   ["*/5 * * * *", "Every 5 min"],
@@ -25,8 +28,7 @@ const CASES: [string, string, string?][] = [
   ["0 9 15 * *", "Monthly on the 15th at 9:00"],
   ["0 9 22 * *", "Monthly on the 22nd at 9:00"],
   ["0 9 1 */3 *", "Every 3 months on the 1st at 9:00"],
-  ["0 9 1 1 *", "Every year on Jan 1 at 9:00"],
-  ["0 8-18 * * 1-5", "Every hour, 8:00–18:00, weekdays"],
+  ["0 9 1 1 *", `Every year on ${monthDay(1, 1)} at 9:00`],  ["0 8-18 * * 1-5", "Every hour, 8:00–18:00, weekdays"],
   ["*/15 8-18 * * 1-5", "Every 15 min, 8:00–18:45, weekdays"],
   ["30 8-18 * * *", "Every hour, 8:30–18:30"],
   ["35,5,35 * * * *", "Every 30 min"],
@@ -35,8 +37,7 @@ const CASES: [string, string, string?][] = [
   ["0 9 * * 1-7", "Every day at 9:00"],
   ["0 9 * * 0-7", "Every day at 9:00"],
   ["*/15 8-18 * * 0-6", "Every 15 min, 8:00–18:45"],
-  ["0 9 29 2 *", "Every year on Feb 29 at 9:00"],
-];
+  ["0 9 29 2 *", `Every year on ${monthDay(2, 29)} at 9:00`],];
 
 test("cronText: plain words, a time only for a fixed day time", () => {
   for (const [cron, brief, full] of CASES) {
@@ -69,4 +70,23 @@ test("the next run counts whole minutes, like the Scheduled row", () => {
   assert.equal(nextRunText(now + 25 * MIN + 50_000, now), "in 25 min");
   assert.equal(nextRunText(now + 59 * MIN + 40_000, now), "in 59 min");
   assert.match(nextRunText(now + 60 * MIN, now), /^at \d\d:\d\d$/);
+});
+
+test("the day of the month is written the language's own way", () => {
+  const cases: [Lang, [string, string][]][] = [
+    ["es", [["0 9 1 * *", "Cada mes el 1 a las 9:00"], ["0 9 22 */3 *", "Cada 3 meses el 22 a las 9:00"], ["0 9 5 * *", "Cada mes el 5 a las 9:00"]]],
+    ["de", [["0 9 1 * *", "Monatlich am 1. um 9:00"], ["0 9 22 * *", "Monatlich am 22. um 9:00"]]],
+    ["fr", [["0 9 1 * *", "Tous les mois le 1er à 9:00"], ["0 9 21 * *", "Tous les mois le 21 à 9:00"]]],
+  ];
+  try {
+    for (const [lang, rows] of cases) {
+      setLang(lang);
+      for (const [cron, text] of rows) assert.equal(cronText(cron), text, `${lang} ${cron}`);
+    }
+  } finally {
+    setLang("en");
+  }
+  assert.equal(cronText("0 9 1 * *"), "Monthly on the 1st at 9:00");
+  assert.equal(cronText("0 9 11 * *"), "Monthly on the 11th at 9:00");
+  assert.equal(cronText("0 9 23 * *"), "Monthly on the 23rd at 9:00");
 });

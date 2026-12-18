@@ -227,7 +227,7 @@ struct TodoSettingsView: View {
                 ForEach(list.groups) { g in
                     NavigationLink { TodoGroupView(group: g) } label: {
                         HStack(spacing: 10) {
-                            GroupDot(hex: g.color)
+                            Dot(hex: g.color)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(g.name)
                                 Text(store.multiplayer ? "\(g.key) · \(g.shared == true ? tr("shared") : tr("only you"))" : g.key)
@@ -552,7 +552,7 @@ struct TodoImportSourceView: View {
                 }
             }
         } footer: {
-            Text(tr("An export of Jira, Asana, Trello, ClickUp, Notion, Linear or any table with a title column. Taskdesk finds the columns itself and shows them first."))
+            Text(tr("An export of Jira, Asana, Trello, ClickUp, Notion, Linear or any table with a title column. Dreamshift finds the columns itself and shows them first."))
         }
         if let p = preview {
             if p.columns["title"] != nil {
