@@ -29,6 +29,10 @@ test('the old SKIP_TAILSCALE=1 still skips it until 2027-03-31, not after', () =
   assert.equal(skipped({ SKIP_TAILSCALE: '1', TASKDESK_COMPAT_TODAY: '20261214' }), true);
   assert.equal(skipped({ SKIP_TAILSCALE: '1', TASKDESK_COMPAT_TODAY: '20270331' }), true);
   assert.equal(skipped({ SKIP_TAILSCALE: '1', TASKDESK_COMPAT_TODAY: '20270401' }), false);
+  // The dashed form of the same dates (kit/lib/cliname.mjs reads both): a bare `[` said "integer expected".
+  assert.equal(skipped({ SKIP_TAILSCALE: '1', TASKDESK_COMPAT_TODAY: '2026-12-14' }), true);
+  assert.equal(skipped({ SKIP_TAILSCALE: '1', TASKDESK_COMPAT_TODAY: '2027-03-31' }), true);
+  assert.equal(skipped({ SKIP_TAILSCALE: '1', TASKDESK_COMPAT_TODAY: '2027-04-01' }), false);
   assert.equal(skipped({ SKIP_TAILSCALE: '0', TASKDESK_COMPAT_TODAY: '20261214' }), false);
 });
 

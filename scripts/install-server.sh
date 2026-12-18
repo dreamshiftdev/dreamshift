@@ -91,7 +91,9 @@ systemd_up() { [ "${SKIP_SYSTEMD:-0}" != 1 ] && [ -d /run/systemd/system ]; }
 # keeps working until 2027-03-31 (TAS-298); after that date it no longer counts: then delete it here and in the test.
 mesh_engine_skipped() {
   [ "${SKIP_MESH_ENGINE:-0}" = 1 ] && return 0
-  [ "${SKIP_TAILSCALE:-0}" = 1 ] && [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -le 20270331 ] && return 0
+  # The date may be dashed too (YYYY-MM-DD, as cliname.mjs reads it): a bare `[` says "integer expected" for it.
+  local today="${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}"
+  [ "${SKIP_TAILSCALE:-0}" = 1 ] && [ "${today//-/}" -le 20270331 ] && return 0
   return 1
 }
 # compat:mesh-engine end
@@ -531,7 +533,8 @@ if { [ ! -e "$CMD_BIN/dreamshift" ] && [ ! -L "$CMD_BIN/dreamshift" ]; } || our_
 else
   warn "$CMD_BIN/dreamshift is not Dreamshift's: left as it is (run $KIT_DIR/bin/dreamshift)"
 fi
-if [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -le 20270630 ]; then
+cli_compat_today="${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}"
+if [ "${cli_compat_today//-/}" -le 20270630 ]; then
   ln -sfn "$KIT_DIR/bin/taskdesk" "$CMD_BIN/taskdesk"
 elif our_cmd_link taskdesk; then
   rm -f "$CMD_BIN/taskdesk"
