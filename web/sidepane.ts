@@ -114,5 +114,11 @@ export function statusWord(s: string): string {
   return 'Changed';
 }
 
-/** "512 B", "12 KB", "1.5 MB". A size that rounds to 1024 KB (from 1023.5 KB on) reads as MB: "1.0 MB", not "1024 KB". */
-export const humanSize = (n: number) => (n < 1024 ? `${n} B` : Math.round(n / 1024) < 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+/** "512 B", "12 KB", "1.5 MB", "2.3 GB": every size a person reads (files, downloads, attachments). A size that rounds to
+ *  1024 of a unit reads in the next one: "1.0 MB", not "1024 KB"; "1.0 GB", not "1024.0 MB". */
+export const humanSize = (n: number) => {
+  if (n < 1024) return `${n} B`;
+  if (Math.round(n / 1024) < 1024) return `${Math.round(n / 1024)} KB`;
+  const mb = n / 1024 / 1024;
+  return Number(mb.toFixed(1)) < 1024 ? `${mb.toFixed(1)} MB` : `${(mb / 1024).toFixed(1)} GB`;
+};

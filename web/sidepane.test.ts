@@ -107,3 +107,10 @@ test('humanSize: a size just under 1 MB reads 1.0 MB, not 1024 KB', () => {
   assert.equal(humanSize(1023.5 * 1024), '1.0 MB');
   assert.equal(humanSize(1.5 * 1024 * 1024), '1.5 MB');
 });
+
+test('humanSize: a size that rounds to 1024 MB reads 1.0 GB; big downloads read in GB', () => {
+  assert.equal(humanSize(1023.9 * 1024 * 1024), '1023.9 MB');
+  assert.equal(humanSize(1023.96 * 1024 * 1024), '1.0 GB');
+  assert.equal(humanSize(2.25 * 1024 ** 3), '2.3 GB');
+  assert.equal(humanSize(40 * 1024 ** 3), '40.0 GB');
+});

@@ -3,6 +3,7 @@
 // mail, footers) folded behind "···". Pure and tested (mailview.test.ts); the HTML side is in MailBody.tsx.
 import { norm } from "./inboxsearch.ts";
 import { firstNameOf } from "./snippets.ts";
+import { humanSize } from "./sidepane.ts";
 
 export type Addr = { name: string; email: string };
 
@@ -183,10 +184,7 @@ export function linkify(text: string): Seg[] {
 
 /** "1.2 MB" for an attachment's size. */
 export function fileSize(n: number): string {
-  if (!n) return "";
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  return n ? humanSize(n) : "";
 }
 
 /** Mail whose HTML sets its own colours (newsletters, layouts) shows on a white sheet in dark mode, like Gmail; plain
