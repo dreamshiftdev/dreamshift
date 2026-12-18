@@ -4,7 +4,7 @@ import { collectOutputs, OutputsList, type OutputFilter } from './Artifacts.tsx'
 import { BentoSpendRing } from './BentoCharts.tsx';
 import { useT } from './i18n.ts';
 import { I } from './icons.tsx';
-import { duration, kTok, tildify } from './md.tsx';
+import { duration, kTok, Md, tildify } from './md.tsx';
 import { ModelLabel } from './Models.tsx';
 import { contextPct } from './panelorder.ts';
 import { placeName, usePlaces } from './Places.tsx';
@@ -69,16 +69,25 @@ function AgentDetails({ agents }: { agents: Subagent[] }) {
   const statusText = useAgentStatus();
   const active = agents.some((agent) => agent.status === 'running');
   const [now, setNow] = useState(Date.now);
+  const [openIds, setOpenIds] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     if (!active) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, [active]);
+  const toggle = (id: string) => {
+    setOpenIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
   return (
     <div className="bento-dv">
       {agents.map((agent) => {
         const elapsed = duration(Math.max(0, (agent.endedAt ?? now) - agent.startedAt));
-        const summary = agent.summary || (agent.status === 'running' && agent.lastTool ? tr('Using {tool}', { tool: agent.lastTool }) : '');
+        const summary = agent.summary?.trim() || (agent.status === 'running' && agent.lastTool ? tr('Using {tool}', { tool: agent.lastTool }) : '');
         const facts = [
           elapsed,
           agent.type && agent.type !== 'general-purpose' ? agent.type : null,
@@ -86,18 +95,46 @@ function AgentDetails({ agents }: { agents: Subagent[] }) {
           agent.tokens ? tr('{n} tokens', { n: kTok(agent.tokens) }) : null,
         ].filter(Boolean);
         const badgeTone = agent.status === 'running' || agent.status === 'completed' ? 'ok' : agent.status === 'failed' ? 'off' : '';
-        return (
-          <article key={agent.id} className="bento-tile bento-static chat-detail-agent-card">
-            <div className="chat-detail-agent-top">
+        const isOpen = !!summary && openIds.has(agent.id);
+        const header = (
+          <>
+            <span className="chat-detail-agent-top">
               <AgentMark status={agent.status} />
-              <strong>{agent.description}</strong>
+              <strong title={agent.description}>{agent.description}</strong>
               <span className={`bento-badge sm ${badgeTone}`}>
                 {agent.status === 'running' && <span className="bento-dot ok pulse" />}
                 {statusText[agent.status]}
               </span>
-            </div>
-            {facts.length > 0 && <div className="chat-detail-meta">{facts.join(' · ')}</div>}
-            {summary && <p className="chat-detail-agent-summary">{summary}</p>}
+              {summary && (
+                <span className="chat-detail-agent-chev" aria-hidden="true">
+                  <I.chevron />
+                </span>
+              )}
+            </span>
+            {facts.length > 0 && <span className="chat-detail-meta">{facts.join(' · ')}</span>}
+          </>
+        );
+        return (
+          <article key={agent.id} className={`bento-tile bento-static chat-detail-agent-card${summary ? ' is-collapsible' : ''}${isOpen ? ' is-open' : ''}`}>
+            {summary ? (
+              <Button
+                variant="ghost"
+                className="chat-detail-agent-head"
+                aria-expanded={isOpen}
+                onClick={() => toggle(agent.id)}
+              >
+                {header}
+              </Button>
+            ) : (
+              <div className="chat-detail-agent-head is-static">{header}</div>
+            )}
+            {summary && (
+              <div className="chat-detail-agent-body" aria-hidden={!isOpen || undefined} inert={!isOpen || undefined}>
+                <div className="chat-detail-agent-body-inner">
+                  <Md text={summary} className="chat-detail-agent-summary" />
+                </div>
+              </div>
+            )}
           </article>
         );
       })}

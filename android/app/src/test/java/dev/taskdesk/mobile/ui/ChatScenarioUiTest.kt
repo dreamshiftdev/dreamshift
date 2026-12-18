@@ -3,6 +3,9 @@ package dev.taskdesk.mobile.ui
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -14,13 +17,17 @@ import dev.taskdesk.mobile.Attachments
 import dev.taskdesk.mobile.Cards
 import dev.taskdesk.mobile.Media
 import dev.taskdesk.mobile.Pairing
+import dev.taskdesk.mobile.Stacks
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.CardFieldItem
 import dev.taskdesk.mobile.api.CardQuestion
 import dev.taskdesk.mobile.api.ChatEvent
+import dev.taskdesk.mobile.api.Command
 import dev.taskdesk.mobile.api.InputField
 import dev.taskdesk.mobile.api.NextStep
 import dev.taskdesk.mobile.api.Option
+import dev.taskdesk.mobile.api.StackCard
+import dev.taskdesk.mobile.api.StackDecision
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -56,6 +63,9 @@ class ChatScenarioUiTest {
         "ask-multi",
         "ask-input",
         "ask-explain",
+        "ask-fields",
+        "ask-commands",
+        "decisions-stack",
         "done-next",
         "media-out",
         "handover",
@@ -64,6 +74,7 @@ class ChatScenarioUiTest {
     private fun noopActions(
         pick: (ChatEvent, List<Int>) -> Unit = { _, _ -> },
         explain: (String, Int, String?) -> Unit = { _, _, _ -> },
+        run: (ChatEvent, Int) -> Unit = { _, _ -> },
         next: (ChatEvent, List<Int>) -> Unit = { _, _ -> },
         answer: (ChatEvent, String) -> Unit = { _, _ -> },
     ) = CardActions(
@@ -71,7 +82,7 @@ class ChatScenarioUiTest {
         explain = explain,
         remindOption = { _, _ -> },
         remindStep = {},
-        run = { _, _ -> },
+        run = run,
         next = next,
         todo = { _, _ -> },
         archive = {},
@@ -117,7 +128,7 @@ class ChatScenarioUiTest {
     fun catalogCoverageMatchesSharedScenarios() {
         val raw = javaClass.classLoader!!.getResource("chat-canary.scenarios.json")!!.readText()
         val scenarios = Json.parseToJsonElement(raw).jsonObject["scenarios"]!!.jsonArray
-        assertTrue("Expected at least 10 scenarios", scenarios.size >= 10)
+        assertTrue("Expected at least 13 scenarios", scenarios.size >= 13)
         val ids = scenarios.map { it.jsonObject["id"]!!.jsonPrimitive.content }.toSet()
         val missing = ids - coveredIds
         assertTrue(
@@ -212,8 +223,7 @@ class ChatScenarioUiTest {
     }
 
     @Test
-    fun askInputAndCardFieldsSubmitWrittenAnswer() {
-        var sentAnswer: String? = null
+    fun askInputShowsWrittenAnswerHint() {
         val askInput = ChatEvent(
             id = "ci2",
             kind = "ask",
@@ -221,25 +231,144 @@ class ChatScenarioUiTest {
             input = InputField(placeholder = "Code"),
             options = emptyList(),
         )
+        compose.setContent {
+            TaskdeskTheme {
+                OpenAskCard(askInput, noopActions())
+            }
+        }
+        compose.onNodeWithText("Answer below: Code", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun askFieldsFillAndSubmitFormattedReply() {
+        var sentAnswer: String? = null
         val askForm = ChatEvent(
-            id = "ci3",
+            id = "cf2",
             kind = "ask",
-            question = "Canary: enter code field",
-            fields = listOf(CardFieldItem(label = "Code", placeholder = "TYPED-9931", kind = "code")),
+            question = "Canary: fill the form",
+            fields = listOf(
+                CardFieldItem(label = "Workspace", placeholder = "Name"),
+                CardFieldItem(label = "Code", placeholder = "1234", kind = "code"),
+            ),
             options = emptyList(),
         )
         compose.setContent {
             TaskdeskTheme {
-                Column {
-                    OpenAskCard(askInput, noopActions())
-                    OpenAskCard(askForm, noopActions(answer = { _, text -> sentAnswer = text }))
-                }
+                OpenAskCard(askForm, noopActions(answer = { _, text -> sentAnswer = text }))
             }
         }
-        compose.onNodeWithText("Answer below: Code", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Code").performTextInput("TYPED-9931")
+        compose.onNodeWithText("Canary: fill the form", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Workspace").performTextInput("ACME-71")
+        compose.onNodeWithText("Code").performTextInput("PIN-4092")
         compose.onNodeWithText("Send").performClick()
-        assertTrue("Expected form answer to include TYPED-9931, got: $sentAnswer", sentAnswer?.contains("TYPED-9931") == true)
+        assertTrue("Expected Workspace: ACME-71 in form reply, got: $sentAnswer", sentAnswer?.contains("Workspace: ACME-71") == true)
+        assertTrue("Expected Code: PIN-4092 in form reply, got: $sentAnswer", sentAnswer?.contains("Code: PIN-4092") == true)
+    }
+
+    @Test
+    fun askCommandRunTriggersAction() {
+        var ran: Pair<String, Int>? = null
+        val askCmd = ChatEvent(
+            id = "cc2",
+            kind = "ask",
+            question = "Canary: run the check",
+            options = emptyList(),
+            commands = listOf(Command(label = "Echo canary", command = "echo CMD-OK-8412")),
+        )
+        compose.setContent {
+            TaskdeskTheme {
+                OpenAskCard(askCmd, noopActions(run = { ev, idx -> ran = ev.id to idx }))
+            }
+        }
+        compose.onNodeWithText("Echo canary").assertIsDisplayed()
+        compose.onNodeWithText("echo CMD-OK-8412").assertIsDisplayed()
+        compose.onNodeWithText("Run").performClick()
+        assertEquals("cc2" to 0, ran)
+    }
+
+    @Test
+    fun decisionStackPickAdvancesAndFlushes() {
+        val picks = mutableListOf<Pair<String, Int>>()
+        var flushed = false
+        var stackState by mutableStateOf(
+            ChatEvent(
+                id = "cst2",
+                kind = "stack",
+                title = "Canary stack",
+                cards = listOf(
+                    StackCard(
+                        id = "pr-1",
+                        rev = 1,
+                        state = "open",
+                        question = "Merge PR #1?",
+                        explain = "Small docs fix.",
+                        options = listOf(
+                            Option(label = "Merge", reply = "MERGE-PR-1"),
+                            Option(label = "Hold", reply = "HOLD-PR-1"),
+                        ),
+                    ),
+                    StackCard(
+                        id = "pr-2",
+                        rev = 1,
+                        state = "open",
+                        question = "Merge PR #2?",
+                        explain = "Small test fix.",
+                        options = listOf(
+                            Option(label = "Merge", reply = "MERGE-PR-2"),
+                            Option(label = "Hold", reply = "HOLD-PR-2"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val actions = StackActions(
+            pick = { _, card, option, _, _, done ->
+                picks.add(card.id to option)
+                val opt = card.options[option]
+                val now = System.currentTimeMillis().toDouble()
+                stackState = stackState.copy(
+                    cards = stackState.cards.orEmpty().map { c ->
+                        if (c.id == card.id) {
+                            c.copy(
+                                state = "decided",
+                                decision = StackDecision(option = option, label = opt.label, reply = opt.reply, at = now, sent = false),
+                            )
+                        } else {
+                            c
+                        }
+                    },
+                )
+                done(Stacks.PickOutcome.Ok)
+            },
+            undo = { _, _, done -> done(null, null) },
+            openUrl = {},
+            flush = { _, done ->
+                flushed = true
+                stackState = stackState.copy(
+                    cards = stackState.cards.orEmpty().map { c ->
+                        c.decision?.let { d -> c.copy(decision = d.copy(sent = true)) } ?: c
+                    },
+                )
+                done(true, null)
+            },
+        )
+        compose.setContent {
+            TaskdeskTheme {
+                StackDockCard(stackState, actions)
+            }
+        }
+        compose.onNodeWithText("Canary stack").assertIsDisplayed()
+        compose.onNodeWithText("Merge PR #1?", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Plain words").performClick()
+        compose.onNodeWithText("Small docs fix.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Merge").performClick()
+
+        compose.onNodeWithText("Merge PR #2?", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Hold").performClick()
+
+        compose.onNodeWithText("Send now").assertIsDisplayed().performClick()
+        assertEquals(listOf("pr-1" to 0, "pr-2" to 1), picks)
+        assertTrue("Expected Send now to trigger flush", flushed)
     }
 
     @Test

@@ -731,7 +731,6 @@
   "Proxy": "Proxy",
   "Sites": "Websites",
   "Rename {name}": "{name} umbenennen",
-  "Check and save": "Prüfen und speichern",
   "Back to “Fills at once” once you approve on your phone or computer": "Zurück auf „Füllt sofort aus“, sobald du es am Handy oder Computer freigibst",
   "Its sign-in is sealed to your devices: the server cannot read it alone": "Seine Anmeldung ist an deine Geräte versiegelt: Der Server kann sie allein nicht lesen",
   "Key missing": "Schlüssel fehlt",
@@ -754,5 +753,6 @@
   "{n} % of its CPU in use": "{n} % seiner CPU in Benutzung",
   "Level: {level}": "Stufe: {level}",
   "This address is reachable only on your private network (the Dreamshift network), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Dreamshift and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.": "Diese Adresse ist nur in deinem privaten Netzwerk erreichbar (dem Dreamshift-Netzwerk), also erreichen CI, Sentry oder ein Formular im Internet sie nicht. Stell einen Reverse Proxy mit öffentlichem Namen vor Dreamshift und trag diesen Namen in TASKDESK_PUBLIC_HOSTS ein; die URLs nutzen ihn dann.",
-  "Set up the Dreamshift network on this server first: people join it with a code.": "Richte zuerst das Dreamshift-Netzwerk auf diesem Server ein: Personen treten ihm mit einem Code bei."
+  "Set up the Dreamshift network on this server first: people join it with a code.": "Richte zuerst das Dreamshift-Netzwerk auf diesem Server ein: Personen treten ihm mit einem Code bei.",
+  "Checking providers…": "Anbieter werden geprüft…"
 }

@@ -6,6 +6,7 @@ struct DevicesView: View {
     @EnvironmentObject var store: Store
     @State private var mesh: MeshPage?
     @State private var places: [PlaceItem]?
+    @State private var placesLoaded = false
     @State private var removing: MeshDevice?
     @State private var renaming: MeshDevice?
     @State private var renameText = ""
@@ -35,7 +36,7 @@ struct DevicesView: View {
             List {
                 if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) }.id("top-error") }
                 addMenu
-                if places != nil, mesh != nil {
+                if (places != nil || placesLoaded), mesh != nil {
                     Section {
                         EnvMapView(devices: devices, selected: $selected, onExpand: { fullMap = true })
                             .listRowInsets(EdgeInsets())
@@ -356,6 +357,7 @@ struct DevicesView: View {
 
     private func loadPlaces() async {
         guard let api = store.api else { return }
+        defer { placesLoaded = true }
         if let p = try? await api.places() { places = p }
     }
 

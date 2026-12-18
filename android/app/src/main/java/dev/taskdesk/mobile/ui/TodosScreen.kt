@@ -94,7 +94,7 @@ class TodoActions(
 /** The to-do list (docs/todos.md): own to-dos and the open to-dos of done cards by due date, group chips to filter. */
 /** Layout-coupled loading skeleton for To-dos: section heads + round tick checkbox + title + due/group meta. */
 @Composable
-private fun TodoListSkeleton() {
+internal fun TodoListSkeleton() {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         listOf(3, 2).forEachIndexed { sec, count ->

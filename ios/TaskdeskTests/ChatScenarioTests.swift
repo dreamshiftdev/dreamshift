@@ -21,6 +21,9 @@ final class ChatScenarioTests: XCTestCase {
         "ask-multi",
         "ask-input",
         "ask-explain",
+        "ask-fields",
+        "ask-commands",
+        "decisions-stack",
         "done-next",
         "media-out",
         "handover",
@@ -33,7 +36,7 @@ final class ChatScenarioTests: XCTestCase {
     func testCatalogCoverageAndStructure() throws {
         let url = try XCTUnwrap(Bundle(for: ChatScenarioTests.self).url(forResource: "chat-canary.scenarios", withExtension: "json"))
         let catalog = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: url))
-        XCTAssertGreaterThanOrEqual(catalog.scenarios.count, 10)
+        XCTAssertGreaterThanOrEqual(catalog.scenarios.count, 13)
         let ids = Set(catalog.scenarios.map(\.id))
         let missing = ids.subtracting(Self.coveredIds)
         XCTAssertTrue(missing.isEmpty, "New scenario(s) in scripts/chat-canary.scenarios.json need iOS coverage: \(missing.sorted().joined(separator: ", "))")
@@ -67,6 +70,22 @@ final class ChatScenarioTests: XCTestCase {
         XCTAssertFalse(CardQA.hasOpen(askExplain.qa))
         let cardQUser = try decode(#"{"id":"u1","at":7,"kind":"user","by":"person","text":"What is Plan A?","cardQ":{"card":"ae","q":"q1"}}"#)
         XCTAssertEqual(CardFold.sentAfter([askExplain, cardQUser], card: "ae"), 0)
+
+        // ask-fields: form fields decode and format as "label: value" lines
+        let askFields = try decode(#"{"id":"af","at":7.1,"kind":"ask","question":"Canary: fill the form","fields":[{"label":"Workspace","placeholder":"Name"},{"label":"Code","placeholder":"1234","kind":"code"}],"options":[]}"#)
+        XCTAssertEqual(askFields.fields?.count, 2)
+        XCTAssertEqual(askFields.fields?[1].kind, "code")
+        XCTAssertEqual(CardParts.fieldsReply(["Workspace", "Code"], ["ACME-71", "PIN-4092"]), "Workspace: ACME-71\nCode: PIN-4092")
+
+        // ask-commands: command row decodes cleanly
+        let askCmd = try decode(#"{"id":"ac","at":7.2,"kind":"ask","question":"Canary: run the check","options":[],"commands":[{"label":"Echo canary","command":"echo CMD-OK-8412"}]}"#)
+        XCTAssertEqual(askCmd.commands?.count, 1)
+        XCTAssertEqual(askCmd.commands?.first?.command, "echo CMD-OK-8412")
+
+        // decisions-stack: stack decodes and is recognized as open with 2 waiting cards
+        let stackEv = try decode(#"{"id":"st1","at":7.3,"kind":"stack","title":"Canary stack","cards":[{"id":"pr-1","rev":1,"state":"open","question":"Merge PR #1?","explain":"Small docs fix.","options":[{"label":"Merge","reply":"MERGE-PR-1"},{"label":"Hold","reply":"HOLD-PR-1"}]},{"id":"pr-2","rev":1,"state":"open","question":"Merge PR #2?","options":[{"label":"Merge","reply":"MERGE-PR-2"},{"label":"Hold","reply":"HOLD-PR-2"}]}]}"#)
+        XCTAssertEqual(Stacks.openStack([stackEv])?.id, "st1")
+        XCTAssertEqual(Stacks.counts(stackEv.cards ?? []).waiting, 2)
 
         // done-next
         let doneNext = try decode(#"{"id":"dn","at":8,"kind":"done","summary":"next step test","nextSteps":[{"label":"Send the code","kind":"here","reply":"NEXT-STEP-5521"}]}"#)

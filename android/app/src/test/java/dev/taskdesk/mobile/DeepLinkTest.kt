@@ -29,7 +29,7 @@ class DeepLinkTest {
         assertEquals("  taskdesk://join?key=k1", DeepLink.canonical("  dreamshift://join?key=k1"))
         val join = "dreamshift://join?control=https%3A%2F%2Fmesh.example.com&target=taskdesk%3A80&key=abc123def456" // gitleaks:allow (made-up test values)
         assertNotNull(Pairing.parseJoin(join))
-        assertEquals("mesh.example.com (Taskdesk network)", Pairing.offer(join))
+        assertEquals("mesh.example.com (Dreamshift network)", Pairing.offer(join))
         assertTrue(Pairing.isOldCode("DreamShift://pair?host=100.64.0.7&token=t"))
         assertEquals("taskdesk://netshare/abc123", previewAddress("dreamshift://netshare/abc123"))
         assertTrue(DeepLink.mentions("dreamshift://join?key=k1"))

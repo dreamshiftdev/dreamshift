@@ -26,6 +26,9 @@ and keeps the prompt cache warm. The catalog today:
 | `ask-multi` | Question card with `multi`: several picks reach the agent |
 | `ask-input` | Question card with a text field: the written answer reaches the agent |
 | `ask-explain` | A question on an option (`?`): the agent answers on the card (`card_answer`), the card stays open, then a pick |
+| `ask-fields` | Question card with form `fields`: filled values are sent as `"label: value"` lines |
+| `ask-commands` | Question card with a `commands` entry: Run executes it in the terminal and returns the output to the agent |
+| `decisions-stack` | Decision stack (`decisions`): decide cards, flush with Send now, mark cards done and finish |
 | `done-next` | Done card with a next step: the click sends its reply to the agent |
 | `media-out` | The agent shows an image on its card and `/media` serves it |
 | `handover` | The chat moves to the next engine of the run, which still knows what was said before |
