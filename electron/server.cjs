@@ -168,13 +168,19 @@ function switchSaved(file, id, opts = {}) {
   return true;
 }
 
-/** Forget the saved server `id`: {switched} when it was the current one (the next one, or none, is current now). */
+/**
+ * Forget the saved server `id`: {switched} when it was the current one (the next one, or none, is current now).
+ * `origin`: the address whose page storage goes with it, or null when a server still in the list has the same address.
+ */
 function removeSaved(file, id, opts = {}) {
   const was = readJson(file);
   const entry = servers.listOf(was, opts).find((s) => s.id === id) || null;
   const r = servers.without(was, String(id), opts);
   if (r.json !== was) writeJson(file, r.json);
-  return { entry, switched: r.switched };
+  const originOf = (e) => (URL.canParse(e?.url) ? new URL(e.url).origin : null);
+  const origin = originOf(entry);
+  const shared = servers.listOf(r.json, opts).some((s) => originOf(s) === origin);
+  return { entry, switched: r.switched, origin: shared ? null : origin };
 }
 
 /** The current server's own name (the page tells it, GET /api/setup's hub), kept in its saved entry. */
