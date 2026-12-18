@@ -336,6 +336,8 @@ export const NO_STEP = [
   "secretReveal", "secretCheck",
   // Bot goal tracking preview (web/BotGoal.tsx, web/BotDetails.tsx): only computes the first check time; nothing is saved.
   "previewGoalTracking",
+  // One-time v0.6.0 Dreamshift rebrand reveal acknowledgement (web/BrandReveal.tsx): not undone by ⌘Z.
+  "setBrandRevealed",
 ];
 
 /** Wraps every listed call of the api so that it records its step at the click (dropped again when the call fails). */

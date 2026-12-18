@@ -158,7 +158,7 @@ fun BrandRevealOverlay(onComplete: () -> Unit) {
             Button(
                 onClick = onComplete,
                 enabled = phase >= 2,
-                colors = ButtonDefaults.buttonColors(containerColor = p.action, contentColor = p.onAction),
+                colors = ButtonDefaults.buttonColors(containerColor = p.ink, contentColor = p.onInk),
                 modifier = Modifier.alpha(copyAlpha),
             ) {
                 Text(tr("Continue to Dreamshift"))
