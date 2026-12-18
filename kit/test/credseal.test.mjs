@@ -2,6 +2,7 @@
 // clear copies go once Dreamshift sealed them, the export carries what the approving device refreshes with, an approval
 // brings only the access token that device minted, and nothing of it stays on disk after the approval.
 import assert from 'node:assert/strict'
+import { createCipheriv, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -102,6 +103,21 @@ test('mintOf: what the approving device refreshes with, for a remote OAuth entry
   assert.deepEqual(bobMint, { kind: 'oauth', tokenUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/token', clientId: 'cid-b', refreshToken: 'RT-B', scope: 'Calendars.Read offline_access', account: 'bob@outlook.example' })
   const carol = { ...ms, email: 'carol@outlook.example', env: { ...ms.env, MS365_MCP_EXPECTED_USERNAME: 'carol@outlook.example' } }
   assert.equal(cs.mintOf(carol, { v: 1, files: [{ env: 'MS365_MCP_TOKEN_CACHE_PATH', content: JSON.stringify(multi) }] }), null)
+})
+
+test('mintOf opens the Microsoft cache the package encrypted, with the .cache-key beside it', () => {
+  const dir = fs.mkdtempSync(path.join(root, 'k-'))
+  fs.mkdirSync(path.join(dir, 'ms365'))
+  const key = randomBytes(32)
+  fs.writeFileSync(path.join(dir, 'ms365', '.cache-key'), key.toString('base64'))
+  // The package's envelope (@softeria/ms-365-mcp-server, lib/cache-encryption.js encryptCache).
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', key, iv).setAAD(Buffer.from('ms365:v2:A256GCM:token-cache'))
+  const cache = { Account: { a: { username: 'me@outlook.example' } }, RefreshToken: { r: { client_id: 'msid', secret: 'MR' } } }
+  const data = Buffer.concat([cipher.update(JSON.stringify(cache)), cipher.final()])
+  const content = JSON.stringify({ _cacheEnvelope: true, v: 2, alg: 'A256GCM', iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64') })
+  const m = cs.mintOf(ms, { v: 1, files: [{ env: 'MS365_MCP_TOKEN_CACHE_PATH', content }] }, { dir })
+  assert.equal(m?.refreshToken, 'MR')
 })
 
 test('shared legacy MS365 cache: sealing one connector only drops its own account and leaves siblings intact', () => {
