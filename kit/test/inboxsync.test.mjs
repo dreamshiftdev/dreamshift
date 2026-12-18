@@ -411,6 +411,13 @@ test('slackThread: a thread only apps wrote in is automatic (FYI), one with a pe
   assert.equal(slackThread(cv, [{ ts: '1.0', user: 'U1', text: 'hi' }], 'ME', names).auto, undefined)
 })
 
+test('slackThread: the subject of a thread cut at 80 keeps a whole emoji', async () => {
+  const { slackThread } = await import('../lib/inboxsync.mjs')
+  const cv = { ext: 'C1:1.0', channel: { id: 'C1', name: 'general' }, thread: '1.0', permalink: '' }
+  const msgs = [{ ts: '1.0', user: 'U1', text: `${'a'.repeat(79)}📅tail` }, { ts: '2.0', user: 'U1', text: 'a reply' }]
+  assert.equal(slackThread(cv, msgs, 'ME', { U1: 'Ann' }).subject, `#general: ${'a'.repeat(79)}`)
+})
+
 test('gmailReply: reply all to the newest message from someone else, never to me, same thread headers, exact text', () => {
   const h = (n, v) => ({ name: n, value: v })
   const th = { messages: [
