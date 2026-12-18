@@ -98,11 +98,12 @@ export function restartAsk(p: { url: string; label: string; detail?: string }): 
   return `The page "${localBrowserName(p)}" (${p.url}) does not load any more: nothing answers at its address. Please start its server again and open it in the local browser.`;
 }
 
-/** The address a page shows under "not running": host and port of a page, nothing for a task's own files. */
+/** The address a page shows under "not running": host and port of a page, nothing for a task's own files or internal share origins. */
 export function localBrowserAddress(url: string): string {
   try {
     const u = new URL(url);
     if (!/^https?:$/.test(u.protocol) || (u.pathname.startsWith('/local-browser/') || u.pathname.startsWith('/preview/')) && !u.port) return '';
+    if (/^[a-f0-9]{12,32}\.share\./i.test(u.hostname) || /^\/s\/[a-f0-9]{12,32}(\/|$)/i.test(u.pathname)) return '';
     return u.port ? `${u.hostname}:${u.port}` : u.hostname;
   } catch {
     return '';

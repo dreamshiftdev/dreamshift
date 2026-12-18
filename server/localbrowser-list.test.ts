@@ -99,6 +99,7 @@ test('localBrowserAddress: host and port for web pages, empty for task files', (
   assert.equal(localBrowserAddress('http://localhost:5173/app'), 'localhost:5173');
   assert.equal(localBrowserAddress('https://example.com/docs'), 'example.com');
   assert.equal(localBrowserAddress('https://host.example.com/local-browser/abc/index.html'), '');
+  assert.equal(localBrowserAddress('http://0123456789abcdef.share.localhost:32090/'), '');
   assert.equal(localBrowserAddress('/local-browser/abc/index.html'), '');
   assert.equal(localBrowserAddress('not a url'), '');
 });

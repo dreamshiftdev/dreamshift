@@ -1230,7 +1230,6 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
           >
             {!dev && (
               <>
-                {why === "gone" && tr("This preview link has ended or was replaced by a newer server.")}
                 {why === "stopped" && tr("Nothing answers at its address any more. The chat that started it may have stopped it when it was done.")}
                 {why === "local" && tr("Is its server still running?")}
               </>
