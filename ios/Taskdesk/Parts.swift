@@ -191,6 +191,7 @@ struct StatusMark: View {
                 WorkWave(dotSize: size == .row ? 7 : 5)
             } else if size == .row {
                 Image(systemName: kind.symbol).resizable().scaledToFit().foregroundStyle(kind.color)
+                    .padding(ChatIcon.size * 0.1) // same optical size as a Bot face, which has its own margin
             } else {
                 Image(systemName: kind.symbol).font(.system(size == .inline ? .body : .footnote).weight(.regular)).foregroundStyle(kind.color)
             }
