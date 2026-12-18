@@ -471,3 +471,11 @@ test('subscriptionPctFrom: an unpriced Bot still counts its share of the plan by
   const priced = new Map([['bot1', new Map([['claude', { cost: 5, tok: 90 }]])]]);
   assert.equal(bots.subscriptionPctFrom(new Set(['bot1']), { owner, byTask: priced }, { claude: 50 }), 25);
 });
+
+test('botFrom: a name, job or face cut at its limit keeps a whole emoji', () => {
+  const b = bots.botFrom({ name: `${'a'.repeat(39)}📅`, job: `${'j'.repeat(599)}📅`, face: `${'f'.repeat(39)}📅` }, null, 'abcdef12', 1000);
+  if ('error' in b) throw new Error(b.error);
+  assert.equal(b.name, 'a'.repeat(39));
+  assert.equal(b.job, 'j'.repeat(599));
+  assert.equal(b.face, 'f'.repeat(39));
+});
