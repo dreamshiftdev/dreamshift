@@ -21,6 +21,9 @@ final class ChatScenarioUITests: XCTestCase {
         "ask-multi",
         "ask-input",
         "ask-explain",
+        "ask-fields",
+        "ask-commands",
+        "decisions-stack",
         "done-next",
         "media-out",
         "handover",
@@ -243,6 +246,100 @@ final class ChatScenarioUITests: XCTestCase {
             let answered = events.contains { ($0["id"] as? String) == "ce2" && ($0["answered"] as? Bool) == true }
             let replied = events.contains { ($0["kind"] as? String) == "user" && $0["cardQ"] == nil && (($0["text"] as? String) ?? "").contains("Plan A") }
             return answered && replied
+        }
+        app.terminate()
+    }
+
+    /// Scenario: ask-fields — fill both form fields ("ACME-71", "PIN-4092"), tap Send, verify server receives formatted reply.
+    func testAskFieldsFillAndSend() throws {
+        let h = try harness()
+        let app = launch(task: "canary-ask-fields", pair: h.pair)
+        XCTAssertTrue(findText(app, containing: "Canary: fill the form").waitForExistence(timeout: 20), "ask-fields card visible")
+        waitUntilSettled(app)
+        let f0 = app.textFields["card-field-0"]
+        let f1 = app.textFields["card-field-1"]
+        XCTAssertTrue(f0.waitForExistence(timeout: 10), "Workspace form field visible")
+        XCTAssertTrue(f1.waitForExistence(timeout: 10), "Code form field visible")
+        typeInto(f0, in: app, text: "ACME-71")
+        typeInto(f1, in: app, text: "PIN-4092")
+        attach(app, "scenario-ask-fields")
+        let send = app.buttons["card-fields-send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10), "CardForm Send button visible")
+        send.tap()
+        try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-ask-fields") { events in
+            let answered = events.contains { ($0["id"] as? String) == "cf2" && ($0["answered"] as? Bool) == true }
+            let replied = events.contains { e in
+                guard (e["kind"] as? String) == "user", let t = e["text"] as? String else { return false }
+                return t.contains("ACME-71") && t.contains("PIN-4092")
+            }
+            return answered && replied
+        }
+        app.terminate()
+    }
+
+    /// Scenario: ask-commands — tap Run on card command, verify server executes it (exit 0, output CMD-OK-8412) and answers card.
+    func testAskCommandRun() throws {
+        let h = try harness()
+        let app = launch(task: "canary-ask-commands", pair: h.pair)
+        XCTAssertTrue(findText(app, containing: "Echo canary").waitForExistence(timeout: 20), "ask-commands card visible")
+        waitUntilSettled(app)
+        attach(app, "scenario-ask-commands")
+        let runBtn = app.buttons["card-cmd-run-0"]
+        XCTAssertTrue(runBtn.waitForExistence(timeout: 10), "card command Run button visible")
+        runBtn.tap()
+        try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-ask-commands", timeout: 25) { events in
+            let ran = events.contains { e in
+                guard (e["kind"] as? String) == "command",
+                      (e["askId"] as? String) == "cc2",
+                      (e["exitCode"] as? Int) == 0,
+                      let out = e["output"] as? String else { return false }
+                return out.contains("CMD-OK-8412")
+            }
+            let answered = events.contains { ($0["id"] as? String) == "cc2" && ($0["answered"] as? Bool) == true }
+            return ran && answered
+        }
+        app.terminate()
+    }
+
+    /// Scenario: decisions-stack — toggle plain words, decide both cards ("Merge" then "Hold"), flush with "Send now",
+    /// and verify both decisions are recorded and sent on the server.
+    func testDecisionStackPickAndFlush() throws {
+        let h = try harness()
+        let app = launch(task: "canary-decisions-stack", pair: h.pair)
+        XCTAssertTrue(findText(app, containing: "Merge PR #1?").waitForExistence(timeout: 20), "decision stack card 1 visible")
+        waitUntilSettled(app)
+        attach(app, "scenario-decisions-stack")
+
+        let plainBtn = findButton(app, containing: "Plain words")
+        XCTAssertTrue(plainBtn.waitForExistence(timeout: 10), "Plain words button visible")
+        plainBtn.tap()
+        XCTAssertTrue(findText(app, containing: "Small docs fix.").waitForExistence(timeout: 10), "Plain words explanation visible")
+
+        let merge1 = findButton(app, containing: "Merge")
+        XCTAssertTrue(merge1.waitForExistence(timeout: 10), "pr-1 Merge button visible")
+        merge1.tap()
+
+        XCTAssertTrue(findText(app, containing: "Merge PR #2?").waitForExistence(timeout: 15), "decision stack advanced to card 2")
+        Thread.sleep(forTimeInterval: 0.3)
+        let hold2 = findButton(app, containing: "Hold")
+        XCTAssertTrue(hold2.waitForExistence(timeout: 10), "pr-2 Hold button visible")
+        hold2.tap()
+
+        Thread.sleep(forTimeInterval: 0.6)
+        let sendNow = findButton(app, containing: "Send now")
+        if sendNow.waitForExistence(timeout: 4), sendNow.isEnabled {
+            sendNow.tap()
+        }
+
+        try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-decisions-stack", timeout: 20) { events in
+            guard let stack = events.first(where: { ($0["id"] as? String) == "cst2" }),
+                  let cards = stack["cards"] as? [[String: Any]],
+                  let c1 = cards.first(where: { ($0["id"] as? String) == "pr-1" }),
+                  let c2 = cards.first(where: { ($0["id"] as? String) == "pr-2" }),
+                  let d1 = c1["decision"] as? [String: Any],
+                  let d2 = c2["decision"] as? [String: Any] else { return false }
+            return (d1["option"] as? Int) == 0 && (d1["sent"] as? Bool) == true
+                && (d2["option"] as? Int) == 1 && (d2["sent"] as? Bool) == true
         }
         app.terminate()
     }

@@ -94,7 +94,7 @@ function codexReady(t: TestContext) {
   });
 }
 
-test('after a move off a failed turn the task goes back only when Taskdesk would retry the error (#2867)', async (t) => {
+test('after a move off a failed turn the task goes back only when Dreamshift would retry the error (#2867)', async (t) => {
   // Given
   codexReady(t);
   const rows = [

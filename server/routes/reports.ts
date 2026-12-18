@@ -1,4 +1,4 @@
-// Bug reports to the Taskdesk team (bugreport.ts, docs/bug-reports.md). Every client uses the same calls:
+// Bug reports to the Dreamshift team (bugreport.ts, docs/bug-reports.md). Every client uses the same calls:
 //   GET  /api/bug-reports              the person's sent reports, whether offers are on, whether sending is on
 //   POST /api/bug-reports/preview      the report exactly as it would leave (masked; the screenshot as its size), and
 //                                      `issue` {title, body, url}: it as a GitHub issue for the dialogs' fallback
@@ -7,7 +7,7 @@
 //   POST /api/bug-reports/github       take it to GitHub instead (the preferred way): a new task opens the issue and the fix
 //   POST /api/bug-reports/offer        put an offer card into a task ({task, summary}); agents may (the card asks the person).
 //                                      With {kind, title, text}: the agent's issue text on a card with Send (offerDraft)
-//   POST /api/settings/bug-offers      {on}: Taskdesk's offers on errors, each person's own
+//   POST /api/settings/bug-offers      {on}: Dreamshift's offers on errors, each person's own
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
@@ -74,7 +74,7 @@ export function register(router: Router) {
         // One open card at a time: it replaces the agent's earlier open card (not one whose command waits for a computer).
         for (const a of openAsks(task.id)) if (a.id !== r.card && !waitsForComputer(a)) closeAsk(task.id, a.id, 'Replaced by a newer card.');
         updateTask(task.id, { status: 'input', pending: 'ask' });
-        return json(res, 200, { ok: true, report: r.id, text: `Shown to ${userName(task.owner ?? null) || 'the person'} on a card with the exact text and the buttons Report it (via GitHub) and Report it (via Email). End your turn now. Their click is the approval: via GitHub Taskdesk starts a chat that posts it, via Email it goes to support@taskdesk.dev; either way you are told. A message from them means they want a change (put the new text up the same way).` });
+        return json(res, 200, { ok: true, report: r.id, text: `Shown to ${userName(task.owner ?? null) || 'the person'} on a card with the exact text and the buttons Report it (via GitHub) and Report it (via Email). End your turn now. Their click is the approval: via GitHub Dreamshift starts a chat that posts it, via Email it goes to support@dreamshift.dev; either way you are told. A message from them means they want a change (put the new text up the same way).` });
       }
       const summary = String(body.summary ?? '').trim().slice(0, 500);
       if (!summary) return json(res, 400, { error: 'summary: one sentence about what went wrong' });
@@ -135,7 +135,7 @@ export function register(router: Router) {
         const card = getEvents(s.task).find((e) => e.kind === 'ask' && e.proposal?.kind === 'bug' && e.proposal.report === offer && !e.answered);
         if (card) {
           patchEvent(s.task, card.id, { answered: true });
-          activity(s.task, 'report', s.status === 'sent' ? 'Bug report sent to the Taskdesk team' : "Bug report kept: Taskdesk sends it when the team's server answers");
+          activity(s.task, 'report', s.status === 'sent' ? 'Bug report sent to the Dreamshift team' : "Bug report kept: Dreamshift sends it when the team's server answers");
         }
       }
       return json(res, 200, { id: s.id, status: s.status, error: s.status === 'sent' ? null : (s.lastError ?? null) });

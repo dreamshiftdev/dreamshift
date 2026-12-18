@@ -1,4 +1,4 @@
-// Taskdesk's own password manager (server/pwstore.ts, docs/passwords.md): Settings › Passwords and keys.
+// Dreamshift's own password manager (server/pwstore.ts, docs/passwords.md): Settings › Passwords and keys.
 //   GET  /api/passwords                     { available, vaults, formats, phone, computers, viewer, connected }
 //   GET  /api/passwords/switch              { phone, viewer, computers }: the one-time switch to the bound key
 //   POST /api/passwords/switch-phone        { mac }: a push to the person's phone that opens linking that computer again
@@ -18,7 +18,7 @@
 //   POST /api/passwords/preview             { fileName, data (base64), format? }: what an import would read
 //   POST /api/passwords/import              { slug, fileName, data (base64), format? } or { slug, macPath, mac?, format?, deleteAfter? }
 //   preview and import also take { macPath, mac? } instead of fileName + data: the export file on the person's paired
-//   computer, read by Taskdesk over the computer channel, so an agent imports a file there without its secrets ever
+//   computer, read by Dreamshift over the computer channel, so an agent imports a file there without its secrets ever
 //   passing through its own context (no run_on_mac `cat`, no file picker).
 //   POST /api/passwords/copy                { from, to, sync }: copy a connected vault in (and keep it in sync)
 //   POST /api/passwords/stop-sync           { slug }
@@ -56,11 +56,11 @@ const formatOf = (body: Record<string, unknown>) =>
   typeof body.format === 'string' && FORMATS.some((f) => f.id === body.format) ? (body.format as ImportFormat) : undefined;
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** POSIX shell guard: must be a regular non-symlink file whose real resolved path is not under Taskdesk's own folders. */
+/** POSIX shell guard: must be a regular non-symlink file whose real resolved path is not under Dreamshift's own folders. */
 const POSIX_SAFE_FILE = (fileExpr: string) =>
-  `f=${fileExpr}; [ -f "$f" ] && [ ! -L "$f" ] || { echo "not a file" >&2; exit 2; }; real=$(cd -P -- "$(dirname -- "$f")" 2>/dev/null && printf '%s/%s' "$(pwd -P)" "$(basename -- "$f")") || { echo "not a file" >&2; exit 2; }; case "$(printf '%s' "$real" | tr '[:upper:]' '[:lower:]')" in */.taskdesk|*/.taskdesk/*|*/taskdesk|*/taskdesk/*) echo "Taskdesk's own files stay on the computer" >&2; exit 4 ;; esac`;
+  `f=${fileExpr}; [ -f "$f" ] && [ ! -L "$f" ] || { echo "not a file" >&2; exit 2; }; real=$(cd -P -- "$(dirname -- "$f")" 2>/dev/null && printf '%s/%s' "$(pwd -P)" "$(basename -- "$f")") || { echo "not a file" >&2; exit 2; }; case "$(printf '%s' "$real" | tr '[:upper:]' '[:lower:]')" in */.taskdesk|*/.taskdesk/*|*/taskdesk|*/taskdesk/*) echo "Dreamshift's own files stay on the computer" >&2; exit 4 ;; esac`;
 
-/** Shell script that reads an export file on a macOS/Linux computer after verifying it is not a symlink or inside Taskdesk's own folders. */
+/** Shell script that reads an export file on a macOS/Linux computer after verifying it is not a symlink or inside Dreamshift's own folders. */
 export function macReadScript(p: string, maxBytes = MAX_FILE): string {
   const file = p.startsWith('~/') ? `"$HOME"/${sq(p.slice(2))}` : sq(p);
   return `${POSIX_SAFE_FILE(file)}; [ "$(wc -c < "$real")" -le ${maxBytes} ] || { echo "larger than 30 MB" >&2; exit 3; }; cat -- "$real"`;
@@ -77,7 +77,7 @@ export function macTrashScript(p: string): string {
 export async function readMacFile(person: string | null, taskId: string, macPath: unknown, mac?: unknown, agent = false): Promise<{ name: string; data: Buffer }> {
   const p = typeof macPath === 'string' ? macPath.trim() : '';
   if (!p || p.length > 1024 || !(p.startsWith('/') || p.startsWith('~/') || WIN_FILE.test(p)) || /[\0\n\r]/.test(p)) throw new Error('macPath: an absolute path on the computer (or ~/…).');
-  // Taskdesk's own files there (the guard and logins keys, tokens, its own tasks) are never read this way.
+  // Dreamshift's own files there (the guard and logins keys, tokens, its own tasks) are never read this way.
   if (OWN_FILES.test(p)) throw new Error('Taskdesk\'s own files on the computer stay there.');
   const m = resolveMac(person, typeof mac === 'string' ? mac : null);
   if (!m.ok) throw new Error(m.error);
@@ -127,7 +127,7 @@ const fileOf = async (ctx: Ctx, p: string, body: Record<string, unknown>) => {
 /** The person's computers as devices of their own (computerkey.ts; any number, Mac, Windows, Linux, mixed): each with
  *  its key, linked with the phone or not, what it could give the phone, and how it keeps its key and asks.
  *  `onlyHere`: vaults only that computer holds (no other device: a new key or its removal would lose them, so "Bind"
- *  waits until the phone has them too); `bound`: its key lives with Taskdesk's signed helper (a Mac); `trusted`: its
+ *  waits until the phone has them too); `bound`: its key lives with Dreamshift's signed helper (a Mac); `trusted`: its
  *  approvals count now (loginsonmac.ts computerTrusted); `here`: the request came from it (`callerComputer`);
  *  `switchKey`: it still needs the one-time switch to the bound key (web/bindswitch.ts, the phones' notice). */
 export function computersView(p: string, here: string[]) {
@@ -266,7 +266,7 @@ export function register(router: Router) {
           // An agent only adds an item here; it changes one through login_change (pwstore.ts agentChange), which keeps its rules.
           if (byAgent(ctx) && body.id !== undefined) return json(res, 403, { error: 'Agents change an item with login_change, not here.' });
           // A passkey is made by a site on the person's phone (the phone app's passkey provider) and sealed there.
-          if (body.passkey !== undefined || (body.kind === 'passkey' && body.id === undefined)) return json(res, 400, { error: 'Passkeys are made on your phone, when a site asks for one (Taskdesk as the phone\'s passkey provider).' });
+          if (body.passkey !== undefined || (body.kind === 'passkey' && body.id === undefined)) return json(res, 400, { error: 'Passkeys are made on your phone, when a site asks for one (Dreamshift as the phone\'s passkey provider).' });
           const it = putItem(p, body.slug, body);
           changed(p);
           return json(res, 200, { item: { id: it.id, title: it.title } });

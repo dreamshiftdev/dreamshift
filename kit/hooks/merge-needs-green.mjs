@@ -12,7 +12,7 @@
 // on the person's Mac, it sets a commit status `mac-build/<check name>` = success on that commit (`MAC_BUILD` below).
 // A check in "pending" with such a passing status no longer blocks; a failed check always blocks, and a new push needs
 // a new Mac build (the status belongs to one commit).
-// Bot levels: a Taskdesk Bot's session has TASKDESK_BOT_LEVEL (0 watch, 1 propose, 2 merge on green, 3 deploy). Below 2
+// Bot levels: a Dreamshift Bot's session has TASKDESK_BOT_LEVEL (0 watch, 1 propose, 2 merge on green, 3 deploy). Below 2
 // every PR merge is refused, below 3 every deploy or publish command (DEPLOY below). The Bot then asks on a card.
 // Merge queue: in a repository with a `queue` label (`gh label list`; any gh error counts as none) a direct merge is
 // refused for same-repo PRs into the default branch: the agent labels the PR `queue` and waits for the queue

@@ -23,7 +23,7 @@ async function api(method, path, body) {
 
 function explain(e) {
   if (e.status === 403 && TRACK === 'production') {
-    return `Android: Google Play refused the production release (403). The Play service account may only release to testing tracks: in Play Console › Users and permissions › the service account › App permissions (Taskdesk), add "Release to production, exclude devices, and use Play App Signing", then run the promotion again (or promote ${VERSION_NAME} by hand: Testing › Open testing › Promote release › Production). ${e.message}`
+    return `Android: Google Play refused the production release (403). The Play service account may only release to testing tracks: in Play Console › Users and permissions › the service account › App permissions (Dreamshift), add "Release to production, exclude devices, and use Play App Signing", then run the promotion again (or promote ${VERSION_NAME} by hand: Testing › Open testing › Promote release › Production). ${e.message}`
   }
   if (e.status === 403) return `Android: Google Play refused (403): the service account needs "Release apps to testing tracks" for this app. ${e.message}`
   return `Android: ${e.message}`

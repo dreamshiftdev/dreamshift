@@ -47,7 +47,7 @@ const incognitoOk = (provider: string) => providerCan(provider, 'incognito');
 
 type Folder = { path: string; recent: boolean };
 
-/** Folder "auto": Taskdesk picks the folder from the task, or makes a new one. */
+/** Folder "auto": Dreamshift picks the folder from the task, or makes a new one. */
 /** Event: put the cursor into the New task text field. */
 export const NEW_TASK_FOCUS = "taskdesk:new-task-focus";
 /** Event: open the Repeat picker on the New task screen (⌘K, the Scheduled page's New scheduled task). */
@@ -139,6 +139,8 @@ export function FolderPicker({ folders, current, onPick, onClose, loading = fals
             </div>
           );
         })}
+        {/* A search typed before the folders are in: more matches are on their way, not "that is all". */}
+        {loading && !!q.trim() && <SkeletonRows rows={2} leading="icon" label={tr('Loading…')} />}
       </div>
     </div>
   );
@@ -240,7 +242,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
   const incognito = incognitoOn && canIncognito;
   const folder = !incognito && cwd !== AUTO_FOLDER ? cwd : undefined;
   const [localError, setLocalError] = useState<string | null>(null);
-  // Follows the live connection (api.ts setViewOnly), so an "Offline" refusal goes once Taskdesk is back.
+  // Follows the live connection (api.ts setViewOnly), so an "Offline" refusal goes once Dreamshift is back.
   const [viewOnly, setViewOnlyState] = useState(isViewOnly);
   useEffect(() => {
     setViewOnlyState(isViewOnly());
@@ -432,7 +434,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
       onStart({
         ...start,
         voice: { id: 'local', seconds: take?.seconds ?? 0, state: 'pending', asText: true },
-        // With Taskdesk transcribing, the service waits for the text (voiceText); with Apple Speech here, the app does.
+        // With Dreamshift transcribing, the service waits for the text (voiceText); with Apple Speech here, the app does.
         create: async () => {
           const rec = await take.rec;
           if (rec) return api.create({ ...body, prompt: await compose(text), voice: rec, voiceText: true });
@@ -533,7 +535,6 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     >
       {files.overlay}
       <div className="drag-strip" />
-      <div className="ns-head">{mode === 'bot' ? tr('New bot') : incognito ? tr('Incognito chat') : project ? tr('New chat in {project}', { project }) : tr('New chat')}</div>
       <div className="ns-center">
         <div className="ns-stack">
           {canBot && (

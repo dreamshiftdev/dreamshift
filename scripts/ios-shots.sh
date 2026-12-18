@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# CI (macOS): screenshots of the iPhone app against a real Taskdesk in server mode with its server browser.
+# CI (macOS): screenshots of the iPhone app against a real Dreamshift in server mode with its server browser.
 # Expects the simulator build in ios/build (see .github/workflows/ios.yml). Writes PNGs to ios-shots/.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-127.0.0.1}"; PORT="${SHOTS_PORT:-5272}"
-# The phone listener runs only behind the server's Taskdesk network node, on 127.0.0.1 (server/mobile.ts): the harness
+# The phone listener runs only behind the server's Dreamshift network node, on 127.0.0.1 (server/mobile.ts): the harness
 # gives the test server a made-up network (TASKDESK_MESH_CONTROL/NAME, never contacted) so it starts, and the debug
 # build's -demoPair (taskdesk://pair?host=127.0.0.1…, Pairing.harnessLink) goes straight to 127.0.0.1 (the only host
 # the app allows plain http to). A quick local run: SHOTS_PORT=5282, and
@@ -51,7 +51,7 @@ if [ "${SHOTS_ONLY:-}" = chat-hold ]; then
   exit "$code"
 fi
 # The person's settings. Always a finished welcome tour (onboardedAt) and a name: without them the app puts the
-# tour ("What should Taskdesk call you?", OnboardingGate in OnboardingView.swift) over every shot.
+# tour ("What should Dreamshift call you?", OnboardingGate in OnboardingView.swift) over every shot.
 EXTRA='{}'
 [ "${SHOTS_ONLY:-}" = workingchip ] && EXTRA='{"workingChip":true}'
 [[ "${SHOTS_ONLY:-}" = german || "${SHOTS_ONLY:-}" = approval-de ]] && EXTRA='{"language":"de"}'
@@ -194,7 +194,7 @@ cat > "$DATA/events/demo-text.jsonl" <<JSON
 JSON
 # The new cards (docs/cards.md): one open question in the dock (options and a command; in another task a
 # written-answer card), a done card
-# with a to-do and several next steps, a "Taskdesk suggests" bar.
+# with a to-do and several next steps, a "Dreamshift suggests" bar.
 cat > "$DATA/events/demo-dock.jsonl" <<JSON
 {"id":"k1","at":$((NOW - 120000)),"kind":"user","by":"person","text":"Set up the new workspace for the support team."}
 {"id":"k2","at":$((NOW - 100000)),"kind":"tool","name":"Bash","summary":"Created the team"}
@@ -261,7 +261,7 @@ PY
 tasks_add='{"id":"demo-imgref","title":"Fix the signup layout","cwd":"'"$HOME"'/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":null,"sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":'$NOW',"updatedAt":'$((NOW - 9990))',"queue":[],"lastMode":"continue"}'
 python3 -c 'import json,sys; p=sys.argv[1]; t=json.load(open(p)); t.append(json.loads(sys.argv[2])); json.dump(t, open(p, "w"))' "$DATA/tasks.json" "$tasks_add"
 python3 -c 'import json,sys; d=sys.argv[1]; print(json.dumps({"id":"r1","at":int(sys.argv[2]),"kind":"user","by":"person","text":"The button in [image #1] is cut off, and on the phone [image #2] the form is too wide.\n\nAttached files (open them with the Read tool):\n- "+d+"/signup.png (image #1)\n- "+d+"/mobile.png (image #2)"}))' "$DATA/uploads/demo" $((NOW - 60000)) > "$DATA/events/demo-imgref.jsonl"
-# The preview (Previews.swift): a task with three pages the agent opened (Taskdesk's own file preview, a web page,
+# The preview (Previews.swift): a task with three pages the agent opened (Dreamshift's own file preview, a web page,
 # a dev server on the person's computer) and a message with two elements picked in the preview (web/picker.ts).
 PV_TOKEN=demoPreviewToken0123456
 mkdir -p "$DATA/preview-demo"
@@ -339,9 +339,12 @@ tasks.extend([
     mk("canary-ask-multi", "Canary: multi option", "ask", 20004),
     mk("canary-ask-input", "Canary: written answer", "ask", 20005),
     mk("canary-ask-explain", "Canary: explain option", "ask", 20006),
-    mk("canary-done-next", "Canary: done next step", "done", 20007),
-    mk("canary-media-out", "Canary: media preview", "done", 20008),
-    mk("canary-handover", "Canary: model handover", "done", 20009),
+    mk("canary-ask-fields", "Canary: form fields", "ask", 20007),
+    mk("canary-ask-commands", "Canary: run command", "ask", 20008),
+    mk("canary-decisions-stack", "Canary: decision stack", "ask", 20009),
+    mk("canary-done-next", "Canary: done next step", "done", 20010),
+    mk("canary-media-out", "Canary: media preview", "done", 20011),
+    mk("canary-handover", "Canary: model handover", "done", 20012),
 ])
 json.dump(tasks, open(tasks_path, 'w'))
 def write_ev(tid, rows):
@@ -372,6 +375,21 @@ write_ev("canary-ask-input", [
 write_ev("canary-ask-explain", [
     {"id": "ce1", "at": now - 60000, "kind": "user", "by": "person", "text": "Which plan?"},
     {"id": "ce2", "at": now - 20000, "kind": "ask", "question": "Canary: which plan?", "options": [{"label": "Plan A", "reply": "Plan A"}, {"label": "Plan B", "reply": "Plan B"}], "qa": [{"id": "q1", "q": "What is Plan A?", "option": 0, "at": now - 15000, "a": "Plan A includes EXPLAIN-OK-62."}], "links": [], "commands": []},
+])
+write_ev("canary-ask-fields", [
+    {"id": "cf1", "at": now - 60000, "kind": "user", "by": "person", "text": "Fill the form."},
+    {"id": "cf2", "at": now - 20000, "kind": "ask", "question": "Canary: fill the form", "fields": [{"label": "Workspace", "placeholder": "Name"}, {"label": "Code", "placeholder": "1234", "kind": "code"}], "options": [], "links": [], "commands": []},
+])
+write_ev("canary-ask-commands", [
+    {"id": "cc1", "at": now - 60000, "kind": "user", "by": "person", "text": "Run the check."},
+    {"id": "cc2", "at": now - 20000, "kind": "ask", "question": "Canary: run the check", "options": [], "links": [], "commands": [{"label": "Echo canary", "command": "echo CMD-OK-8412", "cwd": "/tmp"}]},
+])
+write_ev("canary-decisions-stack", [
+    {"id": "cst1", "at": now - 60000, "kind": "user", "by": "person", "text": "Prepare the decision stack."},
+    {"id": "cst2", "at": now - 20000, "kind": "stack", "title": "Canary stack", "cards": [
+        {"id": "pr-1", "rev": 1, "state": "open", "question": "Merge PR #1?", "explain": "Small docs fix.", "options": [{"label": "Merge", "reply": "MERGE-PR-1"}, {"label": "Hold", "reply": "HOLD-PR-1"}]},
+        {"id": "pr-2", "rev": 1, "state": "open", "question": "Merge PR #2?", "explain": "Small test fix.", "options": [{"label": "Merge", "reply": "MERGE-PR-2"}, {"label": "Hold", "reply": "HOLD-PR-2"}]},
+    ]},
 ])
 write_ev("canary-done-next", [
     {"id": "cn1", "at": now - 60000, "kind": "user", "by": "person", "text": "Give me a next step."},
@@ -820,7 +838,7 @@ if full; then shot 4-task-list 8; fi
 if full; then shot 84-preview-new 10 -demoOpen demo-preview -previewSeenSince 0; fi
 # Settings › Environments as a map (the server, this app and the other machines, lines for in use, standby and offline).
 shot 93-environments-map 10 -demoSettings 1 -demoEnvironments 1
-# The list while the app cannot reach Taskdesk yet: the note says from when the list on screen is.
+# The list while the app cannot reach Dreamshift yet: the note says from when the list on screen is.
 shot 4f-task-list-stale 8 -demoStaleList 1
 # Opening on an old list: shadow rows in its place until the new list is in.
 shot 4g-task-list-shadow 8 -demoShadow 1

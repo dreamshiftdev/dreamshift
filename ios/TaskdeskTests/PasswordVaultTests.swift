@@ -2,7 +2,7 @@ import CryptoKit
 import XCTest
 @testable import Taskdesk
 
-/// The phone's half of Taskdesk's own vaults (server/pwstore.ts): server/pwfield.cases.json (made by
+/// The phone's half of Dreamshift's own vaults (server/pwstore.ts): server/pwfield.cases.json (made by
 /// server/pwstore.test.ts) opens here the way PasswordVaults.swift does it: the keep box gives the vault's token, its
 /// key opens the field. And a field sealed here opens again with the same key (what the server stores).
 final class PasswordVaultTests: XCTestCase {

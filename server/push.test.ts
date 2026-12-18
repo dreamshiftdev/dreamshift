@@ -102,7 +102,7 @@ test('cardOf: the open question and its first real option answer from the notifi
   assert.deepEqual(cardOf({ pending: 'ask' } as never, [ask({ options: opts, input: {} })] as never), { kind: 'ask', askId: 'a1' });
   // Several questions on one card: one tap would answer only the first.
   assert.deepEqual(cardOf({ pending: 'ask' } as never, [ask({ options: opts, more: [{ question: 'When?', options: [{ label: 'Now' }] }] })] as never), { kind: 'ask', askId: 'a1' });
-  // A merge, split or Mac proposal is Taskdesk's own question: never answered blind from the lock screen.
+  // A merge, split or Mac proposal is Dreamshift's own question: never answered blind from the lock screen.
   assert.deepEqual(cardOf({ pending: 'ask', asking: true } as never, [ask({ options: [{ label: 'Split' }], proposal: { kind: 'split' } })] as never), { kind: 'ask', askId: 'a1' });
   // Answered or closed cards do not count; a done card does.
   assert.equal(cardOf({ pending: 'ask' } as never, [ask({ options: opts, answered: true })] as never), null);

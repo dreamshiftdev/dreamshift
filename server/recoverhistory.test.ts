@@ -12,9 +12,9 @@ test('recovery restores cards and pending speech in one read per open chat', asy
   process.env.TASKDESK_EVENTS_BUDGET_MB = '0';
   fs.mkdirSync(path.join(dir, 'events'));
   // Write directly to disk to leave both the cards and the full event lists cold.
-  const chats = ['pending', 'hidden', 'finished', 'archived'].map((state) => {
+  const chats = ['pending', 'hidden', 'finished', 'idle', 'archived'].map((state) => {
     const t = { id: state, title: state, prompt: 'Check', cwd: dir, model: 'm', status: state === 'archived' ? 'archived' : 'input',
-      busy: false, pending: 'ask', plan: null, queue: [], createdAt: 1, updatedAt: 1 };
+      busy: false, pending: state === 'idle' ? null : 'ask', plan: null, queue: [], createdAt: 1, updatedAt: 1 };
     const file = path.join(dir, 'events', t.id + '.jsonl');
     const events: object[] = [
       { kind: 'ask', id: 'card', at: 1, deciding: state === 'pending', question: 'Continue?', options: [], links: [], commands: [] },
@@ -40,12 +40,14 @@ test('recovery restores cards and pending speech in one read per open chat', asy
   recover();
   const files = read.mock.calls.map((c) => c.arguments[0]);
   read.mock.restore();
-  assert.deepEqual(chats.map(({ file }) => files.filter((p) => p === file).length), [1, 1, 1, 0]);
-  assert.deepEqual(chats.map(({ t }) => !!store.getTask(t.id)?.asking), [true, true, true, false]);
+  // Active/pending-ask chats are read once synchronously; idle and archived chats are not read synchronously during boot.
+  assert.deepEqual(chats.map(({ file }) => files.filter((p) => p === file).length), [1, 1, 1, 0, 0]);
+  assert.deepEqual(chats.map(({ t }) => !!store.getTask(t.id)?.asking), [true, true, true, false, false]);
   const states = () => chats.map(({ t }) => {
     const e = store.rawEvents(t.id).find((ev) => ev.kind === 'user');
     return e?.voice?.state;
   });
-  await until('speech recovery', () => states()[0] === 'empty');
-  assert.deepEqual(states(), ['empty', 'pending', 'done', 'pending']);
+  await until('speech and idle card recovery', () => !!store.getTask('idle')?.asking && states()[0] === 'empty' && states()[3] === 'empty');
+  assert.deepEqual(chats.map(({ t }) => !!store.getTask(t.id)?.asking), [true, true, true, true, false]);
+  assert.deepEqual(states(), ['empty', 'pending', 'done', 'empty', 'pending']);
 });

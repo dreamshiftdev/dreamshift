@@ -1,4 +1,4 @@
-// File previews: Taskdesk serves a task's files itself (HTML, SVG, PDF, images, Markdown, text, a folder's index.html)
+// File previews: Dreamshift serves a task's files itself (HTML, SVG, PDF, images, Markdown, text, a folder's index.html)
 // for the preview next to the chat, so an agent needs no port, no dev server and no tunnel to show a page it wrote.
 //
 // `ui` open_artifact with `path` makes a token for the file's folder (or the folder itself) and opens
@@ -6,8 +6,8 @@
 // folder. Everything under the folder is served, except hidden files and files that look like secrets.
 //
 // The pages run in a sandbox: HTML and SVG come with `Content-Security-Policy: sandbox …` without allow-same-origin,
-// so their scripts run in an opaque origin and cannot reach Taskdesk's API, cookies or storage, though they are
-// served from Taskdesk's own address. A small script goes in first (`shimOf`): it gives the page a localStorage in
+// so their scripts run in an opaque origin and cannot reach Dreamshift's API, cookies or storage, though they are
+// served from Dreamshift's own address. A small script goes in first (`shimOf`): it gives the page a localStorage in
 // memory (the sandbox has none, and many apps stop without it), tells the pane the page's title and address, and runs
 // the element picker when the pane asks (web/picker.ts, the same function the desktop app runs in its webview).
 // Markdown and plain text are turned into a page here, with no scripts at all. PDF, Word, Excel, PowerPoint and CSV
@@ -42,7 +42,7 @@ const FILE = () => path.join(DATA_DIR, 'local-browser.json');
 const LEGACY_FILE = () => path.join(DATA_DIR, 'previews.json');
 
 /** The file or folder an open_local_browser call names: `path`, a `file://` url, or a bare absolute path given as the url
- *  ("/home/me/x.html"; agents often pass that). An address of Taskdesk's own (`/local-browser/…` or legacy `/preview/…`), `//host` or a web url is no file. */
+ *  ("/home/me/x.html"; agents often pass that). An address of Dreamshift's own (`/local-browser/…` or legacy `/preview/…`), `//host` or a web url is no file. */
 export function fileTarget(url?: string, p?: string): string | undefined {
   if (p) return p;
   if (!url) return undefined;

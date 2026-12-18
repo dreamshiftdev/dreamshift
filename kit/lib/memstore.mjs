@@ -1,9 +1,9 @@
-// Taskdesk memory: one memory per person that every engine shares (Claude Code, Codex, Antigravity, local models).
+// Dreamshift memory: one memory per person that every engine shares (Claude Code, Codex, Antigravity, local models).
 // docs/memory.md is the spec. The store is a plain folder in the person's home, by default ~/.taskdesk/memory:
 //   - one fact per file (<name>.md) with frontmatter: name, description, metadata.type (user | feedback | project |
 //     reference), metadata.updated, metadata.source, optional metadata.project (a folder the note is only for);
 //   - MEMORY.md, the index: one line per note, `- [Title](name.md) — hook`.
-// That is exactly the format of Claude Code's own auto memory, so Claude Code uses the store natively (Taskdesk points
+// That is exactly the format of Claude Code's own auto memory, so Claude Code uses the store natively (Dreamshift points
 // its autoMemoryDirectory here) and the other engines use it through the taskdesk `memory_*` tools (server/memory.ts).
 // A note that goes is moved to .trash/ (undo) and gets a tombstone in .tombstones.json, so memsync deletes it on the
 // other side too and an import does not bring it back.
@@ -876,7 +876,7 @@ const homeRelative = (p, home) => (p === home || p.startsWith(`${home}/`) ? `~${
 const firstLine = (body) => oneLine(body.split('\n').find((l) => l.trim()) ?? '').replace(/^[#>*-]+\s*/, '').slice(0, 150)
 
 /**
- * Claude Code outside Taskdesk (a terminal on this computer) uses the store too: ~/.claude/settings.json's
+ * Claude Code outside Dreamshift (a terminal on this computer) uses the store too: ~/.claude/settings.json's
  * autoMemoryDirectory points at it. Only when it is unset or one of Claude Code's own folders (never another folder the
  * person chose). The settings file before goes to settings.json.before-taskdesk-memory once.
  * Returns { changed, from }.
@@ -889,7 +889,7 @@ export function adoptClaude({ home = os.homedir(), store = STORE_SETTING } = {})
   const from = typeof s.autoMemoryDirectory === 'string' ? s.autoMemoryDirectory : null
   if (from === store || (from && path.resolve(expand(from, home)) === path.resolve(expand(store, home)))) return { changed: false, from }
   const own = !from || from === LEGACY || path.resolve(expand(from, home)) === path.resolve(home, '.claude', 'memory')
-  if (!own) return { changed: false, from, why: 'autoMemoryDirectory points at a folder of your own; Taskdesk leaves it' }
+  if (!own) return { changed: false, from, why: 'autoMemoryDirectory points at a folder of your own; Dreamshift leaves it' }
   const backup = `${file}.before-taskdesk-memory`
   if (fs.existsSync(file) && !fs.existsSync(backup)) fs.copyFileSync(file, backup)
   writeAtomic(file, `${JSON.stringify({ ...s, autoMemoryDirectory: store }, null, 2)}\n`)
