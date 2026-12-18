@@ -620,7 +620,7 @@ private fun Composer(box: InboxState, edit: EditMail) {
                 val body = mutableMapOf("text" to text)
                 edit.body.mode?.let { body["mode"] = it }
                 val msg = edit.body.msg ?: edit.thread?.let { tid ->
-                    box.thread?.takeIf { it.id == tid }?.let { Mailbox.answered(it.messages, slack = from.channel == "slack") }
+                    box.thread?.takeIf { it.id == tid }?.let { Mailbox.answered(it.messages, slackDm = Mailbox.isSlackDm(from.channel, it.ext)) }
                 }
                 msg?.let { body["msg"] = it }
                 if (mail && to.isNotBlank()) body["to"] = to

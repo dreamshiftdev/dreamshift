@@ -35,6 +35,7 @@ enum Mailbox {
     struct Thread: Decodable, Identifiable {
         var id: String
         var source: String
+        var ext: String?
         var subject: String?
         var summary: String?
         var people: [String]
@@ -178,10 +179,15 @@ enum Mailbox {
         "Sends replies", // i18n-ignore: tr() where shown
     ]
 
+    /// A Slack conversation that is a whole DM or group DM (web/inbox-rules.ts `isSlackDm`).
+    static func isSlackDm(channel: String?, ext: String?) -> Bool {
+        channel == "slack" && !(ext?.contains(":") ?? false)
+    }
+
     /// The message a reply answers (web/inbox-rules.ts `answeredMessage` and `slackDmTarget`).
-    static func answered(_ messages: [Message], slack: Bool) -> String? {
+    static func answered(_ messages: [Message], slackDm: Bool) -> String? {
         let pool: [Message]
-        if slack {
+        if slackDm {
             let ids = Set(messages.map(\.id))
             pool = messages.filter { m in
                 guard let r = m.reply, !r.isEmpty, r != m.id else { return true }

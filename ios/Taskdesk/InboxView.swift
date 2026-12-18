@@ -948,7 +948,7 @@ private struct InboxComposerView: View {
         if let mode = edit.body.mode { body["mode"] = mode }
         var msg = edit.body.msg
         if msg == nil, let tid = edit.thread, let t = box.openThread, t.id == tid {
-            msg = Mailbox.answered(t.messages, slack: from?.channel == "slack")
+            msg = Mailbox.answered(t.messages, slackDm: Mailbox.isSlackDm(channel: from?.channel, ext: t.ext))
         }
         if let msg { body["msg"] = msg }
         if isMail && !to.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["to"] = to }
