@@ -29,7 +29,7 @@ import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
 import { SHARE_PREFIX, servePhoneShare } from './meshshare.ts';
-import { failed, jsonCached, jsonCachedBy, jsonVersioned, requestUrl } from './routes/router.ts';
+import { failed, jsonCached, jsonCachedBy, jsonVersioned, readBody, requestUrl } from './routes/router.ts';
 import { toWire } from './publictask.ts';
 import { closeStreamsFor, openStream, recheckStreams } from './mobilestream.ts';
 import { idempotent, IDEMPOTENT_SERVER_HEADER, tapBody } from './idempotency.ts';
@@ -688,7 +688,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
     // Taskdesk's own vaults (pwstore.ts): the phone reads them itself (its keep copy of each vault's key, Face ID).
     if (parts.length === 3 && parts[2] === 'passwords' && method === 'GET') return json(res, 200, { person, vaults: phoneVaultsOf(person) });
     if (method !== 'POST') return json(res, 404, { error: 'Not found' });
-    const body = await readJson(req);
+    const body = await readBody(req);
     // Changes from the phone: the secret fields come sealed to the vault's key; a lower level needs the vault's key,
     // which only the phone can open (its keep copy), handed over for this one change.
     if (parts[2] === 'passwords' && parts.length === 4) {
