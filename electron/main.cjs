@@ -2865,12 +2865,24 @@ function killWatchers() {
     } catch {}
   }
 }
+// Electron frees a Notification nothing references, and its click with it: keep each one with a click action until it is done.
+const shownNotes = new Set();
+function keepNotification(n) {
+  shownNotes.add(n);
+  if (shownNotes.size > 50) shownNotes.delete(shownNotes.values().next().value);
+  const drop = () => shownNotes.delete(n);
+  n.on('click', drop);
+  n.on('failed', drop);
+  // Windows: 'timedOut' moves the toast into Action Center, where it can still be clicked.
+  n.on('close', (e) => { if (e?.reason !== 'timedOut') drop(); });
+}
 function notifyFromServer(id, fresh) {
   if (!Notification.isSupported()) return;
   const item = server.savedServers(SERVER_FILE, serversOpts()).list.find((s) => s.id === id);
   if (!item) return;
   const n = new Notification(watch.notifyText(item.name, fresh, L));
   n.on('click', () => openOnServer(id, fresh[0].id));
+  keepNotification(n);
   n.show();
 }
 /** A click on another server's notification: switch to it, and open the task once its page loads. */
@@ -3014,6 +3026,7 @@ function openSetup(token, { trusted = true, fresh = false, server: made = null, 
       if (win && !win.isFocused() && Notification.isSupported()) {
         const n = new Notification({ title: L('Your Dreamshift server is ready'), body: trusted ? L('Dreamshift asks once, then connects to it.') : L('Open Dreamshift to connect to it.') });
         n.on('click', () => win?.show());
+        keepNotification(n);
         n.show();
       }
       if (trusted) void setupJoin(code);
@@ -3697,6 +3710,7 @@ app.whenReady().then(async () => {
         const cmd = LINUX_KIND === 'rpm' ? 'sudo dnf upgrade' : 'sudo apt update && sudo apt upgrade';
         const n = new Notification({ title: L('Dreamshift {version} is out', { version }), body: L("Your system's updates install it ({command}). Click for the release notes.", { command: cmd }) });
         n.on('click', () => void shell.openExternal(page));
+        keepNotification(n);
         n.show();
       },
     });
