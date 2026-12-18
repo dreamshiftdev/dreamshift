@@ -226,10 +226,17 @@ export function canaryStatus({ branch = BRANCH, commitSha = null, reportPath, ma
   }
   let commitStatus = commitSha ? canaryCommitStatus(commitSha) : null
   if (!commitStatus) {
-    for (const c of branchCommits(15, branch)) {
-      if (c.sha === commitSha) continue
-      commitStatus = canaryCommitStatus(c.sha)
-      if (commitStatus) break
+    // Look back by time, not by count: the merge queue can land dozens of commits a day.
+    // A run inside the window tested the branch head of its moment: a commit from inside the window,
+    // or the newest one from before it (nothing merged since), so the walk stops after that one.
+    const since = Date.now() - maxAgeHours * 3600_000
+    for (const c of branchCommits(100, branch)) {
+      const older = c.date && Date.parse(c.date) < since
+      if (c.sha !== commitSha) {
+        commitStatus = canaryCommitStatus(c.sha)
+        if (commitStatus) break
+      }
+      if (older) break
     }
   }
   const issues = openIssues('chat-canary')
