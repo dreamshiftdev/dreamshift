@@ -173,6 +173,12 @@ test('decodeEntities: lone surrogate references stay as they are', () => {
   assert.equal(s.decodeEntities('&#55296;'), '&#55296;')
 })
 
+test('gmailThread: a long attachment name cut at 200 keeps a whole emoji', () => {
+  const parts = [{ mimeType: 'text/plain', headers: [], body: { data: enc('hi') } }, { mimeType: 'application/pdf', filename: `${'f'.repeat(199)}📅tail`, headers: [], body: { size: 10, attachmentId: 'a1' } }]
+  const th = { id: 't10', messages: [{ id: 'm10', threadId: 't10', labelIds: ['INBOX'], internalDate: '1700000000000', payload: { mimeType: 'multipart/mixed', headers: [{ name: 'From', value: 'a@example.com' }, { name: 'Subject', value: 'x' }], parts } }] }
+  assert.equal(s.gmailThread(th, 'me@example.com').messages[0].files[0], 'f'.repeat(199))
+})
+
 test('decodeEntities: a capital letter stays capital, an all-caps name still reads', () => {
   assert.equal(s.decodeEntities('&Eacute;cole, &Egrave;re, &Agrave; bient&ocirc;t'), 'École, Ère, À bient&ocirc;t')
   assert.equal(s.decodeEntities('&eacute;t&eacute;'), 'été')
