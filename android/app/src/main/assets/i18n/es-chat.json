@@ -681,5 +681,7 @@
   "Thursday": "jueves",
   "Friday": "viernes",
   "Saturday": "sábado",
-  "File overlap": "Solapamiento de archivos"
+  "File overlap": "Solapamiento de archivos",
+  "Back to Bots": "Volver a Bots",
+  "Back to Scheduled": "Volver a Programado"
 }

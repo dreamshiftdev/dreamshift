@@ -212,7 +212,10 @@ object Cards {
         // Whenever the agent is idle and no card is open, whatever the turn ended with (also a question or an error).
         if (busy || status != "input") return null
         if (dock.card != null || events.any { it.kind == "ask" && it.answered != true && it.closed == null && it.hidden == null }) return null
-        val last = events.lastOrNull { it.hidden == null && it.kind in setOf("user", "ask", "done", "assistant") }
+        val last = events.lastOrNull {
+            it.hidden == null &&
+                ((it.kind == "user" && it.by != "system" && it.by != "orchestrator") || it.kind in setOf("ask", "done", "assistant"))
+        }
         return if (last?.kind == "assistant") last.id else null
     }
 

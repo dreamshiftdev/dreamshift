@@ -229,8 +229,8 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var listTime: Double { viewAt ?? updatedAt }
     var isReminded: Bool { (remindAt ?? 0) > Date().timeIntervalSince1970 * 1000 }
     var isWorkflow: Bool { !(workflow?.jobs.isEmpty ?? true) }
-    /// Archive on a task with a schedule sends it back to Workflows (its runs go on): the buttons say so (web/view.ts archiveLabel).
-    var archiveLabel: String { isWorkflow ? "Back to Scheduled" : "Archive" }
+    /// Archive on a Bot sends it back to Bots; on a task with a schedule back to Scheduled (web/view.ts archiveKey).
+    var archiveLabel: String { (bot != nil && channel == nil) ? "Back to Bots" : isWorkflow ? "Back to Scheduled" : "Archive" }
 
     /// The list the task belongs in: the rule of web/view.ts (web, Mac app and the server's push), written again here.
     /// The cases both must pass: web/view.cases.json (web/view.test.ts, ios/TaskdeskTests/ViewTests.swift).

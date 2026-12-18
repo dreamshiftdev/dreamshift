@@ -2682,6 +2682,15 @@ export function Chat(props: {
   // A turn that ended with plain text and no card shows: a small Archive under that text, since the chat often just
   // ends there (also when the task waits for a card that is not on the screen: never a dead end; dock.ts).
   const replyArchiveId = live && canDo(task, "archive") ? replyArchiveOf(events ?? [], dock, task, openAsks.length) : null;
+  // When quiet automation runs or tool folds came after that text, render the button at the bottom of the stream so it
+  // stays visible without scrolling back up past earlier runs.
+  const lastShown = shown[shown.length - 1];
+  const replyArchiveInline = !!replyArchiveId && lastShown?.type === "event" && lastShown.ev.id === replyArchiveId;
+  const replyArchiveTip = task.bot && !task.channel
+    ? tr("Send this chat back to Bots; its wake-ups go on · E")
+    : task.workflow?.jobs.length
+      ? tr("Send this chat back to Scheduled; its runs go on · E")
+      : tr("Archive this chat · E");
   const focused = dock.asks[0] ?? null;
   // The open card folds to one line once the person sends something while it stays open (an Explain click, a question
   // the agent only answers): their message and the agent's answer show right above it (dock.ts sentAfterCard, docs/cards.md).
@@ -3028,8 +3037,8 @@ export function Chat(props: {
           <Md text={splitCite(ev.text).body} className="msg-agent" onRun={runBlock ? stable.runBlock : undefined} />
           <ArtifactCards items={artifactsIn([], ev.text)} />
           {after}
-          {ev.id === replyArchiveId && (
-            <Button size="sm" className="reply-archive" data-hint="archive" onClick={stable.onArchive} tip={task.workflow?.jobs.length ? tr("Send this chat back to Scheduled; its runs go on · E") : tr("Archive this chat · E")} icon={<I.archive />} kbd="E">
+          {replyArchiveInline && ev.id === replyArchiveId && (
+            <Button size="sm" className="reply-archive" data-hint="archive" onClick={stable.onArchive} tip={replyArchiveTip} icon={<I.archive />} kbd="E">
               {tr(archiveKey(task))}
             </Button>
           )}
@@ -3092,7 +3101,7 @@ export function Chat(props: {
   const rowsEl = useMemo(
     () =>
       cachedRows(rowCache.current, shown, withMark, {
-        slow: [task.id, markKey, props.setupSession, canReact, replyArchiveId, dock.asks[0]?.id, dock.proposal?.id, dock.stack?.id, dock.done?.id, tr, !!runBlock, !!props.onOpenTask],
+        slow: [task.id, markKey, props.setupSession, canReact, replyArchiveId, replyArchiveInline, dock.asks[0]?.id, dock.proposal?.id, dock.stack?.id, dock.done?.id, tr, !!runBlock, !!props.onOpenTask],
         keep: (it) => it.type !== "event" || (REUSABLE.has(it.ev.kind) && !(it.ev as { queued?: boolean }).queued && !(it.ev as { local?: boolean }).local && !replies[it.ev.id] && !byMsg.has(it.ev.id)),
         // A row reads whether its own message was a pick and whether it can be quoted: part of its stamp, so a new
         // message redraws only the rows whose state changed (a joined key of all ids threw the whole cache away).
@@ -3358,6 +3367,11 @@ export function Chat(props: {
             </>
           )}
           {liveRows}
+          {replyArchiveId && !replyArchiveInline && (
+            <Button size="sm" className="reply-archive" data-hint="archive" onClick={props.onArchive} tip={replyArchiveTip} icon={<I.archive />} kbd="E">
+              {tr(archiveKey(task))}
+            </Button>
+          )}
           {/* An approval this task waits for (1Password, a card, a protected account, an SMS code): Touch ID / iPhone. */}
           {task.id && <SiteLoginRequests taskId={task.id} />}
           {/* What needs the person: the open card, the last thing in the stream; folded to one line once the person

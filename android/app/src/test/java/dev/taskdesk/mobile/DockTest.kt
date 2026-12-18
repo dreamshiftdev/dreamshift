@@ -87,6 +87,14 @@ class DockTest {
         assertNull(Cards.replyArchive(events, dock, true, "input"))
         assertNull(Cards.replyArchive(events, dock, false, "working"))
         assertNull(Cards.replyArchive(events + user("more"), dock, false, "input"))
+        // A quiet scheduled run (system prompt + hidden quiet line) after an earlier reply keeps Back to Bots / Archive visible.
+        val afterQuiet = events + listOf(
+            user("[scheduled run]", by = "system"),
+            said("Quiet: nothing new").copy(hidden = "cancelled"),
+        )
+        assertEquals(s.id, Cards.replyArchive(afterQuiet, Cards.dockOf(afterQuiet, true), false, "input"))
+        val afterOrch = events + user("Continue", by = "orchestrator")
+        assertEquals(s.id, Cards.replyArchive(afterOrch, Cards.dockOf(afterOrch, true), false, "input"))
         // A reply that asks something ("Which demo do you mean?") still gets Archive: the person may just end the task.
         val asking = listOf(user("Try the demo"), said("Which demo do you mean?"))
         assertEquals(asking[1].id, Cards.replyArchive(asking, Cards.dockOf(asking, true), false, "input"))

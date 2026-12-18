@@ -682,5 +682,6 @@
   "1 reply": "1 Antwort",
   "{n} replies": "{n} Antworten",
   "Show the agent's answer": "Antwort des Agenten zeigen",
-  "Edit: back into the reply box, out of the queue": "Bearbeiten: zurück ins Antwortfeld, raus aus der Warteschlange"
+  "Back to Bots": "Zurück zu den Bots",
+  "Back to Scheduled": "Zurück in Geplant"
 }
