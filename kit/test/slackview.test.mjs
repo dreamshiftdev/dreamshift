@@ -102,6 +102,10 @@ test('viewMessage: an attachment color named good, warning or danger shows like 
   assert.equal(color('#36a64f'), '#36a64f')
   assert.equal(color('purple'), undefined)
   assert.equal(color('constructor'), undefined)
+  // A long attachment text or title cut at its limit keeps a whole emoji.
+  const texts = (t) => v.viewMessage({ ts: '1700000000.000100', text: '', attachments: [t] }, 'U1').attachments[0]
+  assert.equal(texts({ text: `${'x'.repeat(3999)}📅tail` }).text, 'x'.repeat(3999))
+  assert.equal(texts({ title: `${'y'.repeat(498)}📅tail` }).title, `${'y'.repeat(498)}📅`)
 })
 
 test('slackView: not a Slack connector, a bad conversation id, a Slack error', async () => {
