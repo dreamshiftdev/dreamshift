@@ -103,7 +103,7 @@ import { forLists, linkTarget, mainOf, readSidePicks, shownSide, sideChatCounts,
 import { giveSideInput, setSideRoot, sideOwns } from "./chatowner.ts";
 import { SideTabs } from "./SideTabs.tsx";
 import { Peek } from "./Peek.tsx";
-import { RESYNC_MS, loadRetryMs, mergeLoaded, mergeSome } from "./tasksync.ts";
+import { RESYNC_MS, forkedTitle, loadRetryMs, mergeLoaded, mergeSome } from "./tasksync.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, showRowOwner, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { HANDOVER_EVENT, OFFER_HEAD, handoverShown, offeredToMe, withOffers } from "./takeover.ts";
 import { Avatar } from "./Team.tsx";
@@ -2152,7 +2152,7 @@ export function App() {
       const t: Task = {
         ...from,
         id,
-        title: `${from.title} (fork)`.slice(0, 90),
+        title: forkedTitle(from.title),
         status: "input",
         pending: "reply",
         busy: false,
