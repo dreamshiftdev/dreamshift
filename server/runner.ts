@@ -120,7 +120,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agyStartFailure, agySupportsSteer, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, parseAgyWarning, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
-import { type Provider, KINDS, loginFileFacts, LOOP_KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
+import { type Provider, KINDS, loginFileFacts, LOOP_KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, agyAccountEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
+import { freshAgyBeforeCopy, freshAgyBeforeTurn } from './agyfresh.ts';
 import { blocksReloginProvider, codexReloginTargets, reloginRunner, requestCodexRelogin } from './relogin.ts';
 import { LimitBook, firstLive, replacementsFor, byRoom, cappedUntil, exhaustedUntil, limitMarkOf, limitNote, moveUpTarget, walkOrder, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
 import { autoSwitchOf, looksReady, providersInOrder, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
@@ -4590,11 +4591,11 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
     }
     return runAs(owner, 'agy', args, { cwd: task.cwd, unit, ...extra });
   }
-  if (accountOf(getProvider(task.provider))) throw new Error('Another Antigravity account works on a shared Dreamshift server only: Antigravity keeps its sign-in in ~/.gemini alone.');
+  const provider = getProvider(task.provider);
   const bin = agyBin();
   if (!bin) throw new Error('Google Antigravity is not installed on this machine (scripts/install-agy.sh, or Antigravity\'s own install).');
-  // The provider's own Gemini API key, when it keeps one (agentKeyEnv).
-  const env = { ...Object.fromEntries(Object.entries(cleanEnv(sessionZoneEnv(task))).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))), ...(run ? heavyEngineEnv(task.id) : {}), ...(agentKeyEnv(getProvider(task.provider), task.owner ?? null) ?? {}) } as NodeJS.ProcessEnv;
+  // The provider's own Gemini API key, when it keeps one (agentKeyEnv), plus per-account HOME/GEMINI_HOME and forced file token storage.
+  const env = { ...Object.fromEntries(Object.entries(cleanEnv(sessionZoneEnv(task))).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))), ...agyAccountEnv(accountOf(provider)), ...(run ? heavyEngineEnv(task.id) : {}), ...(agentKeyEnv(provider, task.owner ?? null) ?? {}) } as NodeJS.ProcessEnv;
   return spawn(bin, args, { cwd: task.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
@@ -4915,6 +4916,16 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   const place = placeOf(task);
   const away = incog ? null : isRemote(place) ? await remoteAcp(task, place, flavor, provider) : isMacPlace(place) ? await computerAcp(task, place, flavor, provider) : null;
   try {
+  // Serialise Antigravity's 1-hour OAuth token refresh per account before spawning `agy acp` so parallel turns never race on the token file.
+  if (!spec && !away && !incog && !agentKeyEnv(provider, task.owner ?? null)) {
+    const sharedFrom = isMultiplayer() && task.owner ? sharedLinux(provider, task.owner) : undefined;
+    if (sharedFrom) await freshAgyBeforeCopy(provider, sharedFrom);
+    else await freshAgyBeforeTurn(provider, task.owner ?? null);
+    if (run.abort.signal.aborted) {
+      run.outcome.aborted = !run.sendNow;
+      return;
+    }
+  }
   const cwd = incog ? INCOGNITO_HOME : (away?.cwd ?? task.cwd);
   const start = (): AcpProc => (away ? away.spawn() : flavor.process(task, run));
   let child = start();
@@ -5251,6 +5262,15 @@ async function acpReattach(task: Task, run: Run, provider: Provider, snap: Relay
 
 /** One question to an ACP agent without tools or a kept session (the orchestrator, summaries): a session of its own. */
 async function acpOneShot(task: Task, prompt: string, flavor: AcpFlavor, signal?: AbortSignal, opts: { model?: string; small?: boolean; readFiles?: boolean } = {}): Promise<string> {
+  if (!flavor.spec && !task.incognito) {
+    const provider = getProvider(task.provider);
+    if (!agentKeyEnv(provider, task.owner ?? null)) {
+      const sharedFrom = isMultiplayer() && task.owner ? sharedLinux(provider, task.owner) : undefined;
+      if (sharedFrom) await freshAgyBeforeCopy(provider, sharedFrom);
+      else await freshAgyBeforeTurn(provider, task.owner ?? null);
+    }
+    if (signal?.aborted) return '';
+  }
   const child = flavor.process(task, null, `td-judge-${randomUUID().replace(/-/g, '').slice(0, 16)}`);
   let text = '';
   let rejected = false;

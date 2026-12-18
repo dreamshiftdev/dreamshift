@@ -518,7 +518,7 @@ ipcMain.handle('oauth-callback:cancel', (e) => {
 const LOOPBACK_PROVIDERS = {
   claude: { label: 'Claude', path: '/callback', host: 'localhost', port: 54545, okText: 'Your Claude account is connected. You can close this tab and go back to Dreamshift.' },
   codex: { label: 'ChatGPT', path: '/auth/callback', host: 'localhost', port: 1455, okText: 'Your ChatGPT account is connected. You can close this tab and go back to Dreamshift.' },
-  antigravity: { label: 'Google Gemini', path: '/oauth2callback', host: '127.0.0.1', port: 51121, okText: 'Your Google account is connected. You can close this tab and go back to Dreamshift.' },
+  antigravity: { label: 'Google Gemini', path: '/oauth2callback', host: 'localhost', port: 51121, okText: 'Your Google account is connected. You can close this tab and go back to Dreamshift.' },
 };
 let loopbackWait = null;
 let loopbackSeq = 0;
@@ -531,7 +531,7 @@ const stopLoopbackWait = () => {
   for (const [, p] of loopbackPending) p({ ok: false, error: 'Sign-in cancelled.' });
   loopbackPending.clear();
 };
-ipcMain.handle('loopback-oauth:start', async (e, raw, rawPort) => {
+ipcMain.handle('loopback-oauth:start', async (e, raw, rawPort, rawPath) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
   const provider = String(raw || '');
   const spec = Object.hasOwn(LOOPBACK_PROVIDERS, provider) ? LOOPBACK_PROVIDERS[provider] : null;
@@ -540,6 +540,11 @@ ipcMain.handle('loopback-oauth:start', async (e, raw, rawPort) => {
   if (rawPort !== undefined) {
     if (typeof rawPort !== 'number' || !Number.isInteger(rawPort) || rawPort < 1024 || rawPort > 65535) return null;
     reqPort = rawPort;
+  }
+  let reqPath = null;
+  if (rawPath !== undefined) {
+    if (typeof rawPath !== 'string' || !/^\/[A-Za-z0-9/_-]{1,64}$/.test(rawPath)) return null;
+    reqPath = rawPath;
   }
   stopLoopbackWait();
   const seq = loopbackSeq;
@@ -550,11 +555,11 @@ ipcMain.handle('loopback-oauth:start', async (e, raw, rawPort) => {
       connector: provider,
       label: spec.label,
       okText: spec.okText,
-      path: spec.path,
+      path: reqPath ?? spec.path,
       host: spec.host,
       port: reqPort ?? spec.port,
-      // When the provider's CLI already chose the port (Codex), bind that exact port or return null for paste fallback.
-      exactPort: reqPort !== null || provider === 'codex',
+      // When the provider's CLI already chose the port (Codex, Antigravity), bind that exact port or return null for paste fallback.
+      exactPort: reqPort !== null || provider === 'codex' || provider === 'antigravity',
       finish: (url) =>
         new Promise((resolve) => {
           if (sender.isDestroyed() || !sameOrigin(sender.getURL())) return resolve({ ok: false, error: 'Dreamshift window closed.' });

@@ -59,6 +59,9 @@ import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { dropModels, setLocalKey, storeKeyFor } from '../providers.ts';
 import { openTerminal, terminalOutput, writeTerminal } from '../terminal.ts';
 import { PASTE_CODE, providerSignInOf } from '../providersignin.ts';
+import { forwardToAgyLoopback, parseGoogleAuthUrl, parseGoogleCallbackInput } from '../agylogin.ts';
+import { invalidateAgyFresh } from '../agyfresh.ts';
+import { linkFromTerminal } from '../signinoncomputer.ts';
 import { cancelCodexLogin, getCodexLogin, startCodexLogin, submitCodexCallback } from '../codexlogin.ts';
 import { autoStart, autoSwitchOf, defaultProvider, invalidateClaudeLogin, providersInOrder, subscriptionOf, subscriptionsFor, subscriptionsShown, switchModes } from '../modelready.ts';
 import { asPerson, getSettings, saveSettings } from '../settings.ts';
@@ -193,6 +196,7 @@ async function findExistingEmailAccount(
 
 function completedLogin(p: Provider, person?: string | null, verifiedThrough = 0) {
   if (verifiedThrough > 0) confirmGoogleVerification(p, person ?? null, verifiedThrough);
+  if (p.kind === 'antigravity') invalidateAgyFresh(person, p.id);
   refreshSignInModels(p, person);
   if (p.kind === 'acp' && p.agent) forgetProbe(p.agent);
   void providerStatus(p, person).then(async (st) => {
@@ -649,12 +653,49 @@ export function register(router: Router) {
       if (parts.length === 5 && method === 'GET') {
         const out = terminalOutput(parts[4]);
         if (!out) return json(res, 404, { error: 'No such sign-in.' });
-        return json(res, 200, providerSignInOf(started.kind, out.output, out.exitCode));
+        return json(res, 200, { ...providerSignInOf(started.kind, out.output, out.exitCode), localLoopback: isLocalDirect(req) });
       }
       if (parts.length === 6 && method === 'POST') {
-        const code = String((await readBody(req)).code ?? '').trim();
-        if (!PASTE_CODE.test(code)) return json(res, 400, { error: 'Paste the code from the sign-in page.' });
-        if (!writeTerminal(parts[4], `${code}\r`)) return json(res, 409, { error: 'The sign-in has ended. Start it again.' });
+        const body = await readBody(req);
+        const rawInput = String(body.url ?? body.code ?? '').trim();
+        if (started.kind === 'antigravity') {
+          const parsed = parseGoogleCallbackInput(rawInput);
+          if (!parsed) return json(res, 400, { error: 'Paste the code or callback link from Google’s sign-in page.' });
+          const out = terminalOutput(parts[4]);
+          if (!out || out.exitCode !== null) return json(res, 409, { error: 'The sign-in has ended. Start it again.' });
+          const link = linkFromTerminal('antigravity', out.output);
+          const auth = link ? parseGoogleAuthUrl(link.url) : null;
+          if (parsed.kind === 'url') {
+            if (auth?.mode === 'loopback') {
+              if (!parsed.state || parsed.state !== auth.state) {
+                return json(res, 400, { error: 'That link is from another sign-in. Open the link from this sign-in and try again.' });
+              }
+              try {
+                const fwd = await forwardToAgyLoopback(auth.port, auth.path, parsed.query);
+                if (!fwd.ok) return json(res, 400, { error: `Antigravity refused the sign-in callback (HTTP ${fwd.status || 'error'}).` });
+                return json(res, 200, { ok: true, forwarded: true });
+              } catch (e) {
+                return json(res, 400, { error: `Could not deliver the sign-in callback to Antigravity: ${(e as Error).message}` });
+              }
+            }
+            if (auth?.state && parsed.state && parsed.state !== auth.state) {
+              return json(res, 400, { error: 'That link is from another sign-in. Open the link from this sign-in and try again.' });
+            }
+            // Headless/OOB flow: user pasted the https://antigravity.google/oauth-callback?code=... URL; extract code.
+            if (parsed.code && PASTE_CODE.test(parsed.code)) {
+              if (!writeTerminal(parts[4], `${parsed.code}\r`)) return json(res, 409, { error: 'The sign-in has ended. Start it again.' });
+              return json(res, 200, { ok: true });
+            }
+            return json(res, 400, { error: 'Paste the code from Google’s sign-in page.' });
+          }
+          if (auth?.mode === 'loopback' && !/paste (?:the )?(?:authorization )?code here/i.test(out.output)) {
+            return json(res, 400, { error: 'Paste the full callback link from your browser address bar (starting with http://127.0.0.1: or http://localhost:).' });
+          }
+          if (!writeTerminal(parts[4], `${parsed.code}\r`)) return json(res, 409, { error: 'The sign-in has ended. Start it again.' });
+          return json(res, 200, { ok: true });
+        }
+        if (!PASTE_CODE.test(rawInput)) return json(res, 400, { error: 'Paste the code from the sign-in page.' });
+        if (!writeTerminal(parts[4], `${rawInput}\r`)) return json(res, 409, { error: 'The sign-in has ended. Start it again.' });
         return json(res, 200, { ok: true });
       }
       return false;
