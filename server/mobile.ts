@@ -315,7 +315,8 @@ function slimEvent(e: ChatEvent) {
     // A subagent's step: its progress (web/stepsub.ts), the summary already cut.
     ...(e.sub ? { sub: e.sub } : {}),
   };
-  if (isPlanTool(e.name)) return { ...slim, args: e.input.slice(0, 4000), ...(typeof e.result === 'string' ? { result: e.result.slice(0, 300) } : {}) };
+  // cut, not slice: half an emoji at the end is invalid text for the phone apps' decoders.
+  if (isPlanTool(e.name)) return { ...slim, args: cut(e.input, 4000), ...(typeof e.result === 'string' ? { result: cut(e.result, 300) } : {}) };
   const a = toolArgs(e);
   return {
     ...slim,
