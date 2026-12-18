@@ -3178,12 +3178,13 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
     // A turn ended. Close the session unless a message is still unread or a background subagent still works
     // (its result starts another turn).
     if (m.type === 'result') {
-      // At a usage limit, failed sign-in or server account problem no new turn can work: the background tasks end too,
-      // or they keep the session open and the stop is never shown or handled.
+      // At a usage limit, failed sign-in, another provider's 402 or server account problem no new turn can work:
+      // the background tasks end too, or they keep the session open and the stop is never shown or handled.
       if (m.is_error && !run.inbox.unread.size) {
         const cannotGoOn =
           run.outcome.limit ||
           claudeLoginFailed(provider, run.outcome) ||
+          !!providerOutOfCredits(provider, run.outcome) ||
           (provider.kind === 'claude' && isServer() && isMultiplayer() && !!run.account && !!accountProblem([run.outcome.lastText, run.outcome.error]));
         if (cannotGoOn) {
           for (const id of run.live) q.stopTask(id).catch(() => {});
@@ -5433,6 +5434,13 @@ function claudeLoginFailed(p: Provider, outcome: Pick<TurnOutcome, 'error' | 'la
   return p.kind === 'claude' && !!outcome.error && [outcome.error, outcome.lastText].some((t) => t && /^(API Error|Invalid API key|Not logged in|OAuth|Failed to authenticate)/i.test(t.trim()) && AUTH_ERROR.test(t));
 }
 
+/** Another provider ran out of credits or quota ("API Error: 402 …"): no turn of this session can work until it is settled.
+ *  Only with an error: without one, the same text is the agent's answer. */
+function providerOutOfCredits(p: Provider, outcome: Pick<TurnOutcome, 'error' | 'lastText'>): string | undefined {
+  if (p.kind === 'claude' || !outcome.error) return undefined;
+  return [outcome.lastText, outcome.error].find((t) => t && /^API Error:/.test(t.trim()) && LIMIT_ERROR.test(t));
+}
+
 /** How long an idle session may keep a message from before a restart unacknowledged before it counts as lost. Claude
  *  Code takes a message it has right after its turn ends (in milliseconds), so this is long enough. */
 const RESTORED_GRACE = 30_000;
@@ -5929,8 +5937,8 @@ async function settleTurn(taskId: string, run: Run) {
   // Other providers say "no credits / quota" as an error: the task waits like at a usage limit.
   // Claude Code shows the API error as the last text ("API Error: 402 …") and then exits with code 1.
   // Only the API error Claude Code gives up with counts (it retries a 429 by itself before), not text of the work.
-  const apiError = outcome.error ? [outcome.lastText, outcome.error].find((t) => t && /^API Error:/.test(t.trim()) && LIMIT_ERROR.test(t)) : undefined;
-  if (!outcome.limit && apiError && getProvider(task.provider).kind !== 'claude') {
+  const apiError = providerOutOfCredits(getProvider(task.provider), outcome);
+  if (!outcome.limit && apiError) {
     const ms = resetsIn(apiError);
     outcome.limit = { text: apiError.replace(/^API Error:\s*/, '').slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
   }
