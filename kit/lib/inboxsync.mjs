@@ -1394,9 +1394,19 @@ export async function readAgenda(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) 
   if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 8 * DAY) return { ok: false, error: 'bad time range' }
   try {
     const token = await googleToken(c, fetcher, dir)
-    const q = new URLSearchParams({ timeMin: new Date(from).toISOString(), timeMax: new Date(to).toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: String(AGENDA_MAX), fields: 'items(id,iCalUID,status,summary,start,end,location,hangoutLink,htmlLink,description,conferenceData/entryPoints,attendees(self,responseStatus))' })
-    const j = await getJson(fetcher, `${CALENDAR}?${q}`, token)
-    const events = (j?.items ?? []).filter(e => e && typeof e.id === 'string').map(e => ({
+    const q = new URLSearchParams({ timeMin: new Date(from).toISOString(), timeMax: new Date(to).toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: String(AGENDA_MAX), fields: 'items(id,iCalUID,status,summary,start,end,location,hangoutLink,htmlLink,description,conferenceData/entryPoints,attendees(self,responseStatus)),nextPageToken' })
+    // Every page: Google may return a short page (or an empty one) with a nextPageToken, so the first page is not
+    // the whole agenda. Bounded by AGENDA_MAX events and 10 pages.
+    const items = []
+    let pageToken
+    for (let page = 0; page < 10 && items.length < AGENDA_MAX; page++) {
+      if (pageToken) q.set('pageToken', pageToken)
+      const j = await getJson(fetcher, `${CALENDAR}?${q}`, token)
+      if (Array.isArray(j?.items)) items.push(...j.items)
+      pageToken = typeof j?.nextPageToken === 'string' && j.nextPageToken ? j.nextPageToken : undefined
+      if (!pageToken) break
+    }
+    const events = items.filter(e => e && typeof e.id === 'string').map(e => ({
       id: e.id,
       iCalUID: typeof e.iCalUID === 'string' ? e.iCalUID : undefined,
       status: e.status,

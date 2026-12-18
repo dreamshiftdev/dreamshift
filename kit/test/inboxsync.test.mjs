@@ -1125,20 +1125,24 @@ test('readAgenda: one day of the primary calendar, trimmed (no description, only
   const fetcher = async (url, init = {}) => {
     const u = new URL(url)
     calls.push({ method: init.method ?? 'GET', path: u.pathname, q: Object.fromEntries(u.searchParams), auth: init.headers?.Authorization })
+    // Two pages: Google may return a nextPageToken on a short page.
+    if (u.searchParams.get('pageToken') === 'n2') return new Response(JSON.stringify({ items: [{ id: 'e2', summary: 'Second page', start: { dateTime: '2026-12-11T11:00:00+01:00' }, end: { dateTime: '2026-12-11T12:00:00+01:00' } }] }), { status: 200 })
     return new Response(JSON.stringify({ items: [
       { id: 'e1', iCalUID: 'invite-one', summary: 'Review', start: { dateTime: '2026-12-11T09:00:00+01:00' }, end: { dateTime: '2026-12-11T10:00:00+01:00' }, description: 'Agenda: https://example.com/doc\nJoin https://us02web.zoom.us/j/123?pwd=x', attendees: [{ email: 'a@example.com' }, { email: 'me@example.com', self: true, responseStatus: 'declined' }], conferenceData: { entryPoints: [{ entryPointType: 'phone', uri: 'tel:+1' }, { entryPointType: 'video', uri: 'https://meet.google.com/abc' }] } },
       { summary: 'no id' },
-    ] }), { status: 200 })
+    ], nextPageToken: 'n2' }), { status: 200 })
   }
   const r = await s.readAgenda({ connector: 'google-work', from: '2026-12-10T23:00:00.000Z', to: '2026-12-11T23:00:00.000Z' }, { fetcher, dir })
   assert.equal(r.ok, true)
-  assert.equal(calls.length, 1)
+  assert.equal(calls.length, 2, 'the next page is read too')
+  assert.equal(calls[1].q.pageToken, 'n2')
+  assert.match(calls[0].q.fields, /\bnextPageToken\b/, 'the mask keeps the token')
   assert.equal(calls[0].method, 'GET')
   assert.equal(calls[0].path, '/calendar/v3/calendars/primary/events')
   assert.equal(calls[0].q.singleEvents, 'true')
   assert.equal(calls[0].q.timeMin, '2026-12-10T23:00:00.000Z')
   assert.match(calls[0].auth, /^Bearer ya29\./)
-  assert.equal(r.events.length, 1)
+  assert.equal(r.events.length, 2, 'both pages')
   const e = r.events[0]
   assert.match(calls[0].q.fields, /\biCalUID\b/)
   assert.equal(e.iCalUID, 'invite-one')
@@ -1150,7 +1154,7 @@ test('readAgenda: one day of the primary calendar, trimmed (no description, only
   // Not a Google account, a bad range: nothing asked.
   assert.equal((await s.readAgenda({ connector: 'slack-acme', from: '2026-12-10T23:00:00Z', to: '2026-12-11T23:00:00Z' }, { fetcher, dir })).unsupported, true)
   assert.equal((await s.readAgenda({ connector: 'google-work', from: '2026-12-11T23:00:00Z', to: '2026-12-10T23:00:00Z' }, { fetcher, dir })).ok, false)
-  assert.equal(calls.length, 1)
+  assert.equal(calls.length, 2)
   // Through the command's entry, like the service calls it.
   assert.equal((await s.runSync({ agenda: { connector: 'google-work', from: '2026-12-10T23:00:00Z', to: '2026-12-11T23:00:00Z' } }, { fetcher, dir })).ok, true)
 })
