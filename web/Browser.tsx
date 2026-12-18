@@ -1,5 +1,5 @@
 // ⇧B. Server mode: the live view of the server browser (click, type, paste, address bar, tabs, "Fit" for the phone).
-// Mac mode: the Taskdesk Chrome profile: send one site's login to the server, share the profile with the server.
+// Mac mode: the Dreamshift Chrome profile: send one site's login to the server, share the profile with the server.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { I } from './icons.tsx';
 import { agoText } from './ago.ts';
@@ -1327,7 +1327,7 @@ export function ServerBrowser({
       </div>
       <div className="bp-status">
         {error && framed ? <Notice tone="danger" inline as="span">{error}</Notice> : <span>{error ? tr('Not connected') : state && !state.running ? tr('The server browser is not running.') : state?.title || tr(status)}</span>}
-        <span className="hint">{tr(docked ? 'Click into the page to type.' : 'Click into the page first. Sign-ins stay in the server’s profile; never in Taskdesk.')}</span>
+        <span className="hint">{tr(docked ? 'Click into the page to type.' : 'Click into the page first. Sign-ins stay in the server’s profile; never in Dreamshift.')}</span>
       </div>
       {marking && <AreaSelect target={stage.current} onDone={shootArea} onCancel={() => setMarking(false)} />}
     </aside>
@@ -1488,7 +1488,7 @@ function PickBox({ picked, stage, canSend, onCancel, onAdd }: { picked: Picked; 
   );
 }
 
-/** Mac: the Taskdesk Chrome profile, "Send login to server" and sharing it with the server's agents. */
+/** Mac: the Dreamshift Chrome profile, "Send login to server" and sharing it with the server's agents. */
 export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onDone: (m: string) => void }) {
   const tr = useT();
   const [st, setSt] = useState<MacBrowserStatus | null>(null);
@@ -1560,7 +1560,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
         </div>
         <div className="row">
           <Button size="sm" disabled={busy || !st} onClick={() => void run(async () => (await api.macBrowserOpen(), await load()))}>
-            {tr(st?.running ? 'Show the Taskdesk Chrome' : 'Open the Taskdesk Chrome')}
+            {tr(st?.running ? 'Show the Dreamshift Chrome' : 'Open the Dreamshift Chrome')}
           </Button>
           {st ? <span className="hint">{tr(st.running ? 'Running' : 'Not running')}</span> : <Skeleton className="set-skel-val" />}
         </div>
@@ -1580,7 +1580,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
             {blocked && <Notice tone="danger" inline>{blocked}</Notice>}
             {names && !blocked && (
               <div className="hint">
-                {names.length ? `${tr('{n} cookies', { n: names.length })}: ${names.map((n) => n.name).slice(0, 12).join(', ')}${names.length > 12 ? ', …' : ''}` : tr('No cookies for this site in the Taskdesk Chrome.')} {tr('Values are never shown or logged.')}
+                {names.length ? `${tr('{n} cookies', { n: names.length })}: ${names.map((n) => n.name).slice(0, 12).join(', ')}${names.length > 12 ? ', …' : ''}` : tr('No cookies for this site in the Dreamshift Chrome.')} {tr('Values are never shown or logged.')}
               </div>
             )}
             <div className="row">
@@ -1600,7 +1600,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
           </>
         )}
         <h2>{tr('Share with the server’s agents')}</h2>
-        <p className="hint">{tr('Off by default. While on, agents on the server can use this Taskdesk Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours.')}</p>
+        <p className="hint">{tr('Off by default. While on, agents on the server can use this Dreamshift Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours.')}</p>
         <div className="fields">
           <div className="field">
             <Label htmlFor="mb-ssh">{tr('SSH to the server as')}</Label>

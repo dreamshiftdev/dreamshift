@@ -1,4 +1,4 @@
-// Import into Taskdesk's own password manager: the export files of other password managers in, plain items out.
+// Import into Dreamshift's own password manager: the export files of other password managers in, plain items out.
 // Pure and without dependencies: the CSV, ZIP and XML readers are here too. Tests in pwimport.test.ts.
 // Nothing here logs, and no warning or error message ever carries a value of the file (secrets stay out).
 import zlib from 'node:zlib';
@@ -120,7 +120,7 @@ export function readZip(data: Buffer): Map<string, Buffer> {
     if (method === 0) body = Buffer.from(raw);
     else if (method === 8) {
       try { body = zlib.inflateRawSync(raw, { maxOutputLength: Math.max(size, 1) }); } catch { throw new Error('This ZIP archive is damaged.'); }
-    } else throw new Error('This ZIP archive uses a compression Taskdesk cannot read.');
+    } else throw new Error('This ZIP archive uses a compression Dreamshift cannot read.');
     out.set(name, body);
   }
   return out;
@@ -703,7 +703,7 @@ function jsonFormatOf(j: unknown): ImportFormat | null {
   return null;
 }
 
-/** Which export a file is, from its name and its content. Null when Taskdesk does not know it. */
+/** Which export a file is, from its name and its content. Null when Dreamshift does not know it. */
 export function detectFormat(fileName: string, data: Buffer): ImportFormat | null {
   const ext = extOf(fileName);
   if (isZip(data) || ext === '1pux' || ext === 'zip') {
@@ -730,7 +730,7 @@ const labelOf = (f: ImportFormat) => FORMATS.find((x) => x.id === f)?.label ?? f
 /** Read an export file. `format` overrides the detection. Throws an Error with a readable message (never a value of the file). */
 export function parseImport(fileName: string, data: Buffer, format?: ImportFormat): ImportResult {
   const f = format ?? detectFormat(fileName, data);
-  if (!f) throw new Error(`Taskdesk does not know this file's format. It reads: ${FORMATS.map((x) => x.label).join(', ')}.`);
+  if (!f) throw new Error(`Dreamshift does not know this file's format. It reads: ${FORMATS.map((x) => x.label).join(', ')}.`);
   const out = new Out();
   switch (f) {
     case 'onepassword-1pux':

@@ -228,7 +228,7 @@ test('cancel a message held behind a send now', async () => {
   await until('B read', () => userEv(t.id, 'B').queued === false);
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(reads(unit, 1).slice(1), ['read:B'], 'C was taken back');
-  assert.ok(!dropNotes(t.id).length, 'no "did not get your last message" for messages Taskdesk took back');
+  assert.ok(!dropNotes(t.id).length, 'no "did not get your last message" for messages Dreamshift took back');
   stop(t.id);
 });
 

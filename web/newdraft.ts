@@ -121,7 +121,7 @@ export function notStarted(drafts: Draft[], started: (id: string) => boolean): D
 }
 
 // The error a failed start left on its draft, as shown now. The offline refusal (api.ts VIEW_ONLY) is about the
-// connection, not the draft: it shows only while the app is still view only and goes once Taskdesk is reachable again.
+// connection, not the draft: it shows only while the app is still view only and goes once Dreamshift is reachable again.
 export function shownError(error: string | null | undefined, viewOnly: boolean, offlineText: string, folderChecked = false): string | null {
   if (!error) return null;
   if (error === offlineText && !viewOnly) return null;

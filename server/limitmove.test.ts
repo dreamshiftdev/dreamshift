@@ -34,6 +34,7 @@ const { register } = await import('./routes/tasks.ts');
 const { Router } = await import('./routes/router.ts');
 const { saveSettings } = await import('./settings.ts');
 const { LOCAL_CTX } = await import('./ctx.ts'); // the person's own request in single-user mode
+const { invalidateProviderStatus } = await import('./providers.ts');
 
 let api: http.Server;
 let base = '';
@@ -80,8 +81,13 @@ const lastModelRow = (id: string) => store.getEvents(id).flatMap((e) => (e.kind 
 function signCodexOut(t: TestContext) {
   const auth = path.join(dir, '.codex/auth.json');
   const saved = fs.readFileSync(auth);
-  t.after(() => fs.writeFileSync(auth, saved));
+  t.after(() => {
+    fs.writeFileSync(auth, saved);
+    invalidateProviderStatus('codex');
+  });
   fs.rmSync(auth);
+  // A status check of an earlier test (still signed in) may still run: never reuse its answer.
+  invalidateProviderStatus('codex');
 }
 
 test('codex at its limit to openrouter names codex and goes back to it', async () => {
@@ -228,7 +234,8 @@ test('two checks at once move a task once (#4046)', async (t) => {
 test('a task never moves up to Codex while its CLI is signed out (#4046)', async (t) => {
   signCodexOut(t);
   const { id, limitFrom } = belowLocal(t, CODEX);
-  assert.equal(await returnFromLimit(), 0);
+  // This task's own place, not the count: a chat of an earlier test may still move on its own here.
+  await returnFromLimit();
   assert.deepEqual(placeOf(id), { provider: 'openrouter', model: 'vendor/test-model', limitFrom });
 });
 

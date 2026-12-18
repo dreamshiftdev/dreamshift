@@ -916,7 +916,7 @@ function ProfileEditView({ task, onBack }: { task: Task; onBack: () => void }) {
               <Button
                 key={c.id || "mint"}
                 variant="ghost"
-                aria-label={c.id || tr("Default")}
+                aria-label={c.id === "orange" ? "amber" : c.id || tr("Default")}
                 aria-pressed={active}
                 className={`bento-sw rim-v-c${active ? " on" : ""}`}
                 data-c-color={c.id || undefined}

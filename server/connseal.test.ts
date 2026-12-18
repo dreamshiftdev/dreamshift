@@ -13,7 +13,7 @@ import path from 'node:path';
 import { createECDH } from 'node:crypto';
 import { createRequire } from 'node:module';
 
-// The person's gateway: what Taskdesk hands it (the approval's credential) and the calls.
+// The person's gateway: what Dreamshift hands it (the approval's credential) and the calls.
 type Seen = { url: string; body: Record<string, unknown> & { method?: string; cred?: { minted?: { accessToken: string; account?: string }; keys?: Record<string, string>; def?: string } } };
 const seen: Seen[] = [];
 let restarted = false;
@@ -214,7 +214,7 @@ test('sealing at rest: the sign-in is in "Connector sign-ins" at "Never", each d
   // No program or agent reads, lists or writes it as a key.
   assert.equal((await s.readSecretFor('ann', 'gmail', s.CRED_SERVICE, { by: 'kit' })).ok, false);
   assert.ok(!s.allSecrets('ann').some((f) => f.item.secret?.service === s.CRED_SERVICE));
-  assert.throws(() => s.putSecret('ann', { name: 'gmail', service: s.CRED_SERVICE, value: 'x' }), /Taskdesk keeps them/);
+  assert.throws(() => s.putSecret('ann', { name: 'gmail', service: s.CRED_SERVICE, value: 'x' }), /Dreamshift keeps them/);
 });
 
 test('migration: a clear sign-in at "Asks you" is sealed on the next read; a second read changes nothing', async () => {
@@ -258,7 +258,7 @@ test('approve on the phone: it refreshes the sign-in itself, the server and the 
   // Only the key's vault is released; never the sign-in's.
   assert.deepEqual(lg.vaults, [s.findSecret('ann', 'GMAIL_EXTRA_KEY')!.vault.slug]);
   // An app from before (it offers the vault's key, no mint): refused, the request stays open.
-  await assert.rejects(sl.approveLogin('ann', lg.id, { [lg.vaults[0]]: release('ann', lg.vaults[0], 'phone') }, lg.rev), /Update the Taskdesk app/);
+  await assert.rejects(sl.approveLogin('ann', lg.id, { [lg.vaults[0]]: release('ann', lg.vaults[0], 'phone') }, lg.rev), /Update the Dreamshift app/);
   assert.equal(sl.getLoginGrant(lg.id)!.state, 'pending');
   holding.set(lg.id, await approveOn('ann', lg, 'phone'));
   const done = sl.getLoginGrant(lg.id)!;
@@ -280,7 +280,7 @@ test('approve on the phone: it refreshes the sign-in itself, the server and the 
   assert.ok(!JSON.stringify(v.accessOf(g.id)).includes('refresh'), 'nor the service');
   // A second device that comes later: approved already.
   assert.throws(() => sl.claimLogin('ann', lg.id, lg.rev, 'mac', who('computer')), /already|another device/);
-  // The gateway restarted: Taskdesk hands it over again and the call goes through.
+  // The gateway restarted: Dreamshift hands it over again and the call goes through.
   restarted = true;
   const again = (await handleVaultMcp(t.id, 'gmail', { jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'search_mail', arguments: {} } })) as { result?: { content: { text: string }[] } };
   assert.equal(again.result?.content[0].text, 'ran');

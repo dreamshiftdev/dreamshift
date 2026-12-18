@@ -325,7 +325,7 @@ struct AIModelsView: View {
     @State private var hasInUse = false
     @State private var subs: [String] = []
     @State private var fallback: PersonalSettings.Fallback?
-    /// Every provider's effective switch mode ("auto": Taskdesk moves a task there by itself, "ask": only after you approve it).
+    /// Every provider's effective switch mode ("auto": Dreamshift moves a task there by itself, "ask": only after you approve it).
     @State private var switchModes: [String: String] = [:]
     @State private var routeMode: String?
     /// Compact long chats at 1M (true) or 400k (false); nil: not read yet.
@@ -498,15 +498,19 @@ struct AIModelsView: View {
                             }
                         }
                     }
+                    if accounts == nil && error == nil {
+                        ProviderCardSkeleton(index: 0)
+                    }
                     if let providerError {
                         Button { Task { await load(refresh: false) } } label: {
                             Label(providerError + " · " + tr("Retry"), systemImage: "arrow.clockwise")
                                 .font(.footnote).foregroundStyle(Palette.inkMuted)
                         }
                     } else if loadingProviders {
+                        ProviderCardSkeleton(index: 1)
                         ShimmerText(tr("Checking providers…"), font: .caption)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 4).padding(.top, 6)
+                        .padding(.horizontal, 4).padding(.top, 2)
                     }
                     // A Developer detail, as on the web (`devOn &&` around Compact long chats at).
                     if fullContext != nil, ListSettings.developer(store.personal) { advancedBlock }
@@ -627,6 +631,12 @@ struct AIModelsView: View {
             if providers != nil && accounts != nil && readySubs.count > 1 {
                 Divider().overlay(Palette.line)
                 subscriptionOrder
+            } else if (loadingProviders || (accounts == nil && error == nil)) && (providerPreview.count + shown.count) > 1 {
+                Divider().overlay(Palette.line)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(tr(A.subscriptionOrder)).font(.subheadline).foregroundStyle(Palette.ink)
+                    SkeletonRows(count: 2, meta: false, trailing: .badge)
+                }
             }
         }
         .padding(14)
@@ -1155,7 +1165,7 @@ struct AIModelsView: View {
                     let ask = (switchModes[id] ?? switchModes[base] ?? "auto") == "ask"
                     Button { Task { await setMode(id, ask ? "auto" : "ask") } } label: { Text(ask ? tr("Ask first") : tr("Auto")).font(.caption) }
                         .buttonStyle(.bordered).controlSize(.mini)
-                        .accessibilityLabel(ask ? tr("Asks first before it is used. Click to let Taskdesk switch to it automatically.") : tr("Taskdesk switches to it automatically. Click to ask first instead."))
+                        .accessibilityLabel(ask ? tr("Asks first before it is used. Click to let Dreamshift switch to it automatically.") : tr("Dreamshift switches to it automatically. Click to ask first instead."))
                     Button { Task { await move(id, -1) } } label: { Image(systemName: "arrow.up") }
                         .buttonStyle(.borderless).disabled(i == 0).accessibilityLabel(tr("Move up"))
                     Button { Task { await move(id, 1) } } label: { Image(systemName: "arrow.down") }
@@ -2154,7 +2164,7 @@ private struct ShareChip: View {
 
 
 /// A task's limit row (pending "limit"): the accounts the person may use, to put one first ("Use this account"; the
-/// tasks that wait on a limit go on), and for a login Claude rejected "Sign in again" (Taskdesk's automatic re-login).
+/// tasks that wait on a limit go on), and for a login Claude rejected "Sign in again" (Dreamshift's automatic re-login).
 struct AccountSwitchView: View {
     /// The task waits for an expired login (else for a usage limit): the lede says so.
     let login: Bool
@@ -2279,7 +2289,7 @@ struct AccountSwitchView: View {
         Task {
             do {
                 try await api.reloginAccount(id)
-                withAnimation(.snappy) { note = tr("Taskdesk signs {name} in again by itself; its own chat shows how it goes.", ["name": a.title]); error = nil }
+                withAnimation(.snappy) { note = tr("Dreamshift signs {name} in again by itself; its own chat shows how it goes.", ["name": a.title]); error = nil }
             } catch {
                 self.error = error.localizedDescription
             }

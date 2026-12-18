@@ -150,7 +150,7 @@ test('recover: Antigravity reattach with exit 75 (session gone) falls back to re
   const got = prompts();
   assert.equal(got.length, 1);
   assert.equal(got[0].sessionId, 'agy-sess-1');
-  assert.match(got[0].text, /Taskdesk service restarted while you were working/);
+  assert.match(got[0].text, /Dreamshift service restarted while you were working/);
   const restart = evs.find((e) => e.kind === 'user' && e.by === 'system' && /service restarted while you were working/.test(e.text));
   assert.ok(restart && restart.kind === 'user' && restart.resume === true, 'the restart continuation is marked as a resume');
 });

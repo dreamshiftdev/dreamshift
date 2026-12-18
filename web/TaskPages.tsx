@@ -16,6 +16,7 @@ import { needsYou, needsYouShown, viewOf } from "./view.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import { moveScheduledSelection, resolveScheduledSelection, type ScheduledSelection } from "./scheduledselection.ts";
 import { isTyping } from "./typing.ts";
+import { tidyJobTitle } from "../shared/items/originsummary.ts";
 import { undoable } from "./undo.ts";
 import { Button, Dot, Empty, IconButton, StatusMark } from "./ui.tsx";
 import { TaskPageSkeleton } from "./skeletons.tsx";
@@ -23,7 +24,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 
 /** A short name for a job: its title, else its prompt up to the first "run." or sentence end (like the panel's). */
 export function jobName(j: WorkflowJob) {
-  if (j.title?.trim()) return j.title.trim();
+  if (j.title?.trim()) return tidyJobTitle(j.title);
   const t = j.prompt.trim().split(/\s+run\b|(?<=[.!?])\s/)[0] ?? j.prompt;
   return t.length > 60 ? `${t.slice(0, 57)}…` : t;
 }

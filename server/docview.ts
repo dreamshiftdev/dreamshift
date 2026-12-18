@@ -2,7 +2,7 @@
 // desktop app, a browser and the phone apps, with no viewer of the platform needed (Android's web view has none for
 // PDF, and none of them shows Office files).
 //
-// - PDF: a viewer page with pdf.js (pdfjs-dist), served from Taskdesk itself under the preview's own token
+// - PDF: a viewer page with pdf.js (pdfjs-dist), served from Dreamshift itself under the preview's own token
 //   (`/preview/<token>/_taskdesk/pdfjs/…`, `LIBS`), so it loads through every client's own connection. The page runs in the
 //   preview's sandbox (an opaque origin): the worker starts from a `data:` module, and the file is fetched with `?raw=1`.
 // - Word (.docx): docx-preview lays it out in the page as Word pages (served the same way as pdf.js).
