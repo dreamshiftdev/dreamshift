@@ -484,6 +484,33 @@ test('KeePass XML: unknown and Object.prototype entity names stay literal', () =
 
 // ---------- detection, zips, limits, errors ----------
 
+test('Bitwarden JSON, KeePass XML, Proton Pass JSON, NordPass CSV, Enpass JSON: fields marked hidden are kept in the notes', () => {
+  // Shapes as each app exports them (Bitwarden's importer sample files for KeePass, Proton Pass, NordPass and Enpass).
+  const notes = (r: ReturnType<typeof read>) => r.items.map((i) => i.notes ?? '');
+  const bitwarden = { encrypted: false, folders: [], items: [{ id: 'b1', type: 1, name: 'Bank', notes: null,
+    fields: [{ name: 'Telephone PIN', value: 'pin-4711', type: 1, linkedId: null }, { name: 'Branch', value: 'Main St', type: 0, linkedId: null }],
+    login: { uris: [], username: 'me', password: 'pw' } }] };
+  assert.deepEqual(notes(read('bitwarden_export.json', buf(JSON.stringify(bitwarden)), 'bitwarden-json')), ['Telephone PIN: pin-4711']);
+  const keepass = `<?xml version="1.0"?><KeePassFile><Root><Group><UUID>a</UUID><Name>Root</Name><Entry><UUID>k1</UUID>
+<String><Key>Title</Key><Value>Safe</Value></String><String><Key>Notes</Key><Value>Regular notes</Value></String>
+<String><Key>Password</Key><Value ProtectInMemory="True">pw</Value></String>
+<String><Key>SAFE UN-LOCKING instructions</Key><Value ProtectInMemory="True">Secret instructions here</Value></String>
+</Entry></Group></Root></KeePassFile>`;
+  assert.deepEqual(notes(read('db.xml', buf(keepass), 'keepass-xml')), ['Regular notes\nSAFE UN-LOCKING instructions: Secret instructions here']);
+  const proton = { encrypted: false, vaults: { v: { name: 'Personal', items: [
+    { itemId: 'p1', state: 1, data: { type: 'login', metadata: { name: 'Site', note: '' }, extraFields: [{ fieldName: 'hidden field', type: 'hidden', data: { content: 'hidden field content' } }], content: { itemUsername: 'u', password: 'p', urls: [] } } },
+    { itemId: 'p2', state: 1, data: { type: 'creditCard', metadata: { name: 'Card', note: '' }, extraFields: [], content: { number: '1234222233334444', pin: '1234' } } }] } } };
+  assert.deepEqual(notes(read('data.json', buf(JSON.stringify(proton)), 'protonpass-json')), ['hidden field: hidden field content', 'PIN: 1234']);
+  const nordpass = 'name,url,additional_urls,username,password,note,cardholdername,cardnumber,cvc,expirydate,zipcode,folder,full_name,phone_number,email,address1,address2,city,country,state,type,custom_fields\n' +
+    'Site,https://example.com,,me,pw,,,,,,,,,,,,,,,,password,"[{""label"":""textLabel"",""type"":""text"",""value"":""text value""},{""label"":""hiddenLabel"",""type"":""hidden"",""value"":""hidden value""}]"\n';
+  assert.deepEqual(notes(read('nordpass.csv', buf(nordpass), 'nordpass-csv')), ['hiddenLabel: hidden value']);
+  const f = (label: string, type: string, value: string, sensitive = 0) => ({ deleted: 0, label, type, value, sensitive });
+  const enpass = { folders: [], items: [
+    { category: 'login', title: 'Amazon', note: 'n', uuid: 'e1', fields: [f('E-mail', 'email', 'e@example.com'), f('Password', 'password', 'pw', 1), f('Security answer', 'text', 'SECURITY_ANSWER', 1)] },
+    { category: 'creditcard', title: 'Card', note: '', uuid: 'e2', fields: [f('Number', 'ccNumber', '4111111111111111'), f('CVC', 'ccCvc', '123', 1), f('PIN', 'ccPin', '9874', 1)] }] };
+  assert.deepEqual(notes(read('enpass.json', buf(JSON.stringify(enpass)), 'enpass-json')), ['n\nSecurity answer: SECURITY_ANSWER', 'PIN: 9874']);
+});
+
 test('detectFormat: by content, whatever the file is called; unknown files give null', () => {
   assert.equal(detectFormat('whatever.txt', lines('name,url,username,password', 'a,https://a.example,b,c')), 'chrome-csv');
   assert.equal(detectFormat('x', buf('﻿Title,URL,Username,Password,Notes,OTPAuth\n')), 'apple-csv');
