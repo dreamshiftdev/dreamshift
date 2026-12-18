@@ -7,6 +7,8 @@ import { Lightbox, mediaSrc } from './Lightbox.tsx';
 import { dropSpot, fileLine, moveRef, plainRefs, refNextTo, refParts, snapSelection } from './imagerefs.ts';
 import { pickBlock, pickName, type Picked } from './picker.ts';
 import { Count, CloseX, IconButton } from "./ui.tsx";
+import { sendFile, uploadErrorText } from './uploadfile.ts';
+import { reportError } from './errors.ts';
 
 /** `pick`: an element picked in the local browser (picker.ts); the image is its screenshot. */
 type Item = { key: string; name: string; size: number; preview?: string; upload?: Upload; error?: string; pick?: Picked; pickOnly?: boolean };
@@ -76,9 +78,16 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
       const preview = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
       setItems((list) => [...list, { key, name: file.name || tr('Pasted image'), size: file.size, preview, ...(opts.pick ? { pick: opts.pick } : {}) }]);
       if (preview) hooksRef.current.onImage?.(++imageCount.current);
-      const p = api.upload(file).then(
+      // Read at once and tried again after a passing network failure (uploadfile.ts); a failure says why below the tiles.
+      const p = sendFile(file, api.upload, tr).then(
         (u) => (setItems((list) => list.map((it) => (it.key === key ? { ...it, upload: u } : it))), u),
-        (e: Error) => (setItems((list) => list.map((it) => (it.key === key ? { ...it, error: e.message } : it))), null),
+        (e: unknown) => {
+          const error = uploadErrorText(e, tr);
+          // To the service's client errors (bug reports), so the real causes show; English for the team. i18n-ignore
+          reportError('error', new Error(`Upload failed (${file.type || 'no type'}, ${file.size} bytes): ${(e as Error)?.message ?? e}`));
+          setItems((list) => list.map((it) => (it.key === key ? { ...it, error } : it)));
+          return null;
+        },
       );
       uploads.current.set(key, p);
     }
@@ -252,6 +261,15 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
 
   // Images show as tiles like in the chat (a click opens them full size, numbered in order); other files as chips.
   const images = items.filter((it) => it.preview);
+  // A red tile alone does not say what went wrong: the reason is written out, one line per failed file.
+  const failed = items.filter((it) => it.error);
+  const failedNote = failed.length ? (
+    <div className="attach-failed" role="alert">
+      {failed.map((it) => (
+        <span key={it.key}>{it.preview ? tr('Image {n} did not upload: {why}', { n: images.indexOf(it) + 1, why: it.error! }) : tr('{name} did not upload: {why}', { name: it.name, why: it.error! })}</span>
+      ))}
+    </div>
+  ) : null;
   const chips = items.length ? (
     <div className="attach-row">
       {items.map((it) => {
@@ -316,6 +334,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
           </span>
         );
       })}
+      {failedNote}
       {open && images[open.i] && (
         <Lightbox paths={images.map((it) => (it.preview!.startsWith('blob:') ? it.preview! : it.upload!.path))} names={images.map((it) => it.name)} start={open.i} from={open.from} onClose={() => setOpen(null)} />
       )}
