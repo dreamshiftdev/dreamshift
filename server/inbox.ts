@@ -528,7 +528,7 @@ export function markSent(person: string | null, id: string, body: Record<string,
   if (!t.draft) {
     // A message the thread's agent sent itself (the person told it to, or the channel's level lets it): it shows at once;
     // the sync later reads the channel's own copy and keeps one of them (isSentCopy, or the same id).
-    const text = typeof body.text === 'string' ? body.text.slice(0, 20000) : '';
+    const text = typeof body.text === 'string' ? clip(body.text, 20000) : '';
     if (!text.trim()) throw new Error('This thread has no draft: give the sent message as "text"');
     const at = Date.now();
     const id = str(body.messageId, 200) ?? `sent-${at}`;

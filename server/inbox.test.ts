@@ -116,6 +116,11 @@ test('a draft the person edited stays; Send on a channel without sending in code
   assert.equal(full.state, 'done');
   assert.equal(full.messages.at(-1).fromMe, true);
   assert.equal(full.messages.at(-1).text, 'Sure, Friday 10:00?');
+  // The agent's own message, without a draft: cut at 20,000 keeping a whole emoji.
+  await api('POST', `/api/inbox/threads/${t.id}/sent`, { text: `${'g'.repeat(19_999)}📅tail` }, agentCtx);
+  const sentLong = (await api('GET', `/api/inbox/threads/${t.id}`)).body.messages.at(-1);
+  assert.equal(sentLong.text.length, 19_999);
+  assert.ok(!/[\uD800-\uDBFF]/.test(sentLong.text));
 });
 
 test('a message cut at 20,000 keeps a whole emoji', async () => {
