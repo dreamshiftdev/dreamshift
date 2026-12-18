@@ -273,6 +273,9 @@ export type Account = {
   plan: string;
   active: boolean;
   expired: boolean;
+  refreshTokenExpiresAt?: number | null;
+  expiringSoon?: boolean;
+  refreshRefused?: string | null;
   /** `noFiveHour`: only a weekly limit (e.g. Claude Ultra): no 5-hour bar. */
   usage: {
     fiveHour: UsageWindow | null;
@@ -319,6 +322,7 @@ export type ProviderStatus = {
   emailReported?: boolean;
   /** The subscription in words ("ChatGPT Plus"), where the sign-in reports it. */
   plan?: string;
+  refreshRefused?: string | null;
   /** An ACP agent signed in with a plan instead of an API key (Grok Build): it shows as an account row. */
   subscription?: boolean;
   /** A Codex or Antigravity account's usage cap (whole percents), like a Claude account's. */

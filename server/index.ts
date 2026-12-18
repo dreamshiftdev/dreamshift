@@ -137,8 +137,6 @@ import { startStreams } from './streams.ts';
 import { startOverlap } from './overlap.ts';
 import { ensureRetro } from './retro.ts';
 import { startTaskTmpSweep } from './tasktmp.ts';
-import { requestRelogin } from './relogin.ts';
-import { onAccountRejected, setReloginStarter } from './accounts.ts';
 import { send as sendToTask, chatContextFor, CHAT_CONTEXT } from './runner.ts';
 import { noteClient } from './setupitems.ts';
 import { dropWindow, noteWindow } from './desktopwindows.ts';
@@ -825,11 +823,6 @@ server.listen(PORT, '127.0.0.1', () => {
   setInterval(retro, 3_600_000).unref();
   // Shared server: the /tmp folders of archived and deleted tasks go (tasktmp.ts).
   startTaskTmpSweep();
-  // Claude rejected an account's login: sign it in again by itself (relogin.ts); the tasks already use the next account.
-  const relogin = (a: { id: string; email: string; owner: string }, person: string | null, force = false) =>
-    requestRelogin(a, (taskId, text) => sendToTask(taskId, text, 'continue', 'system'), { force, person });
-  onAccountRejected((a, person) => relogin(a, person));
-  setReloginStarter(relogin);
   // The server's own sign-in address on its Dreamshift network's public name (signinreturn.ts), when mesh.sh set it up.
   if (isServer() && !DEMO) startSigninReturn();
   startMobile(api, sendMedia, (req, socket, head, url, ctx) => browserWss.handleUpgrade(req, socket, head, (ws) => handleLiveView(ws, url, ctx)));

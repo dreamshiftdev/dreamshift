@@ -516,6 +516,7 @@ export const FR_SETTINGS: Record<string, string> = {
   "Callback link": "Lien de retour",
   "Paste the callback link from your browser address bar first.": "Collez d’abord le lien de retour depuis la barre d’adresse de votre navigateur.",
   "Use a device code instead": "Utiliser un code d’appareil à la place",
+  "Sign-in expires soon": "La connexion expire bientôt",
   "Code from the sign-in page": "Code de la page de connexion",
   "Code": "Code",
   "Finish adding the account": "Terminer l’ajout du compte",

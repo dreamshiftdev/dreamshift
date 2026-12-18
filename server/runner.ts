@@ -122,7 +122,7 @@ import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoning
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, loginFileFacts, LOOP_KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, agyAccountEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
 import { freshAgyBeforeCopy, freshAgyBeforeTurn } from './agyfresh.ts';
-import { blocksReloginProvider, codexReloginTargets, reloginRunner, requestCodexRelogin } from './relogin.ts';
+import { blocksReloginProvider, codexReloginTargets, reloginRunner } from './relogin.ts';
 import { LimitBook, firstLive, replacementsFor, byRoom, cappedUntil, exhaustedUntil, limitMarkOf, limitNote, moveUpTarget, walkOrder, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
 import { autoSwitchOf, looksReady, providersInOrder, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
@@ -3405,16 +3405,6 @@ function noteSignedOut(task: Task, reason: string) {
   }
 }
 
-/** A person's own Codex ChatGPT sign-in ran out: their "Codex re-login" task signs it in again (relogin.ts). Not for an
- *  API key, a sign-in shared from someone else or an incognito task. */
-function codexRelogin(task: Task) {
-  const p = getProvider(task.provider);
-  if (p.kind !== 'codex' || task.incognito || codexReloginTargets(task).length) return;
-  const { owner, key, sharedFrom } = codexAccount(task, p);
-  if (key || sharedFrom) return;
-  requestCodexRelogin({ id: p.id, name: p.name, account: accountOf(p) }, owner?.id ?? null, (id, text) => send(id, text, 'continue', 'system'));
-}
-
 /** Codex without a ChatGPT sign-in or key: OpenAI answers 401 (its exec prints the raw transport errors). */
 export const CODEX_SIGNED_OUT = /401 Unauthorized|Missing bearer or basic authentication|Not logged in/i;
 export const codexSignedOut = (p: Provider, name: string) =>
@@ -5995,7 +5985,6 @@ async function settleTurn(taskId: string, run: Run) {
     noteSignedOut(task, outcome.error!);
     outcome.limit = { text: outcome.error!, resetsAt: null, signedOut: true };
     outcome.error = null;
-    codexRelogin(task);
   }
   // Another provider refused its key (a custom endpoint, OpenRouter, …): no crash to retry and no Dreamshift bug.
   // Say so at once and where to fix it, like Dreamshift's own agent loop does for a 401/403 (runLoopTurn).

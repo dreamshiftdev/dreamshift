@@ -637,7 +637,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       ...(pos >= 0 && !inUseRow && a.hasToken && !a.expired && !a.capped && !a.limitedUntil && !a.problem ? [{ label: tr('Use for new chats'), run: () => useClaudeAccount(a) }] : []),
       ...(canManage && a.problem ? [{ label: tr('Check again'), run: () => api.accountCheck(a.id).then(() => load(), fail) }] : []),
       // A full login (claude.ai connectors) is signed in again only by its owner.
-      ...(canManage && (a.expired || !a.hasToken) && (!a.connectors || a.owner === me) ? [{ label: tr('Sign in again'), run: () => setAdding({ again: a }) }] : []),
+      ...(canManage && (!a.connectors || a.owner === me) ? [{ label: tr('Sign in again'), run: () => setAdding({ again: a }) }] : []),
       // An account here without the connectors: a full sign-in brings the person's claude.ai connectors (claudelogin.ts).
       ...(!a.connectors && a.mayUse && a.email && !mineWithConnectors.has(a.email.toLowerCase()) ? [{ label: tr('Bring my claude.ai connectors'), run: () => setAdding({ upgrade: a }) }] : []),
       ...(canManage ? [{ label: a.cap ? tr('Usage cap ({cap})', { cap: capText(a.cap) }) : tr('Usage cap'), run: () => setCapFor((s) => (s === a.id ? null : a.id)) }] : []),
@@ -646,23 +646,36 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       ...(canManage && a.hasToken ? [{ label: extra ? tr('Get more usage… ({extra})', { extra }) : tr('Get more usage…'), run: openClaudeUsage }] : []),
       ...(canManage ? [{ label: tr('Remove'), danger: true, confirm: true, run: () => removeAccount(a) }] : []),
     ];
+    const canPickClaude = pos >= 0 && !inUseRow && a.hasToken && !a.expired && !a.capped && !a.limitedUntil && !a.problem;
+    const canReSignIn = canManage && (!a.connectors || a.owner === me);
+    const needsReSignIn = a.expired || !a.hasToken || !!a.refreshRefused || !!a.expiringSoon;
+    const reSignTip = a.refreshRefused || (a.expiringSoon ? tr('Sign-in expires soon') : a.problem ?? undefined);
+    const reSignBtn = canReSignIn && needsReSignIn ? (
+      <Button size="sm" variant="outline" className="pcard-warn pcard-signin" icon={<I.warn />} onClick={() => setAdding({ again: a })} tip={reSignTip}>
+        {a.expiringSoon && !a.expired && a.hasToken && !a.refreshRefused ? tr('Sign-in expires soon') : tr('Sign in again')}
+      </Button>
+    ) : null;
+    // Keep interactive buttons outside `<button className="pcard-pick">` whenever the card itself is clickable, and keep `a.problem` visible.
+    const reSignInChildren = canPickClaude || !!a.problem;
+    const claudeNote = !reSignInChildren && reSignBtn ? reSignBtn : a.problem ?? (a.mayUse && !a.usage && a.hasToken ? tr('not checked yet') : undefined);
     return (
       <ProviderCard
         key={a.id}
         off={!a.mayUse}
         current={inUseRow}
-        onPick={pos >= 0 && !inUseRow && a.hasToken && !a.expired && !a.capped && !a.limitedUntil && !a.problem ? () => useClaudeAccount(a) : undefined}
+        onPick={canPickClaude ? () => useClaudeAccount(a) : undefined}
         leading={pos >= 0 ? rowLead(pos, onHandleDown) : undefined}
         logo={<Logo kind="claude" size={16} />}
         name={displayName}
         badges={st?.tone === 'now' ? <Badge tone="now">{st.text}</Badge> : undefined}
         sub={<SubLine state={st && st.tone !== 'now' ? [st] : undefined} parts={[a.plan, a.org, a.connectors && tr('claude.ai connectors'), a.cap && tr('Usage cap ({cap})', { cap: capText(a.cap) })]} />}
-        note={a.problem ?? (a.mayUse && !a.usage && a.hasToken ? tr('not checked yet') : undefined)}
-        noteBad={!!a.problem}
+        note={claudeNote}
+        noteBad={!!a.problem || (!reSignInChildren && !!reSignBtn)}
         bars={a.mayUse && !a.problem && a.usage ? <LimitBars checkedAt={a.usage.at} wins={claudeWins(a.usage)} noFiveHour={a.usage.noFiveHour} /> : undefined}
         trailing={pos >= 0 ? modeToggle(flatId, 'claude') : undefined}
         items={items}
       >
+        {reSignInChildren && reSignBtn}
         {capFor === a.id && <CapForm a={a} onCancel={() => setCapFor(null)} onSave={(cap) => saveCap(a, cap)} />}
         {admin && sharing === a.id && <Sharing a={a} onClose={() => setSharing(null)} onSaved={() => load()} onError={setError} onChange={(c) => setAccounts((l) => l?.map((x) => (x.id === a.id ? { ...x, ...c } : x)) ?? l)} />}
       </ProviderCard>
@@ -831,11 +844,17 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       ...(showStatusBadge && st.tone !== 'now' ? [st] : []),
       ...(groups.length > 1 ? groups.filter((g) => g.limited).map((g) => ({ text: `${g.group} · ${g.limitedUntil ? tr('Limited · {reset}', { reset: resetText(g.limitedUntil) }) : tr('Limited')}`, tone: 'bad' })) : []),
     ];
+    const canPickProvider = a.ready && !limit && !capped && !inUseCard;
+    const refusedBtn = a.ready && a.refreshRefused && canSignIn && !a.sharedFrom ? (
+      <Button size="sm" variant="outline" className="pcard-warn pcard-signin" icon={<I.warn />} onClick={() => signIn(a)} tip={a.refreshRefused}>
+        {tr('Sign in again')}
+      </Button>
+    ) : null;
     return (
       <ProviderCard
         key={a.id}
         current={inUseCard}
-        onPick={a.ready && !limit && !capped && !inUseCard ? () => useAgentAccount(p, a) : undefined}
+        onPick={canPickProvider ? () => useAgentAccount(p, a) : undefined}
         leading={rowLead(pos, onHandleDown)}
         logo={<Logo kind={logoKey(a)} size={16} />}
         name={displayName}
@@ -847,12 +866,21 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           ) : undefined
         }
         sub={<SubLine state={checking ? undefined : rowStates} parts={subParts} />}
-        note={checking ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !a.ready ? <NotReady status={a.status} onSignIn={canSignIn ? () => signIn(a) : undefined} /> : undefined}
-        noteBad={!a.ready && !checking}
+        note={
+          checking ? (
+            <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer>
+          ) : !a.ready ? (
+            <NotReady status={a.status} onSignIn={canSignIn ? () => signIn(a) : undefined} />
+          ) : !canPickProvider && refusedBtn ? (
+            refusedBtn
+          ) : undefined
+        }
+        noteBad={(!a.ready || (!canPickProvider && !!refusedBtn)) && !checking}
         bars={a.ready ? <LimitBars checkedAt={a.checkedAt} wins={providerWins(a.usage)} /> : undefined}
         trailing={modeToggle(a.id, baseFallback)}
         items={items}
       >
+        {canPickProvider && refusedBtn}
         {capFor === a.id && <CapForm a={a} onCancel={() => setCapFor(null)} onSave={(cap) => saveProviderCap(a, cap)} />}
         {grantForms(a)}
         {emailFor === a.id && <ProviderEmailForm provider={a} onClose={() => setEmailFor(null)} onSaved={providersChanged} />}

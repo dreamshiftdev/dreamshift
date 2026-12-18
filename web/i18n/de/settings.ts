@@ -524,6 +524,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "Callback link": "Callback-Link",
   "Paste the callback link from your browser address bar first.": "Füge zuerst den Callback-Link aus der Adressleiste deines Browsers ein.",
   "Use a device code instead": "Stattdessen einen Gerätecode verwenden",
+  "Sign-in expires soon": "Anmeldung läuft bald ab",
   "Code from the sign-in page": "Code von der Anmeldeseite",
   "Code": "Code",
   "Finish adding the account": "Konto fertig hinzufügen",

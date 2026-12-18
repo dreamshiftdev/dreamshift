@@ -22,7 +22,8 @@ import { listTasks } from './store.ts';
 import { claudeInstalled } from './claudebin.ts';
 import { claudeLoginWorks } from './modelready.ts';
 import { cancelFullFlow, freshToken, getFullFlow, isFullFlow, openLocalClaudeCallback, scopesOf, startFullLogin, submitFullCode } from './claudelogin.ts';
-import { type SetupView, cancelSetupFlow, deleteFullLogin, writeFullLogin, claudeForSetup, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
+import { type SetupView, cancelSetupFlow, deleteFullLogin, readFullLogin, writeFullLogin, claudeForSetup, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
+import { refreshService } from './auth/refresh.ts';
 import { keychainDelete, keychainRead, keychainWrite } from '../kit/lib/secrets.mjs';
 import { renewSaved } from '../kit/lib/accounts.mjs';
 import { kitLink } from './kitcmd.ts';
@@ -104,7 +105,26 @@ export type Account = {
   limitedUntil?: number | null;
   /** Single computer: an account added with setup-token in the app (Dreamshift's tasks use it; the terminal keeps its own login). */
   token?: boolean;
+  /** When the refresh token expires (ms), if reported by the provider; null when unknown. */
+  refreshTokenExpiresAt?: number | null;
+  /** True when the refresh token expires within EXPIRING_SOON_MS so the UI can warn before sign-out. */
+  expiringSoon?: boolean;
+  /** Set when RefreshService recorded a terminal refusal for this account's refresh token. */
+  refreshRefused?: string | null;
 };
+
+/** Warn this long before a refresh token expires so the person can sign in again in one click before disruption. */
+export const EXPIRING_SOON_MS = 7 * 86_400_000;
+
+/** Computes proactive expiry warning metadata from a refresh token's expiry timestamp (never a token value). Pure. */
+export function expiryWarning(refreshTokenExpiresAt: number | null | undefined, now = Date.now()): { refreshTokenExpiresAt: number | null; expiringSoon: boolean } {
+  const exp = typeof refreshTokenExpiresAt === 'number' && Number.isFinite(refreshTokenExpiresAt) && refreshTokenExpiresAt > 0 ? refreshTokenExpiresAt : null;
+  return {
+    refreshTokenExpiresAt: exp,
+    // Keep warning true even once refreshTokenExpiresAt passes while the access token is still alive.
+    expiringSoon: exp !== null && exp - now <= EXPIRING_SOON_MS,
+  };
+}
 
 type Creds = { accessToken?: string; refreshToken?: string; expiresAt?: number; refreshTokenExpiresAt?: string | number; subscriptionType?: string };
 type Index = { active: string | null; accounts: { email: string; org?: string; plan?: string }[] };
@@ -390,14 +410,17 @@ async function load(): Promise<Account[]> {
     const active = a.email === idx.active;
     let usage: Usage | null = null;
     let expired = false;
+    let refreshExp: number | null = null;
     if (active) {
       // The active account of the kit is Claude Code's live login: when the CLI reports it logged out, it is expired
       // here too (as in loadLiveOnly and providerStatus), not only when no saved logins exist.
       expired = await activeCliExpired();
       const c = expired ? undefined : ((await readItem(LIVE, user()))?.claudeAiOauth as Creds | undefined);
+      refreshExp = toMs(c?.refreshTokenExpiresAt);
       if (c?.accessToken && (c.expiresAt ?? 0) > Date.now() + 60_000) usage = await fetchUsage(c.accessToken);
     } else {
       const c = (await readItem(SAVED, a.email))?.claudeAiOauth as Creds | undefined;
+      refreshExp = toMs(c?.refreshTokenExpiresAt);
       expired = expiredLogin(c);
       const old = cache[a.email];
       if (!expired && (!old || Date.now() - old.at > REFRESH_EVERY)) {
@@ -414,6 +437,7 @@ async function load(): Promise<Account[]> {
       plan: a.plan ?? '',
       active,
       expired,
+      ...expiryWarning(refreshExp),
       usage: shown ? resetPassed(shown) : null,
       source: usage ? 'live' : shown ? 'cached' : 'none',
     });
@@ -436,7 +460,7 @@ async function loadLiveOnly(): Promise<Account[]> {
   const usage = c?.accessToken && (c.expiresAt ?? 0) > Date.now() + 60_000 ? await fetchUsage(c.accessToken) : null;
   if (usage) saveUsage(me.email, usage);
   const shown = usage ?? loadCache()[me.email] ?? null;
-  return [{ n: 1, ...me, active: true, expired, usage: shown ? resetPassed(shown) : null, source: usage ? 'live' : shown ? 'cached' : 'none' }];
+  return [{ n: 1, ...me, active: true, expired, ...expiryWarning(toMs(c?.refreshTokenExpiresAt)), usage: shown ? resetPassed(shown) : null, source: usage ? 'live' : shown ? 'cached' : 'none' }];
 }
 
 /** A window whose reset time has passed is back at 0%. */
@@ -1325,6 +1349,8 @@ export async function listAccountsFor(ctx: Ctx, opts: { refresh?: boolean } = {}
   const hasTok = r.accounts.map((a) => !!tokenOf(a));
   return r.accounts.map((a, i) => {
     const shown = a.usage ?? null;
+    const full = a.full ? readFullLogin(a.id) : null;
+    const refused = a.full ? refreshService.refusedNow({ provider: 'claude', account: a.id, person: null }) : null;
     return {
       n: i + 1,
       id: a.id,
@@ -1335,6 +1361,8 @@ export async function listAccountsFor(ctx: Ctx, opts: { refresh?: boolean } = {}
       plan: a.plan,
       active: a.id === active?.id,
       expired: !!a.rejected,
+      ...expiryWarning(full?.refreshTokenExpiresAt ?? null),
+      refreshRefused: refused?.message ?? null,
       usage: shown ? shownUsage(resetPassed(shown), a.plan) : null,
       source: checked.has(a.id) ? 'live' : shown ? 'cached' : 'none',
       usageFrom: shown?.from ?? null,
@@ -1723,16 +1751,13 @@ export function accountByKeyMp(key: string): RegAccount | null {
   return mp() ? (findAccount(registry(), key) ?? null) : null;
 }
 
-/** Owner or admin: sign an account in again by itself now (relogin.ts), also when a run started a short while ago. */
+/** Legacy endpoint (older mobile clients): automatic agent-driven re-login was replaced by one-click browser sign-in. */
 export function reloginNow(ctx: Ctx, key: string): string {
   const p = me(ctx);
   const a = accountByKey(key);
   if (!mayManage(a, p, 'token')) throw new Forbidden('Only its owner or an admin can sign this account in again.');
-  const id = reloginStarter?.({ id: a.id, email: a.email, owner: a.owner }, p.id, true) ?? null;
-  if (!id) throw new Error('Automatic re-login is off here (TASKDESK_RELOGIN=off, or not a shared server).');
-  return id;
+  throw new Error('Sign in again directly from Settings › AI providers.');
 }
-let reloginStarter: ((a: { id: string; email: string; owner: string }, person: string | null, force: boolean) => string | null) | null = null;
 /** Index of the active cached subscription weekly % (fallback 5h %) for a person's Claude subscription accounts; null when none cached. */
 export function cachedClaudeSubPct(person?: string | null, now = Date.now()): number | null {
   const pcts: number[] = [];
@@ -1761,7 +1786,4 @@ export function cachedClaudeSubPct(person?: string | null, now = Date.now()): nu
   }
   return pcts.length ? pcts.reduce((a, b) => a + b, 0) / pcts.length : null;
 }
-
-/** index.ts: how to start a re-login run (relogin.ts), kept out of this module's imports. */
-export const setReloginStarter = (fn: typeof reloginStarter) => void (reloginStarter = fn);
 

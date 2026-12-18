@@ -24,6 +24,7 @@ import { ACCOUNT_ID, runAs, wrapperHasAccounts, wrapperHasAgentKeys, wrapperHasS
 import { pickCredential, providerShares, type ProviderAccountGrant } from './providersharing.ts';
 import { Acp, AGY_SYSTEM, GOOGLE_VERIFICATION, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, rejectPermission, type UsageWindow } from './antigravity.ts';
 import { deleteProviderKey } from './tokenstore.ts';
+import { refreshService } from './auth/refresh.ts';
 import { setAside } from './setaside.ts';
 import { deleteSecret } from '../kit/lib/secrets.mjs';
 import { findSecret, noteSecretCheck, putSecret, pw, removeSecret, secretCheckState, secretKnown, serverSecret } from './secrets.ts';
@@ -70,6 +71,8 @@ export type ProviderStatus = Provider & {
   /** The subscription the sign-in reports, in words ("ChatGPT Plus"; Codex `planType`, planName): the subtitle of an
    *  account row, like a Claude account's plan. */
   plan?: string;
+  /** Set when RefreshService recorded a terminal refusal for this login's refresh token (proactive re-sign-in warning). */
+  refreshRefused?: string | null;
   /** An ACP agent signed in with a plan instead of an API key (Grok Build): it shows as an account row. */
   subscription?: boolean;
   emailReported?: boolean;
@@ -2091,7 +2094,8 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
       const from = checked.shared && checked.source ? { sharedFrom: checked.source } : {};
       const mark = checked.source ? { limitOn: checked.source, ...(checked.hits.length ? { limitHits: checked.hits } : {}) } : {};
       const usage = checked.result.usage;
-      return { ...base, ...from, ...mark, email, ...(plan ? { plan } : {}), ready: true, status: checked.result.out.split('\n')[0], loginCommand: login, ...(checked.result.verified ? { codexSessionVerified: true } : {}), ...(usage.length ? { usage } : {}) };
+      const refused = checked.shared ? null : refreshService.refusedNow({ provider: 'codex', account: p.id, person: checked.source ?? person ?? null });
+      return { ...base, ...from, ...mark, email, ...(plan ? { plan } : {}), ...(refused ? { refreshRefused: refused.message } : {}), ready: true, status: checked.result.out.split('\n')[0], loginCommand: login, ...(checked.result.verified ? { codexSessionVerified: true } : {}), ...(usage.length ? { usage } : {}) };
     }
     return { ...base, ready: false, status: 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login };
   }
@@ -2120,7 +2124,8 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
       const mark = checked.source ? { limitOn: checked.source, ...(checked.hits.length ? { limitHits: checked.hits } : {}) } : {};
       const email = key ? undefined : await googleAccountEmail(checked.source, account);
       const plan = agentKeyEnv(p, checked.source) ? undefined : googlePlanCached(checked.source, account);
-      return { ...base, ...from, ...mark, email, ...(plan ? { plan } : {}), ready: true, status: 'Signed in with Google', loginCommand: login, ...(checked.result.usage.length ? { usage: checked.result.usage } : {}) };
+      const refused = key || checked.shared ? null : refreshService.refusedNow({ provider: 'antigravity', account: p.id, person: checked.source ?? person ?? null });
+      return { ...base, ...from, ...mark, email, ...(plan ? { plan } : {}), ...(refused ? { refreshRefused: refused.message } : {}), ready: true, status: 'Signed in with Google', loginCommand: login, ...(checked.result.usage.length ? { usage: checked.result.usage } : {}) };
     }
     refreshSignInModels(p, person);
     const out = checked.result.ok ? '' : checked.result.out;
