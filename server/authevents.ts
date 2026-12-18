@@ -42,6 +42,24 @@ export type AuthEvent = {
 const dir = () => path.join(DATA_DIR, 'auth');
 const dayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
 const MAX_TEXT = 300;
+/** Days a log file is kept, and how far back GET /api/auth-events reads. */
+export const KEEP_DAYS = 90;
+/** Rows one read returns at most (the newest). */
+const MAX_ROWS = 5000;
+let prunedDay = '';
+
+/** Deletes the day files older than KEEP_DAYS, at most once a day. */
+function prune(now: number) {
+  const today = dayOf(now);
+  if (prunedDay === today) return;
+  prunedDay = today;
+  const oldest = dayOf(now - KEEP_DAYS * 864e5);
+  try {
+    for (const f of fs.readdirSync(dir())) if (/^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f) && f.slice(0, 10) < oldest) fs.rmSync(path.join(dir(), f), { force: true });
+  } catch {
+    // no folder yet
+  }
+}
 
 /** Cuts anything that could be a credential out of a text before it is logged. */
 export function redactAuthText(text: string): string {
@@ -49,7 +67,11 @@ export function redactAuthText(text: string): string {
     .replace(/sk-ant-[A-Za-z0-9_-]+/g, 'sk-ant-…')
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, '<jwt>')
     .replace(/\b(ya29|1\/\/)[A-Za-z0-9._-]{10,}/g, '<google-token>')
-    .replace(/\b(access_token|refresh_token|id_token|code|token)(["'=:\s]+)[^\s"'&,}]{8,}/gi, '$1$2…')
+    .replace(/\bAIza[0-9A-Za-z_-]{30,}/g, '<google-key>')
+    .replace(/\b(gh[pousr]_|github_pat_|xox[abprs]-|sk-)[A-Za-z0-9_-]{16,}/g, '$1…')
+    .replace(/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi, '$1 …')
+    .replace(/\b(access_token|refresh_token|id_token|api[_-]?key|client_secret|secret|password|code|token)(\\?["']?\s*[=:]\s*\\?["']?)[^\s"'\\&,}]{8,}/gi, '$1$2…')
+    .replace(/(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{32,}/g, '…')
     .replace(/[A-Za-z0-9_\-+/=]{48,}/g, '…')
     .slice(0, MAX_TEXT);
 }
@@ -67,6 +89,7 @@ export function recordAuthEvent(event: Omit<AuthEvent, 'at'> & { at?: number }):
   try {
     fs.mkdirSync(dir(), { recursive: true, mode: 0o700 });
     fs.appendFileSync(path.join(dir(), `${dayOf(e.at)}.jsonl`), `${JSON.stringify(e)}\n`, { mode: 0o600 });
+    prune(Date.now());
   } catch (err) {
     console.warn('[auth] log failed:', (err as Error).message);
   }
@@ -75,8 +98,10 @@ export function recordAuthEvent(event: Omit<AuthEvent, 'at'> & { at?: number }):
   return e;
 }
 
-/** The events from `since` to `until`, oldest first; `person` null: everyone's. */
+/** The events from `since` to `until` (not further back than KEEP_DAYS), oldest first, the newest MAX_ROWS; `person`
+ *  null: everyone's. */
 export function readAuthEvents(since: number, until: number, person: string | null): AuthEvent[] {
+  since = Math.max(since, Date.now() - KEEP_DAYS * 864e5);
   const rows: AuthEvent[] = [];
   let files: string[] = [];
   try {
@@ -99,7 +124,7 @@ export function readAuthEvents(since: number, until: number, person: string | nu
       }
     }
   }
-  return rows;
+  return rows.length > MAX_ROWS ? rows.slice(-MAX_ROWS) : rows;
 }
 
 /** Counts per provider and kind, for the summary of GET /api/auth-events. */

@@ -3363,15 +3363,23 @@ function noteSignedOut(task: Task, reason: string) {
   const p = getProvider(task.provider);
   const kind = p.kind === 'codex' ? 'codex' : p.kind === 'antigravity' ? 'antigravity' : 'acp';
   const owner = task.owner ?? null;
-  const shared = p.kind === 'codex' ? !!codexAccount(task, p).sharedFrom : false;
-  const place = placeOf(task);
-  const base = { provider: kind, account: p.id, person: owner, kind: 'signed_out', reason, task: task.id, concurrent: turnsOnSameLogin(task) } as const;
-  const detail = { shared, place: isMacPlace(place) ? 'computer' : 'here', incognito: !!task.incognito };
-  if (shared || isMacPlace(place) || task.incognito) return void recordAuthEvent({ ...base, detail });
-  void loginFileFacts(p, owner).then(
-    (facts) => recordAuthEvent({ ...base, detail: { ...detail, ...facts } }),
-    () => recordAuthEvent({ ...base, detail }),
-  );
+  const base = { provider: kind, account: p.id, person: owner, kind: 'signed_out', reason, task: task.id } as const;
+  try {
+    // Never in the way of the turn's end: a removed place or owner throws in these lookups.
+    const shared = p.kind === 'codex' ? !!codexAccount(task, p).sharedFrom : !!owner && !!sharedLinux(p, owner);
+    const place = placeOf(task);
+    const where = isMacPlace(place) ? 'computer' : isRemote(place) ? 'remote' : 'here';
+    const detail = { shared, place: where, incognito: !!task.incognito };
+    const row = { ...base, concurrent: turnsOnSameLogin(task) };
+    // The login file read here is the owner's own one on this server: not the one a shared, remote or incognito turn used.
+    if (shared || where !== 'here' || task.incognito) return void recordAuthEvent({ ...row, detail });
+    void loginFileFacts(p, owner).then(
+      (facts) => recordAuthEvent({ ...row, detail: { ...detail, ...facts } }),
+      () => recordAuthEvent({ ...row, detail }),
+    );
+  } catch (e) {
+    recordAuthEvent({ ...base, detail: { lookup: (e as Error).message } });
+  }
 }
 
 /** A person's own Codex ChatGPT sign-in ran out: their "Codex re-login" task signs it in again (relogin.ts). Not for an
