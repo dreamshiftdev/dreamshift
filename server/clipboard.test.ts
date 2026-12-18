@@ -63,6 +63,8 @@ test('clipRow says where the text went and, once copied, on which device', () =>
   assert.match(clip.clipRow({ ...base, target: { kind: 'window', client: 'a', device: 'web' } }), /Copy waits in your browser/);
   assert.match(clip.clipRow({ ...base, target: { kind: 'phone' } }), /sent to your phone/);
   assert.match(clip.clipRow({ ...base, target: { kind: 'push' } }), /notification/);
+  // A long note is cut at 80 without half an emoji.
+  assert.match(clip.clipRow({ ...base, note: `${'n'.repeat(79)}📅tail`, target: { kind: 'push' } }), new RegExp(`${'n'.repeat(79)}: `));
   assert.equal(clip.clipRow({ ...base, target: { kind: 'push' }, copied: { at: 1, on: 'android' } }), 'Copied to your clipboard on the Android phone: Reply to Anna: Hell… (31 characters)');
 });
 
