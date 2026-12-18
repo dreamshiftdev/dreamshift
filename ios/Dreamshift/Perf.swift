@@ -1,6 +1,7 @@
 import Foundation
 import MetricKit
 import os
+import UIKit
 
 /// Stutter and hang measurement (.claude/rules/mobile-smooth.md, "Measuring it").
 ///
@@ -71,14 +72,29 @@ struct PerfHang: Codable, Equatable {
     var stack: [String]
 }
 
-/// What the app keeps: the last day and the last few hangs. A few KB at most.
+/// What the app keeps: the last day, the last few hangs and the last two days of typing. A few KB at most.
 struct PerfRecord: Codable, Equatable {
     static let maxHangs = 3
     static let maxFrames = 30
     static let maxLine = 1900
+    /// Today and the day before (a bug report carries at most 6 lines: the day, the typing days, the hangs).
+    static let maxTypingDays = 2
 
     var day: PerfDay?
     var hangs: [PerfHang] = []
+    /// The typing meter's days (`TypingMeter`), oldest first. Optional: a record of an older build has none.
+    var typing: [PerfTyping]? = nil
+
+    /// One stretch of typing (a focus of the reply box) goes into its day; a new day drops the oldest beyond `maxTypingDays`.
+    mutating func take(_ t: PerfTyping, day: String) {
+        var t = t
+        t.day = day
+        var list = typing ?? []
+        if let i = list.firstIndex(where: { $0.day == day }) { list[i].merge(t) } else { list.append(t) }
+        list.sort { $0.day < $1.day }
+        if list.count > Self.maxTypingDays { list.removeFirst(list.count - Self.maxTypingDays) }
+        typing = list
+    }
 
     /// A newer day replaces the kept one; an older one (MetricKit's past payloads at start) does not.
     mutating func take(_ d: PerfDay) {
@@ -107,11 +123,25 @@ struct PerfRecord: Codable, Equatable {
             let build = d.build.map { " build \($0)" } ?? ""
             out.append("day \(f.string(from: d.from)) – \(f.string(from: d.to))\(build): " + parts.joined(separator: ", "))
         }
+        for t in typing ?? [] { out.append(Self.line(t)) }
         for h in hangs {
             let line = "hang \(f.string(from: h.at)) \(Self.num(h.ms)) ms: " + h.stack.joined(separator: " < ")
             out.append(line.count > Self.maxLine ? String(line.prefix(Self.maxLine)) + "…" : line)
         }
         return out
+    }
+
+    /// "typing 2026-12-18: p50 12 ms, p90 40 ms, p99 120 ms, max 300 ms, 812 keys, stalls 3 (longest 180 ms), rows ≤ 75, focused 340 s"
+    static func line(_ t: PerfTyping) -> String {
+        var parts: [String] = []
+        if let p50 = t.percentile(0.5), let p90 = t.percentile(0.9), let p99 = t.percentile(0.99) {
+            parts.append("p50 \(num(p50)) ms, p90 \(num(p90)) ms, p99 \(num(p99)) ms, max \(num(t.maxMs)) ms")
+        }
+        parts.append("\(t.keys) keys")
+        parts.append(t.stalls == 0 ? "no stalls" : "stalls \(t.stalls) (longest \(num(t.longestStallMs)) ms)")
+        parts.append("rows ≤ \(t.maxRows)")
+        parts.append("focused \(num(t.focusedS)) s")
+        return "typing \(t.day): " + parts.joined(separator: ", ")
     }
 
     private static func num(_ v: Double) -> String {
@@ -133,6 +163,170 @@ struct PerfRecord: Codable, Equatable {
             level = frame["subFrames"] as? [[String: Any]] ?? []
         }
         return out
+    }
+}
+
+/// One day of typing in the reply box (`TypingMeter`): how long a key waited for the next frame, the main thread's
+/// stalls while the box had the focus, and the most chat rows shown meanwhile. The latencies are a histogram (`counts`
+/// over `edges`), so a day stays a few hundred bytes however much is typed; its percentiles are a bucket's upper end.
+/// One sample per frame that had keys waiting: the wait of the first of them.
+struct PerfTyping: Codable, Equatable {
+    /// The local day, "2026-12-18".
+    var day: String
+    var keys = 0
+    var counts: [Int] = Array(repeating: 0, count: PerfTyping.edges.count + 1)
+    var maxMs: Double = 0
+    var stalls = 0
+    var longestStallMs: Double = 0
+    var focusedS: Double = 0
+    var maxRows = 0
+
+    /// A frame gap this long is a stall (the main thread was busy).
+    static let stallMs: Double = 50
+    /// The buckets' upper ends in ms: every 2 ms to 100, every 10 ms to 500, every 100 ms to 2000; the last bucket
+    /// (`counts`' last) is everything above.
+    static let edges: [Double] = Array(stride(from: 2.0, through: 100, by: 2)) + Array(stride(from: 110.0, through: 500, by: 10))
+        + Array(stride(from: 600.0, through: 2000, by: 100))
+
+    init(day: String) { self.day = day }
+
+    static func bucket(_ ms: Double) -> Int { edges.firstIndex { ms <= $0 } ?? edges.count }
+
+    mutating func add(latencyMs ms: Double) {
+        if counts.count != Self.edges.count + 1 { counts = Array(repeating: 0, count: Self.edges.count + 1) }
+        counts[Self.bucket(ms)] += 1
+        maxMs = max(maxMs, ms)
+    }
+
+    mutating func add(stallMs ms: Double) {
+        stalls += 1
+        longestStallMs = max(longestStallMs, ms)
+    }
+
+    var samples: Int { counts.reduce(0, +) }
+
+    /// The latency `p` (0…1) of the samples stay within: the upper end of the bucket that reaches it, at most the
+    /// longest seen. nil: no samples.
+    func percentile(_ p: Double) -> Double? {
+        let n = samples
+        guard n > 0 else { return nil }
+        // The sample at rank ⌈p·n⌉ (a hair less first: 0.9 × 100 must not round up to 91).
+        let rank = min(n, max(1, Int((p * Double(n) - 1e-9).rounded(.up))))
+        var seen = 0
+        for (i, c) in counts.enumerated() {
+            seen += c
+            if seen >= rank { return i < Self.edges.count ? min(Self.edges[i], maxMs) : maxMs }
+        }
+        return maxMs
+    }
+
+    /// Another stretch of the same day added to this one.
+    mutating func merge(_ o: PerfTyping) {
+        keys += o.keys
+        if counts.count != o.counts.count { counts = Array(repeating: 0, count: Self.edges.count + 1) }
+        if o.counts.count == counts.count { for i in counts.indices { counts[i] += o.counts[i] } }
+        maxMs = max(maxMs, o.maxMs)
+        stalls += o.stalls
+        longestStallMs = max(longestStallMs, o.longestStallMs)
+        focusedS += o.focusedS
+        maxRows = max(maxRows, o.maxRows)
+    }
+
+    /// The local day of `date` ("2026-12-18").
+    static func dayKey(_ date: Date, calendar: Calendar = .current) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+}
+
+/// Measures typing in the reply box on a real phone, for the bug report's Performance lines: while the box has the
+/// focus (TaskDetailView `focused`), a display link notes how long each key (DraftBox.typed) waited for the next frame,
+/// and every frame gap over `PerfTyping.stallMs` (the main thread was busy). Only while focused and in front; per frame
+/// a few numbers, nothing allocated. What a focus collected goes into `perf.json` when the focus goes (or the app leaves
+/// the front), off the main thread.
+@MainActor
+final class TypingMeter: NSObject {
+    static let shared = TypingMeter()
+
+    /// The rows the open chat shows now (TaskChat).
+    var rows = 0
+    private var focused = false
+    private var link: CADisplayLink?
+    /// When the display link started (focused time), its last frame, and the first key not drawn yet (0: none).
+    private var since: CFTimeInterval = 0
+    private var lastFrame: CFTimeInterval = 0
+    private var keyAt: CFTimeInterval = 0
+    private var got = PerfTyping(day: "")
+    private var observing = false
+
+    /// The reply box got or lost the focus.
+    func focus(_ on: Bool) {
+        guard on != focused else { return }
+        focused = on
+        observe()
+        if on { start() } else { stop() }
+    }
+
+    /// A key came into the reply box.
+    func key() {
+        guard link != nil else { return }
+        got.keys += 1
+        if rows > got.maxRows { got.maxRows = rows }
+        if keyAt == 0 { keyAt = CACurrentMediaTime() }
+    }
+
+    private func start() {
+        guard link == nil else { return }
+        let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        // 60 frames a second are enough to see a stall; the phone still draws faster for anything else that asks.
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        l.add(to: .main, forMode: .common)
+        link = l
+        since = CACurrentMediaTime()
+        lastFrame = 0
+        keyAt = 0
+    }
+
+    private func stop() {
+        guard let l = link else { return }
+        l.invalidate()
+        link = nil
+        got.focusedS += CACurrentMediaTime() - since
+        keyAt = 0
+        let done = got
+        got = PerfTyping(day: "")
+        guard done.keys > 0 || done.stalls > 0 else { return }
+        let day = PerfTyping.dayKey(Date())
+        DispatchQueue.global(qos: .utility).async { PerfStore.update { $0.take(done, day: day) } }
+    }
+
+    @objc private func tick(_ l: CADisplayLink) {
+        let t = CACurrentMediaTime()
+        if lastFrame > 0 {
+            let gapMs = (t - lastFrame) * 1000
+            if gapMs > PerfTyping.stallMs { got.add(stallMs: gapMs) }
+        }
+        lastFrame = t
+        if keyAt > 0 {
+            got.add(latencyMs: (t - keyAt) * 1000)
+            keyAt = 0
+        }
+    }
+
+    /// In the background the link stops (and what it collected is kept); back in front it starts again while focused.
+    private func observe() {
+        guard !observing else { return }
+        observing = true
+        let nc = NotificationCenter.default
+        _ = nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { TypingMeter.shared.stop() }
+        }
+        _ = nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                let m = TypingMeter.shared
+                if m.focused { m.start() }
+            }
+        }
     }
 }
 

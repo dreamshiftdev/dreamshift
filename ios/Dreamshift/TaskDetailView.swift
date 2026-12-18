@@ -716,8 +716,12 @@ struct TaskChat: View {
         // drops its earlier pages before the first key.
         .onChange(of: focused, initial: true) { _, f in
             model.composing = f
+            TypingMeter.shared.focus(f)
             if f { trimEarlier() }
         }
+        // How many rows the chat shows while the person types (the typing meter's "rows ≤", Perf.swift).
+        .onChange(of: min(rows.count, pageLength), initial: true) { _, n in TypingMeter.shared.rows = n }
+        .onDisappear { if focused { TypingMeter.shared.focus(false) } }
         // The task's whole topic under the top bar (the bar itself has no room next to its buttons): one line, a tap
         // shows all of it.
         // iPad: files and pictures dragged in from another app (Files, Photos, Safari) attach to the reply, as a paste does.
@@ -3432,8 +3436,15 @@ extension View {
         look = Look(value)
     }
 
+    /// When the last key came from the field (ChatModel holds a changed load back for a moment while keys come).
+    private(set) var lastKeyAt = Date.distantPast
+
     /// A key typed into the field (the field already shows it).
-    func typed(_ next: String) { set(next, fromField: true) }
+    func typed(_ next: String) {
+        lastKeyAt = Date()
+        TypingMeter.shared.key()
+        set(next, fromField: true)
+    }
 
     private func set(_ next: String, fromField: Bool) {
         guard next != value else { return }

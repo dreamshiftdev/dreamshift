@@ -36,6 +36,85 @@ final class PerfTests: XCTestCase {
         XCTAssertNil(PerfDay.mean([]))
     }
 
+    // MARK: The typing meter (TypingMeter, PerfTyping)
+
+    func testTypingPercentilesComeFromTheBuckets() {
+        var t = PerfTyping(day: "2026-12-18")
+        XCTAssertNil(t.percentile(0.5), "no keys yet")
+        for _ in 0 ..< 90 { t.add(latencyMs: 9) }   // bucket up to 10 ms
+        for _ in 0 ..< 9 { t.add(latencyMs: 35) }   // up to 36 ms
+        t.add(latencyMs: 2500)                       // above the last edge
+        XCTAssertEqual(t.samples, 100)
+        XCTAssertEqual(t.percentile(0.5), 10)
+        XCTAssertEqual(t.percentile(0.9), 10)
+        XCTAssertEqual(t.percentile(0.95), 36)
+        XCTAssertEqual(t.percentile(0.99), 36)
+        XCTAssertEqual(t.percentile(1), 2500, "the last bucket is the longest seen")
+        XCTAssertEqual(t.maxMs, 2500)
+        var one = PerfTyping(day: "d")
+        one.add(latencyMs: 0.4)
+        XCTAssertEqual(one.percentile(0.5), 0.4, "never more than the longest seen")
+    }
+
+    func testTypingDaysMergeAndRollOver() {
+        var r = PerfRecord()
+        var a = PerfTyping(day: "")
+        a.keys = 10
+        a.add(latencyMs: 12)
+        a.add(stallMs: 80)
+        a.focusedS = 30
+        a.maxRows = 25
+        r.take(a, day: "2026-12-17")
+        var b = PerfTyping(day: "")
+        b.keys = 5
+        b.add(latencyMs: 400)
+        b.add(stallMs: 300)
+        b.maxRows = 75
+        r.take(b, day: "2026-12-17")
+        XCTAssertEqual(r.typing?.count, 1)
+        let day = try? XCTUnwrap(r.typing?.first)
+        XCTAssertEqual(day?.keys, 15)
+        XCTAssertEqual(day?.samples, 2)
+        XCTAssertEqual(day?.stalls, 2)
+        XCTAssertEqual(day?.longestStallMs, 300)
+        XCTAssertEqual(day?.maxRows, 75)
+        XCTAssertEqual(day?.focusedS, 30)
+        r.take(b, day: "2026-12-18")
+        r.take(b, day: "2026-12-19")
+        XCTAssertEqual(r.typing?.map(\.day), ["2026-12-18", "2026-12-19"], "two days at most, the oldest goes")
+        XCTAssertEqual(PerfTyping.dayKey(Date(timeIntervalSince1970: 0), calendar: Calendar(identifier: .gregorian).with(zone: "UTC")), "1970-01-01")
+    }
+
+    func testTypingLine() {
+        var r = PerfRecord()
+        var t = PerfTyping(day: "")
+        t.keys = 812
+        for _ in 0 ..< 50 { t.add(latencyMs: 11) }
+        for _ in 0 ..< 40 { t.add(latencyMs: 39) }
+        for _ in 0 ..< 9 { t.add(latencyMs: 118) }
+        t.add(latencyMs: 300)
+        t.add(stallMs: 180)
+        t.add(stallMs: 60)
+        t.add(stallMs: 51)
+        t.maxRows = 75
+        t.focusedS = 340
+        r.take(t, day: "2026-12-18")
+        XCTAssertEqual(r.lines, ["typing 2026-12-18: p50 12 ms, p90 40 ms, p99 120 ms, max 300 ms, 812 keys, stalls 3 (longest 180 ms), rows ≤ 75, focused 340 s"])
+        XCTAssertEqual(PerfRecord.line(PerfTyping(day: "2026-12-19")), "typing 2026-12-19: 0 keys, no stalls, rows ≤ 0, focused 0 s")
+    }
+
+    func testARecordOfAnOlderBuildStillReads() throws {
+        let old = #"{"hangs":[{"at":0,"ms":300,"stack":["Taskdesk +0x1"]}]}"#
+        let r = try JSONDecoder().decode(PerfRecord.self, from: Data(old.utf8))
+        XCTAssertNil(r.typing)
+        XCTAssertEqual(r.hangs.count, 1)
+        var next = r
+        next.take(PerfTyping(day: ""), day: "2026-12-18")
+        let back = try JSONDecoder().decode(PerfRecord.self, from: JSONEncoder().encode(next))
+        XCTAssertEqual(back, next)
+        XCTAssertLessThan(try JSONEncoder().encode(next).count, 1500, "a typing day stays small")
+    }
+
     func testFramesFollowTheAttributedThreadAndTheMostSamples() throws {
         let json = """
         {"callStackPerThread": true, "callStacks": [
@@ -50,5 +129,13 @@ final class PerfTests: XCTestCase {
         XCTAssertEqual(frames, ["Dreamshift +0xff", "UIKitCore +0x1000", "libdyld.dylib +0xa"])
         XCTAssertEqual(PerfRecord.frames(Data(json.utf8), max: 1), ["Dreamshift +0xff"])
         XCTAssertEqual(PerfRecord.frames(Data("not json".utf8)), [])
+    }
+}
+
+private extension Calendar {
+    func with(zone id: String) -> Calendar {
+        var c = self
+        c.timeZone = TimeZone(identifier: id) ?? c.timeZone
+        return c
     }
 }
