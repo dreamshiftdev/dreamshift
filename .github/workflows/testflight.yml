@@ -76,8 +76,11 @@ jobs:
       group: ios-testflight
       queue: max
     environment: testflight
-    # The Xcode 27 image: App Store uploads need the iOS 27 SDK from April 2027 (ITMS-90725).
-    runs-on: xcode-27
+    # GitHub's standard macOS 26 image (its newest Xcode is not a beta). The larger runner `xcode-27` (Xcode 27 image)
+    # lived in the old organization and does not exist after the move to dreamshiftdev, so jobs on it never started.
+    # App Store uploads need the iOS 27 SDK from April 2027 (ITMS-90725): set up an Xcode 27 runner in this
+    # organization before then and switch back.
+    runs-on: macos-26
     env:
       TEAM: ${{ secrets.APPLE_TEAM_ID }}
       BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID }}
