@@ -145,44 +145,74 @@ struct ChatCommandMenu: View {
 }
 
 /// Show the server's actual preview for the selected message before any destructive operation.
+/// The details of a message are a pushed page over the list, so Back and the swipe from the left edge lead back to it.
 struct RewindSheet: View {
     let api: API
     let id: String
     let messages: [ChatEvent]
     let restored: (String?) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var selected: ChatEvent?
-    @State private var preview: ChatHistory.Preview?
-    @State private var failure: String?
+    @State private var selectedId: String?
     @State private var busy = false
 
     var body: some View {
         NavigationStack {
-            List {
-                if let target = selected ?? (messages.count == 1 ? messages.first : nil) {
-                    Text(target.text ?? "").lineLimit(3)
-                    if let failure { Text(failure).foregroundStyle(Palette.danger) }
-                    if let preview { details(preview, target) }
-                    else if failure == nil { SkeletonRows(count: 2) }
+            Group {
+                if messages.count == 1, let only = messages.first {
+                    RewindDetails(api: api, id: id, target: only, busy: $busy, restored: finish)
                 } else {
-                    if messages.isEmpty { Text(tr("No message to rewind to yet.")) }
-                    ForEach(messages) { message in
-                        Button { selected = message } label: { Text(message.text ?? "").lineLimit(3) }
+                    List {
+                        if messages.isEmpty { Text(tr("No message to rewind to yet.")) }
+                        ForEach(messages) { message in
+                            Button { selectedId = message.id } label: { Text(message.text ?? "").lineLimit(3) }
+                        }
+                    }
+                    .navigationDestination(item: $selectedId) { eventId in
+                        if let target = messages.first(where: { $0.id == eventId }) {
+                            RewindDetails(api: api, id: id, target: target, busy: $busy, restored: finish)
+                        }
                     }
                 }
             }
             .navigationTitle(tr("Rewind"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { dismiss() }.disabled(busy) } }
-            .task(id: selected?.id) {
-                guard let target = selected ?? (messages.count == 1 ? messages.first : nil) else { return }
-                do { preview = try await api.historyAction(id, "rewind-preview", ["eventId": target.id]) }
-                catch { failure = error.localizedDescription }
-            }
         }.interactiveDismissDisabled(busy)
     }
 
-    @ViewBuilder private func details(_ p: ChatHistory.Preview, _ target: ChatEvent) -> some View {
+    private func finish(_ text: String?) {
+        restored(text)
+        dismiss()
+    }
+}
+
+/// One message's rewind preview and its restore buttons.
+private struct RewindDetails: View {
+    let api: API
+    let id: String
+    let target: ChatEvent
+    @Binding var busy: Bool
+    let restored: (String?) -> Void
+    @State private var preview: ChatHistory.Preview?
+    @State private var failure: String?
+
+    var body: some View {
+        List {
+            Text(target.text ?? "").lineLimit(3)
+            if let failure { Text(failure).foregroundStyle(Palette.danger) }
+            if let preview { details(preview) }
+            else if failure == nil { SkeletonRows(count: 2) }
+        }
+        .navigationTitle(tr("Rewind"))
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(busy)
+        .task(id: target.id) {
+            do { preview = try await api.historyAction(id, "rewind-preview", ["eventId": target.id]) }
+            catch { failure = error.localizedDescription }
+        }
+    }
+
+    @ViewBuilder private func details(_ p: ChatHistory.Preview) -> some View {
         Section {
             Text(tr("Chat entries to remove: {n}", ["n": p.conversation.later]))
             if let message = p.conversation.error { Text(message) }
@@ -192,24 +222,25 @@ struct RewindSheet: View {
             ForEach(paths, id: \.self) { Text($0).font(.caption) }
         }
         Section {
-            Button(tr("Restore code and conversation"), role: .destructive) { restore(target, code: true, conversation: true) }
+            Button(tr("Restore code and conversation"), role: .destructive) { restore(code: true, conversation: true) }
                 .disabled(!p.files.canRewind || !p.conversation.ok)
-            Button(tr("Restore conversation only"), role: .destructive) { restore(target, code: false, conversation: true) }
+            Button(tr("Restore conversation only"), role: .destructive) { restore(code: false, conversation: true) }
                 .disabled(!p.conversation.ok)
-            Button(tr("Restore code only"), role: .destructive) { restore(target, code: true, conversation: false) }
+            Button(tr("Restore code only"), role: .destructive) { restore(code: true, conversation: false) }
                 .disabled(!p.files.canRewind)
         } header: { Text(tr("A running turn stops. Restoring code overwrites file changes.")) }
         .disabled(busy)
     }
 
-    private func restore(_ target: ChatEvent, code: Bool, conversation: Bool) {
+    private func restore(code: Bool, conversation: Bool) {
         guard !busy else { return }
         busy = true
+        failure = nil
         Task {
             do {
                 let result: ChatHistory.Restored = try await api.historyAction(id, "rewind", ["eventId": target.id, "code": code, "conversation": conversation])
+                busy = false
                 restored(conversation ? result.text : nil)
-                dismiss()
             } catch { failure = error.localizedDescription; busy = false }
         }
     }
