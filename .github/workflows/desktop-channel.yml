@@ -135,13 +135,13 @@ jobs:
           target="$TAG"
           if ! gh release view "$TAG" -R "$R" >/dev/null 2>&1; then
             notes="$(printf 'Only for desktop apps installed before the betas and releases (v…) carried the desktop files: they update to this build once, and from then on follow their channel on the v… releases. Not a download: the files are on %s.\n\n<!-- bridge -->\n' "$AT")"
-            gh release create "$TAG" -R "$R" --target "$(gh api "repos/$R/commits/$TAG" --jq .sha)" --title "Taskdesk desktop bridge for $AT (desktop ${TAG#desktop-v})" --notes "$notes" --latest=false
+            gh release create "$TAG" -R "$R" --target "$(gh api "repos/$R/commits/$TAG" --jq .sha)" --title "Dreamshift desktop bridge for $AT (desktop ${TAG#desktop-v})" --notes "$notes" --latest=false
             echo "Made the bridge $TAG for apps from before." >> "$GITHUB_STEP_SUMMARY"
           fi
           # A bridge gets its files every time (put replaces them, --clobber): a run that made the release but failed
           # during the upload is completed by the next one before the pointer names it. A build from before keeps its
           # own release as it is.
-          if gh release view "$TAG" -R "$R" --json name --jq .name | grep -q '^Taskdesk desktop bridge'; then
+          if gh release view "$TAG" -R "$R" --json name --jq .name | grep -qE '^(Dreamshift|Taskdesk) desktop bridge'; then
             node $D put --release "$TAG" --tag "$TAG" --dir out
           fi
           pointer="desktop-$CHANNEL"
@@ -149,9 +149,9 @@ jobs:
           [ "$CHANNEL" = beta ] && files="The beta downloads (Taskdesk-arm64.dmg, Taskdesk-x64.dmg, TaskdeskSetup.exe, Taskdesk-x86_64.AppImage, …) are attached here; an app installed from them starts on the beta channel. The beta itself: [$AT](https://github.com/$R/releases/tag/$AT)."
           notes="$(printf 'The desktop app on the %s channel: %s. Kept for links and for apps from before; installed apps update from the v… releases (Settings › Maintenance › Channel). %s\n\n<!-- desktop: %s -->\n' "$CHANNEL" "$AT" "$files" "$target")"
           if gh release view "$pointer" -R "$R" >/dev/null 2>&1; then
-            gh release edit "$pointer" -R "$R" --title "Taskdesk desktop ($CHANNEL)" --notes "$notes" --prerelease --latest=false
+            gh release edit "$pointer" -R "$R" --title "Dreamshift desktop ($CHANNEL)" --notes "$notes" --prerelease --latest=false
           else
-            gh release create "$pointer" -R "$R" --target "$(gh api "repos/$R/commits/$TAG" --jq .sha)" --title "Taskdesk desktop ($CHANNEL)" --notes "$notes" --prerelease --latest=false
+            gh release create "$pointer" -R "$R" --target "$(gh api "repos/$R/commits/$TAG" --jq .sha)" --title "Dreamshift desktop ($CHANNEL)" --notes "$notes" --prerelease --latest=false
           fi
           echo "$pointer → $target (apps from before)" >> "$GITHUB_STEP_SUMMARY"
       - name: Beta download links (desktop-beta)
@@ -194,8 +194,8 @@ jobs:
           node $L rpm --key "$LINUX_KEY" --baseurl "https://github.com/$R/releases/download/$AT/" --out rpm taskdesk-x86_64.rpm taskdesk-aarch64.rpm
           tar -czf rpm-repodata.tar.gz -C rpm repodata
           cp ../src/deploy/linux/taskdesk.asc taskdesk.asc
-          title="Taskdesk desktop (stable)"
-          dnotes="$(printf 'The Taskdesk desktop app on the stable channel: %s (build %s). macOS: Taskdesk-arm64.dmg (Apple silicon) or Taskdesk-x64.dmg (Intel). Windows: TaskdeskSetup.exe. Linux: Taskdesk-x86_64.AppImage (or -aarch64), taskdesk_amd64.deb, taskdesk-x86_64.rpm (also arm64). The same files are on the newest release, https://github.com/%s/releases/latest. The apps update themselves on the channel set in Settings › Maintenance. This release also holds the apt index of the package repositories.\n\n<!-- files: %s -->\n<!-- desktop: %s -->\n' "$AT" "${TAG#desktop-v}" "$R" "$AT" "$TAG")"
+          title="Dreamshift desktop (stable)"
+          dnotes="$(printf 'The Dreamshift desktop app on the stable channel: %s (build %s). macOS: Taskdesk-arm64.dmg (Apple silicon) or Taskdesk-x64.dmg (Intel). Windows: TaskdeskSetup.exe. Linux: Taskdesk-x86_64.AppImage (or -aarch64), taskdesk_amd64.deb, taskdesk-x86_64.rpm (also arm64). The same files are on the newest release, https://github.com/%s/releases/latest. The apps update themselves on the channel set in Settings › Maintenance. This release also holds the apt index of the package repositories.\n\n<!-- files: %s -->\n<!-- desktop: %s -->\n' "$AT" "${TAG#desktop-v}" "$R" "$AT" "$TAG")"
           if ! gh release view desktop -R "$R" >/dev/null 2>&1; then
             gh release create desktop -R "$R" --target "$(gh api "repos/$R/commits/$TAG" --jq .sha)" --latest=false --title "$title" --notes "$dnotes"
           fi

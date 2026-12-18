@@ -256,8 +256,8 @@ beta and stable release `vX.Y.Z…` and, under fixed names, on the release `desk
 - **apt** (Debian, Ubuntu; amd64 and arm64), from our signed repository:
 
   ```bash
-  sudo curl -fsSLo /usr/share/keyrings/taskdesk-archive-keyring.asc https://taskdesk.dev/linux/taskdesk.asc
-  sudo curl -fsSLo /etc/apt/sources.list.d/taskdesk.sources https://taskdesk.dev/linux/taskdesk.sources
+  sudo curl -fsSLo /usr/share/keyrings/taskdesk-archive-keyring.asc https://dreamshift.dev/linux/taskdesk.asc
+  sudo curl -fsSLo /etc/apt/sources.list.d/taskdesk.sources https://dreamshift.dev/linux/taskdesk.sources
   sudo apt update && sudo apt install taskdesk
   ```
 
@@ -267,16 +267,16 @@ beta and stable release `vX.Y.Z…` and, under fixed names, on the release `desk
 - **dnf** (Fedora, RHEL and the like; x86_64 and aarch64):
 
   ```bash
-  sudo curl -fsSLo /etc/yum.repos.d/taskdesk.repo https://taskdesk.dev/linux/taskdesk.repo
-  sudo curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk https://taskdesk.dev/linux/taskdesk.asc
+  sudo curl -fsSLo /etc/yum.repos.d/taskdesk.repo https://dreamshift.dev/linux/taskdesk.repo
+  sudo curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk https://dreamshift.dev/linux/taskdesk.asc
   sudo dnf install taskdesk
   ```
 
   Or `sudo dnf install ./taskdesk-x86_64.rpm` from
   [taskdesk-x86_64.rpm](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/taskdesk-x86_64.rpm)
   ([aarch64](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/taskdesk-aarch64.rpm)), which brings
-  the repository too. openSUSE: `sudo zypper addrepo https://taskdesk.dev/linux/taskdesk.repo`
-  after `sudo rpm --import https://taskdesk.dev/linux/taskdesk.asc`.
+  the repository too. openSUSE: `sudo zypper addrepo https://dreamshift.dev/linux/taskdesk.repo`
+  after `sudo rpm --import https://dreamshift.dev/linux/taskdesk.asc`.
 
 The packages install to `/opt/Taskdesk` with the menu entry, the icon, the `taskdesk://` handler and the launcher
 `taskdesk-desktop` (not `taskdesk`: that is the command line of section 3). A server's address: the start page's
@@ -290,7 +290,7 @@ Connection or ⌘K (on every computer, the Mac too). The app's own service runs 
 SHA256SUMS.asc SHA256SUMS` after importing the key). The packages themselves are the files of the stable GitHub release
 `vX.Y.Z`: apt's index sits on the release `desktop` and points into it (a flat repository,
 `https://github.com/dreamshiftdev/dreamshift/releases/download/ desktop/`), dnf's repodata is on the website
-(`https://taskdesk.dev/rpm/`) and points there too. The repository file the package installs is yours to
+(`https://dreamshift.dev/rpm/`) and points there too. The repository file the package installs is yours to
 change: an update keeps your version (a conffile, `%config(noreplace)`).
 
 **Updates:** the AppImage checks GitHub Releases a minute after it starts and every 5 minutes, downloads the new
@@ -390,7 +390,7 @@ Tell the person:
 
 Dreamshift can also run around the clock on an Ubuntu 24.04 server, so chats go on while your computer is closed. The person reaches the web UI and the apps over the server's own private network, the Dreamshift network ([docs/mesh.md](docs/mesh.md), an invite link per device, no Tailscale account). The web UI is never on the public internet. Tailscale is no longer a way in; a phone that scans an old Tailscale code is told to make a phone code in Settings › Environments › Add › Add phone.
 
-**The short way:** [docs/deploy.md](docs/deploy.md). One command on a fresh server (`curl -fsSL https://taskdesk.dev/install.sh | sudo bash`), or a cloud-init file pasted when you create the machine ([deploy/cloud-init.yaml](deploy/cloud-init.yaml), nothing to fill in): [scripts/bootstrap.sh](scripts/bootstrap.sh) clones to `/opt/taskdesk-deploy`, runs `install-server.sh` (several-people mode, hardening) and [scripts/server/mesh-first.sh](scripts/server/mesh-first.sh): the Dreamshift network ([docs/mesh.md](docs/mesh.md), no Tailscale account), the first person (admin) and an invite link with a QR code for the desktop or phone app (`sudo taskdesk-join` makes a new one). Everything below is the same by hand, with every option. Everything server-only sits behind `TASKDESK_MODE=server`; on a Mac nothing changes.
+**The short way:** [docs/deploy.md](docs/deploy.md). One command on a fresh server (`curl -fsSL https://dreamshift.dev/install.sh | sudo bash`), or a cloud-init file pasted when you create the machine ([deploy/cloud-init.yaml](deploy/cloud-init.yaml), nothing to fill in): [scripts/bootstrap.sh](scripts/bootstrap.sh) clones to `/opt/taskdesk-deploy`, runs `install-server.sh` (several-people mode, hardening) and [scripts/server/mesh-first.sh](scripts/server/mesh-first.sh): the Dreamshift network ([docs/mesh.md](docs/mesh.md), no Tailscale account), the first person (admin) and an invite link with a QR code for the desktop or phone app (`sudo taskdesk-join` makes a new one). Everything below is the same by hand, with every option. Everything server-only sits behind `TASKDESK_MODE=server`; on a Mac nothing changes.
 
 What is different in server mode:
 - **Claude accounts as tokens.** No Keychain: each Claude account is one long-lived token from `claude setup-token` in `/etc/taskdesk/env` (root only; systemd reads it for the service), as `TASKDESK_ACCOUNT_<LABEL>_TOKEN=` with optional `TASKDESK_ACCOUNT_<LABEL>_EMAIL=` and `_PLAN=` for what `⇧A` shows (`TASKDESK_ACCOUNTS="WORK PERSONAL"` sets the order, commas or spaces, any case; else alphabetical by label). A single `CLAUDE_CODE_OAUTH_TOKEN=` still works as the one account. See "Several Claude accounts" below.

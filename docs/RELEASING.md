@@ -423,7 +423,7 @@ A run by hand (Actions › Desktop release › Run workflow, `force`) builds eve
   `app.sh`, `app.ps1` in dreamshiftdev/website) reads it live from GitHub's API, so its Beta links follow without a deploy;
 - on `stable` also: the release `desktop` gets the build's files under fixed names (the download links of the website,
   README and SETUP.md 6b2/6b3), its apt index, and `rpm-repodata.tar.gz`, which the website's deploy puts on
-  https://taskdesk.dev/rpm/ (asked for right away with the release app's token); both point into `vX.Y.Z`. Then
+  https://dreamshift.dev/rpm/ (asked for right away with the release app's token); both point into `vX.Y.Z`. Then
   "Package repositories (apt, dnf)" installs from both on clean Ubuntu and Fedora, updating the previous stable
   build's package. So new downloads and package managers get stable.
 

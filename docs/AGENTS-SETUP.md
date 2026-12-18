@@ -51,16 +51,16 @@ The desktop app runs Dreamshift on this computer too. Pick by the system:
 - **Debian, Ubuntu** (amd64, arm64), with the signed apt repository (it updates with the system):
 
   ```bash
-  sudo curl -fsSLo /usr/share/keyrings/taskdesk-archive-keyring.asc https://taskdesk.dev/linux/taskdesk.asc
-  sudo curl -fsSLo /etc/apt/sources.list.d/taskdesk.sources https://taskdesk.dev/linux/taskdesk.sources
+  sudo curl -fsSLo /usr/share/keyrings/taskdesk-archive-keyring.asc https://dreamshift.dev/linux/taskdesk.asc
+  sudo curl -fsSLo /etc/apt/sources.list.d/taskdesk.sources https://dreamshift.dev/linux/taskdesk.sources
   sudo apt update && sudo apt install -y taskdesk
   ```
 
 - **Fedora, RHEL and the like** (x86_64, aarch64):
 
   ```bash
-  sudo curl -fsSLo /etc/yum.repos.d/taskdesk.repo https://taskdesk.dev/linux/taskdesk.repo
-  sudo curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk https://taskdesk.dev/linux/taskdesk.asc
+  sudo curl -fsSLo /etc/yum.repos.d/taskdesk.repo https://dreamshift.dev/linux/taskdesk.repo
+  sudo curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk https://dreamshift.dev/linux/taskdesk.asc
   sudo dnf install -y taskdesk
   ```
 
@@ -179,7 +179,7 @@ For a person who already has a server, wants one from the start, or is on Window
 machine (4 vCPU and 8 GB RAM is a good start), reached through its own private network. Over root SSH:
 
 ```bash
-ssh -t root@<server> 'curl -fsSL https://taskdesk.dev/install.sh | bash'
+ssh -t root@<server> 'curl -fsSL https://dreamshift.dev/install.sh | bash'
 ```
 
 It takes 10 to 15 minutes and prints an invite link (`taskdesk://join?…`) at the end: the person pastes it into the

@@ -58,7 +58,7 @@ of your own when you want agents that keep working while your computer sleeps.
 | System | Download |
 | --- | --- |
 | macOS | [Apple silicon](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Taskdesk-arm64.dmg) (M1 and newer) or [Intel](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Taskdesk-x64.dmg): open it and drag Dreamshift to Applications |
-| Linux | `sudo apt install taskdesk` or `sudo dnf install taskdesk` from our signed repositories ([taskdesk.dev/linux/](https://taskdesk.dev/linux/), set up as in [SETUP.md](SETUP.md)), or the [AppImage](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Taskdesk-x86_64.AppImage) ([arm64](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Taskdesk-aarch64.AppImage)) |
+| Linux | `sudo apt install taskdesk` or `sudo dnf install taskdesk` from our signed repositories ([dreamshift.dev/linux/](https://dreamshift.dev/linux/), set up as in [SETUP.md](SETUP.md)), or the [AppImage](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Taskdesk-x86_64.AppImage) ([arm64](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Taskdesk-aarch64.AppImage)) |
 | Windows | [TaskdeskSetup.exe](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/TaskdeskSetup.exe): connects to a Dreamshift server for now ([3](#3-on-a-server)) |
 
 These are the **stable** builds. The **beta** gets each release a few days earlier: [Apple silicon](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop-beta/Taskdesk-arm64.dmg) / [Intel](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop-beta/Taskdesk-x64.dmg),
@@ -88,11 +88,11 @@ step by step, and the desktop app can create the machine for you (File › Set U
 On a fresh server, as root:
 
 ```bash
-curl -fsSL https://taskdesk.dev/install.sh | sudo bash
+curl -fsSL https://dreamshift.dev/install.sh | sudo bash
 ```
 
 That installs the newest stable release. To start on the beta instead:
-`curl -fsSL https://taskdesk.dev/install.sh | sudo env TASKDESK_UPDATE_CHANNEL=beta bash`.
+`curl -fsSL https://dreamshift.dev/install.sh | sudo env TASKDESK_UPDATE_CHANNEL=beta bash`.
 
 Or paste [deploy/cloud-init.yaml](deploy/cloud-init.yaml) into the "user data" field when you create the server, and
 it sets itself up on first boot. Then connect with the invite link it gives you; the same welcome tour and setup chat follow. Step by step, per hosting provider: [docs/deploy.md](docs/deploy.md).
