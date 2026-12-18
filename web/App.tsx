@@ -9382,7 +9382,7 @@ export function App() {
             developer={devOn}
             projects={sidebarSort.projects}
             initialProject={newTaskProject}
-            initialMode={botsMode ? "bot" : "task"}
+            initialMode="task"
             botBuilder={botsShown ? { companies: companyChoices, units: unitsOf(myBots), onBuild: buildBot } : undefined}
             onStart={(n) => {
               if (n.voice) setNewVoiceOutbox((l) => l.filter((item) => item.task.id !== n.task.id));

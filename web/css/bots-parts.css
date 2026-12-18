@@ -1627,6 +1627,29 @@
   font-size: var(--fs-xs);
   color: var(--ink-faint);
 }
+.bento-hire-swatches {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.bento-hire-swatches .bento-sw.btn {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+}
+.bento-hire-swatches .bento-sw.btn.on {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--ink);
+}
+@media (max-width: 520px) {
+  .bento-hire-id {
+    flex-wrap: wrap;
+  }
+  .bento-hire-swatches {
+    width: 100%;
+    justify-content: flex-start;
+    padding-top: 2px;
+  }
+}
 .bento-hire-look-btn.btn {
   flex: none;
   gap: 4px;
