@@ -935,7 +935,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cr.openInputStream(uri)?.use { it.readBytes() } }
             ?: throw IllegalStateException(tr("Could not read {name}.", "name" to name))
         if (bytes.size > MAX_UPLOAD) throw IllegalStateException(tr("{name} is larger than 50 MB.", "name" to name))
-        return api.upload(bytes, name).path
+        return UploadRetry.run(name) { api.upload(bytes, name) }.path
     }
 
     /** Dictation: the recording as text for the reply box. */
