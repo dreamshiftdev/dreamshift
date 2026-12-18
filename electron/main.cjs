@@ -511,6 +511,88 @@ ipcMain.handle('oauth-callback:cancel', (e) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
   stopOauthWait();
 });
+// One-click AI provider sign-in (Claude, Codex, Antigravity): a one-shot loopback listener on the user's computer
+// catches the provider's localhost redirect and hands the callback URL to the renderer, which finishes the sign-in
+// through the server's normal authenticated API (works on mesh, direct HTTPS and local servers alike).
+const LOOPBACK_PROVIDERS = {
+  claude: { label: 'Claude', path: '/callback', host: 'localhost', port: 54545, okText: 'Your Claude account is connected. You can close this tab and go back to Dreamshift.' },
+  codex: { label: 'ChatGPT', path: '/auth/callback', host: 'localhost', port: 1455, okText: 'Your ChatGPT account is connected. You can close this tab and go back to Dreamshift.' },
+  antigravity: { label: 'Google Gemini', path: '/oauth2callback', host: '127.0.0.1', port: 51121, okText: 'Your Google account is connected. You can close this tab and go back to Dreamshift.' },
+};
+let loopbackWait = null;
+let loopbackSeq = 0;
+let loopbackReqSeq = 0;
+const loopbackPending = new Map();
+const stopLoopbackWait = () => {
+  loopbackSeq++;
+  loopbackWait?.close();
+  loopbackWait = null;
+  for (const [, p] of loopbackPending) p({ ok: false, error: 'Sign-in cancelled.' });
+  loopbackPending.clear();
+};
+ipcMain.handle('loopback-oauth:start', async (e, raw) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const provider = String(raw || '');
+  const spec = Object.hasOwn(LOOPBACK_PROVIDERS, provider) ? LOOPBACK_PROVIDERS[provider] : null;
+  if (!spec) return null;
+  stopLoopbackWait();
+  const seq = loopbackSeq;
+  const sender = e.sender;
+  const w = await oauthListen.listen({
+    connector: provider,
+    label: spec.label,
+    okText: spec.okText,
+    path: spec.path,
+    host: spec.host,
+    port: spec.port,
+    finish: (url) =>
+      new Promise((resolve) => {
+        if (sender.isDestroyed() || !sameOrigin(sender.getURL())) return resolve({ ok: false, error: 'Dreamshift window closed.' });
+        const reqId = `lb-${++loopbackReqSeq}`;
+        const timer = setTimeout(() => {
+          loopbackPending.delete(reqId);
+          resolve({ ok: false, error: 'The sign-in took too long to finish.' });
+        }, 60_000);
+        timer.unref?.();
+        loopbackPending.set(reqId, (r) => {
+          clearTimeout(timer);
+          loopbackPending.delete(reqId);
+          resolve(r);
+        });
+        sender.send('loopback-oauth:callback', { reqId, provider, url });
+      }),
+    done: () => {
+      if (loopbackWait === w) loopbackWait = null;
+      if (!win || win.isDestroyed()) return;
+      if (win.isMinimized()) win.restore();
+      win.show();
+    },
+  });
+  if (seq !== loopbackSeq) {
+    w.close();
+    return null;
+  }
+  loopbackWait = w;
+  return { redirect: w.redirect };
+});
+ipcMain.handle('loopback-oauth:expect', (e, authorizeUrl) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const state = oauthListen.stateOf(authorizeUrl);
+  if (!loopbackWait || !state) return false;
+  loopbackWait.expect(state);
+  return true;
+});
+ipcMain.handle('loopback-oauth:reply', (e, reqId, result) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const fn = loopbackPending.get(String(reqId || ''));
+  if (!fn) return false;
+  fn({ ok: result?.ok === true, error: typeof result?.error === 'string' ? result.error : '' });
+  return true;
+});
+ipcMain.handle('loopback-oauth:cancel', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  stopLoopbackWait();
+});
 // The drag helper next to System Settings (allowpanel.cjs, native/allowpanel.swift, built into the app as
 // taskdesk-allow): it opens the permission's pane and shows a small panel with the app to drag into the list. One at a
 // time. Without the helper (a build without swiftc) the buttons work as before: macOS' prompt or the pane alone.
@@ -3505,7 +3587,7 @@ app.whenReady().then(async () => {
     openProtocol(linux.protocolUrl(process.argv));
   }
 });
-app.on('before-quit', () => (quitGuard.begin('quit'), stopOauthWait(), dict?.quit(), cua?.stop(), computer?.stop(), setComputerAwake(false), stopMesh(), killWatchers(), local?.stop(), allowProc?.kill('SIGTERM')));
+app.on('before-quit', () => (quitGuard.begin('quit'), stopOauthWait(), stopLoopbackWait(), dict?.quit(), cua?.stop(), computer?.stop(), setComputerAwake(false), stopMesh(), killWatchers(), local?.stop(), allowProc?.kill('SIGTERM')));
 // app.exit() (a restart on the Mac and Windows: a join, a server switch, a new port; Linux's fallback) skips before-quit: the helper gets its SIGTERM here, so
 // it never outlives the app holding its port and node (the app that starts again needs both).
 process.on('exit', () => {

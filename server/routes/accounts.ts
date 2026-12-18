@@ -311,7 +311,12 @@ async function multiplayer(ctx: Ctx, req: http.IncomingMessage, res: http.Server
       return json(res, 200, { ...r, resumed });
     }
     if (parts[2] === 'order' && parts.length === 3) return json(res, 200, { ok: true, order: setAccountOrder(ctx, body.order) });
-    if (parts[2] === 'add' && parts.length === 3) return json(res, 200, await startAddAccount(ctx, body));
+    if (parts[2] === 'add' && parts.length === 3) {
+      const addr = req.socket?.remoteAddress ?? '';
+      const host = String(req.headers.host ?? '');
+      const localLoopback = !req.headers['x-forwarded-for'] && !req.headers['x-forwarded-host'] && !req.headers['forwarded'] && (addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1') && /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host);
+      return json(res, 200, await startAddAccount(ctx, body, { localLoopback }));
+    }
     if (parts[2] === 'add' && parts[3] && parts.length === 4) return json(res, 200, addAccountStatus(ctx, parts[3]));
     if (parts[2] === 'add' && parts[3] && parts[4] === 'code') return json(res, 200, await addAccountCodeAny(ctx, parts[3], String(body.code ?? '')));
     if (parts[2] === 'add' && parts[3] && parts[4] === 'cancel') return json(res, 200, addAccountCancel(ctx, parts[3]) ?? { ok: true });

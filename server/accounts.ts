@@ -21,7 +21,7 @@ import type { Ctx } from './ctx.ts';
 import { listTasks } from './store.ts';
 import { claudeInstalled } from './claudebin.ts';
 import { claudeLoginWorks } from './modelready.ts';
-import { cancelFullFlow, freshToken, getFullFlow, isFullFlow, scopesOf, startFullLogin, submitFullCode } from './claudelogin.ts';
+import { cancelFullFlow, freshToken, getFullFlow, isFullFlow, openLocalClaudeCallback, scopesOf, startFullLogin, submitFullCode } from './claudelogin.ts';
 import { type SetupView, cancelSetupFlow, deleteFullLogin, writeFullLogin, claudeForSetup, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
 import { keychainDelete, keychainRead, keychainWrite } from '../kit/lib/secrets.mjs';
 import { renewSaved } from '../kit/lib/accounts.mjs';
@@ -1488,11 +1488,11 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
  */
 /** `own` (Dreamshift's own callers only, never from a request body): the account becomes the person's own, shared with
  *  nobody (the sign-in after the move from their computer: their private subscription, movedsignin.ts). */
-export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email?: unknown; plan?: unknown; owner?: unknown; sharedWith?: unknown; connectors?: unknown }, opts: { own?: boolean } = {}): Promise<SetupView> {
+export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email?: unknown; plan?: unknown; owner?: unknown; sharedWith?: unknown; connectors?: unknown; redirect?: unknown }, opts: { own?: boolean; localLoopback?: boolean } = {}): Promise<SetupView> {
   const p = me(ctx);
   if (!mp()) throw new Error('Adding accounts here works on a shared server only.');
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-  if (body.connectors === true || (body.account !== undefined && accountByKey(String(body.account)).full)) return startConnectorsLogin(p, body);
+  if (body.connectors === true || (body.account !== undefined && accountByKey(String(body.account)).full)) return startConnectorsLogin(p, body, opts);
   if (body.account !== undefined) {
     const a = accountByKey(String(body.account));
     if (!mayManage(a, p, 'token')) throw new Forbidden('Only its owner or an admin can sign this account in again.');
@@ -1559,7 +1559,7 @@ export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email
  * or a shared one stays as it is and the full login is an account of its own next to it (`<id>-connectors`), so the
  * others keep theirs. Either way it goes first in the person's order. Signing a full account in again runs it too.
  */
-function startConnectorsLogin(p: Person, body: { account?: unknown; email?: unknown; plan?: unknown }): SetupView {
+async function startConnectorsLogin(p: Person, body: { account?: unknown; email?: unknown; plan?: unknown; redirect?: unknown }, opts: { localLoopback?: boolean } = {}): Promise<SetupView> {
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   let id: string;
   let email: string;
@@ -1585,33 +1585,43 @@ function startConnectorsLogin(p: Person, body: { account?: unknown; email?: unkn
       make = { id, label: id.toUpperCase().replace(/-/g, '_'), email, plan: str(body.plan), org: '', owner: p.id, sharedWith: [], full: true };
     }
   }
-  return startFullLogin({
-    startedBy: p.id,
-    email,
-    onLogin: (access, login) => {
-      const r = registry();
-      let a = r.accounts.find((x) => x.id === id);
-      // Things may have changed during the sign-in: never take over an account that is no longer this person's own.
-      if (make && a) throw new Error(`${email} was added meanwhile. Start again.`);
-      if (a && !(a.owner === p.id && (a.full || !a.sharedWith.length))) throw new Error('This account is no longer yours alone. Start again.');
-      if (!a) {
-        if (!make) throw new Error('The account is gone. Start again.');
-        r.accounts.push(make);
-        a = make;
-      }
-      if (r.removed?.includes(id)) r.removed = r.removed.filter((x) => x !== id);
-      writeFullLogin(id, access, login);
-      a.full = true;
-      a.owner = p.id;
-      a.sharedWith = [];
-      a.rejected = null;
-      a.problem = null;
-      a.limited = null;
-      regSave();
-      writePersonOrder(p.id, [id, ...accountOrderOf(p.id).filter((x) => x !== id)]);
-      return id;
-    },
-  });
+  const reqRedirect = str(body.redirect);
+  const local = reqRedirect === 'local' && opts.localLoopback ? await openLocalClaudeCallback().catch(() => null) : null;
+  try {
+    const flow = startFullLogin({
+      startedBy: p.id,
+      email,
+      redirect: local ? local.redirect : reqRedirect || null,
+      onLogin: (access, login) => {
+        const r = registry();
+        let a = r.accounts.find((x) => x.id === id);
+        // Things may have changed during the sign-in: never take over an account that is no longer this person's own.
+        if (make && a) throw new Error(`${email} was added meanwhile. Start again.`);
+        if (a && !(a.owner === p.id && (a.full || !a.sharedWith.length))) throw new Error('This account is no longer yours alone. Start again.');
+        if (!a) {
+          if (!make) throw new Error('The account is gone. Start again.');
+          r.accounts.push(make);
+          a = make;
+        }
+        if (r.removed?.includes(id)) r.removed = r.removed.filter((x) => x !== id);
+        writeFullLogin(id, access, login);
+        a.full = true;
+        a.owner = p.id;
+        a.sharedWith = [];
+        a.rejected = null;
+        a.problem = null;
+        a.limited = null;
+        regSave();
+        writePersonOrder(p.id, [id, ...accountOrderOf(p.id).filter((x) => x !== id)]);
+        return id;
+      },
+    });
+    local?.bind(flow.id);
+    return flow;
+  } catch (e) {
+    local?.close();
+    throw e;
+  }
 }
 
 /**
