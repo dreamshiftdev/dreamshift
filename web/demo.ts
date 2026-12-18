@@ -108,7 +108,7 @@ export function seed(now: number, d: DemoData = data): DemoState {
     issueGroups: clone(d.issueGroups),
     issueLabels: clone(d.issueLabels),
     workUntil,
-    settings: { name: d.person.name, onboardedAt: now - 30 * DAY, use: 'work', keepAwake: false, voice: false, gitSeen: true, bots: false },
+    settings: { name: d.person.name, onboardedAt: now - 30 * DAY, brandRevealed: true, use: 'work', keepAwake: false, voice: false, gitSeen: true, bots: false },
     n: 100,
   };
 }
@@ -183,7 +183,7 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
         return ok({ tasks: s.tasks.filter((t) => t.status === 'archived' && matches([t.title, t.prompt, t.brief, t.cwd, t.id], query)), next: null });
       }
       case '/api/me':
-        return ok({ person: d.person.id, name: d.person.name, multiplayer: false, admin: true, demo: true });
+        return ok({ person: d.person.id, name: d.person.name, multiplayer: false, admin: true, demo: true, brandRevealed: true });
       case '/api/settings':
         return ok(s.settings);
       case '/api/todos':
