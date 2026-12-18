@@ -1325,7 +1325,10 @@ export function App() {
     if (springOpen.current) window.clearTimeout(springOpen.current.timer);
     springOpen.current = null;
   };
-  const [botDrop, setBotDrop] = useState<{ kind: "project"; name: string } | { kind: "row"; id: string; pos: "before" | "after" } | null>(null);
+  const [botDrop, setBotDrop] = useState<{ kind: "project"; name: string } | { kind: "row"; id: string; pos: "before" | "after" } | { kind: "ended" } | null>(null);
+  // The Bot being dragged in the sidebar: a drop target can only read the data on drop, so Ended Bots asks here
+  // whether the dragged Bot is still at work (only those can end there).
+  const dragBotId = useRef<string | null>(null);
   const saveBotOrder = useCallback((ids: string[]) => {
     setBotOrder(ids);
     try {
@@ -4184,7 +4187,7 @@ export function App() {
         const next = list[i + 1] ?? list[i - 1];
         setSelected(next?.id ?? null);
       }
-      flash(un ? tr("Moved back to Needs you") : t.bot && !t.channel && t.workflow?.jobs.length ? tr("Back in Bots") : tr("Archived"), { undo: true });
+      flash(un ? (t.bot && !t.channel ? tr("Back in Bots") : tr("Moved back to Needs you")) : t.bot && !t.channel && t.workflow?.jobs.length ? tr("Back in Bots") : tr("Archived"), { undo: true });
       void mutate(t.id, un ? patches.unarchive() : patches.archive(), () => api.action(t.id, un ? "unarchive" : "archive")).catch((e) => flash((e as Error).message));
     },
     [denied, remember, flash, mutate, rowSel, list],
@@ -4359,11 +4362,22 @@ export function App() {
     saveBotFolders(botFolders.filter((f) => !inFolder(path, f)));
     flash(parent ? tr("Deleted the folder; its Bots are in {folder} now", { folder: parent.split(" / ").join(" › ") }) : tr("Deleted the project; its Bots have no project now"));
   };
+  // A Bot dropped on a folder: an Ended Bot comes back to work (as Restore Bot) and lands in that folder.
+  const dropBotInFolder = async (botId: string, path: string) => {
+    const ended = archivedBotTasks.find((t) => t.id === botId);
+    if (ended) {
+      if (denied(ended, "unarchive")) return false;
+      if (botPathOf(ended) !== path && !(await moveBotToProject(botId, path === NO_FOLDER ? "" : path))) return false;
+      archiveRow(ended);
+      return true;
+    }
+    return moveBotToProject(botId, path === NO_FOLDER ? "" : path);
+  };
   const reorderBot = async (dragId: string, targetId: string, pos: "before" | "after", targetProject: string) => {
     if (dragId === targetId) return;
-    const dragTask = activeBotTasks.find((t) => t.id === dragId);
+    const dragTask = activeBotTasks.find((t) => t.id === dragId) ?? archivedBotTasks.find((t) => t.id === dragId);
     if (!dragTask) return;
-    if (botPathOf(dragTask) !== targetProject && !(await moveBotToProject(dragId, targetProject === NO_FOLDER ? "" : targetProject))) return;
+    if (isEndedBot(dragTask) ? !(await dropBotInFolder(dragId, targetProject)) : botPathOf(dragTask) !== targetProject && !(await moveBotToProject(dragId, targetProject === NO_FOLDER ? "" : targetProject))) return;
     const ids = [...new Set([...botOrder, ...activeBotTasks.map((t) => t.id)])].filter((id) => id !== dragId);
     const target = ids.indexOf(targetId);
     if (target < 0) return;
@@ -8355,6 +8369,8 @@ export function App() {
       const title = t.bot?.name?.trim() || (face && shown.title.startsWith(face) ? shown.title.slice(face.length).trim() : shown.title);
       const isCurrentChat = t.id === rowSel && !creating && !botsBoard && !listPage;
       const botDrag = !drawer && botsMode && !!t.bot && !t.channel && !isEndedBot(t);
+      // An Ended Bot drags out of its drawer onto a folder or a Bot: that restores it there.
+      const endedDrag = drawerId === "archived-bots" && !!t.bot && !t.channel && isEndedBot(t);
       const rowDrop = botDrag && botDrop?.kind === "row" && botDrop.id === t.id ? ` drop-${botDrop.pos}` : "";
       const jumpN = !drawer ? jumpIndexById.get(t.id) : undefined;
       return (
@@ -8382,18 +8398,19 @@ export function App() {
         )}
         <button
           type="button"
-          draggable={botDrag || folderSort || undefined}
+          draggable={botDrag || endedDrag || folderSort || undefined}
           onDragStart={
-            botDrag
+            botDrag || endedDrag
               ? (e) => {
                   e.dataTransfer.setData("text/x-taskdesk-bot", t.id);
                   e.dataTransfer.effectAllowed = "move";
+                  dragBotId.current = t.id;
                 }
               : folderSort
                 ? (e) => e.dataTransfer.setData("text/x-taskdesk-task", t.id)
                 : undefined
           }
-          onDragEnd={botDrag ? () => (endSpring(), setBotDrop(null)) : undefined}
+          onDragEnd={botDrag || endedDrag ? () => (endSpring(), setBotDrop(null), (dragBotId.current = null)) : undefined}
           onDragOver={
             botDrag
               ? (e) => {
@@ -9008,7 +9025,7 @@ export function App() {
                               if (!id) return;
                               e.preventDefault();
                               setBotDrop(null);
-                              moveBotToProject(id, n.path);
+                              void dropBotInFolder(id, n.path);
                             }}
                             onClick={() => {
                               toggleBotProject(n.path);
@@ -9155,8 +9172,47 @@ export function App() {
             <div className={`side-drawers${listCutBottom ? " cut" : ""}`}>
               {drawerGroups.filter((g) => g.rows.length > 0 || (g.id !== "reminders" && g.id !== "workflows")).map((g) => {
                 const open = drawers.includes(g.id);
+                // Ended Bots takes a Bot at work dragged onto it: that ends the Bot (as End Bot in its menu).
+                const endDrop = g.id === "archived-bots";
+                const canEnd = () => {
+                  const id = dragBotId.current;
+                  return !!id && activeBotTasks.some((t) => t.id === id && !t.channel);
+                };
                 return (
-                  <div key={g.id} className={`side-drawer${open ? " open" : ""}`}>
+                  <div
+                    key={g.id}
+                    className={`side-drawer${open ? " open" : ""}${endDrop && botDrop?.kind === "ended" ? " drop" : ""}`}
+                    onDragOver={
+                      endDrop
+                        ? (e) => {
+                            if (!e.dataTransfer.types.includes("text/x-taskdesk-bot") || !canEnd()) return;
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = "move";
+                            setBotDrop((cur) => (cur?.kind === "ended" ? cur : { kind: "ended" }));
+                          }
+                        : undefined
+                    }
+                    onDragLeave={
+                      endDrop
+                        ? (e) => {
+                            if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                            setBotDrop((cur) => (cur?.kind === "ended" ? null : cur));
+                          }
+                        : undefined
+                    }
+                    onDrop={
+                      endDrop
+                        ? (e) => {
+                            const id = e.dataTransfer.getData("text/x-taskdesk-bot");
+                            const bot = activeBotTasks.find((t) => t.id === id && !t.channel);
+                            setBotDrop(null);
+                            if (!bot) return;
+                            e.preventDefault();
+                            endBotRow(bot);
+                          }
+                        : undefined
+                    }
+                  >
                     <SidebarRow
                       size="sm"
                       open={open}
