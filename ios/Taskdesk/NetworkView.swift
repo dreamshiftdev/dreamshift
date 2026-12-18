@@ -83,9 +83,11 @@ struct NetworkSections: View {
         guard let api = store.api else { return }
         do {
             let m = try await api.mesh()
-            mesh = m; error = nil
+            mesh = m
             onMesh(m)
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            // DevicesView loads the same network and shows its error at the top: not a second time here.
+        }
     }
 
     private func loadShares() async {

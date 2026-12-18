@@ -20,7 +20,8 @@ struct DevicesView: View {
     @State private var fullMap = false
     @State private var addingServer = false
     /// The one-time code of Add phone / Add computer, shown in a sheet; `devicesAtJoin` ends it when a device joined.
-    @State private var join: JoinCode?
+    @State private var join: JoinCode? = UserDefaults.standard.bool(forKey: "demoJoinCode")
+        ? JoinCode(kind: "desktop", code: "https://example.dreamshift.dev/join#demo-0123456789abcdef", expires: "2030-01-01T12:30:00Z") : nil
     @State private var devicesAtJoin = 0
     @State private var addingDevice = false
     @State private var removingServer: String?
