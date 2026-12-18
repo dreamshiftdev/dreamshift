@@ -151,9 +151,9 @@ export function TourLogo() {
 }
 
 /**
- * The mascot: the ring-head Bot of the website's launch film (taskdeskdev/website, film/bots-data.js, set "a-ring"),
- * without the tool it holds there: a round face, the Dreamshift arc as its ring and the green live dot. The ring takes
- * the text colour (`.mascot-ring`); the eyes blink and the face bobs in CSS (`.mascot` in styles.css).
+ * The mascot: the default Bot face (Rim in BotFace.tsx) drawn larger for the welcome tour and onboarding: a pastel
+ * Corona face with the sunrise light around it. The eyes follow the pointer and blink, the light turns slowly and the
+ * face bobs in CSS (`.mascot` in css/mascot.css).
  */
 export function MascotFace({ size = 56, trackWindow = true }: { size?: number; trackWindow?: boolean }) {
   const ref = useRef<SVGSVGElement | null>(null);
@@ -181,7 +181,7 @@ export function MascotFace({ size = 56, trackWindow = true }: { size?: number; t
       }
       const reach = Math.min(1, dist / 180);
       el.style.setProperty('--mascot-x', `${((dx / dist) * reach * 9.5).toFixed(2)}px`);
-      el.style.setProperty('--mascot-y', `${((dy / dist) * reach * 7.5).toFixed(2)}px`);
+      el.style.setProperty('--mascot-y', `${((dy / dist) * reach * (dy > 0 ? 5.5 : 7.5)).toFixed(2)}px`);
     };
     window.addEventListener('pointermove', onMove, { passive: true });
     document.documentElement.addEventListener('pointerleave', reset);
@@ -194,19 +194,29 @@ export function MascotFace({ size = 56, trackWindow = true }: { size?: number; t
   }, [trackWindow]);
   return (
     <svg ref={ref} className="mascot-face" width={size} height={size} viewBox="20 24 140 140" aria-hidden="true">
-      <circle cx="90" cy="94" r="58" fill="#a7f3d0" />
-      <circle cx="90" cy="94" r="58" fill="none" className="mascot-ring" strokeWidth="13" strokeLinecap="round" strokeDasharray="252.48 111.95" transform="rotate(-112 90 94)" />
+      <defs>
+        <linearGradient id="mascot-light" x1="38.4" y1="145.6" x2="141.6" y2="42.4" gradientUnits="userSpaceOnUse">
+          <stop offset="0.25" stopColor="#f56e1e" stopOpacity="0" />
+          <stop offset="0.6" stopColor="#f56e1e" />
+          <stop offset="1" stopColor="#fdd2b6" />
+        </linearGradient>
+      </defs>
+      {/* design-lint: allow the mascot is the default Bot: pastel Corona face, Corona sunrise light (matches .rim-v-c in bots-parts.css) */}
+      <circle cx="90" cy="94" r="58" fill="#fdc9a4" />
+      <circle cx="90" cy="94" r="58" fill="none" stroke="#f9a06c" strokeWidth="7.7" />
+      <g className="mascot-light">
+        <circle cx="90" cy="94" r="59" fill="none" stroke="url(#mascot-light)" strokeWidth="13" className="mascot-glow" />
+        <circle cx="90" cy="94" r="58" fill="none" stroke="url(#mascot-light)" strokeWidth="11.8" />
+      </g>
       <g className="mascot-gaze">
         <g className="mascot-eyes">
-          <rect x="75.6" y="80.25" width="10.8" height="19.5" rx="5.4" fill="#1c1917" />
-          <rect x="109.6" y="80.25" width="10.8" height="19.5" rx="5.4" fill="#1c1917" />
+          <rect x="68.1" y="72.3" width="14.2" height="25.8" rx="7.1" fill="#18181b" />
+          <rect x="97.7" y="72.3" width="14.2" height="25.8" rx="7.1" fill="#18181b" />
         </g>
       </g>
       <g className="mascot-mouth">
-        <path d="M86 114q6.5 7 13 0" stroke="#1c1917" fill="none" strokeWidth="4" strokeLinecap="round" />
+        <path d="M77.1 112.6q12.9 13.4 25.8 0" stroke="#18181b" fill="none" strokeWidth="9.3" strokeLinecap="round" />
       </g>
-      <circle cx="36.61" cy="71.34" r="12.5" className="mascot-halo" fill="none" stroke="#4ade80" strokeWidth="3" />
-      <circle cx="36.61" cy="71.34" r="12.5" fill="#4ade80" />
     </svg>
   );
 }
