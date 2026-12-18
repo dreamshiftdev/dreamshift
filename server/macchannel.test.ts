@@ -817,3 +817,102 @@ test('renameMac: custom name shows ahead of reported label and survives reconnec
     mc.unpair('ann');
   }
 });
+
+test('runOnMac uses the latest connection after reconnect during approval, and queues for resume if still offline', async () => {
+  mc.unpair('ann');
+  from = '100.64.0.201';
+  agent.startMacAgent();
+  try {
+    await until('pending', () => mc.macStatus('ann').pending?.id === 'nMac');
+    mc.answerPairing('ann', true, 'nMac');
+    await until('connected', () => mc.macConnected('ann', 'nMac'));
+
+    // Reconnect while approval waits: command runs on the new socket instead of hanging on the closed one.
+    let release!: (g: string | null) => void;
+    let asked = 0;
+    mc.setGrantProvider(() => new Promise<string | null>((r) => {
+      asked++;
+      release = r;
+    }));
+    const pending = mc.runOnMac('ann', task.id, { command: 'echo after-reconnect' }, 'test');
+    await until('grant requested', () => asked === 1);
+    agent.stopMacAgent();
+    await until('disconnected', () => !mc.macConnected('ann', 'nMac'));
+    agent.startMacAgent();
+    await until('reconnected', () => mc.macConnected('ann', 'nMac'));
+    release(null);
+    const res = await pending;
+    assert.equal(res.exitCode, 0, res.error);
+    assert.equal(res.output.trim(), 'after-reconnect');
+
+    // Still offline when approval arrives: stored with sentTo: null and dispatched by resumeJobs on reconnect.
+    const pendingQueued = mc.runOnMac('ann', task.id, { command: 'echo queued-while-offline' }, 'test');
+    await until('second grant requested', () => asked === 2);
+    agent.stopMacAgent();
+    await until('disconnected again', () => !mc.macConnected('ann', 'nMac'));
+    release(null);
+    await new Promise<void>((r) => setImmediate(r));
+    agent.startMacAgent();
+    await until('reconnected for queued job', () => mc.macConnected('ann', 'nMac'));
+    const resumed = await pendingQueued;
+    assert.equal(resumed.exitCode, 0, resumed.error);
+    assert.equal(resumed.output.trim(), 'queued-while-offline');
+  } finally {
+    mc.setGrantProvider(async () => null);
+    agent.stopMacAgent();
+    mc.unpair('ann');
+  }
+});
+
+test('spawnOnMac killed during approval finishes cleanly and never sends spawn or kill after approval', async () => {
+  mc.unpair('ann');
+  from = '100.64.0.201';
+  agent.startMacAgent();
+  try {
+    await until('pending', () => mc.macStatus('ann').pending?.id === 'nMac');
+    mc.answerPairing('ann', true, 'nMac');
+    await until('connected', () => mc.macConnected('ann', 'nMac'));
+    const conn = mc._test.conns.get('ann')!.get('nMac')!;
+    conn.info = { ...conn.info, guard: { on: true, paired: true, mac: 'g-mac', grants: [] } };
+    const sent: string[] = [];
+    const origSend = conn.ws.send.bind(conn.ws);
+    conn.ws.send = ((data: unknown, ...rest: unknown[]) => {
+      try {
+        const parsed = JSON.parse(String(data)) as { t?: string };
+        if (parsed.t) sent.push(parsed.t);
+      } catch {}
+      return (origSend as (...a: unknown[]) => unknown)(data, ...rest);
+    }) as typeof conn.ws.send;
+
+    let release!: (g: string | null) => void;
+    let asked = 0;
+    mc.setGrantProvider(() => new Promise<string | null>((r) => {
+      asked++;
+      release = r;
+    }));
+    const p = mc.spawnOnMac('ann', { argv: [], script: 'echo should-not-run', cwd: dir, taskId: task.id, label: 'killed-during-approval' });
+    let exited: [number | null, NodeJS.Signals | null] | null = null;
+    p.once('exit', (code, sig) => (exited = [code, sig]));
+    let stdinDone = false;
+    p.stdin.write('ignored\n', () => (stdinDone = true));
+    await until('spawn grant requested', () => asked === 1);
+
+    assert.equal(p.kill('SIGTERM'), true);
+    assert.equal(p.killed, true);
+    assert.deepEqual(exited, [null, 'SIGTERM']);
+    assert.equal(stdinDone, true, 'queued stdin callback drained on kill');
+    assert.equal(conn.procs.has(p.id), false, 'removed from active procs');
+
+    release('grant-1');
+    await new Promise<void>((r) => setImmediate(r));
+    assert.deepEqual(
+      sent.filter((t) => t === 'spawn' || t === 'kill' || t === 'stdin' || t === 'stdin-end'),
+      [],
+      'computer never receives spawn, kill, or stdin after approval',
+    );
+  } finally {
+    mc.setGrantProvider(async () => null);
+    agent.stopMacAgent();
+    mc.unpair('ann');
+  }
+});

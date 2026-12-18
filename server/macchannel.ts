@@ -991,28 +991,32 @@ function endJob(jk: string, id: string, r: MacResult) {
  * The channel of a ready Mac closed. A Mac that can resume keeps running what it got and sends the results when it is
  * back: its jobs wait AWAY_MS for that.
  */
+function armAway(jk: string, id: string, j: Job) {
+  const min = Math.round(AWAY_MS / 60_000);
+  j.away ??= setTimeout(
+    () =>
+      endJob(
+        jk,
+        id,
+        offline(
+          j,
+          restartsMacService(j.msg)
+            ? `${RESTARTED} The computer was not back within ${min} min: the service may not have come up again (see ~/.taskdesk/service.log and ~/.taskdesk/restart.log there; scripts/install.sh in a terminal on the computer loads it).`
+            : `The computer went offline while it ran and was not back within ${min} min (asleep with the lid closed, or no network). It may still finish there.`,
+        ),
+      ),
+    AWAY_MS,
+  );
+  j.away.unref?.();
+}
+
 function macAway(key: string, conn: Conn) {
   const cur = conns.get(key)?.get(conn.node.id);
   if (cur && cur !== conn && cur.ready) return; // replaced by a newer connection: that one resumes
   const jk = jobKey(key, conn.node.id);
   for (const [id, j] of jobs.get(jk) ?? []) {
     if (j.sentTo !== null && j.sentTo !== conn.agent) continue;
-    const min = Math.round(AWAY_MS / 60_000);
-    j.away ??= setTimeout(
-      () =>
-        endJob(
-          jk,
-          id,
-          offline(
-            j,
-            restartsMacService(j.msg)
-              ? `${RESTARTED} The computer was not back within ${min} min: the service may not have come up again (see ~/.taskdesk/service.log and ~/.taskdesk/restart.log there; scripts/install.sh in a terminal on the computer loads it).`
-              : `The computer went offline while it ran and was not back within ${min} min (asleep with the lid closed, or no network). It may still finish there.`,
-          ),
-        ),
-      AWAY_MS,
-    );
-    j.away.unref?.();
+    armAway(jk, id, j);
   }
 }
 
@@ -1442,6 +1446,8 @@ export async function runOnMac(person: string | null, taskId: string, cmd: MacCo
     }
     // A retry gets a new job id: the Mac keeps each id's first result (a resend of the same id gets that answer).
     const send = (grant: string | null, id = base.id) => new Promise<MacResult>((resolve) => {
+      const live = connFor(person, macId, false);
+      const open = !!(live?.ready && live.ws.readyState === live.ws.OPEN);
       const msg = { ...base, ...context, id, ...(grant ? { grant } : {}) };
       // The Mac stops the command at timeoutMs; a little longer here for the result to arrive (and for a Mac that was
       // away a moment). Past that, the job ends here.
@@ -1449,11 +1455,12 @@ export async function runOnMac(person: string | null, taskId: string, cmd: MacCo
         jobsOf(key, macId).delete(id);
         const j = job;
         if (j.away) clearTimeout(j.away);
-        resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: shownOf(conn), error: `No result after ${Math.round(timeoutMs / 1000)} s${j.away ? ' (the computer was offline)' : ''}.` });
+        resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: shownOf(live ?? conn), error: `No result after ${Math.round(timeoutMs / 1000)} s${j.away ? ' (the computer was offline)' : ''}.` });
       }, timeoutMs + 15_000);
-      const job: Job = { resolve, timer, away: null, msg, started, timeoutMs, sentTo: conn.agent };
+      const job: Job = { resolve, timer, away: null, msg, started, timeoutMs, sentTo: open ? live.agent : null };
       jobsOf(key, macId).set(id, job);
-      conn.ws.send(JSON.stringify({ ...msg, timeoutMs }));
+      if (open) live.ws.send(JSON.stringify({ ...msg, timeoutMs }));
+      else armAway(jobKey(key, macId), id, job);
     });
     r = refused ? { exitCode: null, output: '', ms: 0, mac: shownOf(conn), error: refused } : await send(grant);
     // The Mac does not know the grant the server sent (it dropped its grants: a new pairing, a restart before it kept
@@ -1984,6 +1991,7 @@ export class MacProc extends EventEmitter {
     for (const [m, cb] of q) this.send(m, cb);
   }
   private send(m: unknown, cb?: () => void) {
+    if (this.done) return cb?.();
     if (this.queue) return void this.queue.push([m, cb]);
     if (!this.ws || this.ws.readyState !== this.ws.OPEN) return cb?.();
     this.ws.send(JSON.stringify(m), () => cb?.());
@@ -1991,6 +1999,10 @@ export class MacProc extends EventEmitter {
   kill(signal: NodeJS.Signals = 'SIGTERM'): boolean {
     if (this.done) return false;
     this.killed = true;
+    if (this.queue) {
+      this.finish(null, signal);
+      return true;
+    }
     this.send({ t: 'kill', id: this.id, signal });
     return true;
   }
@@ -1998,6 +2010,9 @@ export class MacProc extends EventEmitter {
   finish(code: number | null, signal: NodeJS.Signals | null, error?: string) {
     if (this.done) return;
     this.done = true;
+    const q = this.queue;
+    this.queue = null;
+    if (q) for (const [, cb] of q) cb?.();
     this.exitCode = code ?? (error ? 1 : null);
     this.signalCode = signal;
     if (error) this.stderr.write(`${error}\n`);
@@ -2048,7 +2063,10 @@ export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
   const p = new MacProc(id, conn.ws);
   conn.procs.set(id, p);
   const started = Date.now();
-  p.once('exit', (code: number | null) => log({ at: started, person: keyOf(person), taskId: o.taskId, command: o.label, mac: shownOf(conn), approvedBy: 'task on the computer', exitCode: code, ms: Date.now() - started }));
+  p.once('exit', (code: number | null) => {
+    conn.procs.delete(id);
+    log({ at: started, person: keyOf(person), taskId: o.taskId, command: o.label, mac: shownOf(conn), approvedBy: 'task on the computer', exitCode: code, ms: Date.now() - started });
+  });
   const msg = { t: 'spawn', id, argv: o.argv, ...(o.kind ? { kind: o.kind } : {}), ...(o.script ? { script: o.script } : {}), ...(o.purpose ? { purpose: o.purpose } : {}), cwd: o.cwd, env: o.env ?? {}, ...jobContext(person, o.taskId) };
   // Mac guard: the grant of this task for this Mac first (asked on the Mac / iPhone when there is none); stdin waits in the meantime.
   // Without a guard on that Mac it starts at once, as before.
@@ -2068,7 +2086,14 @@ export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
         return p.finish(null, null, (e as Error).message);
       }
     }
-    if (conn.ws.readyState !== conn.ws.OPEN) return p.finish(null, null, 'The computer went offline.');
+    if (p.killed) {
+      conn.procs.delete(id);
+      return p.finish(null, null);
+    }
+    if (conn.ws.readyState !== conn.ws.OPEN) {
+      conn.procs.delete(id);
+      return p.finish(null, null, 'The computer went offline.');
+    }
     conn.ws.send(JSON.stringify({ ...msg, ...(grant ? { grant } : {}) }));
     p.release();
   })();
