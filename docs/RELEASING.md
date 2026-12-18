@@ -423,7 +423,7 @@ A run by hand (Actions › Desktop release › Run workflow, `force`) builds eve
   `app.sh`, `app.ps1` in dreamshiftdev/website) reads it live from GitHub's API, so its Beta links follow without a deploy;
 - on `stable` also: the release `desktop` gets the build's files under fixed names (the download links of the website,
   README and SETUP.md 6b2/6b3), its apt index, and `rpm-repodata.tar.gz`, which the website's deploy puts on
-  https://taskdesk.dev/rpm/ (asked for right away with `WEBSITE_DISPATCH_TOKEN`); both point into `vX.Y.Z`. Then
+  https://taskdesk.dev/rpm/ (asked for right away with the release app's token); both point into `vX.Y.Z`. Then
   "Package repositories (apt, dnf)" installs from both on clean Ubuntu and Fedora, updating the previous stable
   build's package. So new downloads and package managers get stable.
 
@@ -486,9 +486,10 @@ checks every 10 minutes) puts it on https://dreamshift.dev under `/rpm/` next to
 and .rpm carry the same files, so an installed package updates with `apt upgrade` / `dnf upgrade`). The job
 "Package repositories (apt, dnf)" then waits for the website and installs from both on clean Ubuntu and Fedora containers,
 updating the previous release's package (`scripts/linux-repo-check.sh live`). GitHub runs the website's 10-minute schedule
-late or skips it for hours, so with the repository secret `WEBSITE_DISPATCH_TOKEN` (a fine-grained token: Contents read
-and write on the website repository only) that job asks the website for its deploy right away and every 10 minutes while
-it waits; without the secret it only waits. When it gave up after 45 minutes: run the website's Deploy workflow by hand,
+late or skips it for hours, so that job asks the website for its deploy right away and every 10 minutes while it waits,
+with the release app's token (the app is installed on every repository of the organization, so it reaches `website`);
+a fork without the app can set the repository secret `WEBSITE_DISPATCH_TOKEN` (a fine-grained token: Contents read and
+write on its website repository only). Without either it only waits. When it gave up after 45 minutes: run the website's Deploy workflow by hand,
 then re-run the failed job.
 
 The key: the armored private key without passphrase is the secret `LINUX_SIGNING_KEY` of the environment
