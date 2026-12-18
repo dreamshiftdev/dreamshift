@@ -16,8 +16,8 @@ export function BrandReveal({ onComplete }: { onComplete: () => void }) {
 
   useEffect(() => {
     if (phase === 'settled') return;
-    const t1 = window.setTimeout(() => setPhase('eclipse'), 750);
-    const t2 = window.setTimeout(() => setPhase('settled'), 1850);
+    const t1 = window.setTimeout(() => setPhase('eclipse'), 1250);
+    const t2 = window.setTimeout(() => setPhase('settled'), 2450);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
@@ -42,6 +42,7 @@ export function BrandReveal({ onComplete }: { onComplete: () => void }) {
       <div className="brand-reveal-stage">
         <div className="brand-reveal-halo" aria-hidden="true" />
         <div className="brand-reveal-marks" aria-hidden="true">
+          <div className="brand-reveal-pulse" />
           <TaskdeskMark tile className="brand-reveal-mark brand-reveal-mark-old" />
           <DreamshiftMark className="brand-reveal-mark brand-reveal-mark-new" />
         </div>
@@ -57,7 +58,7 @@ export function BrandReveal({ onComplete }: { onComplete: () => void }) {
           {tr('Same chats, agents, and settings — a new name and mark.')}
         </p>
         <div className="brand-reveal-actions">
-          <Button variant="primary" kbd="↵" onClick={onComplete} autoFocus={phase === 'settled'}>
+          <Button variant="primary" kbd="↵" onClick={onComplete} disabled={phase !== 'settled'} autoFocus={phase === 'settled'}>
             {tr('Continue to Dreamshift')}
           </Button>
         </div>

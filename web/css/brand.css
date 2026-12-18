@@ -20,9 +20,11 @@
   line-height: 1;
 }
 
-.side-brand .side-logo-ds {
-  width: 18px;
-  height: 18px;
+/* Higher specificity (0,3,0) so it wins over .side-brand .side-logo (sidebar-toggle.css) and aligns optically with Dreamshift and [|] / < >. */
+.side-brand .side-logo.side-logo-ds {
+  width: 15px;
+  height: 15px;
+  transform: translateY(1px);
 }
 
 .tour-brand .brand-wordmark {
@@ -30,7 +32,7 @@
   line-height: 1;
 }
 
-/* Full-window v0.6.0 rebrand reveal: calm eclipse transition from Taskdesk to Dreamshift. */
+/* Full-window v0.6.0 rebrand reveal: 3-beat choreography from Taskdesk into Dreamshift. */
 .brand-reveal {
   position: fixed;
   inset: 0;
@@ -41,7 +43,7 @@
   background: var(--bg);
   color: var(--ink);
   overflow-y: auto;
-  animation: br-in 260ms var(--ease) both;
+  animation: br-in 240ms var(--ease) both;
 }
 
 .brand-reveal-drag {
@@ -65,24 +67,24 @@
   padding: var(--space-6) var(--space-4);
 }
 
-/* Restrained solar corona glow behind the Obsidian Corona mark (official Dreamshift brand palette). */
+/* Solar corona glow behind the Obsidian Corona mark (official Dreamshift brand palette). */
 .brand-reveal-halo {
   position: absolute;
   top: -64px;
   left: 50%;
   width: 360px;
   height: 360px;
-  transform: translateX(-50%) scale(0.72);
+  transform: translateX(-50%) scale(0.68);
   pointer-events: none;
   opacity: 0;
   /* design-lint: allow official Dreamshift corona artwork (#FFC24D / #F56E1E) */
-  background: radial-gradient(circle at 55% 44%, rgba(255, 194, 77, 0.28) 0%, rgba(245, 110, 30, 0.12) 32%, rgba(245, 110, 30, 0) 62%);
-  transition: opacity 900ms cubic-bezier(0.22, 1, 0.36, 1), transform 1100ms cubic-bezier(0.22, 1, 0.36, 1);
+  background: radial-gradient(circle at 55% 44%, rgba(255, 194, 77, 0.34) 0%, rgba(245, 110, 30, 0.14) 34%, rgba(245, 110, 30, 0) 64%);
+  transition: opacity 720ms cubic-bezier(0.16, 1, 0.3, 1), transform 820ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .brand-reveal[data-phase="eclipse"] .brand-reveal-halo {
   opacity: 1;
-  transform: translateX(-50%) scale(1.06);
+  transform: translateX(-50%) scale(1.1);
 }
 
 .brand-reveal[data-phase="settled"] .brand-reveal-halo {
@@ -97,38 +99,65 @@
   margin-bottom: var(--space-6);
 }
 
+/* Brief luminous corona ring sweeping across the mark area during the Beat 2 handoff. */
+.brand-reveal-pulse {
+  position: absolute;
+  inset: -16px;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  /* design-lint: allow official Dreamshift corona artwork (#FFC24D / #F56E1E) */
+  border: 2px solid rgba(245, 138, 38, 0.82);
+  /* design-lint: allow official Dreamshift corona artwork (#FFE68C / #F56E1E) */
+  background: radial-gradient(circle at 58% 45%, rgba(255, 220, 118, 0.44) 0%, rgba(245, 110, 30, 0.18) 46%, rgba(245, 110, 30, 0) 72%);
+  /* design-lint: allow official Dreamshift corona artwork (#FFC24D / #F56E1E) */
+  box-shadow: 0 0 28px rgba(245, 138, 38, 0.42), inset 0 0 18px rgba(255, 224, 128, 0.34);
+}
+
+.brand-reveal[data-phase="eclipse"] .brand-reveal-pulse,
+.brand-reveal[data-phase="settled"] .brand-reveal-pulse {
+  animation: br-corona-pulse 760ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 .brand-reveal-mark {
   position: absolute;
   inset: 0;
   width: 96px;
   height: 96px;
   display: block;
-  transition: opacity 720ms cubic-bezier(0.22, 1, 0.36, 1), transform 820ms cubic-bezier(0.22, 1, 0.36, 1), filter 720ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .brand-reveal-mark-old {
   opacity: 1;
-  transform: scale(1);
+  transform: translateX(0) scale(1) rotate(0deg);
   filter: blur(0);
+  transition:
+    opacity 460ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 520ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 460ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .brand-reveal-mark-new {
   opacity: 0;
-  transform: scale(0.84) translateY(8px);
+  transform: translateX(30px) scale(0.78) rotate(8deg);
   filter: blur(4px);
+  transition:
+    opacity 620ms cubic-bezier(0.16, 1, 0.3, 1) 90ms,
+    transform 700ms cubic-bezier(0.16, 1, 0.3, 1) 90ms,
+    filter 560ms cubic-bezier(0.16, 1, 0.3, 1) 90ms;
 }
 
 .brand-reveal[data-phase="eclipse"] .brand-reveal-mark-old,
 .brand-reveal[data-phase="settled"] .brand-reveal-mark-old {
   opacity: 0;
-  transform: scale(0.76) translateY(-6px);
+  transform: translateX(-28px) scale(0.74) rotate(-8deg);
   filter: blur(5px);
 }
 
 .brand-reveal[data-phase="eclipse"] .brand-reveal-mark-new,
 .brand-reveal[data-phase="settled"] .brand-reveal-mark-new {
   opacity: 1;
-  transform: scale(1) translateY(0);
+  transform: translateX(0) scale(1) rotate(0deg);
   filter: blur(0);
 }
 
@@ -140,7 +169,9 @@
   min-height: 20px;
   opacity: 0;
   transform: translateY(6px);
-  transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1), transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    opacity 480ms cubic-bezier(0.16, 1, 0.3, 1) 140ms,
+    transform 480ms cubic-bezier(0.16, 1, 0.3, 1) 140ms;
 }
 
 .brand-reveal[data-phase="eclipse"] .brand-reveal-kicker,
@@ -164,31 +195,36 @@
   font-size: var(--fs-4xl);
   line-height: 1.1;
   color: var(--ink);
-  transition: opacity 620ms cubic-bezier(0.22, 1, 0.36, 1), transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .brand-reveal-title-old {
   font-weight: 600;
   letter-spacing: -0.02em;
   opacity: 1;
-  transform: translateY(0);
+  transform: translateX(0) translateY(0);
+  transition:
+    opacity 400ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 460ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .brand-reveal-title-new {
   opacity: 0;
-  transform: translateY(10px);
+  transform: translateX(24px);
+  transition:
+    opacity 580ms cubic-bezier(0.16, 1, 0.3, 1) 100ms,
+    transform 640ms cubic-bezier(0.16, 1, 0.3, 1) 100ms;
 }
 
 .brand-reveal[data-phase="eclipse"] .brand-reveal-title-old,
 .brand-reveal[data-phase="settled"] .brand-reveal-title-old {
   opacity: 0;
-  transform: translateY(-8px);
+  transform: translateX(-22px) translateY(-4px);
 }
 
 .brand-reveal[data-phase="eclipse"] .brand-reveal-title-new,
 .brand-reveal[data-phase="settled"] .brand-reveal-title-new {
   opacity: 1;
-  transform: translateY(0);
+  transform: translateX(0);
 }
 
 .brand-reveal-copy {
@@ -200,7 +236,9 @@
   text-wrap: balance;
   opacity: 0;
   transform: translateY(8px);
-  transition: opacity 540ms cubic-bezier(0.22, 1, 0.36, 1) 140ms, transform 540ms cubic-bezier(0.22, 1, 0.36, 1) 140ms;
+  transition:
+    opacity 460ms cubic-bezier(0.16, 1, 0.3, 1) 60ms,
+    transform 460ms cubic-bezier(0.16, 1, 0.3, 1) 60ms;
 }
 
 .brand-reveal[data-phase="settled"] .brand-reveal-copy {
@@ -215,7 +253,9 @@
   opacity: 0;
   transform: translateY(8px);
   pointer-events: none;
-  transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1) 200ms, transform 420ms cubic-bezier(0.22, 1, 0.36, 1) 200ms;
+  transition:
+    opacity 420ms cubic-bezier(0.16, 1, 0.3, 1) 140ms,
+    transform 420ms cubic-bezier(0.16, 1, 0.3, 1) 140ms;
 }
 
 .brand-reveal[data-phase="settled"] .brand-reveal-actions {
@@ -227,6 +267,21 @@
 @keyframes br-in {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+@keyframes br-corona-pulse {
+  0% {
+    opacity: 0;
+    transform: translateX(-12px) scale(0.62);
+  }
+  28% {
+    opacity: 0.95;
+    transform: translateX(0) scale(1.16);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(10px) scale(1.52);
+  }
 }
 
 @media (max-width: 520px) {
@@ -246,6 +301,7 @@
 @media (prefers-reduced-motion: reduce) {
   .brand-reveal,
   .brand-reveal-halo,
+  .brand-reveal-pulse,
   .brand-reveal-mark,
   .brand-reveal-kicker,
   .brand-reveal-title,
@@ -253,5 +309,8 @@
   .brand-reveal-actions {
     animation: none;
     transition: none;
+  }
+  .brand-reveal-pulse {
+    display: none;
   }
 }
