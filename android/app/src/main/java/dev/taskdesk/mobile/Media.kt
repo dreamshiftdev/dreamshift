@@ -1,6 +1,9 @@
 package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.ChatEvent
+import java.io.InputStream
+import okio.Buffer
+import okio.source
 
 /** Images and videos in the chat, like `Media` in ios/Taskdesk/TaskDetailView.swift. Pure, tested. */
 object Media {
@@ -24,6 +27,20 @@ object Media {
 /** The file list a composer appends to a message ("Attached files …"), the same text as web/Attach.tsx. Pure, tested. */
 object Attachments {
     const val MARKER = "Attached files (open them with the Read tool):"
+
+    /** Close the stream after reading up to one byte past the limit. Null means the attachment is too large. */
+    internal fun readUpload(input: InputStream, limit: Long): ByteArray? {
+        val buffer = Buffer()
+        input.source().use { source ->
+            var remaining = limit + 1
+            while (remaining > 0) {
+                val count = source.read(buffer, remaining)
+                if (count == -1L) return buffer.readByteArray()
+                remaining -= count
+            }
+        }
+        return null
+    }
 
     /** An image's number after its path ("/x.png (image #2)", web/imagerefs.ts); not part of the path. */
     private val IMAGE_NUMBER = Regex("""\s+\(image #\d+\)$""")

@@ -25,6 +25,7 @@ import dev.taskdesk.mobile.api.TaskItem
 import dev.taskdesk.mobile.api.TodosPage
 import dev.taskdesk.mobile.push.Push
 import dev.taskdesk.mobile.vault.Passwords
+import java.io.IOException
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -930,11 +931,17 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** Saves one shared or picked file on the Dreamshift; its path goes into the message. */
     private suspend fun upload(api: Api, uri: Uri): String {
         FileNames.serverPath(uri)?.let { return it }
-        val cr = ctx.contentResolver
-        val name = FileNames.of(ctx, uri)
-        val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cr.openInputStream(uri)?.use { it.readBytes() } }
-            ?: throw IllegalStateException(tr("Could not read {name}.", "name" to name))
-        if (bytes.size > MAX_UPLOAD) throw IllegalStateException(tr("{name} is larger than 50 MB.", "name" to name))
+        val (name, bytes) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val name = FileNames.of(ctx, uri)
+            val bytes = try {
+                val input = ctx.contentResolver.openInputStream(uri) ?: throw IOException()
+                Attachments.readUpload(input, MAX_UPLOAD.toLong())
+            } catch (e: Exception) {
+                if (e !is IOException && e !is SecurityException) throw e
+                throw IllegalStateException(tr("Could not read {name}.", "name" to name))
+            } ?: throw IllegalStateException(tr("{name} is larger than 50 MB.", "name" to name))
+            name to bytes
+        }
         return api.upload(bytes, name).path
     }
 
