@@ -440,6 +440,7 @@ export const ES_PAGES: Record<string, string> = {
   "{name}: {pct} % used": "{name}: {pct} % usado",
   "{n} ahead": "{n} por delante",
   "{n} calls · {cost}": "{n} llamadas · {cost}",
+  "{cost} at API prices": "{cost} a precios de API",
   "{n} calls · {ctx} avg · {hits} cache hits": "{n} llamadas · {ctx} de media · {hits} aciertos de caché",
   "{n} changed": "{n} modificados",
   "{n} days": "{n} días",
