@@ -1015,14 +1015,7 @@ struct TaskChat: View {
                 if v == "hint" { voice.showHint(for: 60) } else {
                     voice.begin()
                     voice.started = Date().addingTimeInterval(-7)
-                    for i in 0 ..< 120 {
-                        let x = Double(i)
-                        let a: Double = abs(sin(x * 0.37))
-                        let b: Double = 0.5 + 0.5 * abs(cos(x * 0.11))
-                        // Typed in steps: the one expression timed out the type checker on a busy CI runner.
-                        let level: Double = 0.15 + 0.7 * a * b
-                        voice.push(Float(level))
-                    }
+                    for level in Self.demoVoiceLevels() { voice.push(level) }
                     dictation.state = .recording
                     dictation.level = 0.5
                     switch v {
@@ -2353,6 +2346,15 @@ struct TaskChat: View {
     #if DEBUG
     private static var demoArchived = false
     private static var demoSent = false
+    /// Demo wave for the recording screenshots. Outside the view body: inside it, the sums timed out the type checker on busy CI runners.
+    private static func demoVoiceLevels() -> [Float] {
+        (0 ..< 120).map { (i: Int) -> Float in
+            let x = Double(i)
+            let a: Double = abs(sin(x * 0.37))
+            let b: Double = 0.5 + 0.5 * abs(cos(x * 0.11))
+            return Float(0.15 + 0.7 * a * b)
+        }
+    }
     #endif
 
     /// Send now / Cancel on a queued reply. Cancel hides it at once; a failed call shows the error and the next load brings it back.
