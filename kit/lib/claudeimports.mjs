@@ -42,7 +42,9 @@ const isFile = f => !!fs.statSync(f, { throwIfNoEntry: false })?.isFile()
 export function importTarget(ref, from, home) {
   for (const r of new Set([ref, ref.replace(/[.,;:!?)\]]+$/, '')])) {
     if (!r) continue
-    const p = r.replace(/^~(?=\/)/, home)
+    // path.join, not a string replace of '~' by the home: on Windows the home has backslashes, and the mixed path
+    // broke the dedupe of files already imported (and read oddly in "Contents of ...").
+    const p = r.startsWith('~/') ? path.join(home, r.slice(2)) : r
     const abs = path.isAbsolute(p) ? p : path.resolve(path.dirname(from), p)
     if (isFile(abs)) return abs
   }
