@@ -8492,7 +8492,7 @@ function careFine(t: Task, jobId: string) {
  * scheduled run ("Quiet:" stays in Workflows). One that finds no free moment in REPAIR_WAIT_MS is dropped; the nightly
  * care run sweeps it.
  */
-export function startRepairs(now = Date.now()) {
+export function startRepairs(now = Date.now(), dispatch = send) {
   let queued: ReturnType<typeof queuedRepairs>;
   try {
     queued = queuedRepairs();
@@ -8518,11 +8518,16 @@ export function startRepairs(now = Date.now()) {
       }
       if (running.has(t.id) || t.busy || gating.has(t.id) || scheduledRuns.has(t.id) || t.pending === 'limit' || t.remindAt || isPlacing(t.id) || t.macWait) continue;
       const job = t.workflow?.jobs.find((j) => j.id === f.job);
+      // Only countFailure's automatic pause allows Care to rerun and resume the job.
+      if (job?.paused && job.pauseReason !== 'failures') {
+        setRepair(person, f.id, 'dropped', 'the job is paused pending review');
+        continue;
+      }
       setRepair(person, f.id, 'started');
       activity(t.id, 'schedule', `Care: repairing ${job?.title ?? f.cron ?? 'the schedule'} after a failure`);
       // It ends like a scheduled run (settleTurn): a "Quiet:" end leaves the task in Workflows.
       if (job) scheduledRuns.add(t.id);
-      void send(t.id, careRepairPrompt({ n: ownerName(t), id: f.id, kind: f.kind, text: f.text, cron: job?.cron ?? f.cron, jobId: job?.id, gate: job?.gate, prompt: job?.prompt, paused: !!job?.paused }), 'continue', 'system', undefined, { origin: { kind: 'automation', ...(job?.id ? { jobId: job.id } : {}) } });
+      void dispatch(t.id, careRepairPrompt({ n: ownerName(t), id: f.id, kind: f.kind, text: f.text, cron: job?.cron ?? f.cron, jobId: job?.id, gate: job?.gate, prompt: job?.prompt, paused: !!job?.paused }), 'continue', 'system', undefined, { origin: { kind: 'automation', ...(job?.id ? { jobId: job.id } : {}) } });
     } catch (e) {
       console.error(`care: repair ${f.id}:`, (e as Error).message);
     }
@@ -8556,7 +8561,7 @@ export function countFailure(taskId: string, jobId: string, lastText: string): b
   else careFine(t0, job.id);
   if (r.pause) careFailure(t0, { kind: 'paused', job: job.id, cron: job.cron, text: `Paused after ${r.failures} failed runs in a row: ${lastText.trim().replace(/^failed:\s*/i, '').slice(0, 500)}` });
   if (r.failures === (job.failures ?? 0) && !r.pause) return false;
-  updateTask(taskId, { workflow: { jobs: wf.jobs.map((j) => (j.id === jobId ? { ...j, failures: r.failures, ...(r.pause ? { paused: Date.now() } : {}) } : j)) } });
+  updateTask(taskId, { workflow: { jobs: wf.jobs.map((j) => (j.id === jobId ? { ...j, failures: r.failures, ...(r.pause ? { paused: Date.now(), pauseReason: 'failures' as const } : {}) } : j)) } });
   if (!r.pause) return false;
   activity(taskId, 'schedule', `Paused the schedule ${job.cron}: ${r.failures} failed runs in a row`);
   addEvent(taskId, {

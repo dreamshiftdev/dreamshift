@@ -266,7 +266,7 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
     // reminder itself stays (the task only comes back to Needs input).
     remindThen: null,
     endedJobs: null,
-    ...(jobs?.length ? { workflow: { jobs: jobs.map((j) => (j.paused ? j : { ...j, paused: at })) } } : {}),
+    ...(jobs?.length ? { workflow: { jobs: jobs.map((j) => ({ ...j, paused: j.paused ?? at, pauseReason: 'review' as const })) } } : {}),
     ...(archived ? { status: 'input' as const, pending: 'reply' as const, remindAt: null } : {}),
   });
   // The open to-dos of its done cards go with it to the new owner (a to-do someone else took stays theirs).

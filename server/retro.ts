@@ -242,7 +242,7 @@ export function setNightly(person: string | null, on: boolean): NightlyStatus {
   if (task?.workflow) {
     const ids = new Set(jobs.map((j) => j.id));
     const next = nextCron(RETRO_CRON, Date.now(), personZone(task.owner)) ?? Date.now() + 864e5;
-    updateTask(task.id, { workflow: { jobs: task.workflow.jobs.map((j) => (ids.has(j.id) ? (on ? { ...j, paused: null, failures: 0, nextRunAt: j.nextRunAt > Date.now() ? j.nextRunAt : next } : { ...j, paused: Date.now() }) : j)) } });
+    updateTask(task.id, { workflow: { jobs: task.workflow.jobs.map((j) => (ids.has(j.id) ? (on ? { ...j, paused: null, pauseReason: undefined, failures: 0, nextRunAt: j.nextRunAt > Date.now() ? j.nextRunAt : next } : { ...j, paused: Date.now(), pauseReason: 'manual' }) : j)) } });
   }
   return nightlyStatus(person);
 }
