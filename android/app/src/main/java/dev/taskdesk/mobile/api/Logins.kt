@@ -217,8 +217,3 @@ suspend fun Api.replaceSecret(service: String, name: String, value: String): Pai
 suspend fun Api.switchAccount(a: AccountUsage) {
     call("/api/accounts/switch", "POST", buildMap { put("email", a.email); put("chrome", false); a.id?.let { put("account", it) } }, long = true)
 }
-
-/** Let Dreamshift sign a rejected login in again by itself (a "Claude account re-login" task; shared server only). */
-suspend fun Api.reloginAccount(id: String) {
-    call("/api/accounts/" + java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20") + "/relogin", "POST", emptyMap(), long = true)
-}

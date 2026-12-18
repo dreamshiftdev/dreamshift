@@ -333,7 +333,6 @@
   "Paste the {name} key": "{name}-Schlüssel einfügen",
   "Your own key, kept on the server for your chats only and never shown again.": "Dein eigener Schlüssel, auf dem Server nur für deine Chats aufbewahrt und nie wieder angezeigt.",
   "Kept on the computer for your chats and never shown again.": "Auf dem Computer für deine Chats aufbewahrt und nie wieder angezeigt.",
-  "Dreamshift signs {name} in again by itself; its own chat shows how it goes.": "Dreamshift meldet {name} von selbst erneut an; der eigene Chat dafür zeigt, wie es läuft.",
   "Sign in again": "Erneut anmelden",
   "Switch account": "Konto wechseln",
   "Put an account first for new chats. Chats that wait on a usage limit go on with it.": "Setz ein Konto an die erste Stelle für neue Chats. Chats, die auf ein Nutzungslimit warten, machen damit weiter.",

@@ -2053,10 +2053,6 @@ struct API {
     func setProviderKey(_ id: String, value: String) async throws -> ProviderUsage {
         try JSONDecoder().decode(ProviderUsage.self, from: await send("/api/providers/\(API.pathPart(id))/key", method: "POST", body: ["value": value], timeout: 35))
     }
-    func reloginAccount(_ id: String) async throws {
-        let q = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
-        _ = try await send("/api/accounts/\(q)/relogin", method: "POST", body: [:], timeout: 30)
-    }
     /// One attachment, saved where the agent can read it; the message then names `path`.
     // Logins: read, log in again (the provider's page; it ends on taskdesk://logins), check, replace a key.
     /// The brief of the task that connects one service of the catalog (server/routes/connectors.ts), the web's too.

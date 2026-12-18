@@ -2164,7 +2164,7 @@ private struct ShareChip: View {
 
 
 /// A task's limit row (pending "limit"): the accounts the person may use, to put one first ("Use this account"; the
-/// tasks that wait on a limit go on), and for a login Claude rejected "Sign in again" (Dreamshift's automatic re-login).
+/// tasks that wait on a limit go on), and for a login Claude rejected "Sign in again" (opens the Claude sign-in sheet).
 struct AccountSwitchView: View {
     /// The task waits for an expired login (else for a usage limit): the lede says so.
     let login: Bool
@@ -2177,6 +2177,7 @@ struct AccountSwitchView: View {
     @State private var error: String?
     @State private var note: String?
     @State private var busy: String?
+    @State private var signIn: AccountUsage?
 
     private var shown: [AccountUsage] {
         (accounts ?? []).filter { $0.mayUse ?? true }.sorted { ($0.rank ?? Int.max) < ($1.rank ?? Int.max) }
@@ -2211,7 +2212,7 @@ struct AccountSwitchView: View {
                     ForEach(shown) { a in
                         UsageCard(account: a,
                                   onUse: a.active == true || a.effectiveState == "rejected" || a.effectiveState == "no-token" ? nil : { use(a) },
-                                  onRelogin: a.accountId != nil && (a.effectiveState == "rejected" || a.effectiveState == "no-token") ? { relogin(a) } : nil,
+                                  onRelogin: a.accountId != nil && (a.effectiveState == "rejected" || a.effectiveState == "no-token") ? { signIn = a } : nil,
                                   busy: busy != nil)
                     }
                     // Another agent's account: the task moves there and goes on.
@@ -2232,6 +2233,20 @@ struct AccountSwitchView: View {
             .navigationTitle(login ? tr("Sign in again") : tr("Switch account"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { dismiss() } } }
+            .sheet(item: $signIn, onDismiss: { Task { await load(refresh: false) } }) { a in
+                NavigationStack {
+                    ScrollView {
+                        AddClaudeCard(mode: .again(id: a.id, name: a.title)) { _ in
+                            withAnimation(.snappy) { note = tr("{name} is signed in again.", ["name": a.title]); error = nil }
+                            signIn = nil
+                        }
+                        .padding(16)
+                    }
+                    .background(Palette.bg)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { signIn = nil } } }
+                }
+            }
         }
     }
 
@@ -2280,20 +2295,6 @@ struct AccountSwitchView: View {
                 busy = nil
                 self.error = error.localizedDescription
             }
-        }
-    }
-
-    private func relogin(_ a: AccountUsage) {
-        guard let api = store.api, let id = a.accountId, busy == nil else { return }
-        busy = a.id
-        Task {
-            do {
-                try await api.reloginAccount(id)
-                withAnimation(.snappy) { note = tr("Dreamshift signs {name} in again by itself; its own chat shows how it goes.", ["name": a.title]); error = nil }
-            } catch {
-                self.error = error.localizedDescription
-            }
-            busy = nil
         }
     }
 }

@@ -334,7 +334,6 @@
   "Paste the {name} key": "Collez la clé {name}",
   "Your own key, kept on the server for your chats only and never shown again.": "Votre propre clé, conservée sur le serveur uniquement pour vos discussions et jamais réaffichée.",
   "Kept on the computer for your chats and never shown again.": "Conservée sur l’ordinateur pour vos discussions et jamais réaffichée.",
-  "Dreamshift signs {name} in again by itself; its own chat shows how it goes.": "Dreamshift reconnecte {name} automatiquement ; sa propre discussion indique l’avancement.",
   "Sign in again": "Se reconnecter",
   "Switch account": "Changer de compte",
   "Put an account first for new chats. Chats that wait on a usage limit go on with it.": "Placez un compte en premier pour les nouvelles discussions. Les discussions en attente d’une limite d’utilisation continuent avec lui.",

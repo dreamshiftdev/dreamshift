@@ -11,5 +11,6 @@ providers page, Account Switcher, and in-chat banner show a proactive warning an
 button.
 
 `server/relogin.ts` retains only the read-only target exclusion helpers (`codexReloginTargets`, `blocksReloginProvider`,
-`reloginRunner`) for historical recovery tasks already in a user's store. `POST /api/accounts/:id/relogin` remains on
-the mobile allowlist for older phone clients and returns a clear message pointing to Settings › AI providers.
+`reloginRunner`) for historical recovery tasks already in a user's store. Both phone apps now open the Claude sign-in
+form (`POST /api/accounts/add`) from the Account Switcher; `POST /api/accounts/:id/relogin` remains on the mobile
+allowlist only for older app builds and returns a clear message pointing to Settings › AI providers.
