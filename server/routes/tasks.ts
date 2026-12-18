@@ -1888,8 +1888,16 @@ export function register(router: Router) {
           const pending = stopped ? 'stopped' : PENDINGS.includes(String(body.pending)) ? (body.pending as Task['pending']) : null;
           const remindAt = Number.isFinite(Number(body.remindAt)) && Number(body.remindAt) > Date.now() ? Number(body.remindAt) : null;
           const rawThen = body.remindThen && typeof body.remindThen === 'object' ? (body.remindThen as { reply?: unknown; askId?: unknown }) : null;
+          const askId = typeof rawThen?.askId === 'string' && rawThen.askId ? rawThen.askId : undefined;
+          // Who set the follow-up (fireReminders names them, #3784) is never the request's word: any teammate of a Bot can
+          // call this. The ended reminder's own record when this puts that one back as it was (same reply, card and time:
+          // nobody moves another person's follow-up under their name), the reminder's own when it is still set as asked
+          // (an Undo sent twice, or of something that left it alone), else whoever restores.
+          const same = (r: Task['remindThen'], at?: number | null) => !!r && r.reply === rawThen?.reply && r.askId === askId && at === remindAt;
+          const ended = task.endedRemindThen;
+          const by = same(ended, ended?.at) ? ended?.by : same(task.remindThen, task.remindAt) ? task.remindThen?.by : ctx.person;
           const remindThen = remindAt !== null && rawThen && typeof rawThen.reply === 'string' && rawThen.reply
-            ? { reply: rawThen.reply, ...(typeof rawThen.askId === 'string' && rawThen.askId ? { askId: rawThen.askId } : {}) }
+            ? { reply: rawThen.reply, ...(askId ? { askId } : {}), ...(by ? { by } : {}) }
             : null;
           // The state before the undo, read before updateTask changes the task.
           const was = { status: task.status, remindAt: task.remindAt };

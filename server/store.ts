@@ -211,6 +211,10 @@ export type Task = {
   workflow?: Workflow | null;
   /** Routines ended by End Bot: filled by `archive` (`endJobs: true`) and emptied by Undo (`restore`, `jobs: true`). */
   endedJobs?: WorkflowJob[] | null;
+  /** The follow-up of a reminder that ended without firing (archive, Remove reminder, a reply) and the time it was set
+   *  for (`at`): Undo (`restore`) reads who set it (`by`) from here, never from the request. Gone once `remindThen` is
+   *  set or cleared again. Only the service reads it (publictask.ts). */
+  endedRemindThen?: (NonNullable<Task['remindThen']> & { at: number }) | null;
   /** A Bot (bots.ts, docs/bots.md): this task has a job instead of an end; its workflow's runs are its wake-ups. */
   bot?: Bot | null;
   /** A Bot's work list (worklist.ts): its one-off items with Backlog / In progress / Done. */
@@ -787,6 +791,7 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (!task) return undefined;
   const now = Date.now();
   const wasArchived = task.status === 'archived';
+  const wasRemindAt = task.remindAt;
   const wasArchivedAt = task.archivedAt;
   const wasOwner = task.owner;
   const wasFollowerSource = followerSource(task.bot);
@@ -826,7 +831,11 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if ((task.status !== 'working' || task.busy) && task.judgingStop) delete task.judgingStop;
   if (task.judgingStop === null) delete task.judgingStop;
   // A reminder that ends without firing (removed, a reply, archive) takes its follow-up with it.
-  if (patch.remindAt === null && !('remindThen' in patch)) delete task.remindThen;
+  // Undo may put it back, so it is kept in endedRemindThen until remindThen is next set or cleared.
+  if (patch.remindAt === null && !('remindThen' in patch)) {
+    if (task.remindThen && wasRemindAt) task.endedRemindThen = { ...task.remindThen, at: wasRemindAt };
+    delete task.remindThen;
+  } else if ('remindThen' in patch) delete task.endedRemindThen;
   if (task.status === 'archived') {
     if (!wasArchived) task.archivedAt = now;
   } else delete task.archivedAt;
