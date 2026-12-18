@@ -370,6 +370,9 @@ test('renameDevice: person can rename their own mesh device; removing clears the
   assert.deepEqual(await renameDevice(alice, '2', '  Work MacBook  '), { ok: true, name: 'Work MacBook' });
   assert.equal(customDeviceName(alice, '2'), 'Work MacBook');
   assert.equal(customDeviceName(bob, '2'), null);
+  // A name cut at 80 keeps a whole emoji: half a surrogate is invalid text for the apps.
+  assert.deepEqual(await renameDevice(alice, '2', `${'a'.repeat(79)}📅`), { ok: true, name: 'a'.repeat(79) });
+  assert.equal(customDeviceName(alice, '2'), 'a'.repeat(79));
   assert.equal(await removeDevice(alice, '2'), true);
   assert.equal(customDeviceName(alice, '2'), null, 'removing the device forgets its custom name');
 });
