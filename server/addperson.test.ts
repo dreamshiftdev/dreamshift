@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { checkNewPerson, checkRemove, checkRoleChange, freeId, idFromName, parseAddStatus, removedIds } from './addperson.ts';
+import { checkNewPerson, checkRemove, checkRoleChange, freeId, idFromName, parseAddStatus, removedIds, soloToTeamCommands } from './addperson.ts';
 
 const people = [{ id: 'tim', name: 'Tim' }, { id: 'ana', name: 'Ana' }];
 
@@ -348,4 +348,15 @@ test('add-person.sh: a role change the service writes during step 4 is kept', { 
   assert.match(diff, /would change/, dry.stdout);
   assert.match(diff, /\+\s+"id": "zed-test"/);
   assert.doesNotMatch(diff, /^\s*-\s+"admin": false/m, "kim's demotion stays as the service wrote it");
+});
+
+test('a server for one person: the commands that make it a team server keep its devices (person owner) and its repos', () => {
+  const [first, repos] = soloToTeamCommands({ name: 'Ana Müller', home: '/home/taskdesk' });
+  assert.equal(first, "sudo TASKDESK_OWNER_ID=owner TASKDESK_OWNER_NAME='Ana Müller' WITH_HARDEN=0 /opt/taskdesk-deploy/scripts/server/mesh-first.sh");
+  assert.equal(repos, 'sudo cp -R /home/taskdesk/Source/. /home/td-owner/Source/ && sudo chown -R td-owner:td-owner /home/td-owner/Source');
+  // Nothing of the name reaches the shell but letters, digits, spaces, dots and dashes.
+  const [quoted] = soloToTeamCommands({ name: "O'Brien `echo x`; $(id) \\ \"", home: '/home/taskdesk' });
+  assert.equal(quoted, "sudo TASKDESK_OWNER_ID=owner TASKDESK_OWNER_NAME='OBrien echo x id' WITH_HARDEN=0 /opt/taskdesk-deploy/scripts/server/mesh-first.sh");
+  // No name: mesh-first.sh's own default.
+  assert.equal(soloToTeamCommands({ name: '  ', home: '/x', deployDir: '/srv/d' })[0], 'sudo TASKDESK_OWNER_ID=owner WITH_HARDEN=0 /srv/d/scripts/server/mesh-first.sh');
 });

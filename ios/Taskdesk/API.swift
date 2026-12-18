@@ -1065,6 +1065,7 @@ struct MeCaps: Codable, Equatable {
     var logins: Bool? // website logins from 1Password are set up for this person
     var bots: Bool? // Bots are on for this person (TASKDESK_BOTS)
     var dictation: Bool? // speech to text works here (whisper.cpp or a cloud key); false: no mic anywhere
+    var team: Bool? // Settings › Team: a server's admins, and the one person of a server for one person; nil from an older server
 }
 
 /// One Bot with its stats (`GET /api/bots`, server bots.ts `BotStats`): a task with a job, a level and wake-ups.

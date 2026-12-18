@@ -43,6 +43,9 @@ export type PeopleAdmin = {
   me?: string;
   /** `kind`: what the last root run did; missing on runs from before removals existed (adding). */
   status: { installed: boolean; kind?: 'add' | 'remove'; rid?: string; state?: 'running' | 'done' | 'failed'; step?: 'account' | 'gateway' | 'invite'; id?: string; name?: string; code?: string; message?: string; at?: number };
+  /** A server for one person (no people.json): its person is the only row, and `commands` make it a team server (run
+   *  once over SSH by an admin; server/addperson.ts soloToTeamCommands). Nobody can be added from the app until then. */
+  solo?: { commands: string[] };
 };
 /** What removing a person did at once (server/removeperson.ts); `rid`: the root part to wait for. */
 export type PersonRemoved = { id: string; name: string; rid?: string; stopped: number; paused: number; devices: number; note?: string };

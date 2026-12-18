@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spellLetters } from '../kit/lib/letters.mjs';
-import { meshLogin } from './mesh.ts';
+import { meshLogin, SOLO_USER } from './mesh.ts';
 import { cleanName, nameFree, type PersonId } from './people.ts';
 import { DATA_DIR } from './store.ts';
 import { secretsDir } from './tokenstore.ts';
@@ -219,4 +219,25 @@ export function writeRequest(req: PersonRequest | RemoveRequest): void {
   const tmp = `${REQUEST_FILE}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(req)}\n`, { mode: 0o600 });
   fs.renameSync(tmp, REQUEST_FILE);
+}
+
+/** The way from a server for one person (no people.json) to a team server: the commands an admin runs once over SSH.
+ *  Settings › Team shows them as copy lines on every app (SETUP.md, "From a server for one person"). Pure, tested.
+ *
+ *  1. `mesh-first.sh` with the person id `owner`: the Dreamshift network (set up, or kept as it is), the person as the
+ *     first admin (`add-person.sh owner --admin`, Linux user td-owner), several-people mode and a restart. `owner` is
+ *     the network user of the one person of such a server (SOLO_USER in mesh.ts), so the devices that are in already
+ *     sign in as that admin. At its start the service gives every chat and the settings to them (migrate.ts).
+ *     WITH_HARDEN=0: only this change, no firewall or SSH change on the side.
+ *  2. The repos: the agents ran as the service user (its home `home`) and from now on run as td-owner, who cannot read
+ *     that home. Connectors, keys and sign-ins stay there too; the page says to set them up again. */
+export function soloToTeamCommands(o: { name: string; home: string; deployDir?: string }): string[] {
+  const dir = o.deployDir ?? '/opt/taskdesk-deploy';
+  // The name goes into a shell line: letters, digits, spaces, dots and dashes only, in single quotes.
+  const clean = o.name.normalize('NFC').replace(/[^\p{L}\p{N} .-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 40).trim();
+  const user = `td-${SOLO_USER}`;
+  return [
+    `sudo TASKDESK_OWNER_ID=${SOLO_USER}${clean ? ` TASKDESK_OWNER_NAME='${clean}'` : ''} WITH_HARDEN=0 ${dir}/scripts/server/mesh-first.sh`,
+    `sudo cp -R ${o.home}/Source/. /home/${user}/Source/ && sudo chown -R ${user}:${user} /home/${user}/Source`,
+  ];
 }
