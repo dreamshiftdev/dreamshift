@@ -1134,7 +1134,7 @@ ipcMain.handle('speech:mics', (e, order) => {
 // The Needs you sound (web/sound.ts asks first): none on a Mac whose output device is also an input while the
 // microphone is not granted, since playing it there makes macOS ask for the microphone (soundgate.cjs, #1374).
 ipcMain.handle('sound:allowed', (e) => {
-  if (!fromOurPage(e)) throw new Error('not allowed');
+  if (!fromWizard(e)) throw new Error('not allowed');
   return soundGate.allowed({ micStatus: () => (MAC ? systemPreferences.getMediaAccessStatus('microphone') : 'granted') });
 });
 
