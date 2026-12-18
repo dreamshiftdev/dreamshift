@@ -1304,6 +1304,9 @@ final class Store: ObservableObject {
             notice = msg.isEmpty ? tr("Only the owner can do this.") : msg
         } catch APIError.viewOnly {
             notice = APIError.viewOnly.errorDescription
+        } catch is CancellationError {
+            // The caller went away (its view closed) while the call was under way: nothing failed that the list
+            // should show; the local change was taken back above and the next list load shows the truth.
         } catch {
             self.error = error.localizedDescription
         }
