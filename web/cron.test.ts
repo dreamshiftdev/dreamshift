@@ -84,7 +84,17 @@ test("the next run counts whole minutes, like the Scheduled row", () => {
   assert.equal(nextRunText(now + MIN + 40_000, now), "in 1 min");
   assert.equal(nextRunText(now + 25 * MIN + 50_000, now), "in 25 min");
   assert.equal(nextRunText(now + 59 * MIN + 40_000, now), "in 59 min");
-  assert.match(nextRunText(now + 60 * MIN, now), /^at \d\d:\d\d$/);
+  // Local noon: the time alone is for the same day, in every time zone.
+  const noon = new Date(2026, 0, 5, 12, 0, 0).getTime();
+  assert.match(nextRunText(noon + 60 * MIN, noon), /^at \d\d:\d\d$/);
+});
+
+test("the next run keeps its day when it is on another day, also late in the evening", () => {
+  // Local times: a run tomorrow morning must never read "at 09:00", as if it were today's (already past).
+  const evening = new Date(2026, 0, 5, 23, 0, 0).getTime();
+  const tomorrow = new Date(2026, 0, 6, 9, 0, 0).getTime();
+  assert.doesNotMatch(nextRunText(tomorrow, evening), /^at /);
+  assert.match(nextRunText(tomorrow, evening), /09:00$/);
 });
 
 test("the day of the month is written the language's own way", () => {

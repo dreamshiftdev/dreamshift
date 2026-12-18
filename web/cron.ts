@@ -97,6 +97,7 @@ export function nextRunText(at: number, now = Date.now()) {
   if (left < 3600_000) return t('in {n} min', { n: Math.floor(left / 60_000) });
   const d = new Date(at);
   const time = d.toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit', hour12: false });
-  if (left < 12 * 3600_000) return t('at {time}', { time });
+  // The time alone only for today's run: at 23:00, tomorrow's 09:00 would read as today's (already past).
+  if (d.toDateString() === new Date(now).toDateString()) return t('at {time}', { time });
   return `${d.toLocaleDateString(uiLocale() ?? [], { weekday: 'short', day: 'numeric', month: 'short' })} ${time}`;
 }
