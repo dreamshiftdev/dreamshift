@@ -60,7 +60,7 @@ instead" takes the server's address and the short code shown under the QR code (
   and target go into the preferences, the token into the Keystore file as before; the join key is used for the first start only and never stored. Pairing counts only once the node is up
   and `/api/me` answers; a code that failed is not tried again by the scanner (codes work once, for 30 minutes).
 - `MeshNode.kt`: one state folder per server (hash of the control URL) in the no-backup files; the node starts when
-  the app comes to the front and stops in the background (`ProcessLifecycleOwner` in `TaskdeskApp`), once the requests
+  the app comes to the front and stops in the background (`ProcessLifecycleOwner` in `DreamshiftApp`), once the requests
   on their way are done (`began`/`ended`). Every request that waits for it waits for one shared start (`ensure`). A
   call from the background (a notification's action, the push token) starts it and it stops again after 30 s without
   a call. Requests wait, go out again and carry an Idempotency-Key by the rule of docs/mesh.md "Requests and the

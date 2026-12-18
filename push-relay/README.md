@@ -27,7 +27,7 @@ The website's privacy policy says what it keeps (`privacy.html#push-relay` in th
    - Apple gets `{aps: {alert: "Dreamshift / A chat needs you", mutable-content: 1, badge}, e}`; the notification service
      extension (`ios/TaskdeskNotify`) opens `e` and shows the real text.
    - Google gets a data message `{data: {e}, android: {priority: high, collapse_key, ttl}}`, no `notification` block:
-     Firebase shows nothing by itself, the app (`push/TaskdeskMessaging.kt`) opens `e` and builds the notification.
+     Firebase shows nothing by itself, the app (`push/DreamshiftMessaging.kt`) opens `e` and builds the notification.
      Badge-only pushes are not sent to Android.
 
 Without the phone's key nobody, the relay included, can read a notification or put their own text on the screen.
