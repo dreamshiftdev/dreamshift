@@ -22,6 +22,7 @@ export type DemoState = {
   issues: Obj[];
   issueGroups: Obj[];
   issueLabels: Obj[];
+  removedIssues: Record<string, Obj>;
   /** When a working task comes back with its done card. */
   workUntil: Record<string, number>;
   settings: Obj;
@@ -107,6 +108,7 @@ export function seed(now: number, d: DemoData = data): DemoState {
     issues,
     issueGroups: clone(d.issueGroups),
     issueLabels: clone(d.issueLabels),
+    removedIssues: {},
     workUntil,
     settings: { name: d.person.name, onboardedAt: now - 30 * DAY, use: 'work', keepAwake: false, voice: false, gitSeen: true, bots: false },
     n: 100,
@@ -270,6 +272,75 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
     return ok({ ok: true, ...b });
   }
   if (p[1] === 'issues') {
+    if (p[2] === 'labels' && p.length === 3 && method === 'POST') {
+      const n = String(b.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 30);
+      const was = typeof b.was === 'string' ? s.issueLabels.find((x) => String(x.name).toLowerCase() === b.was.toLowerCase()) : undefined;
+      let l = s.issueLabels.find((x) => String(x.name).toLowerCase() === n.toLowerCase()) ?? was;
+      if (!l) {
+        l = { name: n, color: '#9f7aea' };
+        s.issueLabels.push(l);
+      }
+      if (was && was.name !== n) {
+        for (const i of s.issues) i.labels = ((i.labels as string[]) ?? []).map((x) => (x === was.name ? n : x));
+        if (l === was) was.name = n;
+        else s.issueLabels = s.issueLabels.filter((x) => x !== was);
+      }
+      if (typeof b.color === 'string') l.color = b.color;
+      return ok(l);
+    }
+    if (p[2] === 'labels' && p.length === 4 && method === 'DELETE') {
+      const name = decodeURIComponent(p[3]).toLowerCase();
+      s.issueLabels = s.issueLabels.filter((x) => String(x.name).toLowerCase() !== name);
+      for (const i of s.issues) i.labels = ((i.labels as string[]) ?? []).filter((x) => x.toLowerCase() !== name);
+      return ok();
+    }
+    if (p[2] === 'groups' && p.length === 3 && method === 'POST') {
+      const n = String(b.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+      const same = s.issueGroups.find((x) => String(x.name).toLowerCase() === n.toLowerCase());
+      if (same) return ok(same);
+      const words = n.split(' ');
+      const base = (typeof b.key === 'string' && b.key.trim() ? b.key.trim() : words.length > 1 ? words.map((w) => w.slice(0, 1)).join('').slice(0, 4) : n.slice(0, 3)).toUpperCase();
+      let key = base;
+      let m = 2;
+      while (s.issueGroups.some((x) => x.key === key)) key = `${base}${m++}`;
+      s.n += 1;
+      const g: Obj = { id: `ig${s.n}`, name: n, color: typeof b.color === 'string' ? b.color : '#9f7aea', key, owner: d.person.id, shared: b.shared !== false };
+      s.issueGroups.push(g);
+      return ok(g);
+    }
+    if (p[2] === 'groups' && p.length === 4 && method === 'POST') {
+      const g = s.issueGroups.find((x) => x.id === p[3]);
+      if (!g) return missing('No such group.');
+      if ('name' in b) {
+        const n = String(b.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+        if (n && !s.issueGroups.some((x) => x !== g && String(x.name).toLowerCase() === n.toLowerCase())) g.name = n;
+      }
+      if (typeof b.color === 'string') g.color = b.color;
+      if (typeof b.shared === 'boolean') g.shared = b.shared;
+      if (typeof b.key === 'string') {
+        const k = b.key.trim().toUpperCase();
+        if (k && k !== g.key && !s.issueGroups.some((x) => x.key === k)) {
+          for (const i of s.issues) if (i.group === g.id && typeof i.key === 'string') i.key = `${k}-${i.key.split('-').pop()}`;
+          g.key = k;
+        }
+      }
+      return ok(g);
+    }
+    if (p[2] === 'groups' && p.length === 4 && method === 'DELETE') {
+      s.issueGroups = s.issueGroups.filter((x) => x.id !== p[3]);
+      for (const i of s.issues) if (i.group === p[3]) i.group = null;
+      return ok();
+    }
+    if (p[2] === 'restore' && p.length === 3 && method === 'POST') {
+      const id = String((b.issue as Obj | undefined)?.id ?? b.id ?? '');
+      const i = s.removedIssues[id];
+      if (!i) return missing('No such issue.');
+      delete s.removedIssues[id];
+      if (!s.issueGroups.some((x) => x.id === i.group)) i.group = null;
+      i.updatedAt = now;
+      s.issues.push(i);
+      return ok(i);
+    }
     const f: Obj = { ...b };
     if ('title' in f) {
       f.text = f.title;
@@ -286,6 +357,7 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
     if (!i) return missing('No such issue.');
     if (method === 'DELETE') {
       s.issues = s.issues.filter((x) => x !== i);
+      s.removedIssues[String(i.id)] = i;
       return ok();
     }
     if (f.status === 'done') f.doneAt = now;

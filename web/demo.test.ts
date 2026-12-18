@@ -105,6 +105,32 @@ test('new tasks, archive, later, to-dos and issues change the demo; unknown call
   assert.equal(post(s, '/api/tasks/nope/reply', { text: 'x' }).status, 404);
 });
 
+test('demo To-dos labels, groups, delete and restore follow the server', () => {
+  const s = seed(NOW);
+  const tag = post(s, '/api/issues/labels', { name: 'Release  notes ' }).body as { name: string; color: string };
+  assert.equal(tag.name, 'Release notes');
+  assert.deepEqual(post(s, '/api/issues/labels', { name: 'release notes' }).body, tag);
+  post(s, '/api/issues/labels', { name: 'letters', was: 'post' });
+  assert.ok(s.issues.find((i) => i.id === 'i-CO-9')!.labels.includes('letters'));
+  handle(s, 'DELETE', '/api/issues/labels/in%20person', null, NOW);
+  assert.ok(s.issues.every((i) => !i.labels.includes('in person')));
+
+  const g = post(s, '/api/issues/groups', { name: 'Side  project' }).body as { id: string; name: string; key: string; color: string };
+  assert.equal(g.key, 'SP');
+  assert.equal((post(s, '/api/issues/groups', { name: 'side project' }).body as { id: string }).id, g.id);
+  const edited = post(s, `/api/issues/groups/${g.id}`, { name: 'Side  quests', color: '#123456' }).body as { name: string; color: string };
+  assert.equal(edited.name, 'Side quests');
+  assert.equal(edited.color, '#123456');
+  assert.equal((post(s, '/api/issues/groups', { name: 'Apis' }).body as { key: string }).key, 'API2');
+  handle(s, 'DELETE', '/api/issues/groups/ig2', null, NOW);
+  assert.ok(s.issues.every((i) => i.group !== 'ig2'));
+
+  assert.equal(handle(s, 'DELETE', '/api/issues/i-CO-12', null, NOW).status, 200);
+  assert.ok(s.issues.every((i) => i.id !== 'i-CO-12'));
+  assert.equal(post(s, '/api/issues/restore', { issue: { id: 'i-CO-12' } }).status, 200);
+  assert.ok(s.issues.some((i) => i.id === 'i-CO-12'));
+});
+
 test('the demo’s ways in and out: D, ⇧⌘L (Ctrl on Windows and Linux), and only the app’s own pages', () => {
   assert.equal(DEMO_OPEN_URL, 'taskdesk-demo://open');
   assert.equal(DEMO_LEAVE_URL, 'taskdesk-demo://leave');

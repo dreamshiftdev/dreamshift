@@ -383,7 +383,7 @@ object Demo {
             url.startsWith("/api/voice") || url.startsWith("/api/dictate") -> throw dev.taskdesk.mobile.api.ApiException(400, tr("Voice is off in the demo."))
             p.getOrNull(1) == "todos" && p.getOrNull(2) == "groups" -> {
                 if (method == "DELETE") { s.groups.removeAll { it["id"] == p.getOrNull(3) }; s.todos.filter { it["group"] == p.getOrNull(3) }.forEach { it["group"] = null }; return OK }
-                val g: Obj = mutableMapOf("id" to "g${++s.n}", "name" to (b["name"] as? String).orEmpty(), "color" to "#9f7aea")
+                val g: Obj = mutableMapOf("id" to "g${++s.n}", "name" to (b["name"] as? String).orEmpty(), "color" to "#9f7aea") // i18n-ignore
                 s.groups.add(g)
                 return encode(g)
             }
@@ -410,7 +410,7 @@ object Demo {
                 val n = (b["name"] as? String).orEmpty().replace(Regex("\\s+"), " ").trim().take(30)
                 val was = s.issueLabels.firstOrNull { (it["name"] as? String).equals(b["was"] as? String, true) }
                 val l = s.issueLabels.firstOrNull { (it["name"] as? String).equals(n, true) } ?: was
-                    ?: mutableMapOf<String, Any?>("name" to n, "color" to "#9f7aea").also { s.issueLabels.add(it) }
+                    ?: mutableMapOf<String, Any?>("name" to n, "color" to "#9f7aea").also { s.issueLabels.add(it) } // i18n-ignore
                 if (was != null && was["name"] != n) {
                     for (i in s.issues) i["labels"] = (i["labels"] as? List<*>).orEmpty().map { if (it == was["name"]) n else it }
                     if (l === was) was["name"] = n else s.issueLabels.remove(was)
@@ -428,12 +428,29 @@ object Demo {
                 val n = (b["name"] as? String).orEmpty().replace(Regex("\\s+"), " ").trim().take(40)
                 s.issueGroups.firstOrNull { (it["name"] as? String).equals(n, true) }?.let { return encode(it) }
                 val words = n.split(' ')
-                val base = (if (words.size > 1) words.joinToString("") { it.take(1) }.take(4) else n.take(3)).uppercase()
+                val base = ((b["key"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: if (words.size > 1) words.joinToString("") { it.take(1) }.take(4) else n.take(3)).uppercase()
                 var key = base
                 var m = 2
                 while (s.issueGroups.any { it["key"] == key }) key = "$base${m++}"
-                val g: Obj = mutableMapOf("id" to "ig${++s.n}", "name" to n, "color" to "#9f7aea", "key" to key, "owner" to s.person, "shared" to true)
+                val g: Obj = mutableMapOf("id" to "ig${++s.n}", "name" to n, "color" to ((b["color"] as? String) ?: "#9f7aea"), "key" to key, "owner" to s.person, "shared" to (b["shared"] != false)) // i18n-ignore
                 s.issueGroups.add(g)
+                return encode(g)
+            }
+            url.startsWith("/api/issues/groups/") && method == "POST" -> {
+                val g = s.issueGroups.firstOrNull { it["id"] == p.getOrNull(3) } ?: throw dev.taskdesk.mobile.api.ApiException(404, tr("Not in the demo"))
+                if ("name" in b) {
+                    val n = (b["name"] as? String).orEmpty().replace(Regex("\\s+"), " ").trim().take(40)
+                    if (n.isNotEmpty() && s.issueGroups.none { it !== g && (it["name"] as? String).equals(n, true) }) g["name"] = n
+                }
+                (b["color"] as? String)?.let { g["color"] = it }
+                (b["shared"] as? Boolean)?.let { g["shared"] = it }
+                (b["key"] as? String)?.trim()?.uppercase()?.takeIf { it.isNotEmpty() && it != g["key"] && s.issueGroups.none { x -> x["key"] == it } }?.let { k ->
+                    s.issues.filter { it["group"] == g["id"] }.forEach { i ->
+                        (i["key"] as? String)?.substringAfterLast('-')?.let { num -> i["key"] = "$k-$num" }
+                    }
+                    g["key"] = k
+                }
                 return encode(g)
             }
             url.startsWith("/api/issues/groups/") && method == "DELETE" -> {

@@ -156,10 +156,13 @@ class DemoTest {
         assertTrue("letters" in issues().issues.first { it.id == "i-CO-9" }.labels)
         Demo.handle("/api/issues/labels/in%20person", "DELETE", null)
         assertTrue(issues().issues.none { "in person" in it.labels })
-        // Groups: a key from the name, the same name again is the same group, a removed group leaves its to-dos.
+        // Groups: a key from the name, the same name again is the same group, edit/rename updates it, a removed group leaves its to-dos.
         val g = json.decodeFromString(IssueGroup.serializer(), Demo.handle("/api/issues/groups", "POST", """{"name":"Side  project"}"""))
         assertEquals("SP", g.key)
         assertEquals(g.id, json.decodeFromString(IssueGroup.serializer(), Demo.handle("/api/issues/groups", "POST", """{"name":"side project"}""")).id)
+        val renamed = json.decodeFromString(IssueGroup.serializer(), Demo.handle("/api/issues/groups/${g.id}", "POST", """{"name":"Side  quests","color":"#123456"}"""))
+        assertEquals("Side quests", renamed.name)
+        assertEquals("#123456", renamed.color)
         assertEquals("API2", json.decodeFromString(IssueGroup.serializer(), Demo.handle("/api/issues/groups", "POST", """{"name":"Apis"}""")).key)
         Demo.handle("/api/issues/groups/ig2", "DELETE", null)
         assertTrue(issues().issues.none { it.group == "ig2" })
