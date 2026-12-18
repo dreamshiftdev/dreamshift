@@ -836,5 +836,7 @@ test('a Mac\'s Cua Driver report (hello, stats): its two switches, strict boolea
   assert.deepEqual(mc.cuaThereOf({ accessibility: true, screenRecording: true }), { accessibility: true, screenRecording: true });
   assert.deepEqual(mc.cuaThereOf({ accessibility: true, screenRecording: 'yes' }), { accessibility: true, screenRecording: false });
   assert.equal(mc.cuaThereOf(undefined), undefined, 'not installed there, or a Mac too old to say');
+  assert.equal(mc.cuaThereOf(null), undefined, 'explicitly not installed or computer use off');
+  assert.equal(mc.cuaThereOf([]), undefined, 'arrays are not valid Cua reports');
   assert.equal(mc.cuaThereOf('ready'), undefined);
 });

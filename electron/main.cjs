@@ -625,7 +625,7 @@ ipcMain.handle('cua:install', (e) => {
   if (!cua) return 'unavailable';
   if (cuaInstall?.state === 'running') return 'running';
   cuaInstall = { state: 'running' };
-  cua.check({ request: true }).then(
+  cua.request().then(
     (r) => {
       const ok = r?.did !== 'failed' && !!cuaDriverBin();
       cuaInstall = ok ? { state: 'done' } : { state: 'failed', error: String(r?.error || r?.skipped || 'Cua Driver did not install.').slice(0, 300) };
@@ -642,7 +642,9 @@ ipcMain.handle('cua:grant', (e) => {
   const bin = MAC ? cuaDriverBin() : null;
   if (!bin) return false;
   try {
-    spawn(bin, ['permissions', 'grant'], { detached: true, stdio: 'ignore', env: { ...process.env, ...cuaDriver.TELEMETRY_OFF } }).unref();
+    const child = spawn(bin, ['permissions', 'grant'], { detached: true, stdio: 'ignore', env: { ...process.env, ...cuaDriver.TELEMETRY_OFF } });
+    child.on('error', (err) => console.log('[cua]', err?.message || err));
+    child.unref();
     return true;
   } catch {
     return false;

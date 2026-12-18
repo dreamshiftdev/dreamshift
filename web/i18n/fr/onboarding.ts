@@ -573,7 +573,7 @@ export const FR_ONBOARDING: Record<string, string> = {
   "Opening the permission guide…": "Ouverture du guide des autorisations…",
   "Another installation is running. Try again when it finishes.": "Une autre installation est en cours. Réessayez lorsqu’elle sera terminée.",
   "Could not start the Cua Driver install. Try again.": "Impossible de démarrer l’installation de Cua Driver. Réessayez.",
-  "This Dreamshift app cannot install Cua Driver. The setup chat helps you install it.": "Cette app Dreamshift ne peut pas installer Cua Driver. Le chat de configuration vous aide à l’installer.",
+  "This Dreamshift app cannot install Cua Driver. The setup chat helps you install it.": "Cette application Dreamshift ne peut pas installer Cua Driver. La discussion de configuration vous aide à l’installer.",
   "Could not turn on computer use. Try again.": "Impossible d’activer l’utilisation de l’ordinateur. Réessayez.",
   "Could not open the permission guide. Try again.": "Impossible d’ouvrir le guide des autorisations. Réessayez.",
   "Cua Driver did not install. Check your internet connection and try again.": "Cua Driver ne s’est pas installé. Vérifiez votre connexion Internet et réessayez.",

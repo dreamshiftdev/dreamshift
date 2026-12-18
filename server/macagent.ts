@@ -330,25 +330,36 @@ export function startMacAgent() {
 /** Tests: the channel drops like on a network change (no close frame); the agent reconnects by itself. */
 /** The stats of the live channel (every 60 s); tests send them at once. */
 /** Cua Driver on this Mac for the server's setup checklist (setupitems.ts `serverCuaState`): its two macOS switches.
- *  Only an installed driver is asked (read-only, never prompts; cuaPermissions runs nothing when it is missing), so a
- *  Mac without the person's yes to computer use reports nothing. Not a cap: `cua` there means the computer channel may
- *  start `cua-driver mcp` (Windows and Linux, computercua.ts), which a Mac does through its own service. */
-let cuaLast: { at: number; value: { cua?: { accessibility: boolean; screenRecording: boolean } } } | null = null;
+ *  Runs only after the server tells this channel that computer use is on (`cuaAllowed` in `ready` / `ping`), never
+ *  before the person's yes (#1046: even read-only status attributes app access to Dreamshift). Not a cap: `cua` there
+ *  means the computer channel may start `cua-driver mcp` (Windows and Linux, computercua.ts), which a Mac does through
+ *  its own service. */
+let cuaAllowed = false;
+let cuaLast: { at: number; value: { cua: { accessibility: boolean; screenRecording: boolean } } } | null = null;
 const CUA_EVERY_MS = 5 * 60_000;
-async function cuaHere(): Promise<{ cua?: { accessibility: boolean; screenRecording: boolean } }> {
-  // At most every 5 minutes (the stats go every minute): the checklist may tick a few minutes late, the driver is not
-  // asked each minute. The tour reads it at once through the Mac app (electron/main.cjs 'cua:status').
+const CUA_TIMEOUT_MS = 5_000;
+async function cuaHere(): Promise<{ cua?: { accessibility: boolean; screenRecording: boolean } | null }> {
+  if (!cuaAllowed) return { cua: null };
+  // Once both switches are on, ask at most every 5 minutes (stats go every minute); while missing or off, check each
+  // minute so an install or granted permission ticks the checklist quickly.
   if (cuaLast && Date.now() - cuaLast.at < CUA_EVERY_MS) return cuaLast.value;
-  let value: { cua?: { accessibility: boolean; screenRecording: boolean } } = {};
+  let timedOut = false;
   try {
-    const p = await cuaPermissions();
-    if (p.installed) value = { cua: { accessibility: p.accessibility, screenRecording: p.screenRecording } };
+    const p = await Promise.race([
+      cuaPermissions(),
+      new Promise<null>((r) => setTimeout(() => { timedOut = true; r(null); }, CUA_TIMEOUT_MS)),
+    ]);
+    if (timedOut || !p) return {};
+    if (p.installed) {
+      const value = { cua: { accessibility: p.accessibility, screenRecording: p.screenRecording } };
+      cuaLast = p.accessibility && p.screenRecording ? { at: Date.now(), value } : null;
+      return value;
+    }
   } catch {
     // reported as not there
   }
-  // Only an installed driver's answer is kept: a missing one costs nothing to look for, and its install shows at once.
-  cuaLast = value.cua ? { at: Date.now(), value } : null;
-  return value;
+  cuaLast = null;
+  return { cua: null };
 }
 
 let sendStats: () => Promise<void> = async () => {};
@@ -414,6 +425,8 @@ export async function macBrowserOp(m: { op?: unknown; site?: unknown; on?: unkno
 
 function connect(server: string) {
   connectedServer = server;
+  cuaAllowed = false;
+  cuaLast = null;
   status.state = 'connecting';
   // A server on the Dreamshift network: through the Mac app's proxy, with its secret (linkedserver.ts meshHeaders).
   const sock = new WebSocket(channelUrl(server), { headers: { 'x-taskdesk': '1', ...meshHeaders(server) }, handshakeTimeout: 15_000, maxPayload: 4 * 1024 * 1024 });
@@ -440,7 +453,7 @@ function connect(server: string) {
     status.error = null;
     // caps "spawn": this Mac runs whole task sessions for the server (procs below). "logins-bind": the logins helper
     // here is the signed bundle (asked first, at most 3 s).
-    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => cuaHere()).then((cua) => send({ t: 'hello', ...cua, host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), label: displayNameHere(), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: capsHere(), guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine(), claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }));
+    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), label: displayNameHere(), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: capsHere(), guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine(), claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }));
     // The stats carry the caps too: a helper replaced while the channel stays (install.sh swaps the signed logins helper
     // without a service restart) changes them, and the server must know (logins-mint: Touch ID for sealed sign-ins).
     sendStats = () => refreshBindIfChanged().then(() => cuaHere()).then((cua) => void send({ t: 'stats', ...cua, ...machine(), caps: capsHere(), channel: computerChannel() ?? 'edge', claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }));
@@ -466,18 +479,29 @@ function connect(server: string) {
       return;
     }
     // The server's ping: answered, so the server hears from this Mac every 25 s, not only with the stats each minute.
-    if (m.t === 'ping') return send({ t: 'pong' });
+    if (m.t === 'ping') {
+      const nextAllowed = (m as { cuaAllowed?: unknown }).cuaAllowed;
+      if (typeof nextAllowed === 'boolean' && nextAllowed !== cuaAllowed) {
+        cuaAllowed = nextAllowed;
+        cuaLast = null;
+        void sendStats();
+      }
+      return send({ t: 'pong' });
+    }
     if (m.t === 'pending') status.state = 'waiting-for-ok';
     else if (m.t === 'ready') {
       status.state = 'connected';
       status.since = Date.now();
+      cuaAllowed = (m as { cuaAllowed?: unknown }).cuaAllowed === true;
+      cuaLast = null;
       console.log(`[mac channel] connected to ${server}`);
       // Results that finished while the channel was down (the server acknowledges each).
       pruneJobs();
       for (const [id, j] of jobs) if (j.state === 'done') send({ t: 'result', id, ...j.result });
       // The agent commands the server may start here (agentready.ts): checked now, the answer goes out at once.
       const named = (m as { agents?: unknown }).agents;
-      if (Array.isArray(named)) void agents.setBins(named).then(() => send({ t: 'stats', ...machine(), channel: computerChannel() ?? 'edge', claude: claudeHere(), ...agentsNow(), ...chromePortHere(server) }), () => {});
+      if (Array.isArray(named)) void agents.setBins(named).then(() => sendStats(), () => {});
+      else if (cuaAllowed) void sendStats();
       // Item vaults (macitemlogins.ts): the phone key from the server, then the sync.
       startItems(sendNow);
     } else if ((m.t === 'run' || m.t === 'action' || m.t === 'passkey' || m.t === 'chrome-install' || m.t === 'chrome-store' || m.t === 'macbrowser') && typeof m.id === 'string') onJob(m as Parameters<typeof onJob>[0]);

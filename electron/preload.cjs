@@ -71,7 +71,7 @@ const calls = {
   permissions: () => ipcRenderer.invoke('permissions:status'),
   askPermission: (kind) => ipcRenderer.invoke('permissions:ask', String(kind)),
   // Cua Driver on this computer for that screen when the service is a server: its state, its install now, its own guide.
-  // On every platform; only a Mac answers (its two switches are macOS privacy permissions), the others answer null.
+  // On every platform; only a Mac answers (its two switches are macOS privacy permissions); non-Macs answer null/false.
   cuaStatus: () => ipcRenderer.invoke('cua:status'),
   cuaInstall: () => ipcRenderer.invoke('cua:install'),
   cuaGrant: () => ipcRenderer.invoke('cua:grant'),

@@ -725,7 +725,8 @@ function markReady(conn: Conn) {
   rememberGuard(key, conn);
   if (g?.on && g.grants) grantSync(person, g.mac, g.grants);
   // `agents`: the commands a task's engine may start there; the computer says in its stats which it has (agentready.ts).
-  conn.ws.send(JSON.stringify({ t: 'ready', person, agents: computerBins() }));
+  // `cuaAllowed`: only after the person's explicit yes to computer use may the Mac probe Cua Driver (#1046).
+  conn.ws.send(JSON.stringify({ t: 'ready', person, agents: computerBins(), cuaAllowed: getSettings(person).features.computerUse === true }));
   guardHello(person, node.id);
   console.log(`[mac] ${conn.host} is connected${person ? ` (${person})` : ''}`);
   macReady(person, node.id);
@@ -749,7 +750,7 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
   ws.on('pong', heard);
   const ping = setInterval(() => {
     if (Date.now() - seen > SILENT_MS) return ws.terminate();
-    send({ t: 'ping' });
+    send({ t: 'ping', cuaAllowed: getSettings(person).features.computerUse === true });
   }, BEAT_MS);
   ws.on('message', (raw) => {
     heard();
@@ -763,7 +764,7 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
     if (m.t === 'hello' || m.t === 'stats') {
       const before = conn.info.caps?.join(',');
       conn.info = { ...conn.info, ...macInfo(m), ...(typeof (m as { memTotalMb?: unknown }).memTotalMb === 'number' ? { statsAt: Date.now() } : {}) };
-      if (m.cua === undefined) delete conn.info.cua; // Cua Driver gone there (or a Mac too old to say)
+      if ('cua' in m && !cuaThereOf(m.cua)) delete conn.info.cua; // explicit null: Cua Driver gone or computer use off
       if (m.t === 'stats') rememberGuard(key, conn);
       // New caps on a live channel (a helper replaced without a service restart, macagent.ts capsHere): the apps read
       // the computer again, and what waits for a cap it now has is asked again (`onMacCaps`; not the ready hooks, which
@@ -1927,7 +1928,7 @@ function macInfo(m: Partial<Record<keyof MacInfo, unknown>>): Partial<MacInfo> {
 /** Cua Driver on a Mac (macagent.ts `cuaHere`): installed, with its two macOS switches. Missing: not installed there, or a
  *  Mac too old to say. */
 export function cuaThereOf(v: unknown): { accessibility: boolean; screenRecording: boolean } | undefined {
-  if (!v || typeof v !== 'object') return undefined;
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
   const o = v as { accessibility?: unknown; screenRecording?: unknown };
   return { accessibility: o.accessibility === true, screenRecording: o.screenRecording === true };
 }

@@ -615,12 +615,20 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     return busy;
   }
 
+  /** Explicit install request (welcome tour): wait for any in-flight check, then run with { request: true }. */
+  async function request() {
+    await busy?.catch(() => {});
+    return check({ request: true });
+  }
+
   // `consentEvery`: while the driver is missing, look this often for the person's yes to computer use (the settings
   // read only, no network beyond it), so a yes installs within that time instead of at the next hourly check. A failed
-  // install waits for the next day as before (checkNow), so a missing admin right never loops.
+  // install waits for the next day as before, so a missing admin right never loops or polls the server.
   let asking = false;
   async function onYes() {
     if (asking || busy || bin()) return false;
+    const state = readState();
+    if (state.failed && !due(state, now())) return false;
     asking = true;
     try {
       if (!(await consent())) return false;
@@ -654,14 +662,13 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
       }
     };
     write({ state: 'running' });
-    // A check already running is not the request's own: wait for it, then run the request.
-    await busy?.catch(() => {});
-    const r = await check({ request: true });
+    const r = await request();
     write({ state: r.did === 'failed' ? 'failed' : 'done', ...(r.error ? { error: r.error } : {}), ...(r.skipped ? { error: r.skipped } : {}), version: r.version ?? null });
   }
 
   return {
     check,
+    request,
     serveRequest,
     onYes,
     /** The driver's path when it is there (and not turned off), else null. */

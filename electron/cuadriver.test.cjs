@@ -552,18 +552,62 @@ test('Linux: nothing is installed', async () => {
   assert.deepEqual(await k.check(), { did: 'nothing' });
 });
 
-test('onYes: a missing driver is checked as soon as the person says yes, never before, never twice at once', async () => {
+test('onYes: a missing driver is checked as soon as the person says yes, never before, never twice at once, and skips during failed backoff', async () => {
   let yes = false;
+  let consentCalls = 0;
   let checks = 0;
   let there = false;
-  const k = c.createKeeper({ platform: 'mac', env: {}, stateFile: path.join(os.tmpdir(), `td-cua-yes-${process.pid}.json`), exists: () => there, consent: async () => yes, skip: async () => { checks++; return 'test: stop here'; }, fetchImpl: async () => assert.fail('no network'), run: async () => assert.fail('nothing runs') });
+  let clock = NOW;
+  const stateFile = path.join(os.tmpdir(), `td-cua-yes-${process.pid}.json`);
+  fs.rmSync(stateFile, { force: true });
+  const k = c.createKeeper({ platform: 'mac', env: {}, stateFile, now: () => clock, exists: () => there, consent: async () => { consentCalls++; return yes; }, skip: async () => { checks++; return 'test: stop here'; }, fetchImpl: async () => assert.fail('no network'), run: async () => assert.fail('nothing runs') });
   assert.equal(await k.onYes(), false, 'no yes: nothing runs');
   assert.equal(checks, 0);
   yes = true;
   const [a, b] = await Promise.all([k.onYes(), k.onYes()]);
   assert.deepEqual([a, b].sort(), [false, true], 'one check at a time');
   assert.equal(checks, 1);
+  // Failed install backoff: onYes does not poll consent() until the next day.
+  fs.writeFileSync(stateFile, JSON.stringify({ checked: clock, failed: true }));
+  const before = consentCalls;
+  assert.equal(await k.onYes(), false, 'failed backoff: skipped without polling consent');
+  assert.equal(consentCalls, before);
+  clock += DAY;
+  assert.equal(await k.onYes(), true, 'next day: checks again');
+  assert.equal(checks, 2);
   there = true;
   assert.equal(await k.onYes(), false, 'installed: nothing to do');
-  assert.equal(checks, 1);
+  assert.equal(checks, 2);
+  fs.rmSync(stateFile, { force: true });
+});
+
+test('request: waits for an in-flight non-request check instead of joining it', async () => {
+  let releaseFirst;
+  const firstInFlight = new Promise((r) => (releaseFirst = r));
+  const w = world();
+  let skipCount = 0;
+  const k = c.createKeeper({
+    platform: 'windows',
+    arch: 'x64',
+    env: w.env,
+    stateFile: path.join(w.dir, 'req.json'),
+    now: () => NOW,
+    exists: () => false,
+    consent: async () => false, // non-request check skips; request() bypasses consent
+    skip: async () => {
+      skipCount++;
+      if (skipCount === 1) await firstInFlight;
+      return null;
+    },
+    fetchImpl: async () => ({ ok: false, status: 503 }),
+    run: async () => ({ code: 1, out: '' }),
+  });
+  const bg = k.check(); // background non-request check
+  const req = k.request(); // explicit tour request arrives while bg is in flight
+  releaseFirst();
+  assert.equal((await bg).skipped, 'no yes to computer use yet');
+  const r = await req;
+  assert.equal(r.did, 'failed', 'request ran its own check after bg finished');
+  assert.match(r.error, /HTTP 503/);
+  assert.equal(skipCount, 2);
 });

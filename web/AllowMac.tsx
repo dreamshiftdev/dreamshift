@@ -146,33 +146,49 @@ export function AllowMac({ only, onServer = false }: { only?: 'computer'; onServ
     setPending(isInstalled ? 'allow' : 'install');
     setActionError(undefined);
     const report = (message: string) => setActionError({ message, installed: isInstalled });
-    let saved = preview;
+    let step: 'save' | 'allow' | 'install' = 'save';
     try {
-      if (!preview) {
-        await api.saveSettings({ features: { computerUse: true } });
-        saved = true;
-      }
-      if (controller.signal.aborted) return;
-      if (isInstalled) {
-        const permissions = await cuaAllow(here);
-        if (!controller.signal.aborted) setCua(permissions);
-      } else if (here) {
+      if (!isInstalled && here) {
+        step = 'install';
         const r = await app()!.cuaInstall!();
         if (controller.signal.aborted) return;
-        if (r === 'running') setInstall({ state: 'running', checks: 0 });
-        else if (r !== 'present') report(tr('This Dreamshift app cannot install Cua Driver. The setup chat helps you install it.'));
-      } else if (!preview) {
-        const status = await api.install(['cua']);
+        if (r !== 'running' && r !== 'present') {
+          report(tr('This Dreamshift app cannot install Cua Driver. The setup chat helps you install it.'));
+          return;
+        }
+        setInstall({ state: r, checks: 0 });
+        if (r === 'present') {
+          const refreshed = await cuaHere();
+          if (!controller.signal.aborted && refreshed) setCua(plain(refreshed));
+        }
+        if (!preview) {
+          step = 'save';
+          await api.saveSettings({ features: { computerUse: true } });
+        }
+      } else {
+        if (!preview) {
+          step = 'save';
+          await api.saveSettings({ features: { computerUse: true } });
+        }
         if (controller.signal.aborted) return;
-        const state = status.items.find((i) => i.id === 'cua')?.state;
-        setInstall({ state, checks: 0 });
-        if (!installing(state) && !installed(state) && state !== 'failed') {
-          report(status.running ? tr('Another installation is running. Try again when it finishes.') : tr('Could not start the Cua Driver install. Try again.'));
+        if (isInstalled) {
+          step = 'allow';
+          const permissions = await cuaAllow(here);
+          if (!controller.signal.aborted) setCua(permissions);
+        } else if (!preview) {
+          step = 'install';
+          const status = await api.install(['cua']);
+          if (controller.signal.aborted) return;
+          const state = status.items.find((i) => i.id === 'cua')?.state;
+          setInstall({ state, checks: 0 });
+          if (!installing(state) && !installed(state) && state !== 'failed') {
+            report(status.running ? tr('Another installation is running. Try again when it finishes.') : tr('Could not start the Cua Driver install. Try again.'));
+          }
         }
       }
     } catch {
       if (!controller.signal.aborted) {
-        report(!saved ? tr('Could not turn on computer use. Try again.') : isInstalled ? tr('Could not open the permission guide. Try again.') : tr('Could not start the Cua Driver install. Try again.'));
+        report(step === 'save' ? tr('Could not turn on computer use. Try again.') : step === 'allow' ? tr('Could not open the permission guide. Try again.') : tr('Could not start the Cua Driver install. Try again.'));
       }
     } finally {
       action.current = null;
