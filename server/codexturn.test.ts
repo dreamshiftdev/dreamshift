@@ -233,9 +233,21 @@ test('appServerThread: a shared sign-in that Codex refuses, or that is gone, fai
   const refused = await collect((await appServerThread(fake('plain', { FAKE_LOGIN: 'refuse' }).spawnChild, { ...opts, auth }).runStreamed('hi')).events);
   assert.match(String(refused.error), /did not take the shared sign-in/);
   assert.ok(!(refused.error instanceof AppServerUnavailable), 'no fallback to a copy');
+  const failed = await collect((await appServerThread(fake('plain', { FAKE_LOGIN: 'fail' }).spawnChild, { ...opts, auth }).runStreamed('hi')).events);
+  assert.match(String(failed.error), /did not take the shared sign-in: token is not valid/, 'taken first, refused after');
+  assert.ok(!(failed.error instanceof AppServerUnavailable));
   const goneAuth = { ...auth, tokens: async () => { throw new Error('The shared Codex sign-in has no valid login'); } };
   const gone2 = await collect((await appServerThread(fake('plain').spawnChild, { ...opts, auth: goneAuth }).runStreamed('hi')).events);
   assert.match(String(gone2.error), /no valid login/);
+});
+
+test('appServerThread: a one-shot only reads (sandbox read-only); a turn has full access', async () => {
+  const one = fake('plain');
+  await collect((await appServerThread(one.spawnChild, { ...opts, sandbox: 'read-only' }).runStreamed('hi')).events);
+  assert.equal(one.sent().find((m) => m.method === 'thread/start' || m.method === 'thread/resume').params.sandbox, 'read-only');
+  const turn = fake('plain');
+  await collect((await appServerThread(turn.spawnChild, opts).runStreamed('hi')).events);
+  assert.equal(turn.sent().find((m) => m.method === 'thread/start' || m.method === 'thread/resume').params.sandbox, 'danger-full-access');
 });
 
 test('appServerThread: without a shared sign-in no external login and a token request is refused', async () => {

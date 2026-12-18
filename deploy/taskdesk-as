@@ -723,7 +723,13 @@ child=("$exe")
 child+=("$@")
 # Codex wants its folder to exist: the person's own process makes it.
 # shellcheck disable=SC2016  # expanded inside the unit, not here
-if [ -n "$account" ] && { [ "$mode" = codex ] || { [ "$mode" = pty ] && [[ $account != antigravity-* ]]; }; }; then
+# A teammate's Codex on a shared sign-in (codex-nocopy): the server hands the owner's tokens over the app-server, so no
+# copy of the owner's auth.json may stay in the shared folder (a copy's refresh token, once used, signs the owner out).
+# The person's own process removes an old copy at each start, before Codex runs; a start with --shared-from (the copy
+# path) keeps it.
+if [ -n "$account" ] && [ "$mode" = codex ] && [[ $account == shared-* ]] && [ -z "$shared_from" ]; then
+  child=(/bin/sh -c '/bin/mkdir -p -m 0700 -- "$CODEX_HOME" && /bin/rm -f -- "$CODEX_HOME/auth.json" && exec "$@"' codex-home "${child[@]}")
+elif [ -n "$account" ] && { [ "$mode" = codex ] || { [ "$mode" = pty ] && [[ $account != antigravity-* ]]; }; }; then
   child=(/bin/sh -c '/bin/mkdir -p -m 0700 -- "$CODEX_HOME" && exec "$@"' codex-home "${child[@]}")
 fi
 # The agent's tools keep the person's git, GitHub, SSH and npm settings: links into the real home, made by the

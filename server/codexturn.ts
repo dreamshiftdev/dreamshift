@@ -286,6 +286,8 @@ export type AppServerTurnOptions = {
   /** A teammate's turn on a shared ChatGPT sign-in (codextokens.ts): Codex gets the owner's access token through its
    *  external sign-in and asks here for a new one; its own home holds no copy of the login. */
   auth?: CodexAuth;
+  /** The thread's sandbox: a turn has full access (the default); a one-shot (the orchestrator) only reads. */
+  sandbox?: 'read-only' | 'danger-full-access';
 };
 
 /** The Codex CLI's process for one turn (or consecutive queued turns on the same thread), started with `app-server --listen stdio://`. */
@@ -441,6 +443,12 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
     pending.clear();
   };
 
+  /** Codex answers `account/login/start` at once; whether it took the token comes after, as `account/login/completed`. */
+  const refusedLogin = (m: Rpc) => {
+    const p = m.params as { success?: unknown; error?: unknown } | undefined;
+    if (m.method === 'account/login/completed' && p?.success === false) throw new Error(`Codex did not take the shared sign-in: ${typeof p.error === 'string' ? p.error : 'no reason given'}`);
+  };
+
   /** Waits for the answer to request `id`, mapping (and handing back) what comes meanwhile. */
   const answer = async function* (id: number, ms: number, before: string): AsyncGenerator<CodexTurnEvent, Rpc> {
     const deadline = Date.now() + ms;
@@ -453,6 +461,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
         void tokenRefreshAnswer(m, opts.auth).then(write);
         continue;
       }
+      if (opts.auth) refusedLogin(m);
       const reply = serverRequestAnswer(m);
       if (reply) {
         write(reply);
@@ -491,7 +500,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
     write({ method: 'initialized' });
     if (opts.auth) {
       // The owner's current token (renewed first when it is about to expire); a failure is the turn's: the sign-in is gone.
-      const tokens = await opts.auth.tokens();
+      const tokens = await opts.auth.tokens(signal);
       const login = yield* answer(request('account/login/start', loginParams(tokens)), 60_000, 'account/login/start');
       if (login.error?.code === -32601) throw new AppServerUnavailable('Codex app-server has no external sign-in');
       if (login.error) throw new Error(`Codex did not take the shared sign-in: ${login.error.message ?? ''}`);
@@ -514,7 +523,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
       ...(opts.model ? { model: opts.model } : {}),
       cwd: opts.cwd,
       approvalPolicy: 'never',
-      sandbox: 'danger-full-access',
+      sandbox: opts.sandbox ?? 'danger-full-access',
       config,
     };
     const resumed = !!opts.threadId;
@@ -583,6 +592,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
           void tokenRefreshAnswer(m, opts.auth).then(write);
           continue;
         }
+        if (opts.auth) refusedLogin(m);
         const reply = serverRequestAnswer(m);
         if (reply) {
           write(reply);

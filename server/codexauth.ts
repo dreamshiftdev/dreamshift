@@ -5,7 +5,7 @@
 /** What Codex's external sign-in takes (`account/login/start` and the answer to its refresh request). */
 export type CodexTokens = { accessToken: string; chatgptAccountId: string; chatgptPlanType: string | null };
 /** A shared sign-in for one turn or call: the current tokens, and new ones when Codex asks. */
-export type CodexAuth = { tokens: () => Promise<CodexTokens>; refresh: () => Promise<CodexTokens> };
+export type CodexAuth = { tokens: (signal?: AbortSignal) => Promise<CodexTokens>; refresh: () => Promise<CodexTokens> };
 
 type Rpc = { id?: number | string; method?: string; params?: unknown };
 

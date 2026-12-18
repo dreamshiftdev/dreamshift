@@ -105,6 +105,10 @@ function wrapperKnows(file: string, mark: string): boolean {
 /** The wrapper on this server knows `--tmp` (an older one refuses it: then every unit keeps a fresh private /tmp). */
 export const wrapperHasTaskTmp = (file = wrapperPath()) => wrapperKnows(file, '--tmp)');
 
+/** The wrapper on this server removes an old copy of a shared Codex sign-in at each start in a teammate's shared folder
+ *  (`(codex-nocopy)`, codextokens.ts); an older one leaves it, so the token broker stays off there. */
+export const wrapperHasCodexNoCopy = (file = wrapperPath()) => wrapperKnows(file, '(codex-nocopy)');
+
 /** The wrapper on this server takes `--env TZ` (#2864; an older one refuses the key: then sessions keep its zone). */
 export const wrapperHasTz = (file = wrapperPath()) => wrapperKnows(file, 'valid_tz');
 

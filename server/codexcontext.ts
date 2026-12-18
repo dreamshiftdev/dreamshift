@@ -97,10 +97,12 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
         const m = JSON.parse(line);
         if (auth && isTokenRefresh(m)) {
           void tokenRefreshAnswer(m, auth).then((a) => !finished && send(a));
+        } else if (auth && m.method === 'account/login/completed' && m.params?.success === false) {
+          finish();
         } else if (m.id === 1 && m.result && auth) {
           // A shared sign-in: Codex takes the owner's token first (account/login/start), then the operation goes on.
           send({ method: 'initialized' });
-          auth.tokens().then((t) => !finished && send({ id: 9, method: 'account/login/start', params: loginParams(t) }), () => finish());
+          auth.tokens(compact).then((t) => !finished && send({ id: 9, method: 'account/login/start', params: loginParams(t) }), () => finish());
         } else if ((m.id === 1 && m.result && !auth) || (m.id === 9 && m.result)) {
           if (m.id === 1) send({ method: 'initialized' });
           if (operation.kind === 'fork') {

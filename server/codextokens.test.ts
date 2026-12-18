@@ -7,26 +7,30 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-codextokens-'));
-const { sharedCodexAuth, ensureNoCopy, copyMade, resetCodexTokens, EXPIRY_MARGIN_MS } = await import('./codextokens.ts');
+const { sharedCodexAuth, resetCodexTokens, EXPIRY_MARGIN_MS } = await import('./codextokens.ts');
 const { tokenRefreshAnswer, isTokenRefresh, loginParams } = await import('./codexauth.ts');
 
 const p = { id: 'codex', kind: 'codex' as const };
 const HOUR = 3_600_000;
 
-function deps(start: { token: string; exp: number | null } | null) {
+function deps(start: { token: string; exp: number | null } | null, o: { fail?: boolean; gate?: Promise<void>; answerWithinMs?: number } = {}) {
   let now = 1_000_000_000_000;
   let file = start;
   const calls = { read: 0, renew: 0 };
+  const state = { fail: !!o.fail };
   return {
     calls,
+    state,
     tick: (ms: number) => (now += ms),
     setFile: (f: typeof file) => (file = f),
     d: {
       now: () => now,
+      answerWithinMs: o.answerWithinMs,
       read: async () => (calls.read++, file ? { accessToken: file.token, chatgptAccountId: 'acct', chatgptPlanType: 'plus', exp: file.exp } : null),
       renew: async () => {
         calls.renew++;
-        if (!file) return false;
+        if (o.gate) await o.gate;
+        if (!file || state.fail) return false;
         file = { token: `${file.token}+`, exp: now + 10 * 24 * HOUR };
         return true;
       },
@@ -55,17 +59,91 @@ test('tokens: a token about to expire is renewed through the owner\'s login firs
   assert.equal(t.calls.renew, 1);
 });
 
-test('refresh: Codex asks for a new token; several requests at once renew the login only once', async () => {
+test('refresh: a newer token in the owner\'s file is the answer at once, without a renewal', async () => {
   resetCodexTokens();
   const t = deps({ token: 'a', exp: 1_000_000_000_000 + 5 * 24 * HOUR });
   const auth = sharedCodexAuth(p, 'alice', t.d);
-  assert.equal((await auth.refresh()).accessToken, 'a+');
-  t.tick(10_000);
-  assert.equal((await auth.refresh()).accessToken, 'a+', 'within a minute: read again, no second renewal');
+  await auth.tokens();
+  t.setFile({ token: 'b', exp: 1_000_000_000_000 + 9 * 24 * HOUR }); // the owner's own Codex renewed it
+  assert.equal((await auth.refresh()).accessToken, 'b');
+  assert.equal(t.calls.renew, 0);
+});
+
+test('refresh: several turns asking at once renew the login once; each gets the new token', async () => {
+  resetCodexTokens();
+  const t = deps({ token: 'a', exp: 1_000_000_000_000 + 5 * 24 * HOUR });
+  const one = sharedCodexAuth(p, 'alice', t.d);
+  const two = sharedCodexAuth(p, 'alice', t.d);
+  await one.tokens();
+  await two.tokens();
+  const [x, y] = await Promise.all([one.refresh(), two.refresh()]);
+  assert.equal(x.accessToken, 'a+');
+  assert.equal(y.accessToken, 'a+');
   assert.equal(t.calls.renew, 1);
-  t.tick(60_000);
-  assert.equal((await auth.refresh()).accessToken, 'a++');
+  t.tick(61_000);
+  assert.equal((await one.refresh()).accessToken, 'a++', 'a minute later the same turn asking again renews again');
   assert.equal(t.calls.renew, 2);
+});
+
+test('refresh: concurrent or back-to-back 401s in one turn both get the renewed token, without renewing twice', async () => {
+  resetCodexTokens();
+  const t = deps({ token: 'a', exp: 1_000_000_000_000 + 5 * 24 * HOUR });
+  const auth = sharedCodexAuth(p, 'alice', t.d);
+  await auth.tokens();
+  const [x, y] = await Promise.all([auth.refresh(), auth.refresh()]);
+  assert.equal(x.accessToken, 'a+');
+  assert.equal(y.accessToken, 'a+');
+  t.tick(200);
+  assert.equal((await auth.refresh()).accessToken, 'a+', 'a second 401 right after gets the same new token');
+  assert.equal(t.calls.renew, 1);
+  t.tick(15_000);
+  await assert.rejects(auth.refresh(), /could not be renewed/, 'later rejection of the new token within 60 s is not silently handed the same token back');
+  assert.equal(t.calls.renew, 1);
+});
+
+test('refresh: a failed renewal is an error, never the token Codex gave back; not tried again within a minute', async () => {
+  resetCodexTokens();
+  const t = deps({ token: 'a', exp: 1_000_000_000_000 + 5 * 24 * HOUR }, { fail: true });
+  const auth = sharedCodexAuth(p, 'alice', t.d);
+  await auth.tokens();
+  await assert.rejects(auth.refresh(), /could not be renewed/);
+  await assert.rejects(auth.refresh(), /could not be renewed/);
+  assert.equal(t.calls.renew, 1, 'a failure counts too: no renewal storm');
+  t.tick(61_000);
+  t.state.fail = false;
+  assert.equal((await auth.refresh()).accessToken, 'a+');
+  assert.equal(t.calls.renew, 2);
+});
+
+test('refresh: a slow renewal answers Codex in time with an error and goes on; the next ask gets its token', async () => {
+  resetCodexTokens();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const t = deps({ token: 'a', exp: 1_000_000_000_000 + 5 * 24 * HOUR }, { gate, answerWithinMs: 20 });
+  const auth = sharedCodexAuth(p, 'alice', t.d);
+  await auth.tokens();
+  await assert.rejects(auth.refresh(), /could not be renewed just now/);
+  release();
+  assert.equal((await auth.refresh()).accessToken, 'a+', 'the renewal went on and the file has the new token');
+  assert.equal(t.calls.renew, 1);
+});
+
+test('tokens: a token due for renewal still goes out when the renewal fails, while ChatGPT takes it', async () => {
+  resetCodexTokens();
+  const t = deps({ token: 'a', exp: 1_000_000_000_000 + EXPIRY_MARGIN_MS - 1 }, { fail: true });
+  assert.equal((await sharedCodexAuth(p, 'alice', t.d).tokens()).accessToken, 'a');
+  resetCodexTokens();
+  t.setFile({ token: 'a', exp: 1_000_000_000_000 + 30_000 });
+  await assert.rejects(sharedCodexAuth(p, 'alice', t.d).tokens(), /could not be renewed/);
+});
+
+test('tokens: a stop ends the wait for a renewal', async () => {
+  resetCodexTokens();
+  const t = deps({ token: 'a', exp: 1_000_000_000_000 + 30_000 }, { gate: new Promise<void>(() => {}) });
+  const stop = new AbortController();
+  const got = sharedCodexAuth(p, 'alice', t.d).tokens(stop.signal);
+  stop.abort();
+  await assert.rejects(got, /stopped/);
 });
 
 test('a login that is gone fails with words for the person, never a token', async () => {
@@ -87,18 +165,4 @@ test('the answer to Codex\'s request and the login params leave out a missing pl
   const auth = { tokens: async () => ({ accessToken: 'x', chatgptAccountId: 'a', chatgptPlanType: null }), refresh: async () => ({ accessToken: 'y', chatgptAccountId: 'a', chatgptPlanType: null }) };
   assert.deepEqual(await tokenRefreshAnswer({ id: 'r', method: 'account/chatgptAuthTokens/refresh' }, auth), { id: 'r', result: { accessToken: 'y', chatgptAccountId: 'a' } });
   assert.deepEqual(loginParams({ accessToken: 'x', chatgptAccountId: 'a', chatgptPlanType: 'pro' }), { type: 'chatgptAuthTokens', accessToken: 'x', chatgptAccountId: 'a', chatgptPlanType: 'pro' });
-});
-
-test('ensureNoCopy: removes an old copy once per folder, again after exec copied it, and refuses when it stays', async () => {
-  resetCodexTokens();
-  const dropped: string[] = [];
-  const drop = async (person: string, folder: string) => (dropped.push(`${person}/${folder}`), true);
-  await ensureNoCopy('bob', 'shared-td-alice', drop);
-  await ensureNoCopy('bob', 'shared-td-alice', drop);
-  assert.deepEqual(dropped, ['bob/shared-td-alice']);
-  copyMade('bob', 'shared-td-alice');
-  await ensureNoCopy('bob', 'shared-td-alice', drop);
-  assert.equal(dropped.length, 2);
-  await assert.rejects(ensureNoCopy('bob', 'shared-td-carol', async () => false), /old copy/);
-  await assert.rejects(ensureNoCopy('bob', 'shared-td-carol', async () => false), /old copy/, 'not remembered as clean');
 });

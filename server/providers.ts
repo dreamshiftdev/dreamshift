@@ -990,15 +990,6 @@ export async function readCodexTokens(person: string, account?: string): Promise
   }
 }
 
-/** Removes a copy of a shared Codex sign-in from `person`'s folder `folder` (`~/.codex-accounts/<folder>/auth.json`,
- *  as them). The token broker runs a teammate's Codex there without a copy: an old copy could renew the owner's
- *  single-use refresh token (codextokens.ts). True when no copy is left. */
-export async function dropCodexCopy(person: string, folder: string): Promise<boolean> {
-  if (!perPerson() || !/^shared-/.test(folder)) return false;
-  const r = await cliRun('pty', null, ['-c', 'rm -f -- "$CODEX_HOME/auth.json" && test ! -e "$CODEX_HOME/auth.json" && echo dropped'], person, 10_000, undefined, folder);
-  return r.ok && /dropped/.test(r.out);
-}
-
 /** Has Codex renew the person's own ChatGPT login now (`account/read` with `refreshToken`: Codex's normal refresh-token
  *  flow, written to that login's auth.json). True when Codex answered with an account. codexfresh.ts calls it. */
 export async function renewCodexLogin(person: string | null | undefined, account?: string): Promise<boolean> {

@@ -10,7 +10,7 @@
 // holder of the refresh token. Only `codex exec` (the fallback transport) still runs on a copy; codexfresh.ts keeps
 // that copy young.
 import type { Provider } from './providers.ts';
-import { accountOf, dropCodexCopy, readCodexTokens } from './providers.ts';
+import { accountOf, readCodexTokens } from './providers.ts';
 import { personOf, renewNow } from './codexfresh.ts';
 export type { CodexAuth, CodexTokens } from './codexauth.ts';
 
@@ -21,58 +21,123 @@ export type TokenDeps = {
   read: (person: string, account?: string) => Promise<Read | null>;
   renew: (p: Pick<Provider, 'id' | 'kind'>, person: string) => Promise<boolean>;
   now: () => number;
+  /** How long Codex's refresh request may wait for an answer (Codex gives up after about 10 s). */
+  answerWithinMs?: number;
 };
 
-/** A token this close to its expiry is renewed before it goes to Codex. */
-export const EXPIRY_MARGIN_MS = 5 * 60_000;
+/** A token this close to its expiry is renewed before it goes to Codex: well before, so Codex rarely has to ask. */
+export const EXPIRY_MARGIN_MS = 30 * 60_000;
 /** A read token is used again for at most this long (the owner's own Codex may renew the file meanwhile). */
 const CACHE_MS = 10 * 60_000;
-/** After a renewal, a refresh request within this time only reads the file again (several turns asking at once). */
-const RENEWED_RECENTLY_MS = 60_000;
+/** After a renewal (that worked or failed), a request within this time only reads the file again (several turns asking
+ *  at once must not renew the same login over and over). */
+const TRIED_RECENTLY_MS = 60_000;
+/** Codex drops its refresh request after about 10 s and ignores a late answer: answer within this, let the renewal go on. */
+export const ANSWER_WITHIN_MS = 8_000;
+/** Two requests in the same turn can both get 401 on the old token and ask for a refresh right after each other; the
+ *  second one within this window gets the token the first just renewed to. */
+const CONCURRENT_401_MS = 10_000;
 
 const cache = new Map<string, { tokens: Read; at: number }>();
-const renewedAt = new Map<string, number>();
+/** The last renewal of each login (`<person>/<provider>`): when it ended and whether it worked. */
+const tried = new Map<string, { at: number; ok: boolean }>();
+const renewing = new Map<string, Promise<boolean>>();
 
 const liveDeps: TokenDeps = { read: readCodexTokens, renew: renewNow, now: Date.now };
 
 function fresh(r: Read | null, now: number): r is Read {
   return !!r && (r.exp === null || r.exp - now > EXPIRY_MARGIN_MS);
 }
+/** Still accepted by ChatGPT (a minute to spare), though due for a renewal. */
+function usable(r: Read | null, now: number): r is Read {
+  return !!r && (r.exp === null || r.exp - now > 60_000);
+}
 
 const strip = (r: Read): CodexTokens => ({ accessToken: r.accessToken, chatgptAccountId: r.chatgptAccountId, chatgptPlanType: r.chatgptPlanType });
 
-/** The shared sign-in of `p` from `person` (the owner) for a teammate's Codex. Never copies a file. */
+const LATE = Symbol('late');
+function within<T>(job: Promise<T>, ms: number, signal?: AbortSignal): Promise<T | typeof LATE> {
+  if (signal?.aborted) return Promise.resolve(LATE);
+  let timer: NodeJS.Timeout | undefined;
+  let onAbort: (() => void) | undefined;
+  const late = new Promise<typeof LATE>((resolve) => {
+    timer = setTimeout(() => resolve(LATE), ms);
+    if (signal) signal.addEventListener('abort', (onAbort = () => resolve(LATE)), { once: true });
+  });
+  return Promise.race([job, late]).finally(() => {
+    clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
+  });
+}
+
+/** The shared sign-in of `p` from `person` (the owner) for a teammate's Codex (one turn or call). Never copies a file. */
 export function sharedCodexAuth(p: Pick<Provider, 'id' | 'kind'>, person: string, deps: TokenDeps = liveDeps): CodexAuth {
   const key = `${person}/${p.id}`;
   const account = accountOf(p as Provider);
-  const signedOut = () => new Error(`The shared ${p.id === 'codex' ? 'Codex' : p.id} sign-in has no valid login: its owner needs to sign in to ChatGPT again.`);
+  const answerWithin = deps.answerWithinMs ?? ANSWER_WITHIN_MS;
+  const name = p.id === 'codex' ? 'Codex' : p.id;
+  const signedOut = () => new Error(`The shared ${name} sign-in has no valid login: its owner needs to sign in to ChatGPT again.`);
+  const notRenewed = () => new Error(`The shared ${name} sign-in could not be renewed just now; Codex can ask again in a moment.`);
+  /** The access token this turn handed to Codex last: a refresh request means Codex no longer takes it. */
+  let given: string | null = null;
+  let refreshed: { to: string; at: number } | null = null;
+  const give = (r: Read) => ((given = r.accessToken), strip(r));
   const read = async (): Promise<Read | null> => {
     const r = await deps.read(person, account);
     if (r) cache.set(key, { tokens: r, at: deps.now() });
     else cache.delete(key);
     return r;
   };
-  const renew = async (): Promise<Read> => {
-    const last = renewedAt.get(key);
-    if (last === undefined || deps.now() - last >= RENEWED_RECENTLY_MS) {
-      if (await deps.renew(p, person)) renewedAt.set(key, deps.now());
-    }
-    const r = await read();
-    if (!fresh(r, deps.now())) throw signedOut();
-    return r;
+  /** One renewal of the owner's login at a time; none again within TRIED_RECENTLY_MS of the last one. Never throws. */
+  const renew = (): Promise<boolean> => {
+    const running = renewing.get(key);
+    if (running) return running;
+    const last = tried.get(key);
+    if (last && deps.now() - last.at < TRIED_RECENTLY_MS) return Promise.resolve(last.ok);
+    const job = Promise.resolve()
+      .then(() => deps.renew(p, person))
+      .catch(() => false)
+      .then((ok) => (tried.set(key, { at: deps.now(), ok }), ok))
+      .finally(() => renewing.delete(key));
+    renewing.set(key, job);
+    return job;
   };
   return {
-    async tokens() {
+    async tokens(signal?: AbortSignal) {
+      if (signal?.aborted) throw new Error('stopped');
       const hit = cache.get(key);
-      if (hit && deps.now() - hit.at < CACHE_MS && fresh(hit.tokens, deps.now())) return strip(hit.tokens);
+      if (hit && deps.now() - hit.at < CACHE_MS && fresh(hit.tokens, deps.now())) return give(hit.tokens);
       const r = await read();
-      if (fresh(r, deps.now())) return strip(r);
+      if (fresh(r, deps.now())) return give(r);
       if (!r) throw signedOut();
-      return strip(await renew());
+      // Due: renew first, but a token that still works goes out when the renewal takes long or fails.
+      const ok = await within(renew(), answerWithin, signal);
+      if (signal?.aborted) throw new Error('stopped');
+      const after = ok === LATE ? r : await read();
+      if (usable(after, deps.now())) return give(after);
+      throw ok === true || !after ? signedOut() : notRenewed();
     },
     async refresh() {
       cache.delete(key);
-      return strip(await renew());
+      // Capture what Codex rejected before any concurrent refresh in this turn updates `given`.
+      const stale = given;
+      // A second in-flight HTTP call in the same turn can get 401 on the old token right after the first refresh won.
+      if (refreshed && refreshed.to === stale && deps.now() - refreshed.at < CONCURRENT_401_MS) {
+        const cur = await read();
+        if (cur && cur.accessToken === refreshed.to && usable(cur, deps.now())) return give(cur);
+      }
+      // The owner's file may hold a newer token already (their own Codex renewed it, or another turn did).
+      const now = await read();
+      if (!now) throw signedOut();
+      if (now.accessToken !== stale && usable(now, deps.now())) return give(now);
+      const ok = await within(renew(), answerWithin);
+      if (ok === LATE) throw notRenewed();
+      const r = await read();
+      if (!r) throw signedOut();
+      // Never the token Codex just gave back: it would only ask again.
+      if (r.accessToken === stale || !usable(r, deps.now())) throw ok && !usable(r, deps.now()) ? signedOut() : notRenewed();
+      refreshed = { to: r.accessToken, at: deps.now() };
+      return give(r);
     },
   };
 }
@@ -83,26 +148,9 @@ export function sharedCodexAuthFrom(p: Pick<Provider, 'id' | 'kind'>, sourceLinu
   return person ? sharedCodexAuth(p, person) : null;
 }
 
-/** Folders already checked for an old copy since the start: `<person>/<folder>`. */
-const noCopy = new Set<string>();
-
-/** Before a brokered Codex runs in `person`'s shared folder: removes an old copy of the sign-in there, once per folder
- *  until a copy is made again (`copyMade`). Throws when the copy cannot be removed: Codex must not run on it. */
-export async function ensureNoCopy(person: string, folder: string, drop: (person: string, folder: string) => Promise<boolean> = dropCodexCopy): Promise<void> {
-  const key = `${person}/${folder}`;
-  if (noCopy.has(key)) return;
-  if (!await drop(person, folder)) throw new Error('Dreamshift could not prepare the shared Codex sign-in (an old copy is still there).');
-  noCopy.add(key);
-}
-
-/** A `codex exec` turn copied the sign-in into the folder again (the fallback transport). */
-export function copyMade(person: string, folder: string) {
-  noCopy.delete(`${person}/${folder}`);
-}
-
 /** Test hook. */
 export function resetCodexTokens() {
   cache.clear();
-  renewedAt.clear();
-  noCopy.clear();
+  tried.clear();
+  renewing.clear();
 }
