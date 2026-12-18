@@ -5,13 +5,13 @@ PackageVersion: 0.4.130
 PackageLocale: en-US
 Publisher: Taskdesk
 PublisherUrl: https://taskdesk.dev/
-PublisherSupportUrl: https://github.com/taskdeskdev/taskdesk/issues
+PublisherSupportUrl: https://github.com/dreamshiftdev/dreamshift/issues
 PrivacyUrl: https://taskdesk.dev/privacy.html
 Author: Taskdesk contributors
 PackageName: Taskdesk
 PackageUrl: https://taskdesk.dev/
 License: MIT
-LicenseUrl: https://github.com/taskdeskdev/taskdesk/blob/master/LICENSE
+LicenseUrl: https://github.com/dreamshiftdev/dreamshift/blob/master/LICENSE
 Copyright: MIT License, Taskdesk contributors
 ShortDescription: Background AI agents (Claude Code, Codex, Gemini) that work until done or need you
 Description: |-
@@ -30,7 +30,7 @@ Tags:
 - mcp
 - open-source
 - self-hosted
-ReleaseNotesUrl: https://github.com/taskdeskdev/taskdesk/releases/tag/desktop-v0.4.130
+ReleaseNotesUrl: https://github.com/dreamshiftdev/dreamshift/releases/tag/desktop-v0.4.130
 Documentations:
 - DocumentLabel: Docs
   DocumentUrl: https://taskdesk.dev/docs/

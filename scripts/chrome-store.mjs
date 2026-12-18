@@ -23,7 +23,7 @@ const argv = process.argv.slice(2)
 const cmd = argv[0]
 const opt = (name) => { const i = argv.indexOf(`--${name}`); return i > 0 ? argv[i + 1] : undefined }
 const dryRun = argv.includes('--dry-run')
-const REPO = process.env.GITHUB_REPOSITORY || 'taskdeskdev/taskdesk'
+const REPO = process.env.GITHUB_REPOSITORY || 'dreamshiftdev/dreamshift'
 const summary = (text) => { if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`) }
 const say = (text) => { console.log(text); summary(text) }
 

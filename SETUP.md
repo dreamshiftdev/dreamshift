@@ -61,7 +61,7 @@ Clone this repo anywhere (for example `~/Source/taskdesk`) and run:
 
 Dreamshift does not run from that clone: the installer makes its own copy in `~/.taskdesk/app` (a clone on the trunk of origin, `scripts/update-mac.sh`) and installs from there, so branches and edits in your clone never change what runs. The launchd job `dev.taskdesk.update` updates the copy every 5 minutes (only merged code; the open app shows "New version ready" top right; an update that restarts the service waits up to 10 min for a moment without a running agent session; log `~/.taskdesk/update.log`). Update now: Dreamshift › Update Now in the menu bar, or `./scripts/update-mac.sh`. Developing Dreamshift itself: `TASKDESK_INSTALL_HERE=1 ./scripts/install.sh` runs your clone instead (live reload; the update job is then off until you run `update-mac.sh` again). `TASKDESK_AUTO_UPDATE=0` keeps the job off.
 
-Forked or cloned it? [Star the original repository](https://github.com/taskdeskdev/taskdesk) to save it to your GitHub stars and help others find Dreamshift.
+Forked or cloned it? [Star the original repository](https://github.com/dreamshiftdev/dreamshift) to save it to your GitHub stars and help others find Dreamshift.
 
 It checks the tools above, builds the UI, starts the background service (launchd job `dev.taskdesk.service`, http://127.0.0.1:5270), installs `~/Applications/Taskdesk.app` and links the `ui-walkthrough` skill to `~/.claude/skills/ui-walkthrough` (with Playwright's Chromium). Read its output: every line with `!` or `✗` is a step for you.
 
@@ -171,7 +171,7 @@ Check: the app shows the same chats as the desktop app.
 
 `android/` holds the native Android app (Kotlin + Jetpack Compose, Android 9 and newer) with everything the iPhone app has: the chat lists, cards, replies, new chats, to-dos, voice, attachments, Bots, connector approvals, website logins, SMS codes, and the server browser's live view (a Browser tab, and the card's "Open server browser" button). It talks to the same phone listener of a Dreamshift server (port 5272, the same token and allowlist) over the Dreamshift network (docs/mesh.md) and gets push through Firebase Cloud Messaging: pair it with the code of Settings › Environments › Add › Add phone.
 
-1. Install the app: Google Play (`dev.dreamshift.mobile`) is coming soon. Until then testers get it through our internal test on Google Play, with updates from the Play Store (ask us in an [issue](https://github.com/taskdeskdev/taskdesk/issues)), or build it yourself ([docs/android.md](docs/android.md)). The phone app needs a Dreamshift server: its phone code (Settings › Environments › Add › Add phone) joins and pairs in one scan.
+1. Install the app: Google Play (`dev.dreamshift.mobile`) is coming soon. Until then testers get it through our internal test on Google Play, with updates from the Play Store (ask us in an [issue](https://github.com/dreamshiftdev/dreamshift/issues)), or build it yourself ([docs/android.md](docs/android.md)). The phone app needs a Dreamshift server: its phone code (Settings › Environments › Add › Add phone) joins and pairs in one scan.
 2. Pair: in the web UI `⇧I` (or `⌘K` → "Connect phone…") shows your phone code as a QR code; the app's pairing screen scans it (or paste the link). Settings › Unpair this phone forgets it again.
 3. Push needs the server's `TASKDESK_SECRET_FCM_KEY` (docs/android.md, "Push"); without it the app works and says that notifications are off.
 
@@ -182,7 +182,7 @@ Check: the app shows the same chats as the desktop app.
 The desktop app also runs on Windows (and Linux, 6b3), as a window on a Dreamshift server: the service itself runs on a
 Mac or a Linux server, not on Windows.
 
-**Install:** download [TaskdeskSetup.exe](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe)
+**Install:** download [TaskdeskSetup.exe](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/TaskdeskSetup.exe)
 and run it. It installs Dreamshift for you alone (no admin) into `%LOCALAPPDATA%\taskdesk`, with a Start menu and a
 desktop shortcut; Apps & features uninstalls it. It is code-signed; while the certificate is still new to
 SmartScreen, it may ask once: More info › Run anyway. The first page asks for your server's invite link (`taskdesk://join?…`, the one its setup gave you; a new one from
@@ -243,8 +243,8 @@ brings its own Node.js; the tour installs Claude Code into your home when it is 
 beta and stable release `vX.Y.Z…` and, under fixed names, on the release `desktop`:
 
 - **AppImage** (recommended, updates itself):
-  [Taskdesk-x86_64.AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage)
-  or [Taskdesk-aarch64.AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-aarch64.AppImage).
+  [Taskdesk-x86_64.AppImage](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Taskdesk-x86_64.AppImage)
+  or [Taskdesk-aarch64.AppImage](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Taskdesk-aarch64.AppImage).
   Put it where it stays (for example `~/Applications`), `chmod +x` it and start it. On its first start it adds itself
   to the app menu (`~/.local/share/applications/taskdesk.desktop`, with the icon and the `taskdesk://` handler) and to
   the sign-in start (`~/.config/autostart/taskdesk.desktop`); both follow the file when you move it. It needs FUSE
@@ -261,8 +261,8 @@ beta and stable release `vX.Y.Z…` and, under fixed names, on the release `desk
   sudo apt update && sudo apt install taskdesk
   ```
 
-  Or download [taskdesk_amd64.deb](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/taskdesk_amd64.deb)
-  ([arm64](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/taskdesk_arm64.deb)) and
+  Or download [taskdesk_amd64.deb](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/taskdesk_amd64.deb)
+  ([arm64](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/taskdesk_arm64.deb)) and
   `sudo apt install ./taskdesk_amd64.deb`: the package brings the same two files, so the repository is set up either way.
 - **dnf** (Fedora, RHEL and the like; x86_64 and aarch64):
 
@@ -273,8 +273,8 @@ beta and stable release `vX.Y.Z…` and, under fixed names, on the release `desk
   ```
 
   Or `sudo dnf install ./taskdesk-x86_64.rpm` from
-  [taskdesk-x86_64.rpm](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/taskdesk-x86_64.rpm)
-  ([aarch64](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/taskdesk-aarch64.rpm)), which brings
+  [taskdesk-x86_64.rpm](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/taskdesk-x86_64.rpm)
+  ([aarch64](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/taskdesk-aarch64.rpm)), which brings
   the repository too. openSUSE: `sudo zypper addrepo https://taskdesk.dev/linux/taskdesk.repo`
   after `sudo rpm --import https://taskdesk.dev/linux/taskdesk.asc`.
 
@@ -289,7 +289,7 @@ Connection or ⌘K (on every computer, the Mac too). The app's own service runs 
 (`InRelease`), dnf's `repomd.xml` and every .rpm, and `SHA256SUMS` of each release (`SHA256SUMS.asc`; `gpg --verify
 SHA256SUMS.asc SHA256SUMS` after importing the key). The packages themselves are the files of the stable GitHub release
 `vX.Y.Z`: apt's index sits on the release `desktop` and points into it (a flat repository,
-`https://github.com/taskdeskdev/taskdesk/releases/download/ desktop/`), dnf's repodata is on the website
+`https://github.com/dreamshiftdev/dreamshift/releases/download/ desktop/`), dnf's repodata is on the website
 (`https://taskdesk.dev/rpm/`) and points there too. The repository file the package installs is yours to
 change: an update keeps your version (a conffile, `%config(noreplace)`).
 
@@ -325,8 +325,8 @@ repositories (`createrepo-c` for dnf).
 ## 6b4. macOS app from the download (optional)
 
 Instead of a checkout and `./scripts/install.sh` (sections 1–2), the Mac can take the signed app:
-[Apple silicon](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-arm64.dmg) or
-[Intel](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x64.dmg). Open it and drag Dreamshift into Applications (the app offers to move itself there when started from elsewhere).
+[Apple silicon](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Taskdesk-arm64.dmg) or
+[Intel](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Taskdesk-x64.dmg). Open it and drag Dreamshift into Applications (the app offers to move itself there when started from elsewhere).
 It carries the service and its own Node.js: on the first start it sets up the launchd job `dev.taskdesk.service`
 (macOS only: launchd keeps the service running when the app is closed; data in `~/.taskdesk`, log
 `~/.taskdesk/service.log`) and opens the welcome tour, which asks where agents run and installs what Dreamshift needs when it is missing: Claude Code,
@@ -415,7 +415,7 @@ What is different in server mode:
 Install by hand (**Person:** has root on the server; the agent may run the steps over SSH when the person allows it):
 
 ```bash
-git clone https://github.com/taskdeskdev/taskdesk.git taskdesk && cd taskdesk
+git clone https://github.com/dreamshiftdev/dreamshift.git taskdesk && cd taskdesk
 sudo ./scripts/install-server.sh
 sudo ./scripts/server/mesh-first.sh
 ```

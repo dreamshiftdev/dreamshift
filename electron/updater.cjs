@@ -16,7 +16,7 @@ const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { homeDataDir } = require('./dreamshift-paths.cjs');
 
-const REPO = 'taskdeskdev/taskdesk';
+const REPO = 'dreamshiftdev/dreamshift';
 const TAG = /^desktop-v(\d+)\.(\d+)\.(\d+)$/;
 const EVERY = 5 * 60 * 1000; // a check every 5 min, like the Mac app's update job (scripts/install.sh StartInterval 300)
 // net.fetch waits forever for a connection that is open but never answers (a dropped VPN, a dead proxy), and the

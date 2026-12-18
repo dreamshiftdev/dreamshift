@@ -4,7 +4,7 @@ Thanks for your interest. Bug reports, ideas and pull requests are welcome.
 
 You do not need to write code to help: **an issue is enough.** The Dreamshift team reads every issue and fixes the bugs and builds the ideas we agree on. A pull request is welcome when you (or your agent) can make the change, but never required.
 
-- **Questions and setup help:** [Discussions](https://github.com/taskdeskdev/taskdesk/discussions) or the [Discord server](https://discord.gg/2MFMbFEd).
+- **Questions and setup help:** [Discussions](https://github.com/dreamshiftdev/dreamshift/discussions) or the [Discord server](https://discord.gg/2MFMbFEd).
 - **Bugs and ideas:** open an issue with the templates.
 - **Security issues:** do not open a public issue. See [SECURITY.md](SECURITY.md).
 - **Bigger changes:** open an issue first, so we can agree on the approach before you spend time on it.
@@ -27,7 +27,7 @@ Dreamshift can also send a report privately to the team (Send privately); use th
 You need Node 22.18 or newer and pnpm. With nvm, run `nvm install` before `nvm use`: `.nvmrc` selects major version 22, and `nvm use` on its own can pick an older installed 22.x that is below 22.18. Check `node -v` reports 22.18 or higher. On Windows use WSL: [docs/windows-wsl.md](docs/windows-wsl.md) walks you through it.
 
 ```bash
-git clone https://github.com/taskdeskdev/taskdesk && cd taskdesk
+git clone https://github.com/dreamshiftdev/dreamshift && cd taskdesk
 corepack enable pnpm            # pnpm in the version package.json names
 pnpm install
 pnpm build                      # the web UI into dist/
@@ -38,7 +38,7 @@ On Linux, `pnpm install` builds `node-pty` from source (it ships no Linux build)
 
 Open http://127.0.0.1:5271. The UI, settings and most pages work at once; agents need a model account (a Claude Code login, or another provider in Settings). `/tmp/td-dev` holds all data of this instance: delete it to start fresh. `pnpm typecheck` and `pnpm test` (about a minute) need no Mac and no model login. Some tests call `jq`, `openssl`, `sqlite3`, `cmp` and `ps`, which a minimal install or a container may lack: `sudo apt install jq openssl sqlite3 diffutils procps` or `sudo dnf install jq openssl sqlite diffutils procps-ng`. Run the tests as a normal user, not root: a few check file ownership and fail as root.
 
-Looking for something to start with? Issues labelled [good first issue](https://github.com/taskdeskdev/taskdesk/labels/good%20first%20issue) are small and name the files to look at. Comment on one so nobody else picks it, and ask in the issue when you are stuck.
+Looking for something to start with? Issues labelled [good first issue](https://github.com/dreamshiftdev/dreamshift/labels/good%20first%20issue) are small and name the files to look at. Comment on one so nobody else picks it, and ask in the issue when you are stuck.
 
 ## Develop
 

@@ -14,7 +14,7 @@ import {
 } from './release-lib.mjs'
 import { parseInfo } from './desktop-files.mjs'
 
-export const REPO = process.env.GITHUB_REPOSITORY || 'taskdeskdev/taskdesk'
+export const REPO = process.env.GITHUB_REPOSITORY || 'dreamshiftdev/dreamshift'
 export const BRANCH = process.env.RELEASE_BRANCH || 'master'
 
 /** Validates a branch passed to planBeta/planStable: default BRANCH (master) or a hotfix release/X.Y branch. */

@@ -416,7 +416,7 @@ if (args.includes('--installer')) {
     // The window while Squirrel installs: our pulsing dot instead of Squirrel's own animation (scripts/windows-setup/install-gif.py).
     loadingGif: path.join(root, 'assets', 'windows-install.gif'),
     // Apps & features shows this icon; Squirrel fetches it at install time (an https address, no file).
-    iconUrl: 'https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/assets/Dreamshift.ico',
+    iconUrl: 'https://raw.githubusercontent.com/dreamshiftdev/dreamshift/master/assets/Dreamshift.ico',
     noMsi: true,
     noDelta: true, // every update is the full package: simpler, and no older package needed at build time
   });

@@ -327,7 +327,7 @@ export const notesFromCommits = (subjects) => subjects.length ? subjects.map((s)
 export const thanksLines = (logins) => {
   const people = [...new Set(logins.filter((l) => l && !/\[bot\]$|-bot$/i.test(l)))].sort((a, b) => a.localeCompare(b))
   const thanks = people.length ? `Thanks to everyone who contributed to this release: ${people.map((l) => `@${l}`).join(', ')}.` : ''
-  return [thanks, 'If this release helped you, [star Dreamshift on GitHub](https://github.com/taskdeskdev/taskdesk) so others can find it.'].filter(Boolean).join('\n\n')
+  return [thanks, 'If this release helped you, [star Dreamshift on GitHub](https://github.com/dreamshiftdev/dreamshift) so others can find it.'].filter(Boolean).join('\n\n')
 }
 
 /** Bind the approved text to the exact candidate and keep its machine-read metadata in the publisher. */

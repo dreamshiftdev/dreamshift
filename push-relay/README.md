@@ -7,7 +7,7 @@ Dreamshift server send notifications to the public apps, the iPhone app (TestFli
 (Google Play), without the apps' push keys: Apple's key for the iPhone app's bundle and the service account of the
 Android app's Firebase project stay with the relay.
 
-The website's privacy policy says what it keeps (`privacy.html#push-relay` in the repository taskdeskdev/website, https://dreamshift.dev/privacy.html#push-relay). Change both together.
+The website's privacy policy says what it keeps (`privacy.html#push-relay` in the repository dreamshiftdev/website, https://dreamshift.dev/privacy.html#push-relay). Change both together.
 
 ## End to end encrypted
 

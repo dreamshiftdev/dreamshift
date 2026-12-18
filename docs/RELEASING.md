@@ -1,6 +1,6 @@
 # Versions, releases and the public repository
 
-Dreamshift is developed here, in the public repository (`taskdeskdev/taskdesk`): every change of the maintainers and of contributors is a pull request on this repository, and every commit is public the moment it is pushed. Until December 2026 the maintainers worked in a private repository and exported to this one; that repository is archived and read only (`taskdeskdev/taskdesk-archive`). This repository was called `taskdesk-oss` until then; GitHub sends the old name here. A release (a version tag) needs the owner's OK.
+Dreamshift is developed here, in the public repository (`dreamshiftdev/dreamshift`): every change of the maintainers and of contributors is a pull request on this repository, and every commit is public the moment it is pushed. Until December 2026 the maintainers worked in a private repository and exported to this one; that repository is archived and read only (`taskdeskdev/taskdesk-archive`). This repository was called `taskdesk-oss` until then; GitHub sends the old name here. A release (a version tag) needs the owner's OK.
 
 ## Versions
 
@@ -375,7 +375,7 @@ Releases are verified in five layers so promoting a beta does not depend on one 
 Use a disposable Ubuntu 24.04 VM with systemd for the upgrade check in the release checklist. Install the previous stable service in single-user mode, with automatic updates off so the baseline stays pinned during the test. Use no real Dreamshift data or provider credentials.
 
 ```sh
-sudo git clone https://github.com/taskdeskdev/taskdesk.git /opt/taskdesk-deploy
+sudo git clone https://github.com/dreamshiftdev/dreamshift.git /opt/taskdesk-deploy
 sudo git -C /opt/taskdesk-deploy checkout --detach v0.3.2
 sudo env TASKDESK_AUTO_UPDATE=0 SKIP_DOCKER=1 SKIP_MESH_ENGINE=1 SKIP_TAILSCALE=1 WITH_DICTATION=0 \
   /opt/taskdesk-deploy/scripts/install-server.sh
@@ -420,7 +420,7 @@ A run by hand (Actions › Desktop release › Run workflow, `force`) builds eve
 - on `beta` also: the release `desktop-beta` gets the build's files under the same fixed names (Taskdesk-arm64.dmg,
   Taskdesk-x64.dmg, TaskdeskSetup.exe, the AppImages, .deb, .rpm, SHA256SUMS): the "Beta" download links of the
   website and README. No package repository follows beta: apt and dnf stay on stable. The website (`download.js`,
-  `app.sh`, `app.ps1` in taskdeskdev/website) reads it live from GitHub's API, so its Beta links follow without a deploy;
+  `app.sh`, `app.ps1` in dreamshiftdev/website) reads it live from GitHub's API, so its Beta links follow without a deploy;
 - on `stable` also: the release `desktop` gets the build's files under fixed names (the download links of the website,
   README and SETUP.md 6b2/6b3), its apt index, and `rpm-repodata.tar.gz`, which the website's deploy puts on
   https://taskdesk.dev/rpm/ (asked for right away with `WEBSITE_DISPATCH_TOKEN`); both point into `vX.Y.Z`. Then
@@ -470,7 +470,7 @@ sharp's `.node` and dylibs, `bin/taskdesk-guard` and `bin/taskdesk-logins` (Touc
 `taskdesk-fn` in `Contents/Resources/app/electron`, each with `electron/entitlements.mac.plist`.
 
 **The public docs.** https://dreamshift.dev/docs/ is part of every release, with nothing to run: the website's deploy
-(repository `taskdeskdev/website`, every 10 minutes) builds `/docs/` from the newest stable tag `vX.Y.Z` of this repository
+(repository `dreamshiftdev/website`, every 10 minutes) builds `/docs/` from the newest stable tag `vX.Y.Z` of this repository
 and `/docs/beta/` from the newest beta tag `vX.Y.Z-beta.N` while it is newer than the stable one (`scripts/docs-release.sh`
 there, from `docs/` and `kit/docs/` at the tag). So a doc change goes live with the next beta (beta docs) and the next
 stable release (stable docs), not on merge. Which files are public is `docs-published.txt` in the website repository: a
@@ -481,7 +481,7 @@ site keeps its committed copy.
 apt's index and dnf's `repomd.xml`, all with one GPG key (`scripts/linux-repo.mjs`). apt's flat repository index
 (`InRelease`, `Release`, `Release.gpg`, `Packages`, `Packages.gz`) goes onto the release `desktop`, InRelease last;
 its `Filename:` lines point into the stable release `vX.Y.Z`. dnf's repodata goes there as `rpm-repodata.tar.gz` (every
-package's location has `vX.Y.Z` as its base); the website (repository `taskdeskdev/website`, its deploy
+package's location has `vX.Y.Z` as its base); the website (repository `dreamshiftdev/website`, its deploy
 checks every 10 minutes) puts it on https://dreamshift.dev under `/rpm/` next to the key and the repository files under `/linux/` (`deploy/linux`; the .deb
 and .rpm carry the same files, so an installed package updates with `apt upgrade` / `dnf upgrade`). The job
 "Package repositories (apt, dnf)" then waits for the website and installs from both on clean Ubuntu and Fedora containers,
@@ -512,7 +512,7 @@ leaked, and say so in the release notes.
 4. Microsoft Entra ID › App registrations › New (e.g. `taskdesk-desktop-release`), then its Certificates & secrets ›
    Federated credentials › GitHub Actions: organization and repository of this repo, entity type Environment,
    environment `desktop-release`. No client secret. The subject names the repository by its current name
-   (`repo:taskdeskdev/taskdesk:environment:desktop-release`): after a rename add a credential for the new name.
+   (`repo:dreamshiftdev/dreamshift:environment:desktop-release`): after a rename add a credential for the new name.
 5. On the certificate profile (Access control): role "Artifact Signing Certificate Profile Signer" for that app.
 6. GitHub › Settings › Environments › `desktop-release` › variables (not secrets; none of them is a key):
    `AZURE_CLIENT_ID` (the app's Application ID), `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_SIGNING_ENDPOINT`,

@@ -2288,7 +2288,7 @@ export function App() {
         setBugOffers(r.offers);
         setBugSending(r.sending);
         setBugRows(r.reports);
-        setBugGithub({ repo: r.repo ?? "taskdeskdev/taskdesk", login: r.github ?? null });
+        setBugGithub({ repo: r.repo ?? "dreamshiftdev/dreamshift", login: r.github ?? null });
       })
       .catch(() => setBugRows([]));
   }, []);
@@ -6208,7 +6208,7 @@ export function App() {
         id: "star-taskdesk",
         label: tr("Star Dreamshift on GitHub"),
         group: "Dreamshift",
-        run: () => void window.open("https://github.com/taskdeskdev/taskdesk", "_blank", "noreferrer"),
+        run: () => void window.open("https://github.com/dreamshiftdev/dreamshift", "_blank", "noreferrer"),
       },
       {
         id: "report-bug",

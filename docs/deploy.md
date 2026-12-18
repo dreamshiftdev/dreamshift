@@ -10,7 +10,7 @@ You need:
 
 - A cloud account (DigitalOcean, AWS, Google Cloud, Vultr, Akamai (Linode), ... any provider with Ubuntu 24.04).
 - The Dreamshift desktop app (Mac, Windows or Linux: the downloads in the [README](../README.md), all on the release
-  [desktop](https://github.com/taskdeskdev/taskdesk/releases/tag/desktop)) or the phone app, on the device you open
+  [desktop](https://github.com/dreamshiftdev/dreamshift/releases/tag/desktop)) or the phone app, on the device you open
   Dreamshift on. Connecting to the server from the desktop app also sets that computer up as yours: nothing to install
   or allow on top.
 - A model account for the agents: a Claude subscription (recommended), or Codex, OpenRouter, ... The welcome tour
