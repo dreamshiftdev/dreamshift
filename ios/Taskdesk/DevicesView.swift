@@ -19,7 +19,10 @@ struct DevicesView: View {
     @State private var selected: String?
     @State private var fullMap = false
     @State private var addingServer = false
-    @State private var joinKind: String?
+    /// The one-time code of Add phone / Add computer, shown in a sheet; `devicesAtJoin` ends it when a device joined.
+    @State private var join: JoinCode?
+    @State private var devicesAtJoin = 0
+    @State private var addingDevice = false
     @State private var removingServer: String?
     /// Where new tasks run: the paired computer (GET /api/mac) and the person's placement switches (useMac, macTasks).
     @State private var mac: MacPage?
@@ -66,10 +69,7 @@ struct DevicesView: View {
                         }
                     }
                 }
-                NetworkSections(reload: reloadNetwork, onMesh: { mesh = $0 }, requestedJoin: $joinKind, onJoin: {
-                    // The Add menu is at the top, the code at the end: go to it, or the tap looks like it did nothing.
-                    DispatchQueue.main.async { withAnimation { proxy.scrollTo(NetworkSections.joinAnchor, anchor: .top) } }
-                })
+                NetworkSections(reload: reloadNetwork, onMesh: { mesh = $0 })
             }
             .onChange(of: error) { _, e in if e != nil { withAnimation { proxy.scrollTo("top-error", anchor: .top) } } }
         }
@@ -88,6 +88,16 @@ struct DevicesView: View {
             Text(tr("New chats no longer run there. Add it again any time."))
         }
         .sheet(isPresented: $addingPlace) { addPlaceSheet }
+        .sheet(item: $join) { j in JoinCodeSheet(join: j) { join = nil } }
+        // While the code shows, read the network again: a new device ends the code (it did its job).
+        .task(id: join?.code) {
+            guard join != nil else { return }
+            while !Task.isCancelled, join != nil {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                await loadMesh()
+                if join != nil, (mesh?.devices.count ?? 0) > devicesAtJoin { join = nil }
+            }
+        }
         .sheet(isPresented: $addingServer) {
             NavigationStack { PairView(onClose: { addingServer = false }) }.environmentObject(store)
         }
@@ -131,8 +141,8 @@ struct DevicesView: View {
     private var addMenu: some View {
         Menu {
             if mesh?.on == true {
-                Button(tr("Add phone"), systemImage: "iphone") { joinKind = "phone" }
-                Button(tr("Add computer"), systemImage: "laptopcomputer") { joinKind = "desktop" }
+                Button(tr("Add phone"), systemImage: "iphone") { Task { await addDevice("phone") } }
+                Button(tr("Add computer"), systemImage: "laptopcomputer") { Task { await addDevice("desktop") } }
             }
             Button(tr("Add server"), systemImage: "server.rack") { addingServer = true }
             if admin {
@@ -348,6 +358,19 @@ struct DevicesView: View {
         guard Host.isServer, let api = store.api else { return }
         mac = try? await api.mac()
         if mac?.paired != nil { personal = try? await api.personalSettings() }
+    }
+
+    /// Add phone / Add computer: a one-time code (POST /api/mesh/join) in a sheet; a failure shows at the top.
+    private func addDevice(_ kind: String) async {
+        guard let api = store.api, !addingDevice else { return }
+        addingDevice = true
+        defer { addingDevice = false }
+        do {
+            let r = try await api.meshJoin(kind)
+            devicesAtJoin = mesh?.devices.count ?? 0
+            error = nil
+            join = JoinCode(kind: kind, code: r.code, expires: r.expires)
+        } catch { self.error = error.localizedDescription }
     }
 
     private func loadMesh() async {
