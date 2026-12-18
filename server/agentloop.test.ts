@@ -682,6 +682,14 @@ test('Read does not count a trailing newline as another line', async () => {
   assert.equal(result.text, '     1\ta\n     2\tb');
 });
 
+test('Read cuts a very long line at 2,000 without half an emoji', async () => {
+  const f = path.join(dir, 'long-emoji.txt');
+  fs.writeFileSync(f, `${'a'.repeat(1999)}📅tail\nsecond\n`);
+  const r = await runBuiltin('Read', { file_path: f }, { cwd: dir });
+  assert.equal(r.isError, undefined, r.text);
+  assert.equal(r.text, `     1\t${'a'.repeat(1999)}…\n     2\tsecond`);
+});
+
 test('Read: an empty file says so, and an offset past the end is an error with the line count, not "(empty file)"', async () => {
   const empty = path.join(dir, 'empty.txt');
   fs.writeFileSync(empty, '');
