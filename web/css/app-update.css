@@ -10,4 +10,6 @@
 .mesh-notice { align-items: flex-start; }
 .mesh-notice > :first-child { margin-top: 5px; }
 .app-update .update-text > span.mesh-notice-cmd { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding: 2px 2px 2px 8px; border: 1px solid var(--line); border-radius: var(--radius-xs); background: var(--surface-strong); color: var(--ink); white-space: normal; }
-.mesh-notice-cmd code { flex: 1; min-width: 0; font-size: var(--fs-2xs); overflow-wrap: anywhere; }
+/* The command breaks only after a "/" (<wbr> in App.tsx): a break at its hyphen would read as part of it. */
+.mesh-notice-cmd code { flex: 1; min-width: 0; font-size: var(--fs-2xs); }
+.mesh-notice-cmd code > span { white-space: nowrap; }

@@ -9906,7 +9906,7 @@ export function App() {
             <span>{meshNote.text}</span>
             {meshNote.command && (
               <span className="mesh-notice-cmd">
-                <code className="mono">{meshNote.command}</code>
+                <code className="mono">{meshNote.command.split('/').map((part, i) => <Fragment key={i}>{i ? <>/<wbr /></> : null}<span>{part}</span></Fragment>)}</code>
                 <Button
                   variant="ghost"
                   size="sm"
