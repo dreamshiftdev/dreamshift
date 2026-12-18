@@ -1289,6 +1289,56 @@ export function googlePlanCached(person: string | null | undefined, account?: st
   return c?.plan?.name ?? undefined;
 }
 
+/**
+ * Plain facts about a Codex or Antigravity login file at the moment a turn found it signed out (authevents.ts, the
+ * sign-in log): whether it is there, its size and change time, Codex's `last_refresh`, Antigravity's expiry and whether
+ * a refresh token is present. Never a token value. Runs as the person (shared server) in the account's own home.
+ * Empty when it cannot be read (another place, no person, a shared sign-in).
+ */
+export async function loginFileFacts(p: { id: string; kind: string }, person: string | null | undefined): Promise<Record<string, string | number | boolean | null>> {
+  if (p.kind !== 'codex' && p.kind !== 'antigravity') return {};
+  const account = accountOf(p);
+  const script = `
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const os = require('node:os');
+    const kind = ${JSON.stringify(p.kind)};
+    const file = kind === 'codex'
+      ? path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'auth.json')
+      : path.join(process.env.TASKDESK_AGY_HOME || os.homedir(), '.gemini/antigravity-cli/antigravity-oauth-token');
+    const out = { file: kind === 'codex' ? 'auth.json' : 'antigravity-oauth-token' };
+    try {
+      const st = fs.statSync(file);
+      out.exists = true; out.size = st.size; out.mtime = st.mtimeMs;
+      const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (kind === 'codex') {
+        out.lastRefresh = typeof d.last_refresh === 'string' ? Date.parse(d.last_refresh) || null : null;
+        out.hasRefreshToken = !!(d.tokens && d.tokens.refresh_token);
+        out.apiKey = !!d.OPENAI_API_KEY;
+      } else {
+        const t = d.token && typeof d.token === 'object' ? d.token : d;
+        const exp = t.expiry || t.expiry_date || t.expires_at || t.expiresAt;
+        out.expiry = typeof exp === 'number' ? exp : (typeof exp === 'string' ? Date.parse(exp) || null : null);
+        out.hasRefreshToken = !!(t.refresh_token || t.refreshToken);
+        out.keys = Object.keys(t).sort().join(',');
+      }
+    } catch (e) { out.exists = out.exists || false; out.error = String(e && e.code || e && e.name || 'unreadable'); }
+    process.stdout.write(JSON.stringify(out));
+  `;
+  const r = perPerson()
+    ? await cliRun('pty', null, ['-c', 'exec node -e ' + shq(script)], person, 4000, undefined, account)
+    : p.kind === 'antigravity' && account
+      ? { ok: false, out: '' }
+      : await run(process.execPath, ['-e', script], 4000, p.kind === 'codex' ? codexAccountEnv(account) : undefined);
+  if (!r.ok) return {};
+  try {
+    const facts = JSON.parse(r.out.slice(r.out.indexOf('{'))) as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(facts).filter(([, v]) => v === null || ['string', 'number', 'boolean'].includes(typeof v))) as Record<string, string | number | boolean | null>;
+  } catch {
+    return {};
+  }
+}
+
 export async function googleAccountEmail(person: string | null | undefined, account?: string): Promise<string | undefined> {
   const script = `
     const fs = require('node:fs');

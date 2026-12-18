@@ -7,6 +7,7 @@
 // Multiplayer (server mode with people.json): the accounts are in a registry with owners (serveraccounts.ts), their
 // tokens in the token store (tokenstore.ts); loginFor(person, task) picks one per turn. See the end of this file.
 import { getSettings, saveSettings } from './settings.ts';
+import { recordAuthEvent } from './authevents.ts';
 import { actingPerson, can } from './authz.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -284,6 +285,7 @@ export function serverTokenRejected(account: string | null, person: string | nul
   if (state.rejected[account]) return null;
   const next = markRejected(accounts, state, account, autoSwitchOn());
   srvSave();
+  recordAuthEvent({ provider: 'claude', account, person, kind: 'rejected', reason: 'token refused' });
   console.error(`taskdesk: Claude rejected the token of account ${account} (run claude setup-token again)${next ? `; new sessions use ${srvName(next)}` : ''}`);
   return next ? { email: next.email } : null;
 }
@@ -1107,6 +1109,7 @@ function mpTokenRejected(account: string, person: string | null, confirmed = fal
   regMarkRejected(r, account);
   regSave();
   rejected(a, person);
+  recordAuthEvent({ provider: 'claude', account, person, kind: 'rejected', reason: confirmed ? 'renewal refused' : 'token refused', detail: { full: !!a.full, owner: a.owner ?? null } });
   console.error(`taskdesk: Claude rejected the token of account ${account} (sign it in again in the app)`);
   return null;
 }
@@ -1130,7 +1133,10 @@ export function accountProblemHit(account: string, problem: { reason: string; au
   if (!a) return null;
   if (problem.auth) regMarkRejected(r, account);
   regSave();
-  if (problem.auth && !wasRejected) rejected(a, person);
+  if (problem.auth && !wasRejected) {
+    rejected(a, person);
+    recordAuthEvent({ provider: 'claude', account, person, kind: 'rejected', reason: problem.reason, detail: { full: !!a.full } });
+  }
   const next = accountFor(person);
   console.warn(`taskdesk: account ${account} cannot be used (${problem.reason}); ${next ? `its people's next turns use their next account` : 'no other account'}`);
   return { from: accountName(a), next: next ? accountName(next) : null };

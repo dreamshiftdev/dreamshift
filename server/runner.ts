@@ -83,6 +83,7 @@ import { checkWatches, COMMAND_TIMEOUT_MS, seenConnectors, WATCH_POLL_MS, type C
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, openTurnMcpToken, personHome, requiresMcpToken, restoreMcpToken } from './authz.ts';
 import { openMcpForward } from './mcpforward.ts';
 import { openCodexBroker, type BrokerChild } from './codexbroker.ts';
+import { recordAuthEvent } from './authevents.ts';
 import { afterTurnHandover } from './handover.ts';
 import { taskVaults } from './vaultmcp.ts';
 import { accountProblemHit, accountReadyFor, claudeRoomFor, accountWorked, checkCappedAccounts, claudeConfigured, claudeLogin, hasClaudeAccount, loginFor, placeClaudeToken, sharedLogin, placeGhToken, serverAccountReady, serverLimitHit, serverTokenRejected } from './accounts.ts';
@@ -116,7 +117,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agyStartFailure, agySupportsSteer, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, parseAgyWarning, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
-import { type Provider, KINDS, LOOP_KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
+import { type Provider, KINDS, loginFileFacts, LOOP_KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
 import { blocksReloginProvider, codexReloginTargets, reloginRunner, requestCodexRelogin } from './relogin.ts';
 import { LimitBook, firstLive, replacementsFor, byRoom, cappedUntil, exhaustedUntil, limitMarkOf, limitNote, moveUpTarget, walkOrder, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
 import { autoSwitchOf, looksReady, providersInOrder, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
@@ -3344,6 +3345,35 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
   return { client, metered: l.metered, launch: l };
 }
 
+/** Other turns running right now on the same provider (and account) for the same person: two processes that renew one
+ *  rotating refresh token at once sign each other out, so the sign-in log notes how many there were. */
+function turnsOnSameLogin(task: Task): number {
+  let n = 0;
+  for (const id of running.keys()) {
+    if (id === task.id) continue;
+    const t = getTask(id);
+    if (t && t.provider === task.provider && (t.owner ?? null) === (task.owner ?? null)) n++;
+  }
+  return n;
+}
+
+/** The sign-in log's row for a turn that found Codex, Antigravity or an ACP agent signed out (authevents.ts), with the
+ *  login file's plain facts read in the background (never a token). */
+function noteSignedOut(task: Task, reason: string) {
+  const p = getProvider(task.provider);
+  const kind = p.kind === 'codex' ? 'codex' : p.kind === 'antigravity' ? 'antigravity' : 'acp';
+  const owner = task.owner ?? null;
+  const shared = p.kind === 'codex' ? !!codexAccount(task, p).sharedFrom : false;
+  const place = placeOf(task);
+  const base = { provider: kind, account: p.id, person: owner, kind: 'signed_out', reason, task: task.id, concurrent: turnsOnSameLogin(task) } as const;
+  const detail = { shared, place: isMacPlace(place) ? 'computer' : 'here', incognito: !!task.incognito };
+  if (shared || isMacPlace(place) || task.incognito) return void recordAuthEvent({ ...base, detail });
+  void loginFileFacts(p, owner).then(
+    (facts) => recordAuthEvent({ ...base, detail: { ...detail, ...facts } }),
+    () => recordAuthEvent({ ...base, detail }),
+  );
+}
+
 /** A person's own Codex ChatGPT sign-in ran out: their "Codex re-login" task signs it in again (relogin.ts). Not for an
  *  API key, a sign-in shared from someone else or an incognito task. */
 function codexRelogin(task: Task) {
@@ -5878,6 +5908,7 @@ async function settleTurn(taskId: string, run: Run) {
   // Another provider's sign-in expired (Antigravity, Codex): like a quota hit, the task (also a bot's scheduled run)
   // moves on to the next ready provider, Claude first, instead of stopping with an error until the owner signs in.
   if (!outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && signedOutError(outcome.error)) {
+    noteSignedOut(task, outcome.error!);
     outcome.limit = { text: outcome.error!, resetsAt: null, signedOut: true };
     outcome.error = null;
     codexRelogin(task);

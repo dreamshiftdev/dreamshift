@@ -20,6 +20,7 @@ import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '..
 import { broadcast, createTask, getEvents, getTask, listTasks } from '../store.ts';
 import { avatarState, avatarUrl, setUpload, withAvatars } from '../avatars.ts';
 import { readRoutes, routeOutcomes } from '../routelog.ts';
+import { readAuthEvents, summarizeAuthEvents } from '../authevents.ts';
 import { boxDraftOf, cleanup, dictationStatus, finishText, guessLanguage, transcribe } from '../dictate.ts';
 import { applySnippets, spokenMarks } from '../dictformat.ts';
 import { languagesOf, speechPrefs } from '../speech/prefs.ts';
@@ -451,6 +452,15 @@ export function register(router: Router) {
       const since = Date.parse(url.searchParams.get('since') ?? '') || Date.now() - 864e5;
       const until = Date.parse(url.searchParams.get('until') ?? '') || Date.now();
       return json(res, 200, retroEpisodes(ctx.person, since, until));
+    }
+    if (parts[1] === 'auth-events' && method === 'GET') {
+      // The sign-in log (authevents.ts): renewals, refusals and sign-outs of AI provider logins. A person sees their own
+      // rows; an admin's `?all=1` sees everyone's (server diagnosis). Never a secret in a row.
+      const since = Date.parse(url.searchParams.get('since') ?? '') || Date.now() - 7 * 864e5;
+      const until = Date.parse(url.searchParams.get('until') ?? '') || Date.now();
+      const all = url.searchParams.get('all') === '1' && isAdmin(ctx);
+      const rows = readAuthEvents(since, until, all ? null : ctx.person);
+      return json(res, 200, { summary: summarizeAuthEvents(rows), events: rows });
     }
     if (parts[1] === 'retro' && parts[2] === 'routes' && method === 'GET') {
       // The nightly retro's router calibration: Automatic's picks and moves up of the caller's own tasks (routelog.ts).
