@@ -174,6 +174,7 @@ import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } 
 import { readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS, type SideRow } from "./sidehide.ts";
 import { canResume, canStop, KeptUnsent, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { doneInInbox, stepFromLeft, upNext } from "./inbox.ts";
+import { stepSidebar } from "./sidebarnav.ts";
 
 /**
  * The desktop app's Update Now (electron/main.cjs `update:now`). Mac: brings the Mac's Taskdesk copy to the newest
@@ -3752,13 +3753,13 @@ export function App() {
   }, [visibleRows, selected, rowSel, tasksAll, loaded]);
 
   // Keep the selected row in view: after a reload (it may be far down the list) and when j/k or the arrow keys
-  // move the selection past the visible part of the list.
+  // move the selection past the visible part of the list (in the main list or an open bottom drawer).
   useEffect(() => {
     if (loaded)
       document
-        .querySelector(".side-list .srow.sel")
+        .querySelector(".side-list .srow.sel, .side-drawers .side-drawer.open .srow.sel")
         ?.scrollIntoView({ block: "nearest" });
-  }, [loaded, selected, tab]);
+  }, [loaded, selected, tab, drawers]);
 
   // Needs the person: Needs you plus the workflows with a badge.
   const needing = useMemo(
@@ -3871,34 +3872,6 @@ export function App() {
       .catch(() => {});
   }, [selected, busy, selectedPending]);
 
-  // In Needs you, J/K go only to tasks that still need the person (an open task from another tab keeps a row there,
-  // J/K skip it).
-  const move = useCallback(
-    (delta: number) => {
-      if (!visibleRows.length) return;
-      // Just answered in Active: the task moved down into Working; J/K go on through Needs you from where it was.
-      if (tab === "input" && !workingTab && rowSel && rowSel === leftId && leftAt.current >= 0) {
-        const t = stepFromLeft(visibleRows, rowSel, leftAt.current, delta, (x) => viewFor(x, isMultiplayer() ? myId() : null, now) === "input");
-        if (t) setSelected(chatOf(t.id));
-        return;
-      }
-      const i = visibleRows.findIndex((t) => t.id === rowSel);
-      const from = i === -1 ? lastIndex.current - (delta > 0 ? 1 : 0) : i;
-      // Wrap around: j on the last task goes to the first, k on the first to the last.
-      const n = visibleRows.length;
-      const at = (j: number) => visibleRows[((j % n) + n) % n];
-      if (tab === "input") {
-        for (let s = 1; s <= n; s++) {
-          const t = at(from + delta * s);
-          const v = viewOf(t, now);
-          if (v === "input" || (v === "working" && !workingTab)) return setSelected(chatOf(t.id));
-        }
-        return;
-      }
-      setSelected(chatOf(at(from + delta).id));
-    },
-    [visibleRows, rowSel, tab, workingTab, now, chatOf, leftId],
-  );
   const switchTab = useCallback(
     (to: View) => {
       // Without a Working tab, G W and ⌘2 go to Active (Working is its lower part).
@@ -4264,6 +4237,37 @@ export function App() {
   const jumpTasksRef = useRef(jumpTasks);
   jumpTasksRef.current = jumpTasks;
   const jumpIndexById = useMemo(() => jumpIndexMap(jumpTasks), [jumpTasks]);
+  // Bottom drawers (Later, Scheduled, Archived; in Bots mode: Ended Bots), shared between rendering and J/K navigation.
+  const drawerGroups = useMemo<{ id: string; label: string; rows: Task[]; keys?: string; more?: boolean; /** null: not known yet */ count?: number | null; thin?: boolean }[]>(
+    () =>
+      botsMode
+        ? [{ id: "archived-bots", label: "Ended Bots", rows: archivedBotTasks, count: archivedBotTasks.length, thin: true }] // i18n-ignore
+        : [
+            { id: "reminders", label: "Later", rows: byTab.reminders, keys: "G R" }, // i18n-ignore
+            { id: "workflows", label: "Scheduled", rows: flowTasks, keys: "G F" }, // i18n-ignore
+            { id: "archived", label: "Archived", rows: byTab.archived.filter((t) => !t.bot), keys: "G A", more: true, count: archivedChats, thin: true }, // i18n-ignore
+          ],
+    [botsMode, archivedBotTasks, byTab.reminders, byTab.archived, flowTasks, archivedChats],
+  );
+  // In Needs you, J/K go only to tasks that still need the person (an open task from another tab keeps a row there,
+  // J/K skip it). When the open chat is inside an expanded bottom drawer, stay in that drawer instead of jumping back
+  // into the main list.
+  const move = useCallback(
+    (delta: number) => {
+      const searching = Boolean(query.trim());
+      // Just answered in Active: the task moved down into Working; J/K go on through Needs you from where it was.
+      if (!botsMode && !searching && tab === "input" && !workingTab && rowSel && rowSel === leftId && leftAt.current >= 0) {
+        const t = stepFromLeft(jumpTasks, rowSel, leftAt.current, delta, (x) => viewFor(x, isMultiplayer() ? myId() : null, now) === "input");
+        if (t) setSelected(chatOf(t.id));
+        return;
+      }
+      const openDrawers = !searching && (botsMode || !phone) ? drawerGroups.filter((g) => drawers.includes(g.id)).map((g) => g.rows) : [];
+      const mainFilter = !botsMode && !searching && tab === "input" ? (t: Task) => { const v = viewOf(t, now); return v === "input" || (v === "working" && !workingTab); } : undefined;
+      const next = stepSidebar({ rowSel, delta, mainRows: jumpTasks, openDrawers, lastIndex: lastIndex.current, mainFilter });
+      if (next) setSelected(chatOf(next.id));
+    },
+    [botsMode, query, phone, jumpTasks, drawerGroups, drawers, rowSel, tab, workingTab, now, chatOf, leftId],
+  );
   // Holding ⌘ (Mac) or Ctrl (Windows/Linux) shows ⌘1–⌘9 / Ctrl+1–Ctrl+9 badges on the active sidebar rows.
   const [modHold, setModHold] = useState(false);
   useEffect(() => {
@@ -9148,20 +9152,9 @@ export function App() {
           </nav>
         )}
         {!loaded && (botsMode || !phone) && <SidebarDrawersSkeleton botsMode={botsMode} />}
-        {loaded && !query.trim() && (botsMode || !phone) && (() => {
-          const nonBotArchived = byTab.archived.filter((t) => !t.bot);
-          const groups: { id: string; label: string; rows: Task[]; keys?: string; more?: boolean; /** null: not known yet */ count?: number | null; thin?: boolean }[] = botsMode
-            ? [
-                { id: "archived-bots", label: "Ended Bots", rows: archivedBotTasks, count: archivedBotTasks.length, thin: true }, // i18n-ignore
-              ]
-            : [
-                { id: "reminders", label: "Later", rows: byTab.reminders, keys: "G R" }, // i18n-ignore
-                { id: "workflows", label: "Scheduled", rows: flowTasks, keys: "G F" }, // i18n-ignore
-                { id: "archived", label: "Archived", rows: nonBotArchived, keys: "G A", more: true, count: archivedChats, thin: true }, // i18n-ignore
-              ];
-          return (
+        {loaded && !query.trim() && (botsMode || !phone) && (
             <div className={`side-drawers${listCutBottom ? " cut" : ""}`}>
-              {groups.filter((g) => g.rows.length > 0 || (g.id !== "reminders" && g.id !== "workflows")).map((g) => {
+              {drawerGroups.filter((g) => g.rows.length > 0 || (g.id !== "reminders" && g.id !== "workflows")).map((g) => {
                 const open = drawers.includes(g.id);
                 return (
                   <div key={g.id} className={`side-drawer${open ? " open" : ""}`}>
@@ -9199,8 +9192,7 @@ export function App() {
                 );
               })}
             </div>
-          );
-        })()}
+        )}
         {!connected && (
           // The service is not reachable: the same "offline" line as a phone or Mac that is away (HostLine).
           <div className="sys-hosts">
