@@ -41,6 +41,7 @@ import { type ClaudeThere, claudeThereOf } from './claudethere.ts';
 import { type AgentsThere, agentsThereOf, computerBins } from './agentready.ts';
 import { getSettings, saveSettings, userName } from './settings.ts';
 import { computerUseOn } from '../web/features.ts';
+import { clip } from '../web/imagerefs.ts';
 import { noteDevice, seenDevices } from './devices.ts';
 import { type ComputerFeed, type UpdateAnswer, answerOf, cleanFeed, shownFeed } from './computerupdate.ts';
 
@@ -1280,7 +1281,8 @@ export function setPrimaryMac(person: string | null, macId: string) {
 
 /** Give a paired computer a name of the person's own (shown in Environments, the sidebar and Your computer). */
 export function renameMac(person: string | null, macId: string, name: string) {
-  const clean = name.trim().slice(0, 80);
+  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+  const clean = clip(name.trim(), 80);
   if (!clean) throw new Error('The name is empty.');
   const d = load();
   const key = keyOf(person);
