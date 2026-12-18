@@ -212,6 +212,7 @@ test('Dreamshift’s own replies in the chat follow the person’s language: a c
 test('a long quoted message keeps a whole emoji in its quote line', async () => {
   const quoted = `${'q'.repeat(298)}📅tail`;
   await ch.inbound(null, 'email', { text: 'Answer', quoted });
+  await settle();
   const ev = store.getEvents(task.id).findLast((e): e is Extract<typeof e, { kind: 'user' }> => e.kind === 'user' && e.text.includes('Replying to:'));
   assert.ok(ev);
   assert.equal(ev.text.split('\n')[0].replace(/^\[#\d+\] /, ''), `(Replying to: "${'q'.repeat(298)}…")`);
