@@ -101,13 +101,16 @@ test('terminal Google auth error logs terminal renew_failed and stops resending 
     facts: async () => ({ exists: true, hasRefreshToken: true, expiry: h.now() - 10_000, mtime }),
     renew: async () => {
       calls++;
-      return { ok: false, out: 'Authentication required: invalid_grant' };
+      // The hint kept for the log is cut at 160: never through an emoji.
+      return { ok: false, out: `invalid_grant ${'x'.repeat(145)}📅tail` };
     },
     now: h.now,
   };
   h.svc.register(agyRenewal(deps));
   await freshAgyBeforeTurn({ id: 'antigravity', kind: 'antigravity' }, null, deps, h.svc);
   assert.ok(h.events.some((e) => e.kind === 'renew_failed' && e.provider === 'antigravity' && e.detail?.terminal === true));
+  const failed = h.events.find((e) => e.kind === 'renew_failed') as { reason?: string } | undefined;
+  assert.ok(!/[\uD800-\uDBFF]/.test(String(failed?.reason)), 'no half of a surrogate pair in the reason');
   assert.equal(calls, 1);
 
   // Second turn while token file is unchanged must not spam Google again.
