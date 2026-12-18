@@ -468,6 +468,25 @@ export function effectiveBaseline(baseline, baseCounts) {
   return out
 }
 
+/** The base commit's counts under today's file names: a file renamed since the base (git's rename detection, as
+ *  `git diff -M` shows it) keeps its count, so moving a folder is not new drift. `renames` maps old path → new path. */
+export function followRenames(baseCounts, renames) {
+  if (!baseCounts) return baseCounts
+  const out = {}
+  for (const [f, rules] of Object.entries(baseCounts)) out[renames[f] ?? f] = rules
+  return out
+}
+
+/** Files renamed between `ref` and the working tree: old path → new path. */
+export function renamesSince(ref, root = ROOT) {
+  let raw = ''
+  try { raw = execFileSync('git', ['-C', root, 'diff', '--name-status', '-M', '--diff-filter=R', '-z', ref], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }) }
+  catch { return {} }
+  const parts = raw.split('\0'), out = {}
+  for (let i = 0; i + 2 < parts.length; i += 3) if (parts[i].startsWith('R')) out[parts[i + 1]] = parts[i + 2]
+  return out
+}
+
 /** Resolve the git base commit for ratcheting: explicit `--base <ref>`, else merge-base with origin/master, else HEAD. */
 export function resolveBaseRef(argv, root = ROOT) {
   const git = (...args) => {
@@ -521,7 +540,7 @@ function main(argv) {
   const baseRef = resolveBaseRef(argv)
   let baseCounts = null
   if (baseRef) {
-    try { baseCounts = countAllAtRef(baseRef).counts } catch { /* shallow or unreadable base: fall back to baseline file */ }
+    try { baseCounts = followRenames(countAllAtRef(baseRef).counts, renamesSince(baseRef)) } catch { /* shallow or unreadable base: fall back to baseline file */ }
   }
   const cap = effectiveBaseline(baseline, baseCounts)
   const { up } = compare(counts, cap)

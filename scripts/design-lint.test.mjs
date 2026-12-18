@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { lintText, compare, definedProps, listFiles, slowSelector, effectiveBaseline, isLintedPath, countAll, countAllAtRef } from './design-lint.mjs'
+import { lintText, compare, definedProps, listFiles, slowSelector, effectiveBaseline, followRenames, isLintedPath, countAll, countAllAtRef } from './design-lint.mjs'
 
 const rules = (file, text, defined) => lintText(file, text, defined).map(x => x.rule)
 
@@ -383,4 +383,13 @@ test('Icon lint follows wrapped CSS and does not spill into neighbours or a butt
 }`
   assert.deepEqual(lintText('web/row.css', css).map(f => [f.rule, f.line]), [['icon-size', 3], ['icon-offset', 4]])
   assert.deepEqual(rules('android/Row.kt', 'IconButton(onClick) { Icon(icon, null, Modifier.size(20.dp)) }'), [])
+})
+
+test('Ratchet: a file renamed since the base keeps its base count (a moved folder is not new drift)', () => {
+  const base = { 'ios/Old/A.swift': { 'icon-size': 4 }, 'web/B.tsx': { 'color-raw': 1 } }
+  const moved = followRenames(base, { 'ios/Old/A.swift': 'ios/New/A.swift' })
+  assert.deepEqual(moved, { 'ios/New/A.swift': { 'icon-size': 4 }, 'web/B.tsx': { 'color-raw': 1 } })
+  const cap = effectiveBaseline({ 'ios/New/A.swift': { 'icon-size': 4 } }, moved)
+  assert.deepEqual(compare({ 'ios/New/A.swift': { 'icon-size': 4 } }, cap).up, [])
+  assert.equal(followRenames(null, {}), null)
 })
