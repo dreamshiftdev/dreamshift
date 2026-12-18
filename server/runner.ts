@@ -1256,6 +1256,8 @@ type Run = {
   lostTimer?: NodeJS.Timeout;
   /** Server mode: the Claude account this session runs on (its usage limits count for that account). */
   account?: string | null;
+  /** Multiplayer: when this turn's Claude login was acquired (ms), to distinguish pre-renewal from post-renewal turns. */
+  accountAt?: number;
   /** Multiplayer: the systemd unit the session runs in (stop goes through the run-as wrapper). */
   unit?: string;
   /** Multiplayer: why the run-as wrapper refused to start the session (its "taskdesk-as: …" line), and when its
@@ -2974,6 +2976,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   // running session's account (nothing starts, so no login goes out).
   const login: { env: Record<string, string>; account: string | null; plain?: Record<string, string> } = attach ? { env: {}, account: run.account ?? null } : provider.kind === 'claude' ? await turnLogin(owner, task) : { env: {}, account: null };
   run.account = login.account;
+  run.accountAt = attach ? (task.turnStartedAt ?? Date.now()) : Date.now();
   if (owner && !attach) updateTask(task.id, { account: login.account });
   // Multiplayer: the token goes to the session as a secret (stdin of the run-as wrapper), never in its env.
   // TASKDESK_TASK: everything the session starts carries it, so Dreamshift can end what the task leaves behind (cleanup.ts).
@@ -5841,12 +5844,15 @@ async function settleTurn(taskId: string, run: Run) {
   // billing, …), not because of the task. The account is skipped from now on and the task goes on with the owner's next
   // account at once; without one it waits like at a usage limit.
   const problem = onServerClaude && isMultiplayer() && run.account && !outcome.limit && outcome.error ? accountProblem([outcome.lastText, outcome.error]) : null;
-  const hit = problem && run.account ? accountProblemHit(run.account, problem, task.owner ?? null) : null;
+  const hit = problem && run.account ? await accountProblemHit(run.account, problem, task.owner ?? null, run.accountAt) : null;
+  if (problem && (getTask(taskId)?.status === 'archived' || turnSuperseded(taskId, run))) return;
   let accountHandled = false;
   if (hit) {
     if (hit.next) {
-      activity(taskId, 'account', `Account switched from ${hit.from} to ${hit.next}: ${problem!.reason}`);
-      const text = 'The Claude account was switched after a problem with the account. Continue where you stopped.';
+      activity(taskId, 'account', hit.renewed ? `Login renewed for ${hit.from}: ${problem!.reason}` : `Account switched from ${hit.from} to ${hit.next}: ${problem!.reason}`);
+      const text = hit.renewed
+        ? 'The Claude login was renewed. Continue where you stopped.'
+        : 'The Claude account was switched after a problem with the account. Continue where you stopped.';
       addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue', resume: true });
       goOn();
       await runTurn(task, text, 'continue', 'system');

@@ -103,10 +103,10 @@ export const renewDue = (l: FullLogin, now = Date.now()) => l.expiresAt - now < 
 export function freshToken(accountId: string, force = false, now = Date.now()): Promise<string | null> {
   const login = readFullLogin(accountId);
   if (!login) return Promise.resolve(null);
-  const current = readToken(accountId);
-  if (!force && current && !renewDue(login, now)) return Promise.resolve(current);
   const running = renewing.get(accountId);
   if (running) return running;
+  const current = readToken(accountId);
+  if (!force && current && !renewDue(login, now)) return Promise.resolve(current);
   const p = (async () => {
     const d = await postToken({ grant_type: 'refresh_token', refresh_token: login.refreshToken, client_id: CLIENT_ID, scope: login.scopes.join(' ') });
     const next = loginOf(d, Date.now(), login);

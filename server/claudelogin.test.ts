@@ -223,8 +223,10 @@ test('a refused token of a full login: renewed first, not marked rejected while 
     calls.push(JSON.parse(init.body));
     return new Response(JSON.stringify(grant('long@example.com')().body), { status: 200 });
   }) as unknown as typeof fetch);
-  accounts.accountProblemHit(id, { reason: 'OAuth token has expired', auth: true }, 'sam');
-  await until('the token renewed', () => store.readToken(id) !== before);
+  const hit = await accounts.accountProblemHit(id, { reason: 'OAuth token has expired', auth: true }, 'sam');
+  assert.equal(hit?.renewed, true);
+  assert.equal(hit?.from, 'long@example.com');
+  assert.equal(hit?.next, 'long@example.com');
   assert.equal(calls[0]?.grant_type, 'refresh_token');
   assert.notEqual(store.readToken(id), before);
   const a = accounts.accountByKeyMp(id)!;
@@ -243,7 +245,81 @@ test('a refused token of a full login whose renewal fails with invalid_grant: ma
     hits++;
     return new Response(JSON.stringify({ error: 'invalid_grant', error_description: 'Token has been revoked' }), { status: 400 });
   }) as unknown as typeof fetch);
-  accounts.accountProblemHit(id, { reason: 'OAuth token has expired', auth: true }, 'sam');
-  await until('the account is marked rejected', () => (accounts.accountByKeyMp(id)?.rejected ?? 0) > 0);
+  const hit = await accounts.accountProblemHit(id, { reason: 'OAuth token has expired', auth: true }, 'sam');
+  assert.ok((accounts.accountByKeyMp(id)?.rejected ?? 0) > 0, 'marked rejected before accountProblemHit returns');
+  assert.notEqual(hit?.next, 'revoked@example.com', 'never retries the rejected account');
   assert.equal(hits, 1, 'only one renewal attempt');
+});
+
+test('forced renewal: non-forced callers wait with > 3 h left, repeated auth errors stop looping, transient failures mark problem only', async () => {
+  const add = async (email: string) => {
+    const v = await accounts.startAddAccount(sam, { email, connectors: true });
+    login._setLoginFetch((async () => new Response(JSON.stringify(grant(email)().body), { status: 200 })) as unknown as typeof fetch);
+    const done = await accounts.addAccountCodeAny(sam, v.id, 'code-12345678');
+    assert.equal(done.state, 'done', done.message);
+    return done.accountId!;
+  };
+
+  // Stale-token race: freshToken(id, false) waits on an in-flight forced renewal even when > 3 h remain.
+  const id = await add('policy@example.com');
+  const before = store.readToken(id)!;
+  assert.ok(!login.renewDue(store.readFullLogin(id)!), 'token still has > 3 h left');
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let hits = 0;
+  login._setLoginFetch((async () => {
+    hits++;
+    await gate;
+    return new Response(JSON.stringify(grant('policy@example.com')().body), { status: 200 });
+  }) as unknown as typeof fetch);
+  const forced = login.freshToken(id, true);
+  let settledEarly = false;
+  const reader = login.freshToken(id, false).then((t) => ((settledEarly = true), t));
+  await until('forced renewal started', () => hits === 1);
+  await Promise.resolve();
+  assert.equal(settledEarly, false, 'non-forced caller waits instead of returning stale token');
+  release();
+  const [t1, t2] = await Promise.all([forced, reader]);
+  assert.equal(hits, 1);
+  assert.equal(t1, t2);
+  assert.notEqual(t2, before);
+
+  // Repeated auth error while refresh succeeds: renews once, allows pre-renewal turns to retry once, then marks rejected.
+  hits = 0;
+  login._setLoginFetch((async () => {
+    hits++;
+    return new Response(JSON.stringify(grant('policy@example.com')().body), { status: 200 });
+  }) as unknown as typeof fetch);
+  const startedBefore = Date.now() - 1_000;
+  const first = await accounts.accountProblemHit(id, { reason: 'OAuth authentication is currently not allowed', auth: true }, 'sam', startedBefore);
+  assert.equal(first?.renewed, true);
+  assert.equal(first?.next, 'policy@example.com');
+  assert.equal(hits, 1);
+
+  const preRenewal = await accounts.accountProblemHit(id, { reason: 'OAuth authentication is currently not allowed', auth: true }, 'sam', startedBefore);
+  assert.equal(preRenewal?.renewed, true);
+  assert.equal(hits, 1, 'no second renewal for a turn from before the renewal');
+  assert.ok(!accounts.accountByKeyMp(id)!.rejected, 'not rejected before the renewed token is tried');
+
+  const second = await accounts.accountProblemHit(id, { reason: 'OAuth authentication is currently not allowed', auth: true }, 'sam', Date.now());
+  assert.equal(hits, 1, 'no second renewal attempt');
+  assert.equal(second?.renewed, undefined);
+  assert.notEqual(second?.next, 'policy@example.com');
+  assert.ok((accounts.accountByKeyMp(id)!.rejected ?? 0) > 0, 'marked rejected');
+  assert.equal(accounts.accountByKeyMp(id)!.problem?.reason, 'OAuth authentication is currently not allowed');
+
+  // A working turn clears the renewal guard.
+  accounts.accountWorked(id);
+  const afterWork = await accounts.accountProblemHit(id, { reason: 'OAuth token has expired', auth: true }, 'sam');
+  assert.equal(afterWork?.renewed, true);
+  assert.equal(hits, 2);
+
+  // Transient 500 renewal failure marks problem without rejecting or retrying the same account.
+  const blip = await add('blip@example.com');
+  login._setLoginFetch((async () => new Response(JSON.stringify({ error: 'server_error' }), { status: 500 })) as unknown as typeof fetch);
+  const blipHit = await accounts.accountProblemHit(blip, { reason: 'OAuth token has expired', auth: true }, 'sam');
+  assert.equal(blipHit?.renewed, undefined);
+  assert.notEqual(blipHit?.next, 'blip@example.com');
+  assert.ok(accounts.accountByKeyMp(blip)!.problem, 'marked with a problem so it is skipped');
+  assert.ok(!accounts.accountByKeyMp(blip)!.rejected, 'transient 500 does not mark the login permanently rejected');
 });

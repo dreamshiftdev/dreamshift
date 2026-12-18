@@ -290,7 +290,7 @@ test('an account its organization turned off is skipped: the task goes on with t
   assert.throws(() => accounts.checkAccountAgain({ person: 'sam', actor: { kind: 'agent' as const, taskId: 'x', person: 'kim' } }, 'xorg'), /signed-in person/);
 
   // A turn that works clears the mark.
-  accounts.accountProblemHit('xorg', { reason: 'Your organization has disabled Claude subscription access for Claude Code', auth: false }, 'kim');
+  await accounts.accountProblemHit('xorg', { reason: 'Your organization has disabled Claude subscription access for Claude Code', auth: false }, 'kim');
   assert.notEqual((await accounts.listAccountsFor(kimCtx)).find((a) => a.id === 'xorg')!.problem, null);
   accounts.accountWorked('xorg');
   assert.equal((await accounts.listAccountsFor(kimCtx)).find((a) => a.id === 'xorg')!.problem, null);
@@ -744,8 +744,8 @@ test('a signed-out Codex account resumes itself after signing in again', async (
   codexFallback(t);
   const oldRelogin = process.env.TASKDESK_RELOGIN;
   process.env.TASKDESK_RELOGIN = 'off';
-  accounts.accountProblemHit('xorg', { reason: 'Test: no Claude account for Kim', auth: false }, 'kim');
-  accounts.accountProblemHit('test', { reason: 'Test: no Claude account for Kim', auth: false }, 'sam');
+  await accounts.accountProblemHit('xorg', { reason: 'Test: no Claude account for Kim', auth: false }, 'kim');
+  await accounts.accountProblemHit('test', { reason: 'Test: no Claude account for Kim', auth: false }, 'sam');
   t.after(() => {
     if (oldRelogin === undefined) delete process.env.TASKDESK_RELOGIN;
     else process.env.TASKDESK_RELOGIN = oldRelogin;

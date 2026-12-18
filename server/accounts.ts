@@ -1113,24 +1113,60 @@ function mpTokenRejected(account: string, person: string | null, confirmed = fal
 
 /**
  * Multiplayer: a turn failed because of the account itself (see accountProblem). The account is skipped from now on
- * (with the reason in ⇧A) until a turn on it works or someone checks it again. Returns the names of the account and of
- * the one this person's tasks use next (null when they have none left).
+ * (with the reason in ⇧A) until a turn on it works or someone checks it again. For a full login's auth error, renews
+ * once first and waits for the renewal so a stale token never loops or races into the retry. Returns the names of the
+ * account and of the one this person's tasks use next (null when they have none left), plus `renewed` when the same
+ * account is retried with a renewed token.
  */
-export function accountProblemHit(account: string, problem: { reason: string; auth: boolean }, person: string | null): { from: string; next: string | null } | null {
+export async function accountProblemHit(
+  account: string,
+  problem: { reason: string; auth: boolean },
+  person: string | null,
+  turnStartedAt = Date.now(),
+): Promise<{ from: string; next: string | null; renewed?: boolean } | null> {
   if (!mp()) return null;
   const r = registry();
   const was = r.accounts.find((x) => x.id === account);
-  const wasRejected = !!was?.rejected;
-  // A full login's access token may only have run out (a long session): a renewal settles it without a re-login.
-  if (problem.auth && was?.full && !wasRejected && !renewInstead(account, person)) {
-    const next = accountFor(person);
-    return { from: accountName(was), next: next ? accountName(next) : null };
+  if (!was) return null;
+  let markRejected = problem.auth;
+  // A full login's access token may only have run out (a long session): renew once and wait for it before retrying.
+  // If the renewed token still fails, or renewal itself fails, mark the account instead of retrying it again.
+  if (problem.auth && was.full && !was.rejected && !was.problem) {
+    const now = Date.now();
+    const failed = now - (renewFailed.get(account) ?? 0) < RENEW_COOLDOWN_MS;
+    const triedAt = renewTried.get(account);
+    const triedRecently = triedAt !== undefined && now - triedAt < RENEW_TRIED_MS;
+    if (!failed && triedRecently && turnStartedAt < triedAt) {
+      const next = accountFor(person) ?? (regUsable(was) && tokenOf(was) ? was : null);
+      return { from: accountName(was), next: next ? accountName(next) : null, ...(next?.id === account ? { renewed: true } : {}) };
+    }
+    if (!failed && !triedRecently) {
+      try {
+        const token = await freshToken(account, true);
+        if (token) {
+          renewFailed.delete(account);
+          renewTried.set(account, Date.now());
+          const cur = registry().accounts.find((x) => x.id === account);
+          if (cur && !cur.rejected && !cur.problem) {
+            const next = accountFor(person) ?? (regUsable(cur) && tokenOf(cur) ? cur : null);
+            return { from: accountName(cur), next: next ? accountName(next) : null, ...(next?.id === account ? { renewed: true } : {}) };
+          }
+        }
+      } catch (e) {
+        renewFailed.set(account, Date.now());
+        console.error(`taskdesk: could not renew the full login of account ${account} (${(e as Error).message})`);
+        if (!(e as { grant?: boolean }).grant) markRejected = false;
+      }
+    }
   }
-  const a = regMarkProblem(r, account, problem.reason);
+  const r2 = registry();
+  const cur = r2.accounts.find((x) => x.id === account);
+  const wasRejected = !!cur?.rejected;
+  const a = regMarkProblem(r2, account, problem.reason);
   if (!a) return null;
-  if (problem.auth) regMarkRejected(r, account);
+  if (markRejected) regMarkRejected(r2, account);
   regSave();
-  if (problem.auth && !wasRejected) rejected(a, person);
+  if (markRejected && !wasRejected) rejected(a, person);
   const next = accountFor(person);
   console.warn(`taskdesk: account ${account} cannot be used (${problem.reason}); ${next ? `its people's next turns use their next account` : 'no other account'}`);
   return { from: accountName(a), next: next ? accountName(next) : null };
@@ -1138,15 +1174,29 @@ export function accountProblemHit(account: string, problem: { reason: string; au
 
 /**
  * A full login (claudelogin.ts) that Claude refused: its access token may only have run out (a session longer than the
- * token, or a renewal that failed for the network). Renews now in the background: it works, nothing is marked; Claude
- * refuses the refresh token, the account is marked rejected then (with the re-login hook). Returns false when a renewal
- * takes over (the caller marks nothing), true when the account is to be marked now (a renewal of it failed just now).
+ * token, or a renewal that failed for the network). Renews now in the background once: Claude refuses the refresh
+ * token, the account is marked rejected then (with the re-login hook). Returns false when a renewal takes over (the
+ * caller marks nothing), true when the account is to be marked now (a renewal failed or was already tried without a
+ * working turn since).
  */
+const RENEW_COOLDOWN_MS = 60_000;
+const RENEW_TRIED_MS = 30 * 60_000;
 const renewFailed = new Map<string, number>();
+const renewTried = new Map<string, number>();
+const clearRenewState = (id: string) => {
+  renewFailed.delete(id);
+  renewTried.delete(id);
+};
 function renewInstead(id: string, person: string | null): boolean {
-  if (Date.now() - (renewFailed.get(id) ?? 0) < 60_000) return true;
+  const now = Date.now();
+  if (now - (renewFailed.get(id) ?? 0) < RENEW_COOLDOWN_MS) return true;
+  if (now - (renewTried.get(id) ?? 0) < RENEW_TRIED_MS) return true;
+  renewTried.set(id, now);
   void freshToken(id, true).then(
-    () => accountWorked(id),
+    () => {
+      renewFailed.delete(id);
+      renewTried.set(id, Date.now());
+    },
     (e) => {
       renewFailed.set(id, Date.now());
       console.error(`taskdesk: could not renew the full login of account ${id} (${(e as Error).message})`);
@@ -1159,6 +1209,7 @@ function renewInstead(id: string, person: string | null): boolean {
 /** Multiplayer: a turn on the account worked: a problem noted on it before is over. */
 export function accountWorked(account: string | null) {
   if (!mp() || !account) return;
+  clearRenewState(account);
   const r = registry();
   if (!regClearProblem(r, account)) return;
   regSave();
@@ -1170,6 +1221,7 @@ export function checkAccountAgain(ctx: Ctx, key: string) {
   const p = me(ctx);
   const a = accountByKey(key);
   if (!mayManage(a, p, 'token')) throw new Forbidden('Only its owner or an admin can check this account again.');
+  clearRenewState(a.id);
   regClearProblem(registry(), a.id);
   regSave();
 }
@@ -1290,6 +1342,7 @@ async function checkAccounts(r: Registry, force = false): Promise<Set<string>> {
     if (!res || !live.has(a)) return;
     if (res.kind === 'unknown') return void mpUsageFailed.set(a.id, now);
     mpUsageFailed.delete(a.id);
+    if (res.kind === 'ok') clearRenewState(a.id);
     const had = !!a.problem;
     if (applyCheck(a, res, Date.now())) changed = true;
     checked.add(a.id);
@@ -1464,6 +1517,7 @@ export function removeAccountMp(ctx: Ctx, key: string) {
   if (!mayManage(a, p, 'token')) throw new Forbidden('Only its owner or an admin can remove an account.');
   deleteToken(a.id);
   deleteFullLogin(a.id);
+  clearRenewState(a.id);
   const r = registry();
   r.accounts = r.accounts.filter((x) => x.id !== a.id);
   // Its token line may still be in the service env: it is never imported again (adding the account again undoes this).
@@ -1594,6 +1648,7 @@ function startConnectorsLogin(p: Person, body: { account?: unknown; email?: unkn
       }
       if (r.removed?.includes(id)) r.removed = r.removed.filter((x) => x !== id);
       writeFullLogin(id, access, login);
+      clearRenewState(id);
       a.full = true;
       a.owner = p.id;
       a.sharedWith = [];
@@ -1699,7 +1754,11 @@ export const addAccountCodeAny = async (ctx: Ctx, id: string, code: string) => (
 export const addAccountCancel = (ctx: Ctx, id: string) => (myFlow(ctx, id), isFullFlow(id) ? cancelFullFlow(id) : cancelSetupFlow(id));
 
 /** For tests: forget the registry read from disk. */
-export const _resetRegistry = () => void (reg = null);
+export const _resetRegistry = () => {
+  reg = null;
+  renewFailed.clear();
+  renewTried.clear();
+};
 
 /** An account of the registry by id, label or email (multiplayer), for relogin.ts. */
 export function accountByKeyMp(key: string): RegAccount | null {
