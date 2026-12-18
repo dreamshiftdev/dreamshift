@@ -83,6 +83,27 @@ export const remindsWhom = (i: Pick<Issue, 'assignee' | 'creator'>): string => (
 /** Its due date is that person's wall-clock time: their zone (Settings `timeZone`), else the server's. */
 export const issueZone = (i: Pick<Issue, 'assignee' | 'creator'>): Zone | undefined => dueZone(personZone(remindsWhom(i)));
 
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function parseFile(text: string): File {
+  const raw = JSON.parse(text) as unknown;
+  if (!isRecord(raw)) throw new Error('not an object');
+  if (raw.version !== undefined && raw.version !== 1) throw new Error('unsupported version');
+  if (!Array.isArray(raw.issues) || !raw.issues.every(isRecord)) throw new Error('invalid issues list');
+  if (raw.groups !== undefined && (!Array.isArray(raw.groups) || !raw.groups.every(isRecord))) throw new Error('invalid groups list');
+  if (raw.labels !== undefined && (!Array.isArray(raw.labels) || !raw.labels.every(isRecord))) throw new Error('invalid labels list');
+  if (raw.seq !== undefined && (!isRecord(raw.seq) || Object.values(raw.seq).some((n) => typeof n !== 'number' || !Number.isFinite(n)))) {
+    throw new Error('invalid sequence map');
+  }
+  return {
+    version: 1,
+    issues: raw.issues as unknown as Issue[],
+    groups: (raw.groups as unknown as Group[] | undefined) ?? [],
+    labels: (raw.labels as unknown as StoredLabel[] | undefined) ?? [],
+    seq: raw.seq ? { ...(raw.seq as Record<string, number>) } : {},
+  };
+}
+
 function load(): File {
   if (cache) return cache;
   let text: string | null = null;
@@ -93,21 +114,22 @@ function load(): File {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`The issues could not be read: ${(e as Error).message}`);
   }
   if (text === null) {
-    cache = { version: 1, issues: [], groups: [], labels: [], seq: {} };
-    migrate(cache);
-    write(cache);
+    const next: File = { version: 1, issues: [], groups: [], labels: [], seq: {} };
+    migrate(next);
+    write(next);
+    cache = next;
     return cache;
   }
-  let raw: Partial<File>;
+  let next: File;
   try {
-    raw = JSON.parse(text) as Partial<File>;
+    next = parseFile(text);
   } catch (e) {
     // Kept aside; the tracker starts again from the old to-dos.
     setAside(FILE(), e);
     return load();
   }
-  cache = { version: 1, issues: Array.isArray(raw.issues) ? raw.issues : [], groups: Array.isArray(raw.groups) ? raw.groups : [], labels: Array.isArray(raw.labels) ? raw.labels : [], seq: raw.seq ?? {} };
-  if (adoptSingle(cache)) write(cache);
+  if (adoptSingle(next)) write(next);
+  cache = next;
   return cache;
 }
 
@@ -172,36 +194,46 @@ function migrate(f: File) {
     // no people
   }
   for (const [person, file] of files) {
-    let raw: { todos?: OldTodo[]; groups?: OldGroup[] };
+    let raw: unknown;
     try {
       raw = JSON.parse(fs.readFileSync(file, 'utf8'));
     } catch {
       continue;
     }
+    if (!isRecord(raw)) continue;
     const me = meOf(person);
     const groupIds = new Map<string, string>();
-    for (const g of raw.groups ?? []) {
+    for (const g of Array.isArray(raw.groups) ? raw.groups : []) {
+      if (!isRecord(g) || typeof g.id !== 'string' || typeof g.name !== 'string') continue;
+      const gId = g.id;
+      const gName = g.name;
+      const color = typeof g.color === 'string' ? g.color : undefined;
       // Old groups were one person's own: they stay private to them (the person shares a group with one click).
-      const same = f.groups.find((x) => x.owner === me && x.name.toLowerCase() === g.name.toLowerCase());
-      const ng = same ?? addGroupTo(f, me, g.name, { color: g.color, shared: false, id: f.groups.some((x) => x.id === g.id) ? undefined : g.id });
-      groupIds.set(g.id, ng.id);
+      const same = f.groups.find((x) => x.owner === me && x.name.toLowerCase() === gName.toLowerCase());
+      const ng = same ?? addGroupTo(f, me, gName, { color, shared: false, id: f.groups.some((x) => x.id === gId) ? undefined : gId });
+      groupIds.set(gId, ng.id);
     }
-    for (const t of raw.todos ?? []) {
-      if (f.issues.some((x) => x.id === t.id)) continue;
-      const group = t.group ? (groupIds.get(t.group) ?? null) : null;
+    for (const t of Array.isArray(raw.todos) ? raw.todos : []) {
+      if (!isRecord(t) || typeof t.id !== 'string' || typeof t.text !== 'string') continue;
+      const tId = t.id;
+      const tText = t.text;
+      if (f.issues.some((x) => x.id === tId)) continue;
+      const at = typeof t.at === 'number' && Number.isFinite(t.at) ? t.at : Date.now();
+      const updatedAt = typeof t.updatedAt === 'number' && Number.isFinite(t.updatedAt) ? t.updatedAt : at;
+      const group = typeof t.group === 'string' ? (groupIds.get(t.group) ?? null) : null;
       const issue: Issue = {
-        id: t.id,
+        id: tId,
         key: nextKey(f, group),
-        text: t.text,
+        text: tText,
         status: t.done ? 'done' : t.agentTask ? 'progress' : 'todo',
         priority: 0,
         labels: [],
         // An old to-do handed to an agent stays the person's (their list, the phone apps); `agentTask` links its task.
         assignee: me,
         creator: me,
-        order: -t.at,
-        at: t.at,
-        updatedAt: t.updatedAt ?? t.at,
+        order: -at,
+        at,
+        updatedAt,
       };
       for (const k of ['notes', 'due', 'remind', 'fired', 'doneAt', 'taskId', 'agentTask'] as const) if (t[k] != null) (issue as Record<string, unknown>)[k] = t[k];
       if (group) issue.group = group;

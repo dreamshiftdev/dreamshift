@@ -595,3 +595,102 @@ test('failed writes roll back the in-memory cache and keep Undo retryable', (t) 
   assert.equal(issues.restoreIssue('ann', seed.id).id, seed.id);
   assert.ok(issues.findIssue('ann', seed.id));
 });
+
+test('malformed or wrong-shape issues.json is kept aside, never crashes or silently wipes data', (t) => {
+  const file = path.join(data, 'issues.json');
+  const saved = fs.readFileSync(file, 'utf8');
+  const broken = () => fs.readdirSync(data).filter((f) => f.startsWith('issues.json.broken-'));
+  const cleanBroken = () => {
+    for (const f of broken()) fs.rmSync(path.join(data, f), { force: true });
+  };
+  cleanBroken();
+  t.mock.method(console, 'error', () => {});
+  let stamp = 1_700_000_000_000;
+  t.mock.method(Date, 'now', () => ++stamp);
+
+  const cases = [
+    'null',
+    '[]',
+    '123',
+    '{}',
+    '{"not":"issues"}',
+    '{"version":1,"issues":"bad"}',
+    '{"version":1,"issues":[null]}',
+    '{"version":1,"issues":[],"groups":"bad"}',
+    '{"version":1,"issues":[],"labels":null}',
+    '{"version":1,"issues":[],"seq":[]}',
+    '{"version":1,"issues":[],"seq":{"TD":"bad"}}',
+    '{"version":2,"issues":[]}',
+  ];
+
+  try {
+    for (const raw of cases) {
+      cleanBroken();
+      issues.resetIssuesCache();
+      fs.writeFileSync(file, raw);
+      const list = issues.listIssues('ann');
+      assert.ok(Array.isArray(list.issues), raw);
+      const added = issues.addIssue(ann, { title: 'Recovered item' });
+      assert.equal(added.text, 'Recovered item', raw);
+      const kept = broken();
+      assert.equal(kept.length, 1, `expected one .broken-* backup for ${raw}`);
+      assert.equal(fs.readFileSync(path.join(data, kept[0]), 'utf8'), raw);
+    }
+
+    // A minimal valid issues.json (without optional fields) loads intact with no backup created.
+    cleanBroken();
+    issues.resetIssuesCache();
+    fs.writeFileSync(file, JSON.stringify({
+      issues: [{ id: 'keep1', key: 'I-1', text: 'Existing', status: 'todo', priority: 0, labels: [], assignee: 'ann', creator: 'ann', order: 0, at: 1, updatedAt: 1 }],
+    }));
+    assert.equal(issues.findIssue('ann', 'keep1')?.text, 'Existing');
+    assert.equal(broken().length, 0);
+
+    // Non-ENOENT read errors (e.g. EISDIR) refuse to touch or overwrite issues.json.
+    issues.resetIssuesCache();
+    fs.rmSync(file, { force: true });
+    fs.mkdirSync(file);
+    try {
+      assert.throws(() => issues.listIssues('ann'), /The issues could not be read/);
+      assert.equal(broken().length, 0);
+    } finally {
+      fs.rmdirSync(file);
+    }
+  } finally {
+    cleanBroken();
+    fs.writeFileSync(file, saved);
+    issues.resetIssuesCache();
+  }
+});
+
+test('initial load does not cache unpersisted state on write failure and ignores malformed legacy todos.json', (t) => {
+  const file = path.join(data, 'issues.json');
+  const saved = fs.readFileSync(file, 'utf8');
+  const bobDir = path.join(data, 'people', 'bob');
+  const bobTodos = path.join(bobDir, 'todos.json');
+  const origRename = fs.renameSync;
+  let failWrite = true;
+  t.mock.method(fs, 'renameSync', (src: fs.PathLike, dst: fs.PathLike) => {
+    if (failWrite && dst === file) throw new Error('disk full');
+    return origRename(src, dst);
+  });
+
+  try {
+    fs.mkdirSync(bobDir, { recursive: true });
+    fs.writeFileSync(bobTodos, 'null');
+    fs.rmSync(file, { force: true });
+    issues.resetIssuesCache();
+
+    assert.throws(() => issues.listIssues('ann'), /disk full/);
+    assert.equal(fs.existsSync(file), false);
+
+    failWrite = false;
+    const loaded = issues.listIssues('ann');
+    assert.ok(loaded.issues.some((i) => i.id === 'a0000001'));
+    assert.equal(fs.existsSync(file), true);
+  } finally {
+    fs.rmSync(bobTodos, { force: true });
+    fs.writeFileSync(file, saved);
+    issues.resetIssuesCache();
+  }
+});

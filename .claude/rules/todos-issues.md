@@ -25,6 +25,8 @@ The phone apps port these rules (iPhone `ios/Taskdesk/Issues.swift`, Android `Is
 
 If the store cannot read a chat's history, `syncCardTodos` keeps its linked issues until it can read the history again. Rewinding a card still reconciles its to-dos.
 
+An `issues.json` that does not parse, holds `null`, a non-object, an unsupported version, or wrong-typed `issues`/`groups`/`labels`/`seq` fields is moved aside via `setAside` (`issues.json.broken-<time>`) instead of throwing or being overwritten on the next save; non-`ENOENT` read errors throw without touching the file.
+
 GitHub import: GitHub ignores case in owner and repository names. Compare owner/repo#number without regard to case both when matching a to-do (`extKey` in `server/issues.ts`) and when checking for closures (`missingGithubIssues` in `server/issueimport.ts`). Keep the spelling stored on the to-do. Tests in `server/issueimport.test.ts`.
 
 CSV import, ClickUp's dates (#4696): its date columns are Unix times, and ClickUp keeps a day without a time at 4:00 in the zone of the person who set it. `csvDate` reads such a time as the day in `tz`, the person's zone (`personZone`, Settings `timeZone`), which `importCsv` and `previewCsv` pass (the route gives the preview the person); without a known zone the service's own, as before. Test in `server/issueimport.test.ts` (the file runs in UTC, the person in India).
