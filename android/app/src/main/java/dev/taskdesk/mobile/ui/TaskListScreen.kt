@@ -951,7 +951,7 @@ private fun MeshNoticeBanner(note: dev.taskdesk.mobile.ServerInfo.MeshNotice, on
             Text(note.text, color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
             note.command?.let { Markdown("`$it`") }
         }
-        IconButton(onClick = onClose, modifier = Modifier.size(28.dp)) {
+        IconButton(onClick = onClose) {
             Icon(Icons.Filled.Close, contentDescription = if (note.command != null) tr("Not now") else tr("Close"), tint = p.inkMuted, modifier = Modifier.size(16.dp))
         }
     }
