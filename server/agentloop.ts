@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { clip } from '../web/imagerefs.ts';
 
 /** Lines in a text; a final newline ends the last line and starts none ("a\nb\n" is 2, as git and `wc -l` count). */
 export const lineCount = (t: unknown) => (typeof t === 'string' && t ? t.replace(/\n$/, '').split('\n').length : 0);
@@ -85,7 +86,8 @@ export type LoopResult = { lastText: string; steps: number; stopped: 'end' | 'ma
 export class LoopHttpError extends Error {
   status: number;
   constructor(status: number, body: string) {
-    super(`HTTP ${status}: ${body.slice(0, 500)}`);
+    // clip, not slice: a body cut at 500 never ends in half a surrogate pair.
+    super(`HTTP ${status}: ${clip(body, 500)}`);
     this.status = status;
   }
 }

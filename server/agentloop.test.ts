@@ -207,6 +207,11 @@ test('a manual /compact only compacts; errors carry their status', async () => {
   await s.close();
 });
 
+test('LoopHttpError cuts a 500-character body without half an emoji', () => {
+  assert.equal(new LoopHttpError(400, `${'a'.repeat(499)}📅tail`).message, `HTTP 400: ${'a'.repeat(499)}`);
+  assert.equal(new LoopHttpError(500, 'boom').message, 'HTTP 500: boom');
+});
+
 test('ownLoop: the setting, the env switch, and Claude Code missing', async () => {
   const { engineOf, ownLoop } = await import('./providers.ts');
   const p = (kind: 'openrouter' | 'codex' | 'ollama', loop?: boolean) => ({ id: kind, kind, name: kind, models: [], ...(loop ? { loop } : {}) });
