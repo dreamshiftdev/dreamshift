@@ -4,7 +4,7 @@ import { api, type Upload } from './api.ts';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
 import { Lightbox, mediaSrc } from './Lightbox.tsx';
-import { dropSpot, fileLine, moveRef, plainRefs, refNextTo, refParts, snapSelection } from './imagerefs.ts';
+import { dropSpot, fileLine, moveRef, plainRefs, readKeptFiles, refNextTo, refParts, snapSelection, type KeptFile } from './imagerefs.ts';
 import { pickBlock, pickName, type Picked } from './picker.ts';
 import { Count, CloseX, IconButton } from "./ui.tsx";
 
@@ -18,26 +18,16 @@ const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024)
  *  (the "[image #n]" labels then go in at its cursor, and the person can type at once). */
 type RefHooks = { onImage?: (n: number) => void; onImageRemoved?: (n: number) => void; onDrop?: () => void };
 
-/** What the reply box keeps of its uploaded files (local storage, per task), so a reload or another task in between
- *  does not lose them while the draft's "[image #n]" still names them. Files still uploading are not kept. */
-type Kept = { name: string; size: number; image: boolean; upload: Upload; pick?: Picked };
 export const keptKey = (taskId: string) => `files:${taskId}`;
 
 function readKept(key?: string): Item[] {
   if (!key) return [];
-  try {
-    const list = JSON.parse(localStorage.getItem(key) ?? '[]') as Kept[];
-    if (!Array.isArray(list)) return [];
-    return list
-      .filter((k) => k && typeof k.upload?.path === 'string')
-      .map((k, i) => ({ key: `kept-${i}-${k.upload.path}`, name: k.name, size: k.size, upload: k.upload, preview: k.image ? mediaSrc(k.upload.path) : undefined, ...(k.pick ? { pick: k.pick } : {}) }));
-  } catch {
-    return [];
-  }
+  return readKeptFiles(key)
+    .map((k, i) => ({ key: `kept-${i}-${k.upload.path}`, name: k.name, size: k.size, upload: k.upload, preview: k.image ? mediaSrc(k.upload.path) : undefined, ...(k.pick ? { pick: k.pick } : {}) }));
 }
 
 function writeKept(key: string, items: Item[]) {
-  const list: Kept[] = items.filter((it) => it.upload).map((it) => ({ name: it.name, size: it.size, image: !!it.preview, upload: it.upload!, ...(it.pick ? { pick: it.pick } : {}) }));
+  const list: KeptFile[] = items.filter((it) => it.upload).map((it) => ({ name: it.name, size: it.size, image: !!it.preview, upload: it.upload!, ...(it.pick ? { pick: it.pick } : {}) }));
   try {
     if (list.length) localStorage.setItem(key, JSON.stringify(list));
     else localStorage.removeItem(key);

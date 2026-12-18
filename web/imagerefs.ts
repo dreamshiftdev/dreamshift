@@ -1,7 +1,8 @@
 // "[image #2]" in a message's text names the second image attached to it, like Conductor's image chips. The composer
 // puts the label in at the cursor when an image is added; the file list after the text says which file it is
 // ("- /path/x.png (image #2)"), so the agent knows exactly which image the text means. Pure, tested.
-import { splitPicks } from './picker.ts';
+import type { Upload } from './api.ts';
+import { splitPicks, type Picked } from './picker.ts';
 import { splitQuote } from './quote.ts';
 
 // In the reply box the label's space is a no-break space, so the box never wraps a label over two lines (its chip could
@@ -78,6 +79,17 @@ export function parseFileLine(line: string): { path: string; n?: number } {
 /** The head of the file list the composer appends to a message (server/voice.ts puts a transcript before it). */
 export const ATTACHED = 'Attached files (open them with the Read tool):';
 
+/** Uploaded attachments kept with a composer draft. Invalid entries don't have a tile or an image number. */
+export type KeptFile = { name: string; size: number; image: boolean; upload: Upload; pick?: Picked };
+export function readKeptFiles(key: string): KeptFile[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(key) ?? '[]') as KeptFile[];
+    return Array.isArray(list) ? list.filter((file) => file && typeof file.upload?.path === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Splits the file list the composer appends ("Attached files ...") off a message; `refs`: image number → its file. */
 export function splitAttachments(text: string): { body: string; files: string[]; refs: Map<number, string> } {
   const i = text.indexOf(ATTACHED);
@@ -121,7 +133,7 @@ export function keepMessage(taskId: string, raw: string) {
 export function takeBackSent(taskId: string, raw: string) {
   const { body, quote, kept } = splitKept(raw);
   try {
-    const prevFiles = JSON.parse(localStorage.getItem(`files:${taskId}`) ?? '[]') as Array<{ image?: boolean }>;
+    const prevFiles = readKeptFiles(`files:${taskId}`);
     const before = kept.length ? prevFiles.filter((f) => f.image).length : 0;
     const text = body.replace(REF, (_, n: string) => imageRef(Number(n) + before));
     const k = `draft:${taskId}`;
