@@ -981,7 +981,7 @@ function repeatOf(v: unknown): { cron: string; about?: string } | { error: strin
   if (!r || typeof r !== 'object' || typeof r.cron !== 'string') return { error: 'Repeat needs a cron.' };
   const c = checkCron(r.cron);
   if (!c.ok) return { error: c.why === 'invalid' ? 'Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.' : c.why === 'one-date' ? 'This cron fires on one date only. Set a reminder instead.' : 'A chat can repeat at most once an hour.' };
-  const about = typeof r.about === 'string' && r.about.trim() ? r.about.replace(/\s+/g, ' ').trim().slice(0, 200) : undefined;
+  const about = typeof r.about === 'string' && r.about.trim() ? clip(r.about.replace(/\s+/g, ' ').trim(), 200) : undefined;
   return { cron: c.cron, ...(about ? { about } : {}) };
 }
 
@@ -2127,7 +2127,7 @@ export function register(router: Router) {
           const patch: Partial<typeof job> = {};
           if (body.title !== undefined) patch.title = typeof body.title === 'string' && body.title.trim() ? clip(body.title.trim(), 48) : undefined;
           // One plain sentence on what the job checks or does (a Bot's work list shows it).
-          if (body.about !== undefined) patch.about = typeof body.about === 'string' && body.about.trim() ? body.about.replace(/\s+/g, ' ').trim().slice(0, 200) : undefined;
+          if (body.about !== undefined) patch.about = typeof body.about === 'string' && body.about.trim() ? clip(body.about.replace(/\s+/g, ' ').trim(), 200) : undefined;
           if (body.gate !== undefined) {
             const gate = typeof body.gate === 'string' ? body.gate.trim() : '';
             if (gate.length > 2000 || /[\0\n]/.test(gate)) return json(res, 400, { error: 'The gate is one shell command line.' });
