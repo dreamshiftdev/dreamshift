@@ -87,6 +87,7 @@ export const ES_BOTS: Record<string, string> = {
   "Metric": "Métrica",
   "Monthly budget": "Presupuesto mensual",
   "Monthly cap": "Límite mensual",
+  "Your Bots can spend money. Give them a budget and they can use payment methods if you have set them in your password manager.": "Tus Bots pueden gastar dinero. Dales un presupuesto y podrán usar los métodos de pago configurados en tu gestor de contraseñas.",
   "Near budget": "Cerca del presupuesto",
   "New goal": "Nuevo objetivo",
   "Next wake": "Próxima activación",

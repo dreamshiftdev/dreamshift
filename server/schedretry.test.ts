@@ -1,4 +1,4 @@
-// A scheduled run in the task's own session (a job without `fresh`, like the nightly care job, retro.ts) that Taskdesk
+// A scheduled run in the task's own session (a job without `fresh`, like the nightly care job, retro.ts) that Dreamshift
 // goes on with by itself is still the job's run (#2852): after a retry (later, Task.runOn) and after the next account
 // (at once). A quiet end then stays in Workflows and counts for the job. Fake sudo and run-as wrapper as in runner.test.ts.
 import { test } from 'node:test';
@@ -44,7 +44,7 @@ case "$secrets" in *tok-xorg*)
   echo '{"type":"assistant","message":{"id":"m1","type":"message","role":"assistant","model":"x","content":[{"type":"text","text":"Your organization has disabled Claude subscription access for Claude Code · Use an Anthropic API key instead, or ask your admin to enable access"}],"stop_reason":null,"usage":{}},"parent_tool_use_id":null,"session_id":"s1","uuid":"u1"}'
   exit 1;;
 esac
-# The first start after the test asks for it: the session is gone (Taskdesk tries again 2 s later).
+# The first start after the test asks for it: the session is gone (Dreamshift tries again 2 s later).
 if [ -e "$L/lost" ]; then
   rm "$L/lost"
   timeout 1 cat > /dev/null

@@ -11,6 +11,19 @@ const browserServer: Ctx = { app: false, onServer: true, canLocal: false, comput
 
 const all = allContexts().flatMap((c) => walk(c).map((w) => ({ c, ...w })));
 
+test('hosted setup configures the person and their accounts before the app tour', () => {
+  const c = { ...browserServer, hosted: true };
+  let f = begin(c);
+  assert.equal(f.at, 'hello');
+  for (const [at, patch] of [['model', { dev: true }], ['github', {}], ['bring', {}], ['practice', {}], ['intro', {}]] as const) {
+    f = forward(f, c, patch).flow;
+    assert.equal(f.at, at);
+  }
+  assert.equal(back(f).at, 'practice');
+  const phone = { ...PHONE, onServer: true, hosted: true };
+  assert.equal(forward(begin(phone, 'model'), phone).flow.at, 'intro');
+});
+
 test('every screen is reachable in some context', () => {
   const seen = new Set(all.flatMap((w) => w.path));
   for (const s of SCREENS) assert.ok(seen.has(s.id), `${s.code} ${s.id} is never reached`);

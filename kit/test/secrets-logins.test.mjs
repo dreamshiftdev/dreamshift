@@ -9,7 +9,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
+const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'dreamshift')
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cksec-')))
 const KIT = path.join(root, '.config', 'taskdesk')
 process.env.HOME = root
@@ -45,7 +45,7 @@ test("the kit's own services and bad names are refused", () => {
   assert.notEqual(kit(['secret', 'set', 'x', '--service', 'example']).status, 0, 'another service needs --stdin')
 })
 
-test("the link to Taskdesk and the gateway's key are not handed out by secret get", () => {
+test("the link to Dreamshift and the gateway's key are not handed out by secret get", () => {
   sec.setSecrets({ TASKDESK_KIT_VAULT: 'LINK-VALUE-not-json', TASKDESK_KIT_GATEWAY_TOKEN: 'GATEWAY-KEY-VALUE' })
   for (const name of ['TASKDESK_KIT_VAULT', 'TASKDESK_KIT_GATEWAY_TOKEN']) {
     const r = kit(['secret', 'get', name])

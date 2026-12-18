@@ -1,4 +1,4 @@
-// The Taskdesk network (mesh.ts): invite links, devices, and mesh logins as people.
+// The Dreamshift network (mesh.ts): invite links, devices, and mesh logins as people.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -287,12 +287,12 @@ test('sshHostKeys: the server\'s public host keys (type + key, no comment), noth
   }
 });
 
-test('notAPersonText: the way in is an invite link to the Taskdesk network, nothing else', () => {
+test('notAPersonText: the way in is an invite link to the Dreamshift network, nothing else', () => {
   for (const api of [true, false]) {
-    assert.match(notAPersonText(api, true), /Taskdesk network/);
+    assert.match(notAPersonText(api, true), /Dreamshift network/);
     assert.match(notAPersonText(api, true), /^Forbidden: /);
     assert.doesNotMatch(notAPersonText(api, true), /Tailscale/);
-    assert.match(notAPersonText(api, false), /no Taskdesk network yet/);
+    assert.match(notAPersonText(api, false), /no Dreamshift network yet/);
   }
 });
 

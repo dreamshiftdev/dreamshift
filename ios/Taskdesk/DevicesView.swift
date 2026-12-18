@@ -6,6 +6,7 @@ struct DevicesView: View {
     @EnvironmentObject var store: Store
     @State private var mesh: MeshPage?
     @State private var places: [PlaceItem]?
+    @State private var placesLoaded = false
     @State private var removing: MeshDevice?
     @State private var renaming: MeshDevice?
     @State private var renameText = ""
@@ -35,7 +36,7 @@ struct DevicesView: View {
             List {
                 if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) }.id("top-error") }
                 addMenu
-                if places != nil, mesh != nil {
+                if (places != nil || placesLoaded), mesh != nil {
                     Section {
                         EnvMapView(devices: devices, selected: $selected, onExpand: { fullMap = true })
                             .listRowInsets(EdgeInsets())
@@ -317,7 +318,7 @@ struct DevicesView: View {
                     TextField(tr("Name"), text: $placeName, prompt: Text(tr("Build server"))).textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField(tr("SSH host"), text: $placeSSH, prompt: Text(tr("my-server or user@host"))).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                 } footer: {
-                    Text(tr("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with an AI CLI installed and signed in. Taskdesk checks it right away."))
+                    Text(tr("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with an AI CLI installed and signed in. Dreamshift checks it right away."))
                 }
                 if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) } }
             }
@@ -356,6 +357,7 @@ struct DevicesView: View {
 
     private func loadPlaces() async {
         guard let api = store.api else { return }
+        defer { placesLoaded = true }
         if let p = try? await api.places() { places = p }
     }
 

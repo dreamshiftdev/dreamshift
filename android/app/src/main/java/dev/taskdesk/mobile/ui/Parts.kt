@@ -114,7 +114,7 @@ enum class StatusKind(val token: String) {
     CANCELED("ink-faint"),
 }
 
-private fun StatusKind.icon(): ImageVector = when (this) {
+internal fun StatusKind.icon(): ImageVector = when (this) {
     StatusKind.ASKS -> Glyphs.Help
     StatusKind.FAILED -> Glyphs.ErrorCircle
     StatusKind.APPROVE -> Glyphs.Key

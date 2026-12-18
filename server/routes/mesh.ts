@@ -1,4 +1,4 @@
-// The Taskdesk network (mesh.ts, meshshare.ts, docs/mesh.md): the person's devices and network-only share links.
+// The Dreamshift network (mesh.ts, meshshare.ts, docs/mesh.md): the person's devices and network-only share links.
 //   GET    /api/mesh[?self=<ip>]     → { on, control, devices }; a device that is the person's computer running tasks has
 //                                       `place` (its place id, "my-mac"): the apps show it once, as that place; each has
 //                                       `kind` (phone, computer, server) and the one that asks has `self: true`

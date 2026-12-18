@@ -147,7 +147,7 @@ function createWatcher({ base, headers = {}, fetchImpl, onRead, log = () => {}, 
 
 /**
  * Which saved servers get a watcher: every one but the current. `local` (this computer's own service) only where it
- * runs while a server is shown (the Mac). A server on the Taskdesk network needs its own node running (main.cjs starts it in the background).
+ * runs while a server is shown (the Mac). A server on the Dreamshift network needs its own node running (main.cjs starts it in the background).
  */
 function watchPlan(entries, currentId, { localRuns = false } = {}) {
   return entries.filter((e) => e.id !== currentId && (e.id !== 'local' || localRuns));

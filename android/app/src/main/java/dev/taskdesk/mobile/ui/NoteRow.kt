@@ -69,7 +69,7 @@ fun noticeActionLabel(key: ActionKey): String? = when (key) {
     ActionKey.UNKNOWN -> null
 }
 
-/** Taskdesk's own line in the chat (a status line, an error, a message Taskdesk sent in the person's place: its first
+/** Dreamshift's own line in the chat (a status line, an error, a message Dreamshift sent in the person's place: its first
  *  line only): always strictly one line when folded; if shortened (e.g. a verbose error) or clipped by the viewport,
  *  a chevron lets the person expand the full text. */
 @Composable
@@ -223,11 +223,11 @@ fun AgentSentRow(e: ChatEvent, taskTitle: String) {
 }
 
 /** The one-line summary of an automation's message (shared/items/originsummary.ts, the same cases): the first line
- *  that is not blank; a prompt that opens with Taskdesk's bracketed header ("[Taskdesk Inbox: a round of 10
+ *  that is not blank; a prompt that opens with Dreamshift's bracketed header ("[Dreamshift Inbox: a round of 10
  *  conversations…] Work…") shows the header's words without the brackets; a standalone preamble line skips to the
  *  next non-blank line. */
 object AutomationSummary {
-    private val header = Regex("""^\[Taskdesk(?: [^:\]\n]{1,40})?:\s*([^\]\n]*)\]""")
+    private val header = Regex("""^\[Dreamshift(?: [^:\]\n]{1,40})?:\s*([^\]\n]*)\]""")
 
     fun of(text: String): String {
         val lines = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// taskdesk-relay: keeps a Claude Code session's stdin and stdout alive while the Taskdesk service restarts.
+// taskdesk-relay: keeps a Claude Code session's stdin and stdout alive while the Dreamshift service restarts.
 // Installed by scripts/install-server.sh to /usr/local/libexec/taskdesk-relay.mjs (root:root 0755); the run-as wrapper
 // (deploy/taskdesk-as) runs it as the person, inside the task's unit. Plain Node, no dependencies.
 //

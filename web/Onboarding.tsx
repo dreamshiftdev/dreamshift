@@ -27,6 +27,7 @@ import { tourButton } from './importcomputer.ts';
 import { rowsOf } from './sessionpick.ts';
 import { isTyping } from './typing.ts';
 import { TourChoice } from './TourChoice.tsx';
+import { MascotFace } from './Logo.tsx';
 import { ConnectGithub } from './TourGithub.tsx';
 import { Practice } from './Practice.tsx';
 import { nameGuess } from './tourname.ts';
@@ -52,7 +53,7 @@ const COMPUTER_YES_LATER = 'Agents can also finish work in desktop apps, not onl
 /** What the setup chat goes through after the tour (the launch screen's chips). */
 // i18n-ignore (English keys, translated where they show)
 const SETUP_TOPICS = ['GitHub', 'Your apps', 'Where agents run', 'Phone app', 'Your preferences'];
-/** How the person uses Taskdesk: everyday work, code, or both (keys 1 and 2). */
+/** How the person uses Dreamshift: everyday work, code, or both (keys 1 and 2). */
 const USES: { id: 'everyday' | 'dev'; key: string; title: string; about: string }[] = [
   // i18n-ignore (English keys, translated where they show)
   { id: 'everyday', key: '1', title: 'Everyday work', about: 'Email, documents, research, websites.' },
@@ -77,6 +78,18 @@ export function Onboarding({
 }) {
   const tr = useT();
   const tn = useTN();
+  const [cloudWelcome, setCloudWelcome] = useState<boolean | null>(null);
+  const [welcomeBusy, setWelcomeBusy] = useState(false);
+  const [welcomeError, setWelcomeError] = useState(false);
+  const continueWelcome = () => {
+    if (welcomeBusy) return;
+    setWelcomeBusy(true);
+    setWelcomeError(false);
+    void api.onboardingWelcome().then(
+      (t) => setCloudWelcome(t.cloudWelcome === true),
+      () => setWelcomeError(true),
+    ).finally(() => setWelcomeBusy(false));
+  };
   const [setup, setSetup] = useState<SetupInfo | null>(null);
   const server = setup ? setup.mode === 'server' : isServerMode();
   // Sessions of Claude Code, Codex or Antigravity on this computer to bring along (null: not known yet).
@@ -93,7 +106,7 @@ export function Onboarding({
     if (!firstRun) return menuTourContext(mac, server);
     if (!setup) return null;
     const app = !!setupApp()?.joinServer && !server;
-    return { app, onServer: server, canLocal: app, computer: server ? inElectron : mac, mac, bring: server || hasSessions !== false, keys: true };
+    return { app, onServer: server, canLocal: app, computer: server ? inElectron : mac, mac, bring: server || hasSessions !== false, keys: true, hosted: setup.hosted };
   }, [setup, firstRun, server, mac, hasSessions]);
 
   const [flow, setFlow] = useState<Flow | null>(null);
@@ -103,7 +116,10 @@ export function Onboarding({
     if (!ctx || flow) return;
     if (!firstRun) return setFlow(begin(ctx, 'practice'));
     const saved = savedFlow(store);
-    if (saved && saved.at !== END && isShown(saved.at, ctx, saved.answers)) setFlow({ ...saved, history: saved.history.filter((s) => isShown(s, ctx, saved.answers)) });
+    if (saved && saved.at !== END && isShown(saved.at, ctx, saved.answers) && (!ctx.hosted || saved.at !== 'practice' || saved.history.length > 0)) {
+      const history = ctx.hosted && saved.history[0] === 'practice' ? saved.history.slice(1) : saved.history;
+      setFlow({ ...saved, history: history.filter((s) => isShown(s, ctx, saved.answers)) });
+    }
     else setFlow(begin(ctx));
   }, [ctx, flow, firstRun, mac]);
   useEffect(() => {
@@ -113,8 +129,10 @@ export function Onboarding({
   const answers = flow?.answers ?? {};
   const serverPhase = !!at && at !== END && screenDef(at).phase === 'server';
 
-  // "About you": the name and how Taskdesk is used.
+  // "About you": the name and how Dreamshift is used.
   const [who, setWho] = useState<string | null>(null);
+  const [signupName, setSignupName] = useState<string>();
+  const suggestedName = nameGuess(setup?.name) || signupName || '';
   const [uses, setUses] = useState<{ everyday: boolean; dev: boolean }>({ everyday: false, dev: false });
   // The bring screen: its two parts' controls (sessions first, then this computer's setup on a server).
   const sessionKeys = useRef<((e: KeyboardEvent) => boolean) | null>(null);
@@ -270,7 +288,7 @@ export function Onboarding({
   const next = useCallback(() => {
     if (!at || at === END) return;
     if (at === 'hello') {
-      const name = (who ?? nameGuess(setup?.name)).trim();
+      const name = (who ?? suggestedName).trim();
       if (name) record('hello', 'done', name);
       else record('hello', 'skip');
       const used = uses.everyday || uses.dev;
@@ -282,8 +300,8 @@ export function Onboarding({
     else if (at === 'github') record('github', ghLogin ? 'done' : 'skip');
     else if (at === 'access') record(at, 'done');
     go();
-  }, [at, who, setup?.name, uses, record, go, ready, ghLogin]);
-  // The practice is over (or skipped): on to the name, or from ⌘K straight to computer use or the launch screen.
+  }, [at, who, suggestedName, uses, record, go, ready, ghLogin]);
+  // The practice is over (or skipped): the flow picks the next setup screen.
   const practiced = useCallback(() => {
     if (firstRun) return next();
     jumpTo(mac ? 'computer' : 'intro');
@@ -355,10 +373,19 @@ export function Onboarding({
       .onboardingSteps(registered as never)
       .then((st) => {
         remote.current = true;
-        if (!gone) apply(st);
+        if (!gone) {
+          setCloudWelcome(st.cloudWelcome === true);
+          setSignupName(st.firstName);
+          if (st.developer !== undefined) {
+            const dev = st.developer;
+            setFlow((f) => f && f.answers.dev === undefined ? { ...f, answers: { ...f.answers, dev } } : f);
+          }
+          apply(st);
+        }
       })
       .catch(() => {
         remote.current = false;
+        if (!gone) setCloudWelcome(false);
       });
     const tm = setInterval(() => {
       if (remote.current !== true) return;
@@ -389,7 +416,7 @@ export function Onboarding({
   const later = !laterDoes ? undefined : laterDoes === 'warn' ? () => setWarn(true) : () => finish(laterDoes);
 
   // ---- the footer of the screen shown
-  const first = nameGuess(setup?.name);
+  const first = suggestedName;
   let foot: Foot = {};
   if (at === 'hello') foot = { back: backFn, primary: { label: tr('Continue'), onClick: next } };
   else if (at === 'model') {
@@ -409,13 +436,19 @@ export function Onboarding({
 
   // Every key belongs to the tour while it is open: nothing reaches the app behind it. The server screens have their
   // own handler (web/ServerWizard.tsx); here only Esc (Finish later) for them.
-  const keys = useRef({ at, foot, later });
-  keys.current = { at, foot, later };
+  const welcomeShown = firstRun && cloudWelcome === true;
+  const keys = useRef({ at, foot, later, welcomeShown });
+  keys.current = { at, foot: welcomeShown ? { primary: { label: tr('Continue'), onClick: continueWelcome, busy: welcomeBusy } } : foot, later, welcomeShown };
   const launchRef = useRef(launch);
   launchRef.current = launch;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const { at: cur, foot: f, later: lt } = keys.current;
+      const { at: cur, foot: f, later: lt, welcomeShown } = keys.current;
+      if (welcomeShown) {
+        e.stopPropagation();
+        footKey(e, f);
+        return;
+      }
       if (!cur) return;
       // The practice handles its own keys, Esc too (a step may want it; else it skips the rest of the tour).
       if (cur === 'practice') return;
@@ -467,13 +500,28 @@ export function Onboarding({
 
   const phases = firstRun && flow && ctx ? phaseStates(flow, ctx) : [];
   const laterProp = later ? { onClick: later } : undefined;
-  if (!flow || !ctx || !at) {
+  if (welcomeShown) {
+    return (
+      <SetupFrame phases={[]}>
+        <div className="tour-body tour-cloud-stage">
+          <section className="tour-card wz-card tour-cloud-welcome" data-screen="cloud-welcome">
+            <MascotFace size={104} />
+            <h1>{tr('Welcome to Dreamshift Cloud')}</h1>
+            <p className="tour-lede">{tr('Give your AI agents a task and they’ll keep working on your private server, even when you close the app.')}</p>
+            {welcomeError && <p className="tour-failed" role="alert">{tr('Could not save your progress. Try again.')}</p>}
+            <Button autoFocus variant="primary" kbd="↵" busy={welcomeBusy} onClick={continueWelcome}>{tr('Continue')}</Button>
+          </section>
+        </div>
+      </SetupFrame>
+    );
+  }
+  if (!flow || !ctx || !at || (firstRun && cloudWelcome === null)) {
     return (
       <SetupFrame phases={[]}>
         <div className="tour-body">
           {setupFailed && !setup ? (
             <div className="tour-failed" role="alert">
-              <p>{tr('Taskdesk could not check your setup: {error}', { error: setupFailed })}</p>
+              <p>{tr('Dreamshift could not check your setup: {error}', { error: setupFailed })}</p>
               <Button onClick={() => load(true)}>{tr('Try again')}</Button>
             </div>
           ) : (
@@ -507,17 +555,17 @@ export function Onboarding({
         <WizardScreen id={at} mascot={say} title={tr('What should your agents call you?')} foot={foot}>
           <div className="tour-field">
             <Label htmlFor="tour-name">{tr('First name')}</Label>
-            <Input id="tour-name" autoFocus value={who ?? nameGuess(setup?.name)} onChange={(e) => setWho(e.target.value)} placeholder={tr('First name')} autoComplete="given-name" spellCheck={false} maxLength={40} />
+            <Input id="tour-name" autoFocus value={who ?? suggestedName} onChange={(e) => setWho(e.target.value)} placeholder={tr('First name')} autoComplete="given-name" spellCheck={false} maxLength={40} />
           </div>
-          <p className="wz-sub">{tr('What will you use Taskdesk for? Pick one or both.')}</p>
-          <div className="tour-uses" role="group" aria-label={tr('What will you use Taskdesk for?')}>
+          <p className="wz-sub">{tr('What will you use Dreamshift for? Pick one or both.')}</p>
+          <div className="tour-uses" role="group" aria-label={tr('What will you use Dreamshift for?')}>
             {USES.map((u) => (
               <TourChoice key={u.id} multi on={uses[u.id]} k={u.key} title={tr(u.title)} onPick={() => setUses((v) => ({ ...v, [u.id]: !v[u.id] }))}>
                 {tr(u.about)}
               </TourChoice>
             ))}
           </div>
-          {onMac && inElectron && !server && <p className="tour-note">{tr('When you continue, macOS shows a notice that Taskdesk can run in the background. That is expected: it keeps your agents working while the window is closed.')}</p>}
+          {onMac && inElectron && !server && <p className="tour-note">{tr('When you continue, macOS shows a notice that Dreamshift can run in the background. That is expected: it keeps your agents working while the window is closed.')}</p>}
         </WizardScreen>
       )}
 
@@ -526,7 +574,6 @@ export function Onboarding({
           id={at}
           mascot={say}
           title={ready ? tr('Your AI account is connected') : tr('Connect your AI account')}
-          lede={ready ? tr('That is the one thing Taskdesk needs. Then an agent sets up the rest with you: your apps and the phone.') : tr('Your agents think with an AI subscription you already have. Sign in once; Taskdesk uses it for every chat.')}
           wide={!ready}
           foot={foot}
         >
@@ -677,9 +724,9 @@ function Ready({ first, ready, launching, onStart, onLater, onBack }: { first: s
           </div>
         </div>
         <p className="tour-eyebrow">{tr('You’re ready')}</p>
-        <h1>{first ? tr('Nice work, {name}. Now let’s make Taskdesk yours.', { name: first }) : tr('Nice work. Now let’s make Taskdesk yours.')}</h1>
+        <h1>{first ? tr('Nice work, {name}. Now let’s make Dreamshift yours.', { name: first }) : tr('Nice work. Now let’s make Dreamshift yours.')}</h1>
         {ready ? (
-          <p className="tour-lede">{tr('Finish setting up and customizing Taskdesk with your agent, in a chat: it asks what you work on and walks you through each step. Every step can be skipped.')}</p>
+          <p className="tour-lede">{tr('Finish setting up and customizing Dreamshift with your agent, in a chat: it asks what you work on and walks you through each step. Every step can be skipped.')}</p>
         ) : (
           <p className="tour-lede">{tr('Connect a model first: then your agent finishes the setup with you. The checklist (⇧S) has every step until then.')}</p>
         )}
