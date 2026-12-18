@@ -239,7 +239,7 @@ struct TaskListView: View {
         // Keep the SF Symbols outlined even when selected. The Bots mascot supplies its own colors.
         TabView(selection: Binding(get: { tab }, set: { t in if t != tab { Haptics.selection() }; tab = t })) {
             tasksPage
-                .tabItem { Label { Text(tr("Chats")) } icon: { ChatTabIcon.image } }
+                .tabItem { Label(tr("Chats"), systemImage: "bubble.left").environment(\.symbolVariants, .none) }
                 .badge(store.needsInput.count)
                 .tag(MainTab.tasks)
             // Bots (docs/bots.md): the folder tree of the Bots, only while Bots are on for the person and not hidden on this device.
@@ -2240,19 +2240,8 @@ struct RobotMark: View {
     }
 }
 
-/// Render the Chats tab at the shared phone size while retaining the system tint.
-@MainActor private enum ChatTabIcon {
-    static let image: Image = {
-        let view = Image(systemName: "bubble.left").resizable().scaledToFit()
-            .frame(width: ChatIcon.size, height: ChatIcon.size)
-        let renderer = ImageRenderer(content: view)
-        renderer.scale = 3
-        guard let icon = renderer.uiImage else { return Image(systemName: "bubble.left") }
-        return Image(uiImage: icon.withRenderingMode(.alwaysTemplate))
-    }()
-}
-
 /// A native tab item takes an image, so render the mascot's two blink frames once per appearance.
+/// The 64-unit canvas draws the head at ~77.5%, so 32 pt gives ~24.8 pt optical size matching the system tab symbols.
 @MainActor private enum BotTabIcon {
     private static let light = Frames(scheme: .light)
     private static let dark = Frames(scheme: .dark)

@@ -154,7 +154,7 @@ enum StatusKind: String, CaseIterable {
     }
 }
 
-/// Chat and Bot icons keep the same footprint in lists, topic bars and tab items.
+/// Chat and Bot icons keep the same footprint in lists and topic bars (tab bars keep uniform bar icons).
 enum ChatIcon {
     static let size: CGFloat = 32
 }
