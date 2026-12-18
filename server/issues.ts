@@ -137,8 +137,18 @@ function write(f: File) {
   fs.renameSync(tmp, file);
 }
 
-function save(f: File) {
-  write(f);
+function save(f: File, onSaved?: () => void) {
+  try {
+    write(f);
+  } catch (e) {
+    // The cached data was changed before saving.
+    // Reload the last persisted state on the next access.
+    cache = null;
+    throw e;
+  }
+
+  onSaved?.();
+
   // Every person's list may have changed (shared groups): the apps load theirs again.
   broadcast({ type: 'todos', person: null });
 }
@@ -221,11 +231,11 @@ function addGroupTo(f: File, owner: string, name: string, o: { color?: string; s
 /** Who sees a group: everyone when it is shared, else its owner. Single-person installs see all. */
 const seesGroup = (me: string, g: Group) => !isMultiplayer() || g.shared || g.owner === me;
 
-/** Who sees an issue: its group's people; without a group its creator and the person who does it. */
+/** Who sees an issue: its creator and the person who does it, also in a private group of someone else, and its group's people. */
 function sees(f: File, me: string, i: Issue): boolean {
   if (!isMultiplayer()) return true;
   const g = i.group ? f.groups.find((x) => x.id === i.group) : undefined;
-  if (g) return seesGroup(me, g);
+  if (g && seesGroup(me, g)) return true;
   return i.creator === me || i.assignee === me;
 }
 
@@ -294,8 +304,8 @@ export const issuesOfTask = (taskId: string) => load().issues.filter((i) => i.ag
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\r/g, '').trim().slice(0, max) : '');
 const isTaskId = (v: unknown) => typeof v === 'string' && /^[0-9a-f]{8}$/.test(v);
 
-/** The fields an issue can get from a request; only the ones given. `title` is the same as `text`. */
-function fieldsOf(f: File, me: string, body: Record<string, unknown>): { error?: string; set: Partial<Issue> } {
+/** The fields an issue can get from a request; only the ones given. `title` is the same as `text`. `was`: the issue it changes. */
+function fieldsOf(f: File, me: string, body: Record<string, unknown>, was?: Issue): { error?: string; set: Partial<Issue> } {
   const set: Partial<Issue> = {};
   if ('title' in body && !('text' in body)) body = { ...body, text: body.title };
   if ('text' in body) {
@@ -317,7 +327,8 @@ function fieldsOf(f: File, me: string, body: Record<string, unknown>): { error?:
     if (!Array.isArray(body.labels)) return { error: 'labels is a list of names.', set };
     set.labels = [...new Set(body.labels.map(cleanLabel).filter((x): x is string => !!x))].slice(0, 12);
   }
-  if ('group' in body) {
+  // The editors send the group back unchanged, also one the person does not see.
+  if ('group' in body && body.group !== was?.group) {
     const g = groupOf(f, me, body.group);
     if ('error' in g) return { error: g.error, set };
     set.group = g.id;
@@ -416,11 +427,19 @@ export function todoOwnerOf(assignee: string | null | undefined, me: string): st
  *  without an assignee goes to the person (addIssue), so it counts as theirs. `offFor` reads a person's setting. */
 export function agentTodoRefusal(me: string, before: Pick<Issue, 'assignee'> | undefined, body: Record<string, unknown> | undefined, offFor: (person: string) => boolean): string | null {
   const owners = new Set<string>();
-  const was = before ? todoOwnerOf(before.assignee, me) : null;
+  // fieldsOf accepts a teammate's id or display name: check the person behind either against their setting.
+  const ownerOf = (assignee: string | null | undefined): string | null => {
+    const raw = todoOwnerOf(assignee, me);
+    if (!raw) return null;
+    const people = isMultiplayer() ? listPeople() : [];
+    const p = people.find((x) => x.id === raw) ?? people.find((x) => x.name.trim().toLowerCase() === raw.trim().toLowerCase());
+    return p?.id ?? raw;
+  };
+  const was = before ? ownerOf(before.assignee) : null;
   if (was) owners.add(was);
   const to = body && 'assignee' in body ? body.assignee : before ? undefined : me;
   if (typeof to === 'string') {
-    const o = todoOwnerOf(to === 'me' ? me : to, me);
+    const o = ownerOf(to === 'me' ? me : to);
     if (o) owners.add(o);
   }
   for (const o of owners) if (offFor(o)) return 'This person turned off agent edits of their to-dos (Settings › To-dos › AI agents). Tell them in your message instead.';
@@ -457,11 +476,11 @@ export function updateIssue(actor: Actor, ref: string, body: Record<string, unkn
   const f = load();
   const i = findIssue(actor.person, ref);
   if (!i) throw new Error('No such issue.');
-  const { error, set } = fieldsOf(f, meOf(actor.person), body);
+  const { error, set } = fieldsOf(f, meOf(actor.person), body, i);
   if (error) throw new Error(error);
   apply(f, i, set, byOf(actor));
   save(f);
-  pushToCard(i, actor.person);
+  pushToCard(i);
   return i;
 }
 
@@ -475,11 +494,27 @@ export function removeIssue(person: string | null, ref: string) {
   if (!i) throw new Error('No such issue.');
   f.issues.splice(f.issues.indexOf(i), 1);
   const now = Date.now();
-  for (const [id, r] of removed) if (now - r.at > UNDO_MS) removed.delete(id);
-  removed.set(i.id, { issue: structuredClone(i), by: meOf(person), at: now });
-  save(f);
+  const undo = {
+    issue: structuredClone(i),
+    by: meOf(person),
+    at: now,
+  };
+
+  save(f, () => {
+    for (const [id, r] of removed) {
+      if (now - r.at > UNDO_MS) removed.delete(id);
+    }
+    removed.set(i.id, undo);
+  });
   // A done card's to-do that is deleted is no longer open on its card either (else the card would bring it back).
-  if (i.card) pushToCard({ ...i, status: 'canceled' }, person);
+  if (i.card) pushToCard({ ...i, status: 'canceled' });
+}
+
+/** The removed issue kept for Undo that this person may put back (the server's own copy, not the client's). */
+export function removedIssue(person: string | null, ref: string | { id?: unknown }): Issue | undefined {
+  const id = typeof ref === 'string' ? ref : String(ref?.id ?? '');
+  const kept = removed.get(id);
+  return kept && kept.by === meOf(person) && Date.now() - kept.at <= UNDO_MS ? kept.issue : undefined;
 }
 
 /** Puts a removed issue back (Undo): `ref` is its id (or the issue the client still has, by its id). */
@@ -490,15 +525,20 @@ export function restoreIssue(person: string | null, ref: string | { id?: unknown
   const kept = removed.get(id);
   if (!kept || kept.by !== me || Date.now() - kept.at > UNDO_MS) throw new Error('This issue can no longer be put back.');
   if (f.issues.some((x) => x.id === id)) throw new Error('This issue is there already.');
-  removed.delete(id);
+
   const issue = kept.issue;
   const g = issue.group ? f.groups.find((x) => x.id === issue.group) : undefined;
   const back: Issue = { ...issue, group: g && seesGroup(me, g) ? g.id : null, updatedAt: Date.now() };
   if (!back.group) delete back.group;
   if (f.issues.some((x) => x.key === back.key)) back.key = nextKey(f, back.group);
+  // Opened again on the card meanwhile: that to-do has its own issue now, which this person may not even see.
+  const c = back.card;
+  if (c && f.issues.some((x) => x.card?.task === c.task && x.card.event === c.event && x.card.i === c.i)) delete back.card;
   f.issues.push(back);
-  save(f);
-  pushToCard(back, person);
+  save(f, () => {
+    removed.delete(id);
+  });
+  pushToCard(back);
   return back;
 }
 
@@ -922,14 +962,11 @@ export function syncCardTodos(taskId: string): boolean {
   return changed;
 }
 
-/** An issue of a done card changed here: its to-do on the card follows (ticked when the issue is done or won't do). */
-function pushToCard(i: Issue, person?: string | null) {
+/** An issue of a done card changed here, by anyone who sees it: its to-do on the card follows (ticked when the issue is
+ *  done or won't do), else the next `syncCardTodos` would undo a teammate's change. */
+function pushToCard(i: Issue) {
   const c = i.card;
   if (!c) return;
-  // Only the card task's own person (or Taskdesk itself) changes its card: a teammate who sees the issue in a shared
-  // group must not rewrite another person's chat.
-  const owner = getTask(c.task)?.owner;
-  if (person && owner && owner !== person) return;
   const ev = getEvents(c.task).find((e): e is DoneEv => e.id === c.event && e.kind === 'done');
   const t = ev?.todos?.[c.i];
   if (!ev || !t) return;

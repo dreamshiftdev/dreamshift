@@ -2,8 +2,9 @@
 // above the reply box. Which ones, given the task's events. Pure, tested in dock.test.ts.
 import { perList } from './evcache.ts';
 import type { ChatEvent, NextStep } from './api.ts';
+import { noMarks } from './headline.ts';
 import { isPagedAnswer } from './multiask.ts';
-import { openStackOf, type StackEv } from './stack.ts';
+import { monitorStackOf, openStackOf, type StackEv } from './stack.ts';
 import { proposalShown } from './takeover.ts';
 
 type Ev<K extends ChatEvent['kind']> = Extract<ChatEvent, { kind: K }>;
@@ -79,7 +80,11 @@ function dockWalk(events: ChatEvent[], live: boolean, me: string | null = null):
   if (stack) return { asks: [], proposal: null, done: null, stack };
   const proposal = open.findLast((a) => !!a.proposal) ?? null;
   if (proposal) return { asks: [], proposal, done: null };
-  return { asks: [], proposal: null, done: openDoneOf(events) };
+  const done = openDoneOf(events);
+  if (done) return { asks: [], proposal: null, done };
+  const monitor = monitorStackOf(events);
+  if (monitor) return { asks: [], proposal: null, done: null, stack: monitor };
+  return { asks: [], proposal: null, done: null };
 }
 
 /** Where the small Archive goes under the agent's last text, or null. It shows whenever the agent is idle (the task
@@ -139,7 +144,9 @@ export function foldLineText(card: AskEv | DoneEv, t: (k: string, v?: Record<str
   if (card.proposal?.kind === 'risky-login' || card.proposal?.kind === 'hard-site' || card.proposal?.kind === 'site-blocked') return t('Taskdesk warns · {text}', { text: firstLine(card.question) });
   return card.proposal ? t('Taskdesk suggests · {text}', { text: firstLine(card.question) }) : firstLine(card.question);
 }
-const firstLine = (t: string): string => t.replace(/[*`_#>]/g, '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+// The first line with text, without Markdown marks: `_` only as emphasis, so `parse_date` keeps it (`noMarks`, as the
+// done card's headline), and `#`/`>` only where they start a heading or a quote, so "#4512" and "a > b" keep theirs.
+const firstLine = (t: string): string => t.split('\n').map((l) => noMarks(l.replace(/^\s*(?:>\s*|#{1,6}(?:\s+|$))*/, '')).trim()).find(Boolean) ?? '';
 
 type CardShape = Pick<AskEv, 'options' | 'input' | 'commands' | 'browser'> & { proposal?: unknown; question?: string; more?: AskEv['more'] };
 
@@ -198,6 +205,11 @@ export function proposalButtons<O extends { label: string; more?: boolean }>(opt
   const shown = all.filter((x) => !x.o.more);
   const decline = shown.length > 1 ? shown[shown.length - 1] : null;
   return { main: decline ? shown.slice(0, -1) : shown, decline, more };
+}
+
+/** One answer for several picked options: each option's reply as a list. */
+export function combineReplies(replies: string[]): string {
+  return replies.length === 1 ? replies[0] : `I pick several of the options:\n${replies.map((r) => `- ${r}`).join('\n')}`;
 }
 
 /** The message a pick with a note becomes (same as withNote in server/asks.ts): the reply, then the note. */

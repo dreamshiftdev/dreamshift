@@ -40,6 +40,8 @@ export type LoopHooks = {
   /** A tool call starts (`result` undefined) or ended. `display`: the name the chat shows (Bash, Read, mcp__x__y). */
   onTool?: (id: string, display: string, input: Record<string, unknown>, result?: ToolResult) => void;
   onUsage?: (u: LoopUsage) => void;
+  /** The model answered a call of the turn (some servers send no usage). */
+  onAnswer?: () => void;
   /** The context the last call used, of the window. */
   onContext?: (used: number, capacity: number) => void;
   onCompact?: (before: number, after: number, summary: string) => void;
@@ -114,6 +116,17 @@ export function saveSession(file: string, s: Session) {
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify({ ...s, updatedAt: Date.now() }), { mode: 0o600 });
   fs.renameSync(tmp, file);
+}
+
+/** Takes the turn's message back out of the saved session when no model answered it (it is still the last one): it
+ *  waits for the next turn, which puts it in again. A session that held nothing else goes. */
+export function takeBackMessage(file: string, message: string) {
+  const s = loadSession(file, '');
+  const last = s.messages.at(-1);
+  if (last?.role !== 'user' || last.content !== message) return;
+  s.messages.pop();
+  if (s.messages.length) saveSession(file, s);
+  else fs.rmSync(file, { force: true });
 }
 
 /** Tool calls without a result (a turn cut off between steps): each gets one that says so, else the API refuses the
@@ -263,8 +276,10 @@ async function readStream(res: Response, model: string): Promise<Answer> {
   };
   const type = res.headers.get('content-type') ?? '';
   if (!type.includes('event-stream')) take((await res.json()) as Chunk);
-  else if (res.body) {
+  else {
+    if (!res.body) throw new Error('Model stream ended before completion');
     const dec = new TextDecoder();
+    let done = false;
     let buf = '';
     for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
       buf += dec.decode(part, { stream: true });
@@ -273,7 +288,11 @@ async function readStream(res: Response, model: string): Promise<Answer> {
         buf = buf.slice(i + 1);
         if (!line.startsWith('data:')) continue; // comments (": OPENROUTER PROCESSING"), event names
         const data = line.slice(5).trim();
-        if (!data || data === '[DONE]') continue;
+        if (!data) continue;
+        if (data === '[DONE]') {
+          done = true;
+          continue;
+        }
         let c: Chunk;
         try {
           c = JSON.parse(data) as Chunk;
@@ -283,6 +302,9 @@ async function readStream(res: Response, model: string): Promise<Answer> {
         take(c);
       }
     }
+    // A clean EOF can still be a dropped response. Do not expose partial text or tool calls to the loop:
+    // complete() retries this just like other stream failures. Either terminal marker is enough.
+    if (!done && !ans.finish) throw new Error('Model stream ended before completion');
   }
   if (ans.usage) ans.usage = { ...ans.usage, id: ans.usage.id || id, model: usedModel };
   ans.toolCalls = calls.filter(Boolean).map((c, i) => ({ id: c.id || `call_${Date.now().toString(36)}_${i}`, type: 'function', function: { name: c.name, arguments: c.args || '{}' } }));
@@ -612,7 +634,7 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
   const window = o.contextWindow ?? DEFAULT_WINDOW;
   const limit = Math.floor(window * (o.compactAt ?? 0.75));
   const save = () => saveSession(o.sessionFile, s);
-  const compactMatch = message.trim().match(/^\/compact(?:\s+([\s\S]*))?$/);
+  const compactMatch = message.trim().match(/^\/compact(?:\s+([\s\S]*))?$/i);
   if (compactMatch) {
     await compactSession(o, s, compactMatch[1] ?? '');
     save();
@@ -648,6 +670,7 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
       }
     }
     const ans = await complete(o, [{ role: 'system', content: o.system }, ...s.messages], tools);
+    o.onAnswer?.();
     if (ans.usage) {
       o.onUsage?.(uniqueUsage(ans.usage, `${s.id}:${turn}:${step}`));
       used = ans.usage.prompt + ans.usage.completion;

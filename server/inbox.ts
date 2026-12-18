@@ -19,7 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { DATA_DIR, broadcast } from './store.ts';
+import { DATA_DIR, broadcast, getTask, updateTask } from './store.ts';
 import { setAside } from './setaside.ts';
 import { AUTO_DEFAULT, cleanLevel, cleanState, keptThreads, lastOther, MAX_MESSAGES, MAX_THREADS, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
 import { searchParticipants } from '../web/inboxsearch.ts';
@@ -433,7 +433,9 @@ export function updateThread(person: string | null, id: string, body: Record<str
   const t = data.threads.find((x) => x.id === id);
   if (!t) throw new Error('No such thread');
   checkDraft(t, body.draft);
+  const wasDone = t.state === 'done';
   if (body.state !== undefined) t.state = cleanState(body.state);
+  if (by === 'person' && wasDone && t.state !== 'done') t.backAt = Date.now();
   if (body.summary !== undefined) t.summary = str(body.summary, 300);
   if (body.unread !== undefined) t.unread = body.unread === true;
   if (body.snoozeUntil !== undefined) t.snoozeUntil = num(body.snoozeUntil) ?? undefined;
@@ -462,6 +464,8 @@ export function requestSend(person: string | null, id: string, text?: unknown): 
   // Checked before the text is taken: a second Send (double click, another device) never sends twice.
   settleStaleSend(t);
   if (t.draft && sendingNow(t.draft)) throw new Error('It is being sent already');
+  if (t.pendingSend && Date.now() - t.pendingSend.at < SENDING_MAX_MS) throw new Error('It is being sent already');
+  t.pendingSend = undefined;
   const wasDone = t.state === 'done';
   if (typeof text === 'string' && text.trim()) setDraftOn(t, text, 'person');
   if (wasDone) t.state = 'done';
@@ -474,11 +478,42 @@ export function requestSend(person: string | null, id: string, text?: unknown): 
   return { thread: t, source };
 }
 
+/** After a held non-code send: put the newer ready draft back and keep the held text for the agent's /sent report. */
+export function restoreHeldDraft(person: string | null, id: string, draft: NonNullable<InboxThread['draft']>, pendingText?: string) {
+  const data = readInbox(person);
+  const t = data.threads.find((x) => x.id === id);
+  if (!t) return;
+  t.draft = { ...draft, state: 'ready', at: Date.now() };
+  delete t.draft.sendingAt;
+  delete t.draft.error;
+  if (pendingText !== undefined) t.pendingSend = { text: pendingText.slice(0, 20000), at: Date.now() };
+  t.updatedAt = Date.now();
+  save(person, data);
+}
+
 /** The agent's report after a send: sent (the thread is done, the text becomes the newest message) or failed. */
 export function markSent(person: string | null, id: string, body: Record<string, unknown>, sentText?: string): InboxThread {
   const data = readInbox(person);
   const t = data.threads.find((x) => x.id === id);
   if (!t) throw new Error('No such thread');
+  const pending = t.pendingSend;
+  if (pending) {
+    t.pendingSend = undefined;
+    const error = str(body.error, 500);
+    if (error) {
+      // The failed report is for the held text; a newer ready draft stays as it is.
+      if (!t.draft) t.draft = { text: pending.text, at: Date.now(), by: 'person', state: 'failed', error };
+    } else {
+      const at = Date.now();
+      const text = sentText || pending.text;
+      t.messages = [...t.messages, { id: str(body.messageId, 200) ?? `sent-${at}`, from: 'Me', fromMe: true, at, text, url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
+      t.lastAt = at;
+      if (!t.draft) t.state = 'done';
+    }
+    t.updatedAt = Date.now();
+    save(person, data);
+    return t;
+  }
   if (!t.draft) {
     // A message the thread's agent sent itself (the person told it to, or the channel's level lets it): it shows at once;
     // the sync later reads the channel's own copy and keeps one of them (isSentCopy, or the same id).
@@ -538,6 +573,7 @@ export function wakeSnoozed(person: string | null, now = Date.now()): InboxThrea
   for (const t of data.threads) {
     if (t.snoozeUntil && t.snoozeUntil <= now) {
       t.snoozeUntil = undefined;
+      t.backAt = now;
       t.unread = true;
       if (t.state === 'done' || t.state === 'handled' || t.state === 'fyi') t.state = 'needs';
       woke.push(t);
@@ -576,6 +612,7 @@ export function answeredToDone(person: string | null, now = Date.now(), keep: (t
     if (keep(t)) continue;
     if (t.state === 'done' || (t.snoozeUntil && t.snoozeUntil > now) || t.draft?.state === 'sending') continue;
     if (!isAnswered(t)) continue;
+    if (t.backAt && !t.messages.some((m) => m.fromMe && m.at > t.backAt!)) continue;
     t.state = 'done';
     t.waits = undefined;
     t.unread = false;
@@ -592,6 +629,16 @@ export function markMirrored(person: string | null, id: string, now = Date.now()
   if (!t) return;
   t.mirroredAt = now || undefined;
   save(person, data);
+}
+
+/** The conversation's snooze, set on its session as the same reminder (or removed with it). */
+export function snoozeSession(t: Pick<InboxThread, 'task' | 'snoozeUntil' | 'state'>) {
+  const task = t.task ? getTask(t.task) : undefined;
+  if (!task) return;
+  const until = t.snoozeUntil && t.snoozeUntil > Date.now() ? t.snoozeUntil : null;
+  if ((task.remindAt ?? null) === until) return;
+  if (until) updateTask(task.id, { remindAt: until, status: task.status === 'archived' ? 'input' : task.status });
+  else if (task.remindAt) updateTask(task.id, { remindAt: null });
 }
 
 /**
@@ -616,9 +663,12 @@ export function applyMirror(person: string | null, sourceId: string, m: { inbox:
     const before = JSON.stringify([t.state, t.unread, t.snoozeUntil]);
     if (inbox.has(t.ext)) {
       if (t.state === 'done' || t.snoozeUntil) {
+        const snoozed = !!t.snoozeUntil;
         t.snoozeUntil = undefined;
+        if (snoozed) snoozeSession(t); // the mail back in the inbox ends the session's reminder too (#4083)
         if (t.state === 'done') {
           t.state = t.draft ? 'draft' : 'needs';
+          t.backAt = now;
           back.push(t);
         }
       }

@@ -45,7 +45,7 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { composeInCode, composeTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
-import { briefThread as brief, threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
+import { briefThread as brief, threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, restoreHeldDraft, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, snoozeSession, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, slackReplyTarget, styleStudyPrompt } from '../../web/inbox-rules.ts';
 import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
 import { contactsOf } from '../../web/mailcompose.ts';
@@ -110,7 +110,7 @@ async function chatMessage(person: string | null, t: InboxThread, text: string):
     return cur.id;
   }
   const m = await draftModel(person);
-  const title = (t.subject || t.people.join(', ') || 'Conversation').slice(0, 90);
+  const title = clip(t.subject || t.people.join(', ') || 'Conversation', 90);
   const task = createTask({ prompt: text, cwd: homeFor(person), provider: m.provider, model: m.model, channel: 'inbox', title, ...(person ? { owner: person } : {}) });
   linkThreadTask(person, t.id, task.id);
   const context = `[Taskdesk Inbox: ${userName(person) || 'the person'} writes about thread ${t.id}${t.subject ? ` "${t.subject}"` : ''}. Read it first (GET /api/inbox/threads/${t.id}), then answer their message below.]`;
@@ -307,6 +307,8 @@ export async function sendNow(person: string | null, id: string, body: Record<st
     // Attachments too big to go along: the app names them.
     return { status: 200, body: (r.skipped?.length ? { ...sent, skipped: r.skipped } : sent) as unknown as Record<string, unknown> };
   }
+  // As createSend refuses it, for a send that already waited: never back to the sender the person took out of To.
+  if (typeof how.to === 'string' && !how.to.trim()) return { status: 400, body: { error: 'Name who it goes to.' } };
   const { thread, source } = requestSend(person, id, body.text);
   if (sendsInCode(source)) {
     // Gmail and Slack: Taskdesk sends the exact text itself (Slack always as a thread reply), then records it.
@@ -335,12 +337,17 @@ export async function sendHeld(person: string | null, item: OutItem): Promise<Ou
   if (!t) return { ok: false, error: 'The conversation is gone.' };
   const forward = item.body.mode === 'forward';
   const other = !forward && t.draft && t.draft.state === 'ready' && t.draft.text !== item.body.text ? t.draft : null;
+  // On a channel not sent in code the agent sends the held text; restore the newer draft instead of putting it back
+  // through the sending draft (which updateThread refuses).
+  const source = other ? readInbox(person).sources.find((s) => s.id === t.source) : undefined;
+  const keepDraft = !!other && !!source && !sendsInCode(source);
   // The other draft goes back after the send, also after one that failed (the failed text stays in the outbox's
   // failed list; giveBack then keeps this draft).
-  const putBack = () => {
+  const putBack = (held = false) => {
     if (!other) return;
     try {
-      updateThread(person, t.id, { draft: other.text }, other.by);
+      if (keepDraft) restoreHeldDraft(person, t.id, other, held ? String(item.body.text ?? '') : undefined);
+      else updateThread(person, t.id, { draft: other.text }, other.by);
     } catch {}
   };
   let r: Awaited<ReturnType<typeof sendNow>>;
@@ -355,7 +362,7 @@ export async function sendHeld(person: string | null, item: OutItem): Promise<Ou
   // Read the answer before the draft goes back (the answer may be the thread itself).
   const failed: OutSendResult | null =
     r.status !== 200 ? { ok: false, error: b.error ?? 'Could not send' } : b.draft?.state === 'failed' ? { ok: false, error: b.draft.error ?? 'Could not send', unsure: /^Not sure it went out/.test(b.draft.error ?? '') } : null;
-  putBack();
+  putBack(!failed);
   if (failed) return failed;
   // An undo-window reply put the conversation in Done locally at Send without touching Gmail yet; mirror it now that it sent.
   if (!forward && item.undo && item.before) {
@@ -564,16 +571,6 @@ export function register(router: Router) {
     }
     return json(res, 404, { error: 'Not found' });
   });
-}
-
-/** The conversation's snooze, set on its session as the same reminder (or removed with it). */
-export function snoozeSession(t: Pick<InboxThread, 'task' | 'snoozeUntil' | 'state'>) {
-  const task = t.task ? getTask(t.task) : undefined;
-  if (!task) return;
-  const until = t.snoozeUntil && t.snoozeUntil > Date.now() ? t.snoozeUntil : null;
-  if ((task.remindAt ?? null) === until) return;
-  if (until) updateTask(task.id, { remindAt: until, status: task.status === 'archived' ? 'input' : task.status });
-  else if (task.remindAt) updateTask(task.id, { remindAt: null });
 }
 
 /**

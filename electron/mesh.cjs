@@ -1,5 +1,5 @@
 // The Taskdesk network in the desktop app (Mac, Windows, Linux; docs/mesh.md, "The client contract"): a computer joins
-// a Taskdesk server's own network with an invite link from Settings › Environments › Taskdesk network, without Tailscale.
+// a Taskdesk server's own network with an invite link from Settings › Environments › Taskdesk network.
 //
 // The app carries the helper `taskdesk-net` (mesh/cmd/taskdesk-net, Go, built per platform next to these files). On
 // every start with a mesh server it runs the helper, which starts this computer's node (its keys in a state folder
@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
+const { canonicalLink } = require('./deeplink.cjs');
 
 /** The header (and cookie) that carries the per-start secret (meshclient.SecretName). */
 const HEADER = 'X-Taskdesk-Net';
@@ -31,15 +32,16 @@ function helperPath(dir, { platform = process.platform, exists = fs.existsSync }
   return exists(p) ? p : null;
 }
 
-/** An invite link is the link taskdesk://join?control=…&target=…&key=… (server/mesh.ts joinCode). */
-const looksLikeJoin = (text) => /^\s*taskdesk:\/\/join\?/i.test(String(text || ''));
+/** An invite link is the link taskdesk://join?control=…&target=…&key=… (server/mesh.ts joinCode); dreamshift://join?…
+ *  is the same link under the product's new name (deeplink.cjs). */
+const looksLikeJoin = (text) => /^\s*(?:taskdesk|dreamshift):\/\/join\?/i.test(String(text || ''));
 
 /**
  * The parts of an invite link, checked: the control URL (https, an origin), the server's name on the network (host:port)
  * and the one-time key. Throws with a sentence for the person when the code is not one.
  */
 function parseJoin(text) {
-  const raw = String(text || '').trim();
+  const raw = canonicalLink(String(text || '').trim());
   if (!looksLikeJoin(raw)) throw new Error('This is not an invite link. It starts with taskdesk://join.');
   let q;
   try {
@@ -436,7 +438,7 @@ function shareOrigin(baseUrl, shareId) {
   try {
     const u = new URL(baseUrl);
     if (u.protocol !== 'http:') return null;
-    if (!['127.0.0.1', 'localhost', 'taskdesk.localhost'].includes(u.hostname.toLowerCase())) return null;
+    if (!['127.0.0.1', 'localhost', 'taskdesk.localhost', 'dreamshift.localhost'].includes(u.hostname.toLowerCase())) return null;
     return `http://${shareId.toLowerCase()}.share.localhost${u.port ? `:${u.port}` : ''}`;
   } catch {
     return null;
@@ -444,31 +446,14 @@ function shareOrigin(baseUrl, shareId) {
 }
 
 /** Whether a share link's window may go to `rawUrl` itself: the share's own origin (`shareOrigin`), or, where there is
- *  none, the server's `/s/<id>/`; also the site the window already shows (`currentUrl`, where the share redirected,
- *  such as a share's tailnet address), unless that is the server's own origin. Any other address opens in the default
- *  browser, so a shared page cannot turn the window into a page of another site. */
-function staysInShare(rawUrl, baseUrl, shareId, currentUrl = '') {
+ *  none, the server's `/s/<id>/`. Any other address opens in the default browser, so a shared page cannot turn the
+ *  window into a page of another site. */
+function staysInShare(rawUrl, baseUrl, shareId) {
   try {
     const u = new URL(String(rawUrl || ''));
     const base = new URL(baseUrl);
     const own = shareOrigin(baseUrl, shareId);
-    if (own ? u.origin === own : u.origin === base.origin && (u.pathname === `/s/${shareId}` || u.pathname.startsWith(`/s/${shareId}/`))) return true;
-    let here = null;
-    try {
-      here = new URL(String(currentUrl || '')).origin;
-    } catch {}
-    return /^https?:$/.test(u.protocol) && u.origin === here && here !== base.origin;
-  } catch {
-    return false;
-  }
-}
-
-/** A redirect of a share window to the share's tailnet address: another port of the server's own *.ts.net name. */
-function shareTailnetHop(rawUrl, baseUrl) {
-  try {
-    const u = new URL(String(rawUrl || ''));
-    const base = new URL(baseUrl);
-    return u.protocol === 'https:' && u.hostname === base.hostname && base.hostname.endsWith('.ts.net') && u.origin !== base.origin;
+    return own ? u.origin === own : u.origin === base.origin && (u.pathname === `/s/${shareId}` || u.pathname.startsWith(`/s/${shareId}/`));
   } catch {
     return false;
   }
@@ -493,7 +478,7 @@ function withShareSecret(requestHeaders, reqUrl, baseUrl, secret) {
 /** Extracts a share id from `taskdesk://netshare/<id>` (or the older `taskdesk://share/<id>`),
  *  `<id>.share.localhost:<port>/...`, or `<baseUrl>/s/<id>/...`. */
 function parseShareUrl(rawUrl, baseUrl) {
-  const s = String(rawUrl || '').trim();
+  const s = canonicalLink(String(rawUrl || '').trim());
   const deep = /^taskdesk:\/\/(?:netshare|share)\/([a-f0-9]{12,32})\/?$/i.exec(s);
   if (deep) return deep[1].toLowerCase();
   try {
@@ -548,7 +533,6 @@ module.exports = {
   withSecret,
   shareOrigin,
   staysInShare,
-  shareTailnetHop,
   parseShareUrl,
   withShareSecret,
 };

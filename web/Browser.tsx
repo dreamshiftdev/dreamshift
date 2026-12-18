@@ -13,17 +13,19 @@ import { tabForUrl } from './tabpick.ts';
 import { altGrText } from './keys.ts';
 import { isTyping } from './typing.ts';
 import { recordCant } from './undo.ts';
-import { Button, CloseX, Dot, IconButton, Notice, Skeleton } from "./ui.tsx";
+import { Count, Button, CloseX, Dot, IconButton, Notice, Skeleton } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { t, uiLocale, useT } from './i18n.ts';
 import { Omnibox } from './Omnibox.tsx';
+import { PageDialogBox } from './PageDialog.tsx';
+import type { PageDialog } from './pagedialog.ts';
 import type { HistEntry } from './omnibox.ts';
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
-type State = { videoFit?: boolean; running: boolean; tabs: Tab[]; active: string | null; url: string; title: string; agent: boolean; agents: number; paused: boolean; manualPause: boolean; viewers: number; agentAction?: { task: string; tool: string; at: number } | null; fileChooser?: { multiple: boolean; accept: string } | null };
+type State = { videoFit?: boolean; running: boolean; tabs: Tab[]; active: string | null; url: string; title: string; agent: boolean; agents: number; paused: boolean; manualPause: boolean; viewers: number; agentAction?: { task: string; tool: string; at: number } | null; fileChooser?: { multiple: boolean; accept: string } | null; dialog?: PageDialog | null };
 const SPECIAL = ['Enter', 'Backspace', 'Tab', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Delete', 'Home', 'End', 'PageUp', 'PageDown'];
 
 /** Sends files for the page's file chooser in pieces under the socket's 1 MB limit, then picks them. */
@@ -82,6 +84,8 @@ export function ServerBrowser({
   const fileInput = useRef<HTMLInputElement>(null);
   const parkedRef = useRef(parked);
   parkedRef.current = parked;
+  /** The page asks (PageDialogBox): its keys are the box's, never the page's or the view's. */
+  const askingRef = useRef(false);
   /** A picture of the shown tab arrived (else a spinner: never an empty pane). */
   const [framed, setFramed] = useState(false);
   const framedRef = useRef(false);
@@ -591,6 +595,7 @@ export function ServerBrowser({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (parkedRef.current) return; // hidden (preloaded): the app's keys are the app's
+      if (askingRef.current) return; // the page's question has the keys (Esc there is Stay, not closing the view)
       const t = e.target as HTMLElement | null;
       const inStage = !!t && (t === stage.current || t === kbd.current);
       // Full screen: the app ignores its own shortcuts while the browser is open. Docked: the app keeps its keys,
@@ -771,7 +776,7 @@ export function ServerBrowser({
   togglePickRef.current = togglePick;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (parkedRef.current) return;
+      if (parkedRef.current || askingRef.current) return;
       const inPane = !!pane.current && pane.current.contains(e.target as Node);
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key === '[' || e.key === ']') && (inPane || !docked)) {
         // Like Chrome: ⌘[ back, ⌘] forward, ⌘L the address bar.
@@ -877,6 +882,8 @@ export function ServerBrowser({
   const toggleFilesRef = useRef(toggleFiles);
   toggleFilesRef.current = toggleFiles;
   const mySteps = steps.filter((st) => !taskId || st.task === taskId).slice(-20);
+  const pageAsks = !parked && state?.dialog ? state.dialog : null;
+  askingRef.current = !!pageAsks;
   return (
     <aside
       ref={pane}
@@ -921,7 +928,7 @@ export function ServerBrowser({
             tip={tr('Files the pages downloaded: save them here or send them to the agent · ⌘⇧J')}
           >
             <span aria-hidden="true">↓</span> {myDownloads[0].state === 'progress' ? `${pct(myDownloads[0])}` : tr('Files')}
-            {dlNew > 0 && <span className="bp-count">{dlNew}</span>}
+            {dlNew > 0 && <Count className="bp-count">{dlNew}</Count>}
           </Button>
         )}
         {mySteps.length > 0 && (
@@ -930,7 +937,7 @@ export function ServerBrowser({
             onClick={toggleSteps}
             tip={tr("The agent's last steps, with a picture of the page after each · ⌘⇧Y")}
           >
-            {tr('Steps')} <span className="bp-count">{mySteps.length}</span>
+            {tr('Steps')} <Count className="bp-count">{mySteps.length}</Count>
           </Button>
         )}
         <IconButton
@@ -1040,6 +1047,8 @@ export function ServerBrowser({
         onContextMenu={(e) => e.preventDefault()}
       >
         {flashKey > 0 && <div key={flashKey} className="shot-flash" onAnimationEnd={() => setFlashKey(0)} />}
+        {/* The page waits for an answer ("Leave site?", alert, confirm, prompt): the app's confirm box asks. */}
+        <PageDialogBox dialog={pageAsks} onAnswer={(id, accept, text) => send({ t: 'dialog', id, accept, ...(text !== undefined ? { text } : {}) })} />
         {/* Over the page, never above it: a banner coming and going must not change the page's size (Fit lays it out again). */}
         <div className="bp-overlay top">
           {state?.fileChooser && (
@@ -1287,7 +1296,7 @@ export function ServerBrowser({
               <span className="bp-pinlist">
                 {pagePins.map((p) => (
                   <span key={p.id} className="bp-pin" title={p.note || tr('(no note)')}>
-                    <b>{p.n}</b>
+                    <Count size="step" className="bp-pin-number">{p.n}</Count>
                     <span className="bp-pin-note">{p.note || tr('(no note)')}</span>
                     <IconButton size="sm" label={tr('Pin {n} is fixed', { n: p.n })} tip={tr('Fixed: remove this pin')} onClick={() => send({ t: 'unpin', id: p.id })}>
                       <I.check />
@@ -1602,7 +1611,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
         <div className="row">
           <Button
             variant={st?.share.on ? 'primary' : 'outline'} size="sm"
-            disabled={!ssh}
+            disabled={!ssh || !st}
             onClick={() => {
               const on = !st?.share.on;
               setSt((x) => (x ? { ...x, share: { ...x.share, on, error: null } } : x));
@@ -1611,7 +1620,8 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
           >
             {tr(st?.share.on ? 'Stop sharing' : 'Share with the server')}
           </Button>
-          <span className="hint">{st?.share.on && st.share.until ? tr('On until {time}', { time: new Date(st.share.until).toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit' }) }) : st?.share.error ?? tr('Off')}</span>
+          {/* Not "Off" before the state is read: sharing may well be on. */}
+          {!st ? <Skeleton className="set-skel-val" /> : <span className="hint">{st.share.on && st.share.until ? tr('On until {time}', { time: new Date(st.share.until).toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit' }) }) : st.share.error ?? tr('Off')}</span>}
         </div>
         {error && <Notice tone="danger" inline>{error}</Notice>}
         <div className="dialog-bar">

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -186,7 +187,19 @@ fun BotsScreen(
                             BotRowSkeleton(i)
                             HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 64.dp))
                         }
-                        if (loaded && shown.isEmpty()) item(key = "empty") { Empty(tr("No Bots yet.")) }
+                        if (loaded && shown.isEmpty()) item(key = "empty") {
+                            if (filtered) {
+                                Empty(tr("No Bots match this filter."))
+                            } else {
+                                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                    androidx.compose.material3.OutlinedButton(onClick = { hire = true }, enabled = !offline) {
+                                        Icon(Icons.Filled.Add, null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(tr("New Bot"))
+                                    }
+                                }
+                            }
+                        }
                         if (ended.isNotEmpty() && !filtered) item(key = "ended") {
                             Spacer(Modifier.size(8.dp))
                             HorizontalDivider(color = p.line)
@@ -194,11 +207,11 @@ fun BotsScreen(
                                 Modifier.fillMaxWidth().clickable { showEnded = true }.padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Glyphs.Archive, null, tint = p.inkMuted, modifier = Modifier.size(20.dp))
+                                Icon(Glyphs.Archive, null, tint = p.inkMuted, modifier = Modifier.size(IconSize.row))
                                 Spacer(Modifier.width(12.dp))
                                 Text(tr("Ended Bots"), color = p.ink, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                                Text("${ended.size}", color = p.inkFaint, style = MaterialTheme.typography.labelMedium)
-                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint, modifier = Modifier.padding(start = 4.dp).size(18.dp))
+                                Count(ended.size)
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint, modifier = Modifier.padding(start = 4.dp).size(IconSize.row))
                             }
                         }
                     }
@@ -218,14 +231,14 @@ private fun FolderRow(f: Bots.Folder, folded: Boolean, onClick: () -> Unit) {
             .padding(start = (12 + f.depth * 16).dp, top = if (f.depth == 0) 14.dp else 8.dp, bottom = 6.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(if (folded) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown, null, tint = p.inkMuted, modifier = Modifier.size(18.dp))
-        Icon(Glyphs.Folder, null, tint = p.inkMuted, modifier = Modifier.padding(start = 4.dp).size(18.dp))
+        Icon(if (folded) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown, null, tint = p.inkMuted, modifier = Modifier.size(IconSize.row))
+        Icon(Glyphs.Folder, null, tint = p.inkMuted, modifier = Modifier.padding(start = 4.dp).size(IconSize.row))
         Text(
             name, style = if (f.depth == 0) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp),
         )
-        Text("${f.count}", style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(start = 6.dp))
+        Count(f.count, modifier = Modifier.padding(start = 6.dp))
     }
 }
 

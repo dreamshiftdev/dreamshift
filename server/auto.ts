@@ -1,25 +1,22 @@
 // Place "auto": Taskdesk picks where a new task runs. Every place has the same account, connectors and logins,
 // so the only questions are: does the task need the person's Mac (screen, browser to sign in or look at, local-only
 // files, uncommitted work, Xcode / iPhone / macOS apps), and how much memory does the Mac have left.
-import { execFileSync } from 'node:child_process';
+import { GIT_STATUS_CAP, runCapped } from './capout.ts';
+import { cleanEnv } from './env.ts';
 import { listTasks } from './store.ts';
 import { userName } from './settings.ts';
 import { MAC, isRemote, listPlaces, placeStatus, type Place } from './places.ts';
 import { askSmall } from './runner.ts';
+import { clip } from '../web/imagerefs.ts';
 import { hubName, isServer } from './mode.ts';
 import { isMultiplayer } from './people.ts';
 
 export const AUTO = 'auto';
 
-function gitState(cwd: string): { origin: boolean; changed: number } {
-  const git = (...args: string[]) => {
-    try {
-      return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    } catch {
-      return null;
-    }
-  };
-  return { origin: !!git('remote', 'get-url', 'origin'), changed: (git('status', '--porcelain') ?? '').split('\n').filter(Boolean).length };
+async function gitState(cwd: string): Promise<{ origin: boolean; changed: number }> {
+  const git = (...args: string[]) => runCapped('git', ['-c', 'core.fsmonitor=false', '-C', cwd, ...args], { env: cleanEnv(), timeoutMs: 3000, cap: GIT_STATUS_CAP }).then((r) => (r.code === 0 && !r.over ? r.out.trim() : null));
+  const [origin, status] = await Promise.all([git('remote', 'get-url', 'origin'), git('status', '--porcelain')]);
+  return { origin: !!origin, changed: (status ?? '').split('\n').filter(Boolean).length };
 }
 
 // Server mode: "mac" is this server itself (no screen, no person's browser), so it is the default place.
@@ -44,7 +41,7 @@ export async function choosePlace(prompt: string, cwd: string): Promise<{ place:
   if (!ok.length) return { place: MAC, reason: remotes.length ? 'no other place is reachable' : 'there is no other place' };
   const mac = await placeStatus(MAC);
   const macTasks = listTasks().filter((t) => t.status === 'working' && !t.place).length;
-  const g = gitState(cwd);
+  const g = await gitState(cwd);
   const gb = (mb?: number) => ((mb ?? 0) / 1024).toFixed(1);
   const hub = isServer() ? 'this server' : 'the Mac';
   const facts = [
@@ -54,7 +51,7 @@ export async function choosePlace(prompt: string, cwd: string): Promise<{ place:
   ].join('\n');
   if (!g.origin) return { place: MAC, reason: 'the folder is not a git repository with an origin' };
   try {
-    const out = await askSmall(RULES(userName()), `${facts}\n\nThe request as ${userName()} wrote it:\n${prompt.slice(0, 4000)}`);
+    const out = await askSmall(RULES(userName()), `${facts}\n\nThe request as ${userName()} wrote it:\n${clip(prompt, 4000)}`);
     const j = JSON.parse(/\{[\s\S]*\}/.exec(out)?.[0] ?? '{}') as { place?: string; reason?: string };
     const reason = String(j.reason ?? '').trim().replace(/\.$/, '').slice(0, 120) || 'best fit';
     if (j.place === 'mac') return { place: MAC, reason };

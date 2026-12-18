@@ -66,8 +66,8 @@ private enum class Cam { Asking, Granted, Denied, None }
 /**
  * Add server (Settings › Environments, the list's switcher; the first pairing is the setup wizard's J1, setup/ServerWizard.kt): any Taskdesk code works here, a server's setup
  * code or a computer's join code (the phone joins and asks for its own token, Store.join), a phone code from Settings ›
- * Places › Taskdesk network (a ⇧I code of a Tailscale server still pairs until that code goes, TAS-298). This screen asks for the camera and scans right
- * away; "Type the code instead" is the fallback below (the server's address and the short code shown under the QR code,
+ * Environments › Taskdesk network; an old taskdesk://pair link says how to get a phone code (`Pairing.OLD_CODE`, shown as
+ * `joinError`). This screen asks for the camera and scans right away; "Type the code instead" is the fallback below (the server's address and the short code shown under the QR code,
  * [TypeCode], or the pasted link), opened by itself when the camera is denied or missing. The phone's own camera app still opens such a link here too. `adding`: "Add server" (Settings › Environments,
  * the list's switcher): a pairing adds the server and switches to it.
  */
@@ -210,7 +210,7 @@ internal fun TypeCode(enabled: Boolean, onPair: (String) -> Boolean) {
     var busy by remember { mutableStateOf(false) }
     fun go() {
         if (busy || address.isBlank() && code.isBlank()) return
-        val link = listOf(code, address).firstOrNull { it.contains("taskdesk://") }
+        val link = listOf(code, address).firstOrNull { dev.taskdesk.mobile.DeepLink.mentions(it) } // taskdesk:// or dreamshift://
         if (link != null) {
             problem = if (onPair(link.trim())) null else tr("Not a Taskdesk code.")
             return

@@ -1,5 +1,5 @@
 // The Taskdesk network's parts of Settings › Environments (server/mesh.ts, docs/mesh.md): the server's own network, no
-// Tailscale account. The page itself is web/Environments.tsx; these are its network pieces.
+// outside account. The page itself is web/Environments.tsx; these are its network pieces.
 // Add phone / Add computer (its Add menu, keys P and C): a one-time code for a new device. The phone apps (iPhone and
 // Android) scan it as a QR code, next to the phone app's download as a QR code too (GetPhoneApp.tsx), so nothing has to
 // be copied to the phone; the desktop app gets it as text to paste on its start page (no QR: it is on a computer, not a
@@ -123,7 +123,7 @@ export function useMeshShares(flash: (text: string) => void, on: boolean) {
   const open = (s: MeshShare) => {
     const h = window.location.hostname.toLowerCase();
     const target =
-      h === "127.0.0.1" || h === "localhost" || h === "taskdesk.localhost"
+      h === "127.0.0.1" || h === "localhost" || h === "taskdesk.localhost" || h === "dreamshift.localhost"
         ? `http://${s.id}.share.localhost${window.location.port ? `:${window.location.port}` : ""}/`
         : s.path;
     window.open(target, "_blank", "noopener,noreferrer");

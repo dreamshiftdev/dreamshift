@@ -11,6 +11,8 @@ import { cleanMcp, getSettings, type McpRule, type McpSettings } from './setting
 import { isMultiplayer, type Person } from './people.ts';
 import { DATA_DIR } from './store.ts';
 import { kitHome, listConnectors, type KitPerson } from './kit.ts';
+import { kitBin } from './kitcmd.ts';
+import { isInside } from './safefile.ts';
 
 const CLAUDE_JSON = path.join(os.homedir(), '.claude.json');
 const USER_SETTINGS = path.join(os.homedir(), '.claude', 'settings.json');
@@ -40,7 +42,6 @@ export function userServers(): { name: string; local: boolean }[] {
 }
 
 const expand = (p: string, home = os.homedir()) => path.resolve(p.trim().replace(/^~(?=$|\/)/, home));
-const inside = (cwd: string, folder: string) => cwd === folder || cwd.startsWith(folder.endsWith('/') ? folder : `${folder}/`);
 
 /** The rule for a folder: the one with the longest matching folder; null = the default. `~` is `home`. */
 export function ruleFor(cwd: string, rules: McpRule[] = getSettings().mcp.rules, home = os.homedir()): McpRule | null {
@@ -49,7 +50,7 @@ export function ruleFor(cwd: string, rules: McpRule[] = getSettings().mcp.rules,
   for (const r of rules) {
     if (!r.folder.trim()) continue;
     const f = expand(r.folder, home);
-    if (inside(dir, f) && (!best || f.length > expand(best.folder, home).length)) best = r;
+    if (isInside(f, dir) && (!best || f.length > expand(best.folder, home).length)) best = r;
   }
   return best;
 }
@@ -214,7 +215,8 @@ export function gatewayServer(person: Pick<Person, 'id' | 'linuxUser' | 'gateway
     url: `http://127.0.0.1:${person.gateway.port}/u/${encodeURIComponent(person.id)}/mcp/${encodeURIComponent(name)}`,
     // --gateway: the gateway's bearer key also for a connector the person's kit runs itself (stdio in ~/.claude.json),
     // whose own headers would be empty and get a 403 from the gateway.
-    headersHelper: `${kitHome(person)}/.local/bin/taskdesk headers ${name} --gateway`,
+    // The server's kit itself (the same file the person's ~/.local/bin links lead to), under the command's new name.
+    headersHelper: `${kitBin()} headers ${name} --gateway`,
   } as McpServerConfig;
 }
 

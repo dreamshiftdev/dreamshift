@@ -250,6 +250,16 @@ export const MIRROR = '.taskdesk-mirror/claude';
 export type PlaceSecrets = { claude: string | null; gh: string | null; api?: string | null };
 
 /**
+ * Starts `cmd` (shell words, already quoted) in the background as the leader of a new session, reading the SSH session's
+ * stdin, and keeps its pid in `c`: the watcher ends its whole process group with `kill -- -$c`. Linux has `setsid`;
+ * macOS has none, so a Mac place gets the same from perl (part of macOS), which calls setsid() and execs in the same
+ * process. Either way `$c` is the agent itself, and the group its pid.
+ */
+const inNewSession = (cmd: string) =>
+  `exec 3<&0; if command -v setsid >/dev/null 2>&1; then setsid ${cmd} <&3 & ` +
+  `else perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die "$ARGV[0]: $!\\n"' ${cmd} <&3 & fi; c=$!; exec 3<&-; `;
+
+/**
  * spawnClaudeCodeProcess for the SDK: runs Claude Code on the place over SSH; its stdin/stdout carry the session.
  * The first three lines on stdin are this Mac's Claude access token, GitHub token and another provider's key: the remote
  * shell reads them into the environment of Claude Code only, so they are never on disk, in a command line or in `ps` there.
@@ -269,7 +279,7 @@ export function remoteSpawner(p: Place, cwd: string, secrets: PlaceSecrets, onSt
       `if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then export CLAUDE_CODE_OAUTH_TOKEN; else unset CLAUDE_CODE_OAUTH_TOKEN; fi; ` +
       `if [ -n "$ANTHROPIC_API_KEY" ]; then export ANTHROPIC_API_KEY; else unset ANTHROPIC_API_KEY; fi; ` +
       `if [ -n "$GH_TOKEN" ]; then export GH_TOKEN ${GIT_GH_ENV}; else unset GH_TOKEN; fi; ` +
-      `exec 3<&0; setsid ${cmd} <&3 & c=$!; exec 3<&-; ` +
+      inNewSession(cmd) +
       `( while kill -0 $PPID 2>/dev/null; do sleep 2; done; kill -TERM -- -$c 2>/dev/null; sleep 5; kill -KILL -- -$c 2>/dev/null ) </dev/null >/dev/null 2>&1 & ` +
       `wait $c`;
     const child = spawn('ssh', [...SSH_OPTS, p.ssh!, script], { stdio: ['pipe', 'pipe', 'pipe'], signal: o.signal });
@@ -279,6 +289,24 @@ export function remoteSpawner(p: Place, cwd: string, secrets: PlaceSecrets, onSt
     child.stderr.on('data', (d: Buffer) => onStderr?.(d.toString()));
     return child as unknown as SpawnedProcess;
   };
+}
+
+/**
+ * Starts a scheduled run's gate on the place (schedgate.ts gateResult reads it), in `cwd` there (its home when that
+ * folder is not there, as here) with bash, as the session runs: in a process group of its own that a watcher ends once
+ * the SSH session is gone (a gate that times out ends the local ssh), never left running there.
+ */
+export function sshGate(p: Place, cwd: string, cmd: string, env: Record<string, string>) {
+  const vars = Object.entries(env).map(([k, v]) => `${k}=${sq(v)}`).join(' ');
+  const script =
+    `cd ${sq(cwd)} 2>/dev/null || cd; ` +
+    inNewSession(`env ${vars} /bin/bash -c ${sq(cmd)}`) +
+    `( while kill -0 $PPID 2>/dev/null; do sleep 2; done; kill -KILL -- -$c 2>/dev/null ) </dev/null >/dev/null 2>&1 & ` +
+    `wait $c`;
+  const child = spawn('ssh', [...SSH_OPTS, p.ssh!, script], { stdio: ['pipe', 'pipe', 'pipe'] });
+  child.stdin.on('error', () => {});
+  child.stdin.end();
+  return child;
 }
 
 /** Names of environment variables that may go to an agent on a place (its own API key, its fixed settings). */
@@ -332,7 +360,7 @@ export function remoteAgent(
     `cd ${sq(o.cwd)} || exit 1; ${reads}PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH; ` +
     `command -v ${sq(o.bin)} >/dev/null 2>&1 || { echo ${sq(`${o.bin} is not installed on ${p.name}.`)} >&2; exit 127; }; ` +
     `command -v node >/dev/null 2>&1 || { echo ${sq(`Node.js is not installed on ${p.name}; the agent's Taskdesk tools need it there.`)} >&2; exit 127; }; ` +
-    `exec 3<&0; setsid ${sq(o.bin)} ${o.args.map(sq).join(' ')} <&3 & c=$!; exec 3<&-; ` +
+    inNewSession(`${sq(o.bin)} ${o.args.map(sq).join(' ')}`) +
     `node -e ${sq(REMOTE_WATCHER)} "$c" "$PPID" ${sq(o.sock)} ${iv} ${to} ${mx} </dev/null >/dev/null 2>&1 & w=$!; ` +
     `wait $c; s=$?; kill "$w" 2>/dev/null; rm -f ${sq(o.sock)}; exit $s`;
   const fwd = ['-o', 'ExitOnForwardFailure=yes', '-R', `${o.sock}:${o.local}`];
