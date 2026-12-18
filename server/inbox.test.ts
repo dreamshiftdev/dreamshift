@@ -131,6 +131,10 @@ test('the style profile: the agent saves it, the person edits it, the note carri
   const prompt = rules.styleStudyPrompt(src, 'Alex');
   for (const s of rules.STYLE_SECTIONS) assert.ok(prompt.includes(s));
   assert.match(prompt, new RegExp(`/api/inbox/sources/${src.id}/style`));
+  // A long style sample cut at 8,000 keeps a whole emoji.
+  r = await api('POST', `/api/inbox/sources/${src.id}/style`, { style: ` ${'s'.repeat(7999)}📅tail ` }, agentCtx);
+  assert.equal(r.body.style.text.length, 7999);
+  assert.ok(!/[\uD800-\uDBFF]/.test(r.body.style.text));
 });
 
 test('views, order, snooze and neighbours', () => {

@@ -23,6 +23,7 @@ import { DATA_DIR, broadcast, getTask, updateTask } from './store.ts';
 import { setAside } from './setaside.ts';
 import { AUTO_DEFAULT, cleanLevel, cleanState, keptThreads, lastOther, MAX_MESSAGES, MAX_THREADS, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
 import { searchParticipants } from '../web/inboxsearch.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type { InboxData, InboxMessage, InboxSource, InboxThread } from '../web/inbox-rules.ts';
 
@@ -264,7 +265,8 @@ export function removeSource(person: string | null, id: string) {
 }
 
 function applyStyle(s: InboxSource, text: unknown, samples: unknown, by: 'agent' | 'person') {
-  const t = typeof text === 'string' ? text.trim().slice(0, 8000) : '';
+  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+  const t = typeof text === 'string' ? clip(text.trim(), 8000) : '';
   if (!t) throw new Error('style is empty');
   s.style = { text: t, samples: typeof samples === 'number' && samples >= 0 ? Math.round(samples) : s.style?.samples ?? 0, at: Date.now(), by };
   s.styleState = 'ready';
