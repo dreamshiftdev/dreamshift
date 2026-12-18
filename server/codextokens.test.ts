@@ -128,7 +128,7 @@ test('refresh: a slow renewal answers Codex in time with an error and goes on; t
   await assert.rejects(auth.refresh(), /could not be renewed just now/);
   // While the slow renewal is still running, cache was NOT repopulated with the rejected token.
   release();
-  await new Promise((r) => setTimeout(r, 10));
+  for (let i = 0; i < 6; i++) await Promise.resolve();
   const freshTurn = sharedCodexAuth(p, 'alice', t.d);
   assert.equal((await freshTurn.tokens()).accessToken, 'a+', 'cache cleared when the background renewal finished');
   assert.equal((await auth.refresh()).accessToken, 'a+', 'the renewal went on and the file has the new token');
