@@ -52,7 +52,7 @@ enum TodoRules {
         let days = daysAway(d, now: now)
         // Day and month names in the app's language (English as before: en_US_POSIX, like the web and Android, TodoRules.kt).
         let german = L10n.shared.lang == .de
-        let locale = german ? L10n.shared.locale : Locale(identifier: "en_US_POSIX")
+        let locale = L10n.shared.lang == .en ? Locale(identifier: "en_US_POSIX") : L10n.shared.locale
         let time = hasTime(due) ? " \(formatter("HH:mm", locale).string(from: d))" : ""
         let overdue = hasTime(due) ? d < now : days < 0
         if overdue {
@@ -85,7 +85,7 @@ enum TodoRules {
     static func color(_ tone: Tone) -> Color {
         switch tone {
         case .overdue: return Palette.danger
-        case .today: return Color(hex: 0xB45309, dark: 0xF59E0B)
+        case .today: return Palette.warn
         case .soon: return Palette.inkMuted
         case .later: return Palette.inkFaint
         }

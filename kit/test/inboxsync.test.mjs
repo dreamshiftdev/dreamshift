@@ -907,6 +907,15 @@ test('gmailChange / gmailAction: star, trash and labels on the thread; only the 
   assert.equal((await s.gmailAction({ connector: 'gone', ext: 't1', op: 'star' }, { fetcher, dir })).unsupported, true)
 })
 
+test('searchMail: a quota-limited metadata read is not a missing thread', async () => {
+  const src = gmailSetup()
+  const { fetcher } = quotaGmail({ recent: ['a1', 'a2'], limit: p => p.endsWith('/a2') ? quota403() : null })
+  const r = await s.searchMail({ ...src, q: 'invoice' }, { fetcher, dir, ...fakeTime() })
+  assert.equal(r.ok, false)
+  assert.match(r.error, /Gmail quota/)
+  assert.deepEqual(r.hits.map(h => h.ext), ['a1'])
+})
+
 test('searchMail: Gmail threads.list with the query as typed plus a metadata read per thread; Slack search.messages; fetchThread reads a thread outside the inbox', async () => {
   fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: {
     'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } },

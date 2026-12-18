@@ -94,7 +94,7 @@ class TodoActions(
 /** The to-do list (docs/todos.md): own to-dos and the open to-dos of done cards by due date, group chips to filter. */
 /** Layout-coupled loading skeleton for To-dos: section heads + round tick checkbox + title + due/group meta. */
 @Composable
-private fun TodoListSkeleton() {
+internal fun TodoListSkeleton() {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         listOf(3, 2).forEachIndexed { sec, count ->
@@ -177,7 +177,7 @@ fun TodosScreen(
                         // A tap folds the bucket; folded, it shows its count (the iPhone's heads).
                         Row(Modifier.fillMaxWidth().clickable { fold(b) }.padding(start = 12.dp, top = 12.dp, bottom = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             val tint = if (b == "Overdue" || b == "Urgent") p.danger else p.inkFaint
-                            Icon(if (isFolded) Icons.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown, if (isFolded) tr("Unfold") else tr("Fold"), tint = tint, modifier = Modifier.size(18.dp))
+                            Icon(if (isFolded) Icons.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown, if (isFolded) tr("Unfold") else tr("Fold"), tint = tint, modifier = Modifier.size(IconSize.row))
                             Text(TodoRules.bucketName(b), style = MaterialTheme.typography.labelMedium, color = tint, modifier = Modifier.padding(start = 4.dp))
                             if (isFolded) Count(rows.size, modifier = Modifier.padding(start = 6.dp))
                         }
@@ -194,7 +194,7 @@ fun TodosScreen(
                         Row(Modifier.fillMaxWidth().clickable { showDone = !showDone }.padding(start = 16.dp, top = 16.dp, bottom = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(tr("Done"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = p.inkFaint)
                             Count(doneRows.size, modifier = Modifier.padding(start = 6.dp))
-                            Icon(if (showDone) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowRight, if (showDone) tr("Hide done to-dos") else tr("Show done to-dos"), tint = p.inkFaint, modifier = Modifier.size(18.dp))
+                            Icon(if (showDone) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowRight, if (showDone) tr("Hide done to-dos") else tr("Show done to-dos"), tint = p.inkFaint, modifier = Modifier.size(IconSize.row))
                         }
                     }
                     if (showDone) items(doneRows, key = { "d-" + it.key }) { d ->
@@ -286,7 +286,7 @@ private fun TodoRow(e: TodoRules.Entry, group: TodoGroup?, enabled: Boolean, onT
                     val (text, tone) = TodoRules.label(d)
                     Text(text, style = MaterialTheme.typography.labelSmall, color = toneColor(tone))
                     // A bell when it has reminder steps (the iPhone's row).
-                    if (e.remind.isNotEmpty()) Icon(Icons.Filled.Notifications, tr("Reminders"), tint = toneColor(tone), modifier = Modifier.size(12.dp))
+                    if (e.remind.isNotEmpty()) Icon(Icons.Filled.Notifications, tr("Reminders"), tint = toneColor(tone), modifier = Modifier.size(IconSize.inline))
                 }
                 group?.let { g ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -305,13 +305,11 @@ internal fun toneColor(t: TodoRules.Tone): Color {
     val p = LocalPalette.current
     return when (t) {
         TodoRules.Tone.OVERDUE -> p.danger
-        TodoRules.Tone.TODAY -> if (p.bg.luminance() < 0.5f) Color(0xFFF59E0B) else Color(0xFFB45309)
+        TodoRules.Tone.TODAY -> p.warn
         TodoRules.Tone.SOON -> p.inkMuted
         TodoRules.Tone.LATER -> p.inkFaint
     }
 }
-
-private fun Color.luminance(): Float = 0.2126f * red + 0.7152f * green + 0.0722f * blue
 
 /** A group's color (`#rrggbb` from the server), else the faint ink. */
 fun groupColor(hex: String, fallback: Color): Color =
@@ -358,7 +356,7 @@ private fun TodoEditor(
                 }
                 if (onAgent != null) {
                     TextButton(onClick = { onAgent(notes.takeIf { !agentIsOpen && e != null && e.ownId != null && it.trim() != e.notes.orEmpty().trim() && it.isNotBlank() }) }) {
-                        if (!agentIsOpen) Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp).padding(end = 4.dp))
+                        if (!agentIsOpen) Icon(Icons.Filled.PlayArrow, null, Modifier.padding(end = 4.dp).size(IconSize.inline))
                         Text(if (agentIsOpen) tr("Open the agent's chat") else tr("Let an agent do it"))
                     }
                     if (!agentIsOpen) Text(tr("A new chat does this to-do and ticks it when done."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)

@@ -1,7 +1,7 @@
 // The decision stack's effects (pure rules in stack.ts): the stack event in a task's chat, the person's picks, and the
 // answers that go to the agent a few seconds after a pick (Undo in that time takes one back without a word). A pick
 // never waits for the agent: the next card shows at once, and the agent gets the answers while the person goes on.
-import { addEvent, getEvents, getTask, listTasks, patchEvent, setStackDue, type ChatEvent } from './store.ts';
+import { addEvent, getEvents, getTask, listTasks, onLeaveArchive, patchEvent, setStackDue, type ChatEvent } from './store.ts';
 import { applyChange, stackWaits, decisionsLine, decisionsText, decisionsTextMany, flushAt, pick, undo, unsent, type Change, type PickInput, type Stack, type StackCard } from './stack.ts';
 import { clip } from '../web/imagerefs.ts';
 
@@ -140,6 +140,29 @@ export async function flushStacks(taskId: string, now = Date.now()) {
   if (parts.length) await sender?.(taskId, parts.join('\n\n'));
 }
 
+export type FlushNowOutcome =
+  | { ok: true; flushed: number; stack: StackSnapshot }
+  | { ok: false; status: number; error: string; stack?: StackSnapshot };
+
+/** Immediately sends a stack's queued picks (during the 5 s grace window) without waiting for the timer or blocking HTTP. */
+export function flushStackNow(taskId: string, stackId: string, now = Date.now()): FlushNowOutcome {
+  const ev = stackById(taskId, stackId);
+  if (!ev) return { ok: false, status: 404, error: 'No such stack in this chat.' };
+  if (ev.closed) return { ok: false, status: 409, error: 'This stack is closed.', stack: snapshot(ev) };
+  const task = getTask(taskId);
+  if (!task || task.status === 'archived') return { ok: false, status: 409, error: 'This chat is archived.', stack: snapshot(ev) };
+  const s = asStack(ev);
+  const cards = unsent(s);
+  if (!cards.length) return { ok: true, flushed: 0, stack: snapshot(ev) };
+  const sent = new Set(cards.map((c) => c.id));
+  patchEvent(taskId, ev.id, { cards: ev.cards.map((c) => (sent.has(c.id) && c.decision ? { ...c, decision: { ...c.decision, sent: true } } : c)) });
+  scheduleFlush(taskId, now);
+  const updated = stackById(taskId, ev.id) ?? ev;
+  const text = bundleText(task, s, cards);
+  void Promise.resolve(sender?.(taskId, text)).catch((e) => console.error('stack flush send failed:', e));
+  return { ok: true, flushed: cards.length, stack: snapshot(updated) };
+}
+
 /** A bundle's words: one person's picks keep the format the agent and the chat already read; picks by several people
  *  get a section each under their own name, and the closing line stays once. */
 function bundleText(task: { owner?: string }, s: Stack, cards: StackCard[]): string {
@@ -162,6 +185,9 @@ const whoOf = (task: { owner?: string }, cards: StackCard[]) => nameOf(cards.fin
 export function resumeStackFlushes() {
   for (const t of listTasks()) if (t.stackDue) scheduleFlush(t.id);
 }
+
+// Picks that waited while a task was archived (flushStacks dropped their timer) go out when the task comes back.
+onLeaveArchive((taskId) => scheduleFlush(taskId));
 
 /** A stack of the task still has cards that wait for the person. */
 export const stackWaitsIn = (taskId: string) => stacksOf(taskId).some((e) => stackWaits(asStack(e)));
@@ -196,6 +222,9 @@ export function closeStack(taskId: string, stackId: string, who: string, reopen 
     return { ok: true, reopened: true, stack: snapshot(stackById(taskId, ev.id) ?? { ...ev, closed: undefined }) };
   }
   if (ev.closed) return { ok: true, already: true, stack: snapshot(ev) };
+  // A pick decided in the grace window is still waiting in `unsent`. Send it before the close makes
+  // `unsent` drop it, so the person's answer reaches the agent and no grace timer fires later (#4512).
+  flushStackNow(taskId, stackId);
   patchEvent(taskId, ev.id, { closed: `Closed by ${who}`.slice(0, 200) });
   scheduleFlush(taskId);
   return { ok: true, stack: snapshot(stackById(taskId, ev.id) ?? ev) };

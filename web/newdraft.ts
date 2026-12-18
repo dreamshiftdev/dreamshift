@@ -8,6 +8,28 @@ import { type Repeat } from './repeat.ts';
 export type DraftFile = { path: string; image: boolean };
 export type Draft = { text: string; project: string | null; folder?: string; files?: DraftFile[]; repeat?: Repeat; error?: string; id?: string };
 
+// pagehide cannot wait for a batch of uploads. Keep the completed files in their original order
+// even while another upload is pending. A normal failure can still wait for the whole batch.
+export function startFiles(uploads: Promise<DraftFile | null>[]) {
+  const done: (DraftFile | null)[] = [];
+  const uploaded = () => done.filter((file): file is DraftFile => !!file);
+  const settled = Promise.all(uploads.map(async (upload, i) => {
+    done[i] = await upload;
+  })).then(uploaded);
+  return { uploaded, settled };
+}
+
+export type PendingStart = {
+  project?: string;
+  folder?: string;
+  repeat?: Repeat;
+  files?: ReturnType<typeof startFiles>;
+};
+
+export function interruptedStart(id: string, text: string, { project, folder, files, repeat }: PendingStart): Draft {
+  return { id, text, project: project ?? null, folder, files: files?.uploaded(), repeat };
+}
+
 // Keep edits in this tab if the browser blocks storage or runs out of space.
 const unsaved = new Map<string, string | null>();
 export const read = (k: string) => {
@@ -88,7 +110,8 @@ export function saveWaiting(drafts: Draft[]) {
 /** A start the page left before it went through (a reload while it waited for uploads or its answer): its text waits
  *  under New task with its id, once (#2976). Never under the reply box of a task that may never exist. */
 export function rescueStart(drafts: Draft[], d: Draft): Draft[] {
-  if (!d.text.trim() || drafts.some((x) => x.text.trim() === d.text.trim() && x.project === d.project)) return drafts;
+  // A repeated pagehide has the same start id. Different starts may have identical prompts.
+  if (!d.text.trim() || drafts.some((x) => d.id ? x.id === d.id : !x.id && x.text.trim() === d.text.trim() && x.project === d.project)) return drafts;
   return [...drafts, d];
 }
 
@@ -99,7 +122,7 @@ export function notStarted(drafts: Draft[], started: (id: string) => boolean): D
 }
 
 // The error a failed start left on its draft, as shown now. The offline refusal (api.ts VIEW_ONLY) is about the
-// connection, not the draft: it shows only while the app is still view only and goes once Taskdesk is reachable again.
+// connection, not the draft: it shows only while the app is still view only and goes once Dreamshift is reachable again.
 export function shownError(error: string | null | undefined, viewOnly: boolean, offlineText: string, folderChecked = false): string | null {
   if (!error) return null;
   if (error === offlineText && !viewOnly) return null;

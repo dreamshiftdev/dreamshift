@@ -1,6 +1,6 @@
 // A single computer (no server mode, no people.json): the app, also the phone, adds a Claude account with setup-token
 // and saves a provider key through the API (accounts.ts startAddAccountLocal, providers.ts setLocalKey). The token
-// stays out of the terminal's login; Taskdesk's sessions get it once the person switches to that account.
+// stays out of the terminal's login; Dreamshift's sessions get it once the person switches to that account.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -56,7 +56,7 @@ const waitFor = async (id: string, states: string[]) => {
   throw new Error(`flow stuck in ${accounts.addAccountStatusLocal(id).state}`);
 };
 
-test('a Claude account added on a single computer: link, code, token kept by Taskdesk, never in a response', async () => {
+test('a Claude account added on a single computer: link, code, token kept by Dreamshift, never in a response', async () => {
   await assert.rejects(() => accounts.startAddAccountLocal({ email: 'not-an-email' }));
   const v0 = await accounts.startAddAccountLocal({ email: 'Alex@Example.com' });
   const v1 = await waitFor(v0.id, ['url', 'failed']);
@@ -168,4 +168,14 @@ test('a stale CLI login stays visible but is expired and not ready', async () =>
     invalidateClaudeLogin();
     fs.rmSync(file);
   }
+});
+
+test('a stale active CLI login is expired also when the kit has saved logins', async () => {
+  const index = path.join(process.env.HOME!, '.config/taskdesk/accounts.json');
+  fs.mkdirSync(path.dirname(index), { recursive: true });
+  fs.writeFileSync(index, JSON.stringify({ active: 'stale@example.com', accounts: [{ email: 'stale@example.com' }] }));
+  fs.rmSync(path.join(process.env.TASKDESK_DATA!, 'claude-tokens.json'), { force: true });
+  process.env.FAKE_AUTH_OUT = '{"loggedIn":false}';
+  invalidateClaudeLogin();
+  assert.equal((await accounts.listAccounts()).find((a) => a.email === 'stale@example.com')?.expired, true);
 });
