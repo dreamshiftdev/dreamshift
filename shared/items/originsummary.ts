@@ -54,3 +54,24 @@ export function errorSummary(text: string): string {
   }
   return s;
 }
+
+/** A scheduled job's short name from its prompt: the first sentence, without its final period and, when long, without
+ *  a trailing "(…)", cut at a word (at most `max` characters, "…" when cut). The server's fallback when no model named
+ *  the job, and the chat's Automation row. */
+export function jobNameFromPrompt(prompt: string, max = 48): string {
+  const first = prompt.replace(/\s+/g, ' ').trim().split(/(?<=[.!?:])\s/)[0] ?? '';
+  let name = first.replace(/[.!?:]+$/, '');
+  if (name.length > 40) name = name.replace(/\s*\([^)]*\)$/, '') || name;
+  if (name.length <= max) return name;
+  const cut = name.slice(0, max - 1).replace(/\s+\S*$/, '').replace(/[\s,;:(–—-]+$/, '');
+  return `${cut || name.slice(0, max - 1)}…`;
+}
+
+/** A stored job title for display: an older fallback title cut mid-way ("Rent watch for Alex (Example Street 5") loses its
+ *  unclosed "(…" and a trailing comma. */
+export function tidyJobTitle(title: string): string {
+  const t = title.trim();
+  const open = t.lastIndexOf('(');
+  const fixed = open > 0 && !t.slice(open).includes(')') ? t.slice(0, open) : t;
+  return fixed.replace(/[\s,;:–—-]+$/, '') || t;
+}

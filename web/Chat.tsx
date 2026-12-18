@@ -14,7 +14,7 @@ import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { newMarkIndex, readSeen, saveSeen, seenNow } from "./newmark.ts";
 import { workingText } from "./working.ts";
-import { automationSummary, errorSummary } from "../shared/items/originsummary.ts";
+import { automationSummary, errorSummary, jobNameFromPrompt, tidyJobTitle } from "../shared/items/originsummary.ts";
 import { canResume, canStop, TaskActions } from "./optimistic.ts";
 import {
   api,
@@ -1230,27 +1230,37 @@ function agentSenderTitle(text: string, fallback: string): string {
   return m?.[1] || fallback;
 }
 
+/** A job's short name for the chat: its title (tidied), else its prompt's first sentence (shared/items/originsummary.ts). */
+function automationName(job: { title?: string; prompt?: string } | undefined): string | undefined {
+  const title = job?.title?.trim();
+  if (title) return tidyJobTitle(title);
+  return job?.prompt ? jobNameFromPrompt(job.prompt, 80) || undefined : undefined;
+}
+
+/** A message an automation sent, as one quiet line like the other origin rows: "Automation · <job name>" and a
+ *  chevron; opened, the whole prompt and "Open schedule". */
 function AutomationRow({ ev, jobName, onOpenSchedule }: { ev: Ev<"user">; jobName?: string; onOpenSchedule?: () => void }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
-  const firstLine = automationSummary(ev.text) || ev.text;
+  const name = jobName || automationSummary(ev.text) || ev.text;
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="origin-auto" data-ev={ev.id}>
-      <div className="origin-auto-head">
-        <span className="origin-auto-badge">{tr("Automation")}</span>
-        {jobName && <span>{jobName}</span>}
+    <Collapsible open={open} onOpenChange={setOpen} className={`origin-agent origin-auto${open ? " open" : ""}`} data-ev={ev.id}>
+      <CollapsibleTrigger className="origin-agent-trigger" title={automationSummary(ev.text) || undefined}>
+        <span className="note-ico" aria-hidden><I.clock /></span>
+        <span className="origin-agent-label">
+          <span className="origin-auto-badge">{tr("Automation")}</span>
+          <span aria-hidden> · </span>
+          {name}
+        </span>
+        <span className="chev"><I.chevron /></span>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="origin-agent-body">
+        <Md text={ev.text} />
         {onOpenSchedule && (
           <UiButton type="button" variant="link" size="sm" className="origin-link" onClick={onOpenSchedule}>
             {tr("Open schedule")}
           </UiButton>
         )}
-      </div>
-      <CollapsibleTrigger className="origin-auto-trigger">
-        <span className="origin-auto-sum">{firstLine}</span>
-        <span className="chev"><I.chevron /></span>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="origin-auto-body">
-        <Md text={ev.text} />
       </CollapsibleContent>
     </Collapsible>
   );
@@ -2905,7 +2915,7 @@ export function Chat(props: {
       const origin = ev.item?.type === "user_message" ? ev.item.origin : undefined;
       if (origin?.kind === "automation") {
         const job = origin.jobId ? task.workflow?.jobs.find((j) => j.id === origin.jobId) : undefined;
-        const jobName = job?.prompt?.split("\n")[0]?.slice(0, 48) || (origin.jobId === "inbox" ? tr("Inbox") : origin.jobId === "setup" ? tr("Setup") : undefined);
+        const jobName = automationName(job) || (origin.jobId === "inbox" ? tr("Inbox") : origin.jobId === "setup" ? tr("Setup") : undefined);
         return <AutomationRow key={ev.id} ev={ev} jobName={jobName} onOpenSchedule={task.workflow ? props.onTogglePanel : undefined} />;
       }
       if (origin?.kind === "agent") {
