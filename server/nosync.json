@@ -1,0 +1,32 @@
+{
+  "about": "The sync child processes (execFileSync, spawnSync, execSync) the service may keep (#3391). Each one stops the one event loop every task, app and phone shares until the command ends, so a new one is async (runCapped in server/capout.ts, or execFile) unless it only runs at startup, install or shutdown, on a person's action, or once and cached, and is short. `find` is a regular expression for the line with the call; `why` says when it runs. server/nosync.test.ts reads every non-test file in server/: each call must match exactly one entry of its file, and each entry at least one call.",
+  "allowed": [
+    { "file": "server/accounts.ts", "find": "'add-generic-password'", "why": "Keychain write on every token refresh or saved login (macOS), no timeout" },
+    { "file": "server/accounts.ts", "find": "'gh', \\['auth', 'token'\\]", "why": "cached: gh auth token for a run on another place, read at most every 10 min" },
+    { "file": "server/awake.ts", "find": "'lstart='", "why": "once per service run: ps start time for the keep-awake marker (macOS)" },
+    { "file": "server/awake.ts", "find": "'sudo', \\['-n', '-l'", "why": "a person's action: sudo -n -l per /api/awake and /api/setup (macOS)" },
+    { "file": "server/awake.ts", "find": "'pmset', \\['-g'\\]", "why": "pmset -g once a minute, only without the kit's lid-awake script (macOS); short" },
+    { "file": "server/awake.ts", "find": "/usr/bin/lockf|'sudo', \\['-n', '/usr/bin/pmset'", "why": "shutdown: lets the computer sleep again before the process exits (an exit handler cannot wait)" },
+    { "file": "server/awakehold.ts", "find": "execFileSync as ExecSync", "why": "a person's action: systemd-inhibit check per /api/awake and /api/setup (Linux), ends at once" },
+    { "file": "server/browser.ts", "find": "\\['--version'\\]", "why": "startup: chrome --version once per server browser start" },
+    { "file": "server/bugreport.ts", "find": "'rev-parse', '--short=10'", "why": "once per service run (cached): git rev-parse for a bug report" },
+    { "file": "server/computername.ts", "find": "/usr/sbin/scutil|'hostnamectl'", "why": "cached: this computer's name, read at most every 10 min, 2 s timeout" },
+    { "file": "server/dictate.ts", "find": "'pkill'", "why": "after a cancelled dictation: pkill a whisper-server left from an earlier run" },
+    { "file": "server/dictate.ts", "find": "\\['--help'\\]", "why": "once per llama-server start (cached): llama-server --help" },
+    { "file": "server/installer.ts", "find": "/usr/bin/pgrep", "why": "install: is Apple's Command Line Tools installer still open (macOS)" },
+    { "file": "server/linear.ts", "find": "'find-generic-password'", "why": "once (cached): Keychain read of the Linear key (macOS), no timeout" },
+    { "file": "server/macbrowser.ts", "find": "/usr/sbin/lsof", "why": "a person's action: lsof per passkey request (macOS), 3 s timeout" },
+    { "file": "server/macbrowser.ts", "find": "activateWithOptions", "why": "a person's action: osascript per passkey request (macOS), 3 s timeout" },
+    { "file": "server/macbrowser.ts", "find": "display notification", "why": "a person's action: osascript per passkey request (macOS), 3 s timeout" },
+    { "file": "server/macprompt.ts", "find": "'AppleLanguages'", "why": "once (cached): the computer's language for the Touch ID sheet (macOS)" },
+    { "file": "server/mcp.ts", "find": "'ls-files'", "why": "session start, only with a .claude/settings.local.json: git ls-files for that one file" },
+    { "file": "server/modelready.ts", "find": "'command -v \"\\$1\"'", "why": "a person's action: command -v claude per /api/setup" },
+    { "file": "server/places.ts", "find": "'vm_stat'", "why": "vm_stat for free memory (macOS), 2 s timeout: each turn's place decision on a macOS server (serverLoad), the minute stats, a place check" },
+    { "file": "server/routes/system.ts", "find": "command -v ffmpeg", "why": "a person's action: command -v ffmpeg per /api/setup" },
+    { "file": "server/routes/update.ts", "find": "'remote', 'get-url', 'origin'", "why": "a phone's version check: git remote get-url, 3 s timeout" },
+    { "file": "server/serverversion.ts", "find": "ROOT, \\.\\.\\.args", "why": "once per service run (running commit), then git remote get-url when a version check is due; 3 s timeout" },
+    { "file": "server/settings.ts", "find": "'user\\.name'|'id', \\['-F'\\]", "why": "first start: a first name to begin with, then saved" },
+    { "file": "server/strays.ts", "find": "/bin/ps", "why": "macOS only (no /proc): ps to end what finished 1Password runs left behind" },
+    { "file": "server/tokenstore.ts", "find": "/usr/bin/security", "why": "a vault's key in the Keychain (macOS): read when a vault is used, written or deleted when it is set up; no timeout" }
+  ]
+}
