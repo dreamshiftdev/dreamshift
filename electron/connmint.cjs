@@ -269,6 +269,16 @@ function createMinter({ open, seal, fetch: f = fetch, now = () => Date.now(), lo
       }
       let r;
       try {
+        if (c.mint !== undefined) {
+          const sameMove = (!mint.moveTo && !c.mint?.moveTo) || (mint.moveTo && c.mint?.moveTo?.vault === mint.moveTo.vault && c.mint?.moveTo?.item === mint.moveTo.item);
+          const sameTarget = c.mint && ((c.mint.vault === mint.vault && c.mint.item === mint.item && sameMove) || (mint.moveTo && !c.mint.moveTo && c.mint.vault === mint.moveTo.vault && c.mint.name === mint.name));
+          if (!sameTarget || !!c.mint.reveal !== !!mint.reveal) throw new Error('The sign-in changed since it was shown.');
+          if (c.mint.vault !== mint.vault) {
+            vaultToken = targetToken;
+            targetToken = undefined;
+          }
+          mint = c.mint;
+        }
         r = await mintFromAsk({ person, mint, vaultToken, targetToken }, { open, seal, fetch: f, now: now() });
       } catch (e) {
         log(`${id}: ${e.message}`);
@@ -282,7 +292,7 @@ function createMinter({ open, seal, fetch: f = fetch, now = () => Date.now(), lo
     /** The server's mint messages; true when it was one. */
     onMessage(m) {
       if (!m || typeof m.id !== 'string') return false;
-      if (m.t === 'logins-claimed') return (claims.get(m.id)?.({ ok: m.ok === true, error: typeof m.error === 'string' ? m.error : undefined }), true);
+      if (m.t === 'logins-claimed') return (claims.get(m.id)?.({ ok: m.ok === true, error: typeof m.error === 'string' ? m.error : undefined, ...(m.mint !== undefined ? { mint: readMint(m.mint) } : {}) }), true);
       if (m.t === 'logins-forget') return (held.delete(m.id), true);
       if (m.t !== 'logins-remint') return false;
       const h = held.get(m.id);

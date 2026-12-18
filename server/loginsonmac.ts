@@ -11,7 +11,7 @@
 // one code on both that also covers the Mac's logins key (macguardsig.ts pairCode); right after it the iPhone signs that
 // key with its Mac guard key and seals each on-request token to it on the phone itself (phone listener, `setMacKey`).
 // So a key the server swapped in would show another code, and a Mac is never added without the iPhone.
-import { type LoginGrant, type MacKey, answerRemint, approveLogin, boxFor, claimLogin, computerByNode, computersOf, denyLogin, failLogin, getLoginGrant, keyAfterSwitch, loginGrantsOf, macAskOf, onLoginGrantChange, onMintEvent, openLoginGrants, vaultsOf } from './sitelogins.ts';
+import { type LoginGrant, type MacKey, answerRemint, approveLogin, boxFor, claimLogin, computerByNode, computersOf, denyLogin, failLogin, getLoginGrant, keyAfterSwitch, loginGrantsOf, macAskOf, mintAskOf, onLoginGrantChange, onMintEvent, openLoginGrants, vaultsOf, waitForLogin } from './sitelogins.ts';
 import { guardNotify, macGuardOf, macReachable, onMacCaps, onMacReady, setLoginsEvent } from './macchannel.ts';
 import { runOp, type OpRunner } from './onepass.ts';
 
@@ -103,6 +103,12 @@ async function onMintMessage(p: string, g: LoginGrant, m: Record<string, unknown
   if (!from || !computerTrusted(p, from)) return;
   const who = computerWho(from);
   if (m.t === 'logins-claim') {
+    const deadline = Date.now() + 20_000;
+    while (g.state === 'pending' && Date.now() < deadline) {
+      const busy = g.mint && loginGrantsOf(p).find((x) => x.id !== g.id && x.state === 'approving' && x.mint?.vault === g.mint!.vault && x.mint?.id === g.mint!.id);
+      if (!busy) break;
+      await waitForLogin(busy.id, deadline - Date.now());
+    }
     let ok = true;
     let error: string | undefined;
     try {
@@ -111,7 +117,8 @@ async function onMintMessage(p: string, g: LoginGrant, m: Record<string, unknown
       ok = false;
       error = (e as Error).message;
     }
-    guardNotify(macPerson(p), { t: 'logins-claimed', id: g.id, ok, ...(error ? { error } : {}) }, MINT_CAP, macId ?? null);
+    const mint = ok ? mintAskOf(g, from.publicKey) : null;
+    guardNotify(macPerson(p), { t: 'logins-claimed', id: g.id, ok, ...(mint ? { mint } : {}), ...(error ? { error } : {}) }, MINT_CAP, macId ?? null);
     return;
   }
   if (m.t === 'logins-minted') return void answerRemint(p, g.id, who, m);

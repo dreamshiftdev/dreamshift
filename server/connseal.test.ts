@@ -669,3 +669,74 @@ test('unsealable "Asks you" connector (e.g. github) approves on the computer (To
   sl.denyLogin('ann', g3.linked!, 'mac');
   assert.equal(v.getGrant(g3.id)!.state, 'denied');
 });
+
+test('two chats ask for the same connector: approving the second on the computer opens the rotated sign-in from logins-claimed', async () => {
+  v.syncKitAsks('ann', ['gmail-work', 'linear', 'github']);
+  const acc = v.accountOfConnector('ann', 'gmail-work')!;
+  let liveRt = signinValue('ann', 'gmail-work', 'computer').mint.refreshToken as string;
+  let seq = 0;
+  const seenRt: string[] = [];
+  const oneUseFetch = (async (_url: string, init: { body: string }) => {
+    const rt = new URLSearchParams(init.body).get('refresh_token')!;
+    seenRt.push(rt);
+    if (rt !== liveRt) return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
+    seq++;
+    liveRt = `RT-single-${seq}`;
+    return new Response(JSON.stringify({ access_token: `AT-single-${seq}`, expires_in: 3600, refresh_token: liveRt }), { status: 200 });
+  }) as unknown as typeof fetch;
+
+  const minter = cm.createMinter({ open: sealed.open, seal: sealed.seal, fetch: oneUseFetch });
+  const wsQueue: Record<string, unknown>[] = [];
+  const ws = { OPEN: 1, readyState: 1, send: (raw: string) => void wsQueue.push(JSON.parse(raw)) };
+  mc._test.conns.set('ann', new Map([['ann-mac', { ready: true, info: { caps: ['logins-ask', 'logins-mint'] }, ws, node: { id: 'ann-mac', name: 'ann-mac' } } as never]]));
+  const sendUp = (m: Record<string, unknown>) => void lom.onMacLoginsEvent('ann', m, 'ann-mac');
+  minter.use(sendUp);
+
+  const g1 = v.request({ person: 'ann', taskId: 't-two-1', taskTitle: 'Chat A', account: acc, reason: 'read A' });
+  const g2 = v.request({ person: 'ann', taskId: 't-two-2', taskTitle: 'Chat B', account: acc, reason: 'read B' });
+  const lg1 = sl.getLoginGrant(g1.linked!)!;
+  const lg2 = sl.getLoginGrant(g2.linked!)!;
+  const ask1 = sl.macAskOf(lg1, macPub)!;
+  const ask2 = sl.macAskOf(lg2, macPub)!;
+
+  const approveComputer = async (lg: NonNullable<ReturnType<typeof sl.getLoginGrant>>, ask: NonNullable<ReturnType<typeof sl.macAskOf>>) => {
+    const m = cm.readMint(ask.mint)!;
+    const vaultToken = sealed.open(mac.getPrivateKey(), macPub, m.keep, sealed.aadFor('keep', 'ann', m.vault));
+    const tokens = Object.fromEntries(lg.vaults.map((slug) => [slug, release('ann', slug, 'computer')]));
+    const pending = minter.approve({ id: lg.id, rev: lg.rev, person: 'ann', mint: m, minutes: lg.minutes, vaultToken, tokens });
+    const claimed = await until('logins-claimed', () => {
+      const i = wsQueue.findIndex((x) => x.t === 'logins-claimed' && x.id === lg.id);
+      return i >= 0 ? wsQueue.splice(i, 1)[0] : undefined;
+    });
+    minter.onMessage(claimed);
+    assert.equal(await pending, true);
+  };
+
+  // Both dialogs already hold the initial refresh token; approve A then B on the computer.
+  await approveComputer(lg1, ask1);
+  await until('g1 active', () => v.getGrant(g1.id)!.state === 'active');
+  await approveComputer(lg2, ask2);
+  await until('g2 active', () => v.getGrant(g2.id)!.state === 'active');
+
+  // Now approve A on the phone while B is waiting on the computer (even if B claims while A is still refreshing).
+  const g3 = v.request({ person: 'ann', taskId: 't-two-3', taskTitle: 'Chat C', account: acc, reason: 'read C' });
+  const g4 = v.request({ person: 'ann', taskId: 't-two-4', taskTitle: 'Chat D', account: acc, reason: 'read D' });
+  const lg3 = sl.getLoginGrant(g3.linked!)!;
+  const lg4 = sl.getLoginGrant(g4.linked!)!;
+  const ask3 = (sl.phoneView('ann').grants.find((x) => x.id === lg3.id) as unknown as { mint: unknown }).mint;
+  const ask4 = sl.macAskOf(lg4, macPub)!;
+  sl.claimLogin('ann', lg3.id, lg3.rev, 'phone', 'phone');
+  assert.throws(() => sl.claimLogin('ann', lg4.id, lg4.rev, 'phone', 'phone'), /in progress/);
+
+  const bDone = approveComputer(lg4, ask4);
+  const m3 = cm.readMint(ask3)!;
+  const r3 = await cm.mintFromAsk({ person: 'ann', mint: m3, vaultToken: sealed.open(phone.getPrivateKey(), phonePub, m3.keep, sealed.aadFor('keep', 'ann', m3.vault)) }, { open: sealed.open, seal: sealed.seal, fetch: oneUseFetch });
+  await sl.approveLogin('ann', lg3.id, Object.fromEntries(lg3.vaults.map((slug) => [slug, release('ann', slug, 'phone')])), lg3.rev, undefined, 'phone', undefined, r3.answer, 'phone');
+  await bDone;
+  await until('g3 and g4 active', () => v.getGrant(g3.id)!.state === 'active' && v.getGrant(g4.id)!.state === 'active');
+
+  assert.equal(new Set(seenRt).size, 4);
+  assert.equal(seenRt.length, 4);
+  mc._test.conns.delete('ann');
+  for (const id of [g1.id, g2.id, g3.id, g4.id]) v.end('ann', id);
+});

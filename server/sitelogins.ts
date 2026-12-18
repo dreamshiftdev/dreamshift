@@ -1101,6 +1101,9 @@ export function claimLogin(person: string, grantId: string, rev: unknown, by: 'p
   if (g.state === 'approving' && g.claimedBy === who) return g;
   if (g.state !== 'pending') throw new Error(g.state === 'approving' ? 'Approved on another device.' : `This request is ${g.state} already.`);
   if (rev !== g.rev) throw new Error('The request changed since it was shown. Look at it again.');
+  if (load().grants.some((x) => x.id !== g.id && x.person === person && x.state === 'approving' && x.mint?.vault === g.mint!.vault && x.mint?.id === g.mint!.id)) {
+    throw new Error('Another approval for this sign-in is in progress.');
+  }
   g.state = 'approving';
   g.by = by;
   g.claimedBy = who;
