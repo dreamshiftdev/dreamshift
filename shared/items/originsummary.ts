@@ -63,8 +63,9 @@ export function jobNameFromPrompt(prompt: string, max = 48): string {
   let name = first.replace(/[.!?:]+$/, '');
   if (name.length > 40) name = name.replace(/\s*\([^)]*\)$/, '') || name;
   if (name.length <= max) return name;
-  const cut = name.slice(0, max - 1).replace(/\s+\S*$/, '').replace(/[\s,;:(–—-]+$/, '');
-  return `${cut || name.slice(0, max - 1)}…`;
+  const prefix = name.slice(0, max - 1).replace(/\p{Surrogate}$/u, '');
+  const cut = prefix.replace(/\s+\S*$/, '').replace(/[\s,;:(–—-]+$/, '');
+  return `${cut || prefix}…`;
 }
 
 /** A stored job title for display: an older fallback title cut mid-way ("Rent watch for Alex (Example Street 5") loses its

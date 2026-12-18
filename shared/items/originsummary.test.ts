@@ -23,6 +23,8 @@ test('jobNameFromPrompt: first sentence, no long trailing "(…)", cut at a word
   assert.equal(jobNameFromPrompt('Rent reduction watch for Alex (Example Street 5, Springfield). On 12.12. the lease went out.'), 'Rent reduction watch for Alex');
   assert.equal(jobNameFromPrompt("Reminder and check run for Alex's WhatsApp chat (you are Alex's personal assistant). The gate output …"), "Reminder and check run for Alex's WhatsApp chat");
   assert.equal(jobNameFromPrompt('Morning summary.'), 'Morning summary');
+  const prefix = 'a'.repeat(46);
+  assert.equal(jobNameFromPrompt(`${prefix}📅updates`), `${prefix}…`, 'the cutoff never leaves half an emoji');
   assert.equal(jobNameFromPrompt('Check every open pull request in the repository and summarize the review state for the team'), 'Check every open pull request in the…');
   assert.equal(tidyJobTitle('Rent reduction watch for Alex (Example Street 5'), 'Rent reduction watch for Alex');
   assert.equal(tidyJobTitle("Reminder and check run for Alex's WhatsApp chat ("), "Reminder and check run for Alex's WhatsApp chat");
