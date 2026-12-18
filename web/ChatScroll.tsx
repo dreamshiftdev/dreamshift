@@ -7,7 +7,7 @@ import { atBottom, cardTop, firstBelow, leavesBottom, newSince, seenUpTo } from 
 import { isTyping } from "./typing.ts";
 import { isMacLike } from "./keys.ts";
 import { useOwns } from "./chatowner.ts";
-import { CHECKS, newTrace, note, traceText, verdict } from "./scrolldiag.ts";
+import { CHECKS, byPerson, input, newTrace, note, traceText, verdict } from "./scrolldiag.ts";
 import { reportError } from "./errors.ts";
 
 /** ⌘K "Go to the newest message" sends this; the open chat goes to its bottom. */
@@ -49,6 +49,26 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
   // What the chat did in its first seconds, for the error log when it opened away from its bottom (scrolldiag.ts).
   const trace = useRef(newTrace(performance.now()));
   const mine = useOwns();
+  // Sends the trace to the error log, once per chat open (scrolldiag.ts).
+  const sendTrace = useCallback((why: string) => {
+    const box = scrollRef.current;
+    if (!box || trace.current.sent) return;
+    trace.current.sent = true;
+    const err = new Error(why);
+    err.stack = traceText(trace.current, {
+      at: Math.round(performance.now() - trace.current.start),
+      gap: Math.round(box.scrollHeight - box.scrollTop - box.clientHeight),
+      ...sizes(box),
+      sh: box.scrollHeight,
+      events: evRef.current?.length ?? -1,
+      win: `${window.innerWidth}x${window.innerHeight}`,
+      dpr: window.devicePixelRatio,
+      vis: document.visibilityState,
+      app: /Electron/.test(navigator.userAgent),
+    });
+    reportError("error", err);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollRef]);
   const sizes = (el: HTMLElement) => ({ top: el.scrollTop, max: el.scrollHeight - el.clientHeight, ch: el.clientHeight });
 
   const body = () => scrollRef.current?.querySelector(".chat-body") ?? null;
@@ -101,10 +121,16 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
       lastTop.current = el.scrollTop;
       return;
     }
-    if (stick.current) note(trace.current, performance.now(), "leave", { prev, ...sizes(el), up: leaves });
+    if (stick.current) {
+      const now = performance.now();
+      const person = byPerson(trace.current, now);
+      note(trace.current, now, "leave", { prev, ...sizes(el), up: leaves, person });
+      // Let go of the bottom without the person scrolling: the trace goes out a moment later, with what came next.
+      if (!person) window.setTimeout(() => sendTrace("Chat let go of its bottom by itself"), 600);
+    }
     setStuck(false);
     remember();
-  }, [scrollRef, setStuck, remember]);
+  }, [scrollRef, setStuck, remember, sendTrace]);
 
   /** The person's own action (a send, a pick): the chat follows the bottom again. */
   const follow = useCallback(() => {
@@ -178,8 +204,8 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cardId, loaded]);
 
-  // The diagnosis (scrolldiag.ts): the person's own scrolling makes a chat away from its bottom theirs; a few seconds
-  // after the chat loaded it checks that it is at its bottom, else the trace goes to the error log once.
+  // The diagnosis (scrolldiag.ts): the person's input just before a move makes it theirs; a few seconds after the chat
+  // loaded it checks that it is at its bottom, else the trace goes to the error log once.
   const evCount = events?.length ?? -1;
   useEffect(() => {
     if (evCount >= 0 && trace.current.entries.filter((e) => e.ev === "events").length < 8) note(trace.current, performance.now(), "events", { n: evCount });
@@ -187,19 +213,16 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
   useEffect(() => {
     const box = scrollRef.current;
     if (!box) return;
-    const touch = () => {
-      if (!trace.current.touched) note(trace.current, performance.now(), "touch");
-      trace.current.touched = true;
-    };
-    const key = (e: KeyboardEvent) => ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key) && mine() && touch();
-    box.addEventListener("wheel", touch, { passive: true });
-    box.addEventListener("touchstart", touch, { passive: true });
-    box.addEventListener("pointerdown", touch);
+    const on = (e: Event) => input(trace.current, performance.now(), e.type);
+    const key = (e: KeyboardEvent) => ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key) && mine() && input(trace.current, performance.now(), e.key);
+    box.addEventListener("wheel", on, { passive: true });
+    box.addEventListener("touchstart", on, { passive: true });
+    box.addEventListener("pointerdown", on);
     window.addEventListener("keydown", key);
     return () => {
-      box.removeEventListener("wheel", touch);
-      box.removeEventListener("touchstart", touch);
-      box.removeEventListener("pointerdown", touch);
+      box.removeEventListener("wheel", on);
+      box.removeEventListener("touchstart", on);
+      box.removeEventListener("pointerdown", on);
       window.removeEventListener("keydown", key);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -209,22 +232,8 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
     const check = () => {
       const box = scrollRef.current;
       if (!box || document.visibilityState !== "visible") return;
-      const gap = box.scrollHeight - box.scrollTop - box.clientHeight;
-      const why = verdict(trace.current, stick.current, gap);
-      if (!why) return;
-      trace.current.sent = true;
-      const err = new Error(why);
-      err.stack = traceText(trace.current, {
-        at: Math.round(performance.now() - trace.current.start),
-        gap: Math.round(gap),
-        ...sizes(box),
-        sh: box.scrollHeight,
-        events: evRef.current?.length ?? -1,
-        win: `${window.innerWidth}x${window.innerHeight}`,
-        dpr: window.devicePixelRatio,
-        app: /Electron/.test(navigator.userAgent),
-      });
-      reportError("error", err);
+      const why = verdict(trace.current, stick.current, box.scrollHeight - box.scrollTop - box.clientHeight, performance.now());
+      if (why) sendTrace(why);
     };
     const timers = CHECKS.map((ms) => window.setTimeout(check, ms));
     return () => timers.forEach(clearTimeout);
