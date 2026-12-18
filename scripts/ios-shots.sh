@@ -570,6 +570,8 @@ approval_shots() { # the approval popup (ApprovalPrompt.swift), one per kind, de
   shot 72-approval-mac 8 -demoApproval mac
   shot 73-approval-sms 8 -demoApproval sms
   shot 74-approval-connector 8 -demoApproval connector
+  shot 74-approval-working 8 -demoApproval working
+  shot 74-approval-denying 8 -demoApproval denying
   shot 74-approval-used 8 -demoApproval login-used
   shot 74-approval-error 8 -demoApproval login-error
   shot 74-approval-chat 8 -demoApproval chat -demoOpen demo-workflow-idle

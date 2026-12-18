@@ -612,5 +612,10 @@
   "Offline now": "Gerade offline",
   "Remove {host}": "{host} entfernen",
   "Free: agents use these logins without asking you": "Frei: Agenten nutzen diese Logins, ohne dich zu fragen",
-  "On request: you approve on your phone or computer (fingerprint or face)": "Auf Anfrage: du gibst am Handy oder Computer frei (Fingerabdruck oder Gesicht)"
+  "On request: you approve on your phone or computer (fingerprint or face)": "Auf Anfrage: du gibst am Handy oder Computer frei (Fingerabdruck oder Gesicht)",
+  "Approving…": "Wird freigegeben…",
+  "Denying…": "Wird abgelehnt…",
+  "Sending…": "Wird gesendet…",
+  "Telling the agent.": "Der Agent wird informiert.",
+  "Confirmed. Dreamshift completes it now.": "Bestätigt. Dreamshift schließt es jetzt ab."
 }
