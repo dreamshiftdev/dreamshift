@@ -7,23 +7,28 @@ below it. Raw shots: iPhone/iPad from scripts/ios-shots.sh (SHOTS_ONLY=store), A
 duo: the App Store's iPhone Duo slot (the inner screen, landscape), its own series from shots.json "duo"; its raw shots
 come from the iPhone Duo lane of store-shots.yml. A shot with "duoSlide" in the iPhone series shows the open Duo.
 
-Captions and order: store/shots.json. Renders with headless Chrome; the font is Geist (store/fonts, OFL).
+Captions and order: store/shots.json. Renders with headless Chrome; titles in Source Serif 4 (web/fonts), the rest in Geist (store/fonts, OFL).
 """
 import json, os, subprocess, sys, tempfile, pathlib, html
 
 HERE = pathlib.Path(__file__).resolve().parent
 CHROME = os.environ.get("CHROME", "google-chrome")
+SERIF = HERE.parent / "web/fonts/source-serif-4.woff2"  # the Dreamshift wordmark's face, for the captions' titles
 SIZES = {"iphone": (1320, 2868), "ipad": (2064, 2752), "duo": (2853, 2007), "play": (1080, 1920), "feature": (1024, 500)}
 
 CSS = """
 @font-face{font-family:Geist;src:url('%(font)s') format('woff2');font-weight:100 900}
+@font-face{font-family:'Source Serif 4';src:url('%(serif)s') format('woff2');font-weight:400 700}
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{width:%(w)dpx;height:%(h)dpx;overflow:hidden}
-body{font-family:Geist,sans-serif;background:var(--bg);color:var(--ink);position:relative;-webkit-font-smoothing:antialiased}
-.light{--bg:#f3f1ee;--ink:#1c1917;--sub:#78716c;--frame:#1c1917;--edge:#3a3633}
-.dark{--bg:#1c1917;--ink:#fafaf9;--sub:#a8a29e;--frame:#0c0a09;--edge:#44403c}
+body{font-family:Geist,sans-serif;background:var(--glow),var(--bg);color:var(--ink);position:relative;-webkit-font-smoothing:antialiased}
+/* Dreamshift palette: Paper, Ink, Obsidian, with a faint Solar Gold / Corona Orange glow behind the caption. */
+.light{--bg:#fafaf8;--ink:#1c1917;--sub:#6b6560;--frame:#090b12;--edge:#2a2d38;
+  --glow:radial-gradient(70%% 32%% at 18%% 0%%,rgba(255,194,77,.20) 0%%,rgba(245,110,30,.07) 46%%,rgba(250,250,248,0) 78%%)}
+.dark{--bg:#090b12;--ink:#fafaf8;--sub:#a29d96;--frame:#000;--edge:#2a2d38;
+  --glow:radial-gradient(70%% 34%% at 18%% 0%%,rgba(255,194,77,.16) 0%%,rgba(245,110,30,.10) 42%%,rgba(9,11,18,0) 80%%)}
 .cap{position:absolute;left:var(--pad);right:var(--pad);top:var(--top)}
-h1{font-weight:620;font-size:var(--h);line-height:1.04;letter-spacing:-.032em;text-wrap:balance}
+h1{font-family:'Source Serif 4',Georgia,serif;font-weight:600;font-size:var(--h);line-height:1.04;letter-spacing:-.025em;text-wrap:balance}
 p{margin-top:calc(var(--h)*.36);font-size:var(--s);line-height:1.3;color:var(--sub);font-weight:430;letter-spacing:-.01em;text-wrap:balance}
 .dev{position:absolute;left:50%%;transform:translateX(-50%%);top:var(--dtop);width:var(--dw);padding:var(--bz);background:var(--frame);
   border-radius:var(--r);box-shadow:0 0 0 calc(var(--bz)*.12) var(--edge) inset,0 calc(var(--h)*.5) calc(var(--h)*1.2) rgba(28,25,23,.16)}
@@ -43,7 +48,7 @@ def page(target, shot, raw, dark):
     else:  # play, 9:16
         v = dict(pad=84, top=112, h=92, s=38, dtop=500, dw=936, bz=20, r=108)
     style = ";".join(f"--{k}:{x}px" for k, x in v.items())
-    css = CSS % {"font": (HERE / "fonts/geist.woff2").as_uri(), "w": w, "h": h}
+    css = CSS % {"font": (HERE / "fonts/geist.woff2").as_uri(), "serif": SERIF.as_uri(), "w": w, "h": h}
     sub = f"<p>{html.escape(shot['sub'])}</p>" if shot.get("sub") else ""
     return (f"<!doctype html><meta charset=utf-8><style>{css}</style><body class='{'dark' if dark else 'light'}' style='{style}'>"
             f"<div class=cap><h1>{html.escape(shot['title'])}</h1>{sub}</div>"
@@ -94,11 +99,10 @@ def render(doc, out, w, h):
     Image.open(out).convert("RGB").save(out)
 
 FEATURE = """<!doctype html><meta charset=utf-8><style>%(css)s
-@font-face{font-family:'Source Serif 4';src:url('%(serif)s') format('woff2');font-weight:400 700}
 body{background:radial-gradient(56%% 72%% at 34%% 42%%,rgba(255,194,77,.14) 0%%,rgba(245,110,30,.10) 38%%,rgba(9,11,18,0) 74%%),#090B12;color:#fafaf8}
 .brand{position:absolute;left:72px;top:64px;display:flex;align-items:center;gap:14px;font-family:'Source Serif 4',Georgia,serif;font-size:30px;font-weight:600;letter-spacing:-.025em}
 .brand img{width:44px;height:44px;border-radius:11px}
-.h{position:absolute;left:72px;top:176px;font-size:62px;font-weight:620;line-height:1.04;letter-spacing:-.034em}
+.h{position:absolute;left:72px;top:176px;font-family:'Source Serif 4',Georgia,serif;font-size:64px;font-weight:600;line-height:1.04;letter-spacing:-.025em}
 .s{position:absolute;left:72px;top:330px;font-size:23px;color:rgba(250,250,248,.72);line-height:1.35;width:430px;letter-spacing:-.01em}
 .ph{position:absolute;left:598px;top:58px;width:360px;padding:12px;background:#0c0a09;border-radius:52px;box-shadow:0 0 0 2px rgba(255,255,255,.14) inset}
 .ph img{display:block;width:100%%;border-radius:40px}
@@ -109,11 +113,10 @@ body{background:radial-gradient(56%% 72%% at 34%% 42%%,rgba(255,194,77,.14) 0%%,
 <div class=ph><img src='%(shot)s'></div></body>"""
 
 def feature(raw, out):
-    css = CSS % {"font": (HERE / "fonts/geist.woff2").as_uri(), "w": 1024, "h": 500}
+    css = CSS % {"font": (HERE / "fonts/geist.woff2").as_uri(), "serif": SERIF.as_uri(), "w": 1024, "h": 500}
     doc = FEATURE % {
         "css": css,
-        "serif": (HERE.parent / "web/fonts/source-serif-4.woff2").as_uri(),
-        "icon": (HERE.parent / "android/play/icon-512.png").as_uri(),
+                "icon": (HERE.parent / "android/play/icon-512.png").as_uri(),
         "shot": pathlib.Path(raw).resolve().as_uri(),
     }
     render(doc, out, 1024, 500)
