@@ -123,6 +123,15 @@ const calls = {
     return () => ipcRenderer.removeListener('setup:state', on);
   },
   serverSetupJoin: () => ipcRenderer.invoke('setup:join'),
+  // The invite screen's "Connect from my phone": a QR code for the phone app to scan ({link, until, state, error}), stop
+  // it, and follow it ('phonejoin:state': waiting, asking, joining, expired; null once stopped).
+  phoneJoinStart: () => ipcRenderer.invoke('phonejoin:start'),
+  phoneJoinStop: () => ipcRenderer.invoke('phonejoin:stop'),
+  onPhoneJoin: (cb) => {
+    const on = (_e, m) => cb(m);
+    ipcRenderer.on('phonejoin:state', on);
+    return () => ipcRenderer.removeListener('phonejoin:state', on);
+  },
   serverSetupForget: () => ipcRenderer.invoke('setup:forget'),
   // The wizard opened with cancel=1 (where.html?at=…&cancel=1): Cancel/Back on its first screen goes back to the server.
   leaveSetup: () => ipcRenderer.invoke('setup:leave'),

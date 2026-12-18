@@ -835,6 +835,9 @@ struct MeshShareItem: Decodable, Identifiable, Equatable { var id: String; var p
 struct MeshShareMade: Decodable { var share: Share; struct Share: Decodable { var id: String } }
 /// POST /api/mesh/join: the one-time code (valid once, until `expires`).
 struct MeshJoin: Decodable { var code: String; var expires: String }
+/// POST /api/mesh/join with a computer's `claim` ("Connect from my phone"): the invite went to that computer, sealed
+/// (server/phonejoin.ts), never back here; only whether it went out and until when it holds.
+struct MeshClaimSent: Decodable { var sent: Bool?; var control: String?; var expires: String? }
 
 /// Server health (GET /api/system, server/system.ts; web/api.ts SystemStatus).
 struct SystemStatus: Decodable, Equatable {
@@ -1368,6 +1371,39 @@ struct Pairing: Equatable {
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return false }
         let has = { (k: String) in !(items.first { $0.name == k }?.value ?? "").isEmpty }
         return has("control") && has("target") && has("key") && !has("token")
+    }
+
+    /// "Connect from my phone": the desktop app's QR code `taskdesk://add-computer?c=<claim>&k=<key>&name=<computer>`
+    /// (electron/phonejoin.cjs `qrLink`; `dreamshift://` too). The claim names the computer's relay slot, `k` is the
+    /// computer's X25519 public key (base64url, 32 bytes) the server seals the invite to, so the claim alone reads
+    /// nothing (POST /api/mesh/join {kind: desktop, claim, key}); both are required. The name is only for the question
+    /// before it goes out: control and format characters removed, at most 60 characters. nil: not such a code
+    /// (AddComputerTests).
+    static func addComputer(url: URL) -> (claim: String, key: String, name: String)? {
+        let url = DeepLink.canonical(url)
+        guard url.scheme?.lowercased() == "taskdesk", url.host?.lowercased() == "add-computer",
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedQueryItems else { return nil }
+        // The desktop app writes the query with URLSearchParams: a space is "+" there, a real plus "%2B".
+        func value(_ key: String) -> String? {
+            guard let raw = items.first(where: { $0.name == key })?.value else { return nil }
+            return raw.replacingOccurrences(of: "+", with: " ").removingPercentEncoding
+        }
+        guard let claim = value("c"), isClaim(claim), let key = value("k"), isComputerKey(key) else { return nil }
+        var shown = ""
+        for u in (value("name") ?? "").unicodeScalars where !CharacterSet.controlCharacters.contains(u) { shown.unicodeScalars.append(u) }
+        let name = String(shown.trimmingCharacters(in: .whitespaces).prefix(60)).trimmingCharacters(in: .whitespaces)
+        return (claim, key, name)
+    }
+
+    /// The computer's public key in its QR code: 43 characters of base64url (32 bytes, no padding). The byte count
+    /// first: `$` would also match before a trailing newline.
+    static func isComputerKey(_ s: String) -> Bool {
+        s.utf8.count == 43 && s.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil
+    }
+
+    /// A claim token of a computer's QR code (server/phonejoin.ts, setup-relay's `tdc1_<id>_<key>`).
+    static func isClaim(_ s: String) -> Bool {
+        s.utf8.count == 71 && s.range(of: "^tdc1_[A-Za-z0-9_-]{22}_[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil
     }
 
     /// The token of one saved server (account = its id).
@@ -2250,6 +2286,12 @@ struct API {
     func meshJoin(_ kind: String) async throws -> MeshJoin { try JSONDecoder().decode(MeshJoin.self, from: await send("/api/mesh/join", method: "POST", body: ["kind": kind], timeout: 20)) }
     /// The admin closed the "now uses the Dreamshift network" notice (server/meshswitch.ts): kept per person, gone on every app.
     func meshSwitchSeen() async throws { _ = try await send("/api/mesh/switch-seen", method: "POST", body: [:]) }
+    /// "Connect from my phone": an invite for the computer whose QR code held `claim` and its public `key`
+    /// (Pairing.addComputer): the server seals it to that key, hands it to the computer and answers only that it went
+    /// out. An error is the server's sentence.
+    func meshJoinClaim(_ claim: String, key: String) async throws -> MeshClaimSent {
+        try JSONDecoder().decode(MeshClaimSent.self, from: await send("/api/mesh/join", method: "POST", body: ["kind": "desktop", "claim": claim, "key": key], timeout: 30))
+    }
     /// Server health (GET /api/system): disk, memory and CPU warning status.
     func system() async throws -> SystemStatus {
         try JSONDecoder().decode(SystemStatus.self, from: await send("/api/system", timeout: 10))

@@ -431,6 +431,8 @@ data class ChatEvent(
 @Serializable data class MeshDevice(val id: String = "", val name: String = "", val ip: String? = null, val online: Boolean = false, val lastSeen: String? = null, val place: String? = null, val kind: String? = null, val self: Boolean? = null)
 /** POST /api/mesh/join: a one-time code (valid once, until `expires`). */
 @Serializable data class MeshJoin(val code: String = "", val expires: String = "")
+/** POST /api/mesh/join with a `claim` (server/phonejoin.ts): the code went to the computer, which asks its person. */
+@Serializable data class MeshClaimSent(val sent: Boolean = false, val control: String = "", val expires: String = "")
 /** Server health (GET /api/system, server/system.ts; web/api.ts SystemStatus). */
 @Serializable data class SystemStatus(
     val free: Double = 0.0,

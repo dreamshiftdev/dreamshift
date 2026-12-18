@@ -631,15 +631,19 @@ export async function retractTask(task: Task): Promise<number> {
   return sent;
 }
 
-/** A notification about the person, not a task (a broken login): to their phones only; a tap opens Logins. */
-export async function notifyPerson(person: string, title: string, body: string): Promise<number> {
+/** A notification about the person, not a task (a broken login; a new device on their network, meshwatch.ts, with
+ *  `open: null`): to their phones and browsers; a tap opens Logins (`open`), or just the app. */
+export async function notifyPerson(person: string | null, title: string, body: string, open: 'logins' | null = 'logins'): Promise<number> {
   title = inLang(person, title);
   body = inLang(person, body);
-  const web = notifyBrowsers((s) => s.person === person && wants(s, 'account'), { title, body, tag: 'logins' });
+  // A new device on the network (open: null) is a security alert: it goes also where the account kind is off (only a
+  // muted phone, Notifications off, gets nothing).
+  const ok = (s: Parameters<typeof wants>[0]) => (open === null ? !s.muted : wants(s, 'account'));
+  const web = notifyBrowsers((s) => s.person === person && ok(s), { title, body, tag: open ?? 'device' });
   if (!pushConfigured()) return web;
   let sent = await web;
-  for (const d of liveDevices().filter((x) => x.person === person && wants(x, 'account'))) {
-    if (await sendTo(d, { aps: { alert: { title, body }, sound: 'default' }, open: 'logins' }, 'logins')) sent++;
+  for (const d of liveDevices().filter((x) => x.person === person && ok(x))) {
+    if (await sendTo(d, { aps: { alert: { title, body }, sound: 'default' }, ...(open ? { open } : {}) }, open ?? 'device')) sent++;
   }
   return sent;
 }

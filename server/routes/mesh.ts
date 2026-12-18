@@ -6,6 +6,10 @@
 //                                       person only, never an agent); a phone's also as `short` {address, code} to type
 //                                       by hand while the server's own sign-in address listens and was reached from
 //                                       outside (paircodes.ts), else `shortPort` (the port to open for it)
+//   POST   /api/mesh/join {kind: "desktop", claim, key}
+//                                     → { sent, control, expires }: "Connect from my phone": the desktop invite link goes
+//                                       sealed to the key of the computer whose QR code had `claim` and `key`
+//                                       (phonejoin.ts), never back here
 //   DELETE /api/mesh/join            → the person's typed phone code goes (the box showing it closed)
 //   DELETE /api/mesh/devices/:id     → the person's own device leaves the network
 //   GET    /api/mesh/hostkeys        → { keys }: the server's public SSH host keys, for the desktop app (meshlive.mjs pins them)
@@ -31,6 +35,7 @@ import { readMeshSwitch } from '../meshswitch.ts';
 import { dropPairCodes, makePairCode } from '../paircodes.ts';
 import { signinReturnBase, signinReturnStatus } from '../signinreturn.ts';
 import { displayAddress } from '../../web/paircode.ts';
+import { BAD_CODE, parseClaim, parsePub, sendToClaim } from '../phonejoin.ts';
 
 const blockedPorts = () => [Number(process.env.TASKDESK_PORT || 5270), Number(process.env.TASKDESK_MOBILE_PORT || 5272)].filter((n) => Number.isInteger(n) && n > 0);
 
@@ -67,11 +72,20 @@ export function register(router: Router) {
         return json(res, 200, { on: !!cfg, control: cfg?.control ?? null, devices: rows.map((d, i) => ({ ...d, name: shownName(d, i), ...(d.id === self ? { self: true } : {}) })) });
       }
       if (method === 'POST' && parts[2] === 'join' && parts.length === 3) {
-        const body = (await readBody(req)) as { kind?: unknown };
+        const body = (await readBody(req)) as { kind?: unknown; claim?: unknown; key?: unknown };
         const phone = body?.kind === 'phone';
+        // "Connect from my phone": the desktop's QR code names a claim; the invite goes to it sealed, never back here.
+        const claim = typeof body?.claim === 'string' ? body.claim : null;
+        const pub = typeof body?.key === 'string' ? body.key : '';
+        if (claim && (phone || !parseClaim(claim) || !parsePub(pub))) return json(res, 400, { error: BAD_CODE });
         const r = await joinCode(ctx, phone ? 'phone' : 'desktop');
         res.setHeader('cache-control', 'no-store');
         if (!r.ok) return json(res, r.status, { error: r.error });
+        if (claim) {
+          const sent = await sendToClaim(claim, pub, r.code, Date.parse(r.expires), r.control);
+          if (!sent.ok) return json(res, sent.status, { error: sent.error });
+          return json(res, 200, { sent: true, control: r.control, expires: r.expires });
+        }
         // The phone app also needs the person's phone-listener token (as in /api/mobile/pair): one scan does both.
         const code = phone ? `${r.code}&token=${encodeURIComponent(isMultiplayer() && ctx.person ? mobileTokenFor(ctx.person) : mobileToken())}` : r.code;
         // The same link as a code to type by hand, where the phone can ask for it: the public sign-in address, once

@@ -54,6 +54,7 @@ const soundGate = require('./soundgate.cjs');
 // The app's own page (apppage.cjs): the scheme must be known before the app is ready.
 appPage.registerScheme(protocol);
 const setupWatch = require('./setupwatch.cjs');
+const phoneJoin = require('./phonejoin.cjs');
 const cloudCreate = require('./cloudcreate.cjs');
 const createFlowMod = require('./createflow.cjs');
 const createdListMod = require('./createdlist.cjs');
@@ -698,6 +699,95 @@ ipcMain.handle('server:join', (e, code) => {
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
+});
+// The invite screen's "Connect from my phone" (web/ServerWizard.tsx, phonejoin.cjs, server/phonejoin.ts): a QR code
+// with a claim token made here and kept in memory only. The phone app on the person's server scans it, the server seals
+// a desktop invite link with the token's key and puts it on the setup relay; once it is there this computer asks once
+// (confirmJoin names the server) and joins. Start makes a new code (also when the old one ran out), stop drops it; every
+// change comes as 'phonejoin:state' {link, until, state: waiting | asking | joining, error}.
+let phonePair = null;
+function phonePairView() {
+  if (!phonePair) return null;
+  const { link, until, state, error } = phonePair;
+  return { link, until, state, error };
+}
+function sendPhonePair() {
+  if (win && !win.isDestroyed()) win.webContents.send('phonejoin:state', phonePairView());
+}
+// Each start gets a new generation: a start or stop that comes while an earlier start still makes its keys wins, and
+// every watch and timer belongs to its own pair (stopped with it, never left polling).
+let phoneGen = 0;
+function stopPhonePair() {
+  phoneGen++;
+  const p = phonePair;
+  phonePair = null;
+  if (p) {
+    p.watch.stop();
+    clearTimeout(p.timer);
+  }
+}
+async function startPhonePair() {
+  stopPhonePair();
+  const gen = phoneGen;
+  const { token, pub, privateKey } = await phoneJoin.makePair();
+  if (gen !== phoneGen) return phonePairView();
+  const until = Date.now() + phoneJoin.TTL_MS;
+  const me = { token, link: phoneJoin.qrLink(token, pub, os.hostname().replace(/\.local$/, '')), until, state: 'waiting', error: '' };
+  me.watch = phoneJoin.createPairWatch({
+    token,
+    pub,
+    privateKey,
+    onError: (error) => {
+      if (phonePair !== me || me.error === error) return;
+      me.error = error;
+      sendPhonePair();
+    },
+    onInvite: async ({ code, host }) => {
+      if (phonePair !== me) return;
+      console.log('[phonejoin] the invite from the phone is there:', host);
+      void phoneJoin.clearRelay(token);
+      clearTimeout(me.timer);
+      me.state = 'asking';
+      me.error = '';
+      sendPhonePair();
+      win?.show();
+      let yes = false;
+      try {
+        yes = await confirmJoin(code, { named: true, expect: L("A phone that scanned this computer's code sent this invite. If you did not just scan it with your own phone, click Cancel.") });
+      } catch (e) {
+        console.log('[phonejoin] the question failed:', e?.message || e);
+      }
+      if (phonePair !== me) return;
+      if (!yes) {
+        // A no: a new code, so a later scan works again.
+        void startPhonePair().then(sendPhonePair);
+        return;
+      }
+      stopPhonePair();
+      phonePair = { ...me, state: 'joining', watch: { stop() {} }, timer: null };
+      sendPhonePair();
+      setupOpen = false;
+      void joinServer(code);
+    },
+  }).start();
+  // A code that ran out stops; the page shows "Show a new code".
+  me.timer = setTimeout(() => {
+    me.watch.stop();
+    if (phonePair !== me) return;
+    me.state = 'expired';
+    sendPhonePair();
+  }, phoneJoin.TTL_MS);
+  phonePair = me;
+  return phonePairView();
+}
+ipcMain.handle('phonejoin:start', async (e) => {
+  if (!fromWizard(e)) throw new Error('not allowed');
+  return startPhonePair();
+});
+ipcMain.handle('phonejoin:stop', (e) => {
+  if (!fromWizard(e)) throw new Error('not allowed');
+  stopPhonePair();
+  return true;
 });
 // The same tour screen's "Set up a new server" (older pages): the tour's server wizard (openWizard).
 ipcMain.handle('server:setup', (e) => {
@@ -2343,7 +2433,7 @@ async function openProtocol(url) {
  * against what they expect (`expect`: the setup's IP and its network host); every server's network name is the same.
  * A code that does not even parse returns true: joinServer then shows why on the start page.
  */
-async function confirmJoin(code, { expect = '' } = {}) {
+async function confirmJoin(code, { expect = '', named = false } = {}) {
   let host = '';
   try {
     host = new globalThis.URL(mesh.parseJoin(code).control).host;
@@ -2354,10 +2444,13 @@ async function confirmJoin(code, { expect = '' } = {}) {
   const { response } = await dialog.showMessageBox(win, {
     type: 'question',
     // A short question and button; the server's address stays in the detail, so a strange invite link still shows.
-    message: L('Join your Dreamshift network?'),
+    // `named` (an invite a phone sent, "Connect from my phone"): the server's address in the question itself, since
+    // anyone who saw this computer's QR code could have sent one of their own server.
+    message: named ? L('Join the Dreamshift network at {host}?', { host }) : L('Join your Dreamshift network?'),
     detail: `${L('Server: {host}', { host })}\n\n${expect ? `${expect}\n\n` : ''}${current && current !== host ? L("This computer connects to that server's Dreamshift network, and Dreamshift opens on it instead of {current}.", { current }) : L("This computer connects to that server's Dreamshift network, and Dreamshift opens on it.")} ${L('Only connect to a server you set up yourself, with an invite link you made in Settings › Environments › Add › Add computer or a setup you started.')}`,
     buttons: [L('Join Dreamshift Network'), L('Cancel')],
-    defaultId: 0,
+    // An invite a phone sent may be someone else's (they saw the QR code): Enter does not accept it.
+    defaultId: named ? 1 : 0,
     cancelId: 1,
     noLink: true,
   });

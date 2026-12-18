@@ -245,6 +245,22 @@ export function deviceOnline(kind: DeviceKind, online: boolean, lastSeen: string
 }
 
 /** The person's own devices on the mesh. */
+/** Every device of every person on the network (no tagged nodes: the server's own), for the new-device alert
+ *  (meshwatch.ts): node id, name, the person it belongs to (null: the one owner of a single-user server). */
+export async function allMeshNodes(): Promise<{ id: string; name: string; person: string | null }[] | null> {
+  if (!meshConfig()) return null;
+  const nodes = ((await headscale(['nodes', 'list'])) as HsNode[] | null) ?? [];
+  const out: { id: string; name: string; person: string | null }[] = [];
+  for (const n of nodes) {
+    if ((n.tags ?? []).length) continue;
+    const id = personOfMeshLogin(n.user?.name ?? '');
+    if (!id) continue;
+    const person = !isMultiplayer() && id === SOLO_USER ? null : id;
+    out.push({ id: String(n.id), name: prettyHost(String(n.given_name ?? n.givenName ?? n.name ?? '')), person });
+  }
+  return out;
+}
+
 export async function meshDevices(ctx: Ctx): Promise<MeshDevice[]> {
   const user = userFor(ctx);
   if (!user || !meshConfig()) return [];
