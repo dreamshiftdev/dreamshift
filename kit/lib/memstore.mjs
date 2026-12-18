@@ -82,6 +82,7 @@ const noteName = (s) => {
 
 /** Frontmatter + body → { meta, body }. Reads Claude Code's notes too (type at the top or under metadata). */
 export function parseNote(text) {
+  text = text.replace(/^\uFEFF/, '') // an editor's byte order mark (Windows) is no part of the note: it would hide the frontmatter
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text)
   if (!m) return { meta: {}, body: text.trim() }
   const meta = {}
