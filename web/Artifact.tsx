@@ -326,6 +326,8 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   hiddenRef.current = !!hidden;
   const reload = () => {
     if (framed) {
+      failedRef.current = "";
+      setFailed("");
       setLoading(true);
       // Mount a new frame at the current address. Setting its src to the same URL with a fragment can skip loading.
       setFrameLoad(({ key }) => ({ key: key + 1, source: preview.url, src: frameUrl || frameSrc(preview.url) }));
@@ -1262,7 +1264,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
           ref={frameRef}
           key={`${preview.url}#${frameLoad.key}`}
           src={frameLoad.source === preview.url ? frameLoad.src : frameSrc(preview.url)}
-          className={`preview-view preview-frame${loading ? " is-loading" : ""}`}
+          className={`preview-view preview-frame${loading ? " is-loading" : ""}${dead ? " is-dead" : ""}`}
           title={title}
           sandbox={outside ? "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" : undefined}
           allow="clipboard-write; fullscreen"
@@ -1271,7 +1273,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
             setTalks(false);
             setLoading(false);
             setReady(true);
-            setFailed("");
+            if (failedRef.current !== "HTTP_404_SHARE") setFailed("");
           }}
         />
       )}
