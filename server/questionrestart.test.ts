@@ -193,3 +193,44 @@ test('a "question only" message whose turn a restart cut off stays question only
   assert.equal(r.lastMode, 'wait', `the chat is no longer "question only" after the restart: ${got}`);
 });
 
+test('an order sent during a question turn, then a restart: the resumed turn is no question turn any more', () => {
+  fs.rmSync(path.join(log, 'turn.msgs'), { force: true });
+  fs.rmSync(path.join(log, 'judge-continued'), { force: true });
+  fs.writeFileSync(path.join(log, 'judge-mode'), 'hang');
+  fs.writeFileSync(path.join(log, 'turn-mode'), 'hang');
+  const s1 = JSON.parse(runChild(`
+    import fs from 'node:fs';
+    import path from 'node:path';
+    import { until } from './server/testuntil.ts';
+    import * as store from './server/store.ts';
+    import { send } from './server/runner.ts';
+    import { unitForTask } from './server/runas.ts';
+    const L = ${JSON.stringify(log)};
+    const t = store.createTask({ prompt: 'Order chat', cwd: ${JSON.stringify(work)}, model: 'opus', ...(${server} ? { owner: 'sam', createdBy: { kind: 'person', person: 'sam' } } : {}) });
+    store.updateTask(t.id, { status: 'input', busy: false, pending: 'reply', sessionId: 's-before' });
+    void send(t.id, 'How big is the old database?', 'wait', 'person', undefined, { person: ${server} ? 'sam' : null });
+    const msgs = path.join(L, (${server} ? unitForTask(t.id) : 'turn') + '.msgs');
+    await until('the agent works on the answer', () => fs.existsSync(msgs) && store.getTask(t.id)?.busy === true, 8000);
+    await send(t.id, 'Delete it and set up the new one.', 'continue', 'person', undefined, { person: ${server} ? 'sam' : null });
+    store.flushTasks();
+    console.log(JSON.stringify({ id: t.id }));
+    process.exit(0);
+  `)) as { id: string };
+  fs.writeFileSync(path.join(log, 'judge-mode'), 'continue-once');
+  fs.writeFileSync(path.join(log, 'turn-mode'), 'answer');
+  const got = runChild(`
+    import { until } from './server/testuntil.ts';
+    import * as store from './server/store.ts';
+    import { recover, isRunning } from './server/runner.ts';
+    const taskId = ${JSON.stringify(s1.id)};
+    recover();
+    await until('the resumed turn answered and the chat settled', () => store.getEvents(taskId).some((e) => e.kind === 'assistant') && store.getTask(taskId)?.status === 'input' && !isRunning(taskId), 15_000);
+    const t = store.getTask(taskId);
+    console.log(JSON.stringify({ lastMode: t.lastMode, orchestrator: store.getEvents(taskId).filter((e) => e.kind === 'user' && e.by === 'orchestrator').length }));
+    process.exit(0);
+  `);
+  const r = JSON.parse(got) as { lastMode: string; orchestrator: number };
+  assert.equal(r.lastMode, 'continue', `after the restart the chat is "question only" again: ${got}`);
+  assert.equal(r.orchestrator, 1, `no orchestrator decided after the restart: ${got}`);
+});
+

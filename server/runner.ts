@@ -1383,6 +1383,11 @@ function questionTurnOf(run: Run, mode: Mode): Task['questionTurn'] {
   if (run.before && run.asked) return { mode, before: run.before, askedIds: run.askedIds ?? [] };
   return mode === 'wait' ? { mode } : null;
 }
+/** Keep Task.questionTurn in step with a running turn when a message changes it, so a restart resumes it as it is now. */
+function keepQuestionTurn(taskId: string, run: Run) {
+  const question = questionTurnOf(run, run.mode);
+  if (question || getTask(taskId)?.questionTurn) updateTask(taskId, { questionTurn: question });
+}
 /** Tasks whose gate runs right now (a slow gate never starts twice). */
 const gating = new Set<string>();
 
@@ -1863,6 +1868,7 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
         if (by === 'person' && asksQuestion(text)) run.askedIds = [...(run.askedIds ?? []), ...ids];
         else run.before = undefined;
       }
+      keepQuestionTurn(taskId, run);
       const hadCard = !!(run.outcome.ask || run.outcome.done);
       // A scheduled run that put up no card of its own is at work, not lingering after one.
       const atWork = scheduledRuns.has(taskId) && !openAsks(taskId).some((a) => a.at >= (getTask(taskId)?.turnStartedAt ?? 0));
@@ -1945,6 +1951,7 @@ function markAnswered(taskId: string, askId: string | undefined, who: string, te
     run.askedIds = run.askedIds.filter((id) => id !== msgId);
     // Submit on a card with several questions repeats its questions (web/multiask.ts answerText): an answer, not a question turn.
     if (text !== null && isPagedAnswer(ev, text)) run.asked = false;
+    keepQuestionTurn(taskId, run);
   }
   // The agent learns that the card is gone (else it keeps pointing to it): what ran of its commands, and that it is closed.
   return answerNote(getEvents(taskId), ev, who) + (text === null ? '' : closedNote(ev, text, who));
