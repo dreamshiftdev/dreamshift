@@ -554,6 +554,7 @@ export const DE_SERVER: Record<string, string> = {
   'Tap a step to go on.': 'Tippe auf einen Schritt, um weiterzumachen.',
   'Reply with a number (or several) to go on.': 'Antworte mit einer Zahl (oder mehreren), um weiterzumachen.',
   '(open it in the Dreamshift app)': '(in der Dreamshift-App öffnen)',
+  'It waits in the Dreamshift app.': 'Es wartet in der Dreamshift-App.',
   // Dreamshift's own replies in the messenger chat (server/channels.ts ownWords): the commands, the line when a chat is
   // linked, a closed question, an error, and the notice of a login that broke (logins.ts chatText)
   'Write or speak to me like in any chat. Numbers answer my questions and pick next steps.': 'Schreib oder sprich mit mir wie in jedem Chat. Mit Zahlen beantwortest du meine Fragen und wählst nächste Schritte.',

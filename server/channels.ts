@@ -33,6 +33,7 @@ import { safeFileName } from './filenames.ts';
 import { DEFAULT_SERVICE, findSecret, oldStoresRead, pw, putSecret, removeSecret, serverSecret } from './secrets.ts';
 import { archivedSecretOf } from './pwstore.ts';
 import { setAside } from './setaside.ts';
+import { openCards } from './stack.ts';
 import { getSettings, type Language } from './settings.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
 
@@ -462,7 +463,8 @@ export function outgoingMd(ev: ChatEvent, buttons = false, lang: Language = 'en'
   if (ev.hidden) return null;
   if (ev.kind === 'assistant') return ev.text.trim() ? { text: ev.text, media: [] } : null;
   if (ev.kind === 'ask') {
-    if (ev.deciding || ev.proposal) return null;
+    if (ev.deciding) return null;
+    if (ev.proposal) return { text: `❓ ${ev.question}\n\n_${serverTextIn(lang, 'It waits in the Dreamshift app.')}_`, media: [] };
     const opts = ev.options.filter((o) => o.kind !== 'remind');
     return { text: cardAsk(ev, buttons, lang, !!before && repeatsAsk(ev, before)), media: ev.media ?? [], ...(opts.length ? { choices: opts.map((o) => ({ label: o.label })), card: ev.id } : {}) };
   }
@@ -471,6 +473,11 @@ export function outgoingMd(ev: ChatEvent, buttons = false, lang: Language = 'en'
     return { text: cardDone(ev, buttons, lang), media: ev.media ?? [], ...(steps.length ? { choices: steps.map((s) => ({ label: s.label })), card: ev.id } : {}) };
   }
   if (ev.kind === 'error') return { text: `⚠️ ${ev.text}`, media: [] };
+  if (ev.kind === 'stack') {
+    const n = openCards(ev).length;
+    if (!n) return null;
+    return { text: `🗂 ${serverTextIn(lang, `${n} decision${n === 1 ? '' : 's'} wait${n === 1 ? 's' : ''}: ${ev.title}`)}\n\n_${serverTextIn(lang, 'It waits in the Dreamshift app.')}_`, media: [] };
+  }
   return null;
 }
 

@@ -503,6 +503,7 @@ export const FR_SERVER: Record<string, string> = {
   "Tap a step to go on.": "Appuyez sur une étape pour continuer.",
   "Reply with a number (or several) to go on.": "Répondez par un chiffre (ou plusieurs) pour continuer.",
   "(open it in the Dreamshift app)": "(ouvrez-le dans l’app Dreamshift)",
+  "It waits in the Dreamshift app.": "Elle attend dans l’app Dreamshift.",
   "Write or speak to me like in any chat. Numbers answer my questions and pick next steps.": "Écrivez-moi ou parlez-moi comme dans n’importe quelle discussion. Les chiffres répondent à mes questions et choisissent les étapes suivantes.",
   "/new: start a fresh chat\n/stop: stop what I am doing": "/new : démarrer une nouvelle discussion\n/stop : arrêter ce que je fais",
   "new (or /taskdesk new): start a fresh chat\nstop (or /taskdesk stop): stop what I am doing": "new (ou /taskdesk new) : démarrer une nouvelle discussion\nstop (ou /taskdesk stop) : arrêter ce que je fais",

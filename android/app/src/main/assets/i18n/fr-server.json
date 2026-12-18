@@ -128,6 +128,7 @@
   "Invite links are for a server on the Dreamshift network. On this server the person signs in with their Tailscale login.": "Les liens d’invitation sont réservés aux serveurs sur le réseau Dreamshift. Sur ce serveur, la personne se connecte avec son identifiant Tailscale.",
   "It does that once the first device connected, or when the token ran out. Make an invite link on the server with: sudo taskdesk-join": "Il fait cela une fois le premier appareil connecté ou lorsque le jeton a expiré. Créez un lien d’invitation sur le serveur avec : sudo taskdesk-join",
   "It lives 48 hours. Make an invite link on the server with: sudo taskdesk-join": "Il est valable 48 heures. Créez un lien d’invitation sur le serveur avec : sudo taskdesk-join",
+  "It waits in the Dreamshift app.": "Elle attend dans l’app Dreamshift.",
   "Its sign-in goes back to the server, readable by it. Approve with Face ID or Touch ID.": "Sa connexion retourne sur le serveur, qui peut la lire. Approuvez avec Face ID ou Touch ID.",
   "Job {cron} ended": "Job {cron} terminé",
   "Kept separate from": "Gardé séparé de",

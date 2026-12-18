@@ -163,6 +163,16 @@ test('outgoingMd: a card goes out in the language it is given', () => {
   assert.match(ch.outgoingMd(ev)!.text, /Answer with one or more numbers/);
 });
 
+test('outgoingMd: a card only the app answers (a computer command, a decision stack) says it waits there', () => {
+  const mac = { id: 'p', at: 1, kind: 'ask', question: 'Run this on your computer? List your Downloads folder.', options: [{ label: 'Run' }], links: [], commands: [], proposal: { kind: 'mac' } } as never;
+  assert.equal(ch.outgoingMd(mac)?.text, '❓ Run this on your computer? List your Downloads folder.\n\n_It waits in the Dreamshift app._');
+  assert.equal(ch.outgoingMd(mac)?.choices, undefined);
+  const stack = { id: 's', at: 1, kind: 'stack', title: 'Mails to sort', cards: [{ id: 'm1', state: 'open', question: 'Answer the landlord?', options: [{ label: 'Draft' }, { label: 'Later' }] }, { id: 'm2', state: 'open', question: 'Pay Acme?', options: [{ label: 'Pay' }, { label: 'Ask first' }] }] } as never;
+  assert.equal(ch.outgoingMd(stack)?.text, '🗂 2 decisions wait: Mails to sort\n\n_It waits in the Dreamshift app._');
+  assert.equal(ch.outgoingMd({ ...(stack as object), cards: [{ id: 'm1', state: 'open', question: 'Answer the landlord?', options: [{ label: 'Draft' }] }] } as never)?.text, '🗂 1 decision waits: Mails to sort\n\n_It waits in the Dreamshift app._');
+  assert.equal(ch.outgoingMd({ ...(stack as object), cards: [] } as never), null);
+});
+
 test('a question the agent text just asked goes out once: the card adds only its hint and buttons', async () => {
   sent.length = 0;
   store.addEvent(task.id, { kind: 'assistant', text: 'Hi! Which routines should I set up? You can pick several:\n1. Morning briefing\n2. Evening check' } as never);

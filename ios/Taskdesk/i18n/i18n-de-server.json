@@ -128,6 +128,7 @@
   "Invite links are for a server on the Dreamshift network. Set the network up first (scripts/server/mesh.sh, docs/mesh.md).": "Einladungslinks gibt es auf Servern im Dreamshift-Netzwerk. Richte das Netzwerk zuerst ein (scripts/server/mesh.sh, docs/mesh.md).",
   "It does that once the first device connected, or when the token ran out. Make an invite link on the server with: sudo taskdesk-join": "Das macht er, sobald das erste Gerät verbunden ist oder das Token abgelaufen ist. Erstell auf dem Server einen Einladungslink mit: sudo taskdesk-join",
   "It lives 48 hours. Make an invite link on the server with: sudo taskdesk-join": "Es gilt 48 Stunden. Erstell auf dem Server einen Einladungslink mit: sudo taskdesk-join",
+  "It waits in the Dreamshift app.": "Es wartet in der Dreamshift-App.",
   "Its sign-in goes back to the server, readable by it. Approve with Face ID or Touch ID.": "Seine Anmeldung geht zurück an den Server, für ihn lesbar. Gib sie mit Face ID oder Touch ID frei.",
   "Job {cron} ended": "Job {cron} beendet",
   "Kept separate from": "Getrennt gehalten von",
