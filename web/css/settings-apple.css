@@ -17,7 +17,7 @@
 .set-tile[data-group="preferences"] { background: var(--tile-blue); }
 .set-tile[data-group="ai agents"] { background: var(--tile-purple); }
 .set-tile[data-group="connections"] { background: #000; } /* design-lint: allow a black Connections icon background in both themes */
-.set-tile[data-group="taskdesk"] { background: var(--tile-orange); }
+.set-tile[data-group="dreamshift"] { background: var(--tile-orange); }
 
 /* The account card */
 /* The profile row: a list row with the person's picture in the tile's place. */
