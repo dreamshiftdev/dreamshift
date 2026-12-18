@@ -1420,13 +1420,42 @@ struct Pairing: Equatable {
         s.utf8.count == 71 && s.range(of: "^tdc1_[A-Za-z0-9_-]{22}_[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil
     }
 
+    /// The tokens read so far, by account: `Pairing.load` runs on every poll (the approvals every 6 s, the previews),
+    /// and each Keychain read is a call to another process on the main thread. Only what was read or written here is
+    /// kept, and every write, delete and move of a token below goes through the cache (`forgetTokens`). A read that
+    /// failed (the Keychain before the first unlock) is not kept: the next one asks again.
+    private static let tokenLock = NSLock()
+    nonisolated(unsafe) private static var tokens: [String: String] = [:]
+
+    private static func cachedToken(_ account: String) -> String? {
+        tokenLock.lock()
+        defer { tokenLock.unlock() }
+        return tokens[account]
+    }
+
+    private static func keepToken(_ token: String?, _ account: String) {
+        tokenLock.lock()
+        defer { tokenLock.unlock() }
+        tokens[account] = token
+    }
+
+    /// Clears the kept tokens (all of them: a move or a delete of the whole service).
+    static func forgetTokens() {
+        tokenLock.lock()
+        defer { tokenLock.unlock() }
+        tokens = [:]
+    }
+
     /// The token of one saved server (account = its id).
     static func readToken(account: String) -> String? {
+        if let t = cachedToken(account) { return t }
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account,
                                 kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data,
+              let token = String(data: data, encoding: .utf8) else { return nil }
+        keepToken(token, account)
+        return token
     }
 
     static func writeToken(_ token: String, account: String) {
@@ -1434,21 +1463,25 @@ struct Pairing: Equatable {
         var add: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
         add[kSecValueData as String] = Data(token.utf8)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
+        // Kept only when the Keychain took it (else the next read asks the Keychain).
+        if SecItemAdd(add as CFDictionary, nil) == errSecSuccess { keepToken(token, account) }
     }
 
     static func deleteToken(account: String) {
+        keepToken(nil, account)
         SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] as CFDictionary)
     }
 
     /// Every saved token (the last server removed).
     static func deleteAllTokens() {
+        forgetTokens()
         SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary)
     }
 
     /// Servers.migrate: the one token of older builds (an item without an account) moves to `account`. Only called
     /// while no saved list exists, so that item is the only one of the service.
     static func adoptLegacyToken(account: String) {
+        forgetTokens()
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
         SecItemUpdate(q as CFDictionary, [kSecAttrAccount as String: account] as CFDictionary)
     }

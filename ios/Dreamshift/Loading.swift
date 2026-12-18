@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // The one loading look of the iPhone app (docs/ui.md, "Loading and motion"; the web's Skeleton, Shimmer and
 // <Button busy> in web/css/motion.css, Android's Loading.kt). Whenever something still loads, a light moves over grey
@@ -22,29 +23,114 @@ private struct Shimmer: ViewModifier {
     var on: Bool
     var duration: Double = 1.3
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var x: CGFloat = -1
 
     func body(content: Content) -> some View {
         if on && !reduceMotion {
+            // The light is a Core Animation gradient (ShimmerLight): it moves in the render server, so no view body and
+            // no frame of SwiftUI animation runs on the main thread while something loads (the "Thinking" line stays
+            // on screen while the person types).
             content
                 .overlay {
-                    GeometryReader { g in
-                        LinearGradient(colors: [.clear, Color(uiColor: .systemBackground).opacity(0.65), .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: max(g.size.width * 0.55, 44))
-                            .offset(x: x * g.size.width)
-                    }
-                    .mask(content)
-                    .allowsHitTesting(false)
-                }
-                .onAppear {
-                    x = -1
-                    withAnimation(.easeInOut(duration: duration).repeatForever(autoreverses: false)) { x = 1.5 }
+                    ShimmerLight(duration: duration)
+                        .mask(content)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
         } else if on {
             // Reduced motion: no light that moves, a softer tone says it waits.
             content.opacity(0.6)
         } else {
             content
+        }
+    }
+}
+
+/// The moving light of `Shimmer`: a band of the background colour at 75 % (half the width, at least 40 pt) that runs
+/// from one width left of the view to 1.5 widths right in 1.3 s, again and again (the look the SwiftUI animation had).
+private struct ShimmerLight: UIViewRepresentable {
+    var duration: Double = 1.3
+
+    func makeUIView(context: Context) -> LightView { LightView(duration: duration) }
+
+    func updateUIView(_ view: LightView, context: Context) {
+        view.setDuration(duration)
+        // The background as this view's own traits draw it (a sheet's is lighter in dark mode), in SwiftUI's scheme.
+        let style: UIUserInterfaceStyle = context.environment.colorScheme == .dark ? .dark : .light
+        let traits = view.traitCollection.modifyingTraits { $0.userInterfaceStyle = style }
+        view.update(color: UIColor.systemBackground.resolvedColor(with: traits))
+    }
+
+    final class LightView: UIView {
+        private static let key = "shimmer"
+        private let band = CAGradientLayer()
+        private var period: CFTimeInterval
+        private var width: CGFloat = -1
+
+        init(duration: Double) {
+            self.period = duration
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+            band.startPoint = CGPoint(x: 0, y: 0.5)
+            band.endPoint = CGPoint(x: 1, y: 0.5)
+            band.anchorPoint = .zero
+            layer.addSublayer(band)
+        }
+
+        func setDuration(_ d: Double) {
+            guard abs(d - period) > 0.01 else { return }
+            period = d
+            band.removeAnimation(forKey: Self.key)
+            run()
+        }
+
+        required init?(coder: NSCoder) { return nil }
+
+        func update(color: UIColor) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            // The same colour fully clear at the band's ends (no grey fringe from black clear).
+            band.colors = [color.withAlphaComponent(0).cgColor, color.withAlphaComponent(0.75).cgColor, color.withAlphaComponent(0).cgColor]
+            CATransaction.commit()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let w = bounds.width
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            // Its resting place is left of the view (out of sight); the animation moves it across.
+            let bw = max(w * 0.5, 40)
+            band.frame = CGRect(x: -bw - 1, y: 0, width: bw, height: bounds.height)
+            CATransaction.commit()
+            // A new width: the run starts again with its new ends.
+            if w != width {
+                width = w
+                band.removeAnimation(forKey: Self.key)
+            }
+            run()
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            run()
+        }
+
+        private func run() {
+            guard window != nil, width > 0 else {
+                band.removeAnimation(forKey: Self.key)
+                return
+            }
+            guard band.animation(forKey: Self.key) == nil else { return }
+            let move = CABasicAnimation(keyPath: "position.x")
+            move.fromValue = -width
+            move.toValue = width * 1.5
+            move.duration = period
+            move.timingFunction = CAMediaTimingFunction(name: .linear)
+            move.repeatCount = .infinity
+            // Kept when the app goes to the background and comes back (else the system takes it off and the light stops).
+            move.isRemovedOnCompletion = false
+            band.add(move, forKey: Self.key)
         }
     }
 }

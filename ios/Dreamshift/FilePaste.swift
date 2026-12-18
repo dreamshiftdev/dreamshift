@@ -16,12 +16,28 @@ enum FilePaste {
     /// Whose handler it is, so a text box that loses the focus clears only its own.
     static var owner: ObjectIdentifier?
     private static var installed = false
+    /// The clipboard's answer, read at a few moments (`refresh`), never inside a paste check.
+    private static var offer = PasteOffer()
 
     static func install() {
         guard !installed else { return }
         installed = true
         swap(#selector(UIResponder.canPerformAction(_:withSender:)), #selector(UITextView.td_canPerformAction(_:withSender:)))
         swap(#selector(UIResponder.paste(_:)), #selector(UITextView.td_paste(_:)))
+        // The clipboard may change in another app (back to the front) or in this one (a copy): read it again then,
+        // only while a text box that takes files has the focus (the focus itself reads it too, `pastesFiles`).
+        for name in [UIApplication.didBecomeActiveNotification, UIPasteboard.changedNotification] {
+            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    if FilePaste.handler != nil { FilePaste.refresh() }
+                }
+            }
+        }
+    }
+
+    /// Reads the clipboard's types again when it changed since the last read (its `changeCount`), or always (`force`).
+    static func refresh(force: Bool = false) {
+        offer.refresh(changeCount: UIPasteboard.general.changeCount, force: force) { Clipboard.offersFiles }
     }
 
     /// Swaps a UITextView method with its td_ version (added on UITextView first when only a superclass has it).
@@ -35,9 +51,33 @@ enum FilePaste {
         }
     }
 
-    /// The text box attaches instead of pasting text: images, or files while there is no plain text on the clipboard
-    /// (copied text often carries rich-text types too, and text stays text).
-    static var offersFiles: Bool { handler != nil && (Clipboard.hasImages || (Clipboard.hasFiles && !Clipboard.hasPlainText)) }
+    /// The text box attaches instead of pasting text (`Clipboard.offersFiles`), as last read (`refresh`). UIKit asks
+    /// `canPerformAction` many times while the person types (each callout and menu check), and each answer read the
+    /// clipboard's types from another process, up to three calls on the main thread: keys lagged.
+    static var offersFiles: Bool { handler != nil && offer.offers }
+
+    /// The same, read now: the Paste itself (a real action, not a check).
+    static var offersFilesNow: Bool {
+        guard handler != nil else { return false }
+        refresh(force: true)
+        return offer.offers
+    }
+}
+
+/// Whether the clipboard offers files to attach, kept between reads: read again only when the clipboard's
+/// `changeCount` moved since the last read, or when forced. Pure, tested (`PasteOfferTests`).
+struct PasteOffer: Equatable {
+    private(set) var offers = false
+    /// The clipboard's `changeCount` at the last read (nil: never read).
+    private(set) var count: Int?
+
+    @discardableResult
+    mutating func refresh(changeCount: Int, force: Bool = false, read: () -> Bool) -> Bool {
+        guard force || changeCount != count else { return offers }
+        count = changeCount
+        offers = read()
+        return offers
+    }
 }
 
 /// What the clipboard holds. Only its types are read, so checking shows no paste prompt.
@@ -48,6 +88,9 @@ enum Clipboard {
     static var hasFiles: Bool { UIPasteboard.general.types.contains(where: isFile) }
     /// Something the paperclip's Paste can attach.
     static var hasAttachments: Bool { hasImages || hasFiles }
+    /// A text box's own Paste attaches: images, or files while there is no plain text on the clipboard (copied text
+    /// often carries rich-text types too, and text stays text). Reads the clipboard: not for a paste check (`FilePaste.offersFiles`).
+    static var offersFiles: Bool { hasImages || (hasFiles && !hasPlainText) }
 
     /// A document type (PDF, Office, archive, audio, video, any data file); not text, a link or an image, and not the
     /// rich-text and web forms copied text comes in.
@@ -67,7 +110,7 @@ extension UITextView {
     }
 
     @objc func td_paste(_ sender: Any?) {
-        if isFirstResponder, let handler = FilePaste.handler, FilePaste.offersFiles {
+        if isFirstResponder, let handler = FilePaste.handler, FilePaste.offersFilesNow {
             let providers = UIPasteboard.general.itemProviders
             if !providers.isEmpty {
                 handler(providers)
@@ -87,6 +130,7 @@ extension View {
             if isFocused {
                 FilePaste.owner = me
                 FilePaste.handler = { [weak files] providers in files?.addPasted(providers, api: api) }
+                FilePaste.refresh()
             } else if FilePaste.owner == me {
                 FilePaste.owner = nil
                 FilePaste.handler = nil

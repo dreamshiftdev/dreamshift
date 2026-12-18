@@ -23,6 +23,11 @@ paths:
   - "ios/Dreamshift/VaultView.swift"
   - "android/app/src/main/java/dev/taskdesk/mobile/ui/Markdown.kt"
   - "ios/Dreamshift/Perf.swift"
+  - "ios/Dreamshift/FilePaste.swift"
+  - "ios/Dreamshift/LiveStream.swift"
+  - "ios/Dreamshift/AgentText.swift"
+  - "ios/Dreamshift/Loading.swift"
+  - "ios/Dreamshift/ChatScroll.swift"
   - "ios/DreamshiftUITests/ScrollPerfTests.swift"
   - "scripts/ios-perf-summary.mjs"
 ---
@@ -38,6 +43,9 @@ Smooth scrolling and typing in the phone apps. The iPhone chat is a plain `VStac
 - The composer's own observables (`AttachmentDraft`, `DictationJobs`, the voice and dictation) are observed only around `composerContent` (`Observing`, `VoiceObserving`); a voice message's play time is `VoicePlayer.progress` (`VoiceProgress`), observed only by the playing bubble's clock and bar. The chat's `OpenURLAction` is one object for the chat's life (`ChatModel.openURL`).
 - Pictures: `MediaCache` keeps them in an NSCache (thread safe, bounded, freed under memory pressure), decoded and scaled down (ImageIO, at most 3072 px) off the main thread; the aspect of an image seen before stays known, so its place keeps its height while it loads again.
 - The agent's text while it writes (the push stream's `delta`, `AgentText.swift`) is observed only by `StreamingBubble`, never by `ChatModel` or the chat: an update redraws that bubble alone, at most ~30 times a second; its finished paragraphs parse once each (`Markdown.blocks` cache), the paragraph being written is plain `Text`.
+- The reply box's file paste (`FilePaste.swift`): UIKit asks `canPerformAction` again and again while the person types, and each answer read the clipboard of another process. The answer is kept (`PasteOffer`) and read again only when the clipboard's `changeCount` moved, at a few moments: the focus, the app coming to the front, a copy in the app. The Paste itself reads it fresh.
+- The loading light (`Shimmer`, `.shimmer()`, `ShimmerText`, the "Thinking" line) is a `CAGradientLayer` moved by a Core Animation animation (`ShimmerLight`, as `WorkWave`), not a SwiftUI `repeatForever` animation: no main thread work per frame. Same look: half the width (at least 40 pt), the background at 75 %, 1.3 s; Reduce Motion: no light, the content at 60 %.
+- `Pairing.load` (every approvals poll, every 6 s) keeps the tokens it read from the Keychain in memory (`Pairing.readToken`); every write, delete and move of a token goes through that cache. A read that failed (before the first unlock) is not kept.
 - The chat's rows are `.equatable()` (`EventView`, `FoldedCard`, their `==` beside them): typing into the reply box, a poll or a card's change redraws only the rows that changed. Their closures are new on every redraw but act the same for the same message, so `==` compares only whether there is one. A new field that changes what a row shows goes into its `==`.
 - `Markdown.blocks` and `Markdown.inline` cache by text (NSCache), so a redraw never parses a message again. Android does the same with `remember(text)` in `Markdown` (its chat is a `LazyColumn` and its `StateFlow`s skip equal values, so the rest does not apply there).
 - `WorkWave` (the working dots) is a Core Animation animation per dot (`.repeatForever`, `WaveDot`), so no view body runs while it waves; each dot starts at its next moment on the wall clock (`RowWave.wait`), so every wave on screen is in step (1.6 s, a dot every 0.2 s). Reduce Motion: still dots. `RunTime` ticks on whole seconds of the clock, so all rows step together.
