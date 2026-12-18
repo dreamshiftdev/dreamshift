@@ -185,6 +185,8 @@ export type LoginGrant = {
   mint?: { vault: string; id: string; title: string; reveal?: true; moveTo?: { vault: string; id: string } };
   /** The device that claimed the mint request (`claimLogin`): only it refreshes, also later in the approval. */
   claimedBy?: string;
+  /** When the device claimed the mint request: `sweep` ends a stuck claim after CLAIM_LEASE_MS. */
+  claimedAt?: number;
 };
 
 export const DEFAULT_MINUTES = 120;
@@ -326,6 +328,8 @@ function load(): Saved {
       g.state = 'pending';
       g.rev++;
       delete g.by;
+      delete g.claimedBy;
+      delete g.claimedAt;
     }
     if (g.state === 'active') Object.assign(g, { state: 'ended', endedBy: 'restart' });
     // Files from before 02.12.2026 kept them after the decision too.
@@ -892,6 +896,13 @@ export function sweep(now = Date.now()) {
   for (const g of load().grants) {
     if (g.kind === 'change' && g.state === 'approving') {
       if (now - (g.decidedAt ?? g.createdAt) > CHANGE_WAIT_MS) (finish(g, 'expired'), (changed = true));
+    } else if (g.mint && g.state === 'approving') {
+      if (now - (g.claimedAt ?? g.createdAt) > CLAIM_LEASE_MS) {
+        g.error = 'The device did not finish the approval in time.';
+        if (g.by) g.failedOn = g.by;
+        finish(g, 'ended', 'error');
+        changed = true;
+      }
     } else if (g.state === 'active' && (g.until ?? 0) <= now) (finish(g, 'ended', 'time'), (changed = true));
   }
   if (changed) save();
@@ -1089,12 +1100,16 @@ const tellMint: MintListener = (g, change) => {
   }
 };
 
+/** How long a device holds a mint claim before `sweep` ends it so another approval can proceed. */
+export const CLAIM_LEASE_MS = 2 * 60_000;
+
 /**
  * A device claims a mint request after the person's check, before it refreshes: only the first one gets it, so two
  * devices never refresh with the same refresh token (a provider that detects reuse ends the sign-in). `who`: the
  * device ('phone', or `computer:<public key>`).
  */
-export function claimLogin(person: string, grantId: string, rev: unknown, by: 'phone' | 'mac', who: string): LoginGrant {
+export function claimLogin(person: string, grantId: string, rev: unknown, by: 'phone' | 'mac', who: string, now = Date.now()): LoginGrant {
+  sweep(now);
   const g = getLoginGrant(grantId);
   if (!g || g.person !== person) throw new Error('No such request.');
   if (!g.mint) throw new Error('This request has nothing to claim.');
@@ -1107,6 +1122,7 @@ export function claimLogin(person: string, grantId: string, rev: unknown, by: 'p
   g.state = 'approving';
   g.by = by;
   g.claimedBy = who;
+  g.claimedAt = now;
   save();
   tellMint(g, 'claimed');
   return g;

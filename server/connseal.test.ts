@@ -740,3 +740,40 @@ test('two chats ask for the same connector: approving the second on the computer
   mc._test.conns.delete('ann');
   for (const id of [g1.id, g2.id, g3.id, g4.id]) v.end('ann', id);
 });
+
+test('abandoned mint claim expires after CLAIM_LEASE_MS so later approvals for the same sign-in proceed', async () => {
+  v.syncKitAsks('ann', ['gmail-work', 'linear', 'github']);
+  const acc = v.accountOfConnector('ann', 'gmail-work')!;
+  const g1 = v.request({ person: 'ann', taskId: 't-lease-1', taskTitle: 'Chat 1', account: acc, reason: 'read 1' });
+  const g2 = v.request({ person: 'ann', taskId: 't-lease-2', taskTitle: 'Chat 2', account: acc, reason: 'read 2' });
+  const lg1 = sl.getLoginGrant(g1.linked!)!;
+  const lg2 = sl.getLoginGrant(g2.linked!)!;
+  const t0 = Date.now();
+
+  sl.claimLogin('ann', lg1.id, lg1.rev, 'phone', 'phone', t0);
+  assert.throws(() => sl.claimLogin('ann', lg2.id, lg2.rev, 'phone', 'phone', t0 + 1_000), /in progress/);
+
+  // Simulate the first device disappearing after claiming; once the lease elapses, sweep frees the lock.
+  sl.sweep(t0 + sl.CLAIM_LEASE_MS + 1);
+  assert.equal(sl.getLoginGrant(lg1.id)!.state, 'ended');
+  assert.equal(sl.getLoginGrant(lg1.id)!.endedBy, 'error');
+  assert.equal(v.getGrant(g1.id)!.state, 'ended');
+  assert.equal(v.getGrant(g1.id)!.endedBy, 'error');
+  await assert.rejects(sl.approveLogin('ann', lg1.id, {}, lg1.rev, undefined, 'phone', undefined, { minted: { accessToken: 'AT', expiresAt: Date.now() + 3600_000 } }, 'phone'), /ended already/);
+
+  await approveOn('ann', lg2, 'phone');
+  assert.equal(v.getGrant(g2.id)!.state, 'active');
+
+  // claimLogin also sweeps expired leases directly before checking the lock.
+  const g3 = v.request({ person: 'ann', taskId: 't-lease-3', taskTitle: 'Chat 3', account: acc, reason: 'read 3' });
+  const g4 = v.request({ person: 'ann', taskId: 't-lease-4', taskTitle: 'Chat 4', account: acc, reason: 'read 4' });
+  const lg3 = sl.getLoginGrant(g3.linked!)!;
+  const lg4 = sl.getLoginGrant(g4.linked!)!;
+  sl.claimLogin('ann', lg3.id, lg3.rev, 'phone', 'phone', t0);
+  const claimed4 = sl.claimLogin('ann', lg4.id, lg4.rev, 'phone', 'phone', t0 + sl.CLAIM_LEASE_MS + 1);
+  assert.equal(claimed4.state, 'approving');
+  assert.equal(sl.getLoginGrant(lg3.id)!.state, 'ended');
+  assert.equal(sl.getLoginGrant(lg3.id)!.endedBy, 'error');
+
+  for (const id of [g2.id, g4.id]) v.end('ann', id);
+});
