@@ -177,7 +177,7 @@ export function toEvent(r: RawEvent, source: string, account: string, tz: string
     // A location that is only the meeting link says nothing more than the Join button.
     ...(loc && !(join && loc === join.url) ? { location: loc } : {}),
     ...(join ? { join } : {}),
-    ...(typeof r.htmlLink === "string" && /^https:\/\/(www\.)?google\.com\/calendar\//.test(r.htmlLink) ? { url: r.htmlLink } : {}),
+    ...(typeof r.htmlLink === "string" && /^https:\/\/(?:(?:www|calendar)\.)?google\.com\/calendar\//.test(r.htmlLink) ? { url: r.htmlLink } : {}),
     ...(r.self === "declined" ? { declined: true } : {}),
     ...(r.self === "tentative" ? { tentative: true } : {}),
   };

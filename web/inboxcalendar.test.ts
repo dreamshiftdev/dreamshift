@@ -139,3 +139,12 @@ test('nowIndex: the line above the first timed event that has not ended; -1 on a
   assert.equal(nowIndex(list, day, at(13)), 2);
   assert.equal(nowIndex(list, day, at(30)), -1);
 });
+
+test('toEvent retains HTTPS event links on the Calendar host', () => {
+  const urlFor = (htmlLink: string) => toEvent({ id: 'event', start: { date: '2026-12-11' }, htmlLink }, 's1', 'work', 'UTC')?.url;
+  const link = 'https://calendar.google.com/calendar/event?eid=sample';
+  assert.equal(urlFor(link), link);
+  assert.equal(urlFor(link.replace('https:', 'http:')), undefined);
+  assert.equal(urlFor(link.replace('google.com/', 'google.com.example.org/')), undefined);
+  assert.equal(urlFor(link.replace('/calendar/', '/other/')), undefined);
+});
