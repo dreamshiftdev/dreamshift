@@ -151,7 +151,8 @@ struct DevicesView: View {
                 }
             }
         } label: {
-            Label(tr("Add"), systemImage: "plus").font(.subheadline.weight(.semibold))
+            // While a join code is made (up to 20 s) the button says so: a tap must never look like it did nothing.
+            Label(tr("Add"), systemImage: addingDevice ? "hourglass" : "plus").font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 12).padding(.vertical, 7)
                 .foregroundStyle(Palette.onInk).background(Palette.ink, in: RoundedRectangle(cornerRadius: 8))
         }
