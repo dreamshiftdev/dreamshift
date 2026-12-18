@@ -246,13 +246,13 @@ const chromeBetaId = (sha) => /CHROME_BETA_ID = '([a-p]{32})'/.exec(fileAt('serv
  * The Chrome extension of a promotion (release-lib chromeItems): { items: [{ item, version, since }], zip }, items
  * empty when no store item gets a new package (the release still carries the file).
  */
-export function chromeOn(sha, tags, to, taskdeskVersion) {
+export function chromeOn(sha, tags, to, dreamshiftVersion) {
   if (!fileAt(`${CHROME_DIR}manifest.json`, sha)) return null
   const items = chromeItems({
-    to, taskdeskVersion, tags, betaItem: !!chromeBetaId(sha),
+    to, dreamshiftVersion, tags, betaItem: !!chromeBetaId(sha),
     changedSince: (from) => filesBetween(from, sha).some((f) => f.startsWith(CHROME_DIR)),
   })
-  return { items, zip: `chrome-extension-${taskdeskVersion.replace(/^v/, '')}.zip` }
+  return { items, zip: `chrome-extension-${dreamshiftVersion.replace(/^v/, '')}.zip` }
 }
 
 /** The changed file names between two commits (GitHub lists up to 300; enough to tell whether a folder changed). */

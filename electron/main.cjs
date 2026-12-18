@@ -314,19 +314,19 @@ function sameOrigin(url) {
     return false;
   }
 }
-function fromTaskdesk(e) {
+function fromOurPage(e) {
   return !!win && e.sender === win.webContents && !!e.senderFrame && !e.senderFrame.parent && sameOrigin(e.senderFrame.url);
 }
 /** The calls of the setup wizard's server screens (web/ServerWizard.tsx): from the server's page, or from the app's own start page (apppage.cjs). */
 function fromWizard(e) {
-  return fromTaskdesk(e) || (!!WEB_DIR && !!win && e.sender === win.webContents && !!e.senderFrame && !e.senderFrame.parent && appPage.isAppPage(e.senderFrame.url));
+  return fromOurPage(e) || (!!WEB_DIR && !!win && e.sender === win.webContents && !!e.senderFrame && !e.senderFrame.parent && appPage.isAppPage(e.senderFrame.url));
 }
 ipcMain.handle('claude-session:profiles', async (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   return chromeSession.listProfiles();
 });
 ipcMain.handle('claude-session:import', async (e, dir) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   try {
     const count = await chromeSession.importInto(session.fromPartition(ARTIFACT_PARTITION), dir);
     return { ok: true, count };
@@ -418,7 +418,7 @@ ipcMain.handle('window:front', (e) => {
 // passkeys for other sites). Without Chrome it opens in the person's default browser, which has passkeys too; then no
 // AppleScript to Chrome runs (a `tell application "Google Chrome"` without Chrome asks "Where is Google Chrome?").
 ipcMain.handle('approval:open', async (e, raw) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   const url = approval.approvalUrl(raw);
   if (!url) return false;
   const bounds = win && !win.isDestroyed() ? win.getBounds() : null;
@@ -449,7 +449,7 @@ ipcMain.handle('approval:open', async (e, raw) => {
   return true;
 });
 ipcMain.handle('approval:close', async (e, raw) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   const url = approval.approvalUrl(raw);
   const script = url && approval.closeScript(url);
   // Only Chrome's app window can be closed from here; a tab of the default browser stays for the person to close.
@@ -465,7 +465,7 @@ let oauthSeq = 0;
 let oauthPort = 0;
 const stopOauthWait = () => (oauthSeq++, oauthWait?.close(), (oauthWait = null));
 ipcMain.handle('oauth-callback:start', async (e, raw) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   const connector = String(raw || '');
   if (!MESH || !oauthListen.CONNECTOR_NAME.test(connector)) return null;
   stopOauthWait();
@@ -502,14 +502,14 @@ ipcMain.handle('oauth-callback:start', async (e, raw) => {
 });
 // The server started the sign-in with the listener's address: only the answer with its state counts.
 ipcMain.handle('oauth-callback:expect', (e, authorizeUrl) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   const state = oauthListen.stateOf(authorizeUrl);
   if (!oauthWait || !state) return false;
   oauthWait.expect(state);
   return true;
 });
 ipcMain.handle('oauth-callback:cancel', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   stopOauthWait();
 });
 // The drag helper next to System Settings (allowpanel.cjs, native/allowpanel.swift, built into the app as
@@ -571,7 +571,7 @@ function onAllowEvent(ev, { name, cua }) {
 // The first-start screen "Allow Dreamshift on this Mac": the state of Dreamshift's own permissions, and a way to ask for one
 // (the macOS prompt where there is one, else the right pane of System Settings).
 ipcMain.handle('permissions:status', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   if (process.platform !== 'darwin') return null;
   return perms.describe({
     accessibility: systemPreferences.isTrustedAccessibilityClient(false),
@@ -580,7 +580,7 @@ ipcMain.handle('permissions:status', (e) => {
   });
 });
 ipcMain.handle('permissions:ask', async (e, kind) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   if (process.platform === 'win32') {
     if (kind === 'microphone') {
       await shell.openExternal('ms-settings:privacy-microphone');
@@ -618,7 +618,7 @@ ipcMain.handle('permissions:ask', async (e, kind) => {
 // started by the person's click on the screen, never a second installer.
 let cuaInstall = null; // { state: 'running' | 'done' | 'failed', error? }
 ipcMain.handle('cua:status', async (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   if (!MAC) return null;
   const bin = cuaDriverBin();
   const extra = { install: cuaInstall?.state ?? null, ...(cuaInstall?.error ? { error: cuaInstall.error } : {}), canInstall: !!cua };
@@ -627,7 +627,7 @@ ipcMain.handle('cua:status', async (e) => {
   return { installed: true, ...cuaDriver.parsePermissions(out), ...extra };
 });
 ipcMain.handle('cua:install', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   if (!MAC) return null;
   if (cuaDriverBin()) return 'present';
   if (!cua) return 'unavailable';
@@ -646,7 +646,7 @@ ipcMain.handle('cua:install', (e) => {
 });
 // Cua Driver's own guide window for its two switches: the fallback when the drag helper (permissions:ask 'cua') cannot run.
 ipcMain.handle('cua:grant', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   const bin = MAC ? cuaDriverBin() : null;
   if (!bin) return false;
   try {
@@ -662,26 +662,26 @@ ipcMain.handle('cua:grant', (e) => {
 // Settings › Environments › Connection › Add server… (also File › Server › Add Server…): the start page with Cancel; a server
 // it connects to joins the saved ones and becomes the current one.
 ipcMain.handle('server:change', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   changeServer();
   return true;
 });
 // The saved servers (servers.cjs): the list for the page's switcher ({list: [{id, name, host, current}], current}),
 // switch to one (the app starts again on it), remove one (after the person's yes), and the current one's own name.
 ipcMain.handle('servers:list', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   return withNeeds(server.savedServers(SERVER_FILE, serversOpts()));
 });
 ipcMain.handle('servers:switch', (e, id) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   return switchServer(String(id || ''));
 });
 ipcMain.handle('servers:remove', (e, id) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   return removeSavedServer(String(id || ''));
 });
 ipcMain.handle('servers:name', (e, name) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   try {
     server.nameCurrent(SERVER_FILE, String(name || ''), serversOpts());
     menu();
@@ -892,28 +892,28 @@ ipcMain.handle('create:open-url', (e, arg) => {
   return true;
 });
 // The window lost the server (web/App.tsx's bottom bar): is this computer offline, or only the server? netcheck.cjs.
-ipcMain.handle('net:check', (e) => (fromTaskdesk(e) ? netReport(true) : null));
+ipcMain.handle('net:check', (e) => (fromOurPage(e) ? netReport(true) : null));
 // SSH over the Dreamshift network: the local loopback forward the running mesh helper opened for port 22, or null.
 ipcMain.handle('mesh:ssh', (e) => {
-  if (!fromTaskdesk(e) || !MESH || !meshNode?.ssh) return null;
+  if (!fromOurPage(e) || !MESH || !meshNode?.ssh) return null;
   return { addr: meshNode.ssh, host: mesh.serverName(MESH.target), command: mesh.sshCommand(meshNode.ssh) };
 });
 // The page's language (web/i18n.ts, at start and on every change): the menus and dialogs follow it.
 ipcMain.on('app:lang', (e, lang) => {
-  if (!fromTaskdesk(e)) return;
+  if (!fromOurPage(e)) return;
   const next = i18n.langOf(lang);
   if (readPrefs().lang !== next) setPref('lang', next);
   if (i18n.setLang(next)) menu();
 });
 // The active v0.6.0 brand (web/App.tsx): Dock, window icon, About panel, and menus switch live after the reveal completes.
 ipcMain.on('app:brand', (e, next) => {
-  if (!fromTaskdesk(e)) return;
+  if (!fromOurPage(e)) return;
   if (next !== 'taskdesk' && next !== 'dreamshift') return;
   applyDesktopBrand(next, next === 'dreamshift');
 });
 // The person's own keys (web/keymap.ts, at start and on every change): default key text → their key, "" no key.
 ipcMain.on('app:keys', (e, map) => {
-  if (!fromTaskdesk(e) || !map || typeof map !== 'object') return;
+  if (!fromOurPage(e) || !map || typeof map !== 'object') return;
   const next = Object.fromEntries(Object.entries(map).filter(([k, v]) => typeof k === 'string' && k.length <= 40 && typeof v === 'string' && v.length <= 40).slice(0, 400));
   if (JSON.stringify(next) === JSON.stringify(ownKeys)) return;
   ownKeys = next;
@@ -922,28 +922,28 @@ ipcMain.on('app:keys', (e, map) => {
 // SERVER = DESKTOP = MOBILE (server/track.ts): the page reads this app's channel and, with the server's, sets both together.
 // Read only: the web app asks at every start (the device's version and channel, #1099). Writing a missing channel file
 // here made it `stable` before the first update check could set a new Beta install to beta (firstChannel).
-ipcMain.handle('update:channel', (e) => (fromTaskdesk(e) ? ownChannel.get() : null));
+ipcMain.handle('update:channel', (e) => (fromOurPage(e) ? ownChannel.get() : null));
 // Settings shows this app's version next to the server's: { version, build, label } (appversion.cjs).
-ipcMain.handle('app:version', (e) => (fromTaskdesk(e) ? appVersion.readShown(app) : null));
+ipcMain.handle('app:version', (e) => (fromOurPage(e) ? appVersion.readShown(app) : null));
 ipcMain.handle('update:set-channel', (e, channel) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   return updater.setUpdateChannel(String(channel));
 });
 ipcMain.handle('update:now', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   return new Promise((resolve) => updateNow(resolve));
 });
 // The welcome tour's "About you" step (and the end of the tour): start at login from now on. Only on the Mac does it
 // need the page: there macOS shows a notice when the item is added, and the tour says so right before. Windows (at
 // start, through Squirrel) and Linux (XDG autostart, linux.cjs) set it up quietly by themselves.
 ipcMain.handle('app:start-at-login', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   if (!MAC || !app.getPath('exe').includes('/Applications/')) return false;
   if (!app.getLoginItemSettings().openAtLogin) app.setLoginItemSettings({ openAtLogin: true });
   return true;
 });
 // The window asks for the update's progress after a reload (the service restarts during an update on a Mac).
-ipcMain.handle('update:progress', (e) => (fromTaskdesk(e) ? updProgress : null));
+ipcMain.handle('update:progress', (e) => (fromOurPage(e) ? updProgress : null));
 // The app's own update, downloaded in the background (Windows, the Mac app, the Linux AppImage; updater.cjs): the page
 // shows that it is ready and is applied when the app restarts (web/App.tsx, #1180), as the File menu's "Restart to
 // Update" does. { version } while one waits, else null.
@@ -951,22 +951,22 @@ function appUpdateState() {
   if (upd?.state() !== 'ready') return null;
   return { version: upd.shown?.() || upd.version() || null };
 }
-ipcMain.handle('update:app-state', (e) => (fromTaskdesk(e) ? appUpdateState() : null));
+ipcMain.handle('update:app-state', (e) => (fromOurPage(e) ? appUpdateState() : null));
 
 ipcMain.handle('dictation:toggle', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   if (!dict) return false;
-  dict.toggle('taskdesk'); // the mic button in the page: the text goes into the page, also when the window was not active
+  dict.toggle('page'); // the mic button in the page: the text goes into the page, also when the window was not active
   return true;
 });
 // The reply box's recording pill (the same one as the mic): ✓ ends the hold, × deletes it.
 ipcMain.handle('dictation:stop', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   dict?.stop();
   return true;
 });
 ipcMain.handle('dictation:cancel', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   dict?.cancel();
   return true;
 });
@@ -974,23 +974,23 @@ ipcMain.handle('dictation:cancel', (e) => {
 // Settings › Voice › "On this Mac: Apple Speech" (applespeech.cjs): this Mac makes the text of a dictation, also when
 // the app shows a server.
 ipcMain.handle('speech:apple', async (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   return dict ? dict.appleSpeech() : { available: false, why: 'mac-only', locales: [], on: false };
 });
 ipcMain.handle('speech:apple-set', (e, on) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   dict?.setAppleSpeech(on === true);
   return true;
 });
 
 ipcMain.handle('speech:apple-test', (e, wav) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   if (!dict || !(wav instanceof ArrayBuffer) || wav.byteLength > 30 * 1024 * 1024) throw new Error('no recording');
   return dict.appleTest(Buffer.from(wav));
 });
 
 ipcMain.handle('speech:apple-live-start', async (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   if (!dict?.appleLiveStart) return null;
   const sender = e.sender;
   return dict.appleLiveStart((id, text) => {
@@ -999,7 +999,7 @@ ipcMain.handle('speech:apple-live-start', async (e) => {
 });
 
 ipcMain.on('speech:apple-live-chunk', (e, id, pcm) => {
-  if (!fromTaskdesk(e) || !dict?.appleLiveChunk || typeof id !== 'number') return;
+  if (!fromOurPage(e) || !dict?.appleLiveChunk || typeof id !== 'number') return;
   if (!(pcm instanceof ArrayBuffer) && !ArrayBuffer.isView(pcm)) return;
   const buf = ArrayBuffer.isView(pcm) ? Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength) : Buffer.from(pcm);
   if (buf.length > 2 * 1024 * 1024) return;
@@ -1007,27 +1007,27 @@ ipcMain.on('speech:apple-live-chunk', (e, id, pcm) => {
 });
 
 ipcMain.handle('speech:apple-live-stop', async (e, id) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   await dict?.appleLiveStop?.(typeof id === 'number' ? id : undefined);
   return true;
 });
 
 // Settings › Voice › Shortcuts (dictation.cjs): the hold-to-talk and hands-free keys of this computer.
 ipcMain.handle('dictation:shortcuts', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   return dict ? dict.shortcuts() : null;
 });
 ipcMain.handle('dictation:set-shortcuts', (e, patch) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   return dict ? dict.setShortcuts(patch && typeof patch === 'object' ? patch : {}) : false;
 });
 ipcMain.handle('dictation:learn', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   return dict ? dict.learnKey() : null;
 });
 
 ipcMain.handle('speech:mics', (e, order) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   dict?.setMics(order);
   return true;
 });
@@ -1035,7 +1035,7 @@ ipcMain.handle('speech:mics', (e, order) => {
 // The Needs you sound (web/sound.ts asks first): none on a Mac whose output device is also an input while the
 // microphone is not granted, since playing it there makes macOS ask for the microphone (soundgate.cjs, #1374).
 ipcMain.handle('sound:allowed', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   return soundGate.allowed({ micStatus: () => (MAC ? systemPreferences.getMediaAccessStatus('microphone') : 'granted') });
 });
 
@@ -2181,7 +2181,7 @@ function menu() {
         { type: 'separator' },
         serverMenu(),
         { label: L('Set Up a New Server…'), click: () => openNewServer() },
-        ...taskdeskCloudItems(),
+        ...dreamshiftCloudItems(),
         ...cloudItems(),
         ...(computer ? [{ label: computerLabel(), enabled: false }, ...(computer.grants().size ? [{ label: L('Ask Again for Every Chat'), click: () => (computer.forgetGrants(), menu()) }] : [])] : []),
         ...(upd && upd.state() !== 'off' ? [{ type: 'separator' }, { label: updateLabel(), click: () => updateNow() }] : []),
@@ -2211,7 +2211,7 @@ function menu() {
         { type: 'separator' },
         serverMenu(),
         { label: L('Set Up a New Server…'), click: () => openNewServer() },
-        ...taskdeskCloudItems(),
+        ...dreamshiftCloudItems(),
         ...cloudItems(),
       ],
     }]),
@@ -3133,7 +3133,7 @@ function cloudAction(action) {
   if (action === 'back') return leaveCloud();
 }
 /** File › Dreamshift Cloud (Hosted)… and, while signed in, its Sign Out. Edge only. */
-function taskdeskCloudItems() {
+function dreamshiftCloudItems() {
   if (!cloudOn()) return [];
   return [
     { label: L('Dreamshift Cloud (Hosted)…'), click: () => openCloud() },

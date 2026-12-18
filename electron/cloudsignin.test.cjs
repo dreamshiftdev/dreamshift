@@ -308,7 +308,7 @@ test('the gates in the app: the start page shows the entry only with `cloud`, ma
   assert.match(main, /cloud: cloudOn\(\)/);
   assert.match(main, /function openCloud\(\) \{\n  if \(!win \|\| !cloudOn\(\)\) return;/);
   assert.match(main, /function cloudAction\(action\) \{\n  if \(!cloudOn\(\)\) return;/);
-  assert.match(main, /function taskdeskCloudItems\(\) \{\n  if \(!cloudOn\(\)\) return \[\];/);
+  assert.match(main, /function dreamshiftCloudItems\(\) \{\n  if \(!cloudOn\(\)\) return \[\];/);
   assert.match(main, /ipcMain\.handle\('cloud:available', \(e\) => \(fromWizard\(e\) \? cloudOn\(\) : false\)\)/);
 });
 

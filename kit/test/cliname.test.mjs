@@ -152,7 +152,7 @@ test('wherever taskdesk is installed or linked, dreamshift is too', () => {
   assert.match(read('kit/lib/setup.mjs'), /\['dreamshift', BIN\]/)
   assert.match(read('electron/localservice.cjs'), /relink\('\.local\/bin\/dreamshift'\)/)
   assert.match(read('scripts/desktop-service.mjs'), /KIT_COMMANDS = \['dreamshift', 'taskdesk'\]/)
-  // The service's own calls and units run the new name, so the hint never shows in Taskdesk's own logs.
+  // The service's own calls and units run the new name, so the hint never shows in Dreamshift's own logs.
   for (const f of ['deploy/taskdesk-gateway@.service', 'deploy/security-shim', 'deploy/taskdesk-as']) {
     assert.match(read(f), /\/opt\/taskdesk\/kit\/bin\/dreamshift/, f)
     assert.doesNotMatch(read(f), /\/opt\/taskdesk\/kit\/bin\/taskdesk\b/, f)

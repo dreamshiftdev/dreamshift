@@ -1,4 +1,4 @@
-// Taskdesk memory (lib/memstore.mjs): the store every engine shares, its save rules, forget/restore, the import of
+// Dreamshift memory (lib/memstore.mjs): the store every engine shares, its save rules, forget/restore, the import of
 // Claude Code's own memory and pointing Claude Code at the store; and the sync passing a forget to the other side.
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'

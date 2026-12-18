@@ -519,7 +519,7 @@ chmod -R u+rwX,go+rX,go-w "$KIT_DIR"
 if { [ ! -e /usr/local/bin/dreamshift ] && [ ! -L /usr/local/bin/dreamshift ]; } || [ "$(readlink /usr/local/bin/dreamshift)" = "$KIT_DIR/bin/dreamshift" ]; then
   ln -sfn "$KIT_DIR/bin/dreamshift" /usr/local/bin/dreamshift
 else
-  warn "/usr/local/bin/dreamshift is not Taskdesk's: left as it is (run $KIT_DIR/bin/dreamshift)"
+  warn "/usr/local/bin/dreamshift is not Dreamshift's: left as it is (run $KIT_DIR/bin/dreamshift)"
 fi
 if [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -le 20270630 ]; then
   ln -sfn "$KIT_DIR/bin/taskdesk" /usr/local/bin/taskdesk

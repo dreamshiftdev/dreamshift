@@ -583,8 +583,8 @@ export function newestChromeTag(tags, item) {
  * it exists (`betaItem`: CHROME_BETA_ID is set), the extension changed since its last tag (`changedSince(sha)`) and
  * the new store version is higher than that tag's.
  */
-export function chromeItems({ to, taskdeskVersion, tags, changedSince, betaItem = true }) {
-  const version = chromeStoreVersion(taskdeskVersion)
+export function chromeItems({ to, dreamshiftVersion, tags, changedSince, betaItem = true }) {
+  const version = chromeStoreVersion(dreamshiftVersion)
   const items = to === 'stable' ? ['stable', 'beta'] : ['beta']
   return items.filter((item) => item === 'stable' || betaItem).flatMap((item) => {
     const last = newestChromeTag(tags, item)
