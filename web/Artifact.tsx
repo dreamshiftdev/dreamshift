@@ -759,7 +759,22 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     setDevErr(null);
   }, [taskId, preview.url]);
   useEffect(() => {
-    if (framed || !shown || !taskId || !/^https?:\/\//.test(preview.url)) {
+    if (!framed) return;
+    const onMsg = (e: MessageEvent) => {
+      if (e.source !== frameRef.current?.contentWindow) return;
+      if ((e.data as { type?: string } | null)?.type === "dreamshift:share-not-found") {
+        failedRef.current = "HTTP_404_SHARE";
+        setFailed("HTTP_404_SHARE");
+        setFailedDetail("");
+        setLoading(false);
+      }
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, [framed]);
+  useEffect(() => {
+    const isShare = canonicalLink(given.url).startsWith("taskdesk://netshare/") || preview.url.includes(".share.");
+    if ((framed && !isShare) || !shown || !taskId || (!/^https?:\/\//.test(preview.url) && !isShare)) {
       setDev(null);
       setDevList([]);
       return;
@@ -815,8 +830,10 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
         setFailed("");
         setDev({ ...picked, running: true, url: r.url ?? picked.url, port: r.port ?? picked.port });
         const movedTo = devStartTarget(r.url, preview.url, location.origin);
-        if (movedTo) void ref.current?.loadURL(movedTo).catch(() => {});
-        else reload();
+        if (movedTo) {
+          if (framed && frameRef.current) frameRef.current.src = movedTo;
+          else void ref.current?.loadURL(movedTo).catch(() => {});
+        } else reload();
       } else setDevErr({ error: r.error ?? tr("The server did not start."), log: logTail(r.log) });
     } catch (e) {
       setDevErr({ error: (e as Error).message, log: "" });
@@ -1162,7 +1179,8 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
                           failedRef.current = "";
                           setFailed("");
                           setDev(activeFallback);
-                          void ref.current?.loadURL(target).catch(() => {});
+                          if (framed && frameRef.current) frameRef.current.src = target;
+                          else void ref.current?.loadURL(target).catch(() => {});
                         }
                       }}
                     >

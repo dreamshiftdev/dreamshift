@@ -351,7 +351,8 @@ export function sendShareNotFound(req: http.IncomingMessage, res: http.ServerRes
           ':root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#fff;color:#111}' +
           '@media(prefers-color-scheme:dark){body{background:#111;color:#eee}p{color:#999}}' +
           'main{max-width:340px;padding:24px;text-align:center}h1{margin:0 0 8px;font-size:15px;font-weight:600}p{margin:0;color:#666;font-size:13px}' +
-          '</style><main data-dreamshift-share-error="not_found"><h1>This preview link is no longer active</h1><p>Start the server from the chat or open the latest preview link.</p></main>',
+          '</style><main data-dreamshift-share-error="not_found"><h1>This preview link is no longer active</h1><p>Start the server from the chat or open the latest preview link.</p></main>' +
+          '<script>try{if(parent!==window)parent.postMessage({type:"dreamshift:share-not-found"},"*")}catch{}</script>',
       );
     return;
   }
