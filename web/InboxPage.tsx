@@ -51,6 +51,7 @@ import {
 } from "./inbox-rules.ts";
 import { isTyping, inOverlay } from "./typing.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
+import { inboxLoaded } from "./inbox.ts";
 import { highlight, marksOf, parseSearch, searchThreads, snippetOf } from "./inboxsearch.ts";
 import { quote, recordCant, undoable } from "./undo.ts";
 import { getLang, langLocale, t as tMod, useT, useTN, whenAt } from "./i18n.ts";
@@ -2386,7 +2387,7 @@ export function InboxNoSession({ id, data, flash }: { id: string; data: InboxSta
 export function useInbox(on: boolean): [InboxState | null, () => void] {
   const [data, setData] = useState<InboxState | null>(null);
   const load = useCallback(() => {
-    api.inbox().then(setData, () => {});
+    api.inbox().then((d) => inboxLoaded(d) && setData(d), () => {});
   }, []);
   useEffect(() => {
     if (!on) return;
