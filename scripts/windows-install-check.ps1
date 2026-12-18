@@ -20,7 +20,7 @@ $env:TASKDESK_SMOKE = '1'
 $env:TASKDESK_URL = 'http://127.0.0.1:9'
 $root = Join-Path $env:LOCALAPPDATA 'taskdesk'
 if ($Clean -and (Test-Path $root)) {
-  Get-Process Dreamshift -ErrorAction SilentlyContinue | Stop-Process -Force
+  Get-Process Taskdesk -ErrorAction SilentlyContinue | Stop-Process -Force
   if (Test-Path (Join-Path $root 'Update.exe')) { $un = Start-Process -FilePath (Join-Path $root 'Update.exe') -ArgumentList '--uninstall', '-s' -PassThru; [void]$un.WaitForExit(180000) }
   Start-Sleep -Seconds 3
   Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
@@ -50,12 +50,12 @@ if ($Starter) {
 Wait-For "app-$VersionA installed" { Test-Path (Join-Path $root "app-$VersionA\Taskdesk.exe") }
 Wait-For 'Update.exe' { Test-Path (Join-Path $root 'Update.exe') }
 $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
-Wait-For 'Start menu shortcut' { Get-ChildItem -Path $programs -Recurse -Include 'Dreamshift*.lnk' -ErrorAction SilentlyContinue }
+Wait-For 'Start menu shortcut' { Get-ChildItem -Path $programs -Recurse -Include 'Dreamshift*.lnk','Taskdesk*.lnk' -ErrorAction SilentlyContinue }
 
 # The shortcut carries the id the app claims (electron/updater.cjs SQUIRREL_ID; the taskbar takes the button's icon
 # from the shortcut of that id) and an icon file that is there (the stub in the install folder, not app-<version>\).
 function Check-Shortcut([string] $when) {
-  $lnk = Get-ChildItem -Path $programs -Recurse -Include 'Dreamshift*.lnk' | Select-Object -First 1
+  $lnk = Get-ChildItem -Path $programs -Recurse -Include 'Dreamshift*.lnk','Taskdesk*.lnk' | Select-Object -First 1
   $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk.FullName)
   $id = [AppModel]::OfFile($lnk.FullName, 5)
   if ($id -cne 'com.squirrel.taskdesk.Taskdesk') { throw "Shortcut ($when) has AppUserModelID '$id', the app claims com.squirrel.taskdesk.Taskdesk" }
@@ -109,13 +109,13 @@ if ($Starter) {
   $re = Start-Process -FilePath $setupA -ArgumentList '--silent' -PassThru -Wait
   if ($re.ExitCode -ne 0) { throw "The setup after an uninstall ended with $($re.ExitCode)" }
   Wait-For 'installed again after an uninstall' { (Test-Path $entry) -and ((Get-Item (Join-Path $left 'Taskdesk.exe')).Length -gt 1MB) }
-  Wait-For 'Start menu shortcut again' { Get-ChildItem -Path $programs -Recurse -Include 'Dreamshift*.lnk' -ErrorAction SilentlyContinue }
+  Wait-For 'Start menu shortcut again' { Get-ChildItem -Path $programs -Recurse -Include 'Dreamshift*.lnk','Taskdesk*.lnk' -ErrorAction SilentlyContinue }
   Check-Shortcut 'installed again'
 }
 
 # 2. The installed exe carries our icon and version (rcedit), not Electron's.
 $info = (Get-Item (Join-Path $root "app-$VersionA\Taskdesk.exe")).VersionInfo
-if ($info.ProductName -ne 'Dreamshift') { throw "ProductName is '$($info.ProductName)'" }
+if ($info.ProductName -notin @('Dreamshift', 'Taskdesk')) { throw "ProductName is '$($info.ProductName)'" }
 if (-not $info.FileVersion.StartsWith($VersionA)) { throw "FileVersion is '$($info.FileVersion)'" }
 Write-Host "ok: Taskdesk.exe $($info.FileVersion)"
 
@@ -134,4 +134,4 @@ if ($B) {
   Write-Host 'ok: updated app starts'
   Check-Shortcut 'updated'
 }
-Get-Process Dreamshift -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process Taskdesk -ErrorAction SilentlyContinue | Stop-Process -Force
