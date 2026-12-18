@@ -1108,12 +1108,17 @@ test('gmailThread: each message keeps its sender\'s address (New mail\'s recipie
   assert.deepEqual(t.messages.map((m) => m.addr ?? null), ['jane@example.com', null])
 })
 
-test('readAgenda: one day of the primary calendar, trimmed (no description, only its links), read only', async () => {
+function agendaInput() {
   fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: {
     'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } },
     'slack-acme': { recipe: 'slack', type: 'stdio', env: { SLACK_MCP_XOXP_TOKEN: 'xoxp-test' } },
   } }))
   fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+  return { connector: 'google-work', from: '2026-12-10T23:00:00.000Z', to: '2026-12-11T23:00:00.000Z' }
+}
+
+test('readAgenda: one day of the primary calendar, trimmed (no description, only its links), read only', async () => {
+  const input = agendaInput()
   const calls = []
   const fetcher = async (url, init = {}) => {
     const u = new URL(url)
@@ -1123,7 +1128,7 @@ test('readAgenda: one day of the primary calendar, trimmed (no description, only
       { summary: 'no id' },
     ] }), { status: 200 })
   }
-  const r = await s.readAgenda({ connector: 'google-work', from: '2026-12-10T23:00:00.000Z', to: '2026-12-11T23:00:00.000Z' }, { fetcher, dir })
+  const r = await s.readAgenda(input, { fetcher, dir })
   assert.equal(r.ok, true)
   assert.equal(calls.length, 1)
   assert.equal(calls[0].method, 'GET')
@@ -1145,7 +1150,62 @@ test('readAgenda: one day of the primary calendar, trimmed (no description, only
   assert.equal((await s.readAgenda({ connector: 'google-work', from: '2026-12-11T23:00:00Z', to: '2026-12-10T23:00:00Z' }, { fetcher, dir })).ok, false)
   assert.equal(calls.length, 1)
   // Through the command's entry, like the service calls it.
-  assert.equal((await s.runSync({ agenda: { connector: 'google-work', from: '2026-12-10T23:00:00Z', to: '2026-12-11T23:00:00Z' } }, { fetcher, dir })).ok, true)
+  assert.equal((await s.runSync({ agenda: input }, { fetcher, dir })).ok, true)
+})
+
+test('readAgenda: follows nextPageToken even after short or empty pages', async () => {
+  const input = agendaInput()
+  const tokens = []
+  const fetcher = async (url, init) => {
+    const u = new URL(url)
+    const q = u.searchParams
+    assert.equal(u.pathname, '/calendar/v3/calendars/primary/events')
+    assert.equal(init.method ?? 'GET', 'GET')
+    assert.equal(q.get('timeMin'), input.from)
+    assert.equal(q.get('timeMax'), input.to)
+    assert.equal(q.get('singleEvents'), 'true')
+    assert.equal(q.get('orderBy'), 'startTime')
+    assert.equal(q.get('fields').split('(')[0], 'nextPageToken,items')
+    const token = q.get('pageToken')
+    tokens.push(token)
+    if (!token) return Response.json({ items: [{ id: 'first' }], nextPageToken: 'second+page/=' })
+    if (token === 'second+page/=') return Response.json({ nextPageToken: 'third' })
+    assert.equal(token, 'third')
+    return Response.json({ items: [{ id: 'last' }] })
+  }
+  const r = await s.readAgenda(input, { fetcher, dir })
+  assert.equal(r.ok, true, r.error)
+  assert.deepEqual(tokens, [null, 'second+page/=', 'third'])
+  assert.deepEqual(r.events.map(e => e.id), ['first', 'last'])
+})
+
+test('readAgenda: partial reads keep completed events but never report success', async () => {
+  const input = agendaInput()
+  const read = async next => {
+    let calls = 0
+    const r = await s.readAgenda(input, { dir, fetcher: async () => next(++calls) })
+    return { r, calls }
+  }
+  const page = (n, token) => Response.json({ items: [{ id: `e${n}` }], nextPageToken: token })
+  const capped = await read(n => page(n, `after-${n}`))
+  assert.equal(capped.calls, 4)
+  assert.equal(capped.r.ok, false)
+  assert.match(capped.r.error, /page limit/)
+  assert.deepEqual(capped.r.events.map(e => e.id), ['e1', 'e2', 'e3', 'e4'])
+  const repeated = await read(n => page(n, 'again'))
+  assert.equal(repeated.calls, 2)
+  assert.equal(repeated.r.ok, false)
+  assert.match(repeated.r.error, /repeated page token/)
+  assert.deepEqual(repeated.r.events.map(e => e.id), ['e1', 'e2'])
+  const complete = await read(n => page(n, n < 4 ? `after-${n}` : undefined))
+  assert.equal(complete.calls, 4)
+  assert.equal(complete.r.ok, true, complete.r.error)
+  assert.deepEqual(complete.r.events.map(e => e.id), ['e1', 'e2', 'e3', 'e4'])
+  const failed = await read(n => n === 1 ? page(n, 'second') : Response.json({ error: { message: 'Calendar unavailable' } }, { status: 503 }))
+  assert.equal(failed.calls, 2)
+  assert.equal(failed.r.ok, false)
+  assert.match(failed.r.error, /Calendar unavailable/)
+  assert.deepEqual(failed.r.events.map(e => e.id), ['e1'])
 })
 
 test('parseUtcExpiry and googleToken: naive UTC expiry from google-auth refreshes in non-UTC timezones', () => {

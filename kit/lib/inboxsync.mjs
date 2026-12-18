@@ -1379,8 +1379,10 @@ export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
 // ---- the calendar pane (docs/inbox.md "Calendar"): one day's events of the account's primary calendar, read only ----
 
 const CALENDAR = 'https://www.googleapis.com/calendar/v3/calendars/primary/events'
-/** Events one read returns at most (a day rarely has more). */
+/** Requested event limit per page (a day rarely has more). */
 export const AGENDA_MAX = 100
+/** Four reads at up to 20 s each, plus a 15 s sign-in refresh, stay within the kit command's 110 s. */
+const AGENDA_PAGES = 4
 const urlsOf = t => [...String(t ?? '').matchAll(/https:\/\/[^\s<>"'()]+/g)].map(m => m[0]).slice(0, 8)
 
 /** The events of a Google account's primary calendar between two instants, trimmed to what the pane shows (no
@@ -1392,30 +1394,47 @@ export async function readAgenda(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) 
   const from = Date.parse(a.from)
   const to = Date.parse(a.to)
   if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 8 * DAY) return { ok: false, error: 'bad time range' }
+  const events = []
+  // A partial read can show its events with a warning, but must not be cached as a complete agenda.
+  const failed = error => ({ ok: false, error, ...(events.length ? { events } : {}) })
   try {
     const token = await googleToken(c, fetcher, dir)
-    const q = new URLSearchParams({ timeMin: new Date(from).toISOString(), timeMax: new Date(to).toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: String(AGENDA_MAX), fields: 'items(id,iCalUID,status,summary,start,end,location,hangoutLink,htmlLink,description,conferenceData/entryPoints,attendees(self,responseStatus))' })
-    const j = await getJson(fetcher, `${CALENDAR}?${q}`, token)
-    const events = (j?.items ?? []).filter(e => e && typeof e.id === 'string').map(e => ({
-      id: e.id,
-      iCalUID: typeof e.iCalUID === 'string' ? e.iCalUID : undefined,
-      status: e.status,
-      summary: typeof e.summary === 'string' ? e.summary.slice(0, 300) : undefined,
-      start: e.start ? { dateTime: e.start.dateTime, date: e.start.date } : undefined,
-      end: e.end ? { dateTime: e.end.dateTime, date: e.end.date } : undefined,
-      location: typeof e.location === 'string' ? e.location.slice(0, 500) : undefined,
-      hangoutLink: typeof e.hangoutLink === 'string' ? e.hangoutLink : undefined,
-      video: (e.conferenceData?.entryPoints ?? []).filter(p => p?.entryPointType === 'video' && typeof p.uri === 'string').map(p => p.uri).slice(0, 3),
-      urls: urlsOf(e.description),
-      htmlLink: typeof e.htmlLink === 'string' ? e.htmlLink : undefined,
-      self: (e.attendees ?? []).find(x => x?.self)?.responseStatus,
-    }))
-    return { ok: true, events }
+    const q = new URLSearchParams({ timeMin: new Date(from).toISOString(), timeMax: new Date(to).toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: String(AGENDA_MAX), fields: 'nextPageToken,items(id,iCalUID,status,summary,start,end,location,hangoutLink,htmlLink,description,conferenceData/entryPoints,attendees(self,responseStatus))' })
+    const seen = new Set()
+    for (let page = 0; page < AGENDA_PAGES; page++) {
+      const j = await getJson(fetcher, `${CALENDAR}?${q}`, token)
+      if (!j || typeof j !== 'object' || Array.isArray(j)) return failed('invalid calendar response')
+      for (const e of j.items ?? []) {
+        if (!e || typeof e.id !== 'string') continue
+        events.push({
+          id: e.id,
+          iCalUID: typeof e.iCalUID === 'string' ? e.iCalUID : undefined,
+          status: e.status,
+          summary: typeof e.summary === 'string' ? e.summary.slice(0, 300) : undefined,
+          start: e.start ? { dateTime: e.start.dateTime, date: e.start.date } : undefined,
+          end: e.end ? { dateTime: e.end.dateTime, date: e.end.date } : undefined,
+          location: typeof e.location === 'string' ? e.location.slice(0, 500) : undefined,
+          hangoutLink: typeof e.hangoutLink === 'string' ? e.hangoutLink : undefined,
+          video: (e.conferenceData?.entryPoints ?? []).filter(p => p?.entryPointType === 'video' && typeof p.uri === 'string').map(p => p.uri).slice(0, 3),
+          urls: urlsOf(e.description),
+          htmlLink: typeof e.htmlLink === 'string' ? e.htmlLink : undefined,
+          self: (e.attendees ?? []).find(x => x?.self)?.responseStatus,
+        })
+      }
+      // Google can return fewer items than requested or even none while more pages are available.
+      const next = j.nextPageToken
+      if (next == null || next === '') return { ok: true, events }
+      if (typeof next !== 'string') return failed('invalid calendar page token')
+      if (seen.has(next)) return failed('calendar returned a repeated page token')
+      seen.add(next)
+      q.set('pageToken', next)
+    }
+    return failed('calendar page limit reached')
   } catch (e) {
     const msg = String(e.message ?? e)
     // A sign-in from before the calendar was part of the connector's scopes.
-    if (e.status === 403 && /insufficient|scope/i.test(msg + (e.reasons ?? []).join(' '))) return { ok: false, error: 'no calendar access: sign in to the connector again' }
-    return { ok: false, error: msg.slice(0, 300) }
+    if (e.status === 403 && /insufficient|scope/i.test(msg + (e.reasons ?? []).join(' '))) return failed('no calendar access: sign in to the connector again')
+    return failed(msg.slice(0, 300))
   }
 }
 
