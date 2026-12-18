@@ -1279,6 +1279,15 @@ struct TaskListView: View {
         .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 14))
     }
 
+    /// From a tile page (Later, Scheduled, Archived) back to Chats, at its tiles: the bar's back button and the edge swipe.
+    private func backToChats() {
+        guard onTilePage else { return }
+        Haptics.selection()
+        searchText = ""
+        backToTiles = true
+        withAnimation(.snappy) { section = .input }
+    }
+
     private func decorated(_ list: some View) -> some View {
         list
             .listStyle(.insetGrouped)
@@ -1300,16 +1309,13 @@ struct TaskListView: View {
             .refreshable { store.projectsDue(); await store.refresh() }
             .navigationTitle(pageTitle(section))
             .navigationBarTitleDisplayMode(onTilePage ? .inline : .large)
+            // A tile page swaps the list in place (no push), so iOS's own swipe from the left edge has nothing to pop.
+            .edgeSwipeBack(enabled: onTilePage) { backToChats() }
             .toolbar {
                 if onTilePage {
                     // A tile page (Later, Scheduled, Archived): back to Chats.
                     ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            Haptics.selection()
-                            searchText = ""
-                            backToTiles = true
-                            withAnimation(.snappy) { section = .input }
-                        } label: { Label(tr("Chats"), systemImage: "chevron.backward") }
+                        Button { backToChats() } label: { Label(tr("Chats"), systemImage: "chevron.backward") }
                     }
                 } else if store.servers.count > 1 {
                     // Two or more saved servers: the current one's name, a tap lists them all (switch, Add server…).

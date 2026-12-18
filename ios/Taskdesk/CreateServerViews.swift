@@ -91,6 +91,8 @@ struct SetupWizardView: View {
             .id(flow.atId)
             .background(Palette.bg)
             .navigationBarTitleDisplayMode(.inline)
+            // The steps swap in place (no push): the swipe from the left edge goes back like the Back button.
+            .edgeSwipeBack(enabled: SetupFlow.canBack(flow) && !renting && !joining) { goBack() }
             .toolbar {
                 if SetupFlow.canBack(flow) {
                     ToolbarItem(placement: .topBarLeading) {
