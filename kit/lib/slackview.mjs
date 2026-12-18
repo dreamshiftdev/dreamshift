@@ -20,6 +20,13 @@ export const DM_MAX = 40
 export const IMG_MAX_N = 12
 export const IMG_MAX_BYTES = 1_500_000
 const MAX_TEXT = 40_000
+/** `s` cut to `n` UTF-16 units, never between the two halves of an emoji: the half is invalid UTF-8 and shows as a
+ *  broken character (web/imagerefs.ts `clip` is the same rule on the app's side). */
+const cutText = (s, n) => {
+  if (s.length <= n) return s
+  const c = s.charCodeAt(n - 1)
+  return s.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n)
+}
 // Slack's named attachment colors: Slack documents only the names, these are the hex values commonly used for them.
 const SLACK_COLORS = new Map([['good', '#2eb886'], ['warning', '#daa038'], ['danger', '#a30200']])
 
@@ -99,7 +106,7 @@ export function viewMessage(m, me, teamUrl, channel) {
     ...(m.bot_profile?.icons?.image_72 ? { icon: m.bot_profile.icons.image_72 } : {}),
     mine: m.user === me,
     at: Math.round(Number(m.ts) * 1000),
-    text: String(m.text ?? '').slice(0, MAX_TEXT),
+    text: cutText(String(m.text ?? ''), MAX_TEXT),
     ...(m.edited ? { edited: true } : {}),
     ...(m.subtype && m.subtype !== 'bot_message' && m.subtype !== 'thread_broadcast' ? { subtype: String(m.subtype) } : {}),
     ...(m.subtype === 'thread_broadcast' ? { broadcast: true } : {}),

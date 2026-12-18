@@ -93,6 +93,12 @@ test('slackView read: a channel thread with names, avatars, files, reactions, cu
   assert.ok(!again.asked.some(a => a.endsWith('users.info') || a.endsWith('emoji.list')))
 })
 
+test('viewMessage: a message at the text limit keeps a whole emoji', () => {
+  const m = v.viewMessage({ ts: '1700000000.000100', user: 'U1', text: `${'a'.repeat(39_999)}📅rest` }, 'U1')
+  assert.equal(m.text.length, 39_999)
+  assert.ok(!/[\uD800-\uDBFF]/.test(m.text), 'no half an emoji')
+})
+
 test('viewMessage: an attachment color named good, warning or danger shows like in Slack; a hex color stays', () => {
   const color = c => v.viewMessage({ ts: '1700000000.000100', text: '', attachments: [{ color: c, text: 'x' }] }, 'U1').attachments[0].color
   assert.equal(color('good'), '#2eb886')
