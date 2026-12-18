@@ -173,7 +173,7 @@
   "Whoever uses that computer gets full access to your Dreamshift. Add only a computer in front of you, never a code someone sent you.": "Quiconque utilise cet ordinateur aura un accès complet à votre Dreamshift. N’ajoutez qu’un ordinateur qui se trouve devant vous, jamais un code que quelqu’un vous a envoyé.",
   "The server did not send the invite. Try again.": "Le serveur n’a pas envoyé l’invitation. Réessayez.",
   "Connect this phone to your Dreamshift first, then scan the computer's code again.": "Connectez d’abord ce téléphone à votre Dreamshift, puis scannez à nouveau le code de l’ordinateur.",
-  "Point the camera at the QR code under “Connect from my phone” in the desktop app on the computer.": "Pointez l’appareil photo vers le code QR sous « Connecter depuis mon téléphone » dans l’app de bureau de l’ordinateur.",
+  "Point the camera at the QR code under “Connect using phone” in the desktop app on the computer.": "Pointez l’appareil photo vers le code QR sous « Connecter avec le téléphone » dans l’app de bureau de l’ordinateur.",
   "Could not add the computer: {error}": "Impossible d’ajouter l’ordinateur : {error}",
   "Scan code from the computer": "Scanner le code de l’ordinateur",
   "Sending the invite…": "Envoi de l’invitation…",
