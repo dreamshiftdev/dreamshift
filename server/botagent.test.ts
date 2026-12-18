@@ -201,3 +201,24 @@ test('parallel metrics keep distinct schedules, permissions, history and approva
   assert.equal(bot().moreGoals, undefined);
   assert.deepEqual(store.getTask(task.id)!.workflow!.jobs.map(j => j.id), [id]);
 });
+
+for (const rename of [false, true])
+  test(`End Bot, then make it a Bot again, ${rename ? 'renamed' : 'not renamed'}: same folder, spending, start date and status line`, async () => {
+    const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
+    const post = async (b: Record<string, unknown>) => assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/bot`, b)).status, 200);
+    await post({ name: 'OSS Bot', face: 'x', job: 'Own the repo', level: 2, budget: 50 });
+    if (rename) await post({ name: 'OSS Manager' });
+    await post({ spend: { usd: 45, what: 'mailboxes from Acme' } });
+    await post({ metric: 'master green' });
+    const was = structuredClone(store.getTask(t.id)!.bot!);
+    const again = { face: was.face, name: was.name, job: was.job, company: '', unit: '', budget: was.budget, level: was.level };
+    await new Promise((r) => setTimeout(r, 20));
+    await post({ off: true });
+    assert.equal(store.getTask(t.id)!.bot, null);
+    // Re-enable the chat as a Bot, twice in a row.
+    await post(again);
+    assert.deepEqual(store.getTask(t.id)!.bot, was);
+    await post({ off: true });
+    await post(again);
+    assert.deepEqual(store.getTask(t.id)!.bot, was);
+  });
