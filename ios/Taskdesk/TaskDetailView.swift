@@ -1704,8 +1704,14 @@ struct TaskChat: View {
                     .multilineTextAlignment(.leading)
                     .lineLimit(topicOpen ? nil : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                // Never fixed to its whole width: a long one ("Gemini 4 Neon · antigravity-3 · Auto") made this line
+                // wider than the screen, and the top inset widened the whole chat with it (cut off left, under the
+                // Duo's side strip right). It ends in "…"; the tap that opens the topic shows it whole.
                 if let m = task?.modelText {
-                    Text(m).font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                    Text(m).font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(topicOpen ? nil : 1).truncationMode(.middle)
+                        .multilineTextAlignment(.trailing)
+                        .frame(maxWidth: topicOpen ? 200 : 160, alignment: .trailing)
                 }
             }
             .padding(.leading, 16).padding(.trailing, task?.effectiveLocalBrowserPages.isEmpty == false ? 8 : 16).padding(.top, 2).padding(.bottom, 8)
