@@ -86,9 +86,9 @@ export function sharedCodexAuth(p: Pick<Provider, 'id' | 'kind'>, person: string
   /** The access token this turn handed to Codex last: a refresh request means Codex no longer takes it. */
   let given: string | null = null;
   let refreshed: { to: string; at: number } | null = null;
-  const give = (r: Read) => {
+  const give = (r: Read, store = true) => {
     given = r.accessToken;
-    cache.set(key, { tokens: r, at: deps.now() });
+    if (store) cache.set(key, { tokens: r, at: deps.now() });
     return strip(r);
   };
   const read = async (): Promise<Read | null> => {
@@ -120,7 +120,7 @@ export function sharedCodexAuth(p: Pick<Provider, 'id' | 'kind'>, person: string
       checkAllowed();
       if (signal?.aborted) throw new Error('stopped');
       const hit = cache.get(key);
-      if (hit && deps.now() - hit.at < CACHE_MS && fresh(hit.tokens, deps.now())) return give(hit.tokens);
+      if (hit && deps.now() - hit.at < CACHE_MS && fresh(hit.tokens, deps.now())) return give(hit.tokens, false);
       const r = await read();
       if (fresh(r, deps.now())) return give(r);
       if (!r) throw signedOut();

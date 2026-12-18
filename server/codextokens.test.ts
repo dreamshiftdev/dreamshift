@@ -45,9 +45,12 @@ test('tokens: the owner\'s current token, read as the owner and kept a while; no
   assert.deepEqual(await auth.tokens(), { accessToken: 'a', chatgptAccountId: 'acct', chatgptPlanType: 'plus' });
   await auth.tokens();
   assert.equal(t.calls.read, 1, 'cached');
-  t.tick(11 * 60_000);
+  t.tick(6 * 60_000);
   await auth.tokens();
-  assert.equal(t.calls.read, 2, 'read again after the cache time: the owner\'s own Codex may have renewed it');
+  assert.equal(t.calls.read, 1, 'still cached at 6 min');
+  t.tick(5 * 60_000);
+  await auth.tokens();
+  assert.equal(t.calls.read, 2, 'read again after the fixed cache time (not sliding): the owner\'s own Codex may have renewed it');
   assert.equal(t.calls.renew, 0);
 });
 
