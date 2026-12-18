@@ -52,6 +52,20 @@ final class MessageActionsTests: XCTestCase {
         XCTAssertNil(Cites.citedEvent(evs, quote: Quote(who: "x", excerpt: "nothing like that")))
         XCTAssertNil(Cites.citedEvent(evs, quote: Quote(who: "x", excerpt: "Fix the login"), before: 0))
         XCTAssertEqual(Cites.repliesTo(evs), ["u2": ["a1"], "u1": ["a2"]])
+
+        // One pass gives both: a quote finds only messages before it, and a teammate's message names them.
+        let team = evs + [
+            ChatEvent(id: "u3", at: 6, kind: "user", text: "Ship the beta today", by: "person", person: "bob"),
+            ChatEvent(id: "a4", at: 7, kind: "assistant", text: "[On: Release]\n[Replying to Bob's message]\n> Ship the beta\n\nShipped."),
+            ChatEvent(id: "a5", at: 8, kind: "assistant", text: "No quote here."),
+        ]
+        let r = Cites.resolve(team, me: "alice") { $0 == "bob" ? "Bob" : $0 }
+        XCTAssertEqual(r.replies, ["u2": ["a1"], "u1": ["a2"], "u3": ["a4"]])
+        XCTAssertEqual(r.cites["a4"], Cites.Resolved(on: "Release", quote: Quote(who: "Bob's message", excerpt: "Ship the beta"), sourceId: "u3", body: "Shipped."))
+        XCTAssertEqual(r.cites["a1"]?.quote?.who, "my message")
+        XCTAssertEqual(r.cites["a3"]?.sourceId, nil)
+        XCTAssertNil(r.cites["a5"])
+        XCTAssertEqual(Cites.resolveAll(team, me: "alice") { $0 == "bob" ? "Bob" : $0 }, r.cites)
     }
 
     func testSpeakableStripsMarkdownAndCites() {

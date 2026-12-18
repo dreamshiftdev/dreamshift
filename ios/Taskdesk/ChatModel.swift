@@ -106,6 +106,8 @@ final class ChatModel: ObservableObject {
     @Published var quote: QuoteDrafts.Saved? { didSet { if quote != oldValue { QuoteDrafts.set(taskId, quote) } } }
     @Published private(set) var d = ChatDerived()
     @Published private(set) var seen = ChatStoreView()
+    /// The reply box has the focus (TaskDetailView): the Store's changes then come without animation.
+    var composing = false
     /// The reply box's text (observed by the reply box only) and its attachments (the composer only).
     let draftBox: DraftBox
     let files: AttachmentDraft
@@ -216,8 +218,10 @@ final class ChatModel: ObservableObject {
             if self.loaded, self.pollTask != nil, Haptics.turnEnded(before: self.seen.task, after: s.task) { Haptics.success() }
             let stepsChanged = s.me?.chatSteps != self.seen.me?.chatSteps
             let justStarted = self.seen.starting && !s.starting
-            // The Store's own changes come animated (its publish); the chat follows them the same way.
-            withAnimation(.snappy) {
+            // The Store's own changes come animated (its publish); the chat follows them the same way. Not while the
+            // person types: an animated build of the whole chat under the reply box made keys lag and the field lose
+            // its focus.
+            withAnimation(self.composing ? nil : .snappy) {
                 if s != self.seen { self.seen = s }
                 if k != self.deriveKey { self.deriveKey = k; self.derive() }
             }
@@ -692,8 +696,7 @@ final class ChatModel: ObservableObject {
         out.lastIsAssistant = events.last(where: { ($0.kind == "user" && $0.by != "orchestrator" && $0.by != "system") || ["ask", "done", "assistant"].contains($0.kind) })?.kind == "assistant"
         out.turnStarting = events.last(where: { ["user", "assistant", "ask", "done", "tool"].contains($0.kind) }).map { $0.kind == "user" } ?? true
         out.sentAfterCard = out.openCardId.map { CardFold.sentAfter(events, card: $0) } ?? 0
-        out.replies = Cites.repliesTo(events)
-        out.cites = Cites.resolveAll(events, me: me) { store.personName($0) ?? $0 }
+        (out.replies, out.cites) = Cites.resolve(events, me: me) { store.personName($0) ?? $0 }
         return out
     }
 }

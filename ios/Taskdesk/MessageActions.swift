@@ -159,51 +159,93 @@ enum Cites {
         return replace(spaces, in: noMarks, with: " ").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    /// `normText` and `split` once per message text: the chat works its citations out again on every change, and the
+    /// three regular expressions per earlier message made each pass grow with the square of the chat (a long chat with
+    /// quoting replies: >300 ms on the main thread per poll).
+    private static let norms = NSCache<NSString, NSString>()
+    private final class SplitBox { let v: Split; init(_ v: Split) { self.v = v } }
+    private static let splits = NSCache<NSString, SplitBox>()
+
+    static func norm(_ s: String) -> String {
+        let k = s as NSString
+        if let v = norms.object(forKey: k) { return v as String }
+        let v = normText(s)
+        norms.setObject(v as NSString, forKey: k)
+        return v
+    }
+
+    static func splitCached(_ text: String) -> Split {
+        let k = text as NSString
+        if let v = splits.object(forKey: k) { return v.v }
+        let v = split(text)
+        splits.setObject(SplitBox(v), forKey: k)
+        return v
+    }
+
+    /// The words a quote is found by (nil: too short to find).
+    private static func key(_ quote: Quote) -> String? {
+        let key = String(norm(replace(trailingEllipsis, in: quote.excerpt, with: "")).prefix(60))
+        return key.count >= 3 ? key : nil
+    }
+
+    /// A message an agent can quote: the person's (or a coordinator's).
+    private static func citable(_ e: ChatEvent) -> Bool {
+        e.kind == "user" && (e.by == nil || e.by == "person" || e.by == "coordinator")
+    }
+
     /// The newest person message before `before` whose normalised text contains the quote's first words (web/cite.ts citedEvent).
     static func citedEvent(_ events: [ChatEvent], quote: Quote, before: Int? = nil) -> ChatEvent? {
-        let stripped = replace(trailingEllipsis, in: quote.excerpt, with: "")
-        let key = String(normText(stripped).prefix(60))
-        guard key.count >= 3 else { return nil }
+        guard let key = key(quote) else { return nil }
         let limit = min(before ?? events.count, events.count)
         guard limit > 0 else { return nil }
         for i in stride(from: limit - 1, through: 0, by: -1) {
             let e = events[i]
-            guard e.kind == "user", e.by == nil || e.by == "person" || e.by == "coordinator" else { continue }
-            if normText(e.text ?? "").contains(key) { return e }
+            guard citable(e) else { continue }
+            if norm(e.text ?? "").contains(key) { return e }
         }
         return nil
     }
 
     /// For each person message the agent cites: the agent messages that cite it, in order (web/cite.ts repliesTo).
     static func repliesTo(_ events: [ChatEvent]) -> [String: [String]] {
-        var out: [String: [String]] = [:]
-        for (i, e) in events.enumerated() {
-            guard e.kind == "assistant", let text = e.text, !text.isEmpty else { continue }
-            guard let quote = split(text).quote else { continue }
-            if let src = citedEvent(events, quote: quote, before: i) {
-                out[src.id, default: []].append(e.id)
-            }
-        }
-        return out
+        resolve(events, me: nil) { $0 }.replies
     }
 
     /// Precomputes every assistant message's citation metadata for fast, equatable rendering.
     static func resolveAll(_ events: [ChatEvent], me: String?, nameOf: (String) -> String) -> [String: Resolved] {
-        var out: [String: Resolved] = [:]
-        for (i, e) in events.enumerated() {
+        resolve(events, me: me, nameOf: nameOf).cites
+    }
+
+    /// Both in one pass over the chat (ChatModel.compute): each message split once, each person message normalised
+    /// at most once (and from the cache after the first pass).
+    static func resolve(_ events: [ChatEvent], me: String?, nameOf: (String) -> String) -> (replies: [String: [String]], cites: [String: Resolved]) {
+        var replies: [String: [String]] = [:]
+        var cites: [String: Resolved] = [:]
+        // The person messages so far, newest last, with their normalised text once it was needed.
+        var people: [(event: ChatEvent, norm: String?)] = []
+        for e in events {
+            if citable(e) { people.append((e, nil)); continue }
             guard e.kind == "assistant", let text = e.text, !text.isEmpty else { continue }
-            let s = split(text)
+            let s = splitCached(text)
             guard s.on != nil || s.quote != nil else { continue }
-            let src = s.quote.flatMap { citedEvent(events, quote: $0, before: i) }
+            var src: ChatEvent? = nil
+            if let q = s.quote, let key = key(q) {
+                for j in stride(from: people.count - 1, through: 0, by: -1) {
+                    let n = people[j].norm ?? norm(people[j].event.text ?? "")
+                    people[j].norm = n
+                    if n.contains(key) { src = people[j].event; break }
+                }
+            }
+            if let src { replies[src.id, default: []].append(e.id) }
             var shown = s.quote
             if let src, var q = shown {
-                let mine = src.kind == "user" && (src.person == nil || src.person == me)
+                let mine = src.person == nil || src.person == me
                 q.who = mine ? "my message" : "\(nameOf(src.person ?? ""))'s message"
                 shown = q
             }
-            out[e.id] = Resolved(on: s.on, quote: shown, sourceId: src?.id, body: s.body)
+            cites[e.id] = Resolved(on: s.on, quote: shown, sourceId: src?.id, body: s.body)
         }
-        return out
+        return (replies, cites)
     }
 }
 
