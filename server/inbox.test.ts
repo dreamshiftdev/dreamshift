@@ -112,6 +112,15 @@ test('a draft the person edited stays; Send on a channel without sending in code
   assert.equal(full.messages.at(-1).text, 'Sure, Friday 10:00?');
 });
 
+test('a message cut at 20,000 keeps a whole emoji', async () => {
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'long@example.com' })).body.source;
+  const text = `${'m'.repeat(19_999)}📅tail`;
+  const t = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'long1', messages: [{ id: 'm1', from: 'Bob', at: 5, text }] })).body;
+  const full = (await api('GET', `/api/inbox/threads/${t.id}`)).body;
+  assert.equal(full.messages[0].text.length, 19_999);
+  assert.ok(!/[\uD800-\uDBFF]/.test(full.messages[0].text));
+});
+
 test('the style profile: the agent saves it, the person edits it, the note carries it per channel', async () => {
   const src = inbox.readInbox(null).sources[0];
   const slack = (await api('POST', '/api/inbox/sources', { channel: 'slack', account: 'acme' })).body.source;
@@ -763,3 +772,4 @@ test('a message that comes in while the manager\'s round runs brings the convers
   inbox.endBatch(null);
   assert.ok(rules.managerQueue(inbox.readInbox(null), Date.now(), Infinity).some((x) => x.id === t.id));
 });
+

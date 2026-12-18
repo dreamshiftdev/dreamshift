@@ -23,6 +23,7 @@ import { DATA_DIR, broadcast, getTask, updateTask } from './store.ts';
 import { setAside } from './setaside.ts';
 import { AUTO_DEFAULT, cleanLevel, cleanState, keptThreads, lastOther, MAX_MESSAGES, MAX_THREADS, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
 import { searchParticipants } from '../web/inboxsearch.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type { InboxData, InboxMessage, InboxSource, InboxThread } from '../web/inbox-rules.ts';
 
@@ -306,7 +307,8 @@ export function setSourceSync(person: string | null, id: string, sync: SourceSyn
 // ---- Threads ----
 
 function cleanMessage(m: Record<string, unknown>, i: number): InboxMessage | null {
-  const text = typeof m.text === 'string' ? m.text.slice(0, 20000) : '';
+  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+  const text = typeof m.text === 'string' ? clip(m.text, 20000) : '';
   const at = num(m.at) ?? Date.now();
   if (!text.trim() && !Array.isArray(m.files)) return null;
   return {
