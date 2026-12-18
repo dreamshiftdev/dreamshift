@@ -4994,7 +4994,8 @@ export function App() {
   const reorderToolTabs = useCallback((order: TabId[]) => {
     const t = openTaskRef.current;
     if (!t) return;
-    changePanel(t, (s) => reorderTabs(s, order));
+    const extras: TabId[] = toolThereRef.current("browser") ? ["browser"] : [];
+    changePanel(t, (s) => reorderTabs(s, order, extras));
   }, [changePanel]);
   const panelOpenRef = useRef(panelOpen);
   panelOpenRef.current = panelOpen;
