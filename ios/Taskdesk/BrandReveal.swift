@@ -134,11 +134,14 @@ struct BrandRevealGate: ViewModifier {
     }
 }
 
-/// Full-screen v0.6.0 rebrand reveal: Taskdesk mark transitions calmly to Dreamshift's Obsidian Corona & serif wordmark.
+/// Full-screen v0.6.0 rebrand reveal: 3-beat choreography from Taskdesk into Dreamshift's Obsidian Corona & serif wordmark.
 struct BrandRevealView: View {
     let onComplete: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var phase: Int = 0 // 0 = intro, 1 = eclipse, 2 = settled
+    @State private var pulsePhase: Int = 0 // 0 = idle, 1 = peak, 2 = faded
+
+    private static let energeticEase = Animation.timingCurve(0.16, 1, 0.3, 1, duration: 0.68)
 
     var body: some View {
         ZStack {
@@ -150,7 +153,7 @@ struct BrandRevealView: View {
                         .fill(
                             RadialGradient(
                                 colors: [
-                                    Palette.warn.opacity(phase >= 1 ? (phase == 1 ? 0.34 : 0.22) : 0),
+                                    Palette.warn.opacity(phase >= 1 ? (phase == 1 ? 0.40 : 0.22) : 0),
                                     Palette.warn.opacity(0),
                                 ],
                                 center: .center,
@@ -159,7 +162,29 @@ struct BrandRevealView: View {
                             )
                         )
                         .frame(width: 236, height: 236)
-                        .scaleEffect(phase == 1 ? 1.06 : phase >= 2 ? 0.96 : 0.72)
+                        .scaleEffect(phase == 1 ? 1.10 : phase >= 2 ? 0.96 : 0.68)
+
+                    // Brief luminous corona pulse ring sweeping across the mark area during the Beat 2 handoff.
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [
+                                    Palette.warn.opacity(0.36),
+                                    Palette.warn.opacity(0),
+                                ],
+                                center: .center,
+                                startRadius: 6,
+                                endRadius: 64
+                            )
+                        )
+                        .overlay(
+                            Circle()
+                                .strokeBorder(Palette.warn.opacity(0.85), lineWidth: 2)
+                        )
+                        .frame(width: 128, height: 128)
+                        .opacity(pulsePhase == 1 ? 0.92 : 0)
+                        .scaleEffect(pulsePhase == 0 ? 0.62 : pulsePhase == 1 ? 1.16 : 1.52)
+                        .offset(x: pulsePhase == 0 ? -12 : pulsePhase == 1 ? 0 : 10)
 
                     Image("brand-taskdesk")
                         .resizable()
@@ -167,7 +192,10 @@ struct BrandRevealView: View {
                         .frame(width: 96, height: 96)
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                         .opacity(phase == 0 ? 1 : 0)
-                        .scaleEffect(phase == 0 ? 1 : 0.78)
+                        .scaleEffect(phase == 0 ? 1 : 0.74)
+                        .rotationEffect(.degrees(phase == 0 ? 0 : -8))
+                        .offset(x: phase == 0 ? 0 : -28)
+                        .blur(radius: phase == 0 ? 0 : 4)
 
                     Image("brand-dreamshift")
                         .resizable()
@@ -175,8 +203,10 @@ struct BrandRevealView: View {
                         .frame(width: 96, height: 96)
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                         .opacity(phase >= 1 ? 1 : 0)
-                        .scaleEffect(phase >= 1 ? 1 : 0.84)
-                        .offset(y: phase >= 1 ? 0 : 8)
+                        .scaleEffect(phase >= 1 ? 1 : 0.78)
+                        .rotationEffect(.degrees(phase >= 1 ? 0 : 8))
+                        .offset(x: phase >= 1 ? 0 : 30)
+                        .blur(radius: phase >= 1 ? 0 : 3)
                 }
                 .padding(.bottom, 20)
                 .accessibilityHidden(true)
@@ -194,14 +224,14 @@ struct BrandRevealView: View {
                         .tracking(-0.6)
                         .foregroundStyle(Palette.ink)
                         .opacity(phase == 0 ? 1 : 0)
-                        .offset(y: phase == 0 ? 0 : -8)
+                        .offset(x: phase == 0 ? 0 : -22, y: phase == 0 ? 0 : -4)
 
                     Text("Dreamshift") // i18n-ignore: product name
                         .font(.system(size: 34, weight: .semibold, design: .serif))
                         .tracking(-0.85)
                         .foregroundStyle(Palette.ink)
                         .opacity(phase >= 1 ? 1 : 0)
-                        .offset(y: phase >= 1 ? 0 : 10)
+                        .offset(x: phase >= 1 ? 0 : 24)
                 }
                 .padding(.bottom, 12)
 
@@ -232,10 +262,19 @@ struct BrandRevealView: View {
                 phase = 2
                 return
             }
-            try? await Task.sleep(for: .milliseconds(750))
-            withAnimation(.easeOut(duration: 0.78)) { phase = 1 }
-            try? await Task.sleep(for: .milliseconds(1050))
-            withAnimation(.easeOut(duration: 0.5)) { phase = 2 }
+            // Beat 1 (0-1250ms): hold steady on Taskdesk so the user recognizes it immediately.
+            try? await Task.sleep(for: .milliseconds(1250))
+            guard !Task.isCancelled else { return }
+            // Beat 2 (1250-2450ms): tactile sweep out/in with luminous corona pulse ring.
+            withAnimation(Self.energeticEase) { phase = 1 }
+            withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.22)) { pulsePhase = 1 }
+            try? await Task.sleep(for: .milliseconds(220))
+            guard !Task.isCancelled else { return }
+            withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.54)) { pulsePhase = 2 }
+            try? await Task.sleep(for: .milliseconds(980))
+            guard !Task.isCancelled else { return }
+            // Beat 3 (2450ms+): settle halo and reveal subtitle + primary CTA.
+            withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.48)) { phase = 2 }
         }
     }
 }
