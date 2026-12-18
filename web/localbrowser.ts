@@ -81,7 +81,8 @@ export function localBrowserAgo(at: number, now: number): string {
  *  done; a proxy in front answers HTTP 502 with an empty body when the local port is closed), `other` the rest (or when
  *  the dev server is known to be running and the failure is an HTTP/upstream error). */
 export function localBrowserFailure(url: string, error: string, serverRunning = false): 'local' | 'stopped' | 'other' {
-  if (/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?(\/|$)/i.test(url)) return 'local';
+  const local = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?(\/|$)/i.test(url);
+  if (local) return serverRunning ? 'other' : 'local';
   if (serverRunning) return 'other';
   return /ERR_CONNECTION_REFUSED|ERR_ADDRESS_UNREACHABLE|HTTP_50[234]/.test(error) ? 'stopped' : 'other';
 }
