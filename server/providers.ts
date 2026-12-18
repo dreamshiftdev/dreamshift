@@ -563,7 +563,7 @@ export function storeKeyFor(person: string | null | undefined, name: string, val
 }
 
 /** Multiplayer: the key of this person (null person = nobody's). Elsewhere: readKey. */
-const perPerson = () => isServer() && isMultiplayer();
+export const perPerson = () => isServer() && isMultiplayer();
 export function readKeyFor(name: string | undefined, person?: string | null): string | null {
   if (!perPerson()) return readKey(name);
   return name && person && KEY_NAME.test(name) ? serverSecret(person, name) : null;
@@ -901,7 +901,7 @@ function codexRpc(bin: string, person: string | null | undefined, method: string
 }
 
 /** Match replies by id, since the local identity can arrive before the network limits. */
-function codexRequests(bin: string, person: string | null | undefined, methods: string[], timeout: number, account?: string): Promise<unknown[]> {
+function codexRequests(bin: string, person: string | null | undefined, methods: string[], timeout: number, account?: string, params: Record<string, unknown>[] = []): Promise<unknown[]> {
   const results = new Array<unknown>(methods.length);
   const pending = new Set(methods.map((_, index) => index + 2));
   return new Promise((resolve) => {
@@ -942,7 +942,7 @@ function codexRequests(bin: string, person: string | null | undefined, methods: 
           if (msg.error) return done();
           child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'initialized', params: {} })}\n`);
           methods.forEach((method, index) => {
-            child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id: index + 2, method, params: {} })}\n`);
+            child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id: index + 2, method, params: params[index] ?? {} })}\n`);
           });
         } else if (typeof msg.id === 'number' && pending.delete(msg.id)) {
           results[msg.id - 2] = msg.error ? null : msg.result;
@@ -952,6 +952,15 @@ function codexRequests(bin: string, person: string | null | undefined, methods: 
     });
     child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'taskdesk', version: '0.1.0' }, capabilities: {} } })}\n`);
   });
+}
+
+/** Has Codex renew the person's own ChatGPT login now (`account/read` with `refreshToken`: Codex's normal refresh-token
+ *  flow, written to that login's auth.json). True when Codex answered with an account. codexfresh.ts calls it. */
+export async function renewCodexLogin(person: string | null | undefined, account?: string): Promise<boolean> {
+  const bin = codexCli();
+  if (!bin) return false;
+  const [r] = await codexRequests(bin, person, ['account/read'], 30_000, account, [{ refreshToken: true }]);
+  return !!(r && typeof r === 'object' && (r as { account?: unknown }).account);
 }
 
 /** One model of Codex's `model/list` (app-server protocol v2 `Model`, Codex 0.174): the fields Dreamshift reads. */
