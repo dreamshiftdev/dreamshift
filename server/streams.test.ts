@@ -37,6 +37,10 @@ fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [perso
 import type { ChatEvent } from './store.ts';
 const store = await import('./store.ts');
 const s = await import('./streams.ts');
+test('oneLine keeps a whole emoji at its length limit', () => {
+  assert.equal(s.oneLine(`${'a'.repeat(158)}📅tail`), `${'a'.repeat(158)}…`);
+  assert.equal(s.oneLine('short'), 'short');
+});
 const { taskdeskTools, callApi, resolveSelfPath } = await import('./tools.ts');
 const { register } = await import('./routes/tasks.ts');
 const { Router } = await import('./routes/router.ts');
@@ -299,7 +303,7 @@ test('Split: one card per part, no repeat of an open one; Split starts the task 
   assert.equal(next.owner, 'ann');
   assert.equal(next.cwd, t.cwd);
   assert.equal(next.parentTaskId, t.id);
-  assert.match(next.prompt, /^Build the CSV export of invoices in src\/billing\.\n\n\(Split off from the Taskdesk chat “Website and billing”/);
+  assert.match(next.prompt, /^Build the CSV export of invoices in src\/billing\.\n\n\(Split off from the Dreamshift chat “Website and billing”/);
   assert.deepEqual(acts(t.id).map((e) => [e.act, e.text, e.ref?.id]), [['split', 'Split off', next.id]], 'a split row in this task');
   assert.deepEqual(acts(next.id).map((e) => [e.act, e.text, e.ref?.id]), [['split', 'Split off from', t.id]], 'and in the new one');
   await settle();

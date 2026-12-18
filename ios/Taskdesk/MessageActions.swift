@@ -321,8 +321,11 @@ enum ChatLinks {
         var id: String { url }
     }
 
-    private static let linkRe = try! NSRegularExpression(pattern: #"\[([^\]]+)\]\((https?://[^)\s]+)\)|(https?://[^\s)<>"'`]+)"#)
-    private static let trailingPunct = try! NSRegularExpression(pattern: #"[.,;:]+\z"#)
+    // A bracket is part of an address only in pairs, as in the chat: ".../wiki/Mercury_(planet)" is one link, and the ")" of
+    // "(see https://example.com/a)" is text (web/panellinks.ts URL_RE).
+    private static let linkRe = try! NSRegularExpression(pattern: #"\[([^\]]+)\]\((https?://(?:\([^()\s]*\)|[^)\s])+)\)|(https?://(?:\([^\s()<>"'`]*\)|[^\s)<>"'`])+)"#)
+    // Where the chat's Markdown ends a bare link: not its `.,;:!?` nor the `*_~` of bold, italics or strikethrough (web/panellinks.ts trimLinkEnd).
+    private static let trailingPunct = try! NSRegularExpression(pattern: #"[.,;:!?*_~]+\z"#)
 
     /// Links the agent offered (newest card first), then web links from the agent's recent messages (web/LinkPicker.tsx taskLinks).
     static func extract(_ events: [ChatEvent]) -> [Item] {
@@ -406,8 +409,9 @@ struct LinkPickerSheet: View {
 // MARK: - Edit queued message & tool input JSON
 
 enum QueuedEdit {
-    /// Extracts the plain text and optional quote from a queued message to put back into the reply box.
-    static func restore(_ raw: String, events: [ChatEvent], eventId: String) -> (text: String, quote: QuoteDrafts.Saved?) {
+    /// Extracts the plain text, the optional quote and the file list (as it stands in the message, or "") from a message to
+    /// put back into the reply box; `AttachmentDraft.restore` makes the list's files tiles.
+    static func restore(_ raw: String, events: [ChatEvent], eventId: String) -> (text: String, quote: QuoteDrafts.Saved?, files: String) {
         let whole = Attachments.split(raw)
         let picked = PickedBlock.split(whole.body)
         let split = Quotes.split(picked.body)
@@ -416,7 +420,8 @@ enum QueuedEdit {
             let src = Quotes.source(events.filter { $0.kind == "user" || $0.kind == "assistant" }, q, reply: eventId)
             return QuoteDrafts.Saved(quote: q, eventId: src?.id ?? "")
         }
-        return (body, saved)
+        let files = raw.range(of: Attachments.marker).map { "\n\n" + raw[$0.lowerBound...] } ?? ""
+        return (body, saved, files)
     }
 }
 

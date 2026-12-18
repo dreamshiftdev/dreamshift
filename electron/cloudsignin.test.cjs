@@ -16,11 +16,11 @@ const JOIN = 'taskdesk://join?control=https%3A%2F%2Fexample.com&target=taskdesk-
 test('the gates: only on edge; the cloud address only https, or http on this computer', () => {
   assert.equal(cs.available('edge'), true);
   for (const c of ['stable', 'beta', '', null, undefined, 'trunk']) assert.equal(cs.available(c), false, String(c));
-  assert.equal(cs.cloudBase({}), 'https://app.taskdesk.dev');
+  assert.equal(cs.cloudBase({}), 'https://app.dreamshift.dev');
   assert.equal(cs.cloudBase({ TASKDESK_CLOUD_URL: 'http://127.0.0.1:8787/x' }), 'http://127.0.0.1:8787');
   assert.equal(cs.cloudBase({ TASKDESK_CLOUD_URL: 'https://cloud.example.com' }), 'https://cloud.example.com');
-  assert.equal(cs.cloudBase({ TASKDESK_CLOUD_URL: 'http://cloud.example.com' }), 'https://app.taskdesk.dev');
-  assert.equal(cs.cloudBase({ TASKDESK_CLOUD_URL: 'not a url' }), 'https://app.taskdesk.dev');
+  assert.equal(cs.cloudBase({ TASKDESK_CLOUD_URL: 'http://cloud.example.com' }), 'https://app.dreamshift.dev');
+  assert.equal(cs.cloudBase({ TASKDESK_CLOUD_URL: 'not a url' }), 'https://app.dreamshift.dev');
 });
 
 test('PKCE: 32 random bytes for state and verifier, the challenge is base64url(SHA-256(verifier))', () => {
@@ -31,7 +31,7 @@ test('PKCE: 32 random bytes for state and verifier, the challenge is base64url(S
   assert.equal(p.challenge, crypto.createHash('sha256').update(p.verifier).digest('base64url'));
   // RFC 7636 appendix B.
   assert.equal(cs.challengeOf('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'), 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM');
-  const u = new URL(cs.connectUrl('https://app.taskdesk.dev', p));
+  const u = new URL(cs.connectUrl('https://app.dreamshift.dev', p));
   assert.equal(u.pathname, '/desktop/connect');
   assert.equal(u.searchParams.get('state'), p.state);
   assert.equal(u.searchParams.get('code_challenge'), p.challenge);
@@ -47,7 +47,7 @@ test('the link: only for the pending sign-in, within 10 min, with a code; a fore
   assert.throws(() => cs.checkLink(link('x'.repeat(43)), p, 2000), /not from the sign-in this app started/);
   assert.throws(() => cs.checkLink(link(p.state), p, 1000 + cs.PENDING_MS + 1), /took too long/);
   assert.throws(() => cs.checkLink(link(p.state, ''), p, 2000), /no code/);
-  assert.throws(() => cs.checkLink('taskdesk://join?x', p, 2000), /not a Taskdesk sign-in link/);
+  assert.throws(() => cs.checkLink('taskdesk://join?x', p, 2000), /not a Dreamshift sign-in link/);
   assert.equal(cs.isSignInLink('taskdesk://cloud-signin?code=a&state=b'), true);
   assert.equal(cs.isSignInLink('taskdesk://cloud-signinx?code=a'), false);
 });
@@ -99,7 +99,7 @@ test('the token store: never signed in, safeStorage (the Keychain on a Mac) is n
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-/** A fake Taskdesk Cloud on 127.0.0.1: the token exchange with PKCE, the server view, sign-out. */
+/** A fake Dreamshift Cloud on 127.0.0.1: the token exchange with PKCE, the server view, sign-out. */
 async function fakeCloud(views) {
   const codes = new Map();
   const seen = [];
@@ -286,7 +286,7 @@ test('the page: every step has words and buttons with keys and tips, in German t
   assert.equal(cp.actionOf('taskdesk-cloud://signin'), 'signin');
   assert.equal(cp.actionOf('taskdesk-cloud://rm-rf'), null);
   const html = decodeURIComponent(cp.cloudPage(cp.pageState({ step: 'start' })).split(',')[1]);
-  assert.match(html, /Sign in to Taskdesk/);
+  assert.match(html, /Sign in to Dreamshift/);
 });
 
 test('every error text of the flow has German', () => {
@@ -383,7 +383,7 @@ test('while the join dialog is open, no second check and no second dialog', asyn
     await until('the join dialog opens', () => answer);
     assert.equal(h.last().step, 'join');
     const polls = cloud.seen.filter((r) => r.url === '/api/desktop/server').length;
-    // File › Taskdesk Cloud again, and the page's Retry: nothing new.
+    // File › Dreamshift Cloud again, and the page's Retry: nothing new.
     h.flow.start();
     await h.flow.retry();
     assert.equal(h.joins.length, 1, 'one dialog');

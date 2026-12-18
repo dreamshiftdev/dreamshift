@@ -4,7 +4,7 @@
 // Checked: `gh pr merge [<number|url|branch>] [-R owner/repo]` as a command (also `gh pr -R owner/repo merge`, gh by a
 // full path or as `\gh`, and the REST call `gh api`/`curl` …/repos/<owner>/<repo>/pulls/<n>/merge), and the GitHub MCP tools
 // `mcp__github*__merge_pull_request` (owner, repo, pullNumber; also the GitHub plugin's and the claude.ai connector's: githubTool). It asks `gh pr checks --json name,bucket`, only the
-// required checks when the branch has any (`--required`; in taskdeskdev/taskdesk the CI core, while iOS, Android,
+// required checks when the branch has any (`--required`; in dreamshiftdev/dreamshift the CI core, while iOS, Android,
 // the design audit and the desktop builds run after the merge), else all of them:
 // a check in "fail" or "cancel" blocks, one in "pending" blocks (wait with `gh pr checks <n> --watch --required --interval 60`).
 // No checks, or gh cannot answer: the merge may run (the hook never blocks on its own error).
@@ -12,11 +12,11 @@
 // on the person's Mac, it sets a commit status `mac-build/<check name>` = success on that commit (`MAC_BUILD` below).
 // A check in "pending" with such a passing status no longer blocks; a failed check always blocks, and a new push needs
 // a new Mac build (the status belongs to one commit).
-// Bot levels: a Taskdesk Bot's session has TASKDESK_BOT_LEVEL (0 watch, 1 propose, 2 merge on green, 3 deploy). Below 2
+// Bot levels: a Dreamshift Bot's session has TASKDESK_BOT_LEVEL (0 watch, 1 propose, 2 merge on green, 3 deploy). Below 2
 // every PR merge is refused, below 3 every deploy or publish command (DEPLOY below). The Bot then asks on a card.
 // Merge queue: in a repository with a `queue` label (`gh label list`; any gh error counts as none) a direct merge is
 // refused for same-repo PRs into the default branch: the agent labels the PR `queue` and waits for the queue
-// (taskdeskdev/taskdesk: scripts/merge-queue). Forks, stacked PRs and emergency commands may still merge by hand.
+// (dreamshiftdev/dreamshift: scripts/merge-queue). Forks, stacked PRs and emergency commands may still merge by hand.
 // Cancelled runs: `gh run cancel`, the REST cancel and force-cancel calls (`gh api`/`curl` …/actions/runs/<id>/cancel)
 // and the GitHub MCP `cancel_workflow_run` (or `actions_run_trigger` with a cancel method) are refused everywhere: builds and deploys run to the end. Only in an
 // emergency: a command that starts with `TASKDESK_EMERGENCY=1` and names its reason in a `# comment` (CANCEL below).
@@ -28,7 +28,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const AT = String.raw`(?:^|[;&|(\n]|\b(?:then|do|else|xargs(?:\s+-\S+)*)\s|\b(?:ba|z|da)?sh\s+-\w*c\s+['"])\s*(?:(?:sudo|command|exec|nohup|env|timeout\s+\S+|\w+=\S*)\s+)*`
+// A shell value: "…", '…', $(…) and `…` may hold spaces.
+const VALUE = String.raw`(?:"(?:\\.|[^"\\\n])*"|'[^'\n]*'|\$\([^)\n]*\)|\`[^\`\n]*\`|\\.|[^\s"'\`\\$]|\$(?!\())*`
+/** What may stand before a command on its line: shell words, sudo or env with options, VAR=value. */
+export const BEFORE = String.raw`(?:(?:if|elif|while|until|time|!|\{|(?:sudo|env)(?:[ \t]+-\w*u[ \t]+\w\S*|[ \t]+-(?!\w*u\s)\S+)*|command|exec|nohup|timeout\s+\S+|\w+=${VALUE})[ \t]+)*`
+const AT = String.raw`(?:^|[;&|(\n]|\b(?:then|do|else|xargs(?:\s+-\S+)*)\s|\b(?:ba|z|da)?sh\s+-\w*c\s+['"])\s*${BEFORE}`
 // gh also by a full path or with a leading backslash (`/usr/bin/gh`, `\\gh`), and with -R/--repo between pr and merge.
 const GH = String.raw`(?:\\|[^\s;&|()'"]*/)?gh`
 const MERGE = new RegExp(AT + GH + String.raw`\s+pr\s+((?:(?:-R|--repo)(?:\s+|=)\S+\s+)*)merge\b([^;&|\n]*)`)
@@ -55,7 +59,8 @@ export function mergeTarget(call) {
   // The REST merge is a PUT; a GET on the same address only asks whether the PR is merged.
   const put = api && /(?:-X|--method|--request)(?:\s+|=)?['"]?PUT\b/i.test(api[0] + cmd.slice(api.index + api[0].length).split(/[;&|\n]/)[0])
   if (!m) return put ? { target: api[2], repo: api[1] } : null
-  const words = (`${m[1]} ${m[2]}`.match(/"[^"]*"|'[^']*'|\S+/g) ?? [])
+  // Without the ) of (cd x && gh pr merge 5).
+  const words = (`${m[1]} ${m[2]}`.match(/"[^"]*"|'[^']*'|[^\s)]+/g) ?? [])
   let target = ''
   let repo = null
   for (let i = 0; i < words.length; i++) {
@@ -70,7 +75,7 @@ export function mergeTarget(call) {
 }
 
 /** Commands that cancel a workflow run (also behind xargs or inside a quoted `bash -c '…'`). */
-export const CANCEL = new RegExp(String.raw`(?:^|[;&|(\n]|\b(?:then|do|else|xargs(?:\s+-\S+)*)\s|\b(?:ba|z)?sh\s+-l?c\s+['"])\s*(?:(?:sudo|command|exec|nohup|env|timeout\s+\S+|\w+=\S*)\s+)*(?:gh\s+run\s+cancel\b|(?:gh\s+api|curl)\b[^;&|\n]*actions/runs/[^\s/]+/(?:force-)?cancel\b)`)
+export const CANCEL = new RegExp(AT + String.raw`(?:gh\s+run\s+cancel\b|(?:gh\s+api|curl)\b[^;&|\n]*actions/runs/[^\s/]+/(?:force-)?cancel\b)`)
 
 /** An emergency command: it starts with TASKDESK_EMERGENCY=1 and names its reason in a trailing `# comment`. */
 export const isEmergency = (cmd) => /^\s*TASKDESK_EMERGENCY=1\s/.test(cmd) && /\s#\s*\S[^\n]*$/.test(cmd)

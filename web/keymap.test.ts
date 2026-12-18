@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { KEYMAP, actionById, clashes, eventInit, keysOf, makeRemap, menuKeys, normKeys, parseSeq, reassignKeys, seqText, setCustomKeys, shownKeys, stepOf, withKeys, type KeyAction } from "./keymap.ts";
+import { KEYMAP, actionById, clashes, eventInit, keysHere, keysOf, makeRemap, menuKeys, normKeys, parseSeq, reassignKeys, seqText, setCustomKeys, shownKeys, stepOf, withKeys, type KeyAction } from "./keymap.ts";
 
 test("key texts: one written form, sequences, and what is no key", () => {
   assert.equal(normKeys("⌘⇧K"), "⇧⌘K");
@@ -169,7 +169,7 @@ test("Use it here gives G to All commands and clears every conflicting sequence"
   assert.ok(next);
   assert.deepEqual(keysOf(actionById("tasks.todos")!, next), []);
   assert.deepEqual(keysOf(actionById("tasks.inbox")!, next), []);
-  assert.deepEqual(keysOf(actionById("tasks.needs-you")!, next), ["⌘1"]);
+  assert.deepEqual(keysOf(actionById("tasks.needs-you")!, next), []);
   assert.deepEqual(clashes(palette, "G", next), []);
 
   t.after(() => setCustomKeys({}));
@@ -218,6 +218,25 @@ test("Use it here keeps both New task defaults when restored before confirmation
   assert.ok(next);
   assert.deepEqual(keysOf(newTask, next), newTask.keys);
   assert.deepEqual(clashes(palette, "G", next), []);
+});
+
+test("resetting an action to its default asks before taking a key another action took", () => {
+  const palette = actionById("tasks.palette")!;
+  const search = actionById("tasks.search")!;
+  const key = palette.keys[0]!;
+  const worked = reassignKeys(search, key, {}, clashes(search, key, {}));
+  assert.ok(worked.next);
+  assert.deepEqual(keysOf(palette, worked.next), []);
+  const reset = reassignKeys(palette, null, worked.next);
+  assert.ok(reset.ask, "reset must ask before taking the default key back");
+  assert.equal(reset.ask.reset, true);
+  assert.equal(reset.ask.keys, key, "the prompt names the clashing default key");
+  assert.ok(reset.ask.taken.some((b) => b.id === search.id));
+  const confirmed = reassignKeys(palette, null, worked.next, reset.ask.taken);
+  assert.ok(confirmed.next);
+  assert.deepEqual(keysOf(palette, confirmed.next), palette.keys);
+  assert.deepEqual(keysOf(search, confirmed.next), []);
+  assert.deepEqual(clashes(palette, key, confirmed.next), []);
 });
 
 test("Use it here asks again when a new conflict replaces one in the prompt", () => {
@@ -309,4 +328,11 @@ test("flushing a held sequence prefix still blocks freed defaults", (t) => {
   } finally {
     setCustomKeys({});
   }
+});
+
+test('New task in a browser tab shows only C: ⌘N stays in the desktop app, where the page gets it', () => {
+  const a = KEYMAP.find((x) => x.id === 'tasks.new')!;
+  assert.deepEqual(keysHere(a, false, {}), ['C']);
+  assert.deepEqual(keysHere(a, true, {}), ['⌘N', 'C']);
+  assert.deepEqual(keysHere(a, false, { 'tasks.new': '⌘N' }), ['⌘N']); // the person's own key shows as they set it
 });

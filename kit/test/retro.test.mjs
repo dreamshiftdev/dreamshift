@@ -28,7 +28,7 @@ function data() {
     { id: '4', at: at(40), kind: 'user', by: 'person', person: 'bob', text: 'Merge PR #1.' },
     { id: '5', at: at(50), kind: 'done', summary: 'Merged.' },
     { id: '6', at: at(60), kind: 'user', by: 'person', person: 'bob', text: 'Still broken on iPhone' },
-    { id: '7', at: at(61), kind: 'user', by: 'system', text: 'The Taskdesk service restarted while you were working.' },
+    { id: '7', at: at(61), kind: 'user', by: 'system', text: 'The Dreamshift service restarted while you were working.' },
     { id: '8', at: at(62), kind: 'user', by: 'person', person: 'bob', text: 'status?' },
     { id: '9', at: at(70), kind: 'ask', question: 'Approve this text?' },
   ])
@@ -74,7 +74,7 @@ test('extract: a brought-in task counts only what came after the import, also wi
     // Brought in before messages kept their time: stamped in the minute of the import.
     { id: '4', at: at(30) - 2, kind: 'user', by: 'person', person: 'bob', text: 'old message, import time' },
     { id: '5', at: at(30) - 1, kind: 'user', by: 'person', person: 'bob', text: 'another old one' },
-    // In Taskdesk.
+    // In Dreamshift.
     { id: '6', at: at(40), kind: 'user', by: 'person', person: 'bob', text: 'Carry on' },
     { id: '7', at: at(45), kind: 'ask', question: 'Drop the old table?' },
     { id: '8', at: at(50), kind: 'user', by: 'person', person: 'bob', text: 'Yes' },
@@ -84,6 +84,22 @@ test('extract: a brought-in task counts only what came after the import, also wi
   assert.equal(r.metrics.personMsgs, 2)
   // Nothing after the import: the task is not counted at all.
   assert.equal(extractPure({ tasks, eventsOf: () => evs.slice(0, 5), person: 'bob', since: at(0), until: at(120) }).metrics.tasks, 0)
+})
+
+test('extract: a <task-notification> push is not counted as the person interrupting', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'retro-'))
+  fs.mkdirSync(path.join(d, 'events'))
+  fs.writeFileSync(path.join(d, 'tasks.json'), JSON.stringify([{ id: 'a', title: 'Watch a build', owner: 'bob', cwd: '/x' }]))
+  fs.writeFileSync(path.join(d, 'events', 'a.jsonl'), [
+    { id: '1', at: at(0), kind: 'user', by: 'person', person: 'bob', text: 'Watch the build and tell me' },
+    { id: '2', at: at(5), kind: 'user', by: 'person', person: 'bob', text: '<task-notification><task-id>x</task-id><summary>Monitor event: build finished</summary></task-notification>' },
+    { id: '3', at: at(10), kind: 'user', by: 'person', person: 'bob', text: 'cool, ship it' },
+  ].map((e) => JSON.stringify(e)).join('\n') + '\n')
+  const { eps, m } = extract(d)
+  // the push is skipped outright: it neither becomes its own episode nor counts as an interjection
+  assert.deepEqual(eps.map((e) => e.reply ?? e.text), ['cool, ship it'])
+  assert.equal(m.interjections, 1)
+  assert.equal(m.personMsgs, 1)
 })
 
 test('ledger: counts patterns over days, a fixed pattern that comes back is regressed', () => {

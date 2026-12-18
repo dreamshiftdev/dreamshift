@@ -169,21 +169,12 @@ struct BotFaceEdit: View {
                 Section {
                     HStack {
                         Spacer()
-                        BotFaceView(face: face, size: 36)
+                        BotFaceView(face: face, size: 48)
                         Spacer()
                     }
                     .padding(.vertical, 6)
                     BotFacePicker(face: $face)
                         .padding(.vertical, 6)
-                }
-                Section(tr("Emoji")) {
-                    TextField("🤖", text: Binding(
-                        get: { BotGlyph.parse(face) == nil ? face : "" },
-                        set: { v in
-                            let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if !t.isEmpty { face = t }
-                        }
-                    ))
                 }
             }
             .navigationTitle(tr("Change face"))
@@ -276,6 +267,7 @@ struct BotsBoardView: View {
     @State private var botOrder: [String] = []
 
     @State private var showHire = false
+    @State private var settingsBot: BotStats?
     @State private var faceBot: BotStats?
     @State private var moveBot: BotStats?
 
@@ -335,7 +327,14 @@ struct BotsBoardView: View {
                 }
             }
             if tree.isEmpty && store.loaded {
-                Text(isFiltered ? tr("No Bots match this filter.") : tr("No Bots yet."))
+                Group {
+                    if isFiltered {
+                        Text(tr("No Bots match this filter."))
+                    } else {
+                        Button { showHire = true } label: { Label(tr("New Bot"), systemImage: "plus") }
+                            .buttonStyle(.bordered).disabled(store.offline)
+                    }
+                }
                     .font(.subheadline).foregroundStyle(Palette.inkFaint).frame(maxWidth: .infinity).padding(.vertical, 40)
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
             }
@@ -386,6 +385,9 @@ struct BotsBoardView: View {
         .onChange(of: storageKey) { _, _ in loadDeviceState() }
         .sheet(isPresented: $showHire) {
             HireBotSheet { id in openBot(id) }.environmentObject(store)
+        }
+        .sheet(item: $settingsBot) { b in
+            BotSheet(taskId: b.id).environmentObject(store)
         }
         .sheet(item: $faceBot) { b in
             BotFaceEdit(bot: b) { newFace in
@@ -546,29 +548,25 @@ struct BotsBoardView: View {
     }
 
     @ViewBuilder private func botRowContent(_ b: BotStats) -> some View {
-        if b.isAssistant {
-            // The Personal Assistant lives in WhatsApp: its row only shows how it is doing.
-            BotRow(b: b)
-        } else {
-            HStack(spacing: 8) {
-                Button { Haptics.selection(); openBot(b.id) } label: {
-                    HStack(spacing: 8) {
-                        BotRow(b: b)
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint)
-                    }
-                    .contentShape(Rectangle())
+        // The Personal Assistant runs in WhatsApp, but like the web its chat opens here to read along.
+        HStack(spacing: 8) {
+            Button { Haptics.selection(); openBot(b.id) } label: {
+                HStack(spacing: 8) {
+                    BotRow(b: b, searchQuery: query)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint)
                 }
-                .buttonStyle(.plain)
-                if !b.isFixed && !store.offline && !busy {
-                    Menu {
-                        botMenuItems(b)
-                    } label: {
-                        Image(systemName: "ellipsis").font(.subheadline).foregroundStyle(Palette.inkMuted)
-                            .frame(width: 28, height: 28)
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(tr("More"))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if !b.isFixed && !store.offline && !busy {
+                Menu {
+                    botMenuItems(b)
+                } label: {
+                    Image(systemName: "ellipsis").font(.subheadline).foregroundStyle(Palette.inkMuted)
+                        .frame(width: 28, height: 28)
                 }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(tr("More"))
             }
         }
     }
@@ -576,6 +574,7 @@ struct BotsBoardView: View {
     @ViewBuilder private func botMenuItems(_ b: BotStats) -> some View {
         let peers = orderedBots.filter { !$0.isFixed && BotBoard.canonicalPath($0).localizedCaseInsensitiveCompare(BotBoard.canonicalPath(b)) == .orderedSame }
         let idx = peers.firstIndex(where: { $0.id == b.id })
+        Button(tr("Bot settings"), systemImage: "gearshape") { settingsBot = b }
         Button(tr("Change face"), systemImage: "face.smiling") { faceBot = b }
         Button(tr("Move to folder"), systemImage: "folder") { moveBot = b }
         if let idx, idx > 0 {

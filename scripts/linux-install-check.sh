@@ -75,13 +75,19 @@ APP_PID=""
 entry="$HOME/.local/share/applications/taskdesk.desktop"
 [ -f "$entry" ] || { cat "$WORK/run.log" >&2; fail "no menu entry"; }
 grep -qx "Exec=$APP %U" "$entry" || fail "menu entry starts $(grep '^Exec=' "$entry")"
-grep -qx 'MimeType=x-scheme-handler/taskdesk;' "$entry" || fail "menu entry has no taskdesk:// handler"
+# dreamshift:// too (the product's new name, electron/deeplink.cjs) in builds from then on; build A may be an older release.
+grep -qxE 'MimeType=x-scheme-handler/taskdesk;(x-scheme-handler/dreamshift;)?' "$entry" || fail "menu entry has no taskdesk:// handler"
 [ -f "$HOME/.local/share/icons/hicolor/512x512/apps/taskdesk.png" ] || fail "no icon"
 grep -qx "Exec=$APP" "$HOME/.config/autostart/taskdesk.desktop" || fail "sign-in start: $(cat "$HOME/.config/autostart/taskdesk.desktop")"
 if command -v xdg-mime >/dev/null; then
   h="$(xdg-mime query default x-scheme-handler/taskdesk || true)"
   [ "$h" = taskdesk.desktop ] || fail "taskdesk:// opens with '$h'"
-  ok "taskdesk:// opens Taskdesk"
+  ok "taskdesk:// opens Dreamshift"
+  if grep -q 'x-scheme-handler/dreamshift;' "$entry"; then
+    h="$(xdg-mime query default x-scheme-handler/dreamshift || true)"
+    [ "$h" = taskdesk.desktop ] || fail "dreamshift:// opens with '$h'"
+    ok "dreamshift:// opens Dreamshift"
+  fi
 fi
 ok "menu entry, icon and sign-in start"
 
@@ -100,7 +106,7 @@ if [ -n "$B" ]; then
       mkdir -p "$srv"
       # The edge channel reads the rolling release desktop-edge (electron/updater.cjs); a list of its own holds it.
       curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
-        "https://api.github.com/repos/${GITHUB_REPOSITORY:-taskdeskdev/taskdesk}/releases/tags/desktop-edge" -o "$srv/edge.json" \
+        "https://api.github.com/repos/${GITHUB_REPOSITORY:-dreamshiftdev/dreamshift}/releases/tags/desktop-edge" -o "$srv/edge.json" \
         || fail "could not read GitHub's release desktop-edge"
       node -e 'const fs = require("fs"); fs.writeFileSync(process.argv[2], JSON.stringify([JSON.parse(fs.readFileSync(process.argv[1], "utf8"))]))' "$srv/edge.json" "$srv/releases.json"
       port=$((20000 + RANDOM % 20000))

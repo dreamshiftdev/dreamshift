@@ -3,7 +3,7 @@
 //   status [--item stable|beta]            the store's state of an item: live version, submitted version and its review
 //   send --items stable,beta --taskdesk-version <X.Y.Z[-beta.N]> [--sha <commit>] [--release <tag>] [--dry-run]
 //                                          builds each item's package (build-chrome-extension.mjs, store version from
-//                                          Taskdesk's), then does what release-lib chromeStoreSteps says: upload and
+//                                          Dreamshift's), then does what release-lib chromeStoreSteps says: upload and
 //                                          submit (live once approved). Tags the commit chrome-<item>-v<store version>
 //                                          (what the next promotion compares with) and puts the file on the release.
 //   attach --release <tag>                 only the file on the release (a promotion that sends no item a package):
@@ -23,7 +23,7 @@ const argv = process.argv.slice(2)
 const cmd = argv[0]
 const opt = (name) => { const i = argv.indexOf(`--${name}`); return i > 0 ? argv[i + 1] : undefined }
 const dryRun = argv.includes('--dry-run')
-const REPO = process.env.GITHUB_REPOSITORY || 'taskdeskdev/taskdesk'
+const REPO = process.env.GITHUB_REPOSITORY || 'dreamshiftdev/dreamshift'
 const summary = (text) => { if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`) }
 const say = (text) => { console.log(text); summary(text) }
 
@@ -81,7 +81,7 @@ const gh = (args, input) => execFileSync('gh', args, { encoding: 'utf8', input, 
 
 const sha256Of = (file) => createHash('sha256').update(readFileSync(file)).digest('hex')
 
-/** Builds the package of an item for a Taskdesk version: { file, name, sha256 }. */
+/** Builds the package of an item for a Dreamshift version: { file, name, sha256 }. */
 function build(item, taskdeskVersion) {
   const out = mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), 'chrome-'))
   execFileSync(process.execPath, [join(root, 'scripts/build-chrome-extension.mjs'), '--out', out, '--taskdesk-version', taskdeskVersion, '--channel', item], { stdio: 'inherit' })
