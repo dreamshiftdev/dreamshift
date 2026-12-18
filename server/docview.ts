@@ -1126,7 +1126,8 @@ export async function documentPage(kind: string, name: string, buf: Buffer, shim
       const encoding = buf[0] === 0xff && buf[1] === 0xfe ? 'utf-16le'
         : buf[0] === 0xfe && buf[1] === 0xff ? 'utf-16be' : isUtf8(buf) ? 'utf-8' : 'windows-1252';
       const decoder = new TextDecoder(encoding, { ignoreBOM: true }); // guessSep and delimitedPage already strip the mark.
-      const sep = kind === 'tsv' ? '\t' : guessSep(decoder.decode(buf.subarray(0, 4096)));
+      const sample = buf.subarray(0, 4096);
+      const sep = kind === 'tsv' ? '\t' : guessSep(decoder.decode(sample), sample.length < buf.length);
       html = delimitedPage(name, decoder.decode(buf), sep, shim);
     } else html = legacyPage(name, shim);
   } catch (e) {
@@ -1136,10 +1137,13 @@ export async function documentPage(kind: string, name: string, buf: Buffer, shim
 }
 
 /** A CSV's separator: comma, semicolon (Excel in many countries) or tab. */
-export function guessSep(head: string): string {
+export function guessSep(head: string, truncated = false): string {
   // Remove quoted fields before splitting into records, including a field cut short by the sample boundary.
   const unquoted = head.replace(/^\uFEFF/, '').replace(/(^|[,;\t\r\n])[ \t]*"(?:[^"]|"")*(?:"|$)/g, '$1');
-  const rows = unquoted.split(/\r\n?|\n/).slice(0, 5).filter(Boolean);
+  const records = unquoted.split(/\r\n?|\n/);
+  // The sample may end halfway through a record. Use that record only if it is all we have.
+  if (truncated && records.slice(0, -1).some(Boolean)) records.pop();
+  const rows = records.slice(0, 5).filter(Boolean);
   const line = rows.join('\n');
   const count = (c: string) => line.split(c).length - 1;
   const separators = [',', ';', '\t'].sort((a, b) => count(b) - count(a));

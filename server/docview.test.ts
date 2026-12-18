@@ -235,6 +235,17 @@ test('CSV preview keeps decimal commas in semicolon-separated amounts', async ()
   assert.deepEqual(rows[1], ['10,00', '1,10', '11,10']);
 });
 
+test('CSV preview ignores a partial final record when guessing the separator', async () => {
+  const longAmount = `30,${'0'.repeat(4100)}`;
+  const csv = `Price;Tax;Total\n10,00;1,10;11,10\n20,00;2,20;22,20\n${longAmount};3,30;33,30`;
+  assert.deepEqual(populatedPreviewRows(await documentPage('csv', 'prices.csv', Buffer.from(csv), '')), [
+    ['Price', 'Tax', 'Total'],
+    ['10,00', '1,10', '11,10'],
+    ['20,00', '2,20', '22,20'],
+    [longAmount, '3,30', '33,30'],
+  ]);
+});
+
 test('CSV preview ignores quoted separators when the sample ends inside a cell', async () => {
   const note = 'done, archived, invoiced, confirmed, filed';
   const csv = `id;notes\n42;"${'one, two, '.repeat(500)}"\n43;${note}`;
