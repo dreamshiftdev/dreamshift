@@ -129,6 +129,16 @@ test('mergeAgenda keeps separate events with the same title and time in one acco
   assert.equal(mergeAgenda([[mirror], [a, b]], day).length, 2);
 });
 
+test('mergeAgenda distinguishes independent invites across accounts and keeps recurring occurrences', () => {
+  const day = dayRange('2026-12-11', 'UTC');
+  const mk = (src: string, id: string, iCalUID: string, h: number, location: string) =>
+    toEvent({ id, iCalUID, summary: 'Planning', location, start: { dateTime: new Date(day[0] + h * H).toISOString() }, end: { dateTime: new Date(day[0] + (h + 1) * H).toISOString() } }, src, src, 'UTC')!;
+  const [a, b, mirror, next] = [mk('work', 'a', 'u1', 9, 'Room A'), mk('home', 'b', 'u2', 9, 'Room B'), mk('home', 'c', 'u1', 9, 'Room A'), mk('home', 'd', 'u1', 12, 'Room A')];
+  for (const lists of [[[a], [b, mirror, next]], [[b, mirror, next], [a]]]) {
+    assert.deepEqual(mergeAgenda(lists, day).map((e) => `${e.location}@${new Date(e.start).getUTCHours()}`).sort(), ['Room A@12', 'Room A@9', 'Room B@9']);
+  }
+});
+
 test('nowIndex: the line above the first timed event that has not ended; -1 on another day', () => {
   const day = dayRange('2026-12-11', 'UTC');
   const at = (h: number) => day[0] + h * H;

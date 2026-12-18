@@ -1394,10 +1394,11 @@ export async function readAgenda(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) 
   if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 8 * DAY) return { ok: false, error: 'bad time range' }
   try {
     const token = await googleToken(c, fetcher, dir)
-    const q = new URLSearchParams({ timeMin: new Date(from).toISOString(), timeMax: new Date(to).toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: String(AGENDA_MAX), fields: 'items(id,status,summary,start,end,location,hangoutLink,htmlLink,description,conferenceData/entryPoints,attendees(self,responseStatus))' })
+    const q = new URLSearchParams({ timeMin: new Date(from).toISOString(), timeMax: new Date(to).toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: String(AGENDA_MAX), fields: 'items(id,iCalUID,status,summary,start,end,location,hangoutLink,htmlLink,description,conferenceData/entryPoints,attendees(self,responseStatus))' })
     const j = await getJson(fetcher, `${CALENDAR}?${q}`, token)
     const events = (j?.items ?? []).filter(e => e && typeof e.id === 'string').map(e => ({
       id: e.id,
+      iCalUID: typeof e.iCalUID === 'string' ? e.iCalUID : undefined,
       status: e.status,
       summary: typeof e.summary === 'string' ? e.summary.slice(0, 300) : undefined,
       start: e.start ? { dateTime: e.start.dateTime, date: e.start.date } : undefined,

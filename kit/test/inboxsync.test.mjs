@@ -1119,7 +1119,7 @@ test('readAgenda: one day of the primary calendar, trimmed (no description, only
     const u = new URL(url)
     calls.push({ method: init.method ?? 'GET', path: u.pathname, q: Object.fromEntries(u.searchParams), auth: init.headers?.Authorization })
     return new Response(JSON.stringify({ items: [
-      { id: 'e1', summary: 'Review', start: { dateTime: '2026-12-11T09:00:00+01:00' }, end: { dateTime: '2026-12-11T10:00:00+01:00' }, description: 'Agenda: https://example.com/doc\nJoin https://us02web.zoom.us/j/123?pwd=x', attendees: [{ email: 'a@example.com' }, { email: 'me@example.com', self: true, responseStatus: 'declined' }], conferenceData: { entryPoints: [{ entryPointType: 'phone', uri: 'tel:+1' }, { entryPointType: 'video', uri: 'https://meet.google.com/abc' }] } },
+      { id: 'e1', iCalUID: 'invite-one', summary: 'Review', start: { dateTime: '2026-12-11T09:00:00+01:00' }, end: { dateTime: '2026-12-11T10:00:00+01:00' }, description: 'Agenda: https://example.com/doc\nJoin https://us02web.zoom.us/j/123?pwd=x', attendees: [{ email: 'a@example.com' }, { email: 'me@example.com', self: true, responseStatus: 'declined' }], conferenceData: { entryPoints: [{ entryPointType: 'phone', uri: 'tel:+1' }, { entryPointType: 'video', uri: 'https://meet.google.com/abc' }] } },
       { summary: 'no id' },
     ] }), { status: 200 })
   }
@@ -1133,6 +1133,8 @@ test('readAgenda: one day of the primary calendar, trimmed (no description, only
   assert.match(calls[0].auth, /^Bearer ya29\./)
   assert.equal(r.events.length, 1)
   const e = r.events[0]
+  assert.match(calls[0].q.fields, /\biCalUID\b/)
+  assert.equal(e.iCalUID, 'invite-one')
   assert.equal(e.description, undefined)
   assert.deepEqual(e.urls, ['https://example.com/doc', 'https://us02web.zoom.us/j/123?pwd=x'])
   assert.deepEqual(e.video, ['https://meet.google.com/abc'])
