@@ -207,10 +207,14 @@ export function mergeAgenda(lists: CalEvent[][], range: [number, number]): CalEv
   return out.sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start - b.start || a.end - b.end || a.title.localeCompare(b.title));
 }
 
-/** Where "now" stands in a day's list: the index of the first timed event that has not ended (the line goes above it);
- *  -1 when the day is not today. */
+/** Where "now" stands in a day's list: right after the last timed event that has ended (the line goes above the
+ *  next one); -1 when the day is not today. The list is by start, so a long event still on comes before shorter ones
+ *  inside it that are over: the line goes below those, never above a meeting that is past. */
 export function nowIndex(events: CalEvent[], range: [number, number], now: number): number {
   if (now < range[0] || now >= range[1]) return -1;
-  const i = events.findIndex((e) => !e.allDay && e.end > now);
-  return i === -1 ? events.length : i;
+  const last = events.findLastIndex((e) => !e.allDay && e.end <= now);
+  if (last >= 0) return last + 1;
+  // Nothing over yet: above the first timed event (all-day ones come first).
+  const first = events.findIndex((e) => !e.allDay);
+  return first === -1 ? events.length : first;
 }

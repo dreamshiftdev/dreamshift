@@ -139,3 +139,15 @@ test('nowIndex: the line above the first timed event that has not ended; -1 on a
   assert.equal(nowIndex(list, day, at(13)), 2);
   assert.equal(nowIndex(list, day, at(30)), -1);
 });
+
+test('nowIndex: a long event still on does not pull the line above the shorter ones that are over', () => {
+  const day = dayRange('2026-12-11', 'UTC');
+  const at = (h: number) => day[0] + h * H;
+  // Sorted by start, as mergeAgenda gives them: a workshop all morning, a standup and a call inside it, then lunch.
+  const list = [ev('workshop', at(9), at(12)), ev('standup', at(9.5), at(9.75)), ev('call', at(10), at(10.5)), ev('lunch', at(12), at(13))];
+  assert.equal(nowIndex(list, day, at(11)), 3);
+  assert.equal(nowIndex(list, day, at(9.6)), 0);
+  assert.equal(nowIndex(list, day, at(9.9)), 2);
+  // All-day events (first in the merged list) stay above the line.
+  assert.equal(nowIndex([ev('holiday', day[0], day[1], { allDay: true }), ...list], day, at(8)), 1);
+});
