@@ -14,6 +14,7 @@
 // acknowledged the result, in a one-shot launchd job of its own (scripts/restart-service.sh --detached).
 import { claudeHere } from './claudethere.ts';
 import { cuaPermissions } from './macperms.ts';
+import { appleSpeechHelper } from './speech/apple.ts';
 import { displayNameHere } from './computername.ts';
 import { agentsCheck } from './agentready.ts';
 import fs from 'node:fs';
@@ -28,7 +29,8 @@ import { dismissAsk, onAsk, onChange, onRead, doneFile, onRun, setConfig, startI
 import { channelServer, meshChromePort, meshHeaders, refuseLocalData } from './linkedserver.ts';
 import { ACTIONS, OUTPUT_MAX, actionArgv, checkAction, outputMaxOf } from './macactions.ts';
 import { availableMb } from './places.ts';
-import { setChannelBusy } from './awake.ts';
+import { awakeReady, setChannelBusy } from './awake.ts';
+import { getSettings } from './settings.ts';
 import { isToolSpawn, Leases } from './awakelease.ts';
 import { lastSystem } from './system.ts';
 import { pkgVersion, running, versionInfo } from './serverversion.ts';
@@ -362,6 +364,32 @@ async function cuaHere(): Promise<{ cua?: { accessibility: boolean; screenRecord
   return { cua: null };
 }
 
+/** Keep awake on this computer for the server's setup checklist (setupitems.ts `serverAwakeState`): `on` while this
+ *  computer's own switches hold it awake for the server's sessions (Settings › Your computer here: keep awake, and
+ *  "Also while the server runs chats here"), `ready` once it may (the pmset sudoers rule on macOS, polkit on Linux).
+ *  A ready one is asked again at most every 5 minutes (`sudo -n -l` runs each time otherwise). */
+let awakeLast: { at: number; ready: boolean } | null = null;
+function awakeHere(): { awake: { on: boolean; ready: boolean } } | Record<string, never> {
+  if (process.platform !== 'darwin' && process.platform !== 'linux') return {};
+  try {
+    const s = getSettings();
+    if (!awakeLast || !awakeLast.ready || Date.now() - awakeLast.at >= CUA_EVERY_MS) awakeLast = { at: Date.now(), ready: awakeReady() };
+    return { awake: { on: s.keepAwake && s.awakeServer, ready: awakeLast.ready } };
+  } catch {
+    return {};
+  }
+}
+
+/** Apple's on-device speech to text on this Mac (macOS 26, speech/apple.ts): the Mac app dictates with it by itself
+ *  while it shows a server, so the server's checklist item `dictation` counts it (routes/setup.ts). A stat only. */
+function speechHere(): { appleSpeech?: true } {
+  try {
+    return appleSpeechHelper() ? { appleSpeech: true } : {};
+  } catch {
+    return {};
+  }
+}
+
 let sendStats: () => Promise<void> = async () => {};
 export const _sendStats = () => sendStats();
 export function _dropChannel() {
@@ -453,10 +481,10 @@ function connect(server: string) {
     status.error = null;
     // caps "spawn": this Mac runs whole task sessions for the server (procs below). "logins-bind": the logins helper
     // here is the signed bundle (asked first, at most 3 s).
-    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), label: displayNameHere(), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: capsHere(), guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine(), claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }));
+    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', ...awakeHere(), ...speechHere(), host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), label: displayNameHere(), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: capsHere(), guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine(), claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }));
     // The stats carry the caps too: a helper replaced while the channel stays (install.sh swaps the signed logins helper
     // without a service restart) changes them, and the server must know (logins-mint: Touch ID for sealed sign-ins).
-    sendStats = () => refreshBindIfChanged().then(() => cuaHere()).then((cua) => void send({ t: 'stats', ...cua, ...machine(), caps: capsHere(), channel: computerChannel() ?? 'edge', claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }));
+    sendStats = () => refreshBindIfChanged().then(() => cuaHere()).then((cua) => void send({ t: 'stats', ...cua, ...awakeHere(), ...speechHere(), ...machine(), caps: capsHere(), channel: computerChannel() ?? 'edge', claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }));
     stats = setInterval(() => void sendStats(), 60_000);
     // An update's steps (started here, from the phone, or by the Mac's own Update Now) go to the server as they come.
     lastFeed = JSON.stringify(progressHere());

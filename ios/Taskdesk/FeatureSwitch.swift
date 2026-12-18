@@ -4,7 +4,7 @@ import SwiftUI
 /// Settings › App, the Personal assistant on Messenger apps, Passwords on Passwords and keys, Computer use on Your computer
 /// and Inbox in Settings › App › Advanced. Each is off until it is in use (the personal assistant: a
 /// linked messenger; Passwords: a vault; Developer tools: a task ran in a git folder) and the person's own switch wins
-/// either way. Computer use is on until the person says no. Saved through GET/POST /api/settings/personal. Rows only:
+/// either way. Computer use is off until the person says yes (only a yes installs Cua Driver). Saved through GET/POST /api/settings/personal. Rows only:
 /// it sits in its page's first block. `changed` hears the new facts (a page that shows more while it is on).
 struct FeatureSwitch: View {
     @EnvironmentObject var store: Store
@@ -36,11 +36,14 @@ struct FeatureSwitch: View {
         if f.used(id) {
             switch id {
             case "developer": return tr("On by itself: a chat ran in a git folder")
-            case "computerUse": return tr("On until you turn it off")
             default: return tr("On by itself: in use")
             }
         }
-        return id == "developer" ? tr("Off until a chat runs in a git folder") : tr("Off until you use it")
+        switch id {
+        case "developer": return tr("Off until a chat runs in a git folder")
+        case "computerUse": return tr("Off until you turn it on")
+        default: return tr("Off until you use it")
+        }
     }
 
     private func load() async {
@@ -103,7 +106,7 @@ struct FeatureFacts: Equatable {
         case "inbox": return inboxUsed
         case "assistant": return assistantUsed
         case "passwords": return passwordsUsed
-        case "computerUse": return true
+        case "computerUse": return false
         default: return false
         }
     }

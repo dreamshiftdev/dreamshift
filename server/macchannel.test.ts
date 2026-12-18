@@ -840,3 +840,10 @@ test('a Mac\'s Cua Driver report (hello, stats): its two switches, strict boolea
   assert.equal(mc.cuaThereOf([]), undefined, 'arrays are not valid Cua reports');
   assert.equal(mc.cuaThereOf('ready'), undefined);
 });
+
+test('awakeThereOf: keep awake a computer reports, strict booleans', () => {
+  assert.equal(mc.awakeThereOf(undefined), undefined);
+  assert.equal(mc.awakeThereOf([true]), undefined);
+  assert.deepEqual(mc.awakeThereOf({ on: true, ready: 'yes' }), { on: true, ready: false });
+  assert.deepEqual(mc.awakeThereOf({ on: true, ready: true }), { on: true, ready: true });
+});

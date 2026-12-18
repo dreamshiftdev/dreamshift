@@ -974,7 +974,9 @@ export function App() {
     inbox: !!inbox && (inbox.threads.length > 0 || inbox.sources.length > 0),
     assistant: !!wa?.linked || [tg, sl, dc, em].some((c) => c?.linked) || tasksAll.some((t) => t.channel === "whatsapp"),
     passwords: pwCount > 0,
-    computerUse: true, // on until the person says no (computerUseOn)
+    // Off until the person says yes: only a yes (`computerUse: true`) installs Cua Driver (electron/cuadriver.cjs), so the
+    // switch never shows on while nothing installs. computerUseOn (agents may use a Cua Driver already there) stays on unless no.
+    computerUse: false,
   };
   const featOn = (f: Feature) => featureOn(f, featureSet, featureUse);
   const inboxOn = featOn("inbox");
@@ -7372,7 +7374,7 @@ export function App() {
     return (
       <SetSwitch
         label={tr(f.label)}
-        tip={`${tr(f.about)}. ${typeof featureSet[f.id] === "boolean" ? tr("Set by you") : featureUse[f.id] ? (f.id === "developer" ? tr("On by itself: a chat ran in a git folder") : f.id === "computerUse" ? tr("On until you turn it off") : tr("On by itself: in use")) : f.id === "developer" ? tr("Off until a chat runs in a git folder") : f.id === "inbox" ? tr("Off by default — turn on only to test") : tr("Off until you use it")}`}
+        tip={`${tr(f.about)}. ${typeof featureSet[f.id] === "boolean" ? tr("Set by you") : featureUse[f.id] ? (f.id === "developer" ? tr("On by itself: a chat ran in a git folder") : tr("On by itself: in use")) : f.id === "developer" ? tr("Off until a chat runs in a git folder") : f.id === "inbox" ? tr("Off by default — turn on only to test") : f.id === "computerUse" ? tr("Off until you turn it on") : tr("Off until you use it")}`}
         on={featOn(f.id)}
         onChange={(on) => setFeature(f.id, on)}
       />

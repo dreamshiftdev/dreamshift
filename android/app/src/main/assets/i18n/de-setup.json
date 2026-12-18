@@ -412,5 +412,12 @@
   "Taskdesk is now Dreamshift": "Taskdesk heißt jetzt Dreamshift",
   "Taskdesk is now": "Taskdesk heißt jetzt",
   "Same chats, agents, and settings — a new name and mark.": "Dieselben Chats, Agenten und Einstellungen — ein neuer Name und ein neues Zeichen.",
-  "Continue to Dreamshift": "Weiter zu Dreamshift"
+  "Continue to Dreamshift": "Weiter zu Dreamshift",
+  "Your computer does not sleep while this server runs chats or apps on it, also with the lid closed.": "Dein Computer schläft nicht, solange dieser Server Chats oder Apps darauf ausführt, auch bei geschlossenem Deckel.",
+  "On a Mac, keep awake needs a one-time rule: run this in Terminal on your computer and type your password once: echo \"$(whoami) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0\" | sudo tee /etc/sudoers.d/pmset-awake >/dev/null && sudo chmod 440 /etc/sudoers.d/pmset-awake && sudo visudo -cf /etc/sudoers.d/pmset-awake": "Auf einem Mac braucht Wach halten eine einmalige Regel: Führe dies im Terminal auf deinem Computer aus und gib einmal dein Passwort ein: echo \"$(whoami) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0\" | sudo tee /etc/sudoers.d/pmset-awake >/dev/null && sudo chmod 440 /etc/sudoers.d/pmset-awake && sudo visudo -cf /etc/sudoers.d/pmset-awake",
+  "Windows and Linux need no step: the desktop app keeps the computer awake while it works.": "Windows und Linux brauchen keinen Schritt: Die Desktop-App hält den Computer wach, solange sie arbeitet.",
+  "Your computer is offline": "Dein Computer ist offline",
+  "Turned off on your computer": "Auf deinem Computer ausgeschaltet",
+  "Needs a one-time step on your computer": "Braucht einen einmaligen Schritt auf deinem Computer",
+  "Apple Speech on your computer": "Apple Speech auf deinem Computer"
 }

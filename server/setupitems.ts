@@ -306,9 +306,9 @@ export const SETUP_ITEMS: SetupItem[] = [
     title: 'Speech to text',
     about: 'Speak instead of typing: the mic in every app, and in the desktop app on a Mac hold fn to dictate into any app. On a Mac (macOS 26) and an iPhone (iOS 26) Apple\'s speech to text works on the device by itself; elsewhere a cloud service with your key, or a local model that fits this computer.',
     optional: true,
-    manual: { open: 'voice', label: 'Open Voice', steps: ['On a Mac or an iPhone: nothing to do, Apple\'s speech to text on the device is the default (Settings › Voice shows it).', 'Elsewhere: Settings › Voice, pick a cloud service (OpenAI, OpenRouter, Gemini, xAI, ElevenLabs or your own server) and paste its key. A Gemini key of a personal Google account is free to start.', 'Or a model on this computer: Settings › Voice lists only the models that are fast enough here.', 'On a Mac, for hold fn: System Settings › Keyboard › "Press 🌐 key to" → Do Nothing, and allow Accessibility, Input Monitoring and Microphone for Dreamshift (the welcome tour has a screen for it).'] },
+    manual: { open: 'voice', label: 'Open Voice', steps: ['On a Mac or an iPhone: nothing to do, Apple\'s speech to text on the device is the default (Settings › Voice shows it).', 'Elsewhere: Settings › Voice, pick a cloud service (OpenAI, OpenRouter, Gemini, xAI, ElevenLabs or your own server) and paste its key. A Gemini key of a personal Google account is free to start.', 'Or a model on this computer: Settings › Voice lists only the models that are fast enough here.', 'On a Mac, for hold fn: System Settings › Keyboard › "Press 🌐 key to" → Do Nothing; then in the desktop app View › Dictation › "Hold fn to dictate: allow Input Monitoring…", and allow the microphone when macOS asks.'] },
     agent: {
-      how: 'Never download a speech model without the person\'s pick: a model that is too big fills the CPU and voice messages break off. Read `GET /api/speech`: `status.installed` says whether speech to text works here; `models[]` lists only the local models that fit this machine, each with its `role`. On a Mac with the desktop app or an iPhone, Apple\'s speech to text on the device is the default and needs nothing. Otherwise ask once in one card: a cloud service with their key (Gemini is free to start with a personal Google account; OpenAI or Mistral-class models are cheap and best for German), or a local model from `models[]` (say its size and that it runs on this computer). Cloud: `POST /api/speech/prefs {engine: "cloud", cloud: {provider}}`; the key is the person\'s to type in Settings › Voice, never yours. Local: `POST /api/speech/models/<id>/use` with the picked model\'s id (url-encoded); poll `GET /api/speech` until its `state` is `installed`. On a shared server only admins download models. On a Mac, for hold fn, tell the person to set System Settings › Keyboard › "Press 🌐 key to" to Do Nothing; the permissions are the welcome tour\'s screen.',
+      how: 'Never download a speech model without the person\'s pick: a model that is too big fills the CPU and voice messages break off. Read `GET /api/speech`: `status.installed` says whether speech to text works here; `models[]` lists only the local models that fit this machine, each with its `role`. On a Mac with the desktop app or an iPhone, Apple\'s speech to text on the device is the default and needs nothing. Otherwise ask once in one card: a cloud service with their key (Gemini is free to start with a personal Google account; OpenAI or Mistral-class models are cheap and best for German), or a local model from `models[]` (say its size and that it runs on this computer). Cloud: `POST /api/speech/prefs {engine: "cloud", cloud: {provider}}`; the key is the person\'s to type in Settings › Voice, never yours. Local: `POST /api/speech/models/<id>/use` with the picked model\'s id (url-encoded); poll `GET /api/speech` until its `state` is `installed`. On a shared server only admins download models. On a Mac, for hold fn, tell the person to set System Settings › Keyboard › "Press 🌐 key to" to Do Nothing and to click View › Dictation › "Hold fn to dictate: allow Input Monitoring…" in the desktop app (it asks macOS for that permission; the microphone is asked at the first dictation). On a server the Mac app dictates with Apple\'s speech to text on that Mac (macOS 26) by itself: `GET /api/setup-items` then shows this item done, and nothing needs to be set up on the server for it.',
       you: 'Pick a cloud service or a model that fits; then say a sentence into the mic',
       check: '`GET /api/speech`: status.installed true (or Apple\'s speech on the device); `POST /api/speech/test` with a short WAV gives text',
     },
@@ -366,13 +366,23 @@ export const SETUP_ITEMS: SetupItem[] = [
     phone: 'This keeps your computer awake: turn it on there.',
     title: 'Keep awake',
     about: 'This computer does not sleep while a chat works, also with the lid closed.',
-    only: 'mac',
     optional: true,
     manual: { open: 'mac', label: 'Open settings', steps: ['Settings › Your computer: turn on Keep the computer awake (⇧W).'] },
     agent: {
       how: 'Turn on keep awake (`POST /api/settings` with keepAwake: true); if `GET /api/awake` returns a `command` (the sudoers rule on macOS or the polkit rule on Linux), put that one command on a card for the person (it needs their password). Windows needs no one-time command.',
       you: 'Type your computer password once',
       check: '`GET /api/settings`: keepAwake true; `GET /api/awake` ready',
+    },
+    // On a server keep awake is the person's computer's own: its service holds it awake while the server runs chats
+    // there (on by default), and reports whether it may (macagent.ts `awakeHere`, `serverAwakeState`).
+    server: {
+      about: 'Your computer does not sleep while this server runs chats or apps on it, also with the lid closed.',
+      manual: { label: 'Show steps', steps: ['On a Mac, keep awake needs a one-time rule: run this in Terminal on your computer and type your password once: echo "$(whoami) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0" | sudo tee /etc/sudoers.d/pmset-awake >/dev/null && sudo chmod 440 /etc/sudoers.d/pmset-awake && sudo visudo -cf /etc/sudoers.d/pmset-awake', 'Windows and Linux need no step: the desktop app keeps the computer awake while it works.'] },
+      agent: {
+        how: 'Keep awake is the person\'s computer\'s own here, not this server\'s (`POST /api/settings` keepAwake on the server does nothing for it). `GET /api/setup-items` says what the computer reports. A Mac needs the one-time sudoers rule for `pmset disablesleep`: check with `run_on_mac` `sudo -n -l /usr/bin/pmset -a disablesleep 1` (exit 0: ready). When it is missing, put this one command on a card as a command that runs on the computer (`commands` with `where: "mac"`; it needs the person\'s password): `echo "$(whoami) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0" | sudo tee /etc/sudoers.d/pmset-awake >/dev/null && sudo chmod 440 /etc/sudoers.d/pmset-awake && sudo visudo -cf /etc/sudoers.d/pmset-awake`. When the computer says keep awake is off, it was turned off there: the person turns it on in the desktop app\'s own window of that computer (File › Server › This computer, Settings › Your computer: Keep the computer awake and "Also while the server runs chats here"). Windows and Linux desktop apps hold the computer awake by themselves while they work: nothing to do.',
+        you: 'On a Mac: type your computer password once',
+        check: '`GET /api/setup-items`: awake done (the computer reports keep awake on and allowed)',
+      },
     },
   },
   {
@@ -399,7 +409,8 @@ export const itemsFor = (platform: Platform, list: SetupItem[] = SETUP_ITEMS, os
   // the session ticks from the top down.
   const ordered = orderBy(here, platform === 'server' ? SERVER_FIRST : ['model', ...COMPUTER_FIRST]);
   // On a server computer use is about the person's computer: right after the step that connects it.
-  return platform === 'server' ? after(ordered, 'cua', 'mac') : ordered;
+  // Keep awake there is that computer's too: right after computer use.
+  return platform === 'server' ? after(after(ordered, 'cua', 'mac'), 'awake', 'cua') : ordered;
 };
 const after = (list: SetupItem[], id: ItemId, anchor: ItemId) => {
   const it = list.find((i) => i.id === id);
@@ -486,6 +497,17 @@ export function serverCuaState(o: { allowed: boolean; computer: boolean; cua: bo
   // A Mac says it has Cua Driver with its two macOS switches (macagent.ts `cuaHere`), not as a cap.
   if (o.mac) return o.mac.accessibility && o.mac.screenRecording ? { ok: true, detail: 'Ready on your computer' } : { ok: false, detail: 'Allow Accessibility and Screen Recording for Cua Driver on your computer' };
   return { ok: false, detail: 'Install and allow it on your computer' };
+}
+
+/** Keep awake on a server (the item `awake`): the person's computer holds itself awake while the server runs chats there.
+ *  `computers`: each online computer's report (macagent.ts `awakeHere`; null: a Windows or Linux desktop app, which
+ *  holds itself awake while it works, or an older service that does not say). Fixed texts only. */
+export function serverAwakeState(o: { paired: boolean; computers: ({ on: boolean; ready: boolean } | null)[] }): Detected {
+  if (!o.paired) return { ok: false, detail: 'Needs your computer: connect it to this server with the desktop app' };
+  if (!o.computers.length) return { ok: false, detail: 'Your computer is offline' };
+  if (o.computers.some((c) => !c || (c.on && c.ready))) return { ok: true, detail: 'On' };
+  if (o.computers.some((c) => c && !c.on)) return { ok: false, detail: 'Turned off on your computer' };
+  return { ok: false, detail: 'Needs a one-time step on your computer' };
 }
 
 /** The passwords item's done text: the password managers the person's website-login vaults really come from

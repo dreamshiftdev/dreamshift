@@ -228,7 +228,7 @@ private fun assistantInUse(wa: WhatsAppSummary?, chat: ChatSummary?): Boolean =
 private suspend fun featureInUse(call: SettingsCall, id: String, s: FeatureSettingsView): Boolean = when (id) {
     "inbox" -> s.inboxUsed == true
     "developer" -> s.gitSeen == true
-    "computerUse" -> true
+    "computerUse" -> false // off until the person says yes: only a yes installs Cua Driver
     "passwords" -> {
         val pw = runCatching { json.parseToJsonElement(call("/api/passwords", "GET", null)).jsonObject }.getOrNull()
         pw != null && ((pw["vaults"] as? JsonArray)?.size ?: 0) + ((pw["connected"] as? JsonArray)?.size ?: 0) > 0 && pw["available"]?.toString() != "false"
@@ -259,8 +259,9 @@ internal fun FeatureSwitch(call: SettingsCall, id: String, offline: Boolean, onC
     val on = mine ?: used
     val state = when {
         mine != null -> tr("Set by you")
-        used -> when (id) { "developer" -> tr("On by itself: a chat ran in a git folder"); "computerUse" -> tr("On until you turn it off"); else -> tr("On by itself: in use") }
+        used -> when (id) { "developer" -> tr("On by itself: a chat ran in a git folder"); else -> tr("On by itself: in use") }
         id == "developer" -> tr("Off until a chat runs in a git folder")
+        id == "computerUse" -> tr("Off until you turn it on")
         else -> tr("Off until you use it")
     }
     SwitchRow(tr(label), "${tr(about)}. $state", on, !offline) { v ->

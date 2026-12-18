@@ -58,9 +58,10 @@ export type Ctx = {
   hosted?: boolean;
 };
 
-// The menu skips initial setup, but a Mac connected to a server still uses that server's API.
-export function menuTourContext(mac: boolean, onServer: boolean): Ctx {
-  return { app: false, onServer, canLocal: false, computer: mac, mac, bring: false, keys: true };
+// The menu skips initial setup, but a Mac connected to a server still uses that server's API. `computer`: the
+// computer-use question shows where the first start asks it (a Mac on its own service, any desktop app on a server).
+export function menuTourContext(mac: boolean, onServer: boolean, computer: boolean = mac): Ctx {
+  return { app: false, onServer, canLocal: false, computer, mac, bring: false, keys: true };
 }
 
 /** The person's answers. Each screen's forward sets its own answer, so a stale one from a path given up never counts. */
