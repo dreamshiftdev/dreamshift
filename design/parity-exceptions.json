@@ -61,7 +61,7 @@
       "ShareLink"
     ],
     "decision": "Main interface review 2026-12-16, exc-share-secret / chat.share",
-    "review": "2026-12-17: the only watch-word hits were the share link builders (shareLink) taking the deep-link scheme from a constant (dreamshift:// alias); no share sheet or export changed on any client, so the difference still holds."
+    "review": "2026-12-18: the only watch-word hit was the join code's ShareLink (Send it to the computer) moving with the code from the Environments list into a sheet on iPhone; no share sheet or export was added or removed on any client, so the difference still holds."
   },
   "interface.approval.connector": {
     "on": [
@@ -225,7 +225,7 @@
       "ActivityView"
     ],
     "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
-    "review": "2026-12-17: the only watch-word hits were the share link builders (shareLink) taking the deep-link scheme from a constant (dreamshift:// alias); no share sheet or export changed on any client, so the difference still holds."
+    "review": "2026-12-18: the only watch-word hit was the join code's ShareLink (Send it to the computer) moving with the code from the Environments list into a sheet on iPhone; no share sheet or export was added or removed on any client, so the difference still holds."
   },
   "settings.places.leave-demo": {
     "on": [
