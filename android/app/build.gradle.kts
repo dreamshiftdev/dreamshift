@@ -28,7 +28,7 @@ android {
 
     defaultConfig {
         // Forks: your own id here (and in your Firebase project).
-        applicationId = prop("taskdesk.applicationId").ifEmpty { "dev.taskdesk.mobile" }
+        applicationId = prop("taskdesk.applicationId").ifEmpty { "dev.dreamshift.mobile" }
         minSdk = 28
         targetSdk = 36  // Google Play: new apps and updates need 36 since 31.08.2026
         versionCode = prop("taskdesk.versionCode").ifEmpty { "1" }.toInt()
