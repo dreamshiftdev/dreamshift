@@ -319,9 +319,13 @@ test('serverAwakeState: keep awake on a server is the person\'s computer\'s own'
   // A Mac without the sudoers rule: the one-time step is still open.
   assert.deepEqual(serverAwakeState({ paired: true, computers: [mac({ on: true, ready: false })] }), { ok: false, detail: 'Needs a one-time step on your computer' });
   assert.deepEqual(serverAwakeState({ paired: true, computers: [mac({ on: false, ready: true })] }), { ok: false, detail: 'Turned off on your computer' });
-  // A Windows or Linux desktop app does not report: it holds itself awake while it works.
+  // A Windows or Linux desktop app without an awake report (older app) holds itself awake while it works.
   assert.equal(serverAwakeState({ paired: true, computers: [{ platform: 'windows', awake: null }] }).ok, true);
   assert.equal(serverAwakeState({ paired: true, computers: [{ platform: 'linux', awake: null }] }).ok, true);
+  // A Windows or Linux desktop app that reports awake: on ticks, off shows turned off.
+  assert.deepEqual(serverAwakeState({ paired: true, computers: [{ platform: 'windows', awake: { on: true, ready: true } }] }), { ok: true, detail: 'On' });
+  assert.deepEqual(serverAwakeState({ paired: true, computers: [{ platform: 'windows', awake: { on: false, ready: true } }] }), { ok: false, detail: 'Turned off on your computer' });
+  assert.deepEqual(serverAwakeState({ paired: true, computers: [{ platform: 'linux', awake: { on: false, ready: true } }] }), { ok: false, detail: 'Turned off on your computer' });
   // A Mac that says nothing runs an older service: no tick until it is updated.
   assert.deepEqual(serverAwakeState({ paired: true, computers: [mac(null)] }), { ok: false, detail: 'Update Dreamshift on your computer' });
   // The command asks for the password in macOS's own window (no terminal there) and checks the rule before it is live.

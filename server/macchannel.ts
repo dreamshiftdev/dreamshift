@@ -537,7 +537,7 @@ function rememberGuard(key: string, conn: Conn) {
   d.lastGuard = { ...d.lastGuard, [gk]: next, ...(isPrimary ? { [key]: next } : {}) };
   save(d);
 }
-type GuardAnswer = { ok: boolean; error?: string; channel?: string; code?: string; publicKey?: string; host?: string; bound?: boolean; store?: string; presence?: string; loginsKey?: string | null; macNonce?: string; boxes?: Record<string, unknown> };
+type GuardAnswer = { ok: boolean; error?: string; channel?: string; awake?: { on: boolean; ready: boolean }; code?: string; publicKey?: string; host?: string; bound?: boolean; store?: string; presence?: string; loginsKey?: string | null; macNonce?: string; boxes?: Record<string, unknown> };
 const guardWaits = new Map<string, (r: GuardAnswer) => void>();
 /** Sends a guard message (pair, grant, revoke) to the Mac and waits for its answer. */
 export function guardCall(person: string | null, msg: Record<string, unknown>, timeoutMs = 30_000, cap = 'guard', macId?: string | null): Promise<GuardAnswer> {
@@ -625,6 +625,24 @@ export async function setChannelOn(person: string | null, macId: string | null |
     noteDevice(person, { ...was, kind: 'computer', id: conn.node.id, name: computerLabel({ label: conn.label, hostName: conn.host, name: conn.node.name }), version: conn.version || was?.version, channel: now });
   }
   return { ok: true, channel: now };
+}
+
+/**
+ * Settings › Your computer › Keep awake (the web, the phone apps): whether a paired computer stays awake while this
+ * server runs chats or tools on it. The computer writes its own setting (a Mac's service: settings.json; Windows and
+ * Linux desktop apps: prefs.json) and updates its sleep lock at once. Not a job: no command runs, so no grant of the
+ * computer guard is asked.
+ */
+export async function setAwakeOn(person: string | null, macId: string | null | undefined, on: boolean): Promise<{ ok: true; awake: { on: boolean; ready: boolean } } | { ok: false; error: string; status: number }> {
+  const conn = connFor(person, macId);
+  if (!conn?.ready) return { ok: false, error: 'The computer is not connected: open Dreamshift there and try again.', status: 409 };
+  if (!conn.info.caps.includes('awake')) return { ok: false, error: 'Dreamshift on that computer is too old to switch keep awake from here: update it there first.', status: 409 };
+  const r = await guardCall(person, { t: 'awake', on }, 15_000, 'awake', conn.node.id);
+  if (!r.ok) return { ok: false, error: r.error ?? 'The computer did not change keep awake.', status: 400 };
+  const awake = r.awake ?? { on, ready: conn.info.awake?.ready ?? (conn.node.platform ?? 'mac') !== 'mac' };
+  conn.info = { ...conn.info, awake };
+  changed(person);
+  return { ok: true, awake };
 }
 
 /** Whether the person's connected Mac knows this (e.g. "guard-pair2": the one pairing that also binds its logins key). */
@@ -919,7 +937,9 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
         conn.info = { ...conn.info, ...macInfo({ guard: r.guard }) };
         rememberGuard(key, conn);
       }
-      w?.({ ok: r.ok === true, ...(typeof r.error === 'string' ? { error: r.error.slice(0, 300) } : {}), ...(typeof r.code === 'string' ? { code: r.code.slice(0, 20) } : {}), ...(typeof r.publicKey === 'string' && r.publicKey.length < 200 ? { publicKey: r.publicKey, host: conn.host } : {}),
+      const awake = awakeThereOf((m as { awake?: unknown }).awake);
+      if (awake) conn.info = { ...conn.info, awake };
+      w?.({ ok: r.ok === true, ...(typeof r.error === 'string' ? { error: r.error.slice(0, 300) } : {}), ...(typeof (m as { channel?: unknown }).channel === 'string' ? { channel: String((m as { channel: string }).channel).slice(0, 20) } : {}), ...(awake ? { awake } : {}), ...(typeof r.code === 'string' ? { code: r.code.slice(0, 20) } : {}), ...(typeof r.publicKey === 'string' && r.publicKey.length < 200 ? { publicKey: r.publicKey, host: conn.host } : {}),
         // The computer's key (loginsmac.ts registerHere, devicekey.cjs register): bound to the Mac's signed helper, and on
         // Windows and Linux where it is kept and how the person says yes there.
         ...((m as { bound?: unknown }).bound === true ? { bound: true } : {}),

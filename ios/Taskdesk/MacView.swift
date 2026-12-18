@@ -52,6 +52,7 @@ struct MacView: View {
                 }
             }
             computerSection
+            if let m = mac, !(m.macs ?? []).isEmpty { awakeSection(m) }
             if let m = mac, m.paired != nil || guardState != nil { securitySection(m) }
             if let g = guardState {
                 let open = g.grants.filter { $0.state == "pending" }
@@ -145,6 +146,34 @@ struct MacView: View {
             else if mac?.refused?.isEmpty == false { Text(tr("A refused computer cannot ask again. Forget lets it ask once more.")) }
             else if mac?.online == true { Text(tr("Closing: every chat on your computer finishes its current step, pushes its work to its branch and goes on on the server. No new chats go there until it connects again.")) }
         }
+    }
+
+    @ViewBuilder private func awakeSection(_ m: MacPage) -> some View {
+        let computers = m.macs ?? []
+        Section {
+            ForEach(computers) { c in
+                let label = computers.count == 1 ? tr(M.keepAwakeRow) : c.label
+                if c.online != true {
+                    LabeledContent(label, value: tr("Offline"))
+                } else if !c.canSwitchAwake {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(label)
+                        Text(tr("Update Dreamshift on your computer")).font(.caption).foregroundStyle(.secondary)
+                    }
+                } else {
+                    let on = c.info?.awake?.on ?? true
+                    let needsRule = on && c.info?.awake?.ready == false
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(label, isOn: Binding(get: { on }, set: { next in Task { await setMacAwake(c, on: next) } }))
+                            .tint(Palette.live)
+                            .disabled(busy == "awake-\(c.id)")
+                        if needsRule {
+                            Text(tr("Needs a one-time step on your computer")).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        } header: { Text(tr(M.keepAwake)) }
     }
 
     @ViewBuilder private func securitySection(_ m: MacPage) -> some View {
@@ -660,6 +689,26 @@ struct MacView: View {
             mac?.auto = try await api.setMacAuto(on: on)
         } catch {
             mac?.auto = before
+            note = (false, error.localizedDescription)
+        }
+    }
+
+    private func setMacAwake(_ c: MacPage.Paired, on: Bool) async {
+        guard let api = store.api else { return }
+        let before = mac
+        busy = "awake-\(c.id)"
+        if let i = mac?.macs?.firstIndex(where: { $0.id == c.id }) {
+            let ready = mac?.macs?[i].info?.awake?.ready ?? (c.platform != "mac")
+            mac?.macs?[i].info?.awake = MacPage.Paired.Info.Awake(on: on, ready: ready)
+        }
+        defer { busy = nil }
+        do {
+            let awake = try await api.setMacAwake(on: on, mac: c.id)
+            if let i = mac?.macs?.firstIndex(where: { $0.id == c.id }) {
+                mac?.macs?[i].info?.awake = awake
+            }
+        } catch {
+            mac = before
             note = (false, error.localizedDescription)
         }
     }

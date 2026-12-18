@@ -236,7 +236,7 @@
         { "label": "Import from your computer" },
         { "label": "Closing your computer? Move its chats here first", "on": ["web", "ios", "android"] }
       ] },
-      { "title": "This computer", "on": ["web"], "why": "power and windows of the computer itself", "rows": [
+      { "title": "Keep awake", "on": ["web", "ios", "android"], "rows": [
         { "label": "Keep the computer awake while chats work" }
       ] },
       { "title": "Security", "on": ["web", "ios", "android"], "rows": [

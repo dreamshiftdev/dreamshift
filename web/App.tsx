@@ -7476,9 +7476,9 @@ export function App() {
             )}
             </div>
   );
-  // Your computer › This computer: its power.
+  // Your computer › Keep awake: its power.
   const thisComputer = !server && (
-            <SetGroup title={tr("This computer")}>
+            <SetGroup title={tr("Keep awake")}>
               {<SetSwitch label={tr("Keep the computer awake while chats work")} keys="⇧W" tip={tr(caps.awakeLid === false ? "No sleep while a chat works" : "No sleep, lid closed too, while a chat works")} status={caps.awakeReady ? undefined : tr("This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step")} on={keepAwake} onChange={toggleAwake} />}
               {!server && keepAwake && (
                 <>

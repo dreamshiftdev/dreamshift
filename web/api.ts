@@ -261,7 +261,7 @@ export type MacGuardState = { on: boolean; paired: boolean; live?: boolean; setO
 export type MacAuto = { on: boolean };
 /** One of several paired Macs (server mode). */
 /** `info`: the Mac's own CPU, memory and disk (sent every minute while it is connected), null while offline. */
-export type PairedMacRow = MacNode & { pairedAt: number; primary: boolean; online: boolean; host: string | null; since: number | null; info?: { /** when its numbers last came (server macchannel.ts) */ statsAt?: number; memTotalMb?: number; memAvailableMb?: number; cpus?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; caps?: string[]; /** Its own install's update channel (a Mac's service, the desktop app on Windows and Linux). */ channel?: UpdateChannel; /** An update of its own install that runs or just ended (server/computerupdate.ts). */ update?: UpdateFeed | null; /** A newer version of its channel is out; missing when it cannot say. */ available?: boolean } | null };
+export type PairedMacRow = MacNode & { pairedAt: number; primary: boolean; online: boolean; host: string | null; since: number | null; info?: { /** when its numbers last came (server macchannel.ts) */ statsAt?: number; memTotalMb?: number; memAvailableMb?: number; cpus?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; caps?: string[]; /** Keep awake on that computer (server/macagent.ts `awakeHere`, electron/computeragent.cjs `awakeFields`). */ awake?: { on: boolean; ready: boolean }; /** Its own install's update channel (a Mac's service, the desktop app on Windows and Linux). */ channel?: UpdateChannel; /** An update of its own install that runs or just ended (server/computerupdate.ts). */ update?: UpdateFeed | null; /** A newer version of its channel is out; missing when it cannot say. */ available?: boolean } | null };
 export type MacPage =
   | { side: 'server'; paired: (MacNode & { pairedAt: number }) | null; online: boolean; host: string | null; label?: string | null; since: number | null; pending: (MacNode & { at: number }) | null; guard?: MacGuardState | null; auto: MacAuto; log: MacLogEntry[]; macs?: PairedMacRow[]; pendingList?: (MacNode & { at: number })[]; refused?: (MacNode & { at: number })[]; primaryId?: string | null; actions: { name: string; about: string; args: string[]; writes: boolean }[] }
   | { side: 'mac'; agent: { state: string; server: string | null; error: string | null; since: number | null; runs: number } };
@@ -1243,6 +1243,7 @@ const rawApi = {
   macPrimary: (mac: string) => call<MacPage>('POST', '/api/mac/primary', { mac }),
   macRename: (mac: string, name: string) => call<MacPage>('POST', '/api/mac/rename', { mac, name }),
   macAuto: (on: boolean) => call<MacAuto>('POST', '/api/mac/auto', { on }),
+  macAwake: (on: boolean, mac?: string) => call<{ ok: true; awake: { on: boolean; ready: boolean } }>('POST', '/api/mac/awake', { on, ...(mac ? { mac } : {}) }),
   /** "I'm closing my computer": every task there moves to the server (server/closing.ts). */
   macClosing: () => call<{ moving: number; working: number }>('POST', '/api/mac/closing', {}),
   /** The Computer guard on or off: the Mac asks for Touch ID and decides; this waits for the person there. */

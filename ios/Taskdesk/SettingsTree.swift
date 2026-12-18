@@ -329,14 +329,16 @@ enum SettingsTree {
         ]
     }
 
-    /// Settings › Your computer (`MacView`): the computer (Computer use, Import, Closing), Security, then the phone's own
-    /// blocks (the computer's requests this phone approves with Approve commands first, and its access now) and the
-    /// Command history. This computer (keep awake) is the computer's own (web only).
+    /// Settings › Your computer (`MacView`): the computer (Computer use, Import, Closing), Keep awake, Security, then the
+    /// phone's own blocks (the computer's requests this phone approves with Approve commands first, and its access now) and
+    /// the Command history.
     enum Mac {
         /// The Computer use module's own switch (agents use apps on the computer, Cua Driver).
         static let computerUse = "Computer use" // i18n-ignore
         static let importFromComputer = "Import from your computer" // i18n-ignore
         static let closing = "Closing your computer? Move its chats here first" // i18n-ignore
+        static let keepAwake = "Keep awake" // i18n-ignore
+        static let keepAwakeRow = "Keep the computer awake while chats work" // i18n-ignore
         static let security = "Security" // i18n-ignore
         static let runWithoutAsking = "Run on my computer without asking" // i18n-ignore
         static let approveFirst = "Approve commands first" // i18n-ignore
@@ -346,6 +348,7 @@ enum SettingsTree {
         static let commandHistory = "Command history" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [computerUse, importFromComputer, closing]),
+            Group(title: keepAwake, rows: [keepAwakeRow]),
             Group(title: security, rows: [runWithoutAsking, approveFirst, approvalLasts]),
             Group(title: asksForComputer, rows: []),
             Group(title: computerAccessNow, rows: []),

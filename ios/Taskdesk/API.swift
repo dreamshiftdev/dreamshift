@@ -515,7 +515,10 @@ struct MacPage: Decodable {
         /// What the computer said in its hello: its caps (`update-channel`: its channel can be switched from here;
         /// `update-now`: Update now from here), its own install's update channel, the step of an update that runs there
         /// (server/computerupdate.ts) and whether a newer version is out (nil: it cannot say).
-        struct Info: Decodable { var caps: [String]?; var channel: String?; var update: UpdateFeed?; var available: Bool?; var cpuPct: Double? }
+        struct Info: Decodable {
+            struct Awake: Decodable { var on: Bool; var ready: Bool }
+            var caps: [String]?; var channel: String?; var update: UpdateFeed?; var available: Bool?; var cpuPct: Double?; var awake: Awake?
+        }
         var id: String
         var platform: String?
         var name: String?
@@ -531,6 +534,7 @@ struct MacPage: Decodable {
         enum CodingKeys: String, CodingKey { case id, platform, name, hostName, host, online, primary, info, since, displayName = "label" }
         var label: String { ComputerName.label(displayName, host, hostName, name) }
         var canSwitchChannel: Bool { online == true && info?.caps?.contains("update-channel") == true }
+        var canSwitchAwake: Bool { online == true && info?.caps?.contains("awake") == true }
         var canUpdate: Bool { online == true && info?.caps?.contains("update-now") == true }
     }
     var macs: [Paired]?
@@ -2162,6 +2166,11 @@ struct API {
     func mac() async throws -> MacPage { try JSONDecoder().decode(MacPage.self, from: await send("/api/mac", timeout: 15)) }
     func setMacAuto(on: Bool) async throws -> MacAuto {
         try JSONDecoder().decode(MacAuto.self, from: await send("/api/mac/auto", method: "POST", body: ["on": on], timeout: 15))
+    }
+    /// Settings › Your computer › Keep awake (POST /api/mac/awake): toggles keep awake on a paired computer.
+    func setMacAwake(on: Bool, mac: String) async throws -> MacPage.Paired.Info.Awake {
+        struct R: Decodable { var awake: MacPage.Paired.Info.Awake }
+        return try JSONDecoder().decode(R.self, from: await send("/api/mac/awake", method: "POST", body: ["on": on, "mac": mac], timeout: 20)).awake
     }
     /// Allow (pairs it, also a refused one) or refuse a computer that asks to be paired.
     /// (The answer is the Mac status without `side`, so the page reloads with `mac()` after it.)

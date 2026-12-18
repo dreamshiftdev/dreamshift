@@ -305,6 +305,8 @@ object SettingsTree {
         const val COMPUTER_USE = "Computer use"
         const val IMPORT = "Import from your computer"
         const val CLOSING = "Closing your computer? Move its chats here first"
+        const val KEEP_AWAKE = "Keep awake"
+        const val KEEP_AWAKE_ROW = "Keep the computer awake while chats work"
         const val SECURITY = "Security"
         const val RUN_WITHOUT_ASKING = "Run on my computer without asking"
         const val APPROVE_FIRST = "Approve commands first"
@@ -315,6 +317,7 @@ object SettingsTree {
         const val HISTORY = "Command history"
         val groups = listOf(
             Group("", listOf(COMPUTER_USE, IMPORT, CLOSING)),
+            Group(KEEP_AWAKE, listOf(KEEP_AWAKE_ROW)),
             Group(SECURITY, listOf(RUN_WITHOUT_ASKING, APPROVE_FIRST, APPROVAL_LASTS)),
             Group(ASKS, emptyList()),
             Group(ACCESS_NOW, emptyList()),

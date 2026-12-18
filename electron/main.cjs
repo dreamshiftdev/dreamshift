@@ -2055,9 +2055,12 @@ const role = (r, en, extra = {}) => (i18n.getLang() === 'en' && !NAMED_ROLES.has
 // channel while it shows a server. The Mac's local service does this on a Mac (server/macagent.ts).
 let computer = null;
 let awakeBlockId = null;
-function setComputerAwake(busy) {
-  if (busy && awakeBlockId === null) awakeBlockId = powerSaveBlocker.start('prevent-app-suspension');
-  else if (!busy && awakeBlockId !== null) {
+let computerBusy = false;
+let computerKeepAwake = readPrefs().keepAwake !== false;
+function applyComputerAwake() {
+  const want = computerBusy && computerKeepAwake;
+  if (want && awakeBlockId === null) awakeBlockId = powerSaveBlocker.start('prevent-app-suspension');
+  else if (!want && awakeBlockId !== null) {
     try {
       if (powerSaveBlocker.isStarted(awakeBlockId)) powerSaveBlocker.stop(awakeBlockId);
     } catch {
@@ -2065,6 +2068,10 @@ function setComputerAwake(busy) {
     }
     awakeBlockId = null;
   }
+}
+function setComputerAwake(busy) {
+  computerBusy = !!busy;
+  applyComputerAwake();
 }
 function computerLabel() {
   const s = computer?.status().state;
@@ -2236,6 +2243,16 @@ function startComputer() {
     channel: { get: () => ownChannel.now(), set: (c) => updater.setUpdateChannel(c) },
     // Settings › Maintenance › Your computers › Update now on the web or the phone: this app's own update.
     update: { now: remoteUpdate, feed: () => updProgress, available: updateAvailable },
+    // Settings › Your computer › Keep awake on the web or the phone: whether this app holds powerSaveBlocker while busy.
+    awake: {
+      get: () => ({ on: computerKeepAwake, ready: true }),
+      set: (on) => {
+        computerKeepAwake = !!on;
+        setPref('keepAwake', computerKeepAwake);
+        applyComputerAwake();
+        return { on: computerKeepAwake, ready: true };
+      },
+    },
     // The Chrome relay's port on the Dreamshift network: the phone app makes a connect code for this Chrome with it.
     chromePort: () => relayPort,
     log: (...a) => console.log('[computer]', ...a),
