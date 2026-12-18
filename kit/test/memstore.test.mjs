@@ -291,6 +291,10 @@ test('import: Claude Code memory folders come in once, changes again, forgotten 
   put(legacy, 'tado.md', '---\nname: tado\ndescription: tado CLI\n---\nold\n', t0 + 40_000)
   importClaude({ home, store })
   assert.match(store.get('tado').body, /edited in Taskdesk/)
+  // A note without a description takes its first line, cut at 150 characters: never half an emoji.
+  put(proj, 'long.md', `${'x'.repeat(149)}📅tail\n`, t0 + 50_000)
+  importClaude({ home, store })
+  assert.equal(store.get('long').description, `${'x'.repeat(149)}📅`)
 })
 
 test('adopt: Claude Code points at the store, but never away from a folder the person chose', () => {
