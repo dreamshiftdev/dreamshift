@@ -214,6 +214,11 @@ test('the note over a cut table counts the columns of the file, not the empty on
   assert.match(delimitedPage('w.csv', wide, ',', ''), / and 200 columns of 1 × 250\./);
 });
 
+test('CSV preview keeps a final quoted empty field without adding a row after a line break', () => {
+  assert.deepEqual(parseDelimited('ok\n""', ','), [['ok'], ['']]);
+  assert.deepEqual(parseDelimited('ok\n', ','), [['ok']]);
+});
+
 test('CSV and TSV previews read the UTF-16 byte order mark before splitting rows and columns', async () => {
   const csv = Buffer.from('\uFEFFCity;Note\r\nLondon;"£1,200, paid, shipped"\r\n', 'utf16le');
   const tsv = Buffer.from('\uFEFFCity\tNote\r\nLondon\t£1,200, paid, shipped\r\n', 'utf16le').swap16();

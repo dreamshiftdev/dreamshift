@@ -309,6 +309,7 @@ export function parseDelimited(text: string, sep: string): string[][] {
   let row: string[] = [];
   let f = '';
   let q = false;
+  let closedQuote = false;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]!;
     if (q) {
@@ -316,7 +317,10 @@ export function parseDelimited(text: string, sep: string): string[][] {
         if (text[i + 1] === '"') {
           f += '"';
           i++;
-        } else q = false;
+        } else {
+          q = false;
+          closedQuote = true;
+        }
       } else f += ch;
     } else if (ch === '"' && f.trim() === '') {
       f = '';
@@ -329,11 +333,13 @@ export function parseDelimited(text: string, sep: string): string[][] {
       row.push(f);
       out.push(row);
       row = [];
+      closedQuote = false;
       f = '';
       if (out.length > MAX_ROWS) break;
     } else f += ch;
   }
-  if (f !== '' || row.length) {
+  // A final "" is a record even though its only field has no characters.
+  if (f !== '' || row.length || closedQuote) {
     row.push(f);
     out.push(row);
   }
