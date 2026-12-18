@@ -87,6 +87,12 @@ test('a draft the person edited stays; Send on a channel without sending in code
   let full = (await api('GET', `/api/inbox/threads/${t.id}`)).body;
   assert.equal(full.draft.text, 'Sure, Friday 10:00?');
   assert.equal(full.draft.by, 'person');
+  // A long draft cut at 20,000 keeps a whole emoji: half a surrogate is invalid text for the apps.
+  await api('POST', `/api/inbox/threads/${t.id}`, { draft: `${'d'.repeat(19_999)}📅tail` });
+  full = (await api('GET', `/api/inbox/threads/${t.id}`)).body;
+  assert.equal(full.draft.text.length, 19_999);
+  assert.ok(!/[\uD800-\uDBFF]/.test(full.draft.text));
+  await api('POST', `/api/inbox/threads/${t.id}`, { draft: 'Sure, Friday 10:00?' });
   // An agent may never press Send itself. The person's Send goes to the Inbox manager (no session per conversation).
   assert.equal((await api('POST', `/api/inbox/threads/${t.id}/send`, {}, agentCtx)).status, 403);
   const sent = await api('POST', `/api/inbox/threads/${t.id}/send`, {});
