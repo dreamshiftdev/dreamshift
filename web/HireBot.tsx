@@ -443,7 +443,7 @@ export function HireBot({
                         className="bento-avatar-box bento-hire-av"
                         style={{ "--bento-face": accentCss } as CSSProperties}
                       >
-                        <BotFace face={face} size={44} state="Idle" rowHover />
+                        <BotFace face={face} size={inline ? 30 : 44} state="Idle" rowHover />
                       </span>
                       <div className="bento-hire-id-main">
                         <Input
@@ -522,7 +522,7 @@ export function HireBot({
                               className="bento-starter-av"
                               style={{ "--bento-av-accent": "var(--live)" } as CSSProperties}
                             >
-                              <BotFace face="g:smile" size={26} rowHover />
+                              <BotFace face="g:smile" size={inline ? 22 : 26} rowHover />
                             </span>
                             <span className="bento-starter-lbl">{tr(p.label)}</span>
                           </Button>
@@ -689,17 +689,17 @@ export function HireBot({
                 {detail && !closingDetail ? (
                   <>
                     <span style={{ flex: 1 }} />
-                    <Button variant="primary" onClick={closeDetail}>
+                    <Button size={inline ? "sm" : undefined} variant="primary" onClick={closeDetail}>
                       {tr("Done")}
                     </Button>
                   </>
                 ) : (
                   <>
-                    <Button variant="ghost" disabled={busy} onClick={onClose} kbd="esc">
+                    <Button size={inline ? "sm" : undefined} variant="ghost" disabled={busy} onClick={onClose} kbd="esc">
                       {tr("Cancel")}
                     </Button>
                     <span style={{ flex: 1 }} />
-                    <Button variant="primary" disabled={!canCreate} onClick={() => void go()}>
+                    <Button size={inline ? "sm" : undefined} variant="primary" disabled={!canCreate} onClick={() => void go()}>
                       {tr("Create Bot")}
                     </Button>
                   </>
