@@ -449,3 +449,20 @@ test('BASH_ENV (heavy-job slots): only the kit\'s heavy-env, only to a wrapper t
   const src = fs.readFileSync(fileURLToPath(new URL('../deploy/taskdesk-as', import.meta.url)), 'utf8');
   assert.match(src, /BASH_ENV\) \[ "\$v" = \/opt\/taskdesk\/kit\/bin\/heavy-env \] \|\| die/);
 });
+
+test("the wrapper's agy home shim: links the person's settings and points pnpm at the real home's store", () => {
+  const src = fs.readFileSync(fileURLToPath(new URL('../deploy/taskdesk-as', import.meta.url)), 'utf8');
+  const shim = /child=\(\/bin\/sh -c '(for f in [\s\S]*?exec "\$@")' agy-home/.exec(src)?.[1];
+  assert.ok(shim, 'agy home shim not found');
+  const base = fs.mkdtempSync(path.join(dir, 'agyhome-'));
+  const real = path.join(base, 'real');
+  const home = path.join(base, 'account');
+  fs.mkdirSync(real);
+  fs.mkdirSync(home);
+  fs.writeFileSync(path.join(real, '.gitconfig'), '[user]\n');
+  const r = spawnSync('/bin/sh', ['-c', shim, 'agy-home', '/usr/bin/env'], { env: { PATH: '/usr/bin:/bin', HOME: home, TASKDESK_REAL_HOME: real }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  // Without it pnpm's store path follows the account's HOME and `pnpm install` stops at its "Proceed?" prompt.
+  assert.match(r.stdout, new RegExp(`^PNPM_HOME=${real.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/\\.local/share/pnpm$`, 'm'));
+  assert.equal(fs.readlinkSync(path.join(home, '.gitconfig')), path.join(real, '.gitconfig'));
+});

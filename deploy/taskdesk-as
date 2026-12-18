@@ -728,11 +728,15 @@ if [ -n "$account" ] && { [ "$mode" = codex ] || { [ "$mode" = pty ] && [[ $acco
 fi
 # The agent's tools keep the person's git, GitHub, SSH and npm settings: links into the real home, made by the
 # person's own process inside the private home (never by root). Antigravity and an ACP shared sign-in both use it.
+# pnpm keeps its store under the real home too (PNPM_HOME, pnpm's default there): with the account's home as HOME its
+# store path differs from the one in a checkout's node_modules, and `pnpm install` then asks "The modules directory …
+# will be removed and reinstalled from scratch. Proceed?" in the agent's terminal, which nobody answers: the turn hung
+# for hours.
 # shellcheck disable=SC2016  # expanded inside the unit, not here
 if { [ "$mode" = agy ] || [[ $mode == acp-* ]]; } && [ -n "$agy_home" ]; then
   child=(/bin/sh -c 'for f in .gitconfig .git-credentials .ssh .npmrc .netrc .docker .config/gh .config/git; do
       [ -e "$TASKDESK_REAL_HOME/$f" ] && [ ! -e "$HOME/$f" ] && [ ! -L "$HOME/$f" ] && { /bin/mkdir -p -m 0700 -- "$(dirname -- "$HOME/$f")"; /bin/ln -s -- "$TASKDESK_REAL_HOME/$f" "$HOME/$f"; }
-    done; exec "$@"' agy-home "${child[@]}")
+    done; PNPM_HOME="$TASKDESK_REAL_HOME/.local/share/pnpm"; export PNPM_HOME; exec "$@"' agy-home "${child[@]}")
 fi
 
 if [ "$secrets" -gt 0 ]; then
