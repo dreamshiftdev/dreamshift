@@ -84,6 +84,7 @@ import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, openTurnMcpToken, person
 import { openMcpForward } from './mcpforward.ts';
 import { openCodexBroker, type BrokerChild } from './codexbroker.ts';
 import { recordAuthEvent } from './authevents.ts';
+import { freshBeforeCopy } from './codexfresh.ts';
 import { afterTurnHandover } from './handover.ts';
 import { taskVaults } from './vaultmcp.ts';
 import { accountProblemHit, accountReadyFor, claudeRoomFor, accountWorked, checkCappedAccounts, claudeConfigured, claudeLogin, hasClaudeAccount, loginFor, placeClaudeToken, sharedLogin, placeGhToken, serverAccountReady, serverLimitHit, serverTokenRejected } from './accounts.ts';
@@ -3517,6 +3518,8 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   // Incognito (incognito.ts): no connectors, no taskdesk tools, no instructions; the box's home is the folder.
   const incog = !!task.incognito;
   const selected = codexAccount(task, provider);
+  // The copy of a shared sign-in must never be the one that renews it (codexfresh.ts).
+  if (selected.sharedFrom) await freshBeforeCopy(provider, selected.sharedFrom);
   const home = codexTurnHome(selected);
   const closeToNextTurn = () => {
     run.inbox.late.unshift(...run.inbox.held.splice(0), ...run.inbox.takeUnsent());
@@ -3740,6 +3743,7 @@ function endEngineTurn(task: Task, run: Run) {
 }
 
 async function codexAppServer(task: Task, provider: Provider, operation = 'context', selected = codexAccount(task, provider)) {
+  if (selected.sharedFrom) await freshBeforeCopy(provider, selected.sharedFrom);
   const args = ['app-server', '--listen', 'stdio://', '-c', 'mcp_servers={}'];
   if (provider.baseUrl) args.push('-c', `openai_base_url=${JSON.stringify(provider.baseUrl)}`);
   if (task.model) args.push('-c', `model=${JSON.stringify(task.model)}`);

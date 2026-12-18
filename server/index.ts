@@ -19,6 +19,7 @@ import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import './cltshim.ts';
 import { startOpenModelRefresh } from './openmodels.ts';
 import { startCodexFresh } from './codexfresh.ts';
+import { perPerson } from './providers.ts';
 import { toWire } from './publictask.ts';
 import { toItem, type ItemEvent } from '../shared/items/chatitem.ts';
 import { handleMacUpgrade, macStatusOf } from './macchannel.ts';
@@ -812,7 +813,7 @@ server.listen(PORT, '127.0.0.1', () => {
   if (!DEMO) setTimeout(() => void speechFirstRun().catch((e) => console.error('[speech] first run failed', e)), 60_000).unref();
   startReportTimers();
   startOpenModelRefresh();
-  if (!DEMO) startCodexFresh(); // own Codex logins renewed before a shared copy would (codexfresh.ts)
+  if (!DEMO && perPerson()) startCodexFresh(); // own Codex logins renewed before a shared copy would (codexfresh.ts)
   // Every person's nightly care task (retro.ts; new people too, so it checks again every hour).
   // Care (care.ts): stuck Bots go into their owner's failure log, checked every hour too.
   const retro = () => { try { ensureRetro(); } catch (e) { console.error('retro:', e); } try { careSweep(); } catch (e) { console.error('care:', e); } };

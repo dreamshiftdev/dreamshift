@@ -1324,6 +1324,7 @@ export async function loginFileFacts(p: { id: string; kind: string }, person: st
         out.lastRefresh = typeof d.last_refresh === 'string' ? Date.parse(d.last_refresh) || null : null;
         out.hasRefreshToken = !!(d.tokens && d.tokens.refresh_token);
         out.apiKey = !!d.OPENAI_API_KEY;
+        out.authMode = typeof d.auth_mode === 'string' ? d.auth_mode : (d.tokens ? 'chatgpt' : (d.OPENAI_API_KEY ? 'apikey' : null));
       } else {
         const t = d.token && typeof d.token === 'object' ? d.token : d;
         const exp = t.expiry || t.expiry_date || t.expires_at || t.expiresAt;
