@@ -1,5 +1,5 @@
 import XCTest
-@testable import Taskdesk
+@testable import Dreamshift
 
 /// A video or sound in the preview's web view asks in parts; those answers go on to it as they arrive (WebStream).
 final class WebStreamTests: XCTestCase {

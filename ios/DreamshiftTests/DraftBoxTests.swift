@@ -1,6 +1,6 @@
 import Combine
 import XCTest
-@testable import Taskdesk
+@testable import Dreamshift
 
 /// The reply box's text (DraftBox in TaskDetailView.swift, .claude/rules/mobile-smooth.md): a typed key builds the reply
 /// box again only when what it shows besides the field changes; a change from elsewhere always does, so the field shows it.
