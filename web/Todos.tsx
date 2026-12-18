@@ -487,9 +487,7 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, agentTask
     if (!row?.own) return;
     try {
       const own = row.own;
-      await undoable(tr("Deleted “{text}”", { text: own.text.slice(0, 40) }), () => api.deleteTodo(own.id), () =>
-        api.addTodo({ text: own.text, notes: own.notes, group: own.group ?? null, due: own.due ?? null, remind: own.remind ?? [], done: own.done }).then(reload),
-      );
+      await undoable(tr("Deleted “{text}”", { text: own.text.slice(0, 40) }), () => api.deleteTodo(own.id), () => api.restoreIssue(own).then(reload));
       onSaved();
     } catch (e) {
       onError((e as Error).message);

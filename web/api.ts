@@ -1110,7 +1110,7 @@ const rawApi = {
   editIssue: (ref: string, fields: IssueFields) => call<Issue>('POST', `/api/issues/${encodeURIComponent(ref)}`, fields),
   deleteIssue: (ref: string) => call<{ ok: boolean }>('DELETE', `/api/issues/${encodeURIComponent(ref)}`),
   /** Undo of a delete: the issue as it was. */
-  restoreIssue: (issue: Issue) => call<Issue>('POST', '/api/issues/restore', { issue }),
+  restoreIssue: (issue: Pick<Issue, 'id'>) => call<Issue>('POST', '/api/issues/restore', { issue }),
   addIssueGroup: (fields: { name: string; color?: string; shared?: boolean; key?: string }) => call<IssueGroup>('POST', '/api/issues/groups', fields),
   editIssueGroup: (groupId: string, fields: { name?: string; color?: string; shared?: boolean; key?: string }) => call<IssueGroup>('POST', `/api/issues/groups/${groupId}`, fields),
   deleteIssueGroup: (groupId: string) => call<{ ok: boolean }>('DELETE', `/api/issues/groups/${groupId}`),
