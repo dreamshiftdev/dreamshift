@@ -2,6 +2,7 @@
 // a session, a failed tool, compaction near the context window, and the provider glue (loopturn.ts, ownLoop).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -804,4 +805,23 @@ test('runLoop reads queued messages between tool calls and before ending a turn'
   // Step 3 ran because another queued message arrived right as step 2 answered without tool calls.
   const step3 = s.seen[2].req.messages;
   assert.deepEqual(step3.at(-1), { role: 'user', content: 'One last question' });
+});
+
+test('Grep without ripgrep reads globs and patterns like rg', () => {
+  const cwd = fs.mkdtempSync(path.join(dir, 'grep-'));
+  fs.mkdirSync(path.join(cwd, 'src/a'), { recursive: true });
+  fs.writeFileSync(path.join(cwd, 'src/a/x.ts'), 'const needle = 1;\n');
+  fs.writeFileSync(path.join(cwd, 'src/a/x.test.ts'), 'needle test\n');
+  const script = `
+    const { runBuiltin } = await import(${JSON.stringify(new URL('./agentloop.ts', import.meta.url).href)});
+    const globs = ['**/*.ts', 'src/**/*.ts', '*.{ts,js}', '!*.test.ts'];
+    for (const a of [...globs.map((glob) => ({ pattern: 'needle', glob })), { pattern: 'needle = \\\\d' }, { pattern: '(' }])
+      console.log(JSON.stringify(await runBuiltin('Grep', a, { cwd: process.cwd() })));`;
+  // A PATH without rg.
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { cwd, env: { ...process.env, PATH: cwd }, encoding: 'utf8' });
+  const got = run.stdout.trim().split('\n').map((l) => JSON.parse(l) as { text: string; isError?: boolean });
+  const files = got.slice(0, 5).map((r) => [...r.text.matchAll(/x(\.test)?\.ts/g)].map((m) => m[0]).sort());
+  const both = ['x.test.ts', 'x.ts'];
+  assert.deepEqual(files, [both, both, both, ['x.ts'], ['x.ts']]);
+  assert.equal(got[5].isError, true);
 });
