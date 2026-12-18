@@ -535,7 +535,6 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     >
       {files.overlay}
       <div className="drag-strip" />
-      <div className="ns-head">{mode === 'bot' ? tr('New bot') : incognito ? tr('Incognito chat') : project ? tr('New chat in {project}', { project }) : tr('New chat')}</div>
       <div className="ns-center">
         <div className="ns-stack">
           {canBot && (
