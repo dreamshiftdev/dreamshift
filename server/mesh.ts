@@ -1,10 +1,10 @@
-// The Taskdesk network (server mode): Taskdesk's own replacement for a Tailscale account. The server runs its own
-// coordination server (Headscale) and a node of its own on it (a second tailscaled, userspace), set up by
+// The Dreamshift network (server mode): the only way computers and phones reach a server. The server runs its own
+// coordination server (Headscale) and a node of its own on it (a userspace tailscaled, the network's engine), set up by
 // scripts/server/mesh.sh; the desktop and phone apps carry the client inside (mesh/, Go). docs/mesh.md is the spec.
 //
 // Here: who may join and how. Each person is one Headscale user named `<person id>@taskdesk.invalid` (`.invalid` can
-// never be a real email domain, so no Tailscale login can look like it); `tailscale serve` on the mesh node forwards
-// that name as Tailscale-User-Login, and personByLogin (people.ts) maps it to the person. Only Taskdesk makes these
+// never be a real email domain, so no other login can look like it); `serve` on the mesh node forwards that name as
+// Tailscale-User-Login, and personByLogin (people.ts) maps it to the person. Only Dreamshift makes these
 // users (through Headscale's unix socket, which only root and the service may open), so the name is a fact, not a claim.
 //
 // An invite link carries the control URL, the server's name on the mesh and a one-time key of the person's own user,
@@ -17,6 +17,7 @@ import path from 'node:path';
 import type { Ctx } from './ctx.ts';
 import { isMultiplayer } from './people.ts';
 import { prettyHost } from '../web/device.ts';
+import { LINK_SCHEME } from '../web/deeplink.ts';
 
 export const MESH_DOMAIN = 'taskdesk.invalid';
 /** The Headscale user of the single person of a server without people.json. */
@@ -30,14 +31,14 @@ export function meshConfig(env = process.env): { control: string; target: string
   return { control, target: `${name}:80`, mobileTarget: `${name}:${Number(env.TASKDESK_MOBILE_PORT ?? 5272)}` };
 }
 
-/** Why a request that names no person of this server is refused (index.ts): on a server with the Taskdesk network the
- *  way in is an invite link, not a Tailscale login (`api`: the JSON error, else the page's text). Pure. */
+/** Why a request that names no person of this server is refused (index.ts): the way in is an invite link to the
+ *  server's Dreamshift network (`api`: the JSON error, else the page's text); without the network nobody gets in. Pure. */
 export function notAPersonText(api: boolean, mesh: boolean): string {
   if (mesh)
     return api
-      ? 'Forbidden: this device is not on this server\'s Taskdesk network as one of its people. Connect to it with an invite link from Settings › Environments › Taskdesk network on a device that is in already (or sign in with a Tailscale login of this server).'
-      : 'Forbidden: open Taskdesk in the desktop app or the phone app after connecting to this server\'s Taskdesk network with an invite link from Settings › Environments › Taskdesk network on a device that is in already (or through its Tailscale name with a login of this server).';
-  return api ? 'Forbidden: sign in with a Tailscale login of this server.' : 'Forbidden: open Taskdesk through its Tailscale name with a login of this server.';
+      ? 'Forbidden: this device is not on this server\'s Dreamshift network as one of its people. Connect to it with an invite link from Settings › Environments › Dreamshift network on a device that is in already.'
+      : 'Forbidden: open Dreamshift in the desktop app or the phone app after connecting to this server\'s Dreamshift network with an invite link from Settings › Environments › Dreamshift network on a device that is in already.';
+  return 'Forbidden: this server has no Dreamshift network yet. An admin sets it up (scripts/server/mesh.sh, docs/mesh.md); then people join with an invite link.';
 }
 
 /** The login the mesh node names for a person's devices. */
@@ -96,8 +97,8 @@ export type JoinResult = { ok: true; code: string; control: string; target: stri
  *  talk to the phone listener). */
 export async function joinCode(ctx: Ctx, kind: 'desktop' | 'phone' = 'desktop', now = Date.now()): Promise<JoinResult> {
   const cfg = meshConfig();
-  if (!cfg) return { ok: false, status: 409, error: 'The Taskdesk network is not set up on this server (scripts/server/mesh.sh).' };
-  if (byAgent(ctx)) return { ok: false, status: 403, error: 'Only the person can add a device: Settings › Environments › Taskdesk network.' };
+  if (!cfg) return { ok: false, status: 409, error: 'The Dreamshift network is not set up on this server (scripts/server/mesh.sh).' };
+  if (byAgent(ctx)) return { ok: false, status: 403, error: 'Only the person can add a device: Settings › Environments › Dreamshift network.' };
   const user = userFor(ctx);
   if (!user) return { ok: false, status: 403, error: 'Forbidden' };
   const id = await userId(user, true);
@@ -106,7 +107,7 @@ export async function joinCode(ctx: Ctx, kind: 'desktop' | 'phone' = 'desktop', 
   if (key.id != null) rememberKey(String(key.id), { user, kind, at: now });
   const target = kind === 'phone' ? cfg.mobileTarget : cfg.target;
   const q = new URLSearchParams({ control: cfg.control, target, key: key.key });
-  return { ok: true, code: `taskdesk://join?${q.toString()}`, control: cfg.control, target, expires: new Date(now + 30 * 60_000).toISOString(), ...(key.id != null ? { keyId: String(key.id) } : {}) };
+  return { ok: true, code: `${LINK_SCHEME}://join?${q.toString()}`, control: cfg.control, target, expires: new Date(now + 30 * 60_000).toISOString(), ...(key.id != null ? { keyId: String(key.id) } : {}) };
 }
 
 /**
@@ -116,7 +117,7 @@ export async function joinCode(ctx: Ctx, kind: 'desktop' | 'phone' = 'desktop', 
  */
 export async function inviteCode(personId: string, now = Date.now()): Promise<JoinResult> {
   const cfg = meshConfig();
-  if (!cfg) return { ok: false, status: 409, error: 'The Taskdesk network is not set up on this server (scripts/server/mesh.sh).' };
+  if (!cfg) return { ok: false, status: 409, error: 'The Dreamshift network is not set up on this server (scripts/server/mesh.sh).' };
   if (!/^[a-z][a-z0-9-]{0,29}$/.test(personId)) return { ok: false, status: 400, error: 'Forbidden' };
   const user = meshLogin(personId);
   const id = await userId(user, true);
@@ -124,7 +125,7 @@ export async function inviteCode(personId: string, now = Date.now()): Promise<Jo
   if (!key?.key) return { ok: false, status: 502, error: 'Headscale made no key.' };
   if (key.id != null) rememberKey(String(key.id), { user, kind: 'desktop', at: now });
   const q = new URLSearchParams({ control: cfg.control, target: cfg.target, key: key.key });
-  return { ok: true, code: `taskdesk://join?${q.toString()}`, control: cfg.control, target: cfg.target, expires: new Date(now + 30 * 60_000).toISOString() };
+  return { ok: true, code: `${LINK_SCHEME}://join?${q.toString()}`, control: cfg.control, target: cfg.target, expires: new Date(now + 30 * 60_000).toISOString() };
 }
 
 /** The people (ids) with at least one device on the network: they have joined. No network here: none. */
@@ -176,7 +177,7 @@ function rememberKey(id: string, note: KeyNote) {
 /**
  * The mesh node `nodeId` is a computer the person joined with a desktop code of their own: its Headscale user is the
  * person's and the one-time key it registered with is one this server made for them as a desktop code. Anything else
- * (a Tailscale node, a phone code, another person's key, a key made outside Taskdesk, Headscale away): false.
+ * (a node of another user, a phone code, another person's key, a key made outside Dreamshift, Headscale away): false.
  */
 export async function joinedWithOwnCode(person: string | null, nodeId: string): Promise<boolean> {
   if (!meshConfig() || !/^\d+$/.test(nodeId)) return false;
@@ -207,7 +208,7 @@ export async function keyUsed(keyId: string): Promise<boolean> {
   }
 }
 
-/** What a device of the network is: the phone apps, a desktop app's computer, or another Taskdesk server. */
+/** What a device of the network is: the phone apps, a desktop app's computer, or another Dreamshift server. */
 export type DeviceKind = 'phone' | 'computer' | 'server';
 export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null; kind: DeviceKind };
 
@@ -304,6 +305,7 @@ export function customDeviceName(ctx: Ctx, id: string): string | null {
 
 /** Gives one of the person's own mesh devices a custom display name. */
 export async function renameDevice(ctx: Ctx, id: string, name: string): Promise<{ ok: true; name: string } | { ok: false; status: number; error: string }> {
+  if (byAgent(ctx)) return { ok: false, status: 403, error: 'Only the person can rename a device.' };
   const clean = name.trim().slice(0, 80);
   if (!clean) return { ok: false, status: 400, error: 'The name is empty.' };
   const user = userFor(ctx);
