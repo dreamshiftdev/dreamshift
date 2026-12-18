@@ -29,6 +29,8 @@ test('permalink, channelInfo, fileOf, resolveEmoji, emojiNames', () => {
   assert.equal(v.fileOf({ id: 'F2', name: 'a.png', mimetype: 'image/png', thumb_480: 'https://evil.example/a.png' }).thumb, undefined)
   assert.equal(v.fileOf({ id: 'F3', name: 'a.svg', mimetype: 'image/svg+xml', thumb_480: 'https://files.slack.com/a.svg' }).thumb, undefined)
   assert.deepEqual(v.fileOf({ id: 'F4', mode: 'tombstone' }), { id: 'F4', name: 'File', gone: true })
+  assert.equal(v.fileOf({ id: 'F5', name: `${'a'.repeat(299)}📅tail` }).name, 'a'.repeat(299))
+  assert.equal(v.fileOf({ id: 'F6', name: `${'a'.repeat(298)}📅tail` }).name, `${'a'.repeat(298)}📅`)
   assert.deepEqual(v.resolveEmoji({ party: 'https://emoji.slack-edge.com/p.gif', yay: 'alias:party', smile2: 'alias:smile', bad: 'http://x' }, ['party', 'yay', 'smile2', 'bad', 'none']), { party: 'https://emoji.slack-edge.com/p.gif', yay: 'https://emoji.slack-edge.com/p.gif' })
   assert.deepEqual([...v.emojiNames({ text: 'hi :wave::skin-tone-2: :party:', reactions: [{ name: '+1::skin-tone-3' }] })].sort(), ['+1', 'party', 'wave'])
 })

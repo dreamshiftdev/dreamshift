@@ -20,6 +20,13 @@ export const DM_MAX = 40
 export const IMG_MAX_N = 12
 export const IMG_MAX_BYTES = 1_500_000
 const MAX_TEXT = 40_000
+/** `s` cut to `n` UTF-16 units, never between the two halves of an emoji: the half is invalid UTF-8 and shows as a
+ *  broken character (web/imagerefs.ts `clip` is the same rule on the app's side). */
+const cutText = (s, n) => {
+  if (s.length <= n) return s
+  const c = s.charCodeAt(n - 1)
+  return s.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n)
+}
 // Slack's named attachment colors: Slack documents only the names, these are the hex values commonly used for them.
 const SLACK_COLORS = new Map([['good', '#2eb886'], ['warning', '#daa038'], ['danger', '#a30200']])
 
@@ -70,7 +77,7 @@ export function fileOf(f) {
   const thumb = String(f.mimetype ?? '').startsWith('image/') && !/svg/i.test(f.mimetype) ? f.thumb_720 || f.thumb_480 || f.thumb_360 : undefined
   return {
     id: f.id,
-    name: String(f.title || f.name || 'File').slice(0, 300),
+    name: cutText(String(f.title || f.name || 'File'), 300),
     mime: f.mimetype ? String(f.mimetype).slice(0, 100) : undefined,
     type: f.pretty_type ? String(f.pretty_type).slice(0, 60) : undefined,
     size: Number(f.size) || undefined,
