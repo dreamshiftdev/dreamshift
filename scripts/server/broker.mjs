@@ -332,4 +332,4 @@ function main() {
   runAll({ data: args.data, state: args.state || process.env.TASKDESK_SECURITY_DIR || '/var/lib/taskdesk-security', trustPerson: process.env.TASKDESK_SECURITY_TRUST_PERSON === '1' });
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) main();
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main();
