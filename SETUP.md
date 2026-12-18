@@ -45,7 +45,7 @@ Check each one and install what is missing (Homebrew: https://brew.sh; ask befor
 | --- | --- | --- |
 | macOS | `uname` is `Darwin` | For Linux server deployment, see [Server setup](docs/deploy.md) |
 | Node 22.18 or newer | `node -v` | `brew install node` |
-| pnpm | `pnpm -v` | `corepack enable pnpm` or `npm install -g pnpm` |
+| pnpm | `pnpm -v` | `corepack enable pnpm`, or `npm install -g pnpm` when `corepack` is missing (Node 25+) or fails with `Cannot find matching keyid` |
 | ffmpeg (UI videos) | `ffmpeg -version` | `brew install ffmpeg` |
 | Google Chrome | `/Applications/Google Chrome.app` | **Person:** install from google.com/chrome |
 | Claude Code | `claude --version` | `curl -fsSL https://claude.ai/install.sh \| bash` |
