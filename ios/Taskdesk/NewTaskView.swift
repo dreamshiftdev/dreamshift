@@ -309,7 +309,6 @@ struct NewTaskView: View {
             .onChange(of: store.shared) { _, _ in takeShared() }
             // A dictated text that is ready goes into the box while New task shows (DictationJobs).
             .onAppear {
-                files.onImageAdded = { n in prompt = ImageRefRules.insertRef(prompt, n) }
                 files.onImageRemoved = { n in prompt = ImageRefRules.dropRef(prompt, n) }
                 DictationJobs.shared.show(DictationJobs.newTask) { said in prompt = LiveSpeech.join(prompt, said) }
                 VoiceRecorder.shared.show(DictationJobs.newTask)

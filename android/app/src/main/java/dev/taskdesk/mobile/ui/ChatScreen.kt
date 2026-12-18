@@ -753,14 +753,8 @@ fun ChatScreen(
                         }
                     },
                     files = files,
-                    onFiles = { next ->
-                        val added = if (next.size > files.size) next.drop(files.size) else emptyList()
-                        var n = files.count { isImageUri(ctx, it) }
-                        var updated = draft
-                        added.forEach { u -> if (isImageUri(ctx, u)) updated = Attachments.insertRef(updated, ++n) }
-                        draft = updated
-                        files = next
-                    },
+                    // An added image only goes into the attachments, never as "[image #n]" into the text.
+                    onFiles = { next -> files = next },
                     onFolderRef = if (previewApi != null && !offline && task?.incognito != true) ({ folderRefFromAt = false; folderRef = true }) else null,
                     onInsertRef = { n -> draft = Attachments.insertRef(draft, n) },
                     onRemoveImage = { n -> draft = Attachments.dropRef(draft, n) },

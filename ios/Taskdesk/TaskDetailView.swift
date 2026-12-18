@@ -1032,7 +1032,6 @@ struct TaskChat: View {
         .onDisappear { speaker.stop(); model.stopPoll(); DictationJobs.shared.hide(taskId); VoiceRecorder.shared.hide(taskId) }
         // A dictated text that is ready goes into the box while it shows (else into the saved draft, DictationJobs).
         .onAppear {
-            files.onImageAdded = { n in draftBox.text = ImageRefRules.insertRef(draftBox.text, n) }
             files.onImageRemoved = { n in draftBox.text = ImageRefRules.dropRef(draftBox.text, n) }
             DictationJobs.shared.show(taskId) { said in draft = LiveSpeech.join(draft, said) }
             VoiceRecorder.shared.show(taskId)
