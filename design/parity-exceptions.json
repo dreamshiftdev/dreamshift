@@ -61,7 +61,7 @@
       "ShareLink"
     ],
     "decision": "Main interface review 2026-12-16, exc-share-secret / chat.share",
-    "review": "2026-12-18: the only watch-word hit was the join code's ShareLink (Send it to the computer) moving with the code from the Environments list into a sheet on iPhone; no share sheet or export was added or removed on any client, so the difference still holds."
+    "review": "2026-12-18: the only watch-word hit was the join code's ShareLink (Send it to the computer) moving with the code from the Environments list into a sheet on iPhone; no share sheet or export was added or removed on any client, so the difference still holds. 2026-12-18 (Teil 3 internal names): files that call navigator.share only renamed the desktop bridge window.taskdeskApp to window.dreamshiftApp (old name kept as an alias); the phones' share sheet and the computer's save/copy are unchanged. 2026-12-18 (Teil 3 internal names): files that call navigator.share only renamed the desktop bridge window.taskdeskApp to window.dreamshiftApp (old name kept as an alias); the phones' share sheet and the computer's save/copy are unchanged."
   },
   "interface.approval.connector": {
     "on": [
@@ -225,7 +225,7 @@
       "ActivityView"
     ],
     "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
-    "review": "2026-12-18: the only watch-word hit was the join code's ShareLink (Send it to the computer) moving with the code from the Environments list into a sheet on iPhone; no share sheet or export was added or removed on any client, so the difference still holds."
+    "review": "2026-12-18: the only watch-word hit was the join code's ShareLink (Send it to the computer) moving with the code from the Environments list into a sheet on iPhone; no share sheet or export was added or removed on any client, so the difference still holds. 2026-12-18 (Teil 3 internal names): files that call navigator.share only renamed the desktop bridge window.taskdeskApp to window.dreamshiftApp (old name kept as an alias); the phones' share sheet and the computer's copy are unchanged."
   },
   "settings.places.leave-demo": {
     "on": [
