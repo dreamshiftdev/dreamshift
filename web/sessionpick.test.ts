@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PICKS_PER_REQUEST, ago, batches, dayGroup, enginesFound, folderName, grouped, picksOf, recentKeys, rowsOf } from './sessionpick.ts';
 import type { SessionSource } from './api.ts';
+import { uiLocale } from './i18n.ts';
 
 const now = Date.parse('2026-12-12T12:00:00Z');
 const sources: SessionSource[] = [
@@ -36,6 +37,12 @@ test('words', () => {
   assert.equal(folderName('/Users/a/web/'), 'web');
   assert.equal(folderName(null), '');
   assert.equal(enginesFound(rowsOf(sources)), 'Claude Code, Codex and Antigravity');
+});
+
+test('a date from another year names its year', () => {
+  const now2027 = Date.parse('2027-01-03T12:00:00Z');
+  assert.equal(ago(Date.parse('2026-12-20T12:00:00Z'), now2027), new Date(Date.parse('2026-12-20T12:00:00Z')).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short', year: 'numeric' }));
+  assert.equal(ago(now - 20 * 864e5, now), new Date(now - 20 * 864e5).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' }));
 });
 
 test('day groups', () => {
