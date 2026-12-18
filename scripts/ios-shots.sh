@@ -339,9 +339,12 @@ tasks.extend([
     mk("canary-ask-multi", "Canary: multi option", "ask", 20004),
     mk("canary-ask-input", "Canary: written answer", "ask", 20005),
     mk("canary-ask-explain", "Canary: explain option", "ask", 20006),
-    mk("canary-done-next", "Canary: done next step", "done", 20007),
-    mk("canary-media-out", "Canary: media preview", "done", 20008),
-    mk("canary-handover", "Canary: model handover", "done", 20009),
+    mk("canary-ask-fields", "Canary: form fields", "ask", 20007),
+    mk("canary-ask-commands", "Canary: run command", "ask", 20008),
+    mk("canary-decisions-stack", "Canary: decision stack", "ask", 20009),
+    mk("canary-done-next", "Canary: done next step", "done", 20010),
+    mk("canary-media-out", "Canary: media preview", "done", 20011),
+    mk("canary-handover", "Canary: model handover", "done", 20012),
 ])
 json.dump(tasks, open(tasks_path, 'w'))
 def write_ev(tid, rows):
@@ -372,6 +375,21 @@ write_ev("canary-ask-input", [
 write_ev("canary-ask-explain", [
     {"id": "ce1", "at": now - 60000, "kind": "user", "by": "person", "text": "Which plan?"},
     {"id": "ce2", "at": now - 20000, "kind": "ask", "question": "Canary: which plan?", "options": [{"label": "Plan A", "reply": "Plan A"}, {"label": "Plan B", "reply": "Plan B"}], "qa": [{"id": "q1", "q": "What is Plan A?", "option": 0, "at": now - 15000, "a": "Plan A includes EXPLAIN-OK-62."}], "links": [], "commands": []},
+])
+write_ev("canary-ask-fields", [
+    {"id": "cf1", "at": now - 60000, "kind": "user", "by": "person", "text": "Fill the form."},
+    {"id": "cf2", "at": now - 20000, "kind": "ask", "question": "Canary: fill the form", "fields": [{"label": "Workspace", "placeholder": "Name"}, {"label": "Code", "placeholder": "1234", "kind": "code"}], "options": [], "links": [], "commands": []},
+])
+write_ev("canary-ask-commands", [
+    {"id": "cc1", "at": now - 60000, "kind": "user", "by": "person", "text": "Run the check."},
+    {"id": "cc2", "at": now - 20000, "kind": "ask", "question": "Canary: run the check", "options": [], "links": [], "commands": [{"label": "Echo canary", "command": "echo CMD-OK-8412", "cwd": "/tmp"}]},
+])
+write_ev("canary-decisions-stack", [
+    {"id": "cst1", "at": now - 60000, "kind": "user", "by": "person", "text": "Prepare the decision stack."},
+    {"id": "cst2", "at": now - 20000, "kind": "stack", "title": "Canary stack", "cards": [
+        {"id": "pr-1", "rev": 1, "state": "open", "question": "Merge PR #1?", "explain": "Small docs fix.", "options": [{"label": "Merge", "reply": "MERGE-PR-1"}, {"label": "Hold", "reply": "HOLD-PR-1"}]},
+        {"id": "pr-2", "rev": 1, "state": "open", "question": "Merge PR #2?", "explain": "Small test fix.", "options": [{"label": "Merge", "reply": "MERGE-PR-2"}, {"label": "Hold", "reply": "HOLD-PR-2"}]},
+    ]},
 ])
 write_ev("canary-done-next", [
     {"id": "cn1", "at": now - 60000, "kind": "user", "by": "person", "text": "Give me a next step."},
