@@ -1008,7 +1008,9 @@ struct TaskChat: View {
                         let x = Double(i)
                         let a: Double = abs(sin(x * 0.37))
                         let b: Double = 0.5 + 0.5 * abs(cos(x * 0.11))
-                        voice.push(Float(0.15 + 0.7 * a * b))
+                        // Typed in steps: the one expression timed out the type checker on a busy CI runner.
+                        let level: Double = 0.15 + 0.7 * a * b
+                        voice.push(Float(level))
                     }
                     dictation.state = .recording
                     dictation.level = 0.5
