@@ -672,6 +672,9 @@ export function HireBot({
                             })}
                           </div>
                         </div>
+                        <IconRow as="div" wrap className="bento-lv-hint" icon={<I.info />}>
+                          {tr("Your Bots can spend money. Give them a budget and they can use payment methods if you have set them in your password manager.")}
+                        </IconRow>
                       </div>
                     )}
                   </HireDetailLayer>
