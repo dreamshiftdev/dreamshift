@@ -1516,6 +1516,8 @@ export function App() {
   // Where a Local browser tab's page went after it opened (a link, the address bar; the desktop app's webview), per Preview
   // tab, so the tab is named by the page it shows now (tabOf).
   const [previewWhere, setPreviewWhere] = useState<Record<string, string>>({});
+  // Which Local browser tabs are loading right now, so their tab icon shimmers instead of looking frozen.
+  const [previewLoading, setPreviewLoading] = useState<Record<string, boolean>>({});
   const setPreviewList = useCallback((key: string, on: boolean) => setPreviewLists((m) => (!!m[key] === on ? m : { ...m, [key]: on })), []);
   /** A task's preview opens a page or closes. `tab`: which Local browser tab (a task can have several, each with its own
    *  page). Opening without a tab creates a new one, even when the link is already open. */
@@ -8304,7 +8306,12 @@ export function App() {
     const several = panelVisible.filter((x) => !x.startsWith("file:") && toolOf(x) === tool).length > 1;
     const numbered = n > 1 ? tr("{tool} {n}", { tool: tr(look.label), n: String(n) }) : tr(look.label);
     const label = page || (several ? (file ? baseName(file) : numbered) : tr(look.label));
-    const icon = shown ? (localBrowserKind(shown.url) === "file" ? <I.artifact /> : <I.globe />) : look.icon;
+    const tabLoading = Boolean(shown && key && !previewLists[key] && previewLoading[key]);
+    const icon = tabLoading
+      ? <Skeleton shape="circle" className="rp-tab-skel" />
+      : shown
+        ? (localBrowserKind(shown.url) === "file" ? <I.artifact /> : <I.globe />)
+        : look.icon;
     return { id, label, icon, title: shown ? `${localBrowserName(shown)} · ${shown.url}` : file || (n > 1 ? label : undefined) };
   };
   const counts = changeCounts && changeCounts.files ? (
@@ -9620,6 +9627,7 @@ export function App() {
               preview={link}
               onList={() => setPreviewList(key, true)}
               onWhere={(url) => setPreviewWhere((m) => (m[key] === url ? m : { ...m, [key]: url }))}
+              onLoading={(on) => setPreviewLoading((m) => (!!m[key] === on ? m : { ...m, [key]: on }))}
               onClose={() => setPreviewFor(id, null, tab)}
               onFail={(failed) => {
                 if (failed) deadPreviews.current.add(key);

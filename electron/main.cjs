@@ -1351,7 +1351,9 @@ function ensureMesh() {
       void fetchHostKeys();
       if (!meshHooked) {
         meshHooked = true;
-        session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['http://127.0.0.1/*', 'ws://127.0.0.1/*'] }, (d, cb) =>
+        const originHost = new globalThis.URL(ORIGIN).hostname;
+        const proxyUrls = [...new Set(['127.0.0.1', originHost])].flatMap((h) => [`http://${h}/*`, `ws://${h}/*`]);
+        session.defaultSession.webRequest.onBeforeSendHeaders({ urls: proxyUrls }, (d, cb) =>
           cb({ requestHeaders: chromeRelay.withRelay(mesh.withSecret(d.requestHeaders, d.url, ORIGIN, meshNode?.secret), d.url, ORIGIN, relayPort) }),
         );
         // The preview's webview shows share links at their own origin on the proxy (`<id>.share.localhost:<port>`): the
