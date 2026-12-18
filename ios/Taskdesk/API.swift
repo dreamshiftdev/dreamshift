@@ -1677,6 +1677,34 @@ struct API {
         return (data, http)
     }
 
+    /// `localBrowserFile` for a part of a file (a video's or sound's `Range` request): the answer is handed on piece by
+    /// piece (`WebStream`), so playback starts with the first bytes instead of after the whole part has downloaded.
+    func localBrowserStream(_ path: String, headers: [String: String]) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
+        try await ready()
+        guard var r = request(path) else { throw APIError.notPaired }
+        r = fresh(r)
+        r.timeoutInterval = 30
+        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+        let (bytes, resp) = try await API.session.bytes(for: r, delegate: NoRedirects.shared)
+        guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (bytes, http)
+    }
+
+    /// `shareFile` for a part of a file (see `localBrowserStream`); GET only.
+    func shareStream(_ path: String, headers: [String: String]) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
+        guard path.hasPrefix("/s/") else { throw URLError(.unsupportedURL) }
+        try await ready()
+        guard var r = request(path, method: "GET") else { throw APIError.notPaired }
+        r = fresh(r)
+        r.timeoutInterval = 30
+        r.httpShouldHandleCookies = false
+        r.cachePolicy = .reloadIgnoringLocalCacheData
+        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+        let (bytes, resp) = try await API.session.bytes(for: r, delegate: NoRedirects.shared)
+        guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (bytes, http)
+    }
+
     /// A request of a shared page (`/s/<id>/…`, server/meshshare.ts) for the preview's web view (ShareScheme): through
     /// the app's own connection like `previewFile`, with the page's method and body. Only `/s/…` paths; the phone's own
     /// cookie store stays out of it (ShareScheme keeps each share's cookies itself), redirects are not followed.

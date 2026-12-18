@@ -945,6 +945,57 @@ private struct PreviewWebView: UIViewRepresentable {
     func updateUIView(_ v: WKWebView, context: Context) {}
 }
 
+// MARK: - Video and sound in the preview
+
+/// A video or sound in the web view asks for its file in parts (`Range: bytes=…`; the first request is often
+/// `bytes=0-`, the whole file). The scheme handlers used to download a part completely before answering, so playback
+/// started only after the whole file had come through the phone's connection and a seek waited for the next full
+/// download: stutter and stalls, while the same page plays on the desktop app. A part with a known length now goes on
+/// to the web view as it arrives. Anything else (pages, pictures, compressed text, redirects, errors) is read whole as
+/// before. Tested in `WebStreamTests`.
+enum WebStream {
+    /// Whether the request names a part of the file (`Range`, in any case).
+    nonisolated static func asksForPart(_ headers: [String: String]) -> Bool {
+        headers.keys.contains { $0.lowercased() == "range" }
+    }
+
+    /// The answer for the web view when `r` can go on piece by piece (a 2xx answer, not compressed, with its length:
+    /// URLSession unpacks a compressed body, so only an uncompressed one keeps the length the server named); else nil.
+    nonisolated static func response(_ r: HTTPURLResponse, url: URL) -> HTTPURLResponse? {
+        var f: [String: String] = [:]
+        for (k, v) in r.allHeaderFields { if let k = k as? String, let v = v as? String { f[k.lowercased()] = v } }
+        guard (200 ..< 300).contains(r.statusCode), f["content-encoding"] == nil, let n = f["content-length"], Int(n) != nil else { return nil }
+        f["transfer-encoding"] = nil
+        f["set-cookie"] = nil
+        return HTTPURLResponse(url: url, statusCode: r.statusCode, httpVersion: "HTTP/1.1", headerFields: f)
+    }
+
+    /// Hands the body on in pieces of 64 KB and finishes the task; stops quietly when the web view has stopped it.
+    @MainActor static func pour(_ bytes: URLSession.AsyncBytes, to t: WKURLSchemeTask) async throws {
+        var piece = Data()
+        piece.reserveCapacity(65_536)
+        for try await b in bytes {
+            if Task.isCancelled { return }
+            piece.append(b)
+            if piece.count >= 65_536 {
+                t.didReceive(piece)
+                piece = Data()
+                piece.reserveCapacity(65_536)
+            }
+        }
+        if Task.isCancelled { return }
+        if !piece.isEmpty { t.didReceive(piece) }
+        t.didFinish()
+    }
+
+    /// The whole body, for an answer that cannot go on in pieces.
+    static func collect(_ bytes: URLSession.AsyncBytes) async throws -> Data {
+        var data = Data()
+        for try await b in bytes { data.append(b) }
+        return data
+    }
+}
+
 // MARK: - A task's files through the app's connection
 
 /// `taskdesk-preview://task/preview/<token>/…`: each request of the web view (the page, its pictures, scripts, styles,
@@ -998,7 +1049,24 @@ private struct PreviewWebView: UIViewRepresentable {
         running[id] = Task { @MainActor [weak self] in
             defer { self?.running[id] = nil }
             do {
-                var (data, resp) = try await api.localBrowserFile(path, headers: headers)
+                var data: Data
+                let resp: HTTPURLResponse
+                if WebStream.asksForPart(headers) {
+                    // A part of a file (a video or sound asks in parts): handed on as it arrives.
+                    let (bytes, r) = try await api.localBrowserStream(path, headers: headers)
+                    guard !Task.isCancelled else { return }
+                    if let out = WebStream.response(r, url: url) {
+                        t.didReceive(out)
+                        try await WebStream.pour(bytes, to: t)
+                        return
+                    }
+                    data = try await WebStream.collect(bytes)
+                    resp = r
+                } else {
+                    let got = try await api.localBrowserFile(path, headers: headers)
+                    data = got.0
+                    resp = got.1
+                }
                 guard !Task.isCancelled else { return }
                 var fields: [String: String] = [:]
                 for (k, v) in resp.allHeaderFields { if let k = k as? String, let v = v as? String { fields[k.lowercased()] = v } }
@@ -1146,7 +1214,25 @@ private struct PreviewWebView: UIViewRepresentable {
         running[key] = Task { @MainActor [weak self] in
             defer { self?.running[key] = nil }
             do {
-                var (data, resp) = try await api.shareFile(path, method: method, body: body, headers: headers)
+                var data: Data
+                let resp: HTTPURLResponse
+                if method == "GET", WebStream.asksForPart(headers) {
+                    // A part of a file (a video or sound asks in parts): handed on as it arrives.
+                    let (bytes, r) = try await api.shareStream(path, headers: headers)
+                    guard !Task.isCancelled else { return }
+                    self?.keep(r.value(forHTTPHeaderField: "Set-Cookie"), id, url)
+                    if let out = WebStream.response(r, url: url) {
+                        t.didReceive(out)
+                        try await WebStream.pour(bytes, to: t)
+                        return
+                    }
+                    data = try await WebStream.collect(bytes)
+                    resp = r
+                } else {
+                    let got = try await api.shareFile(path, method: method, body: body, headers: headers)
+                    data = got.0
+                    resp = got.1
+                }
                 guard !Task.isCancelled else { return }
                 self?.keep(resp.value(forHTTPHeaderField: "Set-Cookie"), id, url)
                 var fields: [String: String] = [:]
