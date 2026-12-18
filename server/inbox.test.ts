@@ -430,6 +430,27 @@ test('a line break in a subject or a sender name (an encoded mail header can car
   assert.deepEqual([full.subject, full.people, full.messages[0].from, full.messages[0].text], ['a b', ['c d'], 'c d', 'one\ntwo'], 'the text of a message keeps its lines');
 });
 
+test('an Inbox manager over its AI usage limit starts no new round; the mail stays queued', async () => {
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'limit@example.com', connector: 'google-work' })).body.source;
+  await api('POST', `/api/inbox/sources/${src.id}/study`, {});
+  const mgr = inbox.readInbox(null).manager!;
+  await until('the manager is idle', () => !getTask(mgr)?.busy, 10_000);
+  await api('POST', '/api/inbox/auto', { on: false });
+  assert.equal((await api('POST', `/api/tasks/${mgr}/bot`, { aiLimit: { mode: 'spend', usd: 1 } })).status, 200);
+  // It already spent $15 this month on a pay-per-use key.
+  const now = Date.now();
+  fs.mkdirSync(path.join(dir, 'data', 'usage'), { recursive: true });
+  fs.appendFileSync(path.join(dir, 'data', 'usage', `${new Date(now).toISOString().slice(0, 10)}.jsonl`), JSON.stringify({ t: now - 60_000, task: mgr, k: 'task', m: 'anthropic/claude-opus-4-1', metered: true, i: 2_000_000, o: 200_000, cr: 0, cw: 0 }) + '\n');
+  const th = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'limit1', subject: 'Invoice', people: ['Eve'], messages: [{ id: 'x1', from: 'Eve', at: now, text: 'Please pay' }] }, agentCtx)).body;
+  await api('POST', '/api/inbox/auto', { on: true });
+  try {
+    assert.deepEqual(await manager.managerRound(null), [], 'no round while the limit is reached');
+    assert.ok(rules.managerQueue(inbox.readInbox(null), Date.now(), Infinity).some((x) => x.id === th.id));
+  } finally {
+    await api('POST', '/api/inbox/auto', { on: false });
+  }
+});
+
 test('sorting rules: the person and their agents write them, every agent reads them, the Inbox manager sorts automatic mail too, done archives in Gmail', async () => {
   assert.equal((await api('POST', '/api/inbox/rules', { rules: 'Archive: everything' }, agentCtx)).status, 200, 'an agent changes them too');
   const set = await api('POST', '/api/inbox/rules', { rules: '## Archive\n- Newsletters and sign-in codes' });

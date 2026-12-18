@@ -22,7 +22,7 @@ import path from 'node:path';
 import { autoOf, endBatch, managerTaskId, readInbox, setManagerTask, startBatch, type InboxThread } from './inbox.ts';
 import { channelName, cheapModelOf, managerQueue, type AutoDraft } from '../web/inbox-rules.ts';
 import { createTask, getTask, updateTask, type Task } from './store.ts';
-import { send, stop } from './runner.ts';
+import { botAiLimitReached, send, stop } from './runner.ts';
 import { getPerson } from './people.ts';
 import { personHome } from './authz.ts';
 import { getProvider, listProviders, providerModels, tierModelsFor } from './providers.ts';
@@ -118,6 +118,7 @@ export async function managerRound(person: string | null, now = Date.now()): Pro
     if (!queue.length) return [];
     const task = await ensureManager(person);
     if (busy(task)) return [];
+    if (task.bot?.aiLimit && botAiLimitReached(task, now)) return [];
     const ids = queue.map((t) => t.id);
     startBatch(person, ids, now);
     const src = new Map(readInbox(person).sources.map((s) => [s.id, s.channel]));
