@@ -124,7 +124,8 @@ struct TaskChat: View {
     /// New rows come in above the card, so the chat then holds its bottom still, not its top (ChatFollow).
     @State private var readingCard = false
     /// Where the open card starts in the chat's content (not on screen): it changes only when something above it
-    /// changes, never by scrolling (ChatFollow holds the card still with it).
+    /// changes, never by scrolling (ChatFollow holds the card still with it). Kept in ChatLayout; state only while
+    /// ChatFollow uses it (`syncCardPlace`).
     @State private var cardPlace: ChatFollow.CardPlace?
     /// Any part of the card is in the visible chat (above the reply box). Kept as a yes/no, not the card's position:
     /// a position changes on every frame while the chat scrolls, and each change built the whole chat again (lag).
@@ -539,7 +540,11 @@ struct TaskChat: View {
                         // The agent's text while it writes (the push stream's `delta`): where its message will be. Only the
                         // bubble observes it; it follows the text to the end while the person is at the newest part.
                         StreamingBubble(live: model.live) {
-                            if layout.atNewest(card: !dockIds.isEmpty) { proxy.scrollTo("bottom", anchor: .bottom) }
+                            // iOS 18: the bottom anchor for size changes (ChatFollow) already keeps the end in view while the
+                            // person is at it; a scroll on each growth of the text was one more layout per update.
+                            if #unavailable(iOS 18) {
+                                if layout.atNewest(card: !dockIds.isEmpty) { proxy.scrollTo("bottom", anchor: .bottom) }
+                            }
                         }
                         if isWorking && !hasPrioritizeNotice { workingLine }
                         if let t = task, t.pending == "limit", t.status == "input" { limitRow(login: t.limitLogin == true, noModel: t.limitNoModel == true, failed: t.limitFailed, removed: t.limitRemoved) }
@@ -557,7 +562,8 @@ struct TaskChat: View {
                             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { layout.dockHeight = $0 }
                             .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { layout.cardTop = $0; updateCardInSight() }
                                 .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .named(ChatFollow.content)).minY }) { y in
-                                    if let id = openCardId { cardPlace = .init(id: id, y: y) }
+                                    if let id = openCardId { layout.cardPlace = .init(id: id, y: y) }
+                                    syncCardPlace()
                                 }
                         } else if !dockIds.isEmpty {
                             dockContent
@@ -567,7 +573,8 @@ struct TaskChat: View {
                                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { layout.dockHeight = $0 }
                                 .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { layout.cardTop = $0; updateCardInSight() }
                                 .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .named(ChatFollow.content)).minY }) { y in
-                                    if let id = openCardId { cardPlace = .init(id: id, y: y) }
+                                    if let id = openCardId { layout.cardPlace = .init(id: id, y: y) }
+                                    syncCardPlace()
                                 }
                         }
                         // Where the chat ends: whether the person is at the newest part (auto-scroll only then).
@@ -1324,6 +1331,16 @@ struct TaskChat: View {
         if cardInSight != v { cardInSight = v }
         let r = !dockIds.isEmpty && ChatScroll.readingCard(cardTop: layout.cardTop, sightLine: layout.sightLine)
         if readingCard != r { readingCard = r }
+        syncCardPlace()
+    }
+
+    /// The open card's place reaches ChatFollow (state) only while it acts on it: the person reads the card, scrolled up
+    /// from the end (ChatScroll.cardShift). Else it stays in ChatLayout: as state, every change above the card (the
+    /// agent's text growing while it writes) built the whole chat again. Going into state starts from nil, so the
+    /// first place gives no shift; leaving goes back to nil.
+    private func syncCardPlace() {
+        let next = readingCard && !atEnd ? layout.cardPlace : nil
+        if cardPlace != next { cardPlace = next }
     }
 
     /// The person reached or left the very bottom of the chat (ChatScroll.atBottom).
@@ -1331,6 +1348,7 @@ struct TaskChat: View {
         layout.atEnd = v
         guard atEnd != v else { return }
         atEnd = v
+        syncCardPlace()
         rowsAtLeave = v ? nil : rows.count
         seenAtLeave = v ? nil : events.count
         // Back at the newest part for a moment (not only passing through on a fling): the earlier pages go again.
@@ -1375,10 +1393,12 @@ struct TaskChat: View {
         // A new card is laid out first (its height decides where to go). Only a card that just opened shows from its
         // top: a tall card already open sent the chat back up to its top on every new row, the agent stopping or the
         // person's own send, far away from the bottom the person was reading (as on the web and Android).
+        // While the person types, without animation: an animated scroll runs on the main thread frame by frame.
+        let motion: Animation? = model.composing ? nil : .default
         if !new.dock.isEmpty, new.dock != old.dock {
-            DispatchQueue.main.async { withAnimation { scrollToNewest(proxy) }; settleAtEnd() }
+            DispatchQueue.main.async { withAnimation(motion) { scrollToNewest(proxy) }; settleAtEnd() }
         } else {
-            withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+            withAnimation(motion) { proxy.scrollTo("bottom", anchor: .bottom) }
         }
     }
 

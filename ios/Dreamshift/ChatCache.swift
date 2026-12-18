@@ -56,9 +56,15 @@ enum ChatCache {
         return list
     }
 
-    static func set(_ id: String, _ events: [ChatEvent], updatedAt: Double? = nil) {
+    /// The copy in memory, if there is one (no disk read; the open chat compares with it off the main thread).
+    static func peek(_ id: String) -> [ChatEvent]? { memory[id] }
+
+    /// Keeps the chat. `changed`: the caller compared already (ChatModel.load, off the main thread): true keeps it
+    /// without comparing again, false only notes `updatedAt`; nil compares here.
+    static func set(_ id: String, _ events: [ChatEvent], updatedAt: Double? = nil, changed: Bool? = nil) {
         if let updatedAt { loadedAt[id] = updatedAt }
-        guard memory[id] != events else { return }
+        if changed == false { return }
+        if changed == nil, memory[id] == events { return }
         remember(id, events)
         let url = file(id), folder = dir
         disk.async {

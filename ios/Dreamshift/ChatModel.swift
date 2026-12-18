@@ -78,6 +78,31 @@ struct ChatDerived: Equatable {
     var openCardId: String? { focusedAsk?.id ?? dockStack?.id ?? dockProposal?.id ?? dockDone?.id }
 }
 
+/// What the one pass (`ChatModel.compute`) reads besides the events: copies of the model's and the Store's values, so
+/// it can run off the main actor (a load's answer is worked out there, `ChatModel.load`).
+struct ChatInput: Equatable {
+    var task: TaskItem?
+    var me: String?
+    var multiplayer = false
+    var people: [String: PersonItem] = [:]
+    var chatSteps: String?
+    var closed: [String: String] = [:]
+    var pending: [String: [String: Stacks.PendingPick]] = [:]
+    var replied: Set<String> = []
+    var outbox: [ChatOutgoing] = []
+    var voice: [VoiceOutbox.Item] = []
+}
+
+/// What the work off the main actor found out about a load's events (`ChatModel.load`).
+private struct ChatWorked {
+    var changed = false
+    /// The chat cache already has these events (no write).
+    var cacheSame = false
+    var d = ChatDerived()
+    var dChanged = false
+    var cache: ChatModel.QuotableCache = [:]
+}
+
 /// One open chat: its events, the poll, and what is worked out from them (`d`). Owned by the chat screen through
 /// @StateObject, so it is made once per open task (not on every build of the screen) and the poll is one loop.
 @MainActor
@@ -90,7 +115,7 @@ final class ChatModel: ObservableObject {
     @Published var error: String?
     /// The chat could not load yet (no events from the server or the cache): an error with Try again (#1322).
     @Published private(set) var loadError: String?
-    @Published var outbox: [ChatOutgoing] = [] { didSet { if outbox != oldValue { derive() } } }
+    @Published var outbox: [ChatOutgoing] = [] { didSet { if outbox != oldValue, !applying { derive() } } }
     /// Cards the person replied to on this phone: they leave the dock at once, before Dreamshift confirms.
     @Published var repliedCards: Set<String> = [] { didSet { if repliedCards != oldValue { derive() } } }
     /// Decision stacks closed on this phone while `stack-close` is in flight: they leave the dock at once and roll back on refusal.
@@ -106,8 +131,17 @@ final class ChatModel: ObservableObject {
     @Published var quote: QuoteDrafts.Saved? { didSet { if quote != oldValue { QuoteDrafts.set(taskId, quote) } } }
     @Published private(set) var d = ChatDerived()
     @Published private(set) var seen = ChatStoreView()
-    /// The reply box has the focus (TaskDetailView): the Store's changes then come without animation.
-    var composing = false
+    /// The reply box has the focus (TaskDetailView): the Store's changes then come without animation, the agent's text
+    /// on its way updates less often (`AgentText.slow`), and a changed load waits for a pause in the typing (`hold`).
+    var composing = false {
+        didSet {
+            guard composing != oldValue else { return }
+            live.slow = composing
+            if !composing { applyHeld() }
+        }
+    }
+    /// When the person last typed a key into the reply box (DraftBox.typed). Not published.
+    var lastKeyAt: Date { draftBox.lastKeyAt }
     /// The reply box's text (observed by the reply box only) and its attachments (the composer only).
     let draftBox: DraftBox
     let files: AttachmentDraft
@@ -130,12 +164,34 @@ final class ChatModel: ObservableObject {
     /// The stream said the chat changed while a load was under way: one more load when it ends.
     private var pushedAgain = false
     nonisolated static let chatFallback: TimeInterval = 15
+    /// A changed load while the person types, worked out and waiting for a pause (`hold`); the newest one only.
+    private var held: Loaded?
+    private var holdTask: Task<Void, Never>?
+    /// When a changed load was last shown.
+    private var appliedAt = Date.distantPast
+    /// While typing, a changed load shows at most every `typingGap` and never within `keyQuiet` of the last key.
+    nonisolated static let typingGap: TimeInterval = 2
+    nonisolated static let keyQuiet: TimeInterval = 0.3
+    /// `apply` sets the outbox and `d` itself: the outbox's own `derive` would work the chat out a second time.
+    private var applying = false
+
+    /// A load's answer that changed the chat, worked out off the main actor and ready to show.
+    private struct Loaded {
+        var list: [ChatEvent]
+        var d: ChatDerived
+        var dChanged: Bool
+        var cache: QuotableCache
+        /// What `d` was worked out from: when it is still the same at `apply`, `d` is used as it is.
+        var input: ChatInput
+        var started: Date
+    }
     private var subs: Set<AnyCancellable> = []
     private var storeDirty = false
     private var voiceDirty = false
     /// What the derived values read from the Store, to work them out again only when one of these changed.
     private var deriveKey: DeriveKey?
-    private var quotableCache: [String: (text: String?, ok: Bool)] = [:]
+    typealias QuotableCache = [String: (text: String?, ok: Bool)]
+    private var quotableCache: QuotableCache = [:]
     /// The view's link handling, in a box the OpenURLAction holds (not the model itself).
     private final class LinkBox { var handler: ((URL) -> OpenURLAction.Result)? }
     private let links: LinkBox
@@ -175,7 +231,11 @@ final class ChatModel: ObservableObject {
         #endif
         seen = snapshot()
         deriveKey = key()
-        d = compute()
+        let first = ChatModel.compute(events, input(), quotable: [:])
+        d = first.d
+        quotableCache = first.cache
+        // A chat closed while the person typed left its text box slow (`composing` starts false here).
+        live.slow = false
         // The Store and the voice messages publish *before* they change: read them on the next turn of the main loop,
         // once for all changes made in one go.
         store.objectWillChange.sink { [weak self] _ in self?.storeWillChange() }.store(in: &subs)
@@ -273,8 +333,16 @@ final class ChatModel: ObservableObject {
 
     /// Works the derived values out again (one pass); publishes only when something changed.
     func derive() {
-        let next = Perf.interval("chat derive") { compute() }
-        if next != d { d = next }
+        let next = Perf.interval("chat derive") { ChatModel.compute(events, input(), quotable: quotableCache) }
+        quotableCache = next.cache
+        if next.d != d { d = next.d }
+    }
+
+    /// The values the one pass reads, from the model and the Store now (`outbox`: the outbox as it will be).
+    private func input(outbox: [ChatOutgoing]? = nil) -> ChatInput {
+        ChatInput(task: chatTask, me: store.me?.person, multiplayer: store.multiplayer, people: store.people,
+                  chatSteps: store.me?.chatSteps, closed: closedStacks, pending: pendingPicks, replied: repliedCards,
+                  outbox: outbox ?? self.outbox, voice: VoiceOutbox.shared.items(for: taskId))
     }
 
     /// A queued reply's Cancel: hidden at once. The next load must bring the server's whole chat (not a 304), so a
@@ -283,6 +351,7 @@ final class ChatModel: ObservableObject {
         etag = nil
         // A load already under way carries the old ETag; its answer must not count (or bring the ETag back).
         generation += 1
+        dropHeld()
         withAnimation {
             events.removeAll { $0.id == id }
             derive()
@@ -303,6 +372,7 @@ final class ChatModel: ObservableObject {
         guard let i = events.firstIndex(where: { $0.id == stackId && $0.kind == "stack" }) else { return }
         etag = nil
         generation += 1
+        dropHeld()
         var ev = events[i]
         if let title { ev.title = title }
         if let cards {
@@ -360,6 +430,8 @@ final class ChatModel: ObservableObject {
     func stopPoll() {
         pollTask?.cancel()
         pollTask = nil
+        if let r = held { apply(r) }
+        live.slow = false
         links.handler = nil
         draftBox.live = false
     }
@@ -420,14 +492,20 @@ final class ChatModel: ObservableObject {
             loadedFolded = wantFolded
             // A newer load started meanwhile: its answer counts, not this older one.
             guard gen == generation else { return false }
-            // Only bump `loadedAt` once a load actually succeeded; a failed/superseded load must never silence the fallback poll.
-            loadedAt = Date()
-            if etag != got.etag { etag = got.etag }
             guard var list = got.events else {
+                // Only bump `loadedAt` once a load actually succeeded; a failed/superseded load must never silence the fallback poll.
+                loadedAt = Date()
+                if etag != got.etag { etag = got.etag }
                 // Unchanged (304): nothing to decode or build again. A reply or voice message sent meanwhile may already be in it.
                 settleOutbox()
                 VoiceOutbox.shared.settle(taskId: taskId, events: events)
-                live.settle(events, loadStarted: started)
+                if held != nil {
+                    // The chat waiting to show (`hold`) is the server's chat now too: it counts as loaded now (the text
+                    // on its way gives its place to it when it shows).
+                    held?.started = started
+                } else {
+                    live.settle(events, loadStarted: started)
+                }
                 if error != nil { error = nil }
                 if loadError != nil { loadError = nil }
                 return true
@@ -447,20 +525,51 @@ final class ChatModel: ObservableObject {
                 }
                 if nextPending != pendingPicks { pendingPicks = nextPending }
             }
-            // Fades in only when there was nothing on screen; over a saved copy the chat changes in place.
-            let fade = !loaded && events.isEmpty
-            let changed = list != events
-            withAnimation(fade ? .easeOut(duration: 0.2) : nil) {
-                if changed { events = list }
-                if !loaded { loaded = true }
-                settleOutbox()
-                if changed { derive() }
-                // The text on its way gives its place to its message in this same update (no flash, no jump).
-                live.settle(list, loadStarted: started)
+            // Whether the chat changed, and what it shows then, are worked out off the main actor (a long chat is
+            // thousands of events: the compare and the one pass took the main thread from the keys the person types).
+            let fresh = list
+            let prior = events
+            let kept = ChatCache.peek(taskId)
+            let base = input(outbox: Self.settled(outbox, events: fresh))
+            let quotable = quotableCache
+            let before = d
+            let work = await Task.detached(priority: .userInitiated) { () -> ChatWorked in
+                var w = ChatWorked()
+                w.cacheSame = kept.map { $0 == fresh } ?? false
+                guard fresh != prior else { return w }
+                let next = Perf.interval("chat derive") { ChatModel.compute(fresh, base, quotable: quotable) }
+                w.changed = true
+                w.d = next.d
+                w.dChanged = next.d != before
+                w.cache = next.cache
+                return w
+            }.value
+            // A newer load or a local change (Cancel of a queued reply) came meanwhile: this answer no longer counts.
+            guard gen == generation else { return false }
+            loadedAt = Date()
+            if etag != got.etag { etag = got.etag }
+            if work.changed {
+                let r = Loaded(list: fresh, d: work.d, dChanged: work.dChanged, cache: work.cache, input: base, started: started)
+                // While the person types, a changed chat waits for a pause (the newest one only); their own message
+                // shows at once anyway (the outbox), and a load that brings it is not held.
+                if loaded, composing, outbox.isEmpty,
+                   case let wait = Self.holdFor(now: Date(), appliedAt: appliedAt, lastKeyAt: lastKeyAt), wait > 0 {
+                    hold(r, wait)
+                } else {
+                    apply(r)
+                }
+            } else {
+                // The server's chat is the one on screen: a chat waiting to show is older.
+                dropHeld()
+                withAnimation(!loaded && events.isEmpty ? .easeOut(duration: 0.2) : nil) {
+                    if !loaded { loaded = true }
+                    settleOutbox()
+                    live.settle(fresh, loadStarted: started)
+                }
+                VoiceOutbox.shared.settle(taskId: taskId, events: fresh)
             }
-            VoiceOutbox.shared.settle(taskId: taskId, events: list)
             // A server switch or Disconnect (ChatCache.clear) ran meanwhile: the old server's chat is not cached again.
-            if ChatCache.current(cacheRound) { ChatCache.set(taskId, list, updatedAt: store.task(taskId)?.updatedAt) }
+            if ChatCache.current(cacheRound) { ChatCache.set(taskId, fresh, updatedAt: store.task(taskId)?.updatedAt, changed: !work.cacheSame) }
             if error != nil { error = nil }
             if loadError != nil { loadError = nil }
             return true
@@ -482,29 +591,103 @@ final class ChatModel: ObservableObject {
 
     /// A sent reply leaves the outbox when the chat from Dreamshift shows it.
     private func settleOutbox() {
-        guard !outbox.isEmpty else { return }
+        let next = Self.settled(outbox, events: events)
+        // Only when one goes: a write to the state builds the chat again, also when nothing changed.
+        if next.count != outbox.count { outbox = next }
+    }
+
+    /// The outbox without the replies `events` show (pure).
+    nonisolated static func settled(_ outbox: [ChatOutgoing], events: [ChatEvent]) -> [ChatOutgoing] {
+        guard !outbox.isEmpty else { return outbox }
         let n = events.filter { $0.kind == "user" && $0.by != "orchestrator" && $0.by != "system" }.count
         let texts = Set(events.filter { $0.kind == "user" }.compactMap { $0.text?.trimmingCharacters(in: .whitespacesAndNewlines) })
         let gone = { (o: ChatOutgoing) in texts.contains(o.event.text ?? "") || (o.accepted && n > o.before) }
-        // Only when one goes: a write to the state builds the chat again, also when nothing changed.
-        if outbox.contains(where: gone) { outbox.removeAll(where: gone) }
+        return outbox.contains(where: gone) ? outbox.filter { !gone($0) } : outbox
+    }
+
+    // MARK: While the person types
+
+    /// How long a changed load waits while the person types: until `typingGap` after the last change shown and
+    /// `keyQuiet` after the last key (0: it shows now). Pure, tested.
+    nonisolated static func holdFor(now: Date, appliedAt: Date, lastKeyAt: Date) -> TimeInterval {
+        max(0, appliedAt.addingTimeInterval(typingGap).timeIntervalSince(now), lastKeyAt.addingTimeInterval(keyQuiet).timeIntervalSince(now))
+    }
+
+    /// Keeps a changed load until the typing allows it (`applyHeld`); a newer one replaces it.
+    private func hold(_ r: Loaded, _ wait: TimeInterval) {
+        held = r
+        holdTask?.cancel()
+        holdTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self else { return }
+            self.applyHeld()
+        }
+    }
+
+    /// The held load shows now when the typing allows it (or the reply box lost the focus); else it waits on.
+    private func applyHeld() {
+        guard let r = held else { return }
+        if composing, outbox.isEmpty {
+            let wait = Self.holdFor(now: Date(), appliedAt: appliedAt, lastKeyAt: lastKeyAt)
+            if wait > 0 { hold(r, wait); return }
+        }
+        apply(r)
+    }
+
+    private func dropHeld() {
+        held = nil
+        holdTask?.cancel()
+        holdTask = nil
+    }
+
+    /// Shows a changed load: its events, the outbox without what they show, and `d` as worked out off the main actor
+    /// (worked out here again only when what it read changed meanwhile).
+    private func apply(_ r: Loaded) {
+        dropHeld()
+        appliedAt = Date()
+        let settled = Self.settled(outbox, events: r.list)
+        let same = r.input == input(outbox: settled)
+        // Fades in only when there was nothing on screen; over a saved copy the chat changes in place.
+        let fade = !loaded && events.isEmpty
+        withAnimation(fade ? .easeOut(duration: 0.2) : nil) {
+            events = r.list
+            if !loaded { loaded = true }
+            if settled.count != outbox.count {
+                applying = true
+                outbox = settled
+                applying = false
+            }
+            if same {
+                quotableCache = r.cache
+                if r.dChanged { d = r.d }
+            } else {
+                derive()
+            }
+            // The text on its way gives its place to its message in this same update (no flash, no jump).
+            live.settle(r.list, loadStarted: r.started)
+        }
+        VoiceOutbox.shared.settle(taskId: taskId, events: r.list)
     }
 
     // MARK: The one pass
 
     nonisolated static let localPrefix = "local-"
 
-    /// Everything in `ChatDerived`, the same rules as before (web/dock.ts for the dock and the answers).
-    private func compute() -> ChatDerived {
-        let events = Stacks.applyingPendingPicks(Stacks.applyingClosed(self.events, closed: closedStacks), pending: pendingPicks)
-        let me = store.me?.person
-        let multiplayer = store.multiplayer
-        let task = chatTask
+    /// Everything in `ChatDerived`, the same rules as before (web/dock.ts for the dock and the answers). Pure: it reads
+    /// only its arguments (copies), so `load` runs it off the main actor. `quotable`: the last pass's excerpt checks
+    /// by message (returned with the new ones).
+    nonisolated static func compute(_ shown: [ChatEvent], _ input: ChatInput, quotable quotableCache: QuotableCache) -> (d: ChatDerived, cache: QuotableCache) {
+        let events = Stacks.applyingPendingPicks(Stacks.applyingClosed(shown, closed: input.closed), pending: input.pending)
+        let me = input.me
+        let multiplayer = input.multiplayer
+        let task = input.task
+        let outbox = input.outbox
+        let personName = { (id: String?) in Store.personName(id, people: input.people) }
         var out = ChatDerived()
 
         // This task's voice messages that the chat from Dreamshift does not show yet.
         let shownVoice = Set(events.compactMap { $0.voice?.id })
-        let myVoice = VoiceOutbox.shared.items(for: taskId).filter { $0.voiceId.map { !shownVoice.contains($0) } ?? true }
+        let myVoice = input.voice.filter { $0.voiceId.map { !shownVoice.contains($0) } ?? true }
         out.myVoice = myVoice
         out.voiceItems = Dictionary(myVoice.map { ($0.event.id, $0) }, uniquingKeysWith: { a, _ in a })
 
@@ -516,7 +699,7 @@ final class ChatModel: ObservableObject {
         }
         // A Bot takeover offer shows only to the person it is offered to (Takeover.shown); every other card to everyone.
         let shownToMe = { (e: ChatEvent) in e.proposal == nil || Takeover.shown(e.proposal, me: me) }
-        let replied = repliedCards
+        let replied = input.replied
         let openAsks = events.filter { $0.kind == "ask" && $0.answered != true && !replied.contains($0.id) && !voiceAnswered.contains($0.id) && shownToMe($0) }
         out.noOpenAsks = openAsks.isEmpty
 
@@ -659,14 +842,14 @@ final class ChatModel: ObservableObject {
             for e in events {
                 if e.kind == "ask", e.answered == true, e.byOrchestrator != true { waitingIds.append(e.id) }
                 else if e.kind == "user", e.by == "person", !waitingIds.isEmpty {
-                    if let p = e.person, p != me, let n = store.personName(p) { for id in waitingIds { by[id] = n } }
+                    if let p = e.person, p != me, let n = personName(p) { for id in waitingIds { by[id] = n } }
                     waitingIds = []
                 }
             }
             out.answeredBy = by
             var authors: [String: String] = [:]
             for e in events where e.kind == "user" && e.by == "person" {
-                if let p = e.person, p != me, let n = store.personName(p) { authors[e.id] = n }
+                if let p = e.person, p != me, let n = personName(p) { authors[e.id] = n }
             }
             out.authors = authors
         }
@@ -683,10 +866,9 @@ final class ChatModel: ObservableObject {
             cache[e.id] = (e.text, ok)
             if ok { quotable.insert(e.id) }
         }
-        quotableCache = cache
         out.quotable = quotable
         // The person's "Steps in the chat" (TurnFold.swift): finished turns fold into one line, or steps leave the chat.
-        let stepsMode = ChatSteps(rawValue: store.me?.chatSteps ?? "") ?? .fold
+        let stepsMode = ChatSteps(rawValue: input.chatSteps ?? "") ?? .fold
         let isLive = Self.live(task)
         let foldedRows = TurnFold.rows(rows, mode: stepsMode, live: isLive, liveSince: task?.turnStartedAt)
         out.rows = foldedRows
@@ -696,8 +878,8 @@ final class ChatModel: ObservableObject {
         out.lastIsAssistant = events.last(where: { ($0.kind == "user" && $0.by != "orchestrator" && $0.by != "system") || ["ask", "done", "assistant"].contains($0.kind) })?.kind == "assistant"
         out.turnStarting = events.last(where: { ["user", "assistant", "ask", "done", "tool"].contains($0.kind) }).map { $0.kind == "user" } ?? true
         out.sentAfterCard = out.openCardId.map { CardFold.sentAfter(events, card: $0) } ?? 0
-        (out.replies, out.cites) = Cites.resolve(events, me: me) { store.personName($0) ?? $0 }
-        return out
+        (out.replies, out.cites) = Cites.resolve(events, me: me) { personName($0) ?? $0 }
+        return (out, cache)
     }
 }
 
@@ -712,6 +894,8 @@ final class ChatLayout {
     var dockHeight: CGFloat = 0
     /// The open card's top and the chat's end, in the scroll view.
     var cardTop: CGFloat = 0
+    /// The open card's place in the chat's content (ChatFollow; it reaches state only while used, `syncCardPlace`).
+    var cardPlace: ChatFollow.CardPlace?
     var bottomY: CGFloat = 0
     var spinnerNear = false
     /// The chat is scrolled to its very bottom (ChatScroll.atBottom; TaskDetailView.setAtEnd keeps it).

@@ -57,6 +57,72 @@ struct SSEParser {
     }
 }
 
+/// One event of the push stream, its data already read (off the main actor, `LiveStream.read`). nil from `parse`: an
+/// event this app does not know (a newer server's), or data it cannot read.
+enum StreamEvent: Equatable {
+    case hello(heartbeat: TimeInterval?)
+    case tasks
+    case task(String)
+    case delta(id: String, at: Int, text: String)
+    case deltaEnd(String)
+    case replaced
+
+    static func parse(_ ev: SSEParser.Event) -> StreamEvent? {
+        switch ev.event {
+        case "hello": return .hello(heartbeat: SSEParser.heartbeat(ev.data))
+        case "tasks": return .tasks
+        case "task": return SSEParser.taskId(ev.data).map { .task($0) }
+        case "delta": return SSEParser.delta(ev.data).map { .delta(id: $0.id, at: $0.at, text: $0.text) }
+        case "delta-end": return SSEParser.taskId(ev.data).map { .deltaEnd($0) }
+        case "replaced": return .replaced
+        default: return nil // newer kinds are for a newer app
+        }
+    }
+}
+
+/// The agent text's pieces from the stream, joined while they wait to be applied (`LiveStream`: at most once per
+/// `deltaFrame` per task, not once per piece). A piece that goes on where the waiting one of its task ends joins it;
+/// one at 0 (a new text, or the whole text again after a reconnect) replaces it; any other goes out the waiting one
+/// first. Applying what comes out, in order, gives `DeltaMerge` the same text as applying every piece. Pure, tested.
+struct DeltaQueue: Equatable {
+    struct Piece: Equatable {
+        var id: String
+        var at: Int
+        var text: String
+        /// `text`'s length in UTF-16 units (the server's offsets).
+        var units: Int
+    }
+
+    private(set) var waiting: [Piece] = []
+
+    /// Adds a piece. Returns the pieces to apply now, before the rest waits (a waiting piece this one cannot join).
+    mutating func add(_ id: String, at: Int, text: String) -> [Piece] {
+        let piece = Piece(id: id, at: at, text: text, units: text.utf16.count)
+        guard let i = waiting.firstIndex(where: { $0.id == id }) else {
+            waiting.append(piece)
+            return []
+        }
+        let w = waiting[i]
+        if at == 0 {
+            waiting[i] = piece
+            return []
+        }
+        if at == w.at + w.units {
+            waiting[i].text += text
+            waiting[i].units += piece.units
+            return []
+        }
+        waiting[i] = piece
+        return [w]
+    }
+
+    /// Everything waiting, in order (the queue is empty after).
+    mutating func take() -> [Piece] {
+        defer { waiting = [] }
+        return waiting
+    }
+}
+
 /// The push stream (GET /api/stream on the phone listener, server/mobilestream.ts): the server says when the list or a
 /// chat changed, and the app loads it then (with its ETags) instead of polling every few seconds. While it is
 /// connected the polls only run as a fallback (`Store.listFallback`, `ChatModel.chatFallback`); while it is down they
@@ -87,6 +153,15 @@ final class LiveStream {
     private var heartbeat: TimeInterval = 20
     /// The open chat (`?task=`): its agent's text comes on this stream.
     private(set) var watching: String?
+    /// The current connection's `hello` came (it counts as a stream that lived, not a failed try).
+    private var said = false
+
+    /// The agent text's pieces not applied yet (`DeltaQueue`), and whether a flush is on its way.
+    private var deltas = DeltaQueue()
+    private var flushing = false
+    private var flushedAt = Date.distantPast
+    /// The agent text goes into `AgentText` at most this often per task (pieces in between are joined).
+    nonisolated static let deltaFrame: TimeInterval = 0.016
 
     /// Waits before the next try after a break: 1, 2, 5, then every 10 s.
     nonisolated static let backoff: [Double] = [1, 2, 5, 10]
@@ -124,6 +199,8 @@ final class LiveStream {
         gen += 1
         task?.cancel()
         task = nil
+        // Pieces of the old stream: a new one starts its texts from 0 again.
+        deltas = DeltaQueue()
         if connected { connected = false }
     }
 
@@ -170,8 +247,84 @@ final class LiveStream {
 
     private enum End { case unsupported, refused, replaced, said, failed }
 
+    /// How the reading of one connection ended.
+    private enum ReadEnd { case ended, replaced, stale }
+
+    /// Reads the stream byte by byte and parses it, off the main actor (a long agent text is thousands of bytes a
+    /// second, and the main thread must stay free for the keys the person types). `take` gets each event the app knows,
+    /// on the main actor; false: this stream is no longer the current one. Throws when the connection breaks; returns
+    /// at its end, on `replaced`, a stale stream, or a line longer than 64 KB.
+    nonisolated private static func read(_ bytes: URLSession.AsyncBytes, take: @escaping @Sendable (StreamEvent) async -> Bool) async throws -> ReadEnd {
+        var parser = SSEParser()
+        var line: [UInt8] = []
+        // By hand, not `bytes.lines`: that drops the empty lines that end each event.
+        for try await b in bytes {
+            if b != 10 {
+                line.append(b)
+                if line.count > 64 * 1024 { return .ended }
+                continue
+            }
+            let text = String(decoding: line, as: UTF8.self)
+            line.removeAll(keepingCapacity: true)
+            guard let raw = parser.line(text), let ev = StreamEvent.parse(raw) else { continue }
+            guard await take(ev) else { return .stale }
+            if case .replaced = ev { return .replaced }
+        }
+        return .ended
+    }
+
+    /// One event of the stream, on the main actor. False: a newer stream started (this one ends).
+    private func take(_ ev: StreamEvent, _ g: Int) -> Bool {
+        guard g == gen else { return false }
+        if case let .delta(id, at, text) = ev {
+            queue(id, at: at, text: text)
+            return true
+        }
+        // Everything else comes after the text before it (an end after its last piece).
+        flushDeltas()
+        switch ev {
+        case let .hello(hb):
+            said = true
+            connected = true
+            if let hb { heartbeat = hb }
+            onList()
+            AgentText.staleAll()
+            NotificationCenter.default.post(name: LiveStream.taskChanged, object: nil)
+        case .tasks:
+            onList()
+        case let .task(id):
+            NotificationCenter.default.post(name: LiveStream.taskChanged, object: id)
+        case let .deltaEnd(id):
+            AgentText.end(id)
+        case .replaced, .delta:
+            break
+        }
+        return true
+    }
+
+    /// A piece of agent text: it waits (joined with the next ones) and goes into `AgentText` at most every `deltaFrame`.
+    private func queue(_ id: String, at: Int, text: String) {
+        for p in deltas.add(id, at: at, text: text) { AgentText.apply(p.id, at: p.at, piece: p.text) }
+        guard !flushing else { return }
+        flushing = true
+        let wait = max(0, flushedAt.timeIntervalSinceNow + LiveStream.deltaFrame)
+        Task { @MainActor [weak self] in
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard let self else { return }
+            self.flushing = false
+            self.flushDeltas()
+        }
+    }
+
+    private func flushDeltas() {
+        let pieces = deltas.take()
+        guard !pieces.isEmpty else { return }
+        flushedAt = Date()
+        for p in pieces { AgentText.apply(p.id, at: p.at, piece: p.text) }
+    }
+
     private func once(_ api: API, _ g: Int) async -> End {
-        var said = false
+        said = false
         do {
             try await api.ready()
             let path = watching.flatMap { $0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) }.map { "/api/stream?task=\($0)" } ?? "/api/stream"
@@ -187,40 +340,14 @@ final class LiveStream {
                 ErrorLog.add("GET /api/stream: \(http.statusCode)") // i18n-ignore: log line
                 return .failed
             }
-            var parser = SSEParser()
-            var line: [UInt8] = []
-            // By hand, not `bytes.lines`: that drops the empty lines that end each event.
-            for try await b in bytes {
-                if b != 10 {
-                    line.append(b)
-                    if line.count > 64 * 1024 { return said ? .said : .failed }
-                    continue
-                }
-                let text = String(decoding: line, as: UTF8.self)
-                line.removeAll(keepingCapacity: true)
-                guard let ev = parser.line(text) else { continue }
-                guard g == gen else { return .failed }
-                switch ev.event {
-                case "hello":
-                    said = true
-                    connected = true
-                    if let hb = SSEParser.heartbeat(ev.data) { heartbeat = hb }
-                    onList()
-                    AgentText.staleAll()
-                    NotificationCenter.default.post(name: LiveStream.taskChanged, object: nil)
-                case "tasks":
-                    onList()
-                case "task":
-                    if let id = SSEParser.taskId(ev.data) { NotificationCenter.default.post(name: LiveStream.taskChanged, object: id) }
-                case "delta":
-                    if let d = SSEParser.delta(ev.data) { AgentText.apply(d.id, at: d.at, piece: d.text) }
-                case "delta-end":
-                    if let id = SSEParser.taskId(ev.data) { AgentText.end(id) }
-                case "replaced":
-                    return .replaced
-                default:
-                    break // newer kinds are for a newer app
-                }
+            // The bytes are read and parsed off the main actor (`read`); the main actor gets each event once, parsed.
+            let end = try await LiveStream.read(bytes) { [weak self] ev in
+                await self?.take(ev, g) ?? false
+            }
+            switch end {
+            case .replaced: return .replaced
+            case .stale: return .failed
+            case .ended: break
             }
         } catch {
             if !(error is CancellationError), (error as? URLError)?.code != .cancelled, !said {

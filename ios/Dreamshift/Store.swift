@@ -531,7 +531,12 @@ final class Store: ObservableObject {
     }
 
     /// A person's name by id (the id itself when the server does not list them).
-    func personName(_ id: String?) -> String? { id.map { people[$0]?.name ?? $0.prefix(1).uppercased() + $0.dropFirst() } }
+    func personName(_ id: String?) -> String? { Store.personName(id, people: people) }
+
+    /// The same from a copy of `people` (the chat's one pass runs off the main actor, ChatModel.compute).
+    nonisolated static func personName(_ id: String?, people: [String: PersonItem]) -> String? {
+        id.map { people[$0]?.name ?? $0.prefix(1).uppercased() + $0.dropFirst() }
+    }
 
     /// The owner of a teammate's task (nil for my own tasks and in single-user Dreamshift).
     func teammate(_ t: TaskItem) -> PersonItem? {
