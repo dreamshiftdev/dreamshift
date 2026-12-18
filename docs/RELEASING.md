@@ -417,6 +417,9 @@ A run by hand (Actions › Desktop release › Run workflow, `force`) builds eve
   (`desktop-files.mjs fetch`: the artifact, checked against `SHA256SUMS`) and puts them onto the service release
   itself, `vX.Y.Z-beta.N` or `vX.Y.Z`, with the line `<!-- desktop: desktop-v<version> -->` in its notes. The release
   people see is the one with the files: one version everywhere.
+  Its release calls (the bridge, the pointers, `desktop-beta`, `desktop`) run with the release app's token, as the
+  tag does: `GITHUB_TOKEN` may not make a release on a build whose `.github/workflows` differ from `master`'s (HTTP
+  403, v0.6.0-beta.2); a fork without the app falls back to `GITHUB_TOKEN`.
 - on `beta` also: the release `desktop-beta` gets the build's files under the same fixed names (Taskdesk-arm64.dmg,
   Taskdesk-x64.dmg, TaskdeskSetup.exe, the AppImages, .deb, .rpm, SHA256SUMS): the "Beta" download links of the
   website and README. No package repository follows beta: apt and dnf stay on stable. The website (`download.js`,

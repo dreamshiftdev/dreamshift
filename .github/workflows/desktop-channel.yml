@@ -81,8 +81,24 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: src/.nvmrc
+      - name: Release app token
+        # GITHUB_TOKEN may not make a release on a commit whose workflow files differ from master's (a beta behind master
+        # after a workflow change, #524): the bridge, a pointer or the fixed links made for such a build got HTTP 403.
+        # The release app's token (Contents + Workflows write, this repository only) can; GITHUB_TOKEN stays the fallback
+        # for a fork without the app.
+        id: app-token
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
       - name: The build's files on the release
         id: files
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
         run: |
           case "$CHANNEL" in beta|stable) ;; *) echo "channel must be beta or stable"; exit 1 ;; esac
           [[ "$TAG" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag must be desktop-v<version>, not $TAG"; exit 1; }
@@ -126,6 +142,7 @@ jobs:
         # them: once updated to it, an app reads the v… releases like every new one.
         env:
           AT: ${{ steps.files.outputs.at }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
         run: |
           D=src/scripts/desktop-files.mjs
           until="$(node --input-type=module -e "import { LEGACY_UNTIL } from './src/scripts/desktop-files.mjs'; console.log(LEGACY_UNTIL)")"
@@ -156,6 +173,8 @@ jobs:
           echo "$pointer → $target (apps from before)" >> "$GITHUB_STEP_SUMMARY"
       - name: Beta download links (desktop-beta)
         if: inputs.channel == 'beta'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
         run: |
           cd out
           files=(TaskdeskSetup.exe Taskdesk-win32-x64.zip Taskdesk-x86_64.AppImage Taskdesk-aarch64.AppImage taskdesk_amd64.deb taskdesk_arm64.deb taskdesk-x86_64.rpm taskdesk-aarch64.rpm SHA256SUMS)
@@ -186,6 +205,7 @@ jobs:
         if: inputs.channel == 'stable'
         env:
           AT: ${{ steps.files.outputs.at }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
         run: |
           cd out
           L=../src/scripts/linux-repo.mjs
