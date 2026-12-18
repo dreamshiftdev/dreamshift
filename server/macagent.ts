@@ -373,7 +373,7 @@ function awakeHere(): { awake: { on: boolean; ready: boolean } } | Record<string
   if (process.platform !== 'darwin' && process.platform !== 'linux') return {};
   try {
     const s = getSettings();
-    if (!awakeLast || !awakeLast.ready || Date.now() - awakeLast.at >= CUA_EVERY_MS) awakeLast = { at: Date.now(), ready: awakeReady() };
+    if (!awakeLast || Date.now() - awakeLast.at >= CUA_EVERY_MS) awakeLast = { at: Date.now(), ready: awakeReady() };
     return { awake: { on: s.keepAwake && s.awakeServer, ready: awakeLast.ready } };
   } catch {
     return {};
@@ -777,7 +777,9 @@ export async function execute(m: { t?: string; command?: string; cwd?: string; n
     }
     if (m.t === 'run') {
       if (typeof m.command !== 'string' || !m.command.trim()) return { exitCode: null, output: '', ms: 0, error: 'empty command' };
-      return await run(process.env.SHELL || '/bin/zsh', ['-lc', m.command], cwdOf(m.cwd), timeoutMs, started);
+      const r = await run(process.env.SHELL || '/bin/zsh', ['-lc', m.command], cwdOf(m.cwd), timeoutMs, started);
+      awakeLast = null; // a command may just have added the keep awake rule (the setup card's): look again at the next stats
+      return r;
     }
     const checked = checkAction({ name: m.name, args: m.args });
     if ('error' in checked) return { exitCode: null, output: '', ms: 0, error: checked.error };

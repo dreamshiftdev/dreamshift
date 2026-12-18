@@ -377,9 +377,9 @@ export const SETUP_ITEMS: SetupItem[] = [
     // there (on by default), and reports whether it may (macagent.ts `awakeHere`, `serverAwakeState`).
     server: {
       about: 'Your computer does not sleep while this server runs chats or apps on it, also with the lid closed.',
-      manual: { label: 'Show steps', steps: ['On a Mac, keep awake needs a one-time rule: run this in Terminal on your computer and type your password once: echo "$(whoami) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0" | sudo tee /etc/sudoers.d/pmset-awake >/dev/null && sudo chmod 440 /etc/sudoers.d/pmset-awake && sudo visudo -cf /etc/sudoers.d/pmset-awake', 'Windows and Linux need no step: the desktop app keeps the computer awake while it works.'] },
+      manual: { label: 'Show steps', steps: ['On a Mac, keep awake needs a one-time rule: run this in Terminal on your computer and type your password once: f=$(mktemp) && echo "$(whoami) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0" > "$f" && osascript -e \'do shell script "install -m 0440 -o root -g wheel \'"$f"\' /etc/sudoers.d/pmset-awake.new && visudo -cf /etc/sudoers.d/pmset-awake.new && mv /etc/sudoers.d/pmset-awake.new /etc/sudoers.d/pmset-awake || { rm -f /etc/sudoers.d/pmset-awake.new; exit 1; }" with prompt "Dreamshift: allow keep awake" with administrator privileges\' && rm -f "$f"', 'Windows and Linux need no step: the desktop app keeps the computer awake while it works.'] },
       agent: {
-        how: 'Keep awake is the person\'s computer\'s own here, not this server\'s (`POST /api/settings` keepAwake on the server does nothing for it). `GET /api/setup-items` says what the computer reports. A Mac needs the one-time sudoers rule for `pmset disablesleep`: check with `run_on_mac` `sudo -n -l /usr/bin/pmset -a disablesleep 1` (exit 0: ready). When it is missing, put this one command on a card as a command that runs on the computer (`commands` with `where: "mac"`; it needs the person\'s password): `echo "$(whoami) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0" | sudo tee /etc/sudoers.d/pmset-awake >/dev/null && sudo chmod 440 /etc/sudoers.d/pmset-awake && sudo visudo -cf /etc/sudoers.d/pmset-awake`. When the computer says keep awake is off, it was turned off there: the person turns it on in the desktop app\'s own window of that computer (File › Server › This computer, Settings › Your computer: Keep the computer awake and "Also while the server runs chats here"). Windows and Linux desktop apps hold the computer awake by themselves while they work: nothing to do.',
+        how: 'Keep awake is the person\'s computer\'s own here, not this server\'s (`POST /api/settings` keepAwake on the server does nothing for it). `GET /api/setup-items` says what the computer reports. A Mac needs the one-time sudoers rule for `pmset disablesleep`: check with `run_on_mac` `sudo -n -l /usr/bin/pmset -a disablesleep 1` (exit 0: ready). When it is missing, put this one command on a card as a command that runs on the computer (`commands` with `where: "mac"`: macOS asks for the person\'s password in its own window, since a command there has no terminal for a plain `sudo`; it writes the rule to a file sudo skips, checks it with `visudo -cf`, and only then puts it in place): `f=$(mktemp) && echo "$(whoami) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0" > "$f" && osascript -e \'do shell script "install -m 0440 -o root -g wheel \'"$f"\' /etc/sudoers.d/pmset-awake.new && visudo -cf /etc/sudoers.d/pmset-awake.new && mv /etc/sudoers.d/pmset-awake.new /etc/sudoers.d/pmset-awake || { rm -f /etc/sudoers.d/pmset-awake.new; exit 1; }" with prompt "Dreamshift: allow keep awake" with administrator privileges\' && rm -f "$f"`. When the computer says keep awake is off, it was turned off there: the person turns it on in the desktop app\'s own window of that computer (File › Server › This computer, Settings › Your computer: Keep the computer awake and "Also while the server runs chats here"). Windows and Linux desktop apps hold the computer awake by themselves while they work: nothing to do.',
         you: 'On a Mac: type your computer password once',
         check: '`GET /api/setup-items`: awake done (the computer reports keep awake on and allowed)',
       },
@@ -500,13 +500,15 @@ export function serverCuaState(o: { allowed: boolean; computer: boolean; cua: bo
 }
 
 /** Keep awake on a server (the item `awake`): the person's computer holds itself awake while the server runs chats there.
- *  `computers`: each online computer's report (macagent.ts `awakeHere`; null: a Windows or Linux desktop app, which
- *  holds itself awake while it works, or an older service that does not say). Fixed texts only. */
-export function serverAwakeState(o: { paired: boolean; computers: ({ on: boolean; ready: boolean } | null)[] }): Detected {
+ *  `computers`: each online computer, its platform and its report (macagent.ts `awakeHere`). A Windows or Linux desktop
+ *  app holds itself awake while it works and reports nothing: done. A Mac without a report runs an older service: it
+ *  says nothing until it is updated, so that is no tick. Fixed texts only. */
+export function serverAwakeState(o: { paired: boolean; computers: { platform: 'mac' | 'windows' | 'linux'; awake: { on: boolean; ready: boolean } | null }[] }): Detected {
   if (!o.paired) return { ok: false, detail: 'Needs your computer: connect it to this server with the desktop app' };
   if (!o.computers.length) return { ok: false, detail: 'Your computer is offline' };
-  if (o.computers.some((c) => !c || (c.on && c.ready))) return { ok: true, detail: 'On' };
-  if (o.computers.some((c) => c && !c.on)) return { ok: false, detail: 'Turned off on your computer' };
+  if (o.computers.some((c) => c.platform !== 'mac' || (c.awake?.on && c.awake.ready))) return { ok: true, detail: 'On' };
+  if (o.computers.some((c) => c.awake && !c.awake.on)) return { ok: false, detail: 'Turned off on your computer' };
+  if (o.computers.every((c) => !c.awake)) return { ok: false, detail: 'Update Dreamshift on your computer' };
   return { ok: false, detail: 'Needs a one-time step on your computer' };
 }
 

@@ -228,7 +228,8 @@ private fun assistantInUse(wa: WhatsAppSummary?, chat: ChatSummary?): Boolean =
 private suspend fun featureInUse(call: SettingsCall, id: String, s: FeatureSettingsView): Boolean = when (id) {
     "inbox" -> s.inboxUsed == true
     "developer" -> s.gitSeen == true
-    "computerUse" -> false // off until the person says yes: only a yes installs Cua Driver
+    // Off until the person says yes (only a yes installs Cua Driver), unless it is already there: agents may use it then.
+    "computerUse" -> s.cuaUsed == true
     "passwords" -> {
         val pw = runCatching { json.parseToJsonElement(call("/api/passwords", "GET", null)).jsonObject }.getOrNull()
         pw != null && ((pw["vaults"] as? JsonArray)?.size ?: 0) + ((pw["connected"] as? JsonArray)?.size ?: 0) > 0 && pw["available"]?.toString() != "false"

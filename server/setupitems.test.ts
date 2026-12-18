@@ -314,12 +314,21 @@ test('serverAwakeState: keep awake on a server is the person\'s computer\'s own'
   const { serverAwakeState } = await import('./setupitems.ts');
   assert.equal(serverAwakeState({ paired: false, computers: [] }).ok, false);
   assert.equal(serverAwakeState({ paired: true, computers: [] }).detail, 'Your computer is offline');
-  assert.deepEqual(serverAwakeState({ paired: true, computers: [{ on: true, ready: true }] }), { ok: true, detail: 'On' });
+  const mac = (awake: { on: boolean; ready: boolean } | null) => ({ platform: 'mac' as const, awake });
+  assert.deepEqual(serverAwakeState({ paired: true, computers: [mac({ on: true, ready: true })] }), { ok: true, detail: 'On' });
   // A Mac without the sudoers rule: the one-time step is still open.
-  assert.deepEqual(serverAwakeState({ paired: true, computers: [{ on: true, ready: false }] }), { ok: false, detail: 'Needs a one-time step on your computer' });
-  assert.deepEqual(serverAwakeState({ paired: true, computers: [{ on: false, ready: true }] }), { ok: false, detail: 'Turned off on your computer' });
+  assert.deepEqual(serverAwakeState({ paired: true, computers: [mac({ on: true, ready: false })] }), { ok: false, detail: 'Needs a one-time step on your computer' });
+  assert.deepEqual(serverAwakeState({ paired: true, computers: [mac({ on: false, ready: true })] }), { ok: false, detail: 'Turned off on your computer' });
   // A Windows or Linux desktop app does not report: it holds itself awake while it works.
-  assert.equal(serverAwakeState({ paired: true, computers: [null] }).ok, true);
+  assert.equal(serverAwakeState({ paired: true, computers: [{ platform: 'windows', awake: null }] }).ok, true);
+  assert.equal(serverAwakeState({ paired: true, computers: [{ platform: 'linux', awake: null }] }).ok, true);
+  // A Mac that says nothing runs an older service: no tick until it is updated.
+  assert.deepEqual(serverAwakeState({ paired: true, computers: [mac(null)] }), { ok: false, detail: 'Update Dreamshift on your computer' });
+  // The command asks for the password in macOS's own window (no terminal there) and checks the rule before it is live.
+  const cmd = itemsFor('server').find((i) => i.id === 'awake')!.agent.how;
+  assert.match(cmd, /with administrator privileges/);
+  assert.doesNotMatch(cmd, /sudo tee/);
+  assert.match(cmd, /visudo -cf \/etc\/sudoers\.d\/pmset-awake\.new && mv /);
   // The server's own words for it: not the server's switch.
   const item = itemsFor('server').find((i) => i.id === 'awake')!;
   assert.match(item.agent.how, /not this server/);

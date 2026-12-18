@@ -964,6 +964,8 @@ export function App() {
   const [chatStepsSet, setChatStepsSet] = useState<ChatSteps | null>(null);
   // A task of the person ran in a git folder (settings `gitSeen`): Developer shows by itself.
   const [gitSeen, setGitSeen] = useState(false);
+  // Cua Driver is already there for agents (`cuaUsed`): Computer use shows on by itself, as agents may use it.
+  const [cuaUsed, setCuaUsed] = useState(false);
   const [pwCount, setPwCount] = useState(0);
   useEffect(() => {
     if (!server) return;
@@ -975,8 +977,9 @@ export function App() {
     assistant: !!wa?.linked || [tg, sl, dc, em].some((c) => c?.linked) || tasksAll.some((t) => t.channel === "whatsapp"),
     passwords: pwCount > 0,
     // Off until the person says yes: only a yes (`computerUse: true`) installs Cua Driver (electron/cuadriver.cjs), so the
-    // switch never shows on while nothing installs. computerUseOn (agents may use a Cua Driver already there) stays on unless no.
-    computerUse: false,
+    // switch never shows on while nothing installs. A Cua Driver already there shows it on by itself: agents may use it
+    // unless the person said no (computerUseOn), so the switch never shows off while they can.
+    computerUse: cuaUsed,
   };
   const featOn = (f: Feature) => featureOn(f, featureSet, featureUse);
   const inboxOn = featOn("inbox");
@@ -1230,6 +1233,7 @@ export function App() {
         setFeaturesLoaded(true);
         setChatStepsSet(chatStepsOf(s.chatSteps));
         setGitSeen(s.gitSeen === true);
+        setCuaUsed(s.cuaUsed === true);
         setFullContext(s.fullContext === true);
         setBringToFront(s.bringToFront === true);
         setVoiceOn(s.voice !== false);

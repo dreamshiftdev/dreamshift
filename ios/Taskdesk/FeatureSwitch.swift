@@ -94,6 +94,7 @@ struct FeatureFacts: Equatable {
     var set: [String: Bool] = [:]
     var gitSeen = false
     var inboxUsed = false
+    var cuaUsed = false
     var assistantUsed = false
     var passwordsUsed = false
     /// The messengers this server offers, for Settings › Messenger apps (nil: not loaded).
@@ -106,7 +107,8 @@ struct FeatureFacts: Equatable {
         case "inbox": return inboxUsed
         case "assistant": return assistantUsed
         case "passwords": return passwordsUsed
-        case "computerUse": return false
+        // Off until the person says yes, unless Cua Driver is already there: agents may use it then (the web's `cuaUsed`).
+        case "computerUse": return cuaUsed
         default: return false
         }
     }
@@ -116,7 +118,7 @@ struct FeatureFacts: Equatable {
 
     static func load(_ api: API) async throws -> FeatureFacts {
         let p = try await api.personalSettings()
-        var f = FeatureFacts(set: p.features ?? [:], gitSeen: p.gitSeen == true, inboxUsed: p.inboxUsed == true)
+        var f = FeatureFacts(set: p.features ?? [:], gitSeen: p.gitSeen == true, inboxUsed: p.inboxUsed == true, cuaUsed: p.cuaUsed == true)
         f.chat = try? await api.chatSummary()
         f.whatsapp = try? await api.whatsappSummary()
         var overview: PwOverview?

@@ -371,6 +371,8 @@ struct PersonalSettings: Decodable, Equatable {
     var features: [String: Bool]?
     var gitSeen: Bool?
     var inboxUsed: Bool?
+    /// Cua Driver is already there for agents (server/routes/settings.ts `cuaUsed`): Computer use shows on by itself.
+    var cuaUsed: Bool?
     /// Settings › App › Agents may use the clipboard (clipboard_set, server/clipboard.ts): read here, changed through
     /// `setClipboard`. nil: a server before it, the switch stays hidden.
     var clipboard: Bool?
