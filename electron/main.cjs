@@ -580,6 +580,13 @@ ipcMain.handle('permissions:status', (e) => {
 });
 ipcMain.handle('permissions:ask', async (e, kind) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (process.platform === 'win32') {
+    if (kind === 'microphone') {
+      await shell.openExternal('ms-settings:privacy-microphone');
+      return true;
+    }
+    return false;
+  }
   if (process.platform !== 'darwin') return false;
   // Cua Driver's two switches (Accessibility, Screen Recording) belong to CuaDriver.app: the helper with that app to
   // drag. False when Cua Driver is not on this computer: the page then asks the service (cua-driver's own guide).
@@ -589,15 +596,15 @@ ipcMain.handle('permissions:ask', async (e, kind) => {
   }
   const url = perms.paneUrl(String(kind));
   if (!url) return false;
+  if (kind === 'microphone' && systemPreferences.getMediaAccessStatus('microphone') === 'not-determined') {
+    if (await systemPreferences.askForMediaAccess('microphone')) return true;
+  }
   if (allowPanel.SELF_KINDS.includes(kind) && startAllowHelper({ kinds: [kind], target: install.bundleOf(process.execPath), name: 'Dreamshift' })) return true;
   if (kind === 'accessibility') systemPreferences.isTrustedAccessibilityClient(true); // macOS' own prompt, once
   if (kind === 'inputMonitoring' && dict) {
     dict.askListen(); // macOS' own prompt through the fn helper, once (it never asks by itself)
     await new Promise((r) => setTimeout(r, 1500));
     if (dict.status().helper === 'ready') return true;
-  }
-  if (kind === 'microphone' && systemPreferences.getMediaAccessStatus('microphone') === 'not-determined') {
-    if (await systemPreferences.askForMediaAccess('microphone')) return true;
   }
   await shell.openExternal(url); // after a denial macOS asks no more: the person flips the switch in the pane
   return true;

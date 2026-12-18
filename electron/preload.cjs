@@ -18,9 +18,9 @@ const updateProgress = {
 // to have it elsewhere; ONLY_ON names each one with the reason, and preload.test.cjs fails on any other difference.
 const ONLY_ON = {
   // The first-start screen "Allow Dreamshift on this Mac": macOS' own privacy permissions (Accessibility, Microphone).
-  // Windows and Linux have no such per-app permissions.
+  // askPermission also opens Windows' Microphone privacy pane (ms-settings:privacy-microphone); Linux has no standard URI.
   permissions: ['darwin'],
-  askPermission: ['darwin'],
+  askPermission: ['darwin', 'win32'],
   // Copy the claude.ai sign-in of a Chrome profile into the preview (chrome-session.cjs): it reads only macOS Chrome's
   // profile folder and its Keychain key. Chrome on Windows binds its cookies to Chrome itself (app-bound encryption),
   // so the copy cannot work there; Linux Chrome keeps its key elsewhere (the desktop's keyring), not read yet.
