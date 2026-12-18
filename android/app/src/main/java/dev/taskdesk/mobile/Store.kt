@@ -567,7 +567,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * A notification's button of a server the app had to switch to first (TaskdeskMessaging: a Dreamshift-network server
+     * A notification's button of a server the app had to switch to first (DreamshiftMessaging: a Dreamshift-network server
      * that was not the current one): done here, after the switch. A reply that did not go out waits in the reply box.
      */
     fun notificationAction(action: String, taskId: String, askId: String?, answer: String?, typed: String?, sid: String?) {
@@ -711,7 +711,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun refresh() { viewModelScope.launch { refreshNow() } }
 
-    /** A notification's Copy (TaskdeskMessaging, `open: clipboard`): that clip into the clipboard. */
+    /** A notification's Copy (DreamshiftMessaging, `open: clipboard`): that clip into the clipboard. */
     fun copyClip(id: String) {
         val p = pairing.value ?: return
         viewModelScope.launch { runCatching { val api = Api(p); api.clipboard(id)?.let { putClip(api, it, again = true) } } }
