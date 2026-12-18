@@ -22,7 +22,8 @@ public static class W {
 $SquirrelId = 'com.squirrel.taskdesk.Taskdesk' # electron/updater.cjs SQUIRREL_ID
 $env:TASKDESK_SMOKE = $null
 $env:TASKDESK_URL = 'http://127.0.0.1:9'
-Get-Process Dreamshift -ErrorAction SilentlyContinue | Stop-Process -Force
+# The executable stays Taskdesk.exe (Squirrel id and install path stay taskdesk), so the process name is Taskdesk.
+Get-Process Taskdesk -ErrorAction SilentlyContinue | Stop-Process -Force
 $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
 $lnk = Get-ChildItem -Path $programs -Recurse -Include 'Dreamshift*.lnk' | Select-Object -First 1
 $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk.FullName)
@@ -35,7 +36,7 @@ Write-Host "  AppUserModelID: $lnkId"
 function Find-Window {
   for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Seconds 1
-    $p = Get-Process Dreamshift -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+    $p = Get-Process Taskdesk -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
     if ($p) { Write-Host "window: '$($p.MainWindowTitle)' of $($p.Path)"; Start-Sleep -Seconds 4; return $p.MainWindowHandle }
   }
   throw 'No Dreamshift window'
@@ -57,16 +58,19 @@ function PixelDiff($a, $b) {
   } }
   $d
 }
-$ours = Bmp ([System.Drawing.Icon]::new((Resolve-Path 'assets/Taskdesk.ico').Path, 32, 32))
+# Taskdesk.exe embeds Taskdesk.ico (kept for existing-user reveal continuity) while fresh windows switch to Dreamshift.ico.
+$oursTaskdesk = Bmp ([System.Drawing.Icon]::new((Resolve-Path 'assets/Taskdesk.ico').Path, 32, 32))
+$oursDreamshift = Bmp ([System.Drawing.Icon]::new((Resolve-Path 'assets/Dreamshift.ico').Path, 32, 32))
 $theirs = Bmp ([System.Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path $ElectronExe).Path))
 $generic = Bmp ([System.Drawing.SystemIcons]::Application)
-$ours.Save("$Out/ours.png"); $theirs.Save("$Out/electron.png"); $generic.Save("$Out/generic.png")
+$oursTaskdesk.Save("$Out/ours-taskdesk.png"); $oursDreamshift.Save("$Out/ours-dreamshift.png"); $theirs.Save("$Out/electron.png"); $generic.Save("$Out/generic.png")
 
 $found = @{}
-# Ours only when it is closer to our icon than to Electron's and to Windows' generic one.
+# Ours only when it is closer to our Taskdesk or Dreamshift icon than to Electron's and to Windows' generic one.
 function Judge([string] $name, $b) {
   $b.Save("$Out/$($name -replace ' ', '-').png")
-  $o = PixelDiff $b $ours; $e = PixelDiff $b $theirs; $g = PixelDiff $b $generic
+  $o = [math]::Min((PixelDiff $b $oursTaskdesk), (PixelDiff $b $oursDreamshift))
+  $e = PixelDiff $b $theirs; $g = PixelDiff $b $generic
   $ok = $o -lt $e -and $o -lt $g
   $script:found[$name] = $ok
   Write-Host "${name}: $(if ($ok) { 'ours' } elseif ($g -le $e) { 'GENERIC' } else { 'ELECTRON' }) (diff ours $o, electron $e, generic $g)"
@@ -103,7 +107,7 @@ $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $shot = New-Object System.Drawing.Bitmap $s.Width, $s.Height
 $g = [System.Drawing.Graphics]::FromImage($shot); $g.CopyFromScreen($s.Location, [System.Drawing.Point]::Empty, $s.Size); $g.Dispose()
 $shot.Save("$Out/screen.png")
-Get-Process Dreamshift -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process Taskdesk -ErrorAction SilentlyContinue | Stop-Process -Force
 
 # The zip: no shortcut carries Squirrel's id there, so it must not claim it.
 if ($Portable) {
@@ -112,7 +116,7 @@ if ($Portable) {
   $pwin = Find-Window
   $pid5 = Check-Window $pwin 'portable'
   $found['portable id is its own'] = [bool] ($pid5 -and $pid5 -cne $SquirrelId -and $pid5.StartsWith('Taskdesk.Desktop.Portable.'))
-  Get-Process Dreamshift -ErrorAction SilentlyContinue | Stop-Process -Force
+  Get-Process Taskdesk -ErrorAction SilentlyContinue | Stop-Process -Force
 }
 
 $bad = @($found.Keys | Where-Object { -not $found[$_] })
