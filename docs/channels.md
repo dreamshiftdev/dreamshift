@@ -77,6 +77,7 @@ Now write to the app in its direct message.
 - The agent reacts to your message with an emoji.
 - Commands: `new` starts a fresh chat, `stop` stops the agent, `help` lists them, as a plain message or as `/taskdesk new|stop|help` (Slack refuses `/new`, so the slash command has the app's name).
 - What you type in the Dreamshift app in the assistant's chat also shows in Slack ("💻 In Dreamshift: …").
+- Messages you send while Dreamshift is off, asleep or offline reach the agent once it is back, in the order you sent them. Messages more than 24 hours old do not run, and the bot says so.
 
 Slack bots cannot show "typing…", so there is no typing line in Slack.
 

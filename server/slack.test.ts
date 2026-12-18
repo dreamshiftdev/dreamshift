@@ -240,20 +240,21 @@ test('hello catches up missed paginated DMs in order, dedupes Socket Mode retrie
   assert.equal(opens(), opensBefore, 'a warning opens no new connection');
   assert.equal(sock!.readyState, 1);
 
-  // Simulate offline missed commands ("help" at 10.2, "stop" at 10.3) across two backward-paginated history pages.
+  // Simulate offline missed commands ("help", then "stop") across two backward-paginated history pages.
   const preCatchUpPosts = posted().length;
+  const recent = Math.floor(Date.now() / 1000) - 120;
   historyHandler = (body) => {
     if (!body.cursor) {
       return {
         ok: true,
-        messages: [{ type: 'message', user: 'UADA00001', text: 'stop', ts: '10.3' }],
+        messages: [{ type: 'message', user: 'UADA00001', text: 'stop', ts: `${recent}.3` }],
         has_more: true,
         response_metadata: { next_cursor: 'page2' },
       };
     }
     return {
       ok: true,
-      messages: [{ type: 'message', user: 'UADA00001', text: 'help', ts: '10.2' }],
+      messages: [{ type: 'message', user: 'UADA00001', text: 'help', ts: `${recent}.2` }],
       has_more: false,
     };
   };
@@ -263,8 +264,8 @@ test('hello catches up missed paginated DMs in order, dedupes Socket Mode retrie
   await until('conversations.history paged', () => calls.filter((c) => c.method === 'conversations.history').length >= 2, 10000);
   await until('missed messages delivered', () => posted().length >= preCatchUpPosts + 2, 10000);
 
-  // Replaying "stop" (10.3) via Socket Mode must be deduplicated cleanly.
-  sock!.send(JSON.stringify({ type: 'events_api', envelope_id: 'dup1', payload: { event: { type: 'message', channel: 'D0001', channel_type: 'im', user: 'UADA00001', text: 'stop', ts: '10.3' } } }));
+  // Replaying "stop" via Socket Mode must be deduplicated cleanly.
+  sock!.send(JSON.stringify({ type: 'events_api', envelope_id: 'dup1', payload: { event: { type: 'message', channel: 'D0001', channel_type: 'im', user: 'UADA00001', text: 'stop', ts: `${recent}.3` } } }));
   // Events are handled one after the other (inOrder): once a later DM's answer is posted, the replay was handled
   // before it, and posted nothing.
   const helps = () => posted().filter((c) => /Write or speak to me/.test(c.body.text)).length;
@@ -279,6 +280,28 @@ test('hello catches up missed paginated DMs in order, dedupes Socket Mode retrie
   assert.ok(histCalls[0].body.oldest);
   assert.equal(histCalls[1].body.cursor, 'page2');
   assert.equal(posted().length, preCatchUpPosts + 3, 'the two missed DMs and the DM after the replay, nothing for the replay');
+  historyHandler = null;
+  sl.slackUnlink(null);
+});
+
+test('a missed DM more than 24 hours old does not run; one line says so', async () => {
+  calls.length = 0;
+  await sl.setTokens(null, BOT, APP);
+  await until('slack socket open', () => !!sock && sock.readyState === 1, 3000);
+  const { code } = sl.slackLink(null);
+  dm('UADA00001', code!);
+  await until('linked reply posted', () => posted().some((c) => /Linked/.test(c.body.text)), 3000);
+
+  // "help", written three days ago while Dreamshift was away.
+  const old = `${Math.floor(Date.now() / 1000) - 3 * 86_400}.000100`;
+  historyHandler = () => ({ ok: true, messages: [{ type: 'message', user: 'UADA00001', text: 'help', ts: old }], has_more: false });
+  sock!.send(JSON.stringify({ type: 'disconnect', reason: 'refresh' }));
+  await until('the away line', () => posted().some((c) => /more than 24 hours ago did not run/.test(c.body.text)), 10000);
+  // Events run in order: once a live DM is answered, the catch-up before it is done.
+  const helps = () => posted().filter((c) => /Write or speak to me/.test(c.body.text)).length;
+  dm('UADA00001', 'help');
+  await until('the live DM is answered', () => helps() >= 1, 3000);
+  assert.equal(helps(), 1, 'only the live help ran');
   historyHandler = null;
   sl.slackUnlink(null);
 });

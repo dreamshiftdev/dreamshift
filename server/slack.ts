@@ -387,6 +387,9 @@ type HistoryRes = {
   response_metadata?: { next_cursor?: string };
 };
 
+/** A missed message older than this does not run (as on Discord and WhatsApp). */
+const MISSED_MAX = 24 * 3_600_000;
+
 async function catchUp(person: string | null, token: string) {
   const cfg = files.read(person);
   if (!cfg.allow.length) return;
@@ -431,8 +434,20 @@ async function catchUp(person: string | null, token: string) {
     const missed = collected
       .filter((m) => m.type === 'message' && !m.bot_id && (!m.subtype || m.subtype === 'file_share') && m.user === user && compareTs(m.ts, dm!.lastTs!) > 0)
       .sort((a, b) => compareTs(a.ts, b.ts));
+    let told = false;
     for (const m of missed) {
-      await handleMessageEvent(person, token, { ...m, channel: dm.channel, channel_type: 'im' });
+      if (Date.now() - Number(m.ts.split('.')[0]) * 1000 <= MISSED_MAX) {
+        await handleMessageEvent(person, token, { ...m, channel: dm.channel, channel_type: 'im' });
+      } else {
+        recordDmCursor(person, user, dm.channel, m.ts);
+        if (!told) {
+          told = true;
+          await call(token, 'chat.postMessage', {
+            channel: dm.channel,
+            text: ownWords(person, 'Dreamshift was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.'),
+          }).catch(() => {});
+        }
+      }
     }
   }
 }
