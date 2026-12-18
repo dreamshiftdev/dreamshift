@@ -98,8 +98,9 @@ jobs:
       contents: read
       actions: read
     runs-on: ${{ needs.pick.outputs.mac == 'td-mac' && 'td-mac' || (vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-macos-26' || 'macos-26') }}
-    # GitHub's macos-26 (vars.RUNNERS = github) takes about 24 min for the build alone; 25 cut every run off in the tests.
-    timeout-minutes: 50
+    # GitHub's macos-26 (vars.RUNNERS = github) takes ~11-24 min for the build plus ~35 min for tests and all EN/DE
+    # screenshots (including chat-scenarios); 50 cut runs off near the end of Screenshots before German shots ran.
+    timeout-minutes: 80
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
