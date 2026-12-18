@@ -293,7 +293,8 @@ Answer cards are gone):
   card does not hold (often nothing). A question the person asked is answered in the chat first; the card then holds
   only what comes next;
 - a plain-text turn after a message that asked something (a `?`, or an Explain click) waits under Needs you at once,
-  with no orchestrator: its open question or done card stays, else as a reply (`runner.ts`);
+  with no orchestrator: its open question or done card stays, else as a reply (`runner.ts`). An order sent while the
+  agent answers a question ends the way back, and the turn is judged like any other;
 - any other plain-text stop still goes to the orchestrator, which is told that plain text is a normal reply: it sends
   the agent on only when it clearly stopped in the middle of work. When it escalates, Dreamshift puts up no card of its
   own: the text waits as a reply;

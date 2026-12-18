@@ -154,3 +154,19 @@ test("Undo while the send is in flight cancels at once, retries once after the s
   assert.deepEqual(await run(["no", "no"], true), { r: "No such send", calls: 2 });
   assert.deepEqual(await run(["no"], false), { r: "undone", calls: 1 });
 });
+
+test("Undo needs a confirmed cancellation when the send response is lost", async () => {
+  let calls = 0;
+  const offline = async () => {
+    calls++;
+    throw new TypeError("Failed to fetch");
+  };
+  await assert.rejects(cancelInFlight(offline, Promise.reject(new TypeError("Failed to fetch"))), /Failed to fetch/);
+  assert.equal(calls, 2);
+
+  calls = 0;
+  await cancelInFlight(async () => {
+    if (++calls === 1) throw new Error("No such send");
+  }, Promise.reject(new Error("HTTP 504")));
+  assert.equal(calls, 2);
+});

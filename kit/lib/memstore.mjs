@@ -350,7 +350,7 @@ export class Store {
     const lines = this.indexLines()
     const f = `${name}.md`
     const had = lines.get(f)
-    const kept = !input.title && had ? /^\s*[-*]\s*\[(.+?)\]\([^)\s]+\.md\)/.exec(had)?.[1] : undefined
+    const kept = !input.title && had ? lineTitle(had) : undefined
     if (input.title || !had || kept) {
       // A hashed name says little: the index line keeps the words it came from.
       const line = indexLine({ ...meta, file: f, title: input.title || kept || (name === given || name === slugOf(from) ? undefined : [...oneLine(from)].slice(0, 80).join('')) })
@@ -539,6 +539,7 @@ export const indexLine = (n) => {
   const title = oneLine(n.title || titleOf(n.name))
   return `- [${title}](${n.file ?? `${n.name}.md`}) — ${[...oneLine(n.description)].slice(0, 150).join('')}`
 }
+const lineTitle = (line) => /^\s*[-*]\s*\[(.+?)\]\([^)\s]+\.md\)/.exec(line)?.[1]
 const titleOf = (name) => {
   const t = String(name).replace(/[-_]+/g, ' ').trim()
   return t.charAt(0).toUpperCase() + t.slice(1)
@@ -649,10 +650,12 @@ export function importClaude({ home = os.homedir(), store = new Store(storeDir(h
       taken.add(src)
       if (stones[fname]) delete stones[fname]
       ;(have ? res.updated : res.imported).push(fname.slice(0, -3))
-      if (!lines.has(fname)) {
-        const theirs = fname === f ? theirLines.get(f) : null
-        const line = theirs ?? indexLine({ name: fname.slice(0, -3), file: fname, description: meta.description || firstLine(body) })
-        index = `${index.replace(/\n*$/, index ? '\n' : '')}${line}\n`
+      const had = lines.get(fname)
+      const kept = had ? lineTitle(had) : undefined
+      if (!had || kept) {
+        const theirs = !had && fname === f ? theirLines.get(f) : null
+        const line = theirs ?? indexLine({ name: fname.slice(0, -3), file: fname, title: kept, description: meta.description || firstLine(body) })
+        index = had ? index.replace(had, () => line) : `${index.replace(/\n*$/, index ? '\n' : '')}${line}\n`
         lines.set(fname, line)
       }
     }
@@ -816,10 +819,12 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
       writeAtomic(dest, renderNote({ name: it.name, description, type: it.type, updated: today(it.mtime, tz), source: s.source, project: it.project }, clip(it.body.trim())), it.mtime)
       if (stones[fname]) delete stones[fname]
       ;(have ? res.updated : res.imported).push(it.name)
-      if (!lines.has(fname)) {
-        const title = it.title ? [...oneLine(it.title)].slice(0, 80).join('') : undefined
+      const had = lines.get(fname)
+      const kept = had ? lineTitle(had) : undefined
+      if (!had || kept) {
+        const title = kept || (it.title ? [...oneLine(it.title)].slice(0, 80).join('') : undefined)
         const line = indexLine({ name: it.name, file: fname, title, description })
-        index = `${index.replace(/\n*$/, index ? '\n' : '')}${line}\n`
+        index = had ? index.replace(had, () => line) : `${index.replace(/\n*$/, index ? '\n' : '')}${line}\n`
         lines.set(fname, line)
       }
     }

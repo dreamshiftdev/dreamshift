@@ -240,15 +240,15 @@ export function givenBackText(back: string, now: string): string {
 /**
  * Undo of a send whose POST has not answered yet: cancel it on the service by its send key at once, so a slow answer
  * cannot let it go out after the undo window. A cancel that fails (the service may not have the send yet) is tried once
- * more after the send's own request settled; a send whose request failed went nowhere. Rejects when it could not be
- * cancelled, so Undo never says "undone" while the mail still goes out.
+ * more after the send settles. A lost response can still mean the service queued the mail, so only a definite
+ * rejection of the send lets us skip that second cancel.
  */
 export async function cancelInFlight(cancel: () => Promise<unknown>, pending: Promise<unknown>): Promise<void> {
   try {
     await cancel();
     return;
   } catch {}
-  const held = await pending.then(() => true, () => false);
-  if (!held) return;
+  const mayBeQueued = await pending.then(() => true, isNetworkError);
+  if (!mayBeQueued) return;
   await cancel();
 }

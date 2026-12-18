@@ -39,8 +39,8 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_launcher_dreamshift"
+        android:roundIcon="@mipmap/ic_launcher_dreamshift"
         android:label="Dreamshift"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
@@ -108,11 +108,11 @@
             </intent-filter>
         </activity>
 
-        <!-- v0.6.0 switchable launcher aliases (BrandReveal.kt): existing users keep the Taskdesk launcher icon and
-             label until the in-app reveal completes, then switch to .LauncherDreamshift via PackageManager. -->
+        <!-- v0.6.0 switchable launcher aliases (BrandReveal.kt): dev.dreamshift.mobile is a fresh Dreamshift Play app,
+             so .LauncherDreamshift is enabled by default; .LauncherTaskdesk remains available for reveal testing. -->
         <activity-alias
             android:name=".LauncherTaskdesk"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher"
@@ -125,7 +125,7 @@
         </activity-alias>
         <activity-alias
             android:name=".LauncherDreamshift"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_dreamshift"
             android:roundIcon="@mipmap/ic_launcher_dreamshift"
@@ -167,7 +167,7 @@
         <service
             android:name=".autofill.TaskdeskCredentials"
             android:label="Dreamshift"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_dreamshift"
             android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE"
             android:exported="true"
             tools:targetApi="34">

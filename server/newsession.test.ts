@@ -75,3 +75,16 @@ test('after /clear a new session hears nothing from before it', async () => {
   const next = store.addEvent(t.id, { kind: 'user', text: 'What is 2 + 2?', by: 'person', mode: 'continue' });
   assert.equal(unseenConversation(t.id, [next.id], 'What is 2 + 2?'), '');
 });
+
+test('/clear after a rewind reset the session: the next session hears nothing from before it', async () => {
+  const t = task('Rewound');
+  store.addEvent(t.id, { kind: 'user', text: 'Plan the PARSNIP launch', by: 'person', mode: 'continue' });
+  store.addEvent(t.id, { kind: 'assistant', text: 'Okay.' });
+  // What a rewind leaves on an engine without native checkpoints (runner.ts doRewind).
+  store.updateTask(t.id, { sessionId: null, sessionProvider: null, lostSession: true });
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/clear`, {});
+  assert.notEqual((r.body as { already?: boolean }).already, true, 'the app says "This chat has no conversation yet."');
+  assert.ok(!store.getTask(t.id)!.lostSession, 'the next turn hands the conversation over as a lost session');
+  const next = store.addEvent(t.id, { kind: 'user', text: 'What is 2 + 2?', by: 'person', mode: 'continue' });
+  assert.equal(unseenConversation(t.id, [next.id], 'What is 2 + 2?'), '');
+});

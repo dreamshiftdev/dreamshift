@@ -48,7 +48,7 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 ## Decisions taken in phase 1
 
 - Min SDK 28 (Android 9), target the newest stable SDK. Kotlin, Compose, Material 3, no cross-platform layer.
-- Package `dev.taskdesk.mobile` (like the iPhone's default bundle id); forks change `applicationId`.
+- Package `dev.dreamshift.mobile` (`namespace` stays `dev.taskdesk.mobile`); forks change `applicationId`.
 - Firebase values come from Gradle properties (`taskdesk.fcm.*`), not a checked-in `google-services.json`: a build
   without them runs without push, like an iPhone build without the push entitlement.
 - Polling every 4 s like the iPhone; no WebSocket for the task lists (the phone listener has none). Only the server browser's live view uses a WebSocket (phase 5).
@@ -253,7 +253,7 @@ scopes. (The sealed box's AAD names its purpose since 06.12.2026, docs/logins.md
 
 ## Release (Google Play)
 
-- Package `dev.taskdesk.mobile`, target SDK 36 (Google Play wants API 36 for new apps and updates since 31.08.2026).
+- Package `dev.dreamshift.mobile`, target SDK 36 (Google Play wants API 36 for new apps and updates since 31.08.2026).
   Play App Signing: Google holds the app signing key; we sign with an upload key (RSA 4096, alias `upload`), kept out
   of the repo (the maintainers' key store has a backup). A lost upload key is reset in the Play Console, not lost for good.
 - `app/build.gradle.kts` signs `release` only when `TASKDESK_UPLOAD_KEYSTORE` (path), `TASKDESK_UPLOAD_KEYSTORE_PASSWORD`,
@@ -272,7 +272,7 @@ scopes. (The sealed box's AAD names its purpose since 06.12.2026, docs/logins.md
   named "<versionName> (build <versionCode>)"), so the next run knows what is new; the older `android-v<versionName>`
   tags count too.
 - Channels: internal testing is `edge` (the maintainers), open testing (track `beta`, opt in at
-  https://play.google.com/apps/testing/dev.taskdesk.mobile) is `beta`, production is `stable`. A build moves on only
+  https://play.google.com/apps/testing/dev.dreamshift.mobile) is `beta`, production is `stable`. A build moves on only
   through [Promote](../RELEASING.md#review-the-github-release-notes-before-publishing), which makes the
   newest `android-b*` (or older `android-v*`) build on or before the promoted commit that track's release (`scripts/play-promote.mjs`, Play
   Developer API edits, status completed, the release notes it had on internal). The service account may only
@@ -295,7 +295,7 @@ scopes. (The sealed box's AAD names its purpose since 06.12.2026, docs/logins.md
 ### The Play Console
 
 - Account: an organisation account (not a personal one, so no 12-tester closed test is needed before
-  production). App `dev.taskdesk.mobile`, production in 177 countries and regions, managed publishing off (an approved
+  production). App `dev.dreamshift.mobile`, production in 177 countries and regions, managed publishing off (an approved
   review goes live at once).
 - Store listing assets in `android/play/`: phone screenshots (1080 × 1920, from the demo, see its README), the feature
   graphic (1024 × 500, `feature.html`) and the 512 px icon. The texts live in the Play Console (Grow users › Store
