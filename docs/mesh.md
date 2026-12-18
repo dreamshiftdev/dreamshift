@@ -184,6 +184,23 @@ sudo ./scripts/server/mesh.sh --join alice          # first device of a person
 
 It also writes `TASKDESK_MESH_CONTROL`, `TASKDESK_MESH_NAME`, the mesh name in `TASKDESK_PUBLIC_HOSTS`, and `TASKDESK_TAILSCALE_BIN=/usr/local/bin/taskdesk-tailscale` (a shim: `whois` asks only the server's node on `/run/taskdesk-mesh/tailscaled.sock`, never a system Tailscale, and fails closed) into `/etc/taskdesk/env`, adds the service to group `headscale` (a drop-in) and opens the ports in ufw.
 
+### A server from before the network
+
+A server set up before the Dreamshift network (it used Tailscale, gone since TAS-298) switches over by itself on its next update: `update-server.sh` runs `scripts/server/mesh-auto.sh` after every run that ended well (the timer's, Update now's and one by hand). It runs `mesh.sh` once, without questions, when:
+
+- the server has no network yet (no `TASKDESK_MESH_CONTROL` in `/etc/taskdesk/env`, the line `mesh.sh` writes last);
+- it is not a machine image or a test (`TASKDESK_IMAGE_BUILD=1`, no systemd, or the 1-Click image's first login is still to come, which sets the network up itself);
+- it is due: never tried, Update now, a new version at least an hour after the last try, or a day since it (Let's Encrypt allows only a few failed tries per name in an hour).
+
+Before it, it checks that nothing else listens on 443/tcp (a web server or proxy there is never taken over) and that the server has a public IPv4 address (or a `TASKDESK_MESH_HOST` kept in `/etc/taskdesk/mesh.conf`). `mesh.sh` opens the ports in ufw when ufw is active. A failure never fails the update. The result goes to `/var/lib/taskdesk-update/mesh.json` (`{ok, at, commit, reason, detail}`, root's, readable by the service, no secrets); `TASKDESK_MESH_AUTO=off` in `/etc/taskdesk/env` turns the step and its notice off.
+
+Nothing changes for a team server against a one-person one: `mesh.sh` sets up Headscale and the server's node only, and each person's network user (`<id>@taskdesk.invalid`, `owner` without people.json) is made with their first invite link.
+
+The admins (everyone on a one-person server, `admin` in people.json on a team server) see it at the top of the app, on the web, the desktop app, the iPhone and Android alike (`meshSwitch` in `GET /api/me`, `server/meshswitch.ts`; the words in `web/serverinfo.ts` `meshNotice`, cases `web/serverinfo.cases.json`, run by the phones too):
+
+- while the server has no network: "No Dreamshift network on this server", the reason in plain words (port 443 is already used by another program, the server has no public IPv4 address, port 443 is blocked from outside by a firewall in front of the server, or the server could not set up the Dreamshift network), that phones and computers pair again with Settings › Environments › Add, and `sudo /opt/taskdesk-deploy/scripts/server/mesh.sh` as a copy line. Its close hides it until the app starts again.
+- once after the switch: "This server now uses the Dreamshift network. Pair your phone and other computers again: Settings › Environments › Add". Its close is kept per person (`POST /api/mesh/switch-seen`), so it is gone on every app.
+
 ## Security
 
 - Headscale listens publicly. It serves only the control protocol (Noise, inside TLS), the relay (WireGuard packets it cannot read) and STUN; its admin API is only on its unix socket. The web UI and the API stay behind the mesh node (`serve`), never public.

@@ -29,6 +29,7 @@ import { Badge, Button, Card, CloseX, Dot, IconButton, Kbd, Notice, Skeleton, Sk
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogOverlay, DialogPortal, DialogTitle } from "./components/ui/dialog.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
+import { MESH_COMMAND } from "./serverinfo.ts";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
 
 type Flash = (text: string, opts?: { undo?: boolean }) => void;
@@ -39,7 +40,7 @@ const inElectron = navigator.userAgent.includes("Electron");
 const onPhone = /iPhone|Android/.test(navigator.userAgent);
 const KIND_ICON: Record<EnvKind, () => ReactNode> = { server: () => <I.server />, computer: () => <I.laptop />, phone: () => <I.phone />, ssh: () => <I.console /> };
 /** The one command that sets up a server's Dreamshift network (docs/deploy.md, docs/mesh.md). */
-const MESH_SETUP = "sudo /opt/taskdesk-deploy/scripts/server/mesh.sh";
+const MESH_SETUP = MESH_COMMAND;
 const ADD_KEYS: Record<AddKind, string> = { phone: "P", computer: "C", server: "S", ssh: "A" };
 
 export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serverMode, hubName, onPairPhone, placement }: {

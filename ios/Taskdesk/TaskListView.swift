@@ -776,6 +776,13 @@ struct TaskListView: View {
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
         }
+        if let note = store.shownMeshNotice {
+            MeshNoticeBanner(note: note, onClose: { withAnimation(.snappy) { store.closeMeshNotice() } })
+                .id("list-mesh-notice")
+                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 8, trailing: 16))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+        }
         if store.shadowing {
             // No list with a known viewer yet. A saved list stays visible while it updates.
             ForEach(0 ..< 8, id: \.self) { i in
@@ -2553,6 +2560,35 @@ struct ArchiveSearchMore: View {
 
 /// Server health warning banner above the list (matches web/App.tsx `SystemLine`).
 /// Hides until the next calendar day via `onHide`; "Disk full: cannot save" never hides (`onHide == nil`).
+/// The admins' Dreamshift network notice on top of the list (ServerInfo.meshNotice, the web's banner): why the
+/// server has no network yet, with the command as a copy line, or once that it switched and devices pair again.
+private struct MeshNoticeBanner: View {
+    let note: ServerInfo.MeshNotice
+    let onClose: () -> Void
+
+    var body: some View {
+        let tint = note.command != nil ? Palette.warn : Palette.info
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(note.title).font(.footnote.weight(.semibold)).foregroundStyle(tint)
+                Text(note.text).font(.caption).foregroundStyle(Palette.inkMuted)
+                if let cmd = note.command { Markdown(text: "`\(cmd)`").padding(.top, 2) }
+            }
+            Spacer(minLength: 4)
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Palette.inkMuted)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(note.command != nil ? tr("Not now") : tr("Close"))
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .background(Palette.infoSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
 private struct SystemNoticeBanner: View {
     let sys: SystemStatus
     let fixTask: TaskItem?

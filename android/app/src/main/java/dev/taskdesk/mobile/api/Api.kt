@@ -347,6 +347,8 @@ class Api(private val pairing: Pairing) {
     suspend fun mesh(): MeshPage = json.decodeFromString(MeshPage.serializer(), send("/api/mesh"))
     /** `kind`: "desktop" (a code to paste into the desktop app) or "phone" (a QR code another phone app scans). */
     suspend fun meshJoin(kind: String): MeshJoin = json.decodeFromString(MeshJoin.serializer(), send("/api/mesh/join", "POST", mapOf("kind" to kind)))
+    /** The admin closed the "now uses the Dreamshift network" notice (server/meshswitch.ts): kept per person, gone on every app. */
+    suspend fun meshSwitchSeen() { send("/api/mesh/switch-seen", "POST", emptyMap()) }
     suspend fun meshRemove(id: String) { send("/api/mesh/devices/$id", "DELETE") }
     suspend fun meshRename(id: String, name: String) { send("/api/mesh/devices/$id/rename", "POST", mapOf("name" to name)) }
     /** Server health (GET /api/system): disk, memory and CPU warning status. */

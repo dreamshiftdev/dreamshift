@@ -1047,6 +1047,7 @@ struct Me: Codable, Equatable {
     var namesInAppLanguage: Bool? // new tasks are named in the app's language (the web's Settings › Sessions › New tasks); nil: the server does not send it yet, the switch stays hidden
     var brandRevealed: Bool? // v0.6.0 rebrand reveal completion (BrandReveal.swift)
     var caps: MeCaps? // what the server has set up (server/caps.ts); nil from an older server
+    var meshSwitch: MeshSwitchFacts? // admins: the server's automatic switch to the Dreamshift network (server/meshswitch.ts, ServerInfo.meshNotice)
     /// The mic shows: voice input is on and speech to text works on the server (caps.dictation). nil fields (an older
     /// server) count as yes, as before.
     /// The mic: voice input on, and speech to text somewhere: on this phone (Apple's, the default where it has it) or
@@ -2246,6 +2247,8 @@ struct API {
     }
     /// `kind`: "desktop" (a code to paste into the desktop app) or "phone" (a QR code another phone app scans).
     func meshJoin(_ kind: String) async throws -> MeshJoin { try JSONDecoder().decode(MeshJoin.self, from: await send("/api/mesh/join", method: "POST", body: ["kind": kind], timeout: 20)) }
+    /// The admin closed the "now uses the Dreamshift network" notice (server/meshswitch.ts): kept per person, gone on every app.
+    func meshSwitchSeen() async throws { _ = try await send("/api/mesh/switch-seen", method: "POST", body: [:]) }
     /// Server health (GET /api/system): disk, memory and CPU warning status.
     func system() async throws -> SystemStatus {
         try JSONDecoder().decode(SystemStatus.self, from: await send("/api/system", timeout: 10))

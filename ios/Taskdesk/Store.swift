@@ -206,6 +206,17 @@ final class Store: ObservableObject {
         UserDefaults.standard.set(day, forKey: sysHideKey())
     }
 
+    /// The admins' Dreamshift network notice closed (ServerInfo.meshNotice): the missing-network one until the app
+    /// starts again, the "switched" one for good, on every app (POST /api/mesh/switch-seen).
+    @Published var meshNoticeClosed = false
+    var shownMeshNotice: ServerInfo.MeshNotice? { meshNoticeClosed ? nil : ServerInfo.meshNotice(me?.meshSwitch) }
+
+    func closeMeshNotice() {
+        meshNoticeClosed = true
+        guard me?.meshSwitch?.state == "switched", let api else { return }
+        Task { try? await api.meshSwitchSeen(); await loadMe() }
+    }
+
     /// Starts or opens the agent chat that frees up disk, memory or CPU (POST /api/system/fix).
     func fixSystem() async -> TaskItem? {
         guard let api, !fixingSystem else { return nil }

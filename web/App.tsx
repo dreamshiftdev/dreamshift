@@ -228,7 +228,7 @@ const srvBeforeOf = (): ServerBefore | undefined => {
 };
 import { dockOf, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
-import { appVersionLabel, behindLabel, serverVersionLabel, updateLabel } from "./serverinfo.ts";
+import { appVersionLabel, behindLabel, meshNotice, serverVersionLabel, updateLabel } from "./serverinfo.ts";
 import { desktopReporter, deviceId, deviceRows, type SeenDevice } from "./devices.ts";
 import { clientOs, computerLabel, computerName } from "./device.ts";
 import { isTyping, inOverlay } from "./typing.ts";
@@ -2711,6 +2711,16 @@ export function App() {
   // (#1180); Settings › Updates and system › Version keeps showing it.
   const [appUpdate, setAppUpdate] = useState<AppUpdate | null>(null);
   const [appUpdateClosed, setAppUpdateClosed] = useState<string | null>(() => sessionStorage.getItem(APP_UPDATE_CLOSED_KEY));
+  // The admins' notice about the server's automatic switch to the Dreamshift network (serverinfo.ts meshNotice, the
+  // same words on the phones): closing the "switched" one is kept per person on the server (it goes on every app); the
+  // missing-network one closes for this session only and comes back at the next start while the network is missing.
+  const [meshClosed, setMeshClosed] = useState(() => sessionStorage.getItem("td-mesh-notice-closed") === "1");
+  const meshNote = meshClosed ? null : meshNotice(me?.meshSwitch);
+  const closeMeshNote = () => {
+    if (me?.meshSwitch?.state === "switched") void api.meshSwitchSeen().then(() => window.dispatchEvent(new Event(ME_EVENT))).catch(() => {});
+    else sessionStorage.setItem("td-mesh-notice-closed", "1");
+    setMeshClosed(true);
+  };
   useEffect(() => {
     const d = desktopUpdater();
     if (!d?.onAppUpdate) return;
@@ -9886,6 +9896,33 @@ export function App() {
             </span>
           </Button>
           <CloseX label={tr("Not now")} tip={tr("Not now · it is applied at the next start")} onClick={closeAppUpdate} />
+        </div>
+      )}
+      {meshNote && !updateReady && !(appUpdate && appUpdateClosed !== (appUpdate.version ?? "")) && (
+        <div className="update-banner app-update mesh-notice" role="status">
+          <Dot tone={meshNote.command ? "warn" : "info"} />
+          <span className="update-text">
+            <strong>{meshNote.title}</strong>
+            <span>{meshNote.text}</span>
+            {meshNote.command && (
+              <span className="mesh-notice-cmd">
+                <code className="mono">{meshNote.command}</code>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void navigator.clipboard.writeText(meshNote.command ?? "").then(() => flash(tr("Copied: run it once as root on the server")))}
+                  data-tip={tr("Copy “{command}”", { command: meshNote.command })}
+                >
+                  {tr("Copy")}
+                </Button>
+              </span>
+            )}
+          </span>
+          <CloseX
+            label={meshNote.command ? tr("Not now") : tr("Close")}
+            tip={meshNote.command ? tr("Not now · it shows again at the next start") : tr("Close · on all your devices")}
+            onClick={closeMeshNote}
+          />
         </div>
       )}
       {/* Last in the DOM on purpose: Electron applies drag regions in DOM order, not by z-index, so the

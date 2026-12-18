@@ -160,6 +160,17 @@ class Store(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString(sysHideKey(), day).apply()
     }
 
+    /** The admins' Dreamshift network notice closed (ServerInfo.meshNotice): the missing-network one until the app
+     *  starts again, the "switched" one for good, on every app (POST /api/mesh/switch-seen). */
+    val meshNoticeClosed = MutableStateFlow(false)
+
+    fun closeMeshNotice() {
+        meshNoticeClosed.value = true
+        val p = pairing.value ?: return
+        if (me.value?.meshSwitch?.state != "switched") return
+        viewModelScope.launch { runCatching { Api(p).meshSwitchSeen() }; loadMe() }
+    }
+
     fun fixSystem() {
         val p = pairing.value ?: return
         if (fixingSystem.value) return

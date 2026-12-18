@@ -12,6 +12,8 @@
 //   GET    /api/mesh/shares          → { shares }: network-only share links visible to the caller (#1240)
 //   POST   /api/mesh/shares          → { share, path, link }: publish a local port on the server's network
 //   DELETE /api/mesh/shares/:id      → stop sharing a port (owner or admin)
+//   POST   /api/mesh/switch-seen     → the person closed the "now uses the Dreamshift network" notice (meshswitch.ts;
+//                                       the person only, never an agent; kept per person, so it closes on every app)
 import type { IncomingMessage } from 'node:http';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
@@ -24,7 +26,8 @@ import { isMultiplayer } from '../people.ts';
 import { mobileToken, mobileTokenFor } from '../mobile.ts';
 import { placeOfDevice } from '../macplace.ts';
 import { deviceLabels, personName } from '../devicename.ts';
-import { getSettings } from '../settings.ts';
+import { getSettings, saveSettings } from '../settings.ts';
+import { readMeshSwitch } from '../meshswitch.ts';
 import { dropPairCodes, makePairCode } from '../paircodes.ts';
 import { signinReturnBase, signinReturnStatus } from '../signinreturn.ts';
 import { displayAddress } from '../../web/paircode.ts';
@@ -46,6 +49,12 @@ export function register(router: Router) {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'mesh') return false;
     const cfg = meshConfig();
+    if (method === 'POST' && parts[2] === 'switch-seen' && parts.length === 3) {
+      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can close this notice.' });
+      const raw = readMeshSwitch();
+      if (raw?.ok) saveSettings({ meshSwitchSeen: raw.at });
+      return json(res, 200, { ok: true });
+    }
     try {
       if (method === 'GET' && parts.length === 2) {
         const devices = cfg ? await meshDevices(ctx) : [];

@@ -274,6 +274,7 @@ class MainActivity : ComponentActivity() {
                 val projectsInfo by store.projects.collectAsState()
                 val systemStatus by store.system.collectAsState()
                 val systemHiddenDay by store.systemHiddenDay.collectAsState()
+                val meshNoticeClosed by store.meshNoticeClosed.collectAsState()
                 val fixingSystem by store.fixingSystem.collectAsState()
                 val foldedProjects by store.foldedProjects.collectAsState()
                 val archiveSearchResults by store.archiveSearchResults.collectAsState()
@@ -461,6 +462,8 @@ class MainActivity : ComponentActivity() {
                         fixingSystem = fixingSystem,
                         onFixSystem = if (!Viewer.of(listMe).shared || me?.admin == true) store::fixSystem else null,
                         onHideSystem = store::hideSystemNotice,
+                        meshNotice = if (meshNoticeClosed) null else ServerInfo.meshNotice(me?.meshSwitch),
+                        onCloseMesh = store::closeMeshNotice,
                         // Two servers or more: the current one's name in the top bar, with the others to switch to.
                         servers = if (pick == null && servers.size >= 2) dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }) else null,
                         projects = projectsInfo, foldedProjects = foldedProjects, onFoldProject = store::toggleProject, onSort = store::setListSort,

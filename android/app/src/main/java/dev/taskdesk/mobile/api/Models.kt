@@ -495,6 +495,8 @@ data class ChatEvent(
     val namesInAppLanguage: Boolean? = null,
     /** v0.6.0 rebrand reveal completion (BrandReveal.kt). */
     val brandRevealed: Boolean? = null,
+    /** Admins: the server's automatic switch to the Dreamshift network (server/meshswitch.ts, ServerInfo.meshNotice). */
+    val meshSwitch: MeshSwitchFacts? = null,
 ) {
     /** `dictation`: speech to text works on the server (whisper.cpp or a cloud key); false: no mic anywhere. */
     @Serializable data class Caps(val bots: Boolean? = null, val dictation: Boolean? = null)
@@ -502,6 +504,10 @@ data class ChatEvent(
     /** The mic shows: voice input is on and speech to text works on the server. null (an older server): yes, as before. */
     val micShown: Boolean get() = voice != false && caps?.dictation != false
 }
+
+/** GET /api/me `meshSwitch` (server/meshswitch.ts, admins only): `failed` with a `reason` (port443 | noip | firewall |
+ *  failed) while the server has no Dreamshift network, or `switched` once until the person closes it. */
+@Serializable data class MeshSwitchFacts(val state: String? = null, val reason: String? = null, val at: Double? = null)
 
 /** Settings › Profile › Profile picture (GET/POST /api/profile-picture): `mode` upload | initials; `url`: the uploaded picture. */
 @Serializable data class ProfilePicture(val mode: String = "initials", val url: String? = null)

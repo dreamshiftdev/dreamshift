@@ -579,5 +579,13 @@
  "The local browser in the phone app can only load pages, not send forms.": "Der lokale Browser in der Handy-App kann nur Seiten laden, keine Formulare senden.",
  "Sidebar": "Seitenleiste",
  "These switches control which sections appear on this device.": "Diese Schalter legen fest, welche Bereiche auf diesem Gerät erscheinen.",
- "Choose a picture…": "Bild auswählen…"
+ "Choose a picture…": "Bild auswählen…",
+  "This server now uses the Dreamshift network": "Dieser Server nutzt jetzt das Dreamshift-Netzwerk",
+  "Pair your phone and other computers again: Settings › Environments › Add": "Verbinde dein Handy und andere Computer neu: Einstellungen › Umgebungen › Hinzufügen",
+  "No Dreamshift network on this server": "Kein Dreamshift-Netzwerk auf diesem Server",
+  "{reason}. Run this command on the server, then pair your phone and other computers again: Settings › Environments › Add": "{reason}. Führe diesen Befehl auf dem Server aus und verbinde dann dein Handy und andere Computer neu: Einstellungen › Umgebungen › Hinzufügen",
+  "Port 443 is already used by another program": "Port 443 wird schon von einem anderen Programm genutzt",
+  "The server has no public IPv4 address": "Der Server hat keine öffentliche IPv4-Adresse",
+  "Port 443 is blocked from outside by a firewall in front of the server": "Port 443 wird von außen durch eine Firewall vor dem Server blockiert",
+  "The server could not set up the Dreamshift network": "Der Server konnte das Dreamshift-Netzwerk nicht einrichten"
 }
