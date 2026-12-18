@@ -5365,9 +5365,10 @@ function closeWhenSettled(run: Run) {
   if (run.idle && run.inbox.unread.size === 0 && run.live.size === 0) run.inbox.close();
 }
 
-/** The Claude login of the turn failed (expired, revoked, signed out): no turn of this session can work until it is fixed. */
+/** The Claude login of the turn failed (expired, revoked, signed out): no turn of this session can work until it is fixed.
+ *  Only with an error: without one the same words ("Not logged in to GitHub here") are the agent's answer. */
 function claudeLoginFailed(p: Provider, outcome: Pick<TurnOutcome, 'error' | 'lastText'>): boolean {
-  return p.kind === 'claude' && [outcome.error, outcome.lastText].some((t) => t && /^(API Error|Invalid API key|Not logged in|OAuth|Failed to authenticate)/i.test(t.trim()) && AUTH_ERROR.test(t));
+  return p.kind === 'claude' && !!outcome.error && [outcome.error, outcome.lastText].some((t) => t && /^(API Error|Invalid API key|Not logged in|OAuth|Failed to authenticate)/i.test(t.trim()) && AUTH_ERROR.test(t));
 }
 
 /** How long an idle session may keep a message from before a restart unacknowledged before it counts as lost. Claude
