@@ -1797,9 +1797,11 @@ async function runCard(taskId: string, askId: string, index: number, approver: s
   const task = getTask(taskId);
   if (!ask0 || !cmd || !task) return;
   setState(taskId, ask0, index, { state: 'running', by: approver });
-  const r = await runOnMac(task.owner ?? null, taskId, cmd, approver);
+  const owner = task.owner ?? null;
+  const r = await runOnMac(owner, taskId, cmd, approver);
   const ask = findAsk(taskId, askId);
-  const isOffline = r.exitCode === null && (r.offline || r.error === 'The computer is not connected.');
+  // Queued again only for the same owner: after a handover the approval was the old owner's (endTaskMacQueue).
+  const isOffline = r.exitCode === null && (r.offline || r.error === 'The computer is not connected.') && (getTask(taskId)?.owner ?? null) === owner;
   if (ask) setState(taskId, ask, index, isOffline ? { state: 'queued', by: approver } : null);
   if (isOffline) return;
   cardDone(taskId, cmd, r, { askId, index }, approver);
@@ -1838,6 +1840,23 @@ function cardDone(taskId: string, cmd: Command, r: MacResult, card: { askId: str
 }
 
 const tailOf = (r: MacResult) => (r.error ? `${r.output ? `${r.output.slice(-1500)}\n` : ''}${r.error}` : r.output.slice(-1500));
+
+/** The task is archived, deleted or handed over (taskapprovals.ts): the card commands approved for a computer that was
+ *  away do not run any more; a new owner's computer must never run what the old owner approved. */
+export function endTaskMacQueue(taskId: string): number {
+  let n = 0;
+  for (const e of getEvents(taskId)) {
+    if (e.kind !== 'ask') continue;
+    const state = (e as { mac?: MacState }).mac ?? {};
+    const keep = Object.fromEntries(Object.entries(state).filter(([, s]) => s.state !== 'queued'));
+    const dropped = Object.keys(state).length - Object.keys(keep).length;
+    // run_on_mac's card waits only for that run: it closes, so it does not wait for ever.
+    const ends = dropped && !e.answered && (e.macJob || e.proposal?.kind === 'mac');
+    if (dropped) patchEvent(taskId, e.id, { mac: keep, ...(ends ? { answered: true, closed: 'The approval ended with the handover or archive' } : {}) });
+    n += dropped;
+  }
+  return n;
+}
 
 /** After one of the person's Macs connects: run the commands approved for it while it was away (oldest first). */
 async function runQueued(person: string | null, macId?: string) {
