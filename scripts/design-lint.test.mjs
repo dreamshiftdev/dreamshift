@@ -60,9 +60,9 @@ test('Exempt files: icons and the shared parts', () => {
 })
 
 test('iPhone: no .borderedProminent (white label on the near-white ink tint in dark mode)', () => {
-  assert.deepEqual(rules('ios/Taskdesk/X.swift', 'Button("Go") {}.buttonStyle(.borderedProminent)'), ['prominent-raw'])
-  assert.deepEqual(rules('ios/Taskdesk/X.swift', 'Button("Go") {}.buttonStyle(InkButtonStyle())'), [])
-  assert.deepEqual(rules('ios/Taskdesk/X.swift', '/// instead of `.borderedProminent`'), [], 'comments')
+  assert.deepEqual(rules('ios/Dreamshift/X.swift', 'Button("Go") {}.buttonStyle(.borderedProminent)'), ['prominent-raw'])
+  assert.deepEqual(rules('ios/Dreamshift/X.swift', 'Button("Go") {}.buttonStyle(InkButtonStyle())'), [])
+  assert.deepEqual(rules('ios/Dreamshift/X.swift', '/// instead of `.borderedProminent`'), [], 'comments')
 })
 
 test('Phone apps: no hand-made ink buttons (ink-raw)', () => {
@@ -95,9 +95,9 @@ test('Phone apps: no custom/filled button styles inside navigation toolbars (too
     '  ToolbarItem(placement: .topBarTrailing) { Button("Add") {}.buttonStyle(.bordered) }',
     '}',
   ].join('\n')
-  assert.deepEqual(rules('ios/Taskdesk/X.swift', badSwift), ['toolbar-button'])
-  assert.deepEqual(rules('ios/Taskdesk/X.swift', goodSwift), [])
-  assert.deepEqual(rules('ios/Taskdesk/X.swift', badBuilder), ['toolbar-button'])
+  assert.deepEqual(rules('ios/Dreamshift/X.swift', badSwift), ['toolbar-button'])
+  assert.deepEqual(rules('ios/Dreamshift/X.swift', goodSwift), [])
+  assert.deepEqual(rules('ios/Dreamshift/X.swift', badBuilder), ['toolbar-button'])
 
   const badKt = [
     'ColumnPage("Team", onBack, actions = {',
@@ -119,8 +119,8 @@ test('Phone apps: no custom/filled button styles inside navigation toolbars (too
 })
 
 test('Phone apps: colors only in the theme files', () => {
-  assert.deepEqual(rules('ios/Taskdesk/Todos.swift', 'let c = Color(hex: 0xff0000)'), ['color-raw'])
-  assert.deepEqual(rules('ios/Taskdesk/Theme.swift', 'let c = Color(hex: 0xff0000)'), [])
+  assert.deepEqual(rules('ios/Dreamshift/Todos.swift', 'let c = Color(hex: 0xff0000)'), ['color-raw'])
+  assert.deepEqual(rules('ios/Dreamshift/Theme.swift', 'let c = Color(hex: 0xff0000)'), [])
   assert.deepEqual(rules('android/app/X.kt', 'val c = Color(0xFF8B5CF6)'), ['color-raw'])
   assert.deepEqual(rules('android/app/ui/Theme.kt', 'val c = Color(0xFF8B5CF6)'), [])
 })
@@ -331,11 +331,11 @@ test('CSS: selector-slow flags tags and * next to sibling combinators and positi
 
 test('spinner and loading-static on the phones and the desktop app pages: one shimmer everywhere', () => {
   // iPhone: an indeterminate ProgressView is a spinner; a determinate one (value:) is progress.
-  assert.deepEqual(rules('ios/Taskdesk/X.swift', 'ProgressView()\nProgressView().controlSize(.small)\nProgressView(value: 0.4)\nProgressView(tr("Loading…"))'), ['spinner', 'spinner', 'spinner'])
-  assert.deepEqual(rules('ios/Taskdesk/X.swift', 'Text(tr("Loading…")).foregroundStyle(.secondary)\nShimmerText(tr("Loading…"))\nText(tr("Connecting…")).shimmer()'), ['loading-static'])
+  assert.deepEqual(rules('ios/Dreamshift/X.swift', 'ProgressView()\nProgressView().controlSize(.small)\nProgressView(value: 0.4)\nProgressView(tr("Loading…"))'), ['spinner', 'spinner', 'spinner'])
+  assert.deepEqual(rules('ios/Dreamshift/X.swift', 'Text(tr("Loading…")).foregroundStyle(.secondary)\nShimmerText(tr("Loading…"))\nText(tr("Connecting…")).shimmer()'), ['loading-static'])
   // A skeleton's VoiceOver name is not shown text; a shown text on the same line still counts.
-  assert.deepEqual(rules('ios/Taskdesk/X.swift', '.accessibilityLabel(Text(tr("Loading…")))\n.accessibilityLabel( Text( tr("Searching…") ) )'), [])
-  assert.deepEqual(rules('ios/Taskdesk/X.swift', 'Text(tr("Loading…")).accessibilityLabel(Text(tr("Loading…")))'), ['loading-static'])
+  assert.deepEqual(rules('ios/Dreamshift/X.swift', '.accessibilityLabel(Text(tr("Loading…")))\n.accessibilityLabel( Text( tr("Searching…") ) )'), [])
+  assert.deepEqual(rules('ios/Dreamshift/X.swift', 'Text(tr("Loading…")).accessibilityLabel(Text(tr("Loading…")))'), ['loading-static'])
   // Android: indeterminate indicators are spinners; with progress = they show a real value.
   assert.deepEqual(rules('android/app/X.kt', 'CircularProgressIndicator(Modifier.size(20.dp))\nLinearProgressIndicator(progress = { p })\nLinearProgressIndicator()'), ['spinner', 'spinner'])
   assert.deepEqual(rules('android/app/X.kt', 'Text(tr("Loading…"), color = p.inkMuted)\nShimmerText(tr("Loading…"))'), ['loading-static'])
@@ -349,7 +349,7 @@ test('Small elements use the shared parts and platform icons', () => {
     '<span>✓</span>', '<span className="count">1</span>', '<span className="smark" />',
     '<I.key size={15} />', '<I.key size={16} />', '<Count>1</Count>', '<Kbd>→</Kbd>',
   ].join('\n')), ['icon-text', 'part-class', 'part-class', 'icon-size'])
-  assert.deepEqual(rules('ios/Taskdesk/Row.swift', [
+  assert.deepEqual(rules('ios/Dreamshift/Row.swift', [
     'Text("◐")', 'Circle().fill(Palette.live).frame(width: 8, height: 8)',
     'Image(systemName: "key").font(.system(size: 13)).padding(.top, 1)',
     'Image(systemName: "key").font(.body).firstLineCentered()', 'Dot(tone: .ok)',

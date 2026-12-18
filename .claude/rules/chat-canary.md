@@ -10,8 +10,8 @@ paths:
   - "scripts/chat-e2e-fakes.mjs"
   - "server/engines/rawrecord.ts"
   - "shared/contracts/validate.ts"
-  - "ios/TaskdeskTests/ChatScenarioTests.swift"
-  - "ios/TaskdeskUITests/ChatScenarioUITests.swift"
+  - "ios/DreamshiftTests/ChatScenarioTests.swift"
+  - "ios/DreamshiftUITests/ChatScenarioUITests.swift"
   - "android/app/src/test/java/dev/taskdesk/mobile/ui/ChatScenarioUiTest.kt"
 ---
 

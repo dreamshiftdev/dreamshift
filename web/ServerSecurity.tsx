@@ -1,6 +1,6 @@
 // Settings › Maintenance › Server security (docs/server-security.md): the three choices with the no-guarantee note,
 // the last scan, updates on the safety delay, what root did, and the settings. The same block is on the phones'
-// Server page (ios/Taskdesk/ServerView.swift, android ServerPage.kt). Admins of a server only; the API answers 403 else.
+// Server page (ios/Dreamshift/ServerView.swift, android ServerPage.kt). Admins of a server only; the API answers 403 else.
 import { useCallback, useEffect, useState } from "react";
 import { api, type GuardMode, type ServerSecurityState } from "./api.ts";
 import { uiLocale, useT } from "./i18n.ts";

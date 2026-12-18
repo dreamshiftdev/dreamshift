@@ -13,7 +13,7 @@ may call, Android may call, and nothing more.
 
 The app lives in `android/` (Gradle, its own build; no Node in it). Shared rules stay where they are and are tested on
 every platform: `web/view.cases.json` (which list a chat is in) runs in `android/app/src/test` too, like
-`ios/TaskdeskTests/ViewTests.swift`.
+`ios/DreamshiftTests/ViewTests.swift`.
 
 ## Server: FCM next to APNs
 

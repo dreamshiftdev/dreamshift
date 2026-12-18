@@ -1,6 +1,6 @@
 // A project's page (#/projects/<id>, web/route.ts): its chats (active, then archived), its default working folder,
 // shared instructions and text files. Keys: C new task in the project (App), J/K move, ↵ opens, S the project's settings.
-// The phone apps have the same page (ios/Taskdesk/ProjectView.swift, Android ui/ProjectScreen.kt) with the rules of
+// The phone apps have the same page (ios/Dreamshift/ProjectView.swift, Android ui/ProjectScreen.kt) with the rules of
 // web/projects.ts.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type ProjectAppearance, type ProjectFile, type Sidebar, type SidebarProject, type Task } from "./api.ts";

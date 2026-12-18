@@ -1,7 +1,7 @@
 // The demo: Dreamshift with sample tasks and no server of one's own (the desktop app's start page "Try the demo", D;
 // web/demo.html). The app's calls are answered here, in the page: nothing leaves the device. A reply or a picked
 // next step makes a task work, and a few seconds later it comes back with a done card, like an agent would. The
-// sample tasks are web/demo.json, the same file the phone apps' demo (ios/Taskdesk/Demo.swift, Android's Demo.kt)
+// sample tasks are web/demo.json, the same file the phone apps' demo (ios/Dreamshift/Demo.swift, Android's Demo.kt)
 // and the welcome tour's practice (web/practice.ts) read, so the demo looks the same everywhere. Pure rules here
 // (tested in demo.test.ts); web/demomode.ts puts them between the app and the network.
 import data from './demo.json' with { type: 'json' };

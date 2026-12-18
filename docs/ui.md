@@ -2,7 +2,7 @@
 
 Dreamshift uses one look everywhere: shadcn's components (Radix + Tailwind v4, in `web/components/ui/`) on our own
 tokens, with Geist. The tokens (colors, type, radii, spacing, layers) come from `design/tokens.json`; the shared
-React parts are in `web/ui.tsx`; the gallery `#/design` shows all of them. The iPhone (`ios/Taskdesk/Theme.swift`) and
+React parts are in `web/ui.tsx`; the gallery `#/design` shows all of them. The iPhone (`ios/Dreamshift/Theme.swift`) and
 Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Where things are and how to build new UI:
 [design-system.md](design-system.md).
 
@@ -62,7 +62,7 @@ Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Wher
      `Skeleton`, `SkeletonRows`, `SetRowsSkeleton`, `PageSkeleton`, `Shimmer`, `<Button busy>` (`web/ui.tsx`) plus
      layout-coupled screen skeletons (`web/skeletons.tsx`, `web/css/skeletons.css`); iPhone `Skeleton`,
      `SkeletonRows` (with `leading`/`trailing`), `SkeletonBarChart`, `.skeletonPlaceholder()`, `ShimmerMark`,
-     `ShimmerText`, `.shimmer()`, `.busy()` (`ios/Taskdesk/Loading.swift`); Android `Skeleton`, `SkeletonRows` (with
+     `ShimmerText`, `.shimmer()`, `.busy()` (`ios/Dreamshift/Loading.swift`); Android `Skeleton`, `SkeletonRows` (with
      `SkeletonLeading`/`SkeletonTrailing`/`divided`), `SkeletonBarChart`, `ShimmerMark`, `ShimmerText`,
      `Modifier.shimmer()`, `Modifier.busy()` (`android/…/ui/Loading.kt`); the desktop app's own pages a shimmering
      text (`.shim` in `electron/connect.cjs`, `install.cjs`, `cloudpage.cjs`); the page before the web app runs a
@@ -101,7 +101,7 @@ go into its PR.
 
 ## Small elements
 
-Use the parts in `web/ui/parts.tsx`, `ios/Taskdesk/Parts.swift` and `Theme.swift`, and Android's `ui/Parts.kt`.
+Use the parts in `web/ui/parts.tsx`, `ios/Dreamshift/Parts.swift` and `Theme.swift`, and Android's `ui/Parts.kt`.
 The gallery at `#/design` shows the set. Keep the shared cases in `web/ui/parts.cases.json` in sync.
 
 - A **StatusMark** shows the state of a row. Use an outline question for a question (info), an exclamation for a failure (danger), a key for approval (ink), the live wave while working, a clock for later and a muted check in a circle for done. Review has its own symbol. Only a checkbox fills when checked.

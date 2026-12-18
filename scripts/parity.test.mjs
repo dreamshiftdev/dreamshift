@@ -92,8 +92,8 @@ test('mechanism additions, removals and changed review conditions force a new fi
 });
 
 test('new controls and deleted controls surface on every client, ignoring comments and tests', () => {
-  const files = ['web/Menu.tsx', 'ios/Taskdesk/List.swift', 'android/app/src/main/java/Menu.kt', 'electron/start.html'];
+  const files = ['web/Menu.tsx', 'ios/Dreamshift/List.swift', 'android/app/src/main/java/Menu.kt', 'electron/start.html'];
   const changes = ['+ <button>', '- Button {', '+ Modifier.clickable {', '- <button>'];
   const diff = files.map((p, i) => '--- a/' + p + '\n+++ b/' + p + '\n' + changes[i]).join('\n');
-  assert.deepEqual(controlChanges(diff + '\n+++ b/web/Other.tsx\n+ // <button>\n+++ b/ios/TaskdeskTests/Menu.swift\n+ Button {'), files);
+  assert.deepEqual(controlChanges(diff + '\n+++ b/web/Other.tsx\n+ // <button>\n+++ b/ios/DreamshiftTests/Menu.swift\n+ Button {'), files);
 });

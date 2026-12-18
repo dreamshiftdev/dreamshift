@@ -30,7 +30,7 @@ object SendOrder {
 }
 
 /**
- * Voice messages on their way to Dreamshift, like ios/Taskdesk/VoiceOutbox.swift: the person taps Send and is done. The
+ * Voice messages on their way to Dreamshift, like ios/Dreamshift/VoiceOutbox.swift: the person taps Send and is done. The
  * recording uploads (POST /api/voice), then goes out as a reply or as a new task with its id; Dreamshift transcribes it
  * afterwards and the chat's voice bubble shows the text when it is ready (server voice.ts).
  * - Lives outside the task's screen: the upload goes on when the person leaves the chat.

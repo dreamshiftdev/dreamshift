@@ -432,7 +432,7 @@ test('short activity labels leave file overlap and cards to their dedicated rows
 
 test('all collapsed info labels have matching web and phone translations', () => {
   for (const [lang, web] of [['de', DE], ['es', ES]] as const) {
-    const ios = JSON.parse(readFileSync(new URL(`../../ios/Taskdesk/i18n/i18n-${lang}-chat.json`, import.meta.url), 'utf8'));
+    const ios = JSON.parse(readFileSync(new URL(`../../ios/Dreamshift/i18n/i18n-${lang}-chat.json`, import.meta.url), 'utf8'));
     const android = JSON.parse(readFileSync(new URL(`../../android/app/src/main/assets/i18n/${lang}-chat.json`, import.meta.url), 'utf8'));
     for (const key of INFO_SUMMARY_KEYS) {
       assert.ok(web[key], `${lang}: ${key}`);

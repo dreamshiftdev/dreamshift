@@ -9,8 +9,8 @@ paths:
   - "web/chatwindow.ts"
   - "server/eventspage.test.ts"
   - "server/foldedchat.ts"
-  - "ios/Taskdesk/ChatCache.swift"
-  - "ios/Taskdesk/ChatModel.swift"
+  - "ios/Dreamshift/ChatCache.swift"
+  - "ios/Dreamshift/ChatModel.swift"
   - "android/app/src/main/java/dev/taskdesk/mobile/ChatCache.kt"
   - "web/css/chat-load-failed.css"
 ---

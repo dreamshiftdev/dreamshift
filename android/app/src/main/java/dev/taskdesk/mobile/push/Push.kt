@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
-/** The phone's FCM token on the server (POST /api/push, platform "fcm"), like ios/Taskdesk/Push.swift: with this phone's
+/** The phone's FCM token on the server (POST /api/push, platform "fcm"), like ios/Dreamshift/Push.swift: with this phone's
  *  own switch (`muted`) and the kinds it does not want (`off`), both set in Settings › Profile › Notifications. */
 object Push {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

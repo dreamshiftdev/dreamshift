@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const FILES = ['phonesetup.cjs', 'cloudcreate.cjs', 'createflow.cjs', 'createdlist.cjs', 'setupwatch.cjs', 'setupclaim.cjs'];
-export const COPIES = ['ios/Taskdesk/phonesetup.bundle.js', 'android/app/src/main/assets/phonesetup.bundle.js'];
+export const COPIES = ['ios/Dreamshift/phonesetup.bundle.js', 'android/app/src/main/assets/phonesetup.bundle.js'];
 
 export function bundle() {
   const files = Object.fromEntries(FILES.map((f) => [f, fs.readFileSync(path.join(root, 'electron', f), 'utf8')]));
