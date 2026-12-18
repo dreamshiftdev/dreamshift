@@ -258,9 +258,12 @@ object Cards {
 
     private val CODE = Regex("`[^`\n]*`")
 
-    /** Without `*`, backticks and `_`/`__` emphasis (web/headline.ts `noMarks`); `marks`: the signs that go outside code.
-     *  Inline code keeps every sign it holds, only its backticks go: `__init__.py` stays "__init__.py". */
-    private fun unmark(text: String, marks: Regex = Regex("[*`]")): String {
+    /** Without `*`, backticks and `_`/`__` emphasis, and a link as its text (web/headline.ts `noMarks`); `marks`: the
+     *  signs that go outside code. Inline code keeps every sign it holds, only its backticks go: `__init__.py` stays
+     *  "__init__.py". */
+    private fun unmark(raw: String, marks: Regex = Regex("[*`]")): String {
+        // A code span stays as it is; a link (or an image) becomes its text, which may hold code: [`user_id`](url).
+        val text = raw.replace(LINK_OR_CODE, "$1$2")
         val out = StringBuilder()
         var at = 0
         for (m in CODE.findAll(text)) {
@@ -272,6 +275,7 @@ object Cards {
         return out.toString()
     }
 
+    private val LINK_OR_CODE = Regex("""(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)""")
     private val EMPHASIS = Regex("""(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])""")
     private val LIST_MARK = Regex("""^[>+\-\s]*(?:\d{1,9}[.)]\s+)?""")
     private val LINE_MARK = Regex("""^\s*(?:>\s*|#{1,6}(?:\s+|$))*""")

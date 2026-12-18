@@ -200,6 +200,12 @@ class DockTest {
         assertEquals("Rename user_id in #4512?", Cards.noMarks("**Rename** `user_id` in #4512?"))
         assertEquals("Ship it\nnow", Cards.noMarks("## Ship _it_\n> now"))
         assertEquals("Fixed __init__.py and **kwargs?", Cards.noMarks("Fixed `__init__.py` and `**kwargs`?"))
+        // A link reads as its text, outside inline code (web/headline.test.ts).
+        assertEquals("Merge the PR now?", Cards.noMarks("Merge [the PR](https://example.com/pull/1) now?"))
+        assertEquals("See the docs and [x](y)", Cards.noMarks("See [**the docs**](https://example.com/d) and `[x](y)`"))
+        assertEquals("Renamed user_id and logo.", Cards.firstSentence("Renamed [`user_id`](https://example.com/a) and ![logo](a.png). More."))
+        assertEquals("Rust and **kwargs", Cards.noMarks("[Rust](https://w.org/Rust_(lang)) and [`**kwargs`](u)"))
+        assertEquals("Check [draft\nSee the PR", Cards.noMarks("Check [draft\nSee [the PR](u)"))
     }
 
     @Test fun firstSentence() {

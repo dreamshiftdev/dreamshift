@@ -2948,7 +2948,6 @@ struct DoneCard: View {
             String(l).replacingOccurrences(of: #"^[#>*+\-\s]+"#, with: "", options: .regularExpression)
                 // A numbered list mark ("1. Fixed it.") is not the first sentence (web/headline.ts).
                 .replacingOccurrences(of: #"^\d{1,9}[.)]\s+"#, with: "", options: .regularExpression)
-                .replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
                 .noMarks
                 .trimmingCharacters(in: .whitespaces)
         }.first { !$0.isEmpty } ?? ""
@@ -4038,17 +4037,20 @@ private struct LinearIssuesSheet: View {
 extension String {
     private static let codeSpanRe = try! NSRegularExpression(pattern: #"`[^`\n]*`"#)
 
-    /// Without `*`, backticks and `_`/`__` emphasis (web/headline.ts `noMarks`): an underscore inside a name
-    /// (`parse_date`) stays, and inline code keeps every sign it holds, only its backticks go (`__init__.py`, `**kwargs`).
+    /// Without `*`, backticks and `_`/`__` emphasis, and a link as its text (web/headline.ts `noMarks`): an underscore
+    /// inside a name (`parse_date`) stays, and inline code keeps every sign it holds, only its backticks go
+    /// (`__init__.py`, `**kwargs`).
     var noMarks: String {
         func strip(_ s: String) -> String {
             s.replacingOccurrences(of: #"(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])"#, with: "$1$3", options: .regularExpression)
                 .replacingOccurrences(of: #"[*`]"#, with: "", options: .regularExpression)
         }
-        let ns = self as NSString
+        // A code span stays as it is; a link (or an image) becomes its text, which may hold code: [`user_id`](url).
+        let text = replacingOccurrences(of: #"(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)"#, with: "$1$2", options: .regularExpression)
+        let ns = text as NSString
         var out = ""
         var at = 0
-        for m in Self.codeSpanRe.matches(in: self, range: NSRange(location: 0, length: ns.length)) {
+        for m in Self.codeSpanRe.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             out += strip(ns.substring(with: NSRange(location: at, length: m.range.location - at)))
             out += ns.substring(with: NSRange(location: m.range.location + 1, length: m.range.length - 2))
             at = m.range.location + m.range.length

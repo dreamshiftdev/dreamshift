@@ -26,5 +26,11 @@ final class DockTests: XCTestCase {
         XCTAssertEqual("Fixed `__init__.py` and `**kwargs`".noMarks, "Fixed __init__.py and **kwargs")
         XCTAssertEqual("a `b\nc `__init__.py` _x_".noMarks, "a b\nc __init__.py x")
         XCTAssertEqual(DoneCard.headline("Moved `__main__.py` into `src/`. Then more."), "Moved __main__.py into src/.")
+        // A link reads as its text, outside inline code (web/headline.test.ts).
+        XCTAssertEqual(FoldedCard.plainLine("Merge [the PR](https://example.com/pull/1) now?"), "Merge the PR now?")
+        XCTAssertEqual("See [**the docs**](https://example.com/d) and `[x](y)`".noMarks, "See the docs and [x](y)")
+        XCTAssertEqual(DoneCard.headline("Renamed [`user_id`](https://example.com/a) and ![logo](a.png). More."), "Renamed user_id and logo.")
+        XCTAssertEqual("[Rust](https://w.org/Rust_(lang)) and [`**kwargs`](u)".noMarks, "Rust and **kwargs")
+        XCTAssertEqual("Check [draft\nSee [the PR](u)".noMarks, "Check [draft\nSee the PR")
     }
 }

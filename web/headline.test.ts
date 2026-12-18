@@ -29,6 +29,14 @@ test("inline code keeps its signs, only its backticks go", () => {
   assert.equal(noMarks("a `b\nc `__init__.py` _x_"), "a b\nc __init__.py x");
 });
 
+test("a link reads as its text, outside inline code", () => {
+  assert.equal(plainLine("Merge [the PR](https://example.com/pull/1) now?"), "Merge the PR now?");
+  assert.equal(noMarks("See [**the docs**](https://example.com/d) and `[x](y)`"), "See the docs and [x](y)");
+  assert.equal(headline("Renamed [`user_id`](https://example.com/a) and ![logo](a.png). More."), "Renamed user_id and logo.");
+  assert.equal(noMarks("[Rust](https://w.org/Rust_(lang)) and [`**kwargs`](u)"), "Rust and **kwargs");
+  assert.equal(noMarks("Check [draft\nSee [the PR](u)"), "Check [draft\nSee the PR");
+});
+
 test("plainLine: a folded card's question without its marks, on one line", () => {
   assert.equal(plainLine("Ship **it** now?"), "Ship it now?");
   assert.equal(plainLine("## Rename `user_id`?\n\n> in #4512"), "Rename user_id? in #4512");
