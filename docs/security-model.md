@@ -141,7 +141,7 @@ Dreamshift itself sends **no telemetry** and no analytics. The desktop app does 
 | OpenRouter, OpenAI | voice messages: the audio goes to the transcription models with the person's own OpenRouter key (Voxtral) and an OpenAI key; turn voice input off in Settings › Voice |
 | Google, Microsoft | only for connectors that ask you: the token exchange at sign-in and approval |
 | WhatsApp | only when you link a WhatsApp number (the WhatsApp chat). It uses the unofficial Baileys library, which WhatsApp does not allow: a linked number can be banned. Use a number you can lose. |
-| mirror.gcr.io (Trivy's vulnerability database), cisa.gov (the KEV list), github.com (Trivy, once) | only on a server with Server Security on ([server-security.md](server-security.md)): downloads, once a day; nothing about the server is sent |
+| mirror.gcr.io (Trivy's vulnerability database), cisa.gov (the KEV list; when it refuses, CISA's copy on raw.githubusercontent.com), github.com (Trivy, once) | only on a server with Server Security on ([server-security.md](server-security.md)): downloads, once a day; nothing about the server is sent |
 | Selected model provider | in Server Security's bot mode, findings and requested API results in the bot’s model context, including package versions, container images, listener ports and scan errors ([server-security.md](server-security.md#what-leaves-the-server)) |
 | Hugging Face, npm, Homebrew, apt | at install time: the dictation models, packages |
 
