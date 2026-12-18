@@ -85,7 +85,7 @@ import { localBrowserKind, localBrowserMoved, localBrowserName, localBrowserTabN
 import { OPEN_FILE_EVENT, chatPath, type OpenFileDetail } from "./filetree.ts";
 import { baseName } from "./sidepane.ts";
 import { RightPanel, useChangeCounts, type LauncherItem, type PanelTab } from "./RightPanel.tsx";
-import { CLOSED, activeTab, closeTab, keepOnly, filePath, hidePanel, instKey, instOf, instanceFor, instId, isNarrow, nextInstance, openTab, panelMode, readAll, setOne, showPanel, splitKey, toggleTab, toolOf, visibleTabs, writeAll, type PanelTabs, type TabId, type Tool } from "./paneltabs.ts";
+import { CLOSED, activeTab, closeTab, keepOnly, filePath, hidePanel, instKey, instOf, instanceFor, instId, isNarrow, nextInstance, openTab, panelMode, readAll, reorderTabs, setOne, showPanel, splitKey, toggleTab, toolOf, visibleTabs, writeAll, type PanelTabs, type TabId, type Tool } from "./paneltabs.ts";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { triggerDetail } from "./modeloptions.ts";
 import { OPEN_MODEL_EFFORT, OPEN_MODEL_PICKER, optionsOf } from "./ModelPicker.tsx";
@@ -4930,6 +4930,12 @@ export function App() {
   const closeActiveTab = useCallback(() => {
     if (panelActiveRef.current) closeToolTab(panelActiveRef.current);
   }, [closeToolTab]);
+  /** Reorder the open task's right-panel tabs (drag and drop or ⌥← / ⌥→). */
+  const reorderToolTabs = useCallback((order: TabId[]) => {
+    const t = openTaskRef.current;
+    if (!t) return;
+    changePanel(t, (s) => reorderTabs(s, order));
+  }, [changePanel]);
   const panelOpenRef = useRef(panelOpen);
   panelOpenRef.current = panelOpen;
   /** The panel's × at the right: the column goes, its tabs come back with the next open (+, a tool's key). */
@@ -9473,6 +9479,7 @@ export function App() {
         setLauncher={setLauncher}
         onPick={openTool}
         onClose={closeToolTab}
+        onReorder={task && !creating ? reorderToolTabs : undefined}
         onHide={task && !creating ? hideTaskPanel : undefined}
         full={panelFullHere}
         // Full screen only with a tool on screen: the launcher alone has nothing to enlarge (the button did nothing there,

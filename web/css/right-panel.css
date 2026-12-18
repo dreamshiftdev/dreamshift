@@ -50,17 +50,22 @@ body.pane-dragging .app { transition: none; }
    strip is at the right, so it keeps its own padding. */
 .app.side-off .rpanel > .rp-strip { padding-left: 6px; }
 /* The tabs take only their width, so + sits right after the last tab (like a browser); they shrink and scroll when full. */
-.rp-tabs { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.rp-tabs { position: relative; flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .rp-tabs::-webkit-scrollbar { display: none; }
+.rp-tabs.dragging { user-select: none; cursor: grabbing; }
+.rp-tabs.dragging .rp-tab-name { cursor: grabbing; }
 /* Tabs like a browser's: the one on screen is a white card with a thin border and a soft shadow; the others are plain. */
 .rp-tab { display: inline-flex; align-items: center; flex: none; height: 30px; border: 1px solid transparent; border-radius: var(--radius-md); color: var(--ink-muted); -webkit-app-region: no-drag; }
 .rp-tab:hover { background: var(--surface-hover); color: var(--ink); }
 .rp-tab.on { background: var(--bg); border-color: var(--line); box-shadow: var(--shadow-xs); color: var(--ink); }
+.rp-tab.lifted { position: relative; z-index: 2; cursor: grabbing; transition: none; background: var(--bg); border-color: var(--line); box-shadow: var(--shadow-card, var(--shadow-xs)); color: var(--ink); }
 @media (prefers-reduced-motion: no-preference) {
   .rp-tab {
     transition: transform 240ms var(--rp-spring), opacity 180ms var(--ease), background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), box-shadow 180ms var(--ease), color var(--dur-fast) var(--ease);
   }
   .rp-tab:active { transform: scale(0.98); transition-duration: 90ms; }
+  .rp-tabs.dragging .rp-tab:active { transform: none; }
+  .rp-tab.lifted { transition: none; }
   @starting-style {
     .rp-tab { transform: translateY(3px) scale(0.96); opacity: 0; }
   }
