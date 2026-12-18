@@ -220,8 +220,8 @@ test('deduplication: an identical open question on the same card and option is r
 });
 
 test('the tools and the prompt: card_answer, stack media, before and after', async () => {
-  const { taskdeskTools } = await import('./tools.ts');
-  const tools = taskdeskTools('t1', () => ({ ask: null, done: null }));
+  const { dreamshiftTools } = await import('./tools.ts');
+  const tools = dreamshiftTools('t1', () => ({ ask: null, done: null }));
   const ca = tools.find((x) => x.name === 'card_answer');
   assert.ok(ca, 'card_answer is a tool');
   assert.match(ca!.description, /shows inside the card/);

@@ -1759,7 +1759,7 @@ export type SetupInfo = {
   mode?: 'mac' | 'server';
   /** "This Mac", or the server's hostname. */
   hub?: string;
-  /** Taskdesk Cloud runs this server. */
+  /** Dreamshift Cloud runs this server. */
   hosted?: boolean;
   /** This server can run incognito tasks (server/incognito.ts): New task shows the switch. */
   incognito?: boolean;

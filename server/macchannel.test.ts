@@ -113,7 +113,7 @@ test('the paired computer is named by the platform its hello said; without one a
   const { normPlatform } = await import('../web/device.ts');
   const { agentAppend } = await import('./prompts.ts');
   const { agentDevices } = await import('./runner.ts');
-  const { taskdeskTools } = await import('./tools.ts');
+  const { dreamshiftTools } = await import('./tools.ts');
   const plat = normPlatform(process.platform)!;
   assert.equal(mc.hasPairedMac('ann'), true);
   assert.equal(mc.computerPlatform('ann'), plat, 'kept from the hello at pairing');
@@ -122,14 +122,14 @@ test('the paired computer is named by the platform its hello said; without one a
   assert.equal(mc.computerPlatform('bob'), null);
 
   const bobTask = store.createTask({ prompt: 'no computer', cwd: dir, model: 'opus', owner: 'bob', createdBy: { kind: 'person', person: 'bob' } } as never);
-  const bobTools = taskdeskTools(bobTask.id, () => ({ ask: null, done: null }) as never);
+  const bobTools = dreamshiftTools(bobTask.id, () => ({ ask: null, done: null }) as never);
   assert.equal(bobTools.some((t) => t.name === 'run_on_mac'), false, 'no run_on_mac without a paired computer');
   const bobText = JSON.stringify(bobTools.map((t) => [t.description, z.toJSONSchema(z.object(t.shape))]));
   assert.doesNotMatch(bobText, /\bMac\b|my-mac|cua_mac/, 'no Mac in the tool texts');
   const bobPrompt = agentAppend('Bob', agentDevices(bobTask));
   assert.doesNotMatch(bobPrompt, /\bMac\b|run_on_mac|cua_mac|browser_mac/, 'no Mac line in the prompt');
 
-  const annTools = taskdeskTools(task.id, () => ({ ask: null, done: null }) as never);
+  const annTools = dreamshiftTools(task.id, () => ({ ask: null, done: null }) as never);
   const run = annTools.find((t) => t.name === 'run_on_mac');
   assert.ok(run, 'run_on_mac with a paired computer');
   const word = plat === 'mac' ? 'Mac' : plat === 'windows' ? 'PC' : 'Linux computer';
@@ -447,9 +447,9 @@ test('the server itself, another person’s Mac and an unknown device are refuse
 
 test('run_on_mac: setting off (default) shows a card; Always turns it on; then it runs at once', async () => {
   process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
-  const { taskdeskTools } = await import('./tools.ts');
+  const { dreamshiftTools } = await import('./tools.ts');
   const outcome = { ask: null, done: null } as { ask: { id: string } | null; done: null };
-  const tool = taskdeskTools(task.id, () => outcome as never).find((t) => t.name === 'run_on_mac');
+  const tool = dreamshiftTools(task.id, () => outcome as never).find((t) => t.name === 'run_on_mac');
   assert.ok(tool, 'server mode has run_on_mac');
   assert.deepEqual(mc.macAuto('ann'), { on: false }, 'off by default');
 
@@ -498,9 +498,9 @@ test('run_on_mac: setting off (default) shows a card; Always turns it on; then i
 });
 
 test('run_on_mac with the setting on while the Mac is away longer than the grace: a card, it runs when the Mac is back and the card closes', async () => {
-  const { taskdeskTools } = await import('./tools.ts');
+  const { dreamshiftTools } = await import('./tools.ts');
   const outcome = { ask: null, done: null } as { ask: { id: string } | null; done: null };
-  const tool = taskdeskTools(task.id, () => outcome as never).find((t) => t.name === 'run_on_mac')!;
+  const tool = dreamshiftTools(task.id, () => outcome as never).find((t) => t.name === 'run_on_mac')!;
   mc.setMacAuto('ann', true);
   process.env.TASKDESK_MAC_GRACE_MS = '300';
   agent.stopMacAgent();
@@ -526,9 +526,9 @@ test('run_on_mac with the setting on while the Mac is away longer than the grace
 test('run_on_mac while the Mac is away only a moment (its service restarts): no card, the job runs when it is back', async () => {
   // Prior tests share this task and stub the runner that normally clears a completed card's pending state.
   store.updateTask(task.id, { pending: null });
-  const { taskdeskTools } = await import('./tools.ts');
+  const { dreamshiftTools } = await import('./tools.ts');
   const outcome = { ask: null, done: null } as { ask: { id: string } | null; done: null };
-  const tool = taskdeskTools(task.id, () => outcome as never).find((t) => t.name === 'run_on_mac')!;
+  const tool = dreamshiftTools(task.id, () => outcome as never).find((t) => t.name === 'run_on_mac')!;
   mc.setMacAuto('ann', true);
   process.env.TASKDESK_MAC_GRACE_MS = '20000';
   await until('connected', () => mc.macConnected('ann'));
@@ -559,10 +559,10 @@ test('the setting is each person’s own', () => {
 });
 
 test('run_on_mac closes an older card that waited for the same command', async () => {
-  const { taskdeskTools } = await import('./tools.ts');
+  const { dreamshiftTools } = await import('./tools.ts');
   mc.setMacAuto('ann', true);
   const old = card('echo same command');
-  const tool = taskdeskTools(task.id, () => ({ ask: null, done: null }) as never).find((t) => t.name === 'run_on_mac')!;
+  const tool = dreamshiftTools(task.id, () => ({ ask: null, done: null }) as never).find((t) => t.name === 'run_on_mac')!;
   const r = await tool.handler({ why: 'Again, without the card', command: 'echo same command' });
   assert.match(r.content[0].text, /Closed the older card/);
   const ev = store.getEvents(task.id).find((e) => e.id === old.id) as { answered?: boolean; closed?: string };

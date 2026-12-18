@@ -16,7 +16,7 @@ process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const store = await import('./store.ts');
-const { taskdeskTools, callApi } = await import('./tools.ts');
+const { dreamshiftTools, callApi } = await import('./tools.ts');
 const { fireReminders } = await import('./runner.ts');
 const { resolveRemind, remindLabel } = await import('./routes/tasks.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
@@ -31,7 +31,7 @@ const newTask = () => {
 };
 const tools = (taskId: string) => {
   const outcome = { ask: null, done: null };
-  const all = taskdeskTools(taskId, () => outcome as never);
+  const all = dreamshiftTools(taskId, () => outcome as never);
   return (name: string) => all.find((t) => t.name === name)!;
 };
 

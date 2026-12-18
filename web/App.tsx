@@ -187,12 +187,12 @@ import { stepSidebar } from "./sidebarnav.ts";
  * ('restarting', 'downloading', 'latest', 'error', 'off'; electron/updater.cjs); a Linux .deb/.rpm opens the new
  * version's download ('notice').
  */
-// The Mac app's "come to the front" (electron/main.cjs 'window:front'): the window's taskdeskApp; a plain browser has none.
+// The Mac app's "come to the front" (electron/main.cjs 'window:front'): the window's dreamshiftApp; a plain browser has none.
 // It answers true when it brought the window forward (false while Dreamshift was already the active app); an app
 // build from before that answer gives undefined.
 const desktopFront = () => {
-  const w = window as Window & { taskdeskApp?: { bringToFront?: () => Promise<boolean> | void } };
-  return w.taskdeskApp?.bringToFront;
+  const w = window as Window & { dreamshiftApp?: { bringToFront?: () => Promise<boolean> | void } };
+  return w.dreamshiftApp?.bringToFront;
 };
 type DesktopUpdater = {
   updateNow?: () => Promise<boolean | string>;
@@ -209,7 +209,7 @@ type DesktopUpdater = {
   onAppUpdate?: (cb: (u: AppUpdate | null) => void) => () => void;
 };
 type AppUpdate = { version: string | null };
-const desktopUpdater = () => (window as Window & { taskdeskApp?: DesktopUpdater }).taskdeskApp;
+const desktopUpdater = () => (window as Window & { dreamshiftApp?: DesktopUpdater }).dreamshiftApp;
 const macUpdater = () => desktopUpdater()?.updateNow;
 // The desktop app's downloaded update whose banner the person closed (its version): it stays closed until a newer one.
 const APP_UPDATE_CLOSED_KEY = "app-update-closed";
@@ -283,7 +283,7 @@ const inElectron = navigator.userAgent.includes("Electron");
 // Add a server (File › Server › Add Server…, every computer): the desktop app's start page with the address field.
 // The saved servers and switching between them: useServers (ServerSwitch.tsx).
 type ServerApp = { addServer?: () => Promise<boolean>; openCreateServer?: (preset: { provider?: string; size?: string }) => Promise<boolean> };
-const addServerApp = () => (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp?.addServer;
+const addServerApp = () => (window as Window & { dreamshiftApp?: ServerApp }).dreamshiftApp?.addServer;
 const addServer = () => void addServerApp()?.();
 
 // The first three are the tabs at the top; the ones with an icon are entries in the sidebar.
@@ -421,7 +421,7 @@ const PERSONAL_PROJECT = "Personal"; // i18n-ignore: an id, shown with tr()
 
 declare global {
   interface Window {
-    taskdeskFirstList?: { at: number; me: Promise<unknown>; tasks: Promise<unknown> };
+    dreamshiftFirstList?: { at: number; me: Promise<unknown>; tasks: Promise<unknown> };
   }
 }
 
@@ -693,7 +693,7 @@ export function App() {
   // The add-provider wizard (ProviderWizard.tsx), from ⌘K and the model picker's +.
   const [addingProvider, setAddingProvider] = useState(false);
   const openReport = useCallback(async (o: { task?: string | null; offer?: string | null; kind?: "bug" | "idea" } = {}) => {
-    const desktopShot = !!(window as Window & { taskdeskApp?: { capture?: unknown } }).taskdeskApp?.capture;
+    const desktopShot = !!(window as Window & { dreamshiftApp?: { capture?: unknown } }).dreamshiftApp?.capture;
     // The desktop app pictures the whole window, so the dialog waits for it; the web draws the page without the dialog.
     const shot = desktopShot ? await takeScreenshot() : takeScreenshot();
     setReport({ task: o.task ?? null, offer: o.offer ?? null, kind: o.kind, shot });
@@ -1032,7 +1032,7 @@ export function App() {
   // must not leave the app in single-user mode (no Mine / Everyone, no owners) until the next app restart.
   const [me, setMeState] = useState<Me | null>(null);
   const meRef = useRef<Me | null>(null);
-  const loadMe = useCallback((first?: Window["taskdeskFirstList"]) => {
+  const loadMe = useCallback((first?: Window["dreamshiftFirstList"]) => {
     let tries = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let stopped = false;
@@ -1067,8 +1067,8 @@ export function App() {
     };
   }, []);
   useEffect(() => {
-    let stop = loadMe(window.taskdeskFirstList);
-    delete window.taskdeskFirstList;
+    let stop = loadMe(window.dreamshiftFirstList);
+    delete window.dreamshiftFirstList;
     const again = () => {
       stop();
       stop = loadMe();
@@ -1934,7 +1934,7 @@ export function App() {
   // The desktop app saves a download straight into Downloads (electron/downloads.cjs, no Save dialog): say where it went.
   useEffect(() => {
     type Done = { state?: string; name?: string; folder?: string };
-    const on = (window as Window & { taskdeskApp?: { onDownloadDone?: (cb: (d: Done) => void) => () => void } }).taskdeskApp?.onDownloadDone;
+    const on = (window as Window & { dreamshiftApp?: { onDownloadDone?: (cb: (d: Done) => void) => () => void } }).dreamshiftApp?.onDownloadDone;
     if (!on) return;
     return on((d) => {
       if (!d?.name) return;
@@ -2972,7 +2972,7 @@ export function App() {
           window.dispatchEvent(new Event(MAC_EVENT));
         } else if (msg.type === "create-server") {
           // The setup agent opens "Create my server" (routes/setup.ts): only the desktop app has that page.
-          const open = (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp?.openCreateServer;
+          const open = (window as Window & { dreamshiftApp?: ServerApp }).dreamshiftApp?.openCreateServer;
           if (open) void open(msg.preset ?? {}).catch(() => {});
           else if (inElectron) flashRef.current(tr("Create my server needs a newer desktop app: update it (⇧U)"));
         } else if (msg.type === "chromebridge") {
@@ -3546,7 +3546,7 @@ export function App() {
   };
   // The setup task shows the setup checklist in the details panel's column (SetupRail), whether or not details are on.
   const setupTaskOpen = !!task && !!setupList?.setupTask && task.id === setupList.setupTask;
-  const appRows = appsToShow(setupList, !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp);
+  const appRows = appsToShow(setupList, !!(window as Window & { dreamshiftApp?: unknown }).dreamshiftApp);
   const setupShown = setupBoxShown({ open: showSetup(setupList) ? progress(setupList?.items ?? []).open : 0, apps: appRows.length, closed: appsClosed, onboardedAt, forced: setupForced });
   // The sidebar entry opens the setup chat itself (its checklist is on the right there); without one (or archived)
   // it starts it again. ⇧S and ⌘K do the same.
@@ -3833,7 +3833,7 @@ export function App() {
     if (!brandReady) return;
     applyWebBrand(brand, needing.length);
     if (!brandOverride) writeLocalBrand(brand);
-    (window as Window & { taskdeskApp?: { setBrand?: (b: Brand) => void } }).taskdeskApp?.setBrand?.(brand);
+    (window as Window & { dreamshiftApp?: { setBrand?: (b: Brand) => void } }).dreamshiftApp?.setBrand?.(brand);
   }, [brandReady, brand, needing.length, brandOverride]);
 
   // In a browser (server mode, or the web UI on the Mac): a system notification when a task newly needs the person
@@ -4600,7 +4600,7 @@ export function App() {
       if (card?.kind === "ask" && card.proposal?.kind === "bug" && askId && card.options.some((o) => (o.reply ?? o.label) === text)) {
         // A bug report offer (docs/bug-reports.md): "See it first" opens the report dialog, the rest Dreamshift does.
         if (text === "bug-look") return void openReport({ task: task.id, offer: card.proposal.report ?? null });
-        await mutate(task.id, {}, () => api.replyBugCard(task.id, text, askId, clientInfo(window, !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp)))
+        await mutate(task.id, {}, () => api.replyBugCard(task.id, text, askId, clientInfo(window, !!(window as Window & { dreamshiftApp?: unknown }).dreamshiftApp)))
           .then((r) => {
             if (text === "bug-github" && r?.newTaskId) return openGithubTask(r.newTaskId);
             const st = r && typeof r.report === "object" ? r.report.status : null;
@@ -5519,7 +5519,7 @@ export function App() {
         label: tr("Screenshot of the local browser"),
         group: "This chat",
         keys: "⇧⌘S",
-        when: !!task && showPreview && (inElectron || !!(window as Window & { taskdeskApp?: { capture?: unknown } }).taskdeskApp?.capture),
+        when: !!task && showPreview && (inElectron || !!(window as Window & { dreamshiftApp?: { capture?: unknown } }).dreamshiftApp?.capture),
         run: () => window.dispatchEvent(new Event(PREVIEW_SHOT)),
       },
       {
@@ -6198,7 +6198,7 @@ export function App() {
         label: tr("Install the desktop app"),
         group: "Dreamshift",
         keys: undefined,
-        when: !(window as Window & { taskdeskApp?: unknown }).taskdeskApp && appsToShow(setupList, false).includes("desktop"),
+        when: !(window as Window & { dreamshiftApp?: unknown }).dreamshiftApp && appsToShow(setupList, false).includes("desktop"),
         hint: tr("An agent installs and opens it"),
         run: installMacApp,
       },
@@ -10268,7 +10268,7 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
     return () => (removeEventListener("online", update), removeEventListener("offline", update));
   }, []);
   useEffect(() => {
-    const check = (window as Window & { taskdeskApp?: { netCheck?: () => Promise<NetReport | null> } }).taskdeskApp?.netCheck;
+    const check = (window as Window & { dreamshiftApp?: { netCheck?: () => Promise<NetReport | null> } }).dreamshiftApp?.netCheck;
     if (!shown || !check) return;
     let stop = false;
     const run = () => void check().then((r) => !stop && r && setNet(r)).catch(() => {});
@@ -10286,7 +10286,7 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
   // A browser cannot run DNS or ping, but it can ask the server itself: an HTTP status says the server answered
   // (restarting, 5xx), no answer at all says the connection to it fails.
   useEffect(() => {
-    const desktop = (window as Window & { taskdeskApp?: { netCheck?: unknown } }).taskdeskApp?.netCheck;
+    const desktop = (window as Window & { dreamshiftApp?: { netCheck?: unknown } }).dreamshiftApp?.netCheck;
     if (!shown || desktop) return;
     let stop = false;
     const run = () =>

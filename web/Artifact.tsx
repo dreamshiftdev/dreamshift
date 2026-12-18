@@ -1,6 +1,6 @@
 // claude.ai artifacts: a card in the chat and a preview pane next to the chat.
 // The pane is an Electron <webview> with its own persistent claude.ai session. The person signs in there once,
-// or copies the claude.ai sign-in of a Chrome profile into it (desktop app, through window.taskdeskApp;
+// or copies the claude.ai sign-in of a Chrome profile into it (desktop app, through window.dreamshiftApp;
 // only the Mac's Chrome profiles can be read: Chrome on Windows binds its cookies to Chrome itself).
 // claude.ai blocks iframes (CSP frame-ancestors), so outside the desktop app "View" opens a new browser tab.
 import { createElement, useEffect, useMemo, useRef, useState } from "react";
@@ -50,7 +50,7 @@ type ChromeImport = {
   useChromeSignIn: (dir: string) => Promise<{ ok: boolean; count?: number; error?: string }>;
 };
 // Only the desktop app on macOS has these two calls (electron/preload.cjs ONLY_ON): elsewhere the pane shows no Chrome row.
-const app = (window as Window & { taskdeskApp?: Partial<ChromeImport> }).taskdeskApp;
+const app = (window as Window & { dreamshiftApp?: Partial<ChromeImport> }).dreamshiftApp;
 const desktop: ChromeImport | undefined = app?.chromeProfiles && app.useChromeSignIn ? (app as ChromeImport) : undefined;
 
 /** Copy the claude.ai sign-in of a Chrome profile into the preview session. */
@@ -117,7 +117,7 @@ const SHARE_LOCAL = /^http:\/\/[a-f0-9]{12,32}\.share\.localhost(:\d+)?(\/|$)/;
 const inFrame = (url: string) => isFilePreview(url) || sharePage(url) || (!inElectron && SHARE_LOCAL.test(url));
 /** The desktop app shows any http(s) site in a session of its own (electron/main.cjs WEB_PARTITION); an older app
  *  refuses them, so only one that says it can. */
-const webInApp = inElectron && typeof window !== "undefined" && (typeof (window as Window & { taskdeskApp?: { localBrowser?: unknown; webPreview?: unknown } }).taskdeskApp?.localBrowser === "function" || typeof (window as Window & { taskdeskApp?: { webPreview?: unknown } }).taskdeskApp?.webPreview === "function");
+const webInApp = inElectron && typeof window !== "undefined" && (typeof (window as Window & { dreamshiftApp?: { localBrowser?: unknown; webPreview?: unknown } }).dreamshiftApp?.localBrowser === "function" || typeof (window as Window & { dreamshiftApp?: { webPreview?: unknown } }).dreamshiftApp?.webPreview === "function");
 /** Another site (not one of the pages above, not Dreamshift's own). */
 const outsideSite = (url: string) => {
   if (!/^https?:\/\//i.test(url) || PREVIEW_OK.test(url) || inFrame(url)) return false;
@@ -483,7 +483,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     if (!framed) return;
     const on = (e: MessageEvent) => {
       if (!frameRef.current || e.source !== frameRef.current.contentWindow) return;
-      const id = (e.data as { taskdeskWidget?: unknown } | null)?.taskdeskWidget;
+      const id = (e.data as { dreamshiftWidget?: unknown } | null)?.dreamshiftWidget;
       const m = typeof id === "string" ? readWidgetMsg(e.data, id) : null;
       if (m && "prompt" in m) window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: m.prompt } }));
     };

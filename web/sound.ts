@@ -49,13 +49,13 @@ function context(): AudioContext | null {
 type SoundBridge = { soundAllowed?: () => Promise<boolean> };
 
 /** The desktop app's sound gate, also when this page runs inside a same-origin iframe of the desktop app
- *  (such as the welcome tour's practice frame, web/Practice.tsx, where Electron preload does not expose taskdeskApp). */
+ *  (such as the welcome tour's practice frame, web/Practice.tsx, where Electron preload does not expose dreamshiftApp). */
 export function desktopSoundBridge(win: Window | undefined = typeof window === "undefined" ? undefined : window): SoundBridge | undefined {
   if (!win) return undefined;
-  const own = (win as Window & { taskdeskApp?: SoundBridge }).taskdeskApp;
+  const own = (win as Window & { dreamshiftApp?: SoundBridge }).dreamshiftApp;
   if (own) return own;
   try {
-    if (win.parent && win.parent !== win) return (win.parent as Window & { taskdeskApp?: SoundBridge }).taskdeskApp;
+    if (win.parent && win.parent !== win) return (win.parent as Window & { dreamshiftApp?: SoundBridge }).dreamshiftApp;
   } catch {
     // cross-origin parent: not the desktop app's own window
   }

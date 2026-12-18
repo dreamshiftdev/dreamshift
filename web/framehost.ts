@@ -107,7 +107,7 @@ type App = { capture?: () => Promise<string | null> };
  * In a browser there is no such picture (null): the element goes into the reply without one.
  */
 export async function frameShot(frame: HTMLIFrameElement, p: Picked, n: number): Promise<File | null> {
-  const app = (window as Window & { taskdeskApp?: App }).taskdeskApp;
+  const app = (window as Window & { dreamshiftApp?: App }).dreamshiftApp;
   const v = p.visible;
   if (!app?.capture || !v) return null;
   try {
@@ -138,13 +138,13 @@ export async function frameShot(frame: HTMLIFrameElement, p: Picked, n: number):
 
 /** Whether this window can take pictures of itself (the desktop app): the frame's screenshot button needs it. */
 export function canCapture(): boolean {
-  return !!(window as Window & { taskdeskApp?: App }).taskdeskApp?.capture;
+  return !!(window as Window & { dreamshiftApp?: App }).dreamshiftApp?.capture;
 }
 
 /** The screenshot button on a framed page: the marked area (window coordinates) or what the frame shows, as a PNG
  *  file (null outside the desktop app). */
 export async function frameViewShot(frame: HTMLIFrameElement, name: string, area?: { x: number; y: number; width: number; height: number }): Promise<File | null> {
-  const app = (window as Window & { taskdeskApp?: App }).taskdeskApp;
+  const app = (window as Window & { dreamshiftApp?: App }).dreamshiftApp;
   if (!app?.capture) return null;
   try {
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));

@@ -15,7 +15,7 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const clip = await import('./clipboard.ts');
 const store = await import('./store.ts');
-const { taskdeskTools } = await import('./tools.ts');
+const { dreamshiftTools } = await import('./tools.ts');
 const { saveSettings } = await import('./settings.ts');
 const { callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
@@ -87,7 +87,7 @@ test('one person never gets another person\'s clips', () => {
   assert.equal(clip.pendingClip('alice')?.id, c.id);
 });
 
-const toolOf = (taskId: string) => taskdeskTools(taskId, () => ({ ask: null, done: null }) as never).find((t) => t.name === 'clipboard_set')!;
+const toolOf = (taskId: string) => dreamshiftTools(taskId, () => ({ ask: null, done: null }) as never).find((t) => t.name === 'clipboard_set')!;
 const live: Record<string, unknown>[] = [];
 store.onChange((m) => {
   if ((m as { type?: string }).type === 'clipboard') live.push(m as Record<string, unknown>);

@@ -28,7 +28,7 @@ export type ReportOpen = {
 };
 
 const desktop = () =>
-  !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp;
+  !!(window as Window & { dreamshiftApp?: unknown }).dreamshiftApp;
 
 export function BugReport({
   open,

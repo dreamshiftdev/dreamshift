@@ -63,7 +63,7 @@ const USES: { id: 'everyday' | 'dev'; key: string; title: string; about: string 
 /** The steps of the server's tour (server/onboarding.ts) each screen answers; 'hello' answers 'use' too. */
 const STEP_OF: Partial<Record<ScreenId, string[]>> = { hello: ['hello', 'use'], model: ['model'], github: ['github'], computer: ['computer'], access: ['access'], intro: ['intro'] };
 /** The macOS desktop app: the tour's "About you" step adds the login item (start at login), and macOS shows a notice. */
-const desktop = () => (window as Window & { taskdeskApp?: { startAtLogin?: () => Promise<boolean> } }).taskdeskApp;
+const desktop = () => (window as Window & { dreamshiftApp?: { startAtLogin?: () => Promise<boolean> } }).dreamshiftApp;
 /** What comes after the tour: the setup task (first start), a new task, or the app as it is. */
 export type TourEnd = 'agent' | 'task' | 'none';
 const store = typeof localStorage === 'undefined' ? null : localStorage;

@@ -29,7 +29,7 @@ const store = await import('./store.ts');
 const o = await import('./overlap.ts');
 /** A text with its paths in "/" form: the notes name the platform paths (path.join), Windows ones with "\". */
 const posix = (s: string) => s.split(path.sep).join('/');
-const { taskdeskTools } = await import('./tools.ts');
+const { dreamshiftTools } = await import('./tools.ts');
 
 // One repository with two worktrees on their own branches (Ann's and Bob's), like two agents' worktrees.
 const repo = path.join(dir, 'repo');
@@ -53,7 +53,7 @@ const edit = (taskId: string, file: string) => store.addEvent(taskId, { kind: 't
 const chat = (title: string, owner: string, cwd = repo) => store.createTask({ prompt: `Do: ${title}`, cwd, model: 'opus', title, owner });
 const rows = (id: string) => store.getEvents(id).flatMap((e) => (e.kind === 'activity' && e.act === 'overlap' ? [e] : []));
 const archiveAll = () => { for (const t of store.listTasks()) if (t.status !== 'archived') store.updateTask(t.id, { status: 'archived', busy: false }); };
-const tool = (taskId: string, name: string) => taskdeskTools(taskId, () => ({ ask: null, done: null }) as never).find((d) => d.name === name)!;
+const tool = (taskId: string, name: string) => dreamshiftTools(taskId, () => ({ ask: null, done: null }) as never).find((d) => d.name === name)!;
 const out = (r: { content: { text: string }[] }) => r.content.map((c) => c.text).join('\n');
 
 // ---- Pure rules ----

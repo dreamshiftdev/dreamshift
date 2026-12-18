@@ -261,7 +261,7 @@ test('connectors, memory and CLAUDE.md go through the kit as the person; its rep
   }
 });
 
-test('pure: Taskdesk\'s own cards (a bug report offer) stay on the computer', () => {
+test('pure: Dreamshift\'s own cards (a bug report offer) stay on the computer', () => {
   const ev = j.movedEvents([{ kind: 'user', text: 'hi' }, { kind: 'ask', question: 'Report this error to the Dreamshift team?', options: [], proposal: { kind: 'bug', report: 'br_1' } }, { kind: 'ask', question: 'Create your server?', options: [] }] as never);
   assert.deepEqual(ev.map((e) => e.kind), ['user', 'ask']);
 });

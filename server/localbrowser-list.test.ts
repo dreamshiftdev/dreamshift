@@ -14,7 +14,7 @@ process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const store = await import('./store.ts');
-const { taskdeskTools } = await import('./tools.ts');
+const { dreamshiftTools } = await import('./tools.ts');
 const { localBrowserName, localBrowserAgo, localBrowserFailure, restartAsk, localBrowserAddress } = await import('../web/localbrowser.ts');
 
 test('addLocalBrowserPage: newest first, one per address, keeps the old label, at most MAX_LOCAL_BROWSER_PAGES', () => {
@@ -32,7 +32,7 @@ test('addLocalBrowserPage: newest first, one per address, keeps the old label, a
 
 test('ui open_artifact keeps the page on the task; other actions do not', async () => {
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
-  const ui = taskdeskTools(t.id, () => ({ ask: null, done: null }) as never).find((x) => x.name === 'ui')!;
+  const ui = dreamshiftTools(t.id, () => ({ ask: null, done: null }) as never).find((x) => x.name === 'ui')!;
   await ui.handler({ action: 'open_artifact', url: 'https://host.example.com:5701/', label: 'Pricing' });
   await ui.handler({ action: 'open_browser', url: 'https://example.com/' });
   assert.deepEqual(store.getTask(t.id)!.localBrowserPages?.map((p) => [p.url, p.label]), [['https://host.example.com:5701/', 'Pricing']]);
@@ -42,7 +42,7 @@ test('a file preview keeps its absolute path for the phone apps (#1413)', async 
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
   fs.mkdirSync(path.join(dir, 'site'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'site', 'index.html'), '<p>hi</p>');
-  const ui = taskdeskTools(t.id, () => ({ ask: null, done: null }) as never).find((x) => x.name === 'ui')!;
+  const ui = dreamshiftTools(t.id, () => ({ ask: null, done: null }) as never).find((x) => x.name === 'ui')!;
   await ui.handler({ action: 'open_artifact', path: 'site/index.html' });
   const [p] = store.getTask(t.id)!.localBrowserPages!;
   assert.match(p.url, /^\/local-browser\/[^/]+\/index\.html$/);
@@ -127,7 +127,7 @@ test('localBrowserName: a share link without a label reads as a shared page, not
 
 test('widget: kept in the page list of the local browser at its own address; a new version replaces the old one; served sandboxed with no network', async () => {
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
-  const widget = taskdeskTools(t.id, () => ({ ask: null, done: null }) as never).find((x) => x.name === 'widget')!;
+  const widget = dreamshiftTools(t.id, () => ({ ask: null, done: null }) as never).find((x) => x.name === 'widget')!;
   await widget.handler({ title: 'Drafts', html: '<!doctype html><html><head></head><body><h1>v1</h1></body></html>' });
   await widget.handler({ title: 'Other', html: '<p>chart</p>' });
   await widget.handler({ title: 'Drafts', html: '<!doctype html><html><head></head><body><h1>v2</h1></body></html>' });

@@ -14,7 +14,7 @@ process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const store = await import('./store.ts');
-const { taskdeskTools } = await import('./tools.ts');
+const { dreamshiftTools } = await import('./tools.ts');
 const { transcript } = await import('./runner.ts');
 const { argsLine, noteToolCall, toolCallsOf, forgetToolCalls, clearToolCallsCache } = await import('./toolcalls.ts');
 
@@ -42,7 +42,7 @@ test('ask_user and report_done are not kept (their own events show them); the li
 test('a set_title call shows in the orchestrator transcript, in its place by time', async () => {
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
   store.addEvent(t.id, { kind: 'user', text: 'Set the title, then report done.', by: 'person', mode: 'continue' } as never);
-  const setTitle = taskdeskTools(t.id, () => ({ ask: null, done: null })).find((d) => d.name === 'set_title')!;
+  const setTitle = dreamshiftTools(t.id, () => ({ ask: null, done: null })).find((d) => d.name === 'set_title')!;
   const r = await setTitle.handler({ title: 'Engine test' });
   assert.ok(!r.isError);
   await new Promise((ok) => setTimeout(ok, 5));

@@ -412,7 +412,8 @@ export function serveLocalBrowser(req: http.IncomingMessage, res: http.ServerRes
   }
   const notFound = () => res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' }).end('Not found');
   // The document viewers' own files (pdf.js, docx-preview), under the local browser's token so every client loads them its own way.
-  const lib = /^\/(?:local-browser|preview)\/([\w-]{16,40})\/_taskdesk\/(.+)$/.exec(url.pathname);
+  // _taskdesk: the segment before the rename, still served until 2027-06-30 (a viewer opened before an update loads its files there).
+  const lib = /^\/(?:local-browser|preview)\/([\w-]{16,40})\/_(?:dreamshift|taskdesk)\/(.+)$/.exec(url.pathname);
   if (lib) {
     const root = load().find((x) => x.token === lib[1]);
     const file = root && allow(root) ? libFile(lib[2]!) : null;

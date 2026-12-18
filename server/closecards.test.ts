@@ -14,7 +14,7 @@ process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const store = await import('./store.ts');
-const { taskdeskTools, matchAsks } = await import('./tools.ts');
+const { dreamshiftTools, matchAsks } = await import('./tools.ts');
 const { openAsks } = await import('./runner.ts');
 
 type Ask = Extract<ReturnType<typeof store.getEvents>[number], { kind: 'ask' }>;
@@ -28,7 +28,7 @@ const ask = (taskId: string, question: string, commands: Ask['commands'] = []) =
   store.addEvent(taskId, { kind: 'ask', question, options: [], links: [], commands }) as Ask;
 const tools = (taskId: string) => {
   const outcome = { ask: null, done: null } as { ask: Ask | null; done: unknown };
-  const all = taskdeskTools(taskId, () => outcome as never);
+  const all = dreamshiftTools(taskId, () => outcome as never);
   return { outcome, tool: (name: string) => all.find((t) => t.name === name)! };
 };
 // Also hidden cards (a card replaced in its own turn leaves the chat: asks.ts replacedUnseen).

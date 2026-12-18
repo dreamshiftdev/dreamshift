@@ -34,7 +34,7 @@ test("the Needs you sound: off on a new device, kept on a device that used Dream
 
 test("desktop audio host detection covers same-origin practice iframes and Electron user agents (#5179)", () => {
   const bridge = { soundAllowed: async () => false };
-  const topDesktop = { taskdeskApp: bridge } as unknown as Window;
+  const topDesktop = { dreamshiftApp: bridge } as unknown as Window;
   const practiceIframe = { parent: topDesktop } as unknown as Window;
   const crossOriginIframe = {} as Window;
   Object.defineProperty(crossOriginIframe, "parent", {
@@ -88,7 +88,7 @@ test("playSound fails closed on macOS Electron when soundAllowed is missing or r
     // Same-origin iframe whose parent bridge rejects on macOS: must not create AudioContext.
     Object.defineProperty(globalThis, "window", {
       configurable: true,
-      value: { parent: { taskdeskApp: { soundAllowed: async () => { throw new Error("not allowed"); } } } },
+      value: { parent: { dreamshiftApp: { soundAllowed: async () => { throw new Error("not allowed"); } } } },
     });
     playSound("chime");
     await new Promise<void>((r) => setImmediate(r));
@@ -97,7 +97,7 @@ test("playSound fails closed on macOS Electron when soundAllowed is missing or r
     // Same-origin iframe whose parent bridge returns false: must not create AudioContext.
     Object.defineProperty(globalThis, "window", {
       configurable: true,
-      value: { parent: { taskdeskApp: { soundAllowed: async () => false } } },
+      value: { parent: { dreamshiftApp: { soundAllowed: async () => false } } },
     });
     playSound("chime");
     await new Promise<void>((r) => setImmediate(r));
