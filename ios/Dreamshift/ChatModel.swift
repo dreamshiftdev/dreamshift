@@ -81,7 +81,7 @@ struct ChatDerived: Equatable {
 /// What the one pass (`ChatModel.compute`) reads besides the events: copies of the model's and the Store's values, so
 /// it can run off the main actor (a load's answer is worked out there, `ChatModel.load`).
 struct ChatInput: Equatable {
-    var task: TaskItem?
+    var task: ChatTaskInfo?
     var me: String?
     var multiplayer = false
     var people: [String: PersonItem] = [:]
@@ -93,13 +93,37 @@ struct ChatInput: Equatable {
     var voice: [VoiceOutbox.Item] = []
 }
 
+/// Only what `ChatModel.compute` reads of the task (the same as `DeriveKey`). The list's refresh changes the rest of
+/// `TaskItem` (unread, viewAt, the status line) often; with the whole item, a load held while the person typed was
+/// almost never shown as worked out off the main actor (`ChatModel.apply`).
+struct ChatTaskInfo: Equatable {
+    var id: String
+    var prompt: String?
+    var createdAt: Double?
+    /// The task's prompt shows at this time (`createdAt`; `updatedAt` only on old servers without it).
+    var at: Double
+    var owner: String?
+    /// The agent works now (`ChatModel.live`), and since when (only then: it folds the running turn).
+    var live: Bool
+    var turnStartedAt: Double?
+
+    init(_ t: TaskItem) {
+        id = t.id
+        prompt = t.prompt
+        createdAt = t.createdAt
+        at = t.createdAt ?? t.updatedAt
+        owner = t.owner
+        live = ChatModel.live(t)
+        turnStartedAt = live ? t.turnStartedAt : nil
+    }
+}
+
 /// What the work off the main actor found out about a load's events (`ChatModel.load`).
 private struct ChatWorked {
     var changed = false
     /// The chat cache already has these events (no write).
     var cacheSame = false
     var d = ChatDerived()
-    var dChanged = false
     var cache: ChatModel.QuotableCache = [:]
 }
 
@@ -167,11 +191,19 @@ final class ChatModel: ObservableObject {
     /// A changed load while the person types, worked out and waiting for a pause (`hold`); the newest one only.
     private var held: Loaded?
     private var holdTask: Task<Void, Never>?
+    /// Since when a load waits (the first one held): it shows at the latest `maxHold` later, also while keys go on.
+    private var heldSince: Date?
+    /// The held load worked out again off the main actor, when what `compute` read changed while it waited.
+    private var reworkTask: Task<Void, Never>?
+    /// Counts every change of the events on screen (`apply`, `hide`, `patchStack`): a load compares with the events of
+    /// before its await, so after another change meanwhile its "unchanged" no longer holds.
+    private var revision = 0
     /// When a changed load was last shown.
     private var appliedAt = Date.distantPast
     /// While typing, a changed load shows at most every `typingGap` and never within `keyQuiet` of the last key.
     nonisolated static let typingGap: TimeInterval = 2
     nonisolated static let keyQuiet: TimeInterval = 0.3
+    nonisolated static let maxHold: TimeInterval = 5
     /// `apply` sets the outbox and `d` itself: the outbox's own `derive` would work the chat out a second time.
     private var applying = false
 
@@ -179,7 +211,6 @@ final class ChatModel: ObservableObject {
     private struct Loaded {
         var list: [ChatEvent]
         var d: ChatDerived
-        var dChanged: Bool
         var cache: QuotableCache
         /// What `d` was worked out from: when it is still the same at `apply`, `d` is used as it is.
         var input: ChatInput
@@ -236,6 +267,7 @@ final class ChatModel: ObservableObject {
         quotableCache = first.cache
         // A chat closed while the person typed left its text box slow (`composing` starts false here).
         live.slow = false
+        live.holding = false
         // The Store and the voice messages publish *before* they change: read them on the next turn of the main loop,
         // once for all changes made in one go.
         store.objectWillChange.sink { [weak self] _ in self?.storeWillChange() }.store(in: &subs)
@@ -340,7 +372,7 @@ final class ChatModel: ObservableObject {
 
     /// The values the one pass reads, from the model and the Store now (`outbox`: the outbox as it will be).
     private func input(outbox: [ChatOutgoing]? = nil) -> ChatInput {
-        ChatInput(task: chatTask, me: store.me?.person, multiplayer: store.multiplayer, people: store.people,
+        ChatInput(task: chatTask.map(ChatTaskInfo.init), me: store.me?.person, multiplayer: store.multiplayer, people: store.people,
                   chatSteps: store.me?.chatSteps, closed: closedStacks, pending: pendingPicks, replied: repliedCards,
                   outbox: outbox ?? self.outbox, voice: VoiceOutbox.shared.items(for: taskId))
     }
@@ -351,6 +383,7 @@ final class ChatModel: ObservableObject {
         etag = nil
         // A load already under way carries the old ETag; its answer must not count (or bring the ETag back).
         generation += 1
+        revision += 1
         dropHeld()
         withAnimation {
             events.removeAll { $0.id == id }
@@ -372,6 +405,7 @@ final class ChatModel: ObservableObject {
         guard let i = events.firstIndex(where: { $0.id == stackId && $0.kind == "stack" }) else { return }
         etag = nil
         generation += 1
+        revision += 1
         dropHeld()
         var ev = events[i]
         if let title { ev.title = title }
@@ -528,32 +562,28 @@ final class ChatModel: ObservableObject {
             // Whether the chat changed, and what it shows then, are worked out off the main actor (a long chat is
             // thousands of events: the compare and the one pass took the main thread from the keys the person types).
             let fresh = list
-            let prior = events
-            let kept = ChatCache.peek(taskId)
             let base = input(outbox: Self.settled(outbox, events: fresh))
-            let quotable = quotableCache
-            let before = d
-            let work = await Task.detached(priority: .userInitiated) { () -> ChatWorked in
-                var w = ChatWorked()
-                w.cacheSame = kept.map { $0 == fresh } ?? false
-                guard fresh != prior else { return w }
-                let next = Perf.interval("chat derive") { ChatModel.compute(fresh, base, quotable: quotable) }
-                w.changed = true
-                w.d = next.d
-                w.dChanged = next.d != before
-                w.cache = next.cache
-                return w
-            }.value
+            let rev = revision
+            var work = await Self.workOut(fresh, against: events, kept: ChatCache.peek(taskId), base, quotable: quotableCache)
             // A newer load or a local change (Cancel of a queued reply) came meanwhile: this answer no longer counts.
             guard gen == generation else { return false }
+            if !work.changed, revision != rev {
+                // A held load showed meanwhile: "unchanged" was against the events before it. This answer is the
+                // server's newest chat, so it shows (worked out again, off the main actor).
+                let again = await Self.workOut(fresh, against: nil, kept: nil, base, quotable: quotableCache)
+                guard gen == generation else { return false }
+                work.changed = true
+                work.d = again.d
+                work.cache = again.cache
+            }
             loadedAt = Date()
             if etag != got.etag { etag = got.etag }
             if work.changed {
-                let r = Loaded(list: fresh, d: work.d, dChanged: work.dChanged, cache: work.cache, input: base, started: started)
+                let r = Loaded(list: fresh, d: work.d, cache: work.cache, input: base, started: started)
                 // While the person types, a changed chat waits for a pause (the newest one only); their own message
                 // shows at once anyway (the outbox), and a load that brings it is not held.
                 if loaded, composing, outbox.isEmpty,
-                   case let wait = Self.holdFor(now: Date(), appliedAt: appliedAt, lastKeyAt: lastKeyAt), wait > 0 {
+                   case let wait = Self.holdFor(now: Date(), appliedAt: appliedAt, lastKeyAt: lastKeyAt, heldSince: heldSince), wait > 0 {
                     hold(r, wait)
                 } else {
                     apply(r)
@@ -605,17 +635,41 @@ final class ChatModel: ObservableObject {
         return outbox.contains(where: gone) ? outbox.filter { !gone($0) } : outbox
     }
 
+    /// A load's events against the ones on screen (`prior`; nil: taken as changed), off the main actor: whether they
+    /// changed, the one pass for them, and whether the chat cache has them already (`kept`).
+    nonisolated private static func workOut(_ fresh: [ChatEvent], against prior: [ChatEvent]?, kept: [ChatEvent]?, _ base: ChatInput,
+                                         quotable: QuotableCache) async -> ChatWorked {
+        await Task.detached(priority: .userInitiated) { () -> ChatWorked in
+            var w = ChatWorked()
+            w.cacheSame = kept.map { $0 == fresh } ?? false
+            if let prior, fresh == prior { return w }
+            let next = Perf.interval("chat derive") { ChatModel.compute(fresh, base, quotable: quotable) }
+            w.changed = true
+            w.d = next.d
+            w.cache = next.cache
+            return w
+        }.value
+    }
+
     // MARK: While the person types
 
     /// How long a changed load waits while the person types: until `typingGap` after the last change shown and
-    /// `keyQuiet` after the last key (0: it shows now). Pure, tested.
-    nonisolated static func holdFor(now: Date, appliedAt: Date, lastKeyAt: Date) -> TimeInterval {
-        max(0, appliedAt.addingTimeInterval(typingGap).timeIntervalSince(now), lastKeyAt.addingTimeInterval(keyQuiet).timeIntervalSince(now))
+    /// `keyQuiet` after the last key (0: it shows now), but never past `maxHold` after it began to wait (`heldSince`,
+    /// nil: it begins now). Pure, tested.
+    nonisolated static func holdFor(now: Date, appliedAt: Date, lastKeyAt: Date, heldSince: Date? = nil) -> TimeInterval {
+        let wait = max(0, appliedAt.addingTimeInterval(typingGap).timeIntervalSince(now), lastKeyAt.addingTimeInterval(keyQuiet).timeIntervalSince(now))
+        let left = max(0, (heldSince ?? now).addingTimeInterval(maxHold).timeIntervalSince(now))
+        return min(wait, left)
     }
 
-    /// Keeps a changed load until the typing allows it (`applyHeld`); a newer one replaces it.
+    /// Keeps a changed load until the typing allows it (`applyHeld`); a newer one replaces it. The agent's ended text
+    /// stays meanwhile (`AgentText.holding`): its message may be in the load that waits.
     private func hold(_ r: Loaded, _ wait: TimeInterval) {
         held = r
+        if heldSince == nil { heldSince = Date() }
+        live.holding = true
+        reworkTask?.cancel()
+        reworkTask = nil
         holdTask?.cancel()
         holdTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(wait))
@@ -626,18 +680,40 @@ final class ChatModel: ObservableObject {
 
     /// The held load shows now when the typing allows it (or the reply box lost the focus); else it waits on.
     private func applyHeld() {
-        guard let r = held else { return }
+        guard let r = held, reworkTask == nil else { return }
         if composing, outbox.isEmpty {
-            let wait = Self.holdFor(now: Date(), appliedAt: appliedAt, lastKeyAt: lastKeyAt)
+            let wait = Self.holdFor(now: Date(), appliedAt: appliedAt, lastKeyAt: lastKeyAt, heldSince: heldSince)
             if wait > 0 { hold(r, wait); return }
         }
-        apply(r)
+        // What the one pass read changed while the load waited (a reply sent, a card answered, the agent began or
+        // stopped): it is worked out again off the main actor first, then shows.
+        let now = input(outbox: Self.settled(outbox, events: r.list))
+        guard now != r.input else { apply(r); return }
+        holdTask?.cancel()
+        holdTask = nil
+        let list = r.list, cache = r.cache
+        reworkTask = Task { @MainActor [weak self] in
+            let next = await Task.detached(priority: .userInitiated) {
+                Perf.interval("chat derive") { ChatModel.compute(list, now, quotable: cache) }
+            }.value
+            // A newer load replaced it, or it was dropped or shown meanwhile (`hold`, `dropHeld` end this task).
+            guard !Task.isCancelled, let self, var h = self.held else { return }
+            self.reworkTask = nil
+            h.d = next.d
+            h.cache = next.cache
+            h.input = now
+            self.apply(h)
+        }
     }
 
     private func dropHeld() {
         held = nil
+        heldSince = nil
+        live.holding = false
         holdTask?.cancel()
         holdTask = nil
+        reworkTask?.cancel()
+        reworkTask = nil
     }
 
     /// Shows a changed load: its events, the outbox without what they show, and `d` as worked out off the main actor
@@ -645,6 +721,7 @@ final class ChatModel: ObservableObject {
     private func apply(_ r: Loaded) {
         dropHeld()
         appliedAt = Date()
+        revision += 1
         let settled = Self.settled(outbox, events: r.list)
         let same = r.input == input(outbox: settled)
         // Fades in only when there was nothing on screen; over a saved copy the chat changes in place.
@@ -658,8 +735,9 @@ final class ChatModel: ObservableObject {
                 applying = false
             }
             if same {
+                // Always: `d` on screen may be of other events than the load compared with (a held load shown meanwhile).
                 quotableCache = r.cache
-                if r.dChanged { d = r.d }
+                d = r.d
             } else {
                 derive()
             }
@@ -791,7 +869,7 @@ final class ChatModel: ObservableObject {
         if let t = task, let p = t.prompt?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty, myVoice.isEmpty,
            Date().timeIntervalSince1970 * 1000 - (t.createdAt ?? 0) < 600_000, // only a task started minutes ago
            !events.contains(where: { $0.kind == "user" && $0.by != "orchestrator" && $0.by != "system" }) {
-            out.firstMessage = ChatEvent(id: Self.localPrefix + "first-" + t.id, at: t.createdAt ?? t.updatedAt, kind: "user", text: p, by: "person", mode: "continue", person: t.owner)
+            out.firstMessage = ChatEvent(id: Self.localPrefix + "first-" + t.id, at: t.at, kind: "user", text: p, by: "person", mode: "continue", person: t.owner)
         }
 
         // The rows: the chat without the cards in the dock; tool calls in a row fold into one line.
@@ -869,7 +947,7 @@ final class ChatModel: ObservableObject {
         out.quotable = quotable
         // The person's "Steps in the chat" (TurnFold.swift): finished turns fold into one line, or steps leave the chat.
         let stepsMode = ChatSteps(rawValue: input.chatSteps ?? "") ?? .fold
-        let isLive = Self.live(task)
+        let isLive = task?.live ?? false
         let foldedRows = TurnFold.rows(rows, mode: stepsMode, live: isLive, liveSince: task?.turnStartedAt)
         out.rows = foldedRows
         out.turnFiles = TurnFold.turnFiles(rows, shown: foldedRows, live: isLive, liveSince: task?.turnStartedAt)

@@ -54,10 +54,8 @@ private struct ShimmerLight: UIViewRepresentable {
 
     func updateUIView(_ view: LightView, context: Context) {
         view.setDuration(duration)
-        // The background as this view's own traits draw it (a sheet's is lighter in dark mode), in SwiftUI's scheme.
-        let style: UIUserInterfaceStyle = context.environment.colorScheme == .dark ? .dark : .light
-        let traits = view.traitCollection.modifyingTraits { $0.userInterfaceStyle = style }
-        view.update(color: UIColor.systemBackground.resolvedColor(with: traits))
+        // SwiftUI's scheme (it can differ from the window's); the rest of the traits are the view's own (`recolor`).
+        view.style = context.environment.colorScheme == .dark ? .dark : .light
     }
 
     final class LightView: UIView {
@@ -65,6 +63,10 @@ private struct ShimmerLight: UIViewRepresentable {
         private let band = CAGradientLayer()
         private var period: CFTimeInterval
         private var width: CGFloat = -1
+        /// SwiftUI's colour scheme for this view (`updateUIView`).
+        var style: UIUserInterfaceStyle = .unspecified {
+            didSet { if style != oldValue { recolor() } }
+        }
 
         init(duration: Double) {
             self.period = duration
@@ -75,6 +77,11 @@ private struct ShimmerLight: UIViewRepresentable {
             band.endPoint = CGPoint(x: 1, y: 0.5)
             band.anchorPoint = .zero
             layer.addSublayer(band)
+            // A sheet's background is lighter in dark mode (the elevated level): known only once the view is in its
+            // window, and again when the traits change.
+            _ = registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitUserInterfaceLevel.self]) { (view: LightView, _: UITraitCollection) in
+                view.recolor()
+            }
         }
 
         func setDuration(_ d: Double) {
@@ -86,7 +93,14 @@ private struct ShimmerLight: UIViewRepresentable {
 
         required init?(coder: NSCoder) { return nil }
 
-        func update(color: UIColor) {
+        /// The background as this view's own traits draw it, in SwiftUI's scheme.
+        private func recolor() {
+            let style = self.style
+            let traits = style == .unspecified ? traitCollection : traitCollection.modifyingTraits { $0.userInterfaceStyle = style }
+            update(color: UIColor.systemBackground.resolvedColor(with: traits))
+        }
+
+        private func update(color: UIColor) {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             // The same colour fully clear at the band's ends (no grey fringe from black clear).
@@ -113,6 +127,7 @@ private struct ShimmerLight: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            if window != nil { recolor() }
             run()
         }
 

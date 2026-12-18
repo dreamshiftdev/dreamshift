@@ -48,4 +48,33 @@ final class ChatComputeTests: XCTestCase {
         // Both: the longer wait.
         XCTAssertEqual(ChatModel.holdFor(now: now, appliedAt: now.addingTimeInterval(-1.9), lastKeyAt: now.addingTimeInterval(-0.05)), 0.25, accuracy: 0.001)
     }
+
+    func testTaskInfoKeepsOnlyWhatThePassReads() {
+        var t = TaskItem(id: "t", title: "a", cwd: "/", status: "input", busy: false, pending: nil, updatedAt: 1)
+        t.createdAt = 5
+        t.turnStartedAt = 3
+        let info = ChatTaskInfo(t)
+        XCTAssertEqual(info.at, 5)
+        XCTAssertFalse(info.live)
+        XCTAssertNil(info.turnStartedAt, "the turn's start counts only while the agent works")
+        // The list's refresh: a new title, time and place in the list leave the pass's input as it was.
+        var later = t
+        later.title = "b"
+        later.updatedAt = 9
+        later.viewAt = 9
+        XCTAssertEqual(ChatTaskInfo(later), info)
+        later.status = "working"
+        XCTAssertNotEqual(ChatTaskInfo(later), info)
+        XCTAssertEqual(ChatTaskInfo(later).turnStartedAt, 3)
+    }
+
+    func testHoldEndsAfterFiveSecondsAlsoWhileKeysGoOn() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let typing = now.addingTimeInterval(-0.01)
+        // Held 4.9 s ago, a key just now: 0.1 s left, not 0.29.
+        XCTAssertEqual(ChatModel.holdFor(now: now, appliedAt: .distantPast, lastKeyAt: typing, heldSince: now.addingTimeInterval(-4.9)), 0.1, accuracy: 0.001)
+        // Held 5 s ago or longer: at once.
+        XCTAssertEqual(ChatModel.holdFor(now: now, appliedAt: now, lastKeyAt: typing, heldSince: now.addingTimeInterval(-5)), 0)
+        XCTAssertEqual(ChatModel.holdFor(now: now, appliedAt: now, lastKeyAt: typing, heldSince: now.addingTimeInterval(-60)), 0)
+    }
 }

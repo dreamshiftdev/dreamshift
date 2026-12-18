@@ -1423,38 +1423,51 @@ struct Pairing: Equatable {
     /// The tokens read so far, by account: `Pairing.load` runs on every poll (the approvals every 6 s, the previews),
     /// and each Keychain read is a call to another process on the main thread. Only what was read or written here is
     /// kept, and every write, delete and move of a token below goes through the cache (`forgetTokens`). A read that
-    /// failed (the Keychain before the first unlock) is not kept: the next one asks again.
+    /// failed (the Keychain before the first unlock) is not kept: the next one asks again. A read off the main thread
+    /// can run while a new token is written: it is kept only when no write, delete or move came since it began
+    /// (`tokenVersion`), else an old token stayed in the cache over the new one (401 until the app started again).
     private static let tokenLock = NSLock()
     nonisolated(unsafe) private static var tokens: [String: String] = [:]
+    nonisolated(unsafe) private static var tokenVersion = 0
 
-    private static func cachedToken(_ account: String) -> String? {
+    private static func cachedToken(_ account: String) -> (token: String?, version: Int) {
         tokenLock.lock()
         defer { tokenLock.unlock() }
-        return tokens[account]
+        return (tokens[account], tokenVersion)
     }
 
     private static func keepToken(_ token: String?, _ account: String) {
         tokenLock.lock()
         defer { tokenLock.unlock() }
+        tokenVersion += 1
         tokens[account] = token
+    }
+
+    /// A token read from the Keychain: kept only when nothing changed the tokens since the read began (`version`).
+    private static func keepRead(_ token: String, _ account: String, version: Int) {
+        tokenLock.lock()
+        defer { tokenLock.unlock() }
+        if tokenVersion == version { tokens[account] = token }
     }
 
     /// Clears the kept tokens (all of them: a move or a delete of the whole service).
     static func forgetTokens() {
         tokenLock.lock()
         defer { tokenLock.unlock() }
+        tokenVersion += 1
         tokens = [:]
     }
 
     /// The token of one saved server (account = its id).
     static func readToken(account: String) -> String? {
-        if let t = cachedToken(account) { return t }
+        let kept = cachedToken(account)
+        if let t = kept.token { return t }
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account,
                                 kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         var out: AnyObject?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data,
               let token = String(data: data, encoding: .utf8) else { return nil }
-        keepToken(token, account)
+        keepRead(token, account, version: kept.version)
         return token
     }
 

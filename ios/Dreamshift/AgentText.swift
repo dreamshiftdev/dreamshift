@@ -65,7 +65,7 @@ struct DeltaMerge: Equatable {
 /// One task's text on its way (the open chat's StreamingBubble observes only this, so an update redraws the bubble,
 /// not the chat). Updates show at most `frame` apart (~30 a second), `slowFrame` (~10 a second) while the person types
 /// in that chat (`slow`, ChatModel.composing): each key needs the main thread free. The text goes when the chat's load
-/// shows the message (`settle`), or `endedWait` after its end when no load does.
+/// shows the message (`settle`), or `endedWait` after its end when no load does and none waits to show (`holding`).
 @MainActor
 final class AgentText: ObservableObject {
     private static var boxes: [String: AgentText] = [:]
@@ -87,6 +87,9 @@ final class AgentText: ObservableObject {
     var onEnd: (() -> Void)?
     /// The person types in this chat (ChatModel.composing): fewer updates, the text is the same.
     var slow = false
+    /// The chat holds a changed load while the person types (ChatModel.hold): its message may be in it, so the ended
+    /// text stays until that load shows (`settle`), never cleared by the `endedWait` timer meanwhile.
+    var holding = false
 
     nonisolated static let frame: TimeInterval = 1.0 / 30
     nonisolated static let slowFrame: TimeInterval = 0.1
@@ -110,9 +113,15 @@ final class AgentText: ObservableObject {
         b.onEnd?()
         let g = b.gen
         Task { @MainActor [weak b] in
-            try? await Task.sleep(for: .seconds(AgentText.endedWait))
-            guard let b, b.gen == g, b.merge.ended else { return }
-            b.clear()
+            while true {
+                try? await Task.sleep(for: .seconds(AgentText.endedWait))
+                guard let box = b, box.gen == g, box.merge.ended else { return }
+                // A load waits to show (the person types): the timer starts again, the load's `settle` clears it.
+                if !box.holding {
+                    box.clear()
+                    return
+                }
+            }
         }
     }
 

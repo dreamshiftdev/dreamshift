@@ -53,8 +53,14 @@ enum FilePaste {
 
     /// The text box attaches instead of pasting text (`Clipboard.offersFiles`), as last read (`refresh`). UIKit asks
     /// `canPerformAction` many times while the person types (each callout and menu check), and each answer read the
-    /// clipboard's types from another process, up to three calls on the main thread: keys lagged.
-    static var offersFiles: Bool { handler != nil && offer.offers }
+    /// clipboard's types from another process, up to three calls on the main thread: keys lagged. Only the Paste check
+    /// asks here; it reads the types again only when the clipboard's `changeCount` moved (a copy in another app while
+    /// this one stays in front: Split View, Universal Clipboard, which send no notification here).
+    static var offersFiles: Bool {
+        guard handler != nil else { return false }
+        refresh()
+        return offer.offers
+    }
 
     /// The same, read now: the Paste itself (a real action, not a check).
     static var offersFilesNow: Bool {
