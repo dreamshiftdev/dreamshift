@@ -3,7 +3,8 @@
 // Shortcuts (?), Language (English / Deutsch), Help (a side menu: docs, welcome tour, report a bug) and, in the desktop app connected to a server, Sign out.
 import { ariaKeys } from './keys.ts';
 import { useState, type ReactNode } from 'react';
-import { Kbd } from './ui.tsx';
+import { Kbd, SearchField } from './ui.tsx';
+import { matches } from './search.ts';
 import { I } from './icons.tsx';
 import { LANGUAGES, useT, type Lang } from './i18n.ts';
 import { Avatar } from './Team.tsx';
@@ -33,6 +34,8 @@ export function AccountRow({ person, name, admin, connected, lang, cloudUrl, onL
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  const [langQuery, setLangQuery] = useState('');
+  const shownLanguages = LANGUAGES.filter((l) => matches([l.native, l.name], langQuery));
   const item = (icon: ReactNode, label: string, run: () => void, key?: string) => (
     <DropdownMenuItem onSelect={run} aria-keyshortcuts={ariaKeys(key)}>
       <span className="acct-menu-icon">{icon}</span>
@@ -44,7 +47,7 @@ export function AccountRow({ person, name, admin, connected, lang, cloudUrl, onL
   // menu open while the pointer is on its way to it, and → / ← open and close it from the keyboard).
   return (
     <div className="acct-row-wrap">
-      <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenu open={open} onOpenChange={(o) => { setOpen(o); if (!o) setLangQuery(''); }}>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
@@ -89,12 +92,17 @@ export function AccountRow({ person, name, admin, connected, lang, cloudUrl, onL
               <span className="acct-menu-label">{t('Language')}</span>
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent className="acct-menu-flyout" sideOffset={4} alignOffset={-4}>
+              {/* Radix menus jump to an item on a typed letter; the field keeps its keys (Esc and arrows still work). */}
+              <div className="acct-menu-search" onKeyDown={(e) => { if (e.key !== 'Escape' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') e.stopPropagation(); }}>
+                <SearchField size="sm" value={langQuery} onChange={setLangQuery} placeholder={t('Search languages')} />
+              </div>
               <DropdownMenuRadioGroup value={lang} onValueChange={(v) => onLanguage(v as Lang)}>
-                {LANGUAGES.map((l) => (
+                {shownLanguages.map((l) => (
                   <DropdownMenuRadioItem key={l.code} value={l.code}>
                     <span className="acct-menu-label">{l.native}</span>
                   </DropdownMenuRadioItem>
                 ))}
+                {!shownLanguages.length && <div className="acct-menu-none">{t('No {things} match “{q}”.', { things: t('languages'), q: langQuery.trim() })}</div>}
               </DropdownMenuRadioGroup>
             </DropdownMenuSubContent>
           </DropdownMenuSub>

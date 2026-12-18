@@ -3086,3 +3086,5 @@ a.ib-at:hover { text-decoration: underline; }
 .tm-actions a.btn { text-decoration: none; }
 .sign-in-link-field { flex-basis: 100%; min-width: 0; width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
 
+.acct-menu-search { padding: 4px; }
+.acct-menu-none { padding: 6px 8px; font-size: var(--fs-sm); color: var(--ink-faint); }
