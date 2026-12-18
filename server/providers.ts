@@ -33,6 +33,7 @@ import { exhaustedUntil, tierModels, type TierModel } from './fallback.ts';
 import { openModel } from './openmodels.ts';
 import { displayName, learnNames } from './modelnames.ts';
 import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/modeloptions.ts';
+import { clip } from '../web/imagerefs.ts';
 import { kitBin, kitCommandLine, kitDir, kitLink } from './kitcmd.ts';
 import { AGENTS, agentSpec, learnedOptions, sessionModels, sessionOptions, type AcpSession, type AcpAgentSpec } from './acpagents.ts';
 import { acpBin, acpLoginCommand, authMethodsOf, learnedAll, mayProbe, notInstalled, probe } from './acpprobe.ts';
@@ -393,7 +394,7 @@ export function addProvider(input: { kind: string; name?: string; baseUrl?: stri
     id,
     kind,
     // Subscription accounts (Codex, Antigravity) never get custom/numbered names: they are identified by email.
-    name: kind === 'codex' || kind === 'antigravity' ? label : (input.name ?? '').trim().slice(0, 40) || (id === base ? label : `${label} ${id.split('-').pop()}`),
+    name: kind === 'codex' || kind === 'antigravity' ? label : clip((input.name ?? '').trim(), 40) || (id === base ? label : `${label} ${id.split('-').pop()}`),
     ...(spec ? { agent: spec.id } : {}),
     ...(baseUrl ? { baseUrl } : {}),
     ...(key ? { key } : {}),
