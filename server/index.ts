@@ -18,8 +18,8 @@ import { startPreviewWatch } from './previewwatch.ts';
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import './cltshim.ts';
 import { startOpenModelRefresh } from './openmodels.ts';
-import { startCodexFresh } from './codexfresh.ts';
-import { perPerson } from './providers.ts';
+import './codexfresh.ts';
+import { refreshService } from './auth/refresh.ts';
 import { toWire } from './publictask.ts';
 import { toItem, type ItemEvent } from '../shared/items/chatitem.ts';
 import { handleMacUpgrade, macStatusOf } from './macchannel.ts';
@@ -813,7 +813,7 @@ server.listen(PORT, '127.0.0.1', () => {
   if (!DEMO) setTimeout(() => void speechFirstRun().catch((e) => console.error('[speech] first run failed', e)), 60_000).unref();
   startReportTimers();
   startOpenModelRefresh();
-  if (!DEMO && perPerson()) startCodexFresh(); // own Codex logins renewed before a shared copy would (codexfresh.ts)
+  if (!DEMO) refreshService.start(3_600_000, 60_000); // every provider's logins renewed on schedule (server/auth/refresh.ts)
   // Every person's nightly care task (retro.ts; new people too, so it checks again every hour).
   // Care (care.ts): stuck Bots go into their owner's failure log, checked every hour too.
   const retro = () => { try { ensureRetro(); } catch (e) { console.error('retro:', e); } try { careSweep(); } catch (e) { console.error('care:', e); } };
@@ -893,6 +893,7 @@ if (isServer()) {
     stopping = true;
     const secs = Number(process.env.TASKDESK_DRAIN_SECONDS ?? 30);
     console.log(`${sig}: ending sessions after their current tool call (at most ${secs}s)`);
+    refreshService.stop();
     void drain(Math.max(0, secs) * 1000)
       .then((r) => console.log(`Stopped: ${r.detached} session(s) keep running in their unit and are attached again after the start; ${r.parked} at a safe point, ${r.forced} in a tool call go on after the start.`))
       .catch((e) => console.error(`drain: ${(e as Error).message}`))

@@ -247,3 +247,21 @@ test('a refused token of a full login whose renewal fails with invalid_grant: ma
   await until('the account is marked rejected', () => (accounts.accountByKeyMp(id)?.rejected ?? 0) > 0);
   assert.equal(hits, 1, 'only one renewal attempt');
 });
+
+test('a refresh token Claude refused for good is not sent again until the person signs in again', async () => {
+  const id = accounts.accountOrderOf('kim')[0];
+  const l = store.readFullLogin(id)!;
+  store.writeFullLogin(id, store.readToken(id)!, { ...l, refreshToken: 'rt-refused', expiresAt: 0 });
+  let hits = 0;
+  login._setLoginFetch((async () => {
+    hits++;
+    return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
+  }) as unknown as typeof fetch);
+  await assert.rejects(login.freshToken(id), (e: Error & { grant?: boolean }) => e.grant === true);
+  await assert.rejects(login.freshToken(id, true), (e: Error & { grant?: boolean }) => e.grant === true);
+  assert.equal(hits, 1, 'the refused refresh token went to Claude once');
+  // A new sign-in: a new refresh token goes out again.
+  store.writeFullLogin(id, store.readToken(id)!, { ...l, refreshToken: 'rt-new', expiresAt: 0 });
+  await assert.rejects(login.freshToken(id));
+  assert.equal(hits, 2);
+});

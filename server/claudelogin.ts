@@ -12,7 +12,7 @@
 // The flow's view is the same SetupView as setup-token's (tokenstore.ts), so the app's sign-in steps work unchanged.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { SetupView } from './tokenstore.ts';
-import { recordAuthEvent } from './authevents.ts';
+import { type Login, type RenewAdapter, RenewError, refreshService } from './auth/refresh.ts';
 import { type FullLogin, readFullLogin, readToken, writeFullLogin } from './tokenstore.ts';
 
 export const CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
@@ -91,42 +91,65 @@ export function loginOf(d: TokenAnswer, now: number, before?: FullLogin): { acce
 
 // ---- Renewal ----
 
-const renewing = new Map<string, Promise<string | null>>();
-
 /** Is the account's access token due for a renewal? */
 export const renewDue = (l: FullLogin, now = Date.now()) => l.expiresAt - now < RENEW_BEFORE;
 
+const loginOfAccount = (account: string): Login => ({ provider: 'claude', account, person: null });
+
+const claudeLeftMs = new Map<string, number>();
+
+/** Claude's adapter of the refresh service (server/auth/refresh.ts): renewed only when a session needs the token
+ *  (`freshToken`), so it lists no logins for the schedule. A refresh token Claude refused for good (`invalid_grant`) is
+ *  not sent again until the person signs in again (a new refresh token). */
+export const claudeRenewal: RenewAdapter<string> = {
+  provider: 'claude',
+  list: () => [],
+  dueAt: async (l) => {
+    const login = readFullLogin(l.account);
+    return login ? login.expiresAt - RENEW_BEFORE : null;
+  },
+  fingerprint: (l) => {
+    const login = readFullLogin(l.account);
+    return login ? createHash('sha256').update(login.refreshToken).digest('hex').slice(0, 16) : null;
+  },
+  detail: (l) => {
+    const left = claudeLeftMs.get(l.account);
+    if (left !== undefined) return { leftMs: left };
+    const login = readFullLogin(l.account);
+    return { leftMs: login ? login.expiresAt - Date.now() : null };
+  },
+  async renew(l) {
+    const login = readFullLogin(l.account);
+    if (!login) throw new RenewError('The account has no full login.');
+    claudeLeftMs.set(l.account, login.expiresAt - Date.now());
+    let d: TokenAnswer;
+    try {
+      d = await postToken({ grant_type: 'refresh_token', refresh_token: login.refreshToken, client_id: CLIENT_ID, scope: login.scopes.join(' ') });
+    } catch (e) {
+      const err = e as Error & { status?: number; grant?: boolean };
+      // `grant` stays on the error: accounts.ts tells "sign in again" from a passing failure by it.
+      throw Object.assign(new RenewError(err.message, { terminal: !!err.grant, status: err.status }), { grant: !!err.grant });
+    }
+    const next = loginOf(d, Date.now(), login);
+    // Removed during the renewal: its secrets do not come back.
+    if (!readFullLogin(l.account)) throw new RenewError('The account was removed.');
+    writeFullLogin(l.account, next.access, next.login);
+    return next.access;
+  },
+};
+refreshService.register(claudeRenewal);
+
 /**
- * The account's access token, renewed first when it ends soon (`force`: now). One renewal per account at a time; the
- * others wait for it. Returns null when the account has no full login. Throws when Claude refuses the renewal
- * (`grant`: the login has ended for good; the person must sign in again).
+ * The account's access token, renewed first when it ends soon (`force`: now). One renewal per account at a time
+ * (the refresh service); the others wait for it. Returns null when the account has no full login. Throws when Claude
+ * refuses the renewal (`grant`: the login has ended for good; the person must sign in again).
  */
 export function freshToken(accountId: string, force = false, now = Date.now()): Promise<string | null> {
   const login = readFullLogin(accountId);
   if (!login) return Promise.resolve(null);
   const current = readToken(accountId);
   if (!force && current && !renewDue(login, now)) return Promise.resolve(current);
-  const running = renewing.get(accountId);
-  if (running) return running;
-  const p = (async () => {
-    const left = login.expiresAt - Date.now();
-    let d: TokenAnswer;
-    try {
-      d = await postToken({ grant_type: 'refresh_token', refresh_token: login.refreshToken, client_id: CLIENT_ID, scope: login.scopes.join(' ') });
-    } catch (e) {
-      const err = e as Error & { status?: number; grant?: boolean };
-      recordAuthEvent({ provider: 'claude', account: accountId, person: null, kind: 'renew_failed', reason: err.message, detail: { status: err.status ?? null, grant: !!err.grant, force, leftMs: left } });
-      throw e;
-    }
-    const next = loginOf(d, Date.now(), login);
-    // Removed during the renewal: its secrets do not come back.
-    if (!readFullLogin(accountId)) throw new Error('The account was removed.');
-    writeFullLogin(accountId, next.access, next.login);
-    recordAuthEvent({ provider: 'claude', account: accountId, person: null, kind: 'renewed', detail: { force, leftMs: left, rotated: !!d.refresh_token && d.refresh_token !== login.refreshToken } });
-    return next.access;
-  })().finally(() => renewing.delete(accountId));
-  renewing.set(accountId, p);
-  return p;
+  return refreshService.renew<string>(loginOfAccount(accountId), { force, reason: force ? 'forced' : 'due' });
 }
 
 /** The scopes a session of this account gets as CLAUDE_CODE_OAUTH_SCOPES, or null (not a full login). */
