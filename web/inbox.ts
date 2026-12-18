@@ -21,10 +21,10 @@ export function doneInInbox(threads: readonly { task?: string; state: string; sn
  * A GET /api/inbox answer the Inbox can show: a body that was not JSON (the service restarting) reaches the app as {},
  * and keeping that crashed every page on `threads.length`.
  */
-export const inboxLoaded = <T>(d: T): boolean => {
+export function inboxLoaded(d: unknown): boolean {
   const x = d as { threads?: unknown; sources?: unknown } | null;
   return !!x && Array.isArray(x.threads) && Array.isArray(x.sources);
-};
+}
 
 /**
  * J/K right after a decision in the Active list: the decided task moved down into Working, but J/K go on from the place
