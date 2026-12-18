@@ -82,3 +82,24 @@ test('a GET after a write does not get the answer of a GET started before it', a
     globalThis.fetch = realFetch;
   }
 });
+
+test('a Calendar read after Refresh does not rejoin the old browser request', async (t) => {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  const requests: string[] = [];
+  let release!: () => void;
+  const first = new Promise<void>((r) => { release = r; });
+  globalThis.fetch = (async (url: string) => {
+    const n = requests.push(url);
+    if (n === 1) await first;
+    return Response.json({ events: [], accounts: [], day: `2026-12-0${n}`, tz: 'UTC' });
+  }) as typeof fetch;
+  const initial = api.inboxCalendar('2026-12-14', 'UTC');
+  const refresh = api.inboxCalendar('2026-12-14', 'UTC', true);
+  const backToDay = api.inboxCalendar('2026-12-14', 'UTC');
+  release();
+  const outcomes = await Promise.all([initial, refresh, backToDay]);
+  assert.equal(requests.length, 3);
+  assert.match(requests[1]!, /&fresh=1$/);
+  assert.deepEqual(outcomes.map((v) => v.day), ['2026-12-01', '2026-12-02', '2026-12-03']);
+});

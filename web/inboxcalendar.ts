@@ -46,6 +46,38 @@ export type CalEvent = {
 export type CalAccount = { source: string; account: string; ok: boolean; error?: string };
 export type Agenda = { day: string; tz: string; accounts: CalAccount[]; events: CalEvent[] };
 
+export const agendaKey = (day: string, tz: string) => `${tz}|${day}`;
+
+/** The pane keeps each complete day briefly. Only the newest request for that day can publish data, errors or busy state. */
+export function calendarLoads(read: (day: string, tz: string, fresh: boolean) => Promise<Agenda>) {
+  const kept = new Map<string, { at: number; v: Agenda }>();
+  const reading = new Map<string, symbol>();
+  return {
+    cached: (key: string) => kept.get(key),
+    busy: (key: string) => reading.has(key),
+    async load(day: string, tz: string, fresh: boolean, view: { active: () => boolean; data: (v: Agenda) => void; error: (e: unknown) => void; done: () => void }) {
+      const key = agendaKey(day, tz);
+      const token = Symbol();
+      reading.set(key, token);
+      const latest = () => reading.get(key) === token;
+      try {
+        const v = await read(day, tz, fresh);
+        if (!latest()) return;
+        if (v.accounts.every((a) => a.ok)) kept.set(key, { at: Date.now(), v });
+        else kept.delete(key);
+        if (view.active()) view.data(v);
+      } catch (e) {
+        if (latest() && view.active()) view.error(e);
+      } finally {
+        if (latest()) {
+          reading.delete(key);
+          if (view.active()) view.done();
+        }
+      }
+    },
+  };
+}
+
 const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** A valid IANA zone, else UTC. */

@@ -1085,7 +1085,9 @@ const rawApi = {
   inboxFollowUpCancel: (id: string) => call<{ followup: import('./sendlater.ts').FollowUp }>('POST', `/api/inbox/outbox/followups/${encodeURIComponent(id)}/cancel`),
   inboxUndoWindow: (undoSeconds: number) => call<{ undoSeconds: import('./sendlater.ts').UndoSeconds }>('POST', '/api/inbox/outbox/settings', { undoSeconds }),
   // The calendar pane (0, InboxCalendar.tsx): one day's agenda of every Google account of the Inbox. Read only.
-  inboxCalendar: (day: string, tz: string, fresh = false) => call<import('./inboxcalendar.ts').Agenda>('GET', `/api/inbox/calendar?day=${encodeURIComponent(day)}&tz=${encodeURIComponent(tz)}${fresh ? '&fresh=1' : ''}`),
+  // Skip the common GET coalescer: a return to this day must not rejoin a browser request from before a refresh.
+  // Let the server join its newest read instead, allowing for the connector's 110 s timeout.
+  inboxCalendar: (day: string, tz: string, fresh = false) => call<import('./inboxcalendar.ts').Agenda>('GET', `/api/inbox/calendar?day=${encodeURIComponent(day)}&tz=${encodeURIComponent(tz)}${fresh ? '&fresh=1' : ''}`, undefined, 120_000),
   inboxContacts: () => call<{ contacts: import('./mailcompose.ts').Contact[] }>('GET', '/api/inbox/contacts'),
   inboxCompose: (mail: { key?: string; source: string; to: string; cc?: string; bcc?: string; subject?: string; text: string }) => call<{ ok: boolean; messageId?: string; url?: string; to?: string[]; thread?: InboxThread }>('POST', '/api/inbox/compose', mail),
   // Snippets (docs/inbox.md "Snippets", web/Snippets.tsx): the person's saved texts, inserted in any compose with ⌘; or ";name".

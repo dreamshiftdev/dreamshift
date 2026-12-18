@@ -18,7 +18,7 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const { callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
-const { setAgendaReader, calendarSources } = await import('./inboxcalendar.ts');
+const { agendaFor, setAgendaReader, calendarSources } = await import('./inboxcalendar.ts');
 const api = async (method: 'GET' | 'POST', p: string, body?: Record<string, unknown>, ctx = LOCAL_CTX) => (await callApi(ctx, method, p, body)) as { status: number; body: any };
 
 test('GET /api/inbox/calendar: every Google account of the Inbox, merged, labelled; agents read it; another person sees only their own', async () => {
@@ -79,4 +79,41 @@ test('GET /api/inbox/calendar: every Google account of the Inbox, merged, labell
 test('calendarSources: Gmail channels with a connector, one per connector', () => {
   const s = (id: string, channel: string, connector?: string) => ({ id, channel, account: id, connector }) as never;
   assert.deepEqual(calendarSources([s('a', 'email', 'g1'), s('b', 'email', 'g1'), s('c', 'slack', 's1'), s('d', 'email'), s('e', 'email', 'g2')]).map((x: { id: string }) => x.id), ['a', 'e']);
+});
+
+test('an older same-day read cannot overwrite the refreshed account cache', async (t) => {
+  t.after(() => setAgendaReader(null));
+  const { body } = await api('POST', '/api/inbox/sources', { channel: 'email', account: 'agenda@example.com', connector: 'google-agenda' });
+  const outcome = (summary: string) => ({ ok: true, events: [{ id: 'event', summary, start: { date: '2026-12-14' }, end: { date: '2026-12-15' } }] });
+  const finish: ((v: ReturnType<typeof outcome>) => void)[] = [];
+  setAgendaReader(async (_p, s) => s.id === body.source.id ? new Promise((resolve) => finish.push(resolve)) : { ok: true, events: [] });
+
+  const first = agendaFor(null, '2026-12-14', 'UTC', { now: 1 });
+  const refresh = agendaFor(null, '2026-12-14', 'UTC', { fresh: true, now: 1 });
+  const joining = agendaFor(null, '2026-12-14', 'UTC', { now: 1 });
+  assert.equal(finish.length, 2, 'a refresh starts another read even if the first is still running');
+  finish[1](outcome('Newer'));
+  assert.equal((await refresh).events[0]?.title, 'Newer');
+  assert.equal((await joining).events[0]?.title, 'Newer', 'a normal load joins the newer read');
+  finish[0](outcome('Older'));
+  await first;
+
+  const next = agendaFor(null, '2026-12-14', 'UTC', { now: 2 });
+  assert.equal(finish.length, 2, 'the refreshed result is still cached');
+  assert.equal((await next).events[0]?.title, 'Newer');
+});
+
+test('partial Calendar pages show the events and the account error without caching them', async (t) => {
+  t.after(() => setAgendaReader(null));
+  const { body } = await api('POST', '/api/inbox/sources', { channel: 'email', account: 'partial@example.com', connector: 'google-partial' });
+  let reads = 0;
+  setAgendaReader(async (_p, s) => s.id === body.source.id && reads++ === 0
+    ? { ok: false, error: 'calendar page limit reached', events: [{ id: 'first-page', summary: 'From page one', start: { date: '2026-12-15' }, end: { date: '2026-12-16' } }] }
+    : { ok: true, events: [] });
+  const partial = await agendaFor(null, '2026-12-15', 'UTC');
+  assert.equal(partial.events[0]?.title, 'From page one');
+  assert.equal(partial.accounts.find((a) => a.source === body.source.id)?.error, 'calendar page limit reached');
+  const retried = await agendaFor(null, '2026-12-15', 'UTC');
+  assert.equal(reads, 2);
+  assert.equal(retried.accounts.find((a) => a.source === body.source.id)?.ok, true);
 });

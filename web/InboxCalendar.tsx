@@ -9,7 +9,7 @@ import { I } from "./icons.tsx";
 import { Button, CloseX, IconButton, Shimmer } from "./ui.tsx";
 import { InboxCalendarSkeleton } from "./skeletons.tsx";
 import { avatarHue } from "./inbox-rules.ts";
-import { dayOf, dayRange, nowIndex, relativeDay, shiftDay as shift, type Agenda, type CalEvent, type JoinKind } from "./inboxcalendar.ts";
+import { agendaKey, calendarLoads, dayOf, dayRange, nowIndex, relativeDay, shiftDay as shift, type Agenda, type CalEvent, type JoinKind } from "./inboxcalendar.ts";
 import { getLang, langLocale, useT } from "./i18n.ts";
 
 /** The browser's own time zone: the day's bounds and the times are in it. */
@@ -22,7 +22,7 @@ export const localZone = () => {
 };
 
 // A day read stays here a while, so ← → back and forth shows at once (the service keeps it 5 minutes too).
-const kept = new Map<string, { at: number; v: Agenda }>();
+const agenda = calendarLoads(api.inboxCalendar);
 const KEEP_MS = 2 * 60_000;
 
 const JOIN: Record<JoinKind, string> = { meet: "Google Meet", zoom: "Zoom", teams: "Teams", webex: "Webex", other: "" };
@@ -30,28 +30,28 @@ const JOIN: Record<JoinKind, string> = { meet: "Google Meet", zoom: "Zoom", team
 export function CalendarPane({ day, setDay, now, full, onClose, onChannels }: { day: string; setDay: (d: string) => void; now: number; full: boolean; onClose: () => void; onChannels: () => void }) {
   const tr = useT();
   const tz = localZone();
-  const key = `${tz}|${day}`;
-  const dayRef = useRef(day);
-  dayRef.current = day;
-  const [data, setData] = useState<Agenda | null>(() => kept.get(key)?.v ?? null);
+  const key = agendaKey(day, tz);
+  const activeKey = useRef(key);
+  activeKey.current = key;
+  const [data, setData] = useState<Agenda | null>(() => agenda.cached(key)?.v ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const load = (fresh = false) => {
-    const reqDay = day;
     setBusy(true);
     setError(null);
-    api.inboxCalendar(reqDay, tz, fresh).then(
-      (v) => {
-        kept.set(`${v.tz}|${v.day}`, { at: Date.now(), v });
-        if (v.day === dayRef.current) setData(v);
-      },
-      (e) => { if (reqDay === dayRef.current) setError((e as Error).message); },
-    ).finally(() => { if (reqDay === dayRef.current) setBusy(false); });
+    void agenda.load(day, tz, fresh, {
+      active: () => activeKey.current === key,
+      data: setData,
+      error: (e) => setError((e as Error).message),
+      done: () => setBusy(false),
+    });
   };
   useEffect(() => {
-    const k = kept.get(key);
+    const k = agenda.cached(key);
     setData(k?.v ?? null);
-    if (!k || Date.now() - k.at > KEEP_MS) load();
+    setBusy(false);
+    setError(null);
+    if (!k || agenda.busy(key) || Date.now() - k.at > KEEP_MS) load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
@@ -194,4 +194,3 @@ function NowLine({ at }: { at: string }) {
     </div>
   );
 }
-

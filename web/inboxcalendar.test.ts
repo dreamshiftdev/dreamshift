@@ -2,9 +2,43 @@
 // meeting link, one event's shape, the merge and sort of several accounts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dayOf, dayRange, joinKind, joinLink, mergeAgenda, nowIndex, onDay, parseDay, relativeDay, shiftDay, toEvent, zoneOf, type CalEvent } from './inboxcalendar.ts';
+import { agendaKey, calendarLoads, dayOf, dayRange, joinKind, joinLink, mergeAgenda, nowIndex, onDay, parseDay, relativeDay, shiftDay, toEvent, zoneOf, type Agenda, type CalEvent } from './inboxcalendar.ts';
 
 const H = 3_600_000;
+
+test('calendar loads: the newest same-day refresh owns the view and cache', async () => {
+  const day = '2026-12-14', tz = 'UTC';
+  const key = agendaKey(day, tz);
+  const finish: { resolve: (v: Agenda) => void; reject: (e: Error) => void }[] = [];
+  const loads = calendarLoads(() => new Promise((resolve, reject) => finish.push({ resolve, reject })));
+  const seen: (Agenda | unknown)[] = [];
+  let idle = 0;
+  const view = { active: () => true, data: (v: Agenda) => seen.push(v), error: (e: unknown) => seen.push(e), done: () => { idle++; } };
+  const oldData = loads.load(day, tz, false, view);
+  const oldError = loads.load(day, tz, true, view);
+  const refresh = loads.load(day, tz, true, view);
+  const newer: Agenda = { day, tz, accounts: [{ source: 'work', account: 'Work', ok: true }], events: [] };
+  assert.equal(loads.busy(key), true);
+
+  finish[1].reject(new Error('old error'));
+  await oldError;
+  assert.equal(loads.busy(key), true, 'an old failure does not stop the current loading indicator');
+  assert.equal(idle, 0);
+  finish[2].resolve(newer);
+  await refresh;
+  finish[0].resolve({ day, tz, accounts: [], events: [] });
+  await oldData;
+  assert.deepEqual(seen, [newer]);
+  assert.equal(loads.cached(key)?.v, newer);
+  assert.equal(idle, 1);
+
+  const partial = { ...newer, accounts: [{ source: 'work', account: 'Work', ok: false, error: 'Could not read every page' }] };
+  const next = loads.load(day, tz, true, view);
+  finish[3].resolve(partial);
+  await next;
+  assert.deepEqual(seen, [newer, partial], 'the account error can be shown with partial data');
+  assert.equal(loads.cached(key), undefined, 'partial results do not become a cached day');
+});
 
 test('dayRange: midnight to midnight in the zone, 23 and 25 hours on the summer-time switches', () => {
   const [a, b] = dayRange('2026-12-11', 'Europe/Berlin');
