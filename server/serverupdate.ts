@@ -1,4 +1,4 @@
-// Updates of Taskdesk on a server (server mode), driven from the app instead of a root shell.
+// Updates of Dreamshift on a server (server mode), driven from the app instead of a root shell.
 //
 // The service runs as the unprivileged user `taskdesk` and never gets root. The root side is a systemd timer that
 // install-server.sh sets up (deploy/taskdesk-update.{service,timer,path}): every 5 minutes it runs
@@ -13,7 +13,7 @@
 //   runs, the channel, whether auto-updates are on, the last check and its result.
 import fs from 'node:fs';
 import path from 'node:path';
-import { DATA_DIR } from './store.ts';
+import { DATA_DIR, listTasks } from './store.ts';
 
 export const STATUS_FILE = process.env.TASKDESK_UPDATE_STATUS ?? '/var/lib/taskdesk-update/status.json';
 export const REQUEST_DIR = path.join(DATA_DIR, 'update');
@@ -91,6 +91,11 @@ function readText(file: string): string | null {
 
 export function serverUpdate(): ServerUpdate {
   const s = parseStatus(readText(STATUS_FILE));
+  // The timer's file describes the last update attempt. The number of running chats changes in between attempts.
+  if (s.state === 'waiting') {
+    s.working = listTasks().filter((t) => t.status === 'working').length;
+    delete s.message; // includes the old count; clients already explain the wait and its deadline
+  }
   if (fs.existsSync(path.join(REQUEST_DIR, 'now'))) s.pending = true;
   return s;
 }

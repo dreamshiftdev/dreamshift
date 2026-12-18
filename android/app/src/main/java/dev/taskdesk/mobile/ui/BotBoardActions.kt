@@ -25,10 +25,19 @@ internal fun BotFolderMenu(path: String, enabled: Boolean, edit: (BoardEdit) -> 
 }
 
 @Composable
-internal fun BotRowMenu(b: BotStats, ordered: List<BotStats>, enabled: Boolean, edit: (BoardEdit) -> Unit, reorder: (String) -> Unit) {
+internal fun BotRowMenu(
+    b: BotStats,
+    ordered: List<BotStats>,
+    enabled: Boolean,
+    edit: (BoardEdit) -> Unit,
+    onSettings: (() -> Unit)? = null,
+    reorder: (String) -> Unit,
+) {
     val peers = ordered.filter { it.channel == null && BotBoard.path(it).equals(BotBoard.path(b), true) }
     val i = peers.indexOfFirst { it.id == b.id }
     BotActions(enabled) { close ->
+        if (onSettings != null)
+            DropdownMenuItem(text = { Text(tr("Bot settings")) }, onClick = { close(); onSettings() })
         DropdownMenuItem(text = { Text(tr("Change face")) }, onClick = { close(); edit(BoardEdit("face", bot = b)) })
         DropdownMenuItem(text = { Text(tr("Move to folder")) }, onClick = { close(); edit(BoardEdit("move", BotBoard.path(b), b)) })
         peers.getOrNull(i - 1)?.let { prev -> DropdownMenuItem(text = { Text(tr("Move up")) }, onClick = { close(); reorder(prev.id) }) }
@@ -66,11 +75,15 @@ internal fun BotBoardDialog(
                 if (path.isNotEmpty()) Text(path.removePrefix(BotBoard.sep))
                 when (edit.kind) {
                     "delete" -> Text(tr("Bots will move to the parent folder."))
+                    "face" -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        BotFace(face = value.ifBlank { dev.taskdesk.mobile.BotRules.DEFAULT_FACE }, size = 48.dp)
+                        BotColorPicker(face = value.ifBlank { dev.taskdesk.mobile.BotRules.DEFAULT_FACE }, onPick = { value = it })
+                    }
                     "move" -> (listOf("") + paths).forEach { to ->
                         TextButton(onClick = { value = to }) { Text((if (to == value) "✓ " else "") + to.removePrefix(BotBoard.sep).ifEmpty { tr("No project") }) }
                     }
                     else -> OutlinedTextField(value, { value = it }, singleLine = true,
-                        label = { Text(if (edit.kind == "face") tr("Face") else tr("Name")) })
+                        label = { Text(tr("Name")) })
                 }
                 if (error != null) Text(error, color = LocalPalette.current.danger)
             }
