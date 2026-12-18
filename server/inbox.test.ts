@@ -788,3 +788,14 @@ test('a message that comes in while the manager\'s round runs brings the convers
   assert.ok(rules.managerQueue(inbox.readInbox(null), Date.now(), Infinity).some((x) => x.id === t.id));
 });
 
+test('a mail that comes in while the manager sorts the conversation to Done keeps it open for the next round', async () => {
+  const { source } = inbox.addSource(null, { channel: 'email', account: 'round-done@example.com' });
+  const now = Date.now();
+  const t = inbox.upsertThread(null, { source: source.id, ext: 'rd1', messages: [{ id: 'rd1', from: 'Ann', at: now - 60_000, text: 'Thanks!' }] });
+  inbox.startBatch(null, [t.id]);
+  inbox.upsertThread(null, { source: source.id, ext: 'rd1', messages: [{ id: 'rd2', from: 'Ann', at: now, text: 'Oh, one more thing: can you review it today?' }] });
+  assert.equal((await api('POST', `/api/inbox/threads/${t.id}`, { state: 'done', researching: false }, agentCtx)).status, 200);
+  inbox.endBatch(null);
+  assert.ok(rules.managerQueue(inbox.readInbox(null), Date.now(), Infinity).some((x) => x.id === t.id));
+});
+

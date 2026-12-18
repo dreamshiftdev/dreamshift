@@ -445,7 +445,10 @@ export function updateThread(person: string | null, id: string, body: Record<str
   if (!t) throw new Error('No such thread');
   checkDraft(t, body.draft);
   const wasDone = t.state === 'done';
-  if (body.state !== undefined) t.state = cleanState(body.state);
+  // An agent closes only what it read: a message from someone else that came in during its round keeps it open.
+  const seen = roundIds.get(t.id);
+  const unseen = by === 'agent' && !!seen && lastOther(t)?.id !== seen;
+  if (body.state !== undefined && !(unseen && (body.state === 'done' || body.state === 'handled'))) t.state = cleanState(body.state);
   if (by === 'person' && wasDone && t.state !== 'done') t.backAt = Date.now();
   if (body.summary !== undefined) t.summary = str(body.summary, 300);
   if (body.unread !== undefined) t.unread = body.unread === true;
