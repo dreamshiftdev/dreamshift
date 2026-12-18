@@ -417,6 +417,22 @@ test('1Password 1PUX: an API Credential keeps its key', () => {
   assert.equal(r.skipped, 0);
 });
 
+test('1Password 1PUX: the secrets of Wireless Router, Email Account and SSH Key items are not dropped', () => {
+  // Field ids and value shapes as in 1Password's own 1PUX export (Bitwarden's sample files wireless-router.ts, email-account.ts, ssh-key.ts).
+  const item = (uuid: string, categoryUuid: string, fields: object[]) => ({ uuid, state: 'active', categoryUuid, overview: { title: uuid }, details: { loginFields: [], notesPlain: '', sections: [{ title: '', fields }] } });
+  const f = (id: string, value: object) => ({ title: id, id, value });
+  const items = [
+    item('Router', '109', [f('password', { concealed: 'base-pw' }), f('wireless_password', { concealed: 'wifi-pw' }), f('disk_password', { concealed: 'disk-pw' })]),
+    item('Mail', '111', [f('pop_username', { string: 'me@example.com' }), f('pop_password', { concealed: 'pop-pw' }), f('smtp_password', { concealed: 'smtp-pw' })]),
+    item('Key', '114', [f('private_key', { sshKey: { privateKey: 'fake-ssh-key-line-1\nline-2\n', metadata: {} } })]),
+  ];
+  const r = read('x.1pux', zip({ 'export.data': JSON.stringify({ accounts: [{ vaults: [{ attrs: { name: 'Private' }, items }] }] }) }), 'onepassword-1pux');
+  const kept = (title: string) => JSON.stringify(r.items.find((i) => i.title === title));
+  for (const [title, secret] of [['Router', 'base-pw'], ['Router', 'wifi-pw'], ['Router', 'disk-pw'], ['Mail', 'pop-pw'], ['Mail', 'smtp-pw'], ['Key', 'fake-ssh-key-line-1']]) {
+    assert.ok(kept(title)?.includes(secret), `${title} lost ${secret}: ${kept(title)}`);
+  }
+});
+
 // ---------- KeePass XML ----------
 
 test('KeePass XML: nested groups as folders, entities, TOTP, the recycle bin and history skipped', () => {

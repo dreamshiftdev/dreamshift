@@ -603,10 +603,12 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
         if (!username) username = str(loginFields.find((f) => (f.fieldType === 'T' || f.fieldType === 'E') && /user|mail|login/i.test(str(f.name)))?.value);
         let totp = '';
         const card: NonNullable<Raw['card']> = {};
+        const more: string[] = [];
         for (const s of arr(details.sections)) {
           for (const f of arr(obj(s).fields).map(obj)) {
             const { key, value } = valueOf(f.value);
             const id = str(f.id);
+            const hidden = key === 'concealed' ? str(value) : key === 'sshKey' ? str(obj(value).privateKey) : '';
             if (key === 'totp' && !totp) totp = str(value);
             else if (key === 'creditCardNumber') card.number = str(value);
             else if (key === 'monthYear' && /expir/i.test(id + str(f.title))) card.expiry = str(value);
@@ -616,6 +618,7 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
             else if (/zip|postal/i.test(id) && !card.zip) card.zip = str(value);
             else if (!username && key === 'string' && /^username$/i.test(id + '')) username = str(value);
             else if (!password && key === 'concealed' && /^(password|credential)$/i.test(id)) password = str(value);
+            else if (hidden && hidden !== password) more.push(`${str(f.title) || id}: ${hidden}`);
           }
         }
         const isCard = it.categoryUuid === '002' || !!card.number;
@@ -626,7 +629,7 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
           username,
           password,
           totp,
-          notes: str(details.notesPlain),
+          notes: [str(details.notesPlain), ...more].filter(Boolean).join('\n'),
           card: isCard ? card : undefined,
           folder,
           sourceId: str(it.uuid),
