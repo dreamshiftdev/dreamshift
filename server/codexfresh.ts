@@ -5,7 +5,8 @@
 // that copy renews, the owner's original holds a used refresh token. Both are then signed out: the owner at once, and
 // the teammate when the next turn copies the used token back. So the service renews each own login here once it is
 // FRESH_DAYS old, through Codex's own refresh (`account/read` with `refreshToken`, renewCodexLogin in providers.ts),
-// and the copies always start younger than Codex's 8 days. The login rework replaces this with a central token broker.
+// and the copies always start younger than Codex's 8 days. The token broker (codextokens.ts) runs a teammate's
+// app-server turns without a copy; only the exec transport still copies.
 import { listPeople } from './people.ts';
 import type { Provider } from './providers.ts';
 import { accountOf, listProviders, loginFileFacts, perPerson, renewCodexLogin } from './providers.ts';
@@ -43,8 +44,9 @@ export function needsRenewal(f: Facts, now: number, days = FRESH_DAYS): boolean 
   return last === null || last > now || now - last >= days * DAY;
 }
 
-/** The renewal of one login, at most one at a time (the hourly round and a shared turn's check share it). */
-const inFlight = new Map<string, Promise<boolean>>();
+/** The renewal of one login, at most one at a time (the hourly round and a shared turn's check share it). `days` is the
+ *  caller's age gate so a stricter caller (broker `renewNow`, days=0) does not short-circuit on an age-gated check. */
+const inFlight = new Map<string, { job: Promise<boolean>; days: number }>();
 /** When a login's last renewal failed: it waits BACKOFF_MS (the shared-turn check does not wait). */
 const failedAt = new Map<string, number>();
 const keyOf = (t: FreshTarget) => `${t.person ?? ''}/${t.id}`;
@@ -55,10 +57,15 @@ function withDeadline<T>(p: Promise<T>, fallback: T): Promise<T> {
 }
 
 /** Renews `t` when its facts say so (older than `days`), logs the result. True when it was renewed. */
-function renewIfOld(t: FreshTarget, deps: FreshDeps, days: number): Promise<boolean> {
+function renewIfOld(t: FreshTarget, deps: FreshDeps, days: number, by = 'codexfresh'): Promise<boolean> {
   const key = keyOf(t);
   const busy = inFlight.get(key);
-  if (busy) return busy;
+  if (busy) {
+    if (days >= busy.days) return busy.job;
+    // A stricter caller (e.g. broker `renewNow` with days=0) waits for the age-gated check; if that returned false
+    // without renewing because the login was younger than its gate, retry with our own gate.
+    return busy.job.then((ok) => (ok ? true : renewIfOld(t, deps, days, by)));
+  }
   const job = (async () => {
     const before = await withDeadline(deps.facts(t), {} as Facts);
     if (!needsRenewal(before, deps.now(), days)) return false;
@@ -66,7 +73,7 @@ function renewIfOld(t: FreshTarget, deps: FreshDeps, days: number): Promise<bool
     const ok = await withDeadline(deps.renew(t), false);
     const after = ok ? await withDeadline(deps.facts(t), {} as Facts) : {};
     const moved = typeof after.lastRefresh === 'number' && after.lastRefresh !== before.lastRefresh;
-    const event = { provider: 'codex', account: t.id, person: t.person, detail: { ageDays, by: 'codexfresh' } } as const;
+    const event = { provider: 'codex', account: t.id, person: t.person, detail: { ageDays, by } } as const;
     if (ok && moved) {
       failedAt.delete(key);
       recordAuthEvent({ ...event, kind: 'renewed' });
@@ -76,7 +83,7 @@ function renewIfOld(t: FreshTarget, deps: FreshDeps, days: number): Promise<bool
     recordAuthEvent({ ...event, kind: 'renew_failed', reason: ok ? 'Codex answered, but the login file did not change' : 'Codex did not renew the login' });
     return false;
   })().finally(() => inFlight.delete(key));
-  inFlight.set(key, job);
+  inFlight.set(key, { job, days });
   return job;
 }
 
@@ -110,13 +117,25 @@ export async function freshBeforeCopy(p: Pick<Provider, 'id' | 'kind'>, sourceLi
   }
 }
 
+/** Renews `person`'s own login of `p` now, whatever its age (the token broker, codextokens.ts: Codex asked for a new
+ *  token). Shares the single renewal per login with the round. True when it was renewed. Never throws. */
+export async function renewNow(p: Pick<Provider, 'id' | 'kind'>, person: string, deps: FreshDeps = liveDeps): Promise<boolean> {
+  try {
+    return await renewIfOld({ id: p.id, kind: p.kind, person }, deps, 0, 'broker');
+  } catch (e) {
+    console.warn(`[codexfresh] renew now ${person}/${p.id}: ${(e as Error).message}`);
+    return false;
+  }
+}
+
 /** Test hook: forget in-flight renewals and back-offs. */
 export function resetCodexFresh() {
   inFlight.clear();
   failedAt.clear();
 }
 
-const personOf = (linuxUser: string) => listPeople().find((x) => x.linuxUser === linuxUser)?.id;
+/** The person whose Linux user this is (a shared sign-in names its source by Linux user). */
+export const personOf = (linuxUser: string) => listPeople().find((x) => x.linuxUser === linuxUser)?.id;
 
 /** Every person's every Codex provider (single user: the one person, null). */
 function targets(): FreshTarget[] {

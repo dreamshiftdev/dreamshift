@@ -297,10 +297,18 @@ fi
 # Sign with a stable identity: macOS then keeps the Accessibility and Input Monitoring permissions (window
 # tiling, fn key, paste) over updates. An ad-hoc signature is tied to the exact build, so after each app rebuild
 # the old entry in System Settings stays on but no longer matches, and macOS asks again. Without an Apple
-# certificate, a self-signed local one ("Dreamshift Local Signing" in the login keychain, made once) does the same:
-# the permission then follows the identifier and that certificate. Untrusted is fine for codesign by its hash.
+# certificate, a self-signed local one ("Dreamshift Local Signing" in the login keychain, made once; an existing
+# "Taskdesk Local Signing" certificate from before the rename is reused so macOS keeps every permission across the
+# update) does the same: the permission then follows the identifier and that certificate. Untrusted is fine for codesign by its hash.
 LOCAL_SIGN="Dreamshift Local Signing"
-local_sign_id() { security find-identity -p codesigning 2>/dev/null | awk -v n="\"$LOCAL_SIGN\"" 'index($0, n) {print $2; exit}'; }
+LEGACY_LOCAL_SIGN="Taskdesk Local Signing"
+local_sign_id() {
+  local ids id
+  ids=$(security find-identity -p codesigning 2>/dev/null || true)
+  id=$(printf '%s\n' "$ids" | awk -v n="\"$LOCAL_SIGN\"" 'index($0, n) {print $2; exit}')
+  [ -n "$id" ] || id=$(printf '%s\n' "$ids" | awk -v n="\"$LEGACY_LOCAL_SIGN\"" 'index($0, n) {print $2; exit}')
+  printf '%s\n' "$id"
+}
 # An Apple certificate counts only while Apple has not revoked it: macOS moves an app signed with a revoked one to
 # the Trash as malware ("Malware removed and moved to the Trash"). `find-identity -v` still lists a revoked one as
 # valid, so each is checked with OCSP (offline the check passes, as before). "Apple Development: Created via API" are

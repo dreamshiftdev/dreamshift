@@ -29,11 +29,13 @@ test('dataDirNames: as given, real, and the other name of a moved folder', () =>
     movePerson(home, { env: {} });
     const names = dataDirNames(path.join(home, '.taskdesk'));
     assert.deepEqual(new Set(names), new Set([path.join(home, '.taskdesk'), path.join(home, '.dreamshift')]));
-    assert.deepEqual(new Set(dataDirNames('/srv/taskdesk/data')), new Set(['/srv/taskdesk/data', '/srv/dreamshift/data']));
-    assert.ok(dataDirNames('/srv/dreamshift/data').includes('/srv/taskdesk/data'));
+    // The server's folders too, on every OS (path.resolve: a drive on Windows).
+    const srv = (n: string) => path.resolve('/srv', n, 'data');
+    assert.deepEqual(new Set(dataDirNames(srv('taskdesk'))), new Set([srv('taskdesk'), srv('dreamshift')]));
+    assert.ok(dataDirNames(srv('dreamshift')).includes(srv('taskdesk')));
     // Only whole names: a neighbour with the same start is another folder.
-    assert.deepEqual(dataDirNames('/srv/taskdesk-shared/x'), ['/srv/taskdesk-shared/x']);
-    assert.deepEqual(dataDirNames('/tmp/td-test'), ['/tmp/td-test']);
+    assert.deepEqual(dataDirNames(path.resolve('/srv/taskdesk-shared/x')), [path.resolve('/srv/taskdesk-shared/x')]);
+    assert.deepEqual(dataDirNames(path.resolve('/tmp/td-test')), [path.resolve('/tmp/td-test')]);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

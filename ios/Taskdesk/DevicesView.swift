@@ -24,6 +24,10 @@ struct DevicesView: View {
         ? JoinCode(kind: "desktop", code: "https://example.dreamshift.dev/join#demo-0123456789abcdef", expires: "2030-01-01T12:30:00Z") : nil
     @State private var devicesAtJoin = 0
     @State private var addingDevice = false
+    /// Add computer › Scan code from the computer (AddComputerScanView).
+    @State private var scanningComputer = false
+    /// An invite went to a scanned computer: "Confirm on the computer" shows until it is in (or Done).
+    @State private var computerSent = false
     @State private var removingServer: String?
     /// Where new tasks run: the paired computer (GET /api/mac) and the person's placement switches (useMac, macTasks).
     @State private var mac: MacPage?
@@ -40,6 +44,13 @@ struct DevicesView: View {
             List {
                 if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) }.id("top-error") }
                 addMenu
+                if computerSent {
+                    Section {
+                        Label(tr("Sent. Confirm on the computer to finish."), systemImage: "checkmark.circle")
+                            .foregroundStyle(Palette.live)
+                        Button(tr("Done"), role: .cancel) { computerSent = false }
+                    } header: { Text(tr("Add computer")) }
+                }
                 if (places != nil || placesLoaded), mesh != nil {
                     Section {
                         EnvMapView(devices: devices, selected: $selected, onExpand: { fullMap = true })
@@ -76,7 +87,7 @@ struct DevicesView: View {
         }
         .navigationTitle(tr("Environments"))
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: store.pairing?.id) { selected = nil; await load() }
+        .task(id: store.pairing?.id) { selected = nil; computerSent = false; await load() }
         .refreshable { reloadNetwork += 1; await load() }
         .confirmationDialog(removing.map { tr("Remove {name}?", ["name": $0.name]) } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { d in
             Button(tr("Remove"), role: .destructive) { Task { await remove(d) } }
@@ -90,13 +101,32 @@ struct DevicesView: View {
         }
         .sheet(isPresented: $addingPlace) { addPlaceSheet }
         .sheet(item: $join) { j in JoinCodeSheet(join: j) { join = nil } }
-        // While the code shows, read the network again: a new device ends the code (it did its job).
+        .sheet(isPresented: $scanningComputer) {
+            AddComputerScanView(onClose: { scanningComputer = false }, onSent: {
+                scanningComputer = false
+                devicesAtJoin = mesh?.devices.count ?? 0
+                computerSent = true
+            }, onPaste: {
+                scanningComputer = false
+                Task { await addDevice("desktop") }
+            })
+            .environmentObject(store)
+        }
+        // While the code shows (or a scanned computer is confirming), read the network again: a new device ends it.
         .task(id: join?.code) {
             guard join != nil else { return }
             while !Task.isCancelled, join != nil {
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
                 await loadMesh()
                 if join != nil, (mesh?.devices.count ?? 0) > devicesAtJoin { join = nil }
+            }
+        }
+        .task(id: computerSent) {
+            guard computerSent else { return }
+            while !Task.isCancelled, computerSent {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                await loadMesh()
+                if computerSent, (mesh?.devices.count ?? 0) > devicesAtJoin { computerSent = false }
             }
         }
         .sheet(isPresented: $addingServer) {
@@ -143,7 +173,9 @@ struct DevicesView: View {
         Menu {
             if mesh?.on == true {
                 Button(tr("Add phone"), systemImage: "iphone") { Task { await addDevice("phone") } }
-                Button(tr("Add computer"), systemImage: "laptopcomputer") { Task { await addDevice("desktop") } }
+                // The scanner first (the desktop app's "Connect from my phone" QR code); its "Get a code to paste
+                // instead" makes the desktop paste code below.
+                Button(tr("Add computer"), systemImage: "laptopcomputer") { scanningComputer = true }
             }
             Button(tr("Add server"), systemImage: "server.rack") { addingServer = true }
             if admin {

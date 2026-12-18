@@ -11,12 +11,15 @@
 //   DELETE /api/people-admin/:id → { id, name, rid?, stopped, paused, devices, note? }  remove from the server
 //                                   (never yourself, never the last admin; removeperson.ts says what goes and stays)
 import crypto from 'node:crypto';
+import os from 'node:os';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
 import { getPerson, isMultiplayer, listPeople, setAdmin } from '../people.ts';
-import { inviteCode, meshConfig, peopleWithDevices } from '../mesh.ts';
-import { addStatus, checkNewPerson, checkRemove, checkRoleChange, idFromName, removedIds, writeRequest, type AddStep } from '../addperson.ts';
+import { SOLO_USER, inviteCode, meshConfig, peopleWithDevices } from '../mesh.ts';
+import { addStatus, checkNewPerson, checkRemove, checkRoleChange, idFromName, removedIds, soloToTeamCommands, writeRequest, type AddStep } from '../addperson.ts';
+import { isServer } from '../mode.ts';
+import { userName } from '../settings.ts';
 import { removePerson } from '../removeperson.ts';
 import { broadcast, listTasks } from '../store.ts';
 import { dropInvited, invitedList, isInvited, noteInvited, setInviteCode, syncAddStatus } from '../invites.ts';
@@ -38,7 +41,20 @@ export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'people-admin' || parts.length < 2 || parts.length > 4 || (parts.length === 4 && parts[3] !== 'invite')) return false;
-    if (!isMultiplayer()) return json(res, 404, { error: 'People are for a shared server.' });
+    if (!isMultiplayer()) {
+      // A server for one person: Team shows that person alone and the commands that make it a team server (the same
+      // shape as below, plus `solo`). A computer's own install has nothing to share.
+      if (!isServer() || parts.length !== 2 || method !== 'GET') return json(res, 404, { error: 'People are for a shared server.' });
+      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only an admin adds people, with their own click.' });
+      const name = userName(null);
+      return json(res, 200, {
+        people: [{ id: SOLO_USER, name: name || 'Admin', admin: true }],
+        mesh: !!meshConfig(),
+        status: { installed: false },
+        me: SOLO_USER,
+        solo: { commands: soloToTeamCommands({ name, home: os.homedir() }) },
+      });
+    }
     if (!isAdmin(ctx) || ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only an admin adds people, with their own click.' });
     if (parts.length >= 3) {
       // A person's own click only: the rules below are about who clicks (never yourself), so a person must click.

@@ -431,6 +431,8 @@ data class ChatEvent(
 @Serializable data class MeshDevice(val id: String = "", val name: String = "", val ip: String? = null, val online: Boolean = false, val lastSeen: String? = null, val place: String? = null, val kind: String? = null, val self: Boolean? = null)
 /** POST /api/mesh/join: a one-time code (valid once, until `expires`). */
 @Serializable data class MeshJoin(val code: String = "", val expires: String = "")
+/** POST /api/mesh/join with a `claim` (server/phonejoin.ts): the code went to the computer, which asks its person. */
+@Serializable data class MeshClaimSent(val sent: Boolean = false, val control: String = "", val expires: String = "")
 /** Server health (GET /api/system, server/system.ts; web/api.ts SystemStatus). */
 @Serializable data class SystemStatus(
     val free: Double = 0.0,
@@ -498,8 +500,9 @@ data class ChatEvent(
     /** Admins: the server's automatic switch to the Dreamshift network (server/meshswitch.ts, ServerInfo.meshNotice). */
     val meshSwitch: MeshSwitchFacts? = null,
 ) {
-    /** `dictation`: speech to text works on the server (whisper.cpp or a cloud key); false: no mic anywhere. */
-    @Serializable data class Caps(val bots: Boolean? = null, val dictation: Boolean? = null)
+    /** `dictation`: speech to text works on the server (whisper.cpp or a cloud key); false: no mic anywhere. `team`:
+     *  Settings › Team, a server's admins and the one person of a server for one person (null: an older server). */
+    @Serializable data class Caps(val bots: Boolean? = null, val dictation: Boolean? = null, val team: Boolean? = null)
 
     /** The mic shows: voice input is on and speech to text works on the server. null (an older server): yes, as before. */
     val micShown: Boolean get() = voice != false && caps?.dictation != false

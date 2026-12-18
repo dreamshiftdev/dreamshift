@@ -16,6 +16,7 @@ import path from 'node:path';
 import type { Ctx } from './ctx.ts';
 import { isMultiplayer } from './people.ts';
 import { prettyHost } from '../web/device.ts';
+import { clip } from '../web/imagerefs.ts';
 import { LINK_SCHEME } from '../web/deeplink.ts';
 import { homeData } from './datahome.ts';
 
@@ -245,6 +246,22 @@ export function deviceOnline(kind: DeviceKind, online: boolean, lastSeen: string
 }
 
 /** The person's own devices on the mesh. */
+/** Every device of every person on the network (no tagged nodes: the server's own), for the new-device alert
+ *  (meshwatch.ts): node id, name, the person it belongs to (null: the one owner of a single-user server). */
+export async function allMeshNodes(): Promise<{ id: string; name: string; person: string | null }[] | null> {
+  if (!meshConfig()) return null;
+  const nodes = ((await headscale(['nodes', 'list'])) as HsNode[] | null) ?? [];
+  const out: { id: string; name: string; person: string | null }[] = [];
+  for (const n of nodes) {
+    if ((n.tags ?? []).length) continue;
+    const id = personOfMeshLogin(n.user?.name ?? '');
+    if (!id) continue;
+    const person = !isMultiplayer() && id === SOLO_USER ? null : id;
+    out.push({ id: String(n.id), name: prettyHost(String(n.given_name ?? n.givenName ?? n.name ?? '')), person });
+  }
+  return out;
+}
+
 export async function meshDevices(ctx: Ctx): Promise<MeshDevice[]> {
   const user = userFor(ctx);
   if (!user || !meshConfig()) return [];
@@ -306,7 +323,8 @@ export function customDeviceName(ctx: Ctx, id: string): string | null {
 /** Gives one of the person's own mesh devices a custom display name. */
 export async function renameDevice(ctx: Ctx, id: string, name: string): Promise<{ ok: true; name: string } | { ok: false; status: number; error: string }> {
   if (byAgent(ctx)) return { ok: false, status: 403, error: 'Only the person can rename a device.' };
-  const clean = name.trim().slice(0, 80);
+  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+  const clean = clip(name.trim(), 80);
   if (!clean) return { ok: false, status: 400, error: 'The name is empty.' };
   const user = userFor(ctx);
   if (!user || !/^\d+$/.test(id)) return { ok: false, status: 404, error: 'No such device of yours.' };

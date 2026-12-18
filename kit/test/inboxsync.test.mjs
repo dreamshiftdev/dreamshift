@@ -1014,6 +1014,12 @@ test('gmailNew: a new mail with To, Cc and Bcc, no address twice, names quoted o
   assert.throws(() => s.gmailNew({ to: Array.from({ length: 101 }, (_, i) => `p${i}@example.com`).join(','), text: 'x' }), /at most 100/)
 })
 
+test('gmailNew: a subject cut at 500 keeps a whole emoji', () => {
+  const m = s.gmailNew({ to: 'jane@example.com', subject: ` ${'a'.repeat(499)}📅 `, text: 'x' })
+  const subject = m.mime.split('\r\n').find((l) => l.startsWith('Subject: ')).slice('Subject: '.length)
+  assert.equal(s.decodeWords(subject), 'a'.repeat(499))
+})
+
 test('gmailNew and gmailReply: a list with semicolons, as Outlook copies it, goes to each person (#3037)', () => {
   const m = s.gmailNew({ to: 'Jane Doe <jane@example.com>; bob@example.com;', cc: '"Weber; Max" <max@example.com>; carla@example.com', bcc: 'dan@example.com; jane@example.com', text: 'x' })
   assert.deepEqual(m.to, ['Jane Doe <jane@example.com>', 'bob@example.com'], 'the trailing semicolon adds no one')

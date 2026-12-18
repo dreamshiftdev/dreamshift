@@ -23,6 +23,9 @@ export type ServerCaps = {
   bots: boolean;
   /** The Dreamshift network is set up on the server (Settings › Environments › Add). An older server: none. */
   mesh?: boolean;
+  /** Settings › Team: a server's admins, and on a server for one person that person (who sees there how it becomes a
+   *  team server). An older server: none (then only an admin of a shared server, as before). */
+  team?: boolean;
 };
 
 export type Caps = ServerCaps & {

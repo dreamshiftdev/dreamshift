@@ -23,10 +23,12 @@ export function dataDirNames(dir: string): string[] {
   } catch {
     /* not there (yet) */
   }
+  // Both separators: a Windows path is C:\Users\…\.taskdesk or C:\srv\taskdesk\…
+  const other = (name: string) => (name === 'taskdesk' ? 'dreamshift' : 'taskdesk');
   const swap = (n: string) =>
     n
-      .replace(/^(.*\/)\.(taskdesk|dreamshift)(?=\/|$)/, (_m, pre: string, name: string) => `${pre}.${name === 'taskdesk' ? 'dreamshift' : 'taskdesk'}`)
-      .replace(/^\/srv\/(taskdesk|dreamshift)(?=\/|$)/, (_m, name: string) => `/srv/${name === 'taskdesk' ? 'dreamshift' : 'taskdesk'}`);
+      .replace(/^(.*[\\/])\.(taskdesk|dreamshift)(?=[\\/]|$)/, (_m, pre: string, name: string) => `${pre}.${other(name)}`)
+      .replace(/^(.*[\\/]srv)([\\/])(taskdesk|dreamshift)(?=[\\/]|$)/, (_m, pre: string, sep: string, name: string) => `${pre}${sep}${other(name)}`);
   for (const n of [...names]) names.add(swap(n));
   return [...names];
 }

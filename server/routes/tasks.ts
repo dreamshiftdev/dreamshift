@@ -7,6 +7,7 @@ import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type 
 import { projectChats } from '../projectcontext.ts';
 import { pinsAfter } from '../../web/pins.ts';
 import { tailParam } from '../../web/chattail.ts';
+import { forkedTitle } from '../../web/tasksync.ts';
 import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_MODES, ROUTE_START, type RouteMode } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
@@ -2236,7 +2237,7 @@ export function register(router: Router) {
           if (!ev || ev.kind !== 'user') return json(res, 400, { error: 'No such message.' });
           if (!fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this chat does not exist any more.' });
           const session = await forkAt(task.id, ev.id);
-          const next = createTask({ id: typeof body.id === 'string' ? body.id : undefined, prompt: task.prompt, cwd: task.cwd, provider: task.provider ?? 'claude', model: task.model, title: `${task.title} (fork)`.slice(0, 90), place: task.place, parentTaskId: task.id, ...origin(ctx, task.owner) });
+          const next = createTask({ id: typeof body.id === 'string' ? body.id : undefined, prompt: task.prompt, cwd: task.cwd, provider: task.provider ?? 'claude', model: task.model, title: forkedTitle(task.title), place: task.place, parentTaskId: task.id, ...origin(ctx, task.owner) });
           copyEvents(task.id, next.id, ev.id);
           addEvent(next.id, { kind: 'status', text: `Forked from “${task.title}” before “${ev.text.split('\n')[0].slice(0, 80)}”.` });
           updateTask(next.id, {

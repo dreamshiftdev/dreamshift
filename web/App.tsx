@@ -103,7 +103,7 @@ import { forLists, linkTarget, mainOf, readSidePicks, shownSide, sideChatCounts,
 import { giveSideInput, setSideRoot, sideOwns } from "./chatowner.ts";
 import { SideTabs } from "./SideTabs.tsx";
 import { Peek } from "./Peek.tsx";
-import { RESYNC_MS, loadRetryMs, mergeLoaded, mergeSome } from "./tasksync.ts";
+import { RESYNC_MS, forkedTitle, loadRetryMs, mergeLoaded, mergeSome } from "./tasksync.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, showRowOwner, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { HANDOVER_EVENT, OFFER_HEAD, handoverShown, offeredToMe, withOffers } from "./takeover.ts";
 import { Avatar } from "./Team.tsx";
@@ -2158,7 +2158,7 @@ export function App() {
       const t: Task = {
         ...from,
         id,
-        title: `${from.title} (fork)`.slice(0, 90),
+        title: forkedTitle(from.title),
         status: "input",
         pending: "reply",
         busy: false,
@@ -2711,6 +2711,9 @@ export function App() {
   // Places are a Developer thing (features.ts); off, tasks run where Dreamshift puts them.
   const placesShown = devOn && (amAdmin() || otherPlaces !== 0);
   const caps: Caps = { ...srvCaps, multiplayer: mp, server, electron: inElectron, updater: updateReady || !!macUpdater() || srvUpdater };
+  // Settings › Team: an admin of a shared server, as before; on a server for one person that person (caps.team), who sees
+  // there how the server becomes a team server. Never on a computer's own install.
+  const teamShown = mp ? !!me?.admin : !!me && !me.multiplayer && caps.team === true;
   const [updateIn, setUpdateIn] = useState(UPDATE_IDLE_MS / 1000);
   // The desktop app downloaded its own new version in the background (Windows, the Mac app, the Linux AppImage): it is
   // applied when the app restarts. A quiet banner says so until the person restarts (⇧U) or closes it for this version
@@ -2933,6 +2936,9 @@ export function App() {
           // My logins changed (server/logins.ts): the sidebar warning, and a notice when something newly broke.
           setBrokenLogins(Number(msg.broken) || 0);
           if (msg.notice) flashRef.current(serverText(`Login needs you: ${msg.notice} · ⇧M`));
+        } else if (msg.type === "device-joined") {
+          // A new device on my Dreamshift network (server/meshwatch.ts): told, so a join I did not make does not stay unseen.
+          if (typeof msg.notice === "string") flashRef.current(serverText(msg.notice));
         } else if (msg.type === "inbox") {
           // The Inbox changed (server/inbox.ts): the page and the sidebar's count read it again.
           window.dispatchEvent(new Event(INBOX_EVENT));
@@ -6254,7 +6260,7 @@ export function App() {
         label: tr("Add a person to this server…"),
         group: "Dreamshift",
         keys: undefined,
-        when: mp && !!me?.admin,
+        when: teamShown,
         hint: tr("Settings › Team: a new person gets their own chats, keys and connectors"),
         run: () => setSettings("people"),
       },
@@ -6636,6 +6642,7 @@ export function App() {
     events,
     denied,
     mp,
+    teamShown,
     who,
     macPage,
     brokenLogins,
@@ -7323,7 +7330,7 @@ export function App() {
       // Where agents run, and how your devices reach Dreamshift: this device's servers, the Dreamshift network, the phone app.
       places: placesShown ? { keys: "⇧P" } : networkShown ? {} : false,
       usage: { keys: "⇧Y" },
-      people: mp && me?.admin ? {} : false,
+      people: teamShown ? {} : false,
     },
     {
       chats: chatApps,

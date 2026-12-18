@@ -249,3 +249,13 @@ test('two people using the same provider id keep independent usage caps', () => 
   assert.equal(settings.getSettings('ana').providerCaps?.codex.fiveHour, 60);
   assert.deepEqual(settings.getSettings('bob').providerCaps, {});
 });
+
+test('a saved name keeps a whole emoji at its 40-character limit', () => {
+  const was = settings.getSettings(null).name;
+  try {
+    settings.saveSettings({ name: `${'a'.repeat(39)}📅` }, null);
+    assert.equal(settings.getSettings(null).name, 'a'.repeat(39));
+  } finally {
+    settings.saveSettings({ name: was }, null);
+  }
+});

@@ -100,6 +100,46 @@ data class Pairing(val host: String, val port: Int, val token: String, val mesh:
             return Pairing(name, port, token, MeshLink(control, target))
         }
 
+        /**
+         * A desktop app's "Connect from my phone" QR code (electron/phonejoin.cjs, server/phonejoin.ts):
+         * `taskdesk://add-computer?c=<claim token>&k=<public key>&name=<the computer's name>` (also `dreamshift://`). The
+         * claim token is `tdc1_<22>_<43>` (the same as a setup without SSH); `k` is the computer's X25519 public key
+         * (43 signs of base64url, required: the server seals the invite to it, so seeing the code is not enough to read
+         * it); `c` and `k` each exactly once. `name` is optional, shown only in the question before the phone sends the
+         * claim (control and format characters removed, at most 60 characters). Anything else: null.
+         */
+        fun parseAddComputer(text: String): AddComputer? {
+            val u = runCatching { URI(DeepLink.canonical(text).trim()) }.getOrNull() ?: return null
+            if (!u.scheme.equals("taskdesk", ignoreCase = true) || !u.host.equals("add-computer", ignoreCase = true)) return null
+            if (!(u.rawPath.isNullOrEmpty() || u.rawPath == "/") || u.userInfo != null || u.port != -1) return null
+            val pairs = (u.rawQuery ?: return null).split('&').map { it.substringBefore('=') to it.substringAfter('=', "") }
+            fun one(k: String): String? {
+                val all = pairs.filter { it.first == k }
+                if (all.size > 1) throw IllegalArgumentException(k)
+                return all.firstOrNull()?.let { URLDecoder.decode(it.second, "UTF-8") }
+            }
+            return runCatching {
+                val claim = one("c")?.takeIf { CLAIM.matches(it) } ?: return null
+                val key = one("k")?.takeIf { KEY.matches(it) } ?: return null
+                AddComputer(claim, key, one("name")?.let(::computerName))
+            }.getOrNull()
+        }
+
+        /** The claim token of a desktop app's QR code (server/phonejoin.ts TOKEN_RE). */
+        private val CLAIM = Regex("^tdc1_[A-Za-z0-9_-]{22}_[A-Za-z0-9_-]{43}$")
+
+        /** The computer's X25519 public key in the QR code: 32 bytes as unpadded base64url (electron/phonejoin.cjs). */
+        private val KEY = Regex("^[A-Za-z0-9_-]{43}$")
+
+        /** A computer's name from a scanned code: no control or format characters (no line breaks, no right-to-left
+         *  tricks), at most 60 characters (whole code points), trimmed; empty: null. */
+        private fun computerName(raw: String): String? {
+            val clean = raw.codePoints().filter { c -> !Character.isISOControl(c) && Character.getType(c) != Character.FORMAT.toInt() }
+                .toArray().let { String(it, 0, it.size) }.trim()
+            val cut = if (clean.codePointCount(0, clean.length) > 60) clean.substring(0, clean.offsetByCodePoints(0, 60)) else clean
+            return cut.trim().ifEmpty { null }
+        }
+
         /** Full error text for a `taskdesk://join` link that could not be used (#1358). */
         @Suppress("UNUSED_PARAMETER")
         fun joinLinkError(link: String): String = tr("Not a Dreamshift network invite link.")
@@ -113,6 +153,11 @@ data class Pairing(val host: String, val port: Int, val token: String, val mesh:
         fun load(ctx: Context): Pairing? = SavedServers.currentPairing(ctx)
     }
 }
+
+/** A scanned "Connect from my phone" code of a desktop app (Pairing.parseAddComputer): the claim token and the computer's
+ *  public key the phone sends to its server (POST /api/mesh/join with kind desktop; the server seals the invite to the
+ *  key), and the computer's name, if the code had one. */
+data class AddComputer(val claim: String, val key: String, val name: String?)
 
 /**
  * A phone code typed by hand (web/paircode.ts, the same rules and cases: web/paircode.cases.json, PairCodeTest): the

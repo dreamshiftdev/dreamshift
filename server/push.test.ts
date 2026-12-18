@@ -77,6 +77,13 @@ test('devices: one entry per token, each person gets only theirs', () => {
   assert.equal(JSON.parse(fs.readFileSync(path.join(process.env.TASKDESK_DATA!, 'push-devices.json'), 'utf8')).length, 1);
 });
 
+test('a device name cut at 80 keeps a whole emoji', () => {
+  const tok = 'e'.repeat(64);
+  const d = registerDevice({ token: tok, name: `${'a'.repeat(79)}📅` }, 'ann');
+  assert.equal(d.name, 'a'.repeat(79));
+  removeDevice(tok);
+});
+
 test('the phone’s own switch: a muted device gets nothing, and turning it on again (the next registration) brings it back', () => {
   const tok = 'd'.repeat(64);
   registerDevice({ token: tok, name: 'muted', muted: true }, 'ann');

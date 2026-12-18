@@ -47,6 +47,7 @@ import { attachTerminal, isPersonTerminal } from './terminal.ts';
 import { isRevealPath, startMobile } from './mobile.ts';
 import { startSigninReturn } from './signinreturn.ts';
 import { notifyPerson, notifyTodo, startPush } from './push.ts';
+import { startMeshWatch } from './meshwatch.ts';
 import { startWhatsApp } from './whatsapp.ts';
 import { notifyChat, startChannels } from './channels.ts';
 import { startAwake } from './awake.ts';
@@ -113,7 +114,7 @@ import * as botRoutes from './routes/bots.ts';
 import * as setupRoutes from './routes/setup.ts';
 import * as updateRoutes from './routes/update.ts';
 import * as meshRoutes from './routes/mesh.ts';
-import { meshConfig, notAPersonText } from './mesh.ts';
+import { allMeshNodes, meshConfig, notAPersonText } from './mesh.ts';
 import * as publishRoutes from './routes/publish.ts';
 import * as memoryRoutes from './routes/memory.ts';
 import * as careRoutes from './routes/care.ts';
@@ -791,6 +792,8 @@ server.listen(PORT, '127.0.0.1', () => {
   // Before the timers: a reminder that came due while the service was off fires in their first tick and must notify.
   if (!DEMO) startPush();
   startTimers();
+  // A new device on a person's Dreamshift network is told to them on all their devices (meshwatch.ts).
+  if (!DEMO && meshConfig()) startMeshWatch({ nodes: allMeshNodes, file: path.join(DATA_DIR, 'mesh-seen.json'), notify: (p, t, b) => notifyPerson(p, t, b, null), broadcast });
   // Open previews reload when the agent writes their file again (server/previewwatch.ts).
   startPreviewWatch();
   // An offer made before the takeover card existed gets its card now (handover.ts syncOfferCard; a no-op otherwise).
