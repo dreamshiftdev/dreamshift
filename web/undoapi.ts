@@ -190,6 +190,10 @@ export const UNDO_TABLE: Record<string, Entry> = {
   macUnpair: { what: () => t("Unpaired a computer"), why: SECURITY },
   macPrimary: { what: () => t("Changed the default computer"), why: () => t("Pick it again in ⇧D.") },
   macAuto: { what: () => t("Changed “Run without asking”"), why: SECURITY },
+  macAwake: {
+    what: (a) => (a[0] ? t("Turned Keep awake on") : t("Turned Keep awake off")),
+    inverse: (api, a) => () => api.macAwake(...([!a[0], a[1]] as never[])),
+  },
   macClosing: { what: () => t("Moved chats off your computer"), why: () => t("They go on on the server; move one back with ⇧P.") },
   macGuard: { what: () => t("Changed the Mac guard"), why: SECURITY },
   macGuardForget: { what: () => t("Forgot the phone"), why: SECURITY },

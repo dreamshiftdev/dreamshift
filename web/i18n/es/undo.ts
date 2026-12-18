@@ -128,6 +128,8 @@ export const ES_UNDO: Record<string, string> = {
   "Changed the default computer": "Ordenador predeterminado cambiado",
   "Pick it again in ⇧D.": "Elígelo de nuevo en ⇧D.",
   "Changed “Run without asking”": "«Ejecutar sin preguntar» modificado",
+  "Turned Keep awake on": "Mantener despierto activado",
+  "Turned Keep awake off": "Mantener despierto desactivado",
   "Moved chats off your computer": "Chats movidos fuera de tu ordenador",
   "They go on on the server; move one back with ⇧P.": "Continúan en el servidor; devuelve uno con ⇧P.",
   "Changed the Mac guard": "Protección del Mac modificada",
