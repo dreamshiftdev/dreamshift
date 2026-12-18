@@ -44,12 +44,38 @@ export function retryDelay(n: number): number {
   return Math.min(30_000, 3000 * 2 ** Math.max(0, n));
 }
 
-/** HEAD the frame's address on this server; null when nothing answers within `ms`. */
+/** Restricts HEAD probes to local file preview paths on this origin (no external hosts, traversal, or arbitrary paths). */
+export function probePath(url: string): string | null {
+  try {
+    if (/(?:^|\/)(?:\.|%2e){2}(?:\/|$)/i.test(url.split(/[?#]/)[0])) return null;
+    const base = typeof location !== 'undefined' && /^https?:$/i.test(location.protocol) ? location.origin : 'http://localhost';
+    const u = new URL(url, base);
+    if (u.origin !== base) return null;
+    const m = /^\/(local-browser|preview)\/([A-Za-z0-9_-]+)\/(.*)$/.exec(u.pathname);
+    if (!m) return null;
+    const prefix = m[1] === 'local-browser' ? '/local-browser/' : '/preview/';
+    const token = encodeURIComponent(m[2]);
+    let rest = '';
+    for (const part of m[3].split('/')) {
+      const dec = decodeURIComponent(part);
+      if (dec === '..' || dec === '.' || dec.includes('/') || dec.includes('\\')) return null;
+      rest += '/' + encodeURIComponent(dec);
+    }
+    const raw = u.searchParams.get('raw') === '1' ? '?raw=1' : '';
+    return `${prefix}${token}${rest}${raw}`;
+  } catch {
+    return null;
+  }
+}
+
+/** HEAD the frame's address on this server; null when nothing answers within `ms` or the URL is not a local preview. */
 export async function probeFrame(url: string, ms = 8000, doFetch: typeof fetch = fetch): Promise<FrameProbe> {
+  const safe = probePath(url);
+  if (!safe) return null;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms);
   try {
-    const r = await doFetch(url, { method: 'HEAD', cache: 'no-store', credentials: 'same-origin', signal: ctl.signal });
+    const r = await doFetch(safe, { method: 'HEAD', cache: 'no-store', credentials: 'same-origin', signal: ctl.signal });
     return { status: r.status, html: /^text\/html\b/i.test(r.headers.get('content-type') ?? '') };
   } catch {
     return null;

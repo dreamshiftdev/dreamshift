@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { frameVerdict, isRawPreviewUrl, probeFrame, retriable, retryDelay } from './framecheck.ts';
+import { frameVerdict, isRawPreviewUrl, probeFrame, probePath, retriable, retryDelay } from './framecheck.ts';
 
 test('a page that answered is shown, whatever the server says now', () => {
   assert.deepEqual(frameVerdict(true, null, false), { act: 'ok' });
@@ -32,15 +32,35 @@ test('retries back off to every 30 s', () => {
   assert.deepEqual([0, 1, 2, 3, 9].map(retryDelay), [3000, 6000, 12000, 24000, 30000]);
 });
 
-test('probeFrame: status and type of a HEAD answer, null for no answer', async () => {
-  const ok = (async () => new Response(null, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } })) as typeof fetch;
-  assert.deepEqual(await probeFrame('/x', 100, ok), { status: 200, html: true });
+test('probePath: allows only same-origin file preview paths without traversal', () => {
+  assert.equal(probePath('/local-browser/abc_1/index.html'), '/local-browser/abc_1/index.html');
+  assert.equal(probePath('/local-browser/abc_1/sub/a%20b.png?raw=1&v=2'), '/local-browser/abc_1/sub/a%20b.png?raw=1');
+  assert.equal(probePath('/local-browser/abc_1/'), '/local-browser/abc_1/');
+  assert.equal(probePath('/preview/tok-9/doc.pdf'), '/preview/tok-9/doc.pdf');
+  assert.equal(probePath('https://example.com/local-browser/abc_1/index.html'), null);
+  assert.equal(probePath('//example.com/local-browser/abc_1/index.html'), null);
+  assert.equal(probePath('/api/tasks'), null);
+  assert.equal(probePath('/local-browser/abc_1/%2e%2e/secret'), null);
+  assert.equal(probePath('/local-browser/abc_1/../../api/tasks'), null);
+});
+
+test('probeFrame: status and type of a HEAD answer, null for no answer or non-preview URL', async () => {
+  let called = '';
+  const ok = (async (u: unknown) => {
+    called = String(u);
+    return new Response(null, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+  }) as typeof fetch;
+  assert.deepEqual(await probeFrame('/local-browser/abc/index.html', 100, ok), { status: 200, html: true });
+  assert.equal(called, '/local-browser/abc/index.html');
+  called = '';
+  assert.equal(await probeFrame('https://example.com/local-browser/abc/index.html', 100, ok), null);
+  assert.equal(called, '', 'external URLs are never fetched');
   const png = (async () => new Response(null, { status: 200, headers: { 'content-type': 'image/png' } })) as typeof fetch;
-  assert.deepEqual(await probeFrame('/x', 100, png), { status: 200, html: false });
+  assert.deepEqual(await probeFrame('/local-browser/abc/shot.png', 100, png), { status: 200, html: false });
   const down = (async () => { throw new TypeError('Failed to fetch'); }) as typeof fetch;
-  assert.equal(await probeFrame('/x', 100, down), null);
+  assert.equal(await probeFrame('/local-browser/abc/index.html', 100, down), null);
   const hang = ((_u: unknown, init?: RequestInit) => new Promise((_, no) => init?.signal?.addEventListener('abort', () => no(new Error('aborted'))))) as typeof fetch;
-  assert.equal(await probeFrame('/x', 20, hang), null);
+  assert.equal(await probeFrame('/local-browser/abc/index.html', 20, hang), null);
 });
 
 test('isRawPreviewUrl: images and SVGs skip the shim wait, HTML and documents wait for hello', () => {
