@@ -266,11 +266,12 @@ test('acp: live session envelope notifications (available_commands, config, sess
   assert.equal(msgs[0].text, 'ACP envelope ok.');
 });
 
-test('codex: app-server session envelope notifications are ignored cleanly without breaking text', () => {
+test('codex: app-server session envelope and imageView notifications are ignored cleanly without breaking text', () => {
   const r = replayFile(codexAdapter, path.join(FIXTURES_DIR, 'codex', 'session-envelope.ndjson'), 'completed');
   const msgs = [...r.finalItems.values()].filter((i) => i.type === 'assistant_message');
   assert.equal(msgs.length, 1);
   assert.equal(msgs[0].text, 'Codex envelope ok.');
+  assert.equal(r.finalItems.size, 1);
 });
 
 test('loop: compaction, error failure/retry, and [exit code N] fallback', () => {
