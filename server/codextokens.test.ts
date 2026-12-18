@@ -115,7 +115,7 @@ test('refresh: a failed renewal is an error, never the token Codex gave back; no
   assert.equal(t.calls.renew, 2);
 });
 
-test('refresh: a slow renewal answers Codex in time with an error and goes on; the next ask gets its token', async () => {
+test('refresh: a slow renewal answers Codex in time with an error and goes on; the next ask gets its token and cache clears', async () => {
   resetCodexTokens();
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
@@ -123,9 +123,48 @@ test('refresh: a slow renewal answers Codex in time with an error and goes on; t
   const auth = sharedCodexAuth(p, 'alice', t.d);
   await auth.tokens();
   await assert.rejects(auth.refresh(), /could not be renewed just now/);
+  // While the slow renewal is still running, cache was NOT repopulated with the rejected token.
   release();
+  await new Promise((r) => setTimeout(r, 10));
+  const freshTurn = sharedCodexAuth(p, 'alice', t.d);
+  assert.equal((await freshTurn.tokens()).accessToken, 'a+', 'cache cleared when the background renewal finished');
   assert.equal((await auth.refresh()).accessToken, 'a+', 'the renewal went on and the file has the new token');
   assert.equal(t.calls.renew, 1);
+});
+
+test('refresh: on reattach (tokens() never called on this instance), refresh renews instead of returning the rejected token', async () => {
+  resetCodexTokens();
+  const t = deps({ token: 'a', exp: 1_000_000_000_000 + 5 * 24 * HOUR });
+  const reattached = sharedCodexAuth(p, 'alice', t.d);
+  assert.equal((await reattached.refresh()).accessToken, 'a+');
+  assert.equal(t.calls.renew, 1);
+  t.tick(200);
+  assert.equal((await reattached.refresh()).accessToken, 'a+', 'back-to-back 401 right after reattach renewal still gets a+');
+  assert.equal(t.calls.renew, 1);
+});
+
+test('refresh: adopting a file-updated token sets the concurrent-401 window for back-to-back asks', async () => {
+  resetCodexTokens();
+  const t = deps({ token: 'a', exp: 1_000_000_000_000 + 5 * 24 * HOUR });
+  const auth = sharedCodexAuth(p, 'alice', t.d);
+  await auth.tokens();
+  t.setFile({ token: 'b', exp: 1_000_000_000_000 + 9 * 24 * HOUR });
+  assert.equal((await auth.refresh()).accessToken, 'b');
+  t.tick(200);
+  assert.equal((await auth.refresh()).accessToken, 'b');
+  assert.equal(t.calls.renew, 0);
+});
+
+test('a revoked sharing grant refuses tokens and refresh immediately', async () => {
+  resetCodexTokens();
+  let ok = true;
+  const t = deps({ token: 'a', exp: 1_000_000_000_000 + 5 * 24 * HOUR });
+  const auth = sharedCodexAuth(p, 'alice', { ...t.d, allowed: () => ok });
+  assert.equal((await auth.tokens()).accessToken, 'a');
+  ok = false;
+  await assert.rejects(auth.tokens(), /no longer shared/);
+  await assert.rejects(auth.refresh(), /no longer shared/);
+  assert.equal(t.calls.renew, 0);
 });
 
 test('tokens: a token due for renewal still goes out when the renewal fails, while ChatGPT takes it', async () => {

@@ -44,8 +44,9 @@ export function needsRenewal(f: Facts, now: number, days = FRESH_DAYS): boolean 
   return last === null || last > now || now - last >= days * DAY;
 }
 
-/** The renewal of one login, at most one at a time (the hourly round and a shared turn's check share it). */
-const inFlight = new Map<string, Promise<boolean>>();
+/** The renewal of one login, at most one at a time (the hourly round and a shared turn's check share it). `days` is the
+ *  caller's age gate so a stricter caller (broker `renewNow`, days=0) does not short-circuit on an age-gated check. */
+const inFlight = new Map<string, { job: Promise<boolean>; days: number }>();
 /** When a login's last renewal failed: it waits BACKOFF_MS (the shared-turn check does not wait). */
 const failedAt = new Map<string, number>();
 const keyOf = (t: FreshTarget) => `${t.person ?? ''}/${t.id}`;
@@ -59,7 +60,12 @@ function withDeadline<T>(p: Promise<T>, fallback: T): Promise<T> {
 function renewIfOld(t: FreshTarget, deps: FreshDeps, days: number, by = 'codexfresh'): Promise<boolean> {
   const key = keyOf(t);
   const busy = inFlight.get(key);
-  if (busy) return busy;
+  if (busy) {
+    if (days >= busy.days) return busy.job;
+    // A stricter caller (e.g. broker `renewNow` with days=0) waits for the age-gated check; if that returned false
+    // without renewing because the login was younger than its gate, retry with our own gate.
+    return busy.job.then((ok) => (ok ? true : renewIfOld(t, deps, days, by)));
+  }
   const job = (async () => {
     const before = await withDeadline(deps.facts(t), {} as Facts);
     if (!needsRenewal(before, deps.now(), days)) return false;
@@ -77,7 +83,7 @@ function renewIfOld(t: FreshTarget, deps: FreshDeps, days: number, by = 'codexfr
     recordAuthEvent({ ...event, kind: 'renew_failed', reason: ok ? 'Codex answered, but the login file did not change' : 'Codex did not renew the login' });
     return false;
   })().finally(() => inFlight.delete(key));
-  inFlight.set(key, job);
+  inFlight.set(key, { job, days });
   return job;
 }
 

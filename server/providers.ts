@@ -968,7 +968,7 @@ export async function readCodexTokens(person: string, account?: string): Promise
     let out = null;
     try {
       const d = JSON.parse(fs.readFileSync(path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'auth.json'), 'utf8'));
-      const t = d && d.tokens;
+      const t = d && d.auth_mode !== 'apikey' ? d.tokens : null;
       if (t && typeof t.access_token === 'string' && t.access_token) {
         const a = claims(t.access_token);
         const auth = claims(t.id_token)['https://api.openai.com/auth'] || a['https://api.openai.com/auth'] || {};
@@ -976,13 +976,14 @@ export async function readCodexTokens(person: string, account?: string): Promise
         if (typeof id === 'string' && id) out = { accessToken: t.access_token, chatgptAccountId: id, chatgptPlanType: typeof auth.chatgpt_plan_type === 'string' ? auth.chatgpt_plan_type : null, exp: typeof a.exp === 'number' ? a.exp * 1000 : null };
       }
     } catch {}
-    process.stdout.write('\\n@@codex-tokens@@' + JSON.stringify(out));
+    process.stdout.write('\\n@@codex-tokens@@' + JSON.stringify(out) + '\\n');
   `;
   const r = await cliRun('pty', null, ['-c', 'exec node -e ' + shq(script)], person, 10_000, undefined, account);
   const at = r.out.lastIndexOf('@@codex-tokens@@');
   if (!r.ok || at < 0) return null;
   try {
-    const v = JSON.parse(r.out.slice(at + '@@codex-tokens@@'.length)) as { accessToken?: unknown; chatgptAccountId?: unknown; chatgptPlanType?: unknown; exp?: unknown } | null;
+    const line = r.out.slice(at + '@@codex-tokens@@'.length).split(/\r?\n/, 1)[0];
+    const v = JSON.parse(line) as { accessToken?: unknown; chatgptAccountId?: unknown; chatgptPlanType?: unknown; exp?: unknown } | null;
     if (!v || typeof v.accessToken !== 'string' || typeof v.chatgptAccountId !== 'string') return null;
     return { accessToken: v.accessToken, chatgptAccountId: v.chatgptAccountId, chatgptPlanType: typeof v.chatgptPlanType === 'string' ? v.chatgptPlanType : null, exp: typeof v.exp === 'number' ? v.exp : null };
   } catch {

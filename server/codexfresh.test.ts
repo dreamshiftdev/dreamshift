@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-codexfresh-'));
-const { needsRenewal, freshRound, freshBeforeCopy, resetCodexFresh, FRESH_DAYS, COPY_DAYS } = await import('./codexfresh.ts');
+const { needsRenewal, freshRound, freshBeforeCopy, renewNow, resetCodexFresh, FRESH_DAYS, COPY_DAYS } = await import('./codexfresh.ts');
 const { readAuthEvents } = await import('./authevents.ts');
 
 const DAY = 864e5;
@@ -113,4 +113,32 @@ test('freshBeforeCopy ignores other kinds and unknown owners', async () => {
   await freshBeforeCopy({ id: 'antigravity', kind: 'antigravity' }, 'td-nobody', deps);
   await freshBeforeCopy({ id: 'codex', kind: 'codex' }, 'td-nobody', deps);
   assert.equal(called, 0);
+});
+
+test('renewNow (days=0) does not short-circuit on an in-flight age-gated freshRound for a young login', async () => {
+  resetCodexFresh();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let age = 2; // younger than FRESH_DAYS (6), so freshRound will return false
+  let renews = 0;
+  let first = true;
+  const deps = {
+    targets: () => [{ id: 'codex', kind: 'codex' as const, person: 'owner' }],
+    facts: async () => {
+      if (first) {
+        first = false;
+        await gate;
+      }
+      return own(age);
+    },
+    renew: async () => (renews++, (age = 0), true),
+    now: () => now,
+  };
+  const round = freshRound(deps);
+  const broker = renewNow({ id: 'codex', kind: 'codex' }, 'owner', deps);
+  release();
+  const [done, ok] = await Promise.all([round, broker]);
+  assert.deepEqual(done, []);
+  assert.equal(ok, true, 'broker renewNow retries after the age-gated check returned false');
+  assert.equal(renews, 1);
 });
