@@ -56,6 +56,14 @@ test('0 turns the watchdog off', () => {
   assert.equal(stalledFor([], { since: 0, now: 1e12, silenceMs: 0 }), null);
 });
 
+test('a zero tool timeout disables the watchdog only while a tool call is open', () => {
+  const running = ev(0, { kind: 'tool', name: 'Bash', status: 'running' });
+  const completed = ev(0, { kind: 'tool', name: 'Bash', status: 'completed' });
+  const options = { ...o, since: 0, now: 240 * MIN, toolSilenceMs: 0 };
+  assert.equal(stalledFor([running], options), null);
+  assert.equal(stalledFor([completed], options), 240 * MIN);
+});
+
 test('the error text names the engine and is retried as a crash', () => {
   const t = stalledText('Google Antigravity', 31 * MIN);
   assert.equal(t, 'Google Antigravity stopped answering: nothing came from it for 31 minutes, so Dreamshift ended the turn');
