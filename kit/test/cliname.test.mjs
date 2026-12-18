@@ -131,6 +131,16 @@ test('ensureCommandNames: after CLI_COMPAT_UNTIL our taskdesk link goes, dreamsh
   assert.equal(fs.readlinkSync(h.at('dreamshift')), path.join(h.kitBin, 'dreamshift'))
 })
 
+test('ensureCommandNames: keep taskdesk when the existing dreamshift link is broken', ({ mock }) => {
+  const h = home('broken-dreamshift')
+  // Model the links without requiring Windows symlink privileges. The kit's own twin is a real file.
+  mock.method(fs, 'lstatSync', () => ({ isSymbolicLink: () => true }))
+  mock.method(fs, 'readlinkSync', p => path.join(h.kitBin, p === h.at('taskdesk') ? 'taskdesk' : 'missing'))
+  const unlink = mock.method(fs, 'unlinkSync', () => {})
+  assert.deepEqual(ensureCommandNames({ bin: h.bin, day: '2027-07-01', env: {} }), [])
+  assert.equal(unlink.mock.callCount(), 0)
+})
+
 test('wherever taskdesk is installed or linked, dreamshift is too', () => {
   const install = read('scripts/install.sh')
   assert.match(install, /ln -sfn "\$ROOT\/kit\/bin\/dreamshift" "\$DS_LINK"/)
