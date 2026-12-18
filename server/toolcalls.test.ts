@@ -86,3 +86,11 @@ test('argsLine scrubs OAuth-style keys and secrets at any nesting depth', () => 
   assert.ok(!deep.includes('hunter2'));
   assert.ok(deep.includes('"t":"x"'));
 });
+
+test('argsLine hides one-time-code secrets in login fields', () => {
+  for (const otp of ['otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP', 'JBSWY3DPEHPK3PXP']) {
+    const line = argsLine({ op: 'edit', fields: { title: 'GitHub', otp } });
+    assert.ok(!line.includes('JBSWY3DPEHPK3PXP'), line);
+    assert.match(line, /"otp":"\[hidden\]"/);
+  }
+});
