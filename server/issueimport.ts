@@ -315,8 +315,19 @@ export async function importGithub(personId: string | null, repos: string[]): Pr
 export function parseCsv(text: string): string[][] {
   // Blank lines are ignored by the parser; skip them when finding the header, too.
   const t = text.replace(/^﻿?(?:[^\S\r\n]*(?:\r\n|\r|\n))*/, '');
-  // The header line without its quoted names, so "Due date, local" in a ;-file is no comma separator.
-  const head = t.slice(0, t.search(/\r?\n/) >>> 0 || t.length).replace(/"(?:[^"]|"")*"/g, '');
+  // Read the whole header record, ignoring separators and line breaks inside quoted names.
+  let head = '';
+  let inHeaderQuote = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (inHeaderQuote) {
+      if (c === '"' && t[i + 1] === '"') i++;
+      else if (c === '"') inHeaderQuote = false;
+    } else if (c === '"' && (i === 0 || ',;\t'.includes(t[i - 1]))) {
+      inHeaderQuote = true;
+    } else if (c === '\n' || c === '\r') break;
+    else head += c;
+  }
   const [best, parts] = [',', ';', '\t'].map((s) => [s, head.split(s).length] as const).sort((a, b) => b[1] - a[1])[0];
   const sep = parts > 1 ? best : null;
   const rows: string[][] = [];
