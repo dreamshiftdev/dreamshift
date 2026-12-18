@@ -954,6 +954,51 @@ function codexRequests(bin: string, person: string | null | undefined, methods: 
   });
 }
 
+/** The access token of `person`'s own Codex ChatGPT login (its `auth.json`, read as them), for the token broker
+ *  (codextokens.ts): the token, the ChatGPT account id, the plan and the token's expiry (ms, from the JWT). Null when
+ *  there is none (no file, an API key login, no access token). The token only goes back to the broker in memory:
+ *  never log it or put it into an event. */
+export async function readCodexTokens(person: string, account?: string): Promise<{ accessToken: string; chatgptAccountId: string; chatgptPlanType: string | null; exp: number | null } | null> {
+  if (!perPerson()) return null;
+  const script = `
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const os = require('node:os');
+    const claims = (jwt) => { try { return JSON.parse(Buffer.from(String(jwt).split('.')[1], 'base64url').toString('utf8')); } catch { return {}; } };
+    let out = null;
+    try {
+      const d = JSON.parse(fs.readFileSync(path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'auth.json'), 'utf8'));
+      const t = d && d.tokens;
+      if (t && typeof t.access_token === 'string' && t.access_token) {
+        const a = claims(t.access_token);
+        const auth = claims(t.id_token)['https://api.openai.com/auth'] || a['https://api.openai.com/auth'] || {};
+        const id = typeof t.account_id === 'string' && t.account_id ? t.account_id : auth.chatgpt_account_id;
+        if (typeof id === 'string' && id) out = { accessToken: t.access_token, chatgptAccountId: id, chatgptPlanType: typeof auth.chatgpt_plan_type === 'string' ? auth.chatgpt_plan_type : null, exp: typeof a.exp === 'number' ? a.exp * 1000 : null };
+      }
+    } catch {}
+    process.stdout.write('\\n@@codex-tokens@@' + JSON.stringify(out));
+  `;
+  const r = await cliRun('pty', null, ['-c', 'exec node -e ' + shq(script)], person, 10_000, undefined, account);
+  const at = r.out.lastIndexOf('@@codex-tokens@@');
+  if (!r.ok || at < 0) return null;
+  try {
+    const v = JSON.parse(r.out.slice(at + '@@codex-tokens@@'.length)) as { accessToken?: unknown; chatgptAccountId?: unknown; chatgptPlanType?: unknown; exp?: unknown } | null;
+    if (!v || typeof v.accessToken !== 'string' || typeof v.chatgptAccountId !== 'string') return null;
+    return { accessToken: v.accessToken, chatgptAccountId: v.chatgptAccountId, chatgptPlanType: typeof v.chatgptPlanType === 'string' ? v.chatgptPlanType : null, exp: typeof v.exp === 'number' ? v.exp : null };
+  } catch {
+    return null;
+  }
+}
+
+/** Removes a copy of a shared Codex sign-in from `person`'s folder `folder` (`~/.codex-accounts/<folder>/auth.json`,
+ *  as them). The token broker runs a teammate's Codex there without a copy: an old copy could renew the owner's
+ *  single-use refresh token (codextokens.ts). True when no copy is left. */
+export async function dropCodexCopy(person: string, folder: string): Promise<boolean> {
+  if (!perPerson() || !/^shared-/.test(folder)) return false;
+  const r = await cliRun('pty', null, ['-c', 'rm -f -- "$CODEX_HOME/auth.json" && test ! -e "$CODEX_HOME/auth.json" && echo dropped'], person, 10_000, undefined, folder);
+  return r.ok && /dropped/.test(r.out);
+}
+
 /** Has Codex renew the person's own ChatGPT login now (`account/read` with `refreshToken`: Codex's normal refresh-token
  *  flow, written to that login's auth.json). True when Codex answered with an account. codexfresh.ts calls it. */
 export async function renewCodexLogin(person: string | null | undefined, account?: string): Promise<boolean> {

@@ -19,6 +19,7 @@ import type { ChildProcess } from 'node:child_process';
 import readline from 'node:readline';
 import type { ThreadEvent, ThreadItem } from '@openai/codex-sdk';
 import { sessionHookTrust } from './codexhooks.ts';
+import { type CodexAuth, isTokenRefresh, loginParams, tokenRefreshAnswer } from './codexauth.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
 
 /** The agent's text as it is written (one piece of an `agent_message` item). */
@@ -282,6 +283,9 @@ export type AppServerTurnOptions = {
   onTurnReady?: (turnId: string | null) => void;
   /** Called after a turn completes cleanly: return `{ input }` to run the next queued turn on the same live process. */
   nextTurn?: () => Promise<{ input: string } | null>;
+  /** A teammate's turn on a shared ChatGPT sign-in (codextokens.ts): Codex gets the owner's access token through its
+   *  external sign-in and asks here for a new one; its own home holds no copy of the login. */
+  auth?: CodexAuth;
 };
 
 /** The Codex CLI's process for one turn (or consecutive queued turns on the same thread), started with `app-server --listen stdio://`. */
@@ -445,6 +449,10 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
       if (m === 'abort') throw new Error('aborted');
       if (m === 'timeout') throw new AppServerUnavailable(`Codex app-server did not answer ${before} in time`);
       if (m === 'end') throw new AppServerUnavailable(spawnError ? `Codex app-server did not start: ${(spawnError as Error).message}` : `Codex app-server ended before ${before}: ${stderr.trim().slice(-500)}`);
+      if (opts.auth && isTokenRefresh(m)) {
+        void tokenRefreshAnswer(m, opts.auth).then(write);
+        continue;
+      }
       const reply = serverRequestAnswer(m);
       if (reply) {
         write(reply);
@@ -474,12 +482,20 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
     if (signal?.aborted) throw new Error('aborted');
     const init = yield* answer(request('initialize', {
       clientInfo: { name: 'taskdesk', title: 'Dreamshift', version: '1' },
-      capabilities: { experimentalApi: false, requestAttestation: false, optOutNotificationMethods: OPT_OUT },
+      // External sign-in (a shared login, opts.auth) is an experimental method of the app-server.
+      capabilities: { experimentalApi: !!opts.auth, requestAttestation: false, optOutNotificationMethods: OPT_OUT },
     }), opts.startMs ?? 60_000, 'initialize');
     if (init.error) throw new AppServerUnavailable(`Codex app-server refused initialize: ${init.error.message ?? ''}`);
     const version = appServerVersion(init.result?.userAgent);
     if (!version || !versionAtLeast(version, APP_SERVER_MIN)) throw new AppServerUnavailable(`Codex ${version?.join('.') ?? '(unknown version)'} is older than ${APP_SERVER_MIN.join('.')}`);
     write({ method: 'initialized' });
+    if (opts.auth) {
+      // The owner's current token (renewed first when it is about to expire); a failure is the turn's: the sign-in is gone.
+      const tokens = await opts.auth.tokens();
+      const login = yield* answer(request('account/login/start', loginParams(tokens)), 60_000, 'account/login/start');
+      if (login.error?.code === -32601) throw new AppServerUnavailable('Codex app-server has no external sign-in');
+      if (login.error) throw new Error(`Codex did not take the shared sign-in: ${login.error.message ?? ''}`);
+    }
     // Hooks (codexhooks.ts): the app-server runs only trusted ones and has no flag that trusts them all, as exec has.
     // Dreamshift's own (the turn's config) are trusted by their hash; so are those of the person and the repository that
     // Codex lists for the folder, as exec's flag trusted them.
@@ -562,6 +578,10 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
           if (interrupted) break;
           await Promise.race([exited, new Promise((r) => setTimeout(r, 1000))]);
           throw new Error(failText());
+        }
+        if (opts.auth && isTokenRefresh(m)) {
+          void tokenRefreshAnswer(m, opts.auth).then(write);
+          continue;
         }
         const reply = serverRequestAnswer(m);
         if (reply) {
