@@ -22,6 +22,7 @@ import { cleanEnv } from './env.ts';
 import { getPerson } from './people.ts';
 import { type Provider, accountOf, codexAccountEnv, codexBin, codexCli, perPerson } from './providers.ts';
 import { runAs, stopRunAs } from './runas.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type CodexLoginState = 'starting' | 'url' | 'done' | 'failed' | 'cancelled';
 
@@ -356,7 +357,8 @@ export async function startCodexLogin(opts: { provider: Provider; person: string
     f.markExited();
     if (f.state === 'starting' || f.state === 'url') {
       const hint = stderr.trim().split('\n').pop() || `Codex exited (${code ?? 'signal'})`;
-      finish(f, 'failed', hint.slice(0, 240));
+      // clip, not slice: the sign-in dialog never shows half an emoji.
+      finish(f, 'failed', clip(hint, 240));
     }
   };
   child.once('error', (e: Error) => {

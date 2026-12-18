@@ -213,3 +213,17 @@ test('non-object JSON lines do not crash, non-ok forward or timeout rejects, and
   await assert.rejects(submitCodexCallback(v3.id, 'codex', 'alice', 'http://127.0.0.1:1455/auth/callback?code=c&state=st-timeout', 5), /did not finish in time/);
   _resetCodexLogins();
 });
+
+test('a failure line from Codex is cut at 240 without half an emoji', async () => {
+  _resetCodexLogins();
+  const f = fakeAppServer();
+  const v = await startCodexLogin({ provider, person: 'alice', deps: { spawnAppServer: () => f.proc } });
+  assert.equal(v.state, 'url');
+  f.proc.stderr.write(`${'e'.repeat(239)}📅tail\n`);
+  await new Promise((r) => setImmediate(r)); // flush the stderr data event
+  f.proc.emit('close', 1);
+  const after = getCodexLogin(v.id, 'codex', 'alice');
+  assert.equal(after.state, 'failed');
+  assert.ok(!/[\uD800-\uDBFF]/.test(after.message), 'no half of a surrogate pair');
+  _resetCodexLogins();
+});
