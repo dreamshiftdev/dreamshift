@@ -33,7 +33,7 @@ import { DATA_DIR } from './store.ts';
 import { type Sealed, aadFor, isSealed, keyCode as keyCodeOf, open, seal } from './sealed.ts';
 import { type Manager, decodeToken, encodeToken, managerFor } from './pwmanagers.ts';
 import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, hostOf, parseTotp, slugOf, totpCode, totpLeft } from './onepass.ts';
-import { type MacKey, COMPUTERS_COMPAT_UNTIL, boxFor, byName, computersOf, macKeyOf, onComputerRemoved, phoneKeyOf, withBox, withoutBox, putVault, setPhoneRelease, removeVault as removeLoginVault, renameVault as renameLoginVault, setIndex, tokenHashOf, vaultsOf as loginVaultsOf } from './sitelogins.ts';
+import { type MacKey, COMPUTERS_COMPAT_UNTIL, boxFor, byName, computersOf, forgetHeldItem, macKeyOf, onComputerRemoved, phoneKeyOf, withBox, withoutBox, putVault, setPhoneRelease, removeVault as removeLoginVault, renameVault as renameLoginVault, setIndex, tokenHashOf, vaultsOf as loginVaultsOf } from './sitelogins.ts';
 import { readLoginToken as readVaultToken } from './tokenstore.ts';
 import { setAside } from './setaside.ts';
 import type { ImportedItem } from './pwimport.ts';
@@ -450,6 +450,7 @@ function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unk
   if (secret) {
     if (input.agent === true) it.agentSet = true;
     else delete it.agentSet;
+    forgetHeldItem(person, v.slug, it.id);
   }
   for (const f of ['username', 'password', 'otp', 'notes'] as const) {
     const val = input[f];
@@ -519,7 +520,10 @@ export function putSealedItem(person: string, slug: unknown, input: { id?: unkno
   if (known && changes && Object.keys(it.fields).length) {
     it.history = trimHistory([{ at: now, fields: { ...it.fields }, ...(it.agentSet ? { agent: true as const } : {}) }, ...(it.history ?? [])]);
   }
-  if (changes) delete it.agentSet;
+  if (changes) {
+    delete it.agentSet;
+    forgetHeldItem(person, v.slug, it.id);
+  }
   for (const [f, s] of Object.entries(fields)) {
     if (s === null) delete it.fields[f as Field];
     else it.fields[f as Field] = s as Sealed;
@@ -589,6 +593,7 @@ export function deleteItem(person: string, slug: unknown, id: unknown, archive =
   if (archive) it.archivedAt = Date.now();
   else v.items = v.items.filter((i) => i !== it);
   write(person, v);
+  forgetHeldItem(person, v.slug, it.id);
   publishIndex(person, v);
   return true;
 }
