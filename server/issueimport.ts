@@ -280,6 +280,14 @@ async function personByGithub(person: Person | undefined): Promise<(login: strin
   return (l) => people.find((p) => githubLogin(p)?.toLowerCase() === l.toLowerCase())?.id ?? null;
 }
 
+/** Previously imported issues missing from the selected repositories' open lists. */
+export function missingGithubIssues(repos: string[], current: string[], previous: string[]): string[] {
+  // GitHub ignores case in both owner and repository names. Keep the original spelling for the lookup.
+  const selected = new Set(repos.map((repo) => repo.toLowerCase()));
+  const open = new Set(current.map((id) => id.toLowerCase()));
+  return previous.filter((id) => !open.has(id.toLowerCase()) && selected.has(id.split('#')[0].toLowerCase()));
+}
+
 export async function importGithub(personId: string | null, repos: string[]): Promise<ImportResult> {
   const person = personId && isMultiplayer() ? getPerson(personId) : undefined;
   const list = repos.filter((r) => REPO.test(r));
@@ -292,11 +300,8 @@ export async function importGithub(personId: string | null, repos: string[]): Pr
     items.push(...lines<GithubIssue>(out).map((g) => fromGithub(repo, g, personOf)));
   }
   // Imported before, still open here, no longer open there: ask each one's state (closed, or gone: left as it is).
-  const open = new Set(items.map((x) => x.ext.github));
-  const gone = openImported(personId, 'github')
-    .map((e) => e.github!)
-    .filter((id) => !open.has(id) && list.includes(id.split('#')[0]))
-    .slice(0, 200);
+  const previous = openImported(personId, 'github').map((e) => e.github!);
+  const gone = missingGithubIssues(list, items.map((x) => x.ext.github!), previous).slice(0, 200);
   for (const id of gone) {
     const [repo, n] = id.split('#');
     try {

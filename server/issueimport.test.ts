@@ -14,7 +14,7 @@ process.env.LINEAR_API_KEY = 'lin_test';
 fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-const { importLinear, fromGithub, priorityFromLabels, parseCsv, fromCsv, listCell, csvDate, dayFirstDates, csvStatus, csvPriority, importCsv, previewCsv, keyFrom } = await import('./issueimport.ts');
+const { importLinear, fromGithub, missingGithubIssues, priorityFromLabels, parseCsv, fromCsv, listCell, csvDate, dayFirstDates, csvStatus, csvPriority, importCsv, previewCsv, keyFrom } = await import('./issueimport.ts');
 const issues = await import('./issues.ts');
 const { saveSettings } = await import('./settings.ts');
 
@@ -135,6 +135,22 @@ test('GitHub issues: status, priority from labels, colors, the number kept, peop
   assert.equal(got.key, 'ROC-42');
   assert.equal(issues.listIssues(null).labels.find((l) => l.name === 'bug')!.color, '#d73a4a', 'the label keeps its color');
   assert.equal(keyFrom('42'), 'IMP');
+});
+
+test('GitHub: changing the case of the owner and repository keeps the same to-do', () => {
+  const row = (repo: string) => fromGithub(repo, {
+    number: 17, title: 'Launch', state: 'open', labels: [], assignees: [],
+    url: `https://github.com/${repo}/issues/17`, created: '2026-03-01T00:00:00Z',
+  }, () => null);
+  assert.equal(issues.importIssues(null, [row('Acme/Orbiter')]).added, 1);
+  const again = issues.importIssues(null, [row('acme/ORBITER'), row('other/Orbiter')]);
+  assert.deepEqual([again.added, again.skipped], [1, 1]);
+  assert.ok(issues.listIssues(null).issues.some((i) => i.ext?.github === 'Acme/Orbiter#17'));
+});
+
+test('GitHub: check for closures only in selected repositories, regardless of case', () => {
+  const previous = ['Acme/Orbiter#17', 'Acme/Orbiter#18', 'other/Orbiter#18'];
+  assert.deepEqual(missingGithubIssues(['acme/ORBITER'], ['acme/ORBITER#17'], previous), ['Acme/Orbiter#18']);
 });
 
 test('GitHub repositories with the same first letters keep separate groups on later imports too', () => {
