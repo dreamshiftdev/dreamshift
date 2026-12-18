@@ -6467,7 +6467,8 @@ export function App() {
         when: botsShown && !!task && !task.bot && !task.incognito,
         run: () =>
           task &&
-          void api.setBot(task.id, { name: task.title.slice(0, 40), job: task.title }).then(
+          // The whole title: the server limits the name (botFrom, clip) without splitting an emoji.
+          void api.setBot(task.id, { name: task.title, job: task.title }).then(
             () => {
               record(tr("Made {title} a Bot", { title: quote(task.title) }), () => api.endBot(task.id));
               setBotEdit(task.id);
