@@ -3304,7 +3304,7 @@ function openCreate(preset = {}) {
 /** A server this app created and this computer did not join: open its console, or the person says it is deleted. */
 async function askCreated(e) {
   const name = cloudCreate.PROVIDERS[e.provider]?.name || e.provider;
-  const script = e.scriptId && !e.scriptDropped ? ` ${L('Its setup script “Taskdesk setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.')}` : '';
+  const script = e.scriptId && !e.scriptDropped ? ` ${L('Its setup script “Dreamshift setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.')}` : '';
   const r = await dialog.showMessageBox(win, {
     type: 'warning',
     buttons: [L('Open {provider}', { provider: name }), L('I deleted it'), L('Cancel')],

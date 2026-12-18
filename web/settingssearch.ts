@@ -73,7 +73,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "notifications", label: "Notifications", words: "browser notifications desktop alerts allow push" }, // i18n-ignore
   { section: "notifications", label: "This browser", words: "browser notifications desktop alerts allow", find: "This browser" }, // i18n-ignore
   { section: "notifications", label: "With no tab open", words: "web push notifications background closed tab phone android service worker test", find: "With no tab open" }, // i18n-ignore
-  { section: "notifications", label: "Bring Taskdesk to the front when a chat needs you", words: "focus raise window popup foreground", only: ["electron"] }, // i18n-ignore
+  { section: "notifications", label: "Bring Dreamshift to the front when a chat needs you", words: "focus raise window popup foreground", only: ["electron"] }, // i18n-ignore
   { section: "notifications", label: "Sound when a chat needs you", words: "sound chime audio ding beep alert ping own custom mp3 upload" }, // i18n-ignore
   { section: "notifications", label: "What reaches this device", words: "kinds types which notifications push filter mute some only questions done errors this browser web push" }, // i18n-ignore
   { section: "notifications", label: "Questions", group: "What reaches this device", words: "notification push question ask reply waits" }, // i18n-ignore
@@ -221,7 +221,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "places", label: "Use my computer for chats", group: "Where new chats run", words: "placement server busy prefer my computer offload", find: "for chats", only: ["server"] }, // i18n-ignore
   { section: "places", label: "Chats on my computer at once", group: "Where new chats run", words: "limit max maximum unlimited no limit how many tasks parallel computer placement", find: "at once", only: ["server"] }, // i18n-ignore
   { section: "places", label: "Shared links", words: "share links port local browser preview network" }, // i18n-ignore
-  { section: "places", label: "SSH over the Taskdesk network", words: "ssh port 22 lockdown mesh terminal" }, // i18n-ignore
+  { section: "places", label: "SSH over the Dreamshift network", words: "ssh port 22 lockdown mesh terminal" }, // i18n-ignore
   // Network
   // Memory
   { section: "memory", label: "Memory", words: "remember notes facts what agents know about me" }, // i18n-ignore

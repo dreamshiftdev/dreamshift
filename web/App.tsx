@@ -7531,7 +7531,7 @@ export function App() {
             <SetGroup>
               {!inElectron && <BrowserNotify onChange={setNotifyOn} />}
               {!inElectron && notifyOn && <WebPushRow onEndpoint={setPushEndpoint} />}
-              {inElectron && <SetSwitch label={tr("Bring Taskdesk to the front when a chat needs you")} on={bringToFront} onChange={toggleBringToFront} />}
+              {inElectron && <SetSwitch label={tr("Bring Dreamshift to the front when a chat needs you")} on={bringToFront} onChange={toggleBringToFront} />}
               <SetSwitch label={tr("Sound when a chat needs you")} on={soundOn} onChange={toggleSound} />
               {soundOn && <SoundPick flash={flash} />}
             </SetGroup>
