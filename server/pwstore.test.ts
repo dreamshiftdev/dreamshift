@@ -11,6 +11,7 @@ process.env.TASKDESK_SECRETS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'td-pw-
 const sl = await import('./sitelogins.ts');
 const sealed = await import('./sealed.ts');
 const pw = await import('./pwstore.ts');
+const { parseImport } = await import('./pwimport.ts');
 const { managerFor, managerOfToken } = await import('./pwmanagers.ts');
 const { readLoginToken } = await import('./tokenstore.ts');
 
@@ -322,4 +323,22 @@ test('keep in sync: a password changed in Dreamshift stays until that field chan
   } finally {
     _setManager('onepassword', null);
   }
+});
+
+test('import: a card with a short number (a library card, the last 4 digits) is kept, not dropped', () => {
+  const file = JSON.stringify({ encrypted: false, folders: [], items: [
+    { id: 'c1', type: 3, name: 'Visa', notes: null, fields: [], card: { cardholderName: 'Ann', number: '4111111111111111', expMonth: '4', expYear: '2029', code: '123' } },
+    { id: 'c2', type: 3, name: 'Library card', notes: 'PIN 2468', fields: [], card: { cardholderName: 'Ann', number: '29876543', expMonth: null, expYear: null, code: null } },
+  ] });
+  const r = parseImport('bitwarden_export.json', Buffer.from(file));
+  const v = pw.createVault('', { name: 'Imported', level: 'free' });
+  const done = pw.importItems('', v.slug, r.items, r.format);
+  const lib = pw.itemsOf('', v.slug).find((i) => i.title === 'Library card');
+  assert.ok(lib, `the Library card is gone: ${JSON.stringify(done)}`);
+  assert.equal(lib.kind, 'note');
+  assert.equal(pw.itemsOf('', v.slug).find((i) => i.title === 'Visa')?.kind, 'card');
+  const s = JSON.stringify(pw.revealItem('', v.slug, lib.id));
+  assert.ok(s.includes('29876543') && s.includes('PIN 2468'), s);
+  assert.equal(done.failed, 0);
+  assert.deepEqual(pw.importItems('', v.slug, r.items, r.format), { added: 0, updated: 2, failed: 0 });
 });
