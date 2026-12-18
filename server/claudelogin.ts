@@ -189,6 +189,8 @@ refreshService.register(claudeRenewal);
 export function freshToken(accountId: string, force = false, now = Date.now()): Promise<string | null> {
   const login = readFullLogin(accountId);
   if (!login) return Promise.resolve(null);
+  const running = refreshService.running<string>(loginOfAccount(accountId));
+  if (running) return running;
   const current = readToken(accountId);
   if (!force && current && !renewDue(login, now)) return Promise.resolve(current);
   return refreshService.renew<string>(loginOfAccount(accountId), { force, reason: force ? 'forced' : 'due' });

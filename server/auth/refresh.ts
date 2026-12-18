@@ -196,6 +196,10 @@ export function createRefreshService(deps: ServiceDeps = { now: Date.now, deadli
       adapters.set(a.provider, a as RenewAdapter);
     },
     renew,
+    /** An in-flight renewal of `l`, if one is already running (so callers can wait on it without starting a new one). */
+    running<T = unknown>(l: Login): Promise<T> | null {
+      return (inFlight.get(keyOf(l)) as Promise<T> | undefined) ?? null;
+    },
     round,
     /** Whether `l` was refused for good with the refresh token it has now (the person must sign in again). */
     refusedNow(l: Login): RenewError | null {
