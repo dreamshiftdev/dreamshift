@@ -2,7 +2,7 @@
 // channels' own search gets.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gmailQuery, highlight, marksOf, matchThread, parseSearch, searchThreads, slackQuery, snippetOf } from "./inboxsearch.ts";
+import { gmailQuery, highlight, inFolder, marksOf, matchThread, parseSearch, searchThreads, slackQuery, snippetOf } from "./inboxsearch.ts";
 import type { InboxThread } from "./inbox-rules.ts";
 
 const now = 1_800_000_000_000;
@@ -74,6 +74,26 @@ test("matchThread: from:, to:, subject:, is:unread, has:attachment, in:", () => 
   assert.ok(!matchThread(later, parseSearch("in:inbox"), now));
   assert.ok(!matchThread(th("s"), parseSearch("is:starred"), now), "the Inbox does not know stars: Gmail's search finds them");
   assert.ok(matchThread({ ...th("s"), starred: true }, parseSearch("is:starred"), now));
+});
+
+test("inFolder: a mailbox hit follows its imported thread's folder (none: no folder)", () => {
+  const inbox = th("i");
+  const done = th("d", { state: "done" });
+  const later = th("l", { snoozeUntil: now + 60_000 });
+  const s = (q: string) => parseSearch(q);
+  // A hit the Inbox has: its own folder decides, as for the rows.
+  assert.ok(inFolder(s("in:inbox"), inbox, now));
+  assert.ok(!inFolder(s("in:inbox"), done, now), "an archived conversation is not in Inbox");
+  assert.ok(!inFolder(s("in:inbox"), later, now), "nor a snoozed one");
+  assert.ok(inFolder(s("in:done"), done, now));
+  assert.ok(!inFolder(s("in:done"), inbox, now));
+  assert.ok(inFolder(s("in:later"), later, now));
+  assert.ok(!inFolder(s("-in:later"), later, now));
+  // A hit the Inbox does not have is in no folder; without a folder operator it still shows.
+  assert.ok(!inFolder(s("in:inbox"), undefined, now));
+  assert.ok(!inFolder(s("in:done"), undefined, now));
+  assert.ok(inFolder(s("price"), undefined, now));
+  assert.ok(inFolder(s("in:anywhere"), undefined, now));
 });
 
 test("matchThread: -from:, -to:, -subject:, -in:later keep their negation", () => {

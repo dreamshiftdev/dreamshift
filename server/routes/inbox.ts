@@ -47,7 +47,7 @@ import { json, readBody, route } from './router.ts';
 import { composeInCode, composeTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
 import { briefThread as brief, threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, restoreHeldDraft, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, snoozeSession, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, slackReplyTarget, styleStudyPrompt } from '../../web/inbox-rules.ts';
-import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
+import { gmailQuery, inFolder, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
 import { contactsOf } from '../../web/mailcompose.ts';
 import { isAutoAddress } from '../../kit/lib/inboxsync.mjs';
 import { send, stop } from '../runner.ts';
@@ -206,10 +206,9 @@ export async function search(person: string | null, q: string): Promise<{ q: str
           const hits: RemoteHit[] = [];
           for (const h of r.hits ?? []) {
             const thread = byExt.get(`${s.id}|${h.ext}`);
-            // A connector cannot apply Dreamshift's local snooze state.
-            const snoozed = (thread?.snoozeUntil ?? 0) > now;
-            if (parsed.in === 'snoozed' && !snoozed) continue;
-            if (parsed.excludeLater && snoozed) continue;
+            // A connector cannot apply Dreamshift's own folder and snooze state: the imported thread decides (none: no
+            // folder), by the same rule as the rows (inFolder).
+            if (!inFolder(parsed, thread, now)) continue;
             hits.push({ ...h, source: s.id, ...(thread ? { known: thread.id } : {}) });
           }
           return hits;

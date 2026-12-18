@@ -128,14 +128,23 @@ const personHas = (hay: string, v: string) =>
     : has(hay, v);
 const textOf = (m: InboxMessage) => [m.from, m.addr ?? "", m.text, m.to ?? "", ...(m.files ?? [])].join("\n");
 
+/** Whether a conversation is in the query's folder (in:inbox, in:done, in:later, -in:later), from its own state and
+ *  snooze. Pure. An Inbox row always exists; for a mailbox's own search hit the imported thread decides, and a hit the
+ *  Inbox does not have is in no folder (but a query without a folder operator still shows it). */
+export function inFolder(s: InboxSearch, t: Pick<InboxThread, "state" | "snoozeUntil"> | undefined, now: number): boolean {
+  const snoozed = !!t?.snoozeUntil && t.snoozeUntil > now;
+  // -in:later wins over in:later: the selected view without its snoozed rows.
+  if (s.excludeLater && snoozed) return false;
+  if (s.in === "snoozed") return snoozed;
+  if (s.in === "done") return !!t && t.state === "done" && !snoozed;
+  if (s.in === "inbox") return !!t && t.state !== "done" && !snoozed;
+  return true;
+}
+
 /** Whether one conversation matches. `t.starred` counts where the caller knows it (the Inbox does not keep it). Pure. */
 export function matchThread(t: InboxThread & { starred?: boolean }, s: InboxSearch, now: number): boolean {
   if (!searchesLocally(s)) return false;
-  const snoozed = !!t.snoozeUntil && t.snoozeUntil > now;
-  if (s.in === "snoozed" && !snoozed) return false;
-  if (s.excludeLater && snoozed) return false;
-  if (s.in === "done" && (t.state !== "done" || snoozed)) return false;
-  if (s.in === "inbox" && (t.state === "done" || snoozed)) return false;
+  if (!inFolder(s, t, now)) return false;
   if (s.unread !== undefined && !!t.unread !== s.unread) return false;
   if (s.starred !== undefined && !!t.starred !== s.starred) return false;
   if (s.attachment !== undefined && (t.searchParticipants?.hasAttachment ?? t.messages.some((m) => m.files?.length)) !== s.attachment) return false;
