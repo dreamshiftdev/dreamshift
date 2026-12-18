@@ -168,6 +168,19 @@ test('gmailThread: encoded-word senders and subjects read as text', () => {
   assert.equal(t.messages[0].addr, 'j@example.com')
 })
 
+test('gmailThread: a long To header cut at 400 keeps a whole emoji', () => {
+  const th = {
+    id: 't8',
+    messages: [{
+      id: 'm8',
+      threadId: 't8',
+      labelIds: ['INBOX'],
+      internalDate: '1700000000000',
+      payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: 'a@example.com' }, { name: 'To', value: `${'t'.repeat(399)}📅tail` }, { name: 'Subject', value: 'x' }], body: { data: enc('hi') } },
+    }],
+  }
+  assert.equal(s.gmailThread(th, 'me@example.com').messages[0].to, 't'.repeat(399))
+})
 test('decodeEntities: lone surrogate references stay as they are', () => {
   assert.equal(s.decodeEntities('&#xD800;'), '&#xD800;')
   assert.equal(s.decodeEntities('&#55296;'), '&#55296;')
