@@ -383,7 +383,13 @@ export type Sink = {
   thoughtStart?: () => void;
   /** The agent's thinking (agent_thought_chunk), one piece per run of chunks, with how long it took. */
   thought?: (text: string, ms: number) => void;
+  /** An update with the agent's work came (text, a thought, a tool call or its progress, the plan). Not usage or command
+   *  lists, which an agent may still send while it hangs (the silence watchdog, turnwatch.ts). */
+  alive?: () => void;
 };
+
+/** The session updates that carry the agent's work (Sink.alive). */
+const ALIVE_UPDATES = new Set(['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan']);
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const oneLine = (s: string) => s.split('\n')[0].slice(0, 160);
@@ -539,6 +545,7 @@ export class Updates {
   }
 
   on(u: Record<string, unknown>) {
+    if (ALIVE_UPDATES.has(String(u.sessionUpdate))) this.sink.alive?.();
     // Thinking ends where the agent writes, calls a tool or updates its plan: it shows before that.
     if (this.thought && (u.sessionUpdate === 'agent_message_chunk' || u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update' || u.sessionUpdate === 'plan')) this.flushThought();
     switch (u.sessionUpdate) {

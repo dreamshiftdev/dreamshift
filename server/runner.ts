@@ -97,6 +97,7 @@ import { findSecret, pw } from './secrets.ts';
 import { summarize as summarizeLogins, withSeal, withVaultLevels } from './logins.ts';
 import { accountsOf } from './vault.ts';
 import { CALLER, dropEngineServers, handleEngineMcp, registerEngineServers, setTaskdeskHandler, type SdkServer } from './enginemcp.ts';
+import { STALLED, WATCH_EVERY_MS, stalledFor, stalledText } from './turnwatch.ts';
 import { LoopHttpError, askOnce, lineCount, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
 import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
@@ -136,6 +137,8 @@ import {
   isPersonMessage,
   listTasks,
   patchEvent,
+  onChange,
+  rawEvents,
   scanTaskRecovery,
   scanTaskRecoveryAsync,
   updateTask,
@@ -533,7 +536,8 @@ export function crashRetryDelay(error: string | undefined, tries: number, max = 
   if (!error || tries > max) return null;
   const e = error.trim();
   if (SESSION_LOST.test(e)) return tries === 1 ? 2 : 30 * tries;
-  if (BARE_EXIT.test(e) || TRANSIENT_ERROR.test(e)) return 30 * tries;
+  // The silence watchdog ended a turn the engine never ended (turnwatch.ts): the next try resumes the session.
+  if (BARE_EXIT.test(e) || TRANSIENT_ERROR.test(e) || STALLED.test(e)) return 30 * tries;
   // systemd-run found the unit's name still taken (ownerSpawner stops that unit): the next try starts in a free one.
   if (/^Claude Code process exited with code \d+\. stderr: /.test(e) && UNIT_BUSY.test(e)) return 30 * tries;
   return null;
@@ -1347,6 +1351,11 @@ type Run = {
   compactOnly?: boolean;
   /** Dreamshift's own loop: the session file and the message it put in there before the model read it (settleTurn). */
   loopMessage?: { file: string; text: string };
+  /** The silence watchdog ended this turn (turnwatch.ts): how long the engine had sent nothing. Its end is an error. */
+  stalled?: number;
+  /** When the engine last showed life for the silence watchdog: new or changed `assistant`/`tool` events, streamed
+   *  text, an ACP agent's content updates (`markAlive`). Kept across a restart (RunSnap). */
+  aliveAt?: number;
 };
 const running = new Map<string, Run>();
 /** Tasks whose current turn is a scheduled workflow run (no orchestrator at the end). */
@@ -2575,6 +2584,7 @@ async function prepareReuseTurn(latest: Task, run: Run, provider: Provider): Pro
 async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Promise<void>) {
   run.engineKind = engineOf(provider);
   setLiveMessages(task.id, run, can(run.engineKind, 'liveMessages') && !run.compactOnly);
+  const watch = watchSilence(task.id, run, provider);
   try {
     await go();
     // An engine may also return without an error after a stop (the Codex lookups, a turn attached again).
@@ -2594,6 +2604,14 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
       }
     }
   } finally {
+    clearInterval(watch);
+    // The watchdog ended the turn: an error (the next subscription or the crash retry takes over), not a Stop.
+    if (run.stalled !== undefined && !run.sendNow) {
+      run.outcome.aborted = false;
+      // It had put up its card or its done report and only never ended the turn: the turn is over as it is, never run
+      // again (that would repeat its actions).
+      run.outcome.error = run.outcome.ask || run.outcome.done ? null : stalledText(provider.name, run.stalled);
+    }
     // Also after a stop or an error (no result came): the next message's parent is the session's last entry.
     if (run.lastUuid && can(engineOf(provider), 'rewind') && runSessionId(task.id, run)) saveSession(task.id, { lastUuid: run.lastUuid });
     // Only this turn's own entry: a newer turn of the task (started while this one ended) keeps its own.
@@ -2611,6 +2629,51 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
   // Ended by a service stop at a safe point: the task stays busy and goes on after the restart (recover).
   if (run.parked) return;
   await afterTurn(task.id, run);
+}
+
+/** The engine of the task's running turn showed life (the silence watchdog, turnwatch.ts). */
+export function markAlive(taskId: string) {
+  const run = running.get(taskId);
+  if (run) run.aliveAt = Date.now();
+}
+// Every engine's work reaches the chat as new or changed `assistant`/`tool` events and streamed text: each one is a
+// sign of life, also a subagent's progress or a thought that only changes a step already shown.
+onChange((m) => {
+  const msg = m as { type?: string; taskId?: string; event?: { kind?: string; hidden?: unknown } };
+  if (!msg.taskId) return;
+  if (msg.type === 'delta' || (msg.type === 'event' && !msg.event?.hidden && (msg.event?.kind === 'assistant' || msg.event?.kind === 'tool'))) markAlive(msg.taskId);
+});
+
+/**
+ * The silence watchdog of a running turn (turnwatch.ts), for every engine: when the agent sent nothing for too long
+ * and the turn never ended (an agent that dropped its answer to the prompt, a hung CLI), it ends the turn like a Stop,
+ * and `driveTurn` turns that end into an error. The clock starts at the turn's start: a turn attached again after a
+ * restart keeps its start, so restarts never reset it. Not while the session only waits for background subagents
+ * (`idle`), while the service lets go of it, or while the task waits for its computer to come back.
+ */
+function watchSilence(taskId: string, run: Run, provider: Provider): ReturnType<typeof setInterval> {
+  const start = Date.now();
+  // The end of the last pause (idle between turns, the computer away): the clock goes on from there.
+  let pausedAt = 0;
+  const timer = setInterval(() => {
+    if (run.stalled !== undefined || run.parked || run.detaching || run.abort.signal.aborted || running.get(taskId) !== run) return;
+    const t = getTask(taskId);
+    if (!t) return;
+    if (run.idle || t.macWait) {
+      pausedAt = Date.now();
+      return;
+    }
+    const since = run.reattached ? Math.min(start, t.turnStartedAt ?? start) : start;
+    const quiet = stalledFor(rawEvents(taskId), { since, now: Date.now(), lastMsgAt: Math.max(run.aliveAt ?? 0, pausedAt) });
+    if (quiet === null) return;
+    run.stalled = quiet;
+    console.error(`[${taskId}] ${provider.name} sent nothing for ${Math.round(quiet / 1000)} s and did not end its turn: ending it`);
+    run.abort.abort();
+    // Multiplayer: the session runs as another user; only the wrapper can end its unit (also its children).
+    if (run.unit) stopRunAs(run.unit).catch(() => {});
+  }, WATCH_EVERY_MS);
+  timer.unref();
+  return timer;
 }
 
 // ---- Multiplayer: sessions run as the task's owner ----
@@ -3026,6 +3089,7 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
   for await (const m of q as AsyncIterable<SDKMessage>) {
     recordRawEvent('claude', m);
     run.lastMsgAt = Date.now();
+    run.aliveAt = run.lastMsgAt;
     observeUsage({ task: task.id, person: task.owner, kind: run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', account: run.account ?? null, provider: provider.kind }, m);
     const block = promptBlock(m);
     if (block) run.promptBlocked = block;
@@ -4508,6 +4572,7 @@ async function computerAcp(task: Task, place: Place, flavor: AcpFlavor, provider
 /** The chat side of an ACP turn: text between steps becomes messages, tool calls rows (kept in `toolEvents`). */
 function acpUpdates(task: Task, names: string[], toolEvents: Map<string, string>, outcome?: TurnOutcome) {
   return new Updates({
+    alive: () => markAlive(task.id),
     text: (text) => {
       if (outcome) outcome.read = true;
       if (outcome && repeatsAfterCard(text, { ...outcome, earlier: outcome.texts })) return;
@@ -4588,6 +4653,10 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
     setTimeout(() => {
       const child = t.child();
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+      // An agent that ignores SIGTERM (a hung one, the silence watchdog's case) goes for good: else the turn never ends.
+      setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      }, 10_000).unref();
     }, run.sendNow ? 1200 : 5000).unref();
   };
   run.abort.signal.addEventListener('abort', stop, { once: true });
@@ -6685,7 +6754,9 @@ export function stop(taskId: string, by?: ActBy) {
     return;
   }
   // A second Stop: the turn is shutting down already; messages sent after the first Stop still start the next turn.
-  if (isStopped(run)) return;
+  // The silence watchdog's end is no Stop: the person's Stop wins over it, and the turn ends as stopped, not retried.
+  if (isStopped(run) && run.stalled === undefined) return;
+  run.stalled = undefined;
   keepUnread(taskId, [...after, ...takeLeft(run)]);
   // A stopped turn takes no new messages: from now on they go to `late` and start the next turn (settleTurn).
   run.inbox.close();
@@ -7485,6 +7556,8 @@ type RunSnap = {
   jobId?: string;
   /** The session had taken its first step (snapshots from before this field: a turn in the middle of work had). */
   stepped?: boolean;
+  /** The engine's last sign of life before the restart (Run.aliveAt): the silence watchdog goes on from it. */
+  aliveAt?: number;
 } & Pick<Run, 'before' | 'asked' | 'askedIds' | 'prior' | 'fresh' | 'keepFresh' | 'compact' | 'compactOnly'>;
 /** A Codex or agy turn under the relay, for the reattach: Codex's lines the service handled; agy's session, the id of
  *  its prompt request, the next request id, the text not in the chat yet, and its connectors. */
@@ -7509,6 +7582,7 @@ export function snapshotRun(taskId: string, run: Run): RunSnap {
     scheduled: scheduledRuns.has(taskId),
     jobId: runJobs.get(taskId),
     stepped: !!run.stepped,
+    ...(run.aliveAt ? { aliveAt: run.aliveAt } : {}),
     before: run.before,
     asked: run.asked,
     askedIds: run.askedIds,
@@ -7545,6 +7619,7 @@ export function runFromSnap(taskId: string, s: RunSnap): Run {
     compactOnly: s.compactOnly,
     // A Send now after the restart interrupts at once (else it waited for a first step the session took long ago).
     stepped: s.stepped ?? (!s.idle || s.tools.length > 0),
+    ...(s.aliveAt ? { aliveAt: s.aliveAt } : {}),
   };
   for (const [uuid, p] of s.unread ?? []) run.inbox.restore(uuid, p);
   return run;
