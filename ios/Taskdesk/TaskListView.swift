@@ -2078,31 +2078,20 @@ struct TaskRowSkeleton: View {
     }
 }
 
-/// A loading Bot row: the shape of `BotRow` (20pt face, status dot + name, metric line, level · spend, chevron).
+/// A loading Bot row: the shape of `BotRow` (round Bot face and name).
 struct BotRowSkeleton: View {
     let index: Int
     private static let names: [CGFloat] = [0.52, 0.66, 0.44, 0.60]
-    private static let subs: [CGFloat] = [0.78, 0.64, 0.72, 0.56]
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.surfaceStrong).frame(width: 20, height: 20)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(Palette.surfaceStrong).frame(width: 7, height: 7)
-                    GeometryReader { g in
-                        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.surfaceStrong)
-                            .frame(width: g.size.width * Self.names[index % Self.names.count], height: 14)
-                    }
-                    .frame(height: 14)
-                }
-                GeometryReader { g in
-                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.surfaceStrong)
-                        .frame(width: g.size.width * Self.subs[index % Self.subs.count], height: 12)
-                }
-                .frame(height: 12)
-                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.surfaceStrong).frame(width: 112, height: 10)
+        HStack(alignment: .center, spacing: 12) {
+            RoundedRectangle(cornerRadius: ChatIcon.size / 2, style: .continuous).fill(Palette.surfaceStrong)
+                .frame(width: ChatIcon.size, height: ChatIcon.size)
+            GeometryReader { g in
+                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.surfaceStrong)
+                    .frame(width: g.size.width * Self.names[index % Self.names.count], height: 14)
             }
+            .frame(height: 14)
         }
         .padding(.vertical, 2)
         .shimmer()
@@ -2191,18 +2180,15 @@ struct SafariView: UIViewControllerRepresentable {
     func updateUIViewController(_ vc: SFSafariViewController, context: Context) {}
 }
 
-/// One Bot in the list: round Bot face with on-Bot status, name, status line (its metric, else its state), and spend.
+/// One Bot in the list, like the desktop sidebar: round Bot face with on-Bot status and name.
 struct BotRow: View {
     let b: BotStats
     var searchQuery = ""
     var body: some View {
+        let name = b.bot.name.trimmingCharacters(in: .whitespacesAndNewlines)
         HStack(alignment: .center, spacing: 12) {
             BotFaceView(face: b.bot.face, size: ChatIcon.size, state: BotAvatarState.from(bot: b))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(b.bot.name, highlighting: searchQuery).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
-                Text((b.isFixed && b.stuck != nil) ? b.stateText : b.bot.metric?.text ?? b.stateText).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(1)
-                Text(b.isAssistant ? tr("In WhatsApp") : b.isInboxManager ? tr("In your Inbox · {n} waiting", ["n": b.ib?.waiting ?? 0]) : "\(b.levelText) · \(b.spendText)").font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
-            }
+            Text(name.isEmpty ? b.title : name, highlighting: searchQuery).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
