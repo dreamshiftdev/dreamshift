@@ -1496,7 +1496,10 @@ private fun ChatEventItem(
                         jobId.isNullOrEmpty() -> null
                         jobId == "inbox" -> tr("Inbox")
                         jobId == "setup" -> tr("Setup")
-                        else -> task?.workflow?.jobs?.firstOrNull { it.id == jobId }?.prompt?.lineSequence()?.firstOrNull()?.trim()?.take(48)
+                        else -> task?.workflow?.jobs?.firstOrNull { it.id == jobId }?.let { job ->
+                            job.title?.takeIf { it.isNotBlank() }?.let { JobNames.tidy(it) }
+                                ?: JobNames.fromPrompt(job.prompt.orEmpty(), 80).ifEmpty { null }
+                        }
                     }
                 },
                 onOpenSchedule = if (task?.workflow != null && hasBotSheet) onOpenSchedule else null,

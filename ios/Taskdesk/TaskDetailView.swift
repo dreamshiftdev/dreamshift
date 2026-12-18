@@ -446,9 +446,9 @@ struct TaskChat: View {
         if jobId == "inbox" { return tr("Inbox") }
         if jobId == "setup" { return tr("Setup") }
         if let job = task?.workflow?.jobs.first(where: { $0.id == jobId }) {
-            if let title = job.title, !title.isEmpty { return title }
-            let line = (job.prompt ?? "").components(separatedBy: "\n").first?.trimmingCharacters(in: .whitespaces) ?? ""
-            return line.isEmpty ? nil : String(line.prefix(48))
+            if let title = job.title, !title.isEmpty { return JobNames.tidy(title) }
+            let name = JobNames.fromPrompt(job.prompt ?? "", max: 80)
+            return name.isEmpty ? nil : name
         }
         return nil
     }
