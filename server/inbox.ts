@@ -371,6 +371,10 @@ export function upsertThread(person: string | null, body: Record<string, unknown
   // New by id, not by count: a thread at MAX_MESSAGES keeps its length when a message comes in.
   const newOthers = t.messages.some((m) => !known.has(m.id) && !m.fromMe);
   if (newOthers) t.unread = true;
+  if (newOthers && t.snoozeUntil) {
+    t.snoozeUntil = undefined;
+    snoozeSession(t);
+  }
   if (body.state !== undefined) t.state = cleanState(body.state);
   else if (newOthers && (t.state === 'done' || t.state === 'handled')) t.state = 'needs'; // a new message opens it again
   if (body.draft !== undefined) {

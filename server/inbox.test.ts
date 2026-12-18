@@ -191,6 +191,17 @@ test('snoozed threads come back when their time is up', async () => {
   assert.equal(full.snoozeUntil, undefined);
 });
 
+test('a new message from someone else ends a Later', async () => {
+  const src = inbox.readInbox(null).sources[0];
+  const m1 = { id: 'l1', from: 'Ann', at: 1, text: 'Can you look at the outage report?' };
+  const t = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'later1', messages: [m1] }, agentCtx)).body;
+  await api('POST', `/api/inbox/threads/${t.id}`, { snoozeUntil: Date.now() + 20 * 3600_000, unread: false });
+  await api('POST', '/api/inbox/threads', { source: src.id, ext: 'later1', messages: [m1, { id: 'l2', from: 'Ann', at: 2, text: 'Urgent: the site is down again' }] }, agentCtx);
+  const back = inbox.findThread(null, t.id)!;
+  assert.equal(back.snoozeUntil, undefined);
+  assert.equal(back.unread, true);
+});
+
 test('a new message from someone else: no session of its own; the Inbox manager takes it in its next round, on the cheaper model', async () => {
   assert.deepEqual(await draftModel(null), { provider: 'claude', model: 'sonnet' });
   await api('POST', '/api/inbox/auto', { on: true });
