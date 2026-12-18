@@ -50,6 +50,14 @@ async function getJson(fetcher, url, token, init = {}) {
 /** Plain text for the Inbox: entities decoded, at most MAX_TEXT characters. */
 const clip = s => String(s ?? '').replace(/\r/g, '').trim().slice(0, MAX_TEXT)
 
+/** `s` cut to `n` UTF-16 units, never between the two halves of an emoji: the half is invalid UTF-8 and the mail shows
+ *  a broken character (web/imagerefs.ts `clip` is the same rule on the app's side). */
+const cutText = (s, n) => {
+  if (s.length <= n) return s
+  const c = s.charCodeAt(n - 1)
+  return s.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n)
+}
+
 // ---- Gmail ----
 
 /** A text part's body as text, in the charset its Content-Type names: Gmail gives the part's own bytes, so a mail in
@@ -1155,7 +1163,7 @@ export function gmailNew(m) {
   const bcc = recipients(m?.bcc, seen)
   if (!to.length) throw new Error('name who it goes to')
   if (to.length + cc.length + bcc.length > MAX_RECIPIENTS) throw new Error(`at most ${MAX_RECIPIENTS} recipients`)
-  const subject = noBreaks(m?.subject).slice(0, 500)
+  const subject = cutText(noBreaks(m?.subject), 500)
   const body = String(m?.text ?? '')
   const lines = [
     `To: ${to.join(', ')}`,
