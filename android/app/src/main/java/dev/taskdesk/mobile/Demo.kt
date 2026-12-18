@@ -76,6 +76,7 @@ object Demo {
         val issues = mutableListOf<Obj>()
         val issueGroups = mutableListOf<Obj>()
         val issueLabels = mutableListOf<Obj>()
+        val removedIssues = mutableMapOf<String, Obj>()
         /** The next number per issue key prefix (the highest key of the samples, then counted up). */
         val issueSeq = mutableMapOf("I" to 0)
         val groups = mutableListOf<Obj>()
@@ -382,7 +383,7 @@ object Demo {
             url.startsWith("/api/voice") || url.startsWith("/api/dictate") -> throw dev.taskdesk.mobile.api.ApiException(400, tr("Voice is off in the demo."))
             p.getOrNull(1) == "todos" && p.getOrNull(2) == "groups" -> {
                 if (method == "DELETE") { s.groups.removeAll { it["id"] == p.getOrNull(3) }; s.todos.filter { it["group"] == p.getOrNull(3) }.forEach { it["group"] = null }; return OK }
-                val g: Obj = mutableMapOf("id" to "g${++s.n}", "name" to (b["name"] as? String).orEmpty(), "color" to "#9f7aea")
+                val g: Obj = mutableMapOf("id" to "g${++s.n}", "name" to (b["name"] as? String).orEmpty(), "color" to "#9f7aea") // i18n-ignore
                 s.groups.add(g)
                 return encode(g)
             }
@@ -404,6 +405,71 @@ object Demo {
                     "group" to g?.get("id"), "creator" to s.person, "order" to -(s.issues.size.toDouble()), "at" to now, "updatedAt" to now)
                 s.issues.add(0, i)
                 return encode(i)
+            }
+            url == "/api/issues/labels" -> {
+                val n = (b["name"] as? String).orEmpty().replace(Regex("\\s+"), " ").trim().take(30)
+                val was = s.issueLabels.firstOrNull { (it["name"] as? String).equals(b["was"] as? String, true) }
+                val l = s.issueLabels.firstOrNull { (it["name"] as? String).equals(n, true) } ?: was
+                    ?: mutableMapOf<String, Any?>("name" to n, "color" to "#9f7aea").also { s.issueLabels.add(it) } // i18n-ignore
+                if (was != null && was["name"] != n) {
+                    for (i in s.issues) i["labels"] = (i["labels"] as? List<*>).orEmpty().map { if (it == was["name"]) n else it }
+                    if (l === was) was["name"] = n else s.issueLabels.remove(was)
+                }
+                (b["color"] as? String)?.let { l["color"] = it }
+                return encode(l)
+            }
+            url.startsWith("/api/issues/labels/") && method == "DELETE" -> {
+                val name = java.net.URLDecoder.decode(p.getOrNull(3).orEmpty(), "UTF-8")
+                s.issueLabels.removeAll { (it["name"] as? String).equals(name, true) }
+                for (i in s.issues) i["labels"] = (i["labels"] as? List<*>).orEmpty().filterNot { (it as? String).equals(name, true) }
+                return OK
+            }
+            url == "/api/issues/groups" -> {
+                val n = (b["name"] as? String).orEmpty().replace(Regex("\\s+"), " ").trim().take(40)
+                s.issueGroups.firstOrNull { (it["name"] as? String).equals(n, true) }?.let { return encode(it) }
+                val words = n.split(' ')
+                val base = ((b["key"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: if (words.size > 1) words.joinToString("") { it.take(1) }.take(4) else n.take(3)).uppercase()
+                var key = base
+                var m = 2
+                while (s.issueGroups.any { it["key"] == key }) key = "$base${m++}"
+                val g: Obj = mutableMapOf("id" to "ig${++s.n}", "name" to n, "color" to ((b["color"] as? String) ?: "#9f7aea"), "key" to key, "owner" to s.person, "shared" to (b["shared"] != false)) // i18n-ignore
+                s.issueGroups.add(g)
+                return encode(g)
+            }
+            url.startsWith("/api/issues/groups/") && method == "POST" -> {
+                val g = s.issueGroups.firstOrNull { it["id"] == p.getOrNull(3) } ?: throw dev.taskdesk.mobile.api.ApiException(404, tr("Not in the demo"))
+                if ("name" in b) {
+                    val n = (b["name"] as? String).orEmpty().replace(Regex("\\s+"), " ").trim().take(40)
+                    if (n.isNotEmpty() && s.issueGroups.none { it !== g && (it["name"] as? String).equals(n, true) }) g["name"] = n
+                }
+                (b["color"] as? String)?.let { g["color"] = it }
+                (b["shared"] as? Boolean)?.let { g["shared"] = it }
+                (b["key"] as? String)?.trim()?.uppercase()?.takeIf { it.isNotEmpty() && it != g["key"] && s.issueGroups.none { x -> x["key"] == it } }?.let { k ->
+                    s.issues.filter { it["group"] == g["id"] }.forEach { i ->
+                        (i["key"] as? String)?.substringAfterLast('-')?.let { num -> i["key"] = "$k-$num" }
+                    }
+                    g["key"] = k
+                }
+                return encode(g)
+            }
+            url.startsWith("/api/issues/groups/") && method == "DELETE" -> {
+                s.issueGroups.removeAll { it["id"] == p.getOrNull(3) }
+                s.issues.filter { it["group"] == p.getOrNull(3) }.forEach { it["group"] = null }
+                return OK
+            }
+            url == "/api/issues/restore" -> {
+                val i = ((b["issue"] as? Map<*, *>)?.get("id") as? String)?.let { s.removedIssues.remove(it) } ?: throw dev.taskdesk.mobile.api.ApiException(404, tr("No such issue."))
+                if (s.issueGroups.none { it["id"] == i["group"] }) i["group"] = null
+                s.issues.add(i)
+                return encode(i)
+            }
+            url.startsWith("/api/issues/") && method == "DELETE" -> {
+                val id = url.removePrefix("/api/issues/")
+                val i = s.issues.firstOrNull { it["id"] == id || it["key"] == id } ?: throw dev.taskdesk.mobile.api.ApiException(404, tr("No such issue."))
+                s.issues.remove(i)
+                s.removedIssues[i["id"] as String] = i
+                return OK
             }
             p.getOrNull(1) == "issues" && p.size == 3 -> {
                 val i = s.issues.firstOrNull { it["id"] == p[2] || it["key"] == p[2] } ?: throw dev.taskdesk.mobile.api.ApiException(404, tr("No such issue."))

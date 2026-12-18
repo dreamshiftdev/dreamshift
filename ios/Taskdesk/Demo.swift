@@ -42,6 +42,7 @@ enum Demo {
         var issues: [Obj] = []
         var issueGroups: [Obj] = []
         var issueLabels: [Obj] = []
+        var removedIssues: [String: Obj] = [:]
         var groups: [Obj] = []
         var me: Obj = ["person": "demo", "name": "Alice", "multiplayer": false, "workingChip": false, "voice": false, "chatSteps": "fold",
                        "caps": ["vault": true, "logins": false, "bots": false]]
@@ -401,6 +402,98 @@ enum Demo {
         }
         // Issues: a new one goes into the backlog (or to the person); changes merge in, "title" is the text.
         if p.count >= 2, p[1] == "issues" {
+            if p.count == 3, p[2] == "labels", method == "POST" {
+                let raw = (b["name"] as? String ?? "").replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+                let n = String(raw.prefix(30))
+                let wasName = (b["was"] as? String)?.lowercased()
+                let wasIdx = wasName.flatMap { w in s.issueLabels.firstIndex { ($0["name"] as? String)?.lowercased() == w } }
+                let sameIdx = s.issueLabels.firstIndex { ($0["name"] as? String)?.lowercased() == n.lowercased() }
+                let targetIdx: Int
+                if let si = sameIdx { targetIdx = si }
+                else if let wi = wasIdx { targetIdx = wi }
+                else {
+                    s.issueLabels.append(["name": n, "color": "#9f7aea"]) // i18n-ignore
+                    targetIdx = s.issueLabels.count - 1
+                }
+                if let wi = wasIdx, let old = s.issueLabels[wi]["name"] as? String, old != n {
+                    for idx in s.issues.indices {
+                        if let labels = s.issues[idx]["labels"] as? [String] {
+                            s.issues[idx]["labels"] = labels.map { $0 == old ? n : $0 }
+                        }
+                    }
+                    if targetIdx == wi {
+                        s.issueLabels[wi]["name"] = n
+                    } else {
+                        s.issueLabels.remove(at: wi)
+                    }
+                }
+                let idx = s.issueLabels.firstIndex { ($0["name"] as? String)?.lowercased() == n.lowercased() } ?? targetIdx
+                if let c = b["color"] as? String { s.issueLabels[idx]["color"] = c }
+                return encode(s.issueLabels[idx])
+            }
+            if p.count == 4, p[2] == "labels", method == "DELETE" {
+                let name = (p[3].removingPercentEncoding ?? p[3]).lowercased()
+                s.issueLabels.removeAll { ($0["name"] as? String)?.lowercased() == name }
+                for idx in s.issues.indices {
+                    if let labels = s.issues[idx]["labels"] as? [String] {
+                        s.issues[idx]["labels"] = labels.filter { $0.lowercased() != name }
+                    }
+                }
+                return ok
+            }
+            if p.count == 3, p[2] == "groups", method == "POST" {
+                let raw = (b["name"] as? String ?? "").replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+                let n = String(raw.prefix(40))
+                if let existing = s.issueGroups.first(where: { ($0["name"] as? String)?.lowercased() == n.lowercased() }) { return encode(existing) }
+                let words = n.split(separator: " ")
+                let customKey = (b["key"] as? String)?.trimmingCharacters(in: .whitespaces)
+                let base = (customKey?.isEmpty == false ? customKey! : (words.count > 1 ? String(words.compactMap { $0.first }.prefix(4)) : String(n.prefix(3)))).uppercased()
+                var key = base
+                var m = 2
+                while s.issueGroups.contains(where: { $0["key"] as? String == key }) { key = "\(base)\(m)"; m += 1 }
+                s.n += 1
+                let g: Obj = ["id": "ig\(s.n)", "name": n, "color": (b["color"] as? String) ?? "#9f7aea", "key": key, "owner": "demo", "shared": (b["shared"] as? Bool) ?? true] // i18n-ignore
+                s.issueGroups.append(g)
+                return encode(g)
+            }
+            if p.count == 4, p[2] == "groups", method == "POST" {
+                guard let gi = s.issueGroups.firstIndex(where: { $0["id"] as? String == p[3] }) else { throw Failure(code: 404, message: tr("Not in the demo")) }
+                if b["name"] != nil {
+                    let raw = (b["name"] as? String ?? "").replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+                    let n = String(raw.prefix(40))
+                    if !n.isEmpty, !s.issueGroups.enumerated().contains(where: { $0.offset != gi && ($0.element["name"] as? String)?.lowercased() == n.lowercased() }) {
+                        s.issueGroups[gi]["name"] = n
+                    }
+                }
+                if let c = b["color"] as? String { s.issueGroups[gi]["color"] = c }
+                if let sh = b["shared"] as? Bool { s.issueGroups[gi]["shared"] = sh }
+                if let rawK = b["key"] as? String {
+                    let k = rawK.trimmingCharacters(in: .whitespaces).uppercased()
+                    if !k.isEmpty, k != s.issueGroups[gi]["key"] as? String, !s.issueGroups.contains(where: { $0["key"] as? String == k }) {
+                        let gid = s.issueGroups[gi]["id"] as? String
+                        for idx in s.issues.indices where s.issues[idx]["group"] as? String == gid {
+                            if let oldKey = s.issues[idx]["key"] as? String, let num = oldKey.split(separator: "-").last {
+                                s.issues[idx]["key"] = "\(k)-\(num)"
+                            }
+                        }
+                        s.issueGroups[gi]["key"] = k
+                    }
+                }
+                return encode(s.issueGroups[gi])
+            }
+            if p.count == 4, p[2] == "groups", method == "DELETE" {
+                s.issueGroups.removeAll { $0["id"] as? String == p[3] }
+                for idx in s.issues.indices where s.issues[idx]["group"] as? String == p[3] { s.issues[idx]["group"] = NSNull() }
+                return ok
+            }
+            if p.count == 3, p[2] == "restore", method == "POST" {
+                let id = ((b["issue"] as? Obj)?["id"] as? String) ?? (b["id"] as? String)
+                guard let id, var i = s.removedIssues.removeValue(forKey: id) else { throw Failure(code: 404, message: tr("No such issue.")) }
+                if let gid = i["group"] as? String, !s.issueGroups.contains(where: { $0["id"] as? String == gid }) { i["group"] = NSNull() }
+                i["updatedAt"] = now
+                s.issues.append(i)
+                return encode(i)
+            }
             var f = b
             if let t = f.removeValue(forKey: "title") { f["text"] = t }
             f["tidy"] = nil
@@ -414,6 +507,11 @@ enum Demo {
                 return encode(i)
             }
             guard let i = s.issues.firstIndex(where: { $0["key"] as? String == p[2] || $0["id"] as? String == p[2] }) else { throw Failure(code: 404, message: tr("No such issue.")) }
+            if method == "DELETE" {
+                let removed = s.issues.remove(at: i)
+                if let id = removed["id"] as? String { s.removedIssues[id] = removed }
+                return ok
+            }
             if f["status"] as? String == "done" { f["doneAt"] = now }
             f["updatedAt"] = now
             s.issues[i].merge(f) { _, x in x }
