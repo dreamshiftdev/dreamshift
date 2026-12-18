@@ -8829,11 +8829,21 @@ export function botAiLimitReached(t: Pick<Task, 'id' | 'owner' | 'bot'>, now = D
   const tz = personZone(t.owner);
   const fam = familyOf(t.id, listTasks());
   if (limit.mode === 'subscription') {
-    const start = weekStart(now, tz);
-    const planPct: Partial<Record<string, number>> = { ...cachedProviderSubPcts(t.owner, now) };
+    const monday = weekStart(now, tz);
+    const planPct: Partial<Record<string, number>> = {};
+    const since: Partial<Record<string, number>> = {};
+    for (const [k, v] of Object.entries(cachedProviderSubPcts(t.owner, now))) {
+      if (!v) continue;
+      planPct[k] = v.pct;
+      if (v.since !== null) since[k] = v.since;
+    }
     const claude = cachedClaudeSubPct(t.owner, now);
-    if (claude !== null) planPct.claude = claude;
-    return subscriptionPctOf(fam, loadLedgerRows(start, now), { owner: t.owner, planPct }) >= limit.pct;
+    if (claude !== null) {
+      planPct.claude = claude.pct;
+      if (claude.since !== null) since.claude = claude.since;
+    }
+    const readFrom = Math.min(monday, ...Object.values(since).filter((s): s is number => s !== undefined));
+    return subscriptionPctOf(fam, loadLedgerRows(readFrom, now), { owner: t.owner, planPct, since, defaultSince: monday }) >= limit.pct;
   }
   const start = monthStart(now, tz);
   return paidSpentOf(fam, loadRows(start, now)) >= limit.usd;

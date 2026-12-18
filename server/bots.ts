@@ -64,7 +64,12 @@ type Use = { cost: number; tok: number };
  *  (`subscriptionPctFrom`). Walking every row for every Bot made the Bots list take seconds. */
 export type SubLedger = { owner: Map<string, Use>; byTask: Map<string, Map<string, Use>> };
 
-export function subLedgerOf(rows: LedgerRow[], owner?: string | null): SubLedger {
+export function subLedgerOf(
+  rows: LedgerRow[],
+  owner?: string | null,
+  since?: Partial<Record<string, number>>,
+  defaultSince = 0,
+): SubLedger {
   const sl: SubLedger = { owner: new Map(), byTask: new Map() };
   const add = (m: Map<string, Use>, k: string, cost: number, tok: number) => {
     const u = m.get(k) ?? (m.set(k, { cost: 0, tok: 0 }), m.get(k)!);
@@ -85,6 +90,7 @@ export function subLedgerOf(rows: LedgerRow[], owner?: string | null): SubLedger
       cost = costOf(r);
       tok = tokensOfRow(r);
     }
+    if (r.t < (since?.[key] ?? defaultSince)) continue;
     add(sl.owner, key, cost, tok);
     if (r.task) add(sl.byTask.get(r.task) ?? (sl.byTask.set(r.task, new Map()), sl.byTask.get(r.task)!), key, cost, tok);
   }
@@ -125,9 +131,9 @@ export function subscriptionPctFrom(ids: Set<string>, sl: SubLedger, planPct?: P
 export function subscriptionPctOf(
   ids: Set<string>,
   rows: LedgerRow[],
-  opts?: { owner?: string | null; planPct?: Partial<Record<string, number>> },
+  opts?: { owner?: string | null; planPct?: Partial<Record<string, number>>; since?: Partial<Record<string, number>>; defaultSince?: number },
 ): number {
-  return subscriptionPctFrom(ids, subLedgerOf(rows, opts?.owner), opts?.planPct);
+  return subscriptionPctFrom(ids, subLedgerOf(rows, opts?.owner, opts?.since, opts?.defaultSince), opts?.planPct);
 }
 
 /** What the Bot may do without asking (everything above it becomes a card). */

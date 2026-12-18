@@ -1760,32 +1760,42 @@ export function reloginNow(ctx: Ctx, key: string): string {
   if (!mayManage(a, p, 'token')) throw new Forbidden('Only its owner or an admin can sign this account in again.');
   throw new Error('Sign in again directly from Settings › AI providers.');
 }
-/** Index of the active cached subscription weekly % (fallback 5h %) for a person's Claude subscription accounts; null when none cached. */
-export function cachedClaudeSubPct(person?: string | null, now = Date.now()): number | null {
-  const pcts: number[] = [];
+const FIVE_HOURS_MS = 5 * 3_600_000;
+const SEVEN_DAYS_MS = 7 * 24 * 3_600_000;
+
+/** Active cached subscription weekly % (fallback 5h %) and window start for a person's Claude accounts; null when none cached. */
+export function cachedClaudeSubPct(person?: string | null, now = Date.now()): { pct: number; since: number | null } | null {
+  const items: { pct: number; since: number | null }[] = [];
   const pick = (u: { sevenDay?: { pct: number; resetsAt: number | null } | null; fiveHour?: { pct: number; resetsAt: number | null } | null } | null | undefined) => {
     if (!u) return null;
-    const w = u.sevenDay && (u.sevenDay.resetsAt === null || u.sevenDay.resetsAt > now)
-      ? u.sevenDay
+    const [w, span] = u.sevenDay && (u.sevenDay.resetsAt === null || u.sevenDay.resetsAt > now)
+      ? [u.sevenDay, SEVEN_DAYS_MS] as const
       : u.fiveHour && (u.fiveHour.resetsAt === null || u.fiveHour.resetsAt > now)
-        ? u.fiveHour
-        : null;
-    return w && Number.isFinite(w.pct) ? Math.max(0, Math.min(100, w.pct)) : null;
+        ? [u.fiveHour, FIVE_HOURS_MS] as const
+        : [null, 0] as const;
+    if (!w || !Number.isFinite(w.pct)) return null;
+    const since = typeof w.resetsAt === 'number' && Number.isFinite(w.resetsAt) ? w.resetsAt - span : null;
+    return { pct: Math.max(0, Math.min(100, w.pct)), since };
   };
   if (mp()) {
     const r = registry();
     const list = person ? r.accounts.filter((a) => !a.rejected && mayUse(a, person)) : r.accounts.filter((a) => !a.rejected);
     for (const a of list) {
       const p = pick(a.usage);
-      if (p !== null) pcts.push(p);
+      if (p !== null) items.push(p);
     }
   } else {
     const cache = loadCache();
     for (const u of Object.values(cache)) {
       const p = pick(u);
-      if (p !== null) pcts.push(p);
+      if (p !== null) items.push(p);
     }
   }
-  return pcts.length ? pcts.reduce((a, b) => a + b, 0) / pcts.length : null;
+  if (!items.length) return null;
+  const sinces = items.map((x) => x.since).filter((s): s is number => s !== null);
+  return {
+    pct: items.reduce((a, b) => a + b.pct, 0) / items.length,
+    since: sinces.length ? Math.min(...sinces) : null,
+  };
 }
 
