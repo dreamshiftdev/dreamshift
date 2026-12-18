@@ -162,6 +162,8 @@ test('CSV: separators, quotes, the columns of Jira, Asana and Trello, dates and 
   // One column: no separator in the header, so a comma or semicolon in a title is part of it.
   assert.deepEqual(parseCsv('Title\nBuy milk, eggs and bread\nCall Anna; ask about Friday\n"Quoted, too"\n'), [['Title'], ['Buy milk, eggs and bread'], ['Call Anna; ask about Friday'], ['Quoted, too']]);
   assert.deepEqual(fromCsv(parseCsv('Title\nBuy milk, eggs and bread\n'), 'shopping.csv').items.map((i) => i.text), ['Buy milk, eggs and bread']);
+  const leadingBlankLines = parseCsv('\uFEFF \r\n\r\nTitle;Description\r\nBuy milk, eggs and bread;For Friday\r\n');
+  assert.deepEqual(fromCsv(leadingBlankLines, 'shopping.csv').items.map((i) => i.text), ['Buy milk, eggs and bread'], 'leading blank lines do not hide the CSV header');
   assert.deepEqual(['2026-12-16', '16/Dec/26 10:00 AM', '12/16/2026', '16.12.2026', 'Dec 16, 2026', 'soon'].map((d) => csvDate(d)), ['2026-12-16', '2026-12-16', '2026-12-16', '2026-12-16', '2026-12-16', null]);
   // Day first (UK, Europe, India): a column decides it by a first number over 12, as a spreadsheet does.
   assert.equal(csvDate('16/12/2026', true), '2026-12-16');

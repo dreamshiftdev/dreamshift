@@ -313,7 +313,8 @@ export async function importGithub(personId: string | null, repos: string[]): Pr
 /** RFC 4180 rows; the separator is the one of , ; or tab the header line has most of. A header with none of them is a
  * list of one column: each line is one cell, so a title with a comma ("Buy milk, eggs and bread") stays whole. */
 export function parseCsv(text: string): string[][] {
-  const t = text.replace(/^﻿/, '');
+  // Blank lines are ignored by the parser; skip them when finding the header, too.
+  const t = text.replace(/^﻿?(?:[^\S\r\n]*(?:\r\n|\r|\n))*/, '');
   // The header line without its quoted names, so "Due date, local" in a ;-file is no comma separator.
   const head = t.slice(0, t.search(/\r?\n/) >>> 0 || t.length).replace(/"(?:[^"]|"")*"/g, '');
   const [best, parts] = [',', ';', '\t'].map((s) => [s, head.split(s).length] as const).sort((a, b) => b[1] - a[1])[0];
