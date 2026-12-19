@@ -85,6 +85,8 @@ object InterfaceActions {
         "chat.browser",
         "chat.report-bug",
         "chat.linear",
+        "chat.setup-checklist",
+        "chat.setup-checklist-hide",
         "side.new",
         "side.switch",
         "side.archive",

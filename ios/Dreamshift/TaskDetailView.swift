@@ -162,7 +162,7 @@ struct TaskChat: View {
     /// A Bot's page (BotSheet.swift): a tap on its stat tiles.
     @State private var showBot = false
     /// The setup session's chat: the checklist's open items (nil for every other chat), and its sheet.
-    @State private var setupOpen: Int?
+    @State private var setupOpen: SetupProgress?
     @State private var showSetup = false
     @State private var deleting: TaskItem?
     @State private var rewindTarget: ChatRewindTarget?
@@ -789,9 +789,16 @@ struct TaskChat: View {
                 }
             }
             // The setup session (docs/phone-setup.md): its checklist as a sheet.
-            if let n = setupOpen {
+            // A ring and "3/13", like the web's top bar button; the label says how many are open.
+            if let p = setupOpen {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showSetup = true } label: { Text(n > 0 ? tr("Setup · {n} open", ["n": n]) : tr("Setup")) }
+                    Button { showSetup = true } label: {
+                        HStack(spacing: 6) {
+                            SetupRing(done: p.done, total: p.total)
+                            Text("\(p.done)/\(p.total)").monospacedDigit()
+                        }
+                    }
+                    .accessibilityLabel(p.open > 0 ? tr("Setup · {n} open", ["n": p.open]) : tr("Setup"))
                 }
             }
             // The ⋯ menu is the system's own overflow (secondaryAction), not a Menu of ours: where the bar has no room
@@ -1211,7 +1218,7 @@ struct TaskChat: View {
             }.environmentObject(store)
         }
         .sheet(isPresented: $showBot) { BotSheet(taskId: taskId).environmentObject(store) }
-        .sheet(isPresented: $showSetup, onDismiss: { Task { setupOpen = await SetupChecklist.openCount(store.api, taskId: taskId) } }) {
+        .sheet(isPresented: $showSetup, onDismiss: { Task { setupOpen = await SetupChecklist.progress(store.api, taskId: taskId) } }) {
             if let api = store.api { SetupChecklistSheet(api: api) }
         }
         .sheet(isPresented: $showLinearSheet) { LinearIssuesSheet(issues: linearIssues) }
@@ -1225,7 +1232,7 @@ struct TaskChat: View {
         }
         .task(id: taskId) {
             linearIssues = []
-            setupOpen = await SetupChecklist.openCount(store.api, taskId: taskId)
+            setupOpen = await SetupChecklist.progress(store.api, taskId: taskId)
         }
         .task(id: "\(taskId):\(events.count)") {
             guard let api = store.api else { return }

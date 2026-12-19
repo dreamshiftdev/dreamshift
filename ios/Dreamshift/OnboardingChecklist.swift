@@ -38,9 +38,44 @@ extension API {
 /// The setup session's chat (TaskDetailView): the open items of the checklist, nil when this chat is not the setup
 /// session (or the server has no checklist for the phone).
 enum SetupChecklist {
-    @MainActor static func openCount(_ api: API?, taskId: String) async -> Int? {
+    /// How far the setup is, for the top bar's Setup button (a ring and "3/13", like the web's SetupButton).
+    @MainActor static func progress(_ api: API?, taskId: String) async -> SetupProgress? {
         guard let api, !api.pairing.isDemo, let page = try? await api.setupItems(), page.setupTask == taskId else { return nil }
-        return page.open
+        return page.progress
+    }
+}
+
+/// Done of all items, counted as the web does (web/setupItems.ts `progress`): not-applicable and turned-down items left out.
+struct SetupProgress: Equatable {
+    var done: Int
+    var total: Int
+    var open: Int
+}
+
+extension SetupItemsPage {
+    var progress: SetupProgress {
+        let counted = items.filter { $0.state != "na" && $0.state != "declined" }
+        return SetupProgress(done: counted.filter { $0.state == "done" }.count, total: counted.count, open: counted.filter(\.isOpen).count)
+    }
+}
+
+/// The setup's progress as a small ring (the setup chat's top bar button; web `SetupRing`).
+struct SetupRing: View {
+    let done: Int
+    let total: Int
+    var size: CGFloat = 16
+
+    var body: some View {
+        let part = total > 0 ? min(1, CGFloat(done) / CGFloat(total)) : 0
+        ZStack {
+            Circle().stroke(Palette.line, lineWidth: 2.5)
+            Circle().trim(from: 0, to: part)
+                .stroke(Palette.live, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: size - 2, height: size - 2)
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 

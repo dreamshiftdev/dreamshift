@@ -73,6 +73,8 @@ class PhoneSetupTest {
         assertTrue(Checklist.open("running"))
         assertFalse(Checklist.open("done"))
         assertTrue(Checklist.muted("declined"))
+        // The top bar's ring and "3/13" count as the web does: not-applicable and turned-down items left out.
+        assertEquals(1 to 3, Checklist.progress(listOf("done", "todo", "skipped", "declined", "na")))
         assertTrue(Checklist.muted("skipped"))
         assertFalse(Checklist.muted("todo"))
         assertFalse(Checklist.shown("na"))

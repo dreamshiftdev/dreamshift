@@ -820,6 +820,14 @@ export function App() {
   const setTour = useCallback((v: boolean) => (v ? go({ page: "welcome" }) : closePage("welcome")), [go, closePage]);
   // The setup checklist: on the right of the setup chat (SetupRail); the sidebar entry, ⇧S and ⌘K open the session.
   const [setupList] = useSetupChecklist(60_000);
+  // Its X (and ⇧S in the setup chat) hides it; the chat's top bar then has a "Setup 3/13" button that brings it back.
+  // Remembered on this device. On a phone-width window the checklist is a sheet the same button opens.
+  const [setupRailHidden, setSetupRailHiddenState] = useState(() => store.get("setup-rail-hidden") === "1");
+  const setSetupRailHidden = useCallback((v: boolean) => {
+    setSetupRailHiddenState(v);
+    store.set("setup-rail-hidden", v ? "1" : "0");
+  }, []);
+  const [setupSheet, setSetupSheet] = useState(false);
   // The sidebar's one "Set up" item (AppsBox.tsx): hidden for good once the person closes it (their settings), and
   // 14 days after the first start (`setupBoxShown`); ⌘K "Show Set up in the sidebar" brings it back.
   const [appsClosed, setAppsClosed] = useState(true);
@@ -5050,6 +5058,17 @@ export function App() {
     }
     setLauncher(false);
   }, [changePanel, panelDefault]);
+  // The setup chat's checklist on screen or not (the X, the top bar's Setup button, ⇧S and ⌘K): a column beside the
+  // chat, or a sheet on a phone-width window. Showing the column closes the side panel, which takes the same place.
+  const setupListOn = setupTaskOpen && (phone ? setupSheet : !setupRailHidden && !panelOpen && !besideSettings);
+  const showSetupList = () => {
+    if (phone) return setSetupSheet(true);
+    setSetupRailHidden(false);
+    if (panelOpenRef.current) hideTaskPanel();
+    if (besideSettings) setSettings(null);
+  };
+  const hideSetupList = () => (phone ? setSetupSheet(false) : setSetupRailHidden(true));
+  const toggleSetupList = () => (setupListOn ? hideSetupList() : showSetupList());
   /** + (and ⌘K): the launcher. A closed panel opens first, with its tabs or, without any, the launcher in its middle. */
   const openLauncher = useCallback(() => {
     const t = openTaskRef.current;
@@ -6461,9 +6480,17 @@ export function App() {
         id: "setup",
         label: tr("Setup chat"),
         group: "Dreamshift",
-        keys: "⇧ S",
+        keys: setupTaskOpen ? undefined : "⇧ S",
         hint: undefined,
         run: () => openSetupTask(),
+      },
+      {
+        id: "setup-checklist",
+        label: setupListOn ? tr("Hide setup checklist") : tr("Show setup checklist"),
+        group: "Dreamshift",
+        keys: "⇧ S",
+        when: setupTaskOpen,
+        run: () => toggleSetupList(),
       },
       {
         id: "bots",
@@ -6600,6 +6627,8 @@ export function App() {
     // Groups stay English above (they order the list); the palette shows them in the person's language.
     return c.filter((x) => x.when !== false).map((x) => ({ ...x, group: tr(x.group) }));
   }, [
+    setupTaskOpen,
+    setupListOn,
     switchNote?.computer.mac,
     switchNote?.computer.host,
     openSwitch,
@@ -7127,7 +7156,8 @@ export function App() {
       else if (sk === "I" && has("iphone", caps)) act(() => setPairOpen(true));
       else if (sk === "Q") act(() => void openReport({ task: task?.id ?? null }));
       else if (sk === "H" && waOn) act(() => setSettings("whatsapp"));
-      else if (sk === "S") act(() => openSetupTask());
+      // ⇧S opens the setup chat; inside it, it shows or hides its checklist.
+      else if (sk === "S") act(() => (setupTaskOpen ? toggleSetupList() : openSetupTask()));
       else if (sk === "N" && botsShown) act(() => setHire({}));
       else if (sk === "G" && botsShown && task?.bot && !botsBoard) act(() => setBotEdit(task.id));
       else if (sk === "E" && task?.bot && !task.channel) act(() => openWork("backlog", true));
@@ -8219,8 +8249,13 @@ export function App() {
   const panelHere = pageView || (phone && !phoneChat && !creating) ? null : panelOpen;
   panelTabsRef.current = panelHere === "tabs";
   const panelFullHere = panelFull && panelHere === "tabs";
-  // The setup chat's checklist takes the right column while the panel shows nothing.
-  const railHere = !panelHere && !besideSettings && setupTaskOpen && !creating && !pageView;
+  // The setup chat's checklist takes the right column while the panel shows nothing (and the person did not hide it);
+  // on a phone-width window it is a sheet over the chat, opened from the top bar's Setup button.
+  const railHere = !panelHere && !besideSettings && setupTaskOpen && !creating && !pageView && !phone && !setupRailHidden;
+  const railSheet = phone && phoneChat && setupSheet && setupTaskOpen && !creating && !pageView;
+  // The top bar's Setup button: in the setup chat whenever its checklist is not on screen.
+  const setupButton = setupTaskOpen && !creating && !pageView && !railHere && !railSheet;
+  const setupCount = progress(setupList?.items ?? []);
   // Details beside the chat: only while the side panel shows nothing (either one of the two).
   const detailsHere = detailsShown && !panelHere && !besideSettings && !todosShown && !pageView;
   // The open chat (Chat is a memo component): it draws again only when its own task, its events or one of the values
@@ -8264,6 +8299,7 @@ export function App() {
     onExport: () => void exportMarkdown(task!),
     onTogglePanel: togglePanel,
     onToggleSidePanel: toggleSidePanel,
+    onShowSetup: setupButton ? showSetupList : undefined,
     onServerBrowser: server ? () => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }) : undefined,
     onSwitchAccount: () => setAccounts(true),
     onMoveTask: task && placesShown && !task.incognito && canDo(task, "place") ? () => setPlacesOpen(true) : undefined,
@@ -8356,6 +8392,8 @@ export function App() {
         composing={phone}
         shellInPanel={devOn}
         sidePanelOpen={!!panelOpen}
+        setupDone={setupButton ? setupCount.done : undefined}
+        setupTotal={setupButton ? setupCount.total : undefined}
         top={chatTop}
         parent={chatParent}
         {...chatOn}
@@ -9550,8 +9588,10 @@ export function App() {
           } : undefined}
         />
       )}
-      {railHere && <SetupRail
+      {(railHere || railSheet) && <SetupRail
           flash={flash}
+          sheet={railSheet}
+          onHide={hideSetupList}
           onTerminal={(what, star) => {
             if (what === "github") void startTerm(tr("GitHub: sign in"), () => api.githubLogin(star), true);
           }}

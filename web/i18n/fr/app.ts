@@ -394,6 +394,7 @@ export const FR_APP: Record<string, string> = {
   "Send ticked options": "Envoyer les options cochées",
   "Tick with ⇧1–⇧9": "Cocher avec ⇧1–⇧9",
   "Setup chat": "Discussion de configuration",
+  "Setup chat (in it: show or hide the checklist)": "Discussion de configuration (dedans : afficher ou masquer la liste)",
   "All Bots": "Tous les Bots",
   "Bot settings": "Paramètres du Bot",
   "Bot work: add work": "Travail du Bot : ajouter du travail",
