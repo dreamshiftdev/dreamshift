@@ -45,6 +45,10 @@ test('company: set, kept on other changes, cleared with ""', () => {
   if ('error' in d) throw new Error(d.error);
   assert.equal(d.company, undefined);
   assert.ok('error' in bots.botFrom({ company: 7 }, c, 'abcdef12'));
+  // Cut at 40: a whole emoji, never half of one.
+  const long = bots.botFrom({ name: 'Long', job: 'j', company: `${'c'.repeat(39)}📅tail` }, null, 'abcdef13');
+  if ('error' in long) throw new Error(long.error);
+  assert.equal(long.company, 'c'.repeat(39));
 });
 
 test('unit: a team path of up to 3 levels, kept on other changes, cleared with ""', () => {
@@ -58,6 +62,8 @@ test('unit: a team path of up to 3 levels, kept on other changes, cleared with "
   if ('error' in d) throw new Error(d.error);
   assert.equal(d.unit, undefined);
   assert.ok('error' in bots.botFrom({ unit: 7 }, c, 'abcdef12'));
+  // Each level is cut at 30: a whole emoji, never half of one.
+  assert.equal(bots.unitOf(`${'u'.repeat(29)}📅tail / Platform`), `${'u'.repeat(29)} / Platform`);
 });
 
 test('botNote: a Bot with a unit knows its team and the other Bots on it', () => {
