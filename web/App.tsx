@@ -654,7 +654,7 @@ export function App() {
   useEffect(() => saveWaiting(waiting), [waiting]);
   // A start whose answer got lost but that did start shows in the list: its draft waits no more (#2973).
   useEffect(() => setWaiting((list) => notStarted(list, (id) => serverTasks.some((t) => t.id === id))), [serverTasks]);
-  // Starts not through yet (their project and schedule): a reload now puts the draft back under New task, not under a task that
+  // Starts still sending or recovering (their project and schedule): a reload now puts the draft back under New task, not under a task that
   // may never exist (keepDraft, #2976).
   const starting = useRef(new Map<string, PendingStart>());
   const takeDraft = useCallback((draft: Draft) => {
@@ -2076,13 +2076,17 @@ export function App() {
       setSelected(t.id);
       noteSent();
       starting.current.set(t.id, { project, folder, files, repeat });
+      const reopen = () => {
+        setSelected((s) => (s === t.id ? null : s));
+        setCreating(true);
+      };
       // `id`: the start may have gone through (its answer got lost): Start again sends the same id (#2973).
       // With its uploaded files (#2970): the text's "[image #n]" keeps its file.
       const bringBack = async (error?: string, pickedFolder?: string, id?: string) => {
         const back = text ? await (files?.settled ?? Promise.resolve([])).catch(() => []) : [];
         if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, ...(back.length ? { files: back } : {}), ...(repeat ? { repeat } : {}), error, ...(id ? { id } : {}) }]);
         else if (error) flash(error); // Voice only: there are no words to recover.
-        setCreating(true);
+        reopen();
       };
       // Z: the agent stops, the task goes, and its text comes back into New task (Tim, 07.12.2026).
       let made: Promise<unknown> = Promise.resolve();
@@ -2096,16 +2100,14 @@ export function App() {
         if (text.trim()) await bringBack();
       });
       made = sendNow(t.id, text, "continue", undefined, () => addNow(t, create), voice);
-      made.then(
-        () => starting.current.delete(t.id),
-        async (e: Error) => {
-          starting.current.delete(t.id);
+      void made
+        .catch(async (e: Error) => {
           // Failed: the task goes, the draft comes back in the composer with the error (no "Not sent" bubble left behind).
           if (e instanceof KeptUnsent) {
             forgetUnsent(t.id);
             if (voice) {
               setNewVoiceOutbox((l) => [...l, { task: t, text, create, voice, project, projectId, folder, files }]);
-              setCreating(true);
+              reopen();
               return;
             }
             return bringBack(e.message, folder, t.id);
@@ -2118,8 +2120,8 @@ export function App() {
             return;
           }
           return bringBack(e.message, folder);
-        },
-      );
+        })
+        .finally(() => starting.current.delete(t.id));
       return made;
     },
     [sendNow, addNow, forgetUnsent, flash],
@@ -3318,6 +3320,7 @@ export function App() {
   useEffect(() => {
     if (!loaded || !selected || inboxThread || fullLoaded.current.has(selected) || pendingTasks.has(selected)) return;
     const have = tasksAll.find((t) => t.id === selected);
+    if (!have && starting.current.has(selected)) return;
     if (have && "commands" in have) return;
     fullLoaded.current.add(selected);
     api
@@ -3750,6 +3753,7 @@ export function App() {
     : list, [folderSort, sidebarRows, list]);
   // Right-hand columns of the rows line up even when some project groups are collapsed.
   const anyTimerRow = visibleRows.some((t) => !!(t.busy && t.turnStartedAt && !t.placeWait));
+  const selectedStarting = !!selected && starting.current.has(selected);
 
   useEffect(() => {
     if (!loaded) return; // keep the saved selection until the tasks are there
@@ -3758,10 +3762,12 @@ export function App() {
       lastIndex.current = i;
       return;
     }
+    // Keep the selection through start recovery, and leave the restored composer without a selected chat.
+    if (selectedStarting || (creating && !selected)) return;
     if (selected && tasksAll.some((t) => t.id === selected)) return;
     const next = visibleRows[Math.min(lastIndex.current, visibleRows.length - 1)];
     setSelected(next?.id ?? null);
-  }, [visibleRows, selected, rowSel, tasksAll, loaded]);
+  }, [visibleRows, selected, rowSel, tasksAll, loaded, selectedStarting, creating]);
 
   // Keep the selected row in view: after a reload (it may be far down the list) and when j/k or the arrow keys
   // move the selection past the visible part of the list (in the main list or an open bottom drawer).
@@ -9345,7 +9351,7 @@ export function App() {
                 </Button>
               </header>
             )}
-            {!loaded ? <ChatSkeleton centered label={tr("Loading…")} /> : <>
+            {!loaded || selectedStarting ? <ChatSkeleton centered label={tr("Loading…")} /> : <>
             <h2>{tr(EMPTY[listTab][0])}</h2>
             <p className="muted">{tr(EMPTY[tab][1])}</p>
             {(tab === "input" || tab === "working") && (
