@@ -211,6 +211,8 @@ final class ChatModel {
     /// A card of the decision stack points the reply box at itself (CardTarget, web cardtarget.ts): the chip above the
     /// text, and Send goes to the card instead of as a message. In memory only: a chat opened again starts without one.
     var cardTarget: CardTarget?
+    /// Debug builds: what the last Send did (the UI tests read it as the Send button's value).
+    var sendTrace = ""
     private(set) var d = ChatDerived()
     private(set) var seen = ChatStoreView()
     /// The reply box has the focus (TaskDetailView): the Store's changes then come without animation, the agent's text

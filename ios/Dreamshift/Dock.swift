@@ -772,7 +772,10 @@ struct DockDoneCard: View {
             guard !picked.isEmpty else { return .message }
             let p = picked
             picked = []
-            nextMany(p, text)
+            // A tick on a step this card no longer has sends nothing: then the text goes out as a message.
+            let valid = p.filter { (event.nextSteps ?? []).indices.contains($0) }
+            guard !valid.isEmpty else { return .message }
+            nextMany(valid, text)
             return .taken
         })
     }
