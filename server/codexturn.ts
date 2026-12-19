@@ -347,7 +347,8 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
     throw new AppServerUnavailable('Codex app-server has no stdio');
   }
   let stderr = '';
-  child.stderr?.on('data', (d: Buffer | string) => (stderr = (stderr + d).slice(-4000)));
+  // The kept tail never starts on the second half of an emoji.
+  child.stderr?.on('data', (d: Buffer | string) => (stderr = (stderr + d).slice(-4000).replace(/^[\uDC00-\uDFFF]/, '')));
   stdin.on('error', () => {});
   let spawnError: Error | null = null;
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
@@ -461,7 +462,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
       const m = await next(Math.max(1, deadline - Date.now()));
       if (m === 'abort') throw new Error('aborted');
       if (m === 'timeout') throw new AppServerUnavailable(`Codex app-server did not answer ${before} in time`);
-      if (m === 'end') throw new AppServerUnavailable(spawnError ? `Codex app-server did not start: ${(spawnError as Error).message}` : `Codex app-server ended before ${before}: ${stderr.trim().slice(-500)}`);
+      if (m === 'end') throw new AppServerUnavailable(spawnError ? `Codex app-server did not start: ${(spawnError as Error).message}` : `Codex app-server ended before ${before}: ${stderr.trim().slice(-500).replace(/^[\uDC00-\uDFFF]/, '')}`);
       if (opts.auth && isTokenRefresh(m)) {
         void tokenRefreshAnswer(m, opts.auth).then(write);
         continue;
