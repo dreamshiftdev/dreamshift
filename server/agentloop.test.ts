@@ -195,6 +195,18 @@ test('near the context window the older part is summarized (compaction), the cur
   assert.ok(!JSON.stringify(next).includes('Earlier ask 3'));
 });
 
+test('a compaction that cuts a long conversation still gives the summary call the first message', async () => {
+  const messages: Msg[] = [{ role: 'user', content: 'GOAL: write the handbook. Never name a customer.' }];
+  for (let i = 0; i < 6; i++) messages.push({ role: 'assistant', content: `Chapter ${i} ${'x'.repeat(800)}` }, { role: 'user', content: 'Next chapter' });
+  fs.writeFileSync(path.join(dir, 'goal.json'), JSON.stringify({ id: 'loop-g', updatedAt: 1, messages }));
+  const s = await fakeServer([{ plain: true, text: 'summary' }]);
+  await runLoop({ ...base(s.url, 'goal'), contextWindow: 1000 }, '/compact', 'loop-g');
+  await s.close();
+  const asked = s.seen[0].req.messages[1].content as string;
+  assert.match(asked, /GOAL: write the handbook\. Never name a customer\./);
+  assert.match(asked, /Chapter 5/);
+});
+
 test('a manual /compact only compacts; errors carry their status', async () => {
   const file = path.join(dir, 'manual.json');
   fs.writeFileSync(file, JSON.stringify({ id: 'loop-m', updatedAt: 1, messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'c' }, { role: 'assistant', content: 'd' }] }));
