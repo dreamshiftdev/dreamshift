@@ -39,8 +39,13 @@
 .dock-card .dock-opts.card-fields .card-field-row.on { background: var(--surface-hover); }
 .dock-card .dock-opts.card-fields .card-field-row.on > .dock-opt { box-shadow: inset 2px 0 0 var(--action); }
 .card-field-row .card-field-label { font-size: var(--fs-xs); }
-.card-field-row .card-field-value { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card-field-row .card-field-value.unset { color: var(--ink-faint); font-weight: 400; }
-.card-field-row.code .card-field-value:not(.unset) { font-family: var(--font-mono); letter-spacing: 0.08em; }
+.card-field-row { flex-wrap: wrap; }
+.card-field-row > .voice-error { flex: 1 1 100%; }
+.card-field-row .card-field-box { display: flex; align-items: center; gap: 6px; cursor: text; }
+.card-field-row .card-field-box > .opt-text { flex: 1; min-width: 0; cursor: text; }
+.card-field-row .card-field-input { display: block; width: 100%; min-width: 0; border: 0; background: transparent; padding: 0; color: inherit; font: inherit; font-weight: 500; outline: none; resize: none; }
+.card-field-row .card-field-input::placeholder { color: var(--ink-faint); font-weight: 400; }
+.card-field-row.code .card-field-input { font-family: var(--font-mono); letter-spacing: 0.08em; }
+.card-field-row .card-field-box > .voice-mic { flex: none; align-self: center; }
 .card-field-row .dock-opt > svg { flex: none; align-self: center; width: 16px; height: 16px; color: var(--add); }
 .card-field-here { flex: none; align-self: center; font-size: var(--fs-xs); color: var(--ink-muted); }

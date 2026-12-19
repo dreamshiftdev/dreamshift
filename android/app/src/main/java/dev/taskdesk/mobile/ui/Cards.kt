@@ -66,6 +66,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import dev.taskdesk.mobile.api.ChatEvent
+import dev.taskdesk.mobile.Recorder
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.ImeAction
 
 /** What the open card can do (Store's actions for the open task). */
 class CardActions(
@@ -102,6 +108,8 @@ class CardActions(
     val pickNote: (ChatEvent, List<Int>, String) -> Unit = { card, indices, _ -> pick(card, indices) },
     /** Skip on a question card: the agent goes on without an answer; the reply box's text for the card goes along. */
     val skip: (ChatEvent, String) -> Unit = { _, _ -> },
+    /** A form field's microphone: the recording as text (like the reply box's Text button), which goes into that field. */
+    val dictate: (ByteArray, (String) -> Unit) -> Unit = { _, _ -> },
 )
 
 /** The open card folded to one line (Cards.cardFolded): the person sent something while it stays open, so their
@@ -206,6 +214,8 @@ private fun AskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)?
     }
     LaunchedEffect(card.id, values) { if (fields.isNotEmpty()) dev.taskdesk.mobile.Drafts.setCardFields(ctx, card.id, values.takeIf { v -> v.any { it.isNotBlank() } }) }
     val hasOptions = choices.isNotEmpty()
+    // The form field that takes the keyboard next (a field's Enter moves on); null: none asked.
+    var focusField by remember(card.id) { mutableStateOf<Int?>(null) }
     fun withFields(reply: String) = CardParts.replyWithFields(labels, values, reply)
     /** Sends the form: one "label: value" line per field. */
     fun sendForm(all: List<String> = values) {
@@ -236,6 +246,9 @@ private fun AskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)?
         if (fields.isEmpty() || link == null) return@LaunchedEffect
         val first = values.indexOfFirst { it.isBlank() }
         point(if (first >= 0) first else 0, false)
+        // The first empty field takes the keyboard when the card comes in, but never while the person writes in the reply box.
+        if (link.typing()) return@LaunchedEffect
+        focusField = if (first >= 0) first else 0
     }
     /** An option's (or Skip's) reply goes out: while the reply box writes a form field, its text is that field's value
      *  (not a note) and the values go in front of the reply; else the box's text for this card is the note. */
@@ -281,7 +294,21 @@ private fun AskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)?
         card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
         if (fields.isNotEmpty()) {
             val t = link?.target()
-            CardForm(fields, values, at = if (t?.card == key) t.field else null, hasOptions = hasOptions, onRow = { point(it, true) }, onSend = { sendForm() })
+            CardForm(
+                fields, values, at = if (t?.card == key) t.field else null, hasOptions = hasOptions,
+                onRow = { point(it, false) }, onSend = { sendForm() },
+                onValue = { i, text -> values = values.mapIndexed { k, x -> if (k == i) text else x } },
+                onEnter = { i ->
+                    val next = values.indices.firstOrNull { it > i && values[it].isBlank() } ?: (if (i + 1 < fields.size) i + 1 else null)
+                    when {
+                        next != null -> focusField = next
+                        !hasOptions -> sendForm()
+                    }
+                },
+                dictate = a.dictate,
+                focus = focusField, onFocused = { focusField = null }, autoFocus = link?.typing?.invoke() != true,
+                cardId = card.id,
+            )
         }
         val rows = commands.isNotEmpty() || approval != null || card.browser != null || (!paged && choices.isNotEmpty())
         if (rows) DecisionRows {
@@ -858,33 +885,72 @@ private fun RecommendedTag(onDark: Boolean = false) {
  *  typed in the chat's reply box ("Field 2 of 2 · Code from the SMS"). The field the box writes to (`at`) is framed; a
  *  tap on a row moves the box there with its value to edit. A card without options gets a Send row under the fields. */
 @Composable
-private fun CardForm(fields: List<dev.taskdesk.mobile.api.CardFieldItem>, values: List<String>, at: Int?, hasOptions: Boolean, onRow: (Int) -> Unit, onSend: () -> Unit) {
+private fun CardForm(
+    fields: List<dev.taskdesk.mobile.api.CardFieldItem>, values: List<String>, at: Int?, hasOptions: Boolean,
+    onRow: (Int) -> Unit, onSend: () -> Unit, onValue: (Int, String) -> Unit, onEnter: (Int) -> Unit,
+    dictate: (ByteArray, (String) -> Unit) -> Unit, focus: Int?, onFocused: () -> Unit, autoFocus: Boolean, cardId: String,
+) {
     val p = LocalPalette.current
     val ready = values.any { it.isNotBlank() }
+    val latest = rememberUpdatedState(values)
+    // One microphone for the form: the field it records into (null: none). It stops with the card.
+    var recording by remember(cardId) { mutableStateOf<Pair<Int, Recorder>?>(null) }
+    var working by remember(cardId) { mutableStateOf<Int?>(null) }
+    DisposableEffect(cardId) { onDispose { recording?.second?.cancel() } }
+    fun begin(i: Int) {
+        if (recording != null) return
+        val r = Recorder()
+        if (r.start()) recording = i to r
+    }
     DecisionRows(Modifier.semantics { contentDescription = tr("Form") }) {
         fields.forEachIndexed { i, f ->
             if (i > 0) RowLine()
             val v = values.getOrElse(i) { "" }
             val on = at == i
-            val set = v.isNotBlank()
-            DecisionRow(
-                first = false,
-                picked = on,
-                onClick = { onRow(i) },
-                onClickLabel = tr("Type it in the reply box"),
-                leading = if (on) ({ Box(Modifier.padding(end = 9.dp).width(3.dp).height(32.dp).background(p.ink, RoundedCornerShape(2.dp))) }) else null,
-                end = {
-                    if (set) Icon(Icons.Filled.Check, null, Modifier.padding(start = 6.dp).size(IconSize.inline), tint = p.ink)
-                    else if (on) Text(tr("Field {n} of {of}", "n" to i + 1, "of" to fields.size), style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(start = 6.dp))
-                },
+            val requester = remember(cardId, i) { FocusRequester() }
+            LaunchedEffect(focus) { if (focus == i) { runCatching { requester.requestFocus() }; onFocused() } }
+            val long = f.kind == "long"
+            Row(
+                Modifier.fillMaxWidth().background(if (on) p.bubble else p.surface).padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 36.dp), // design-lint: allow the stack's row height, the same on every app
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(f.label, style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
-                Text(
-                    if (set) v else f.placeholder?.takeIf { it.isNotBlank() } ?: if (on) tr("Type it in the reply box below") else "–",
-                    fontWeight = if (set) FontWeight.Medium else null,
-                    fontFamily = if (f.kind == "code" && set) GeistMono else null,
-                    color = if (set) p.ink else p.inkFaint,
-                )
+                Column(Modifier.weight(1f).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(f.label, style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = v,
+                        onValueChange = { onValue(i, it) },
+                        modifier = Modifier.fillMaxWidth().focusRequester(requester).onFocusChanged { if (it.isFocused && !on) onRow(i) },
+                        singleLine = !long,
+                        minLines = if (long) 3 else 1,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = p.ink, fontWeight = FontWeight.Medium,
+                            fontFamily = if (f.kind == "code") GeistMono else MaterialTheme.typography.bodyMedium.fontFamily,
+                        ),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(p.ink),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = if (long) ImeAction.Default else ImeAction.Next),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onNext = { if (v.isNotBlank()) onEnter(i) }, onDone = { if (v.isNotBlank()) onEnter(i) }),
+                        decorationBox = { inner ->
+                            Box {
+                                if (v.isEmpty()) Text(f.placeholder?.takeIf { it.isNotBlank() } ?: tr("Field {n} of {of}", "n" to i + 1, "of" to fields.size), style = MaterialTheme.typography.bodyMedium, color = p.inkFaint)
+                                inner()
+                            }
+                        },
+                    )
+                }
+                if (v.isNotBlank() && recording?.first != i) Icon(Icons.Filled.Check, null, Modifier.padding(start = 6.dp).size(IconSize.inline), tint = p.ink)
+                val rec = recording
+                when {
+                    rec?.first == i -> IconButton(onClick = {
+                        recording = null
+                        val wav = rec!!.second.stop()
+                        if (wav != null) {
+                            working = i
+                            dictate(wav) { t -> working = null; if (t.isNotBlank()) { val now = latest.value.getOrElse(i) { "" }; onValue(i, CardParts.appendSaid(now, t)) } }
+                        }
+                    }) { Icon(Icons.Filled.Check, tr("Stop")) }
+                    working == i -> Text("…", color = p.inkFaint, modifier = Modifier.padding(horizontal = 12.dp))
+                    else -> MicButton(enabled = rec == null, recording = false, onStart = { begin(i) })
+                }
             }
         }
         if (!hasOptions) {

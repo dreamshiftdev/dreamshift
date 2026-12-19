@@ -75,6 +75,9 @@ object CardParts {
         }
     }.joinToString("\n")
 
+    /** Dictated words come in at the end of what a form field holds (web voicetext.ts appendSaid). */
+    fun appendSaid(saved: String, said: String): String = if (saved.isBlank()) said.trim() else saved.trimEnd() + " " + said.trim()
+
     /** An option's reply with the form's filled values in front (web cardparts.ts replyWithFields): a pick sends what
      *  was typed into the fields too. */
     fun replyWithFields(labels: List<String>, values: List<String>, reply: String): String {

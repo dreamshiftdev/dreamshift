@@ -174,6 +174,11 @@ struct DockAskCard: View {
     var setDraft: (String) -> Void = { _ in }
     /// Sends this text as the card's pick (a card with fields: the option's reply with the values in front), with the note.
     var pickText: ((String, String?) -> Void)? = nil
+    /// The person types somewhere now (the reply box has the keyboard): a form's first field then does not take it.
+    var typing: Bool = false
+    /// For the form fields' mics (dictation writes the text down on the server), and whether the mic is shown at all.
+    var api: API? = nil
+    var micShown: Bool = true
     @State private var picked: [Int] = Picks.demo
     /// The form's values (ask_user `fields`), kept as a draft of this card on this phone (CardDrafts).
     @State private var fieldValues: [String] = []
@@ -216,7 +221,9 @@ struct DockAskCard: View {
             }
             if !fields.isEmpty, answer != nil {
                 CardForm(fields: fields, values: fieldValues, at: target == key ? targetField : nil, hasOptions: !options.isEmpty,
-                         point: { i in point(i, focus: true) }, send: { sendFields(fieldValues) })
+                         point: { i in point(i, focus: false) }, send: { sendFields(fieldValues) },
+                         cardId: event.id, typing: typing, micShown: micShown, api: api,
+                         edit: { i, text in setField(i, text) }, dictated: { i, said in appendDictated(i, said) })
             }
             MediaList(paths: event.mediaPaths)
             if hasRows { rows }
@@ -280,6 +287,24 @@ struct DockAskCard: View {
         } else {
             pointTarget(t)
         }
+    }
+
+    /// A field's text, typed into the field itself (the reply box below shows the same value when it points there).
+    private func setField(_ i: Int, _ text: String) {
+        var all = fieldValues.count == fields.count ? fieldValues : fields.map { $0.value ?? "" }
+        guard all.indices.contains(i) else { return }
+        all[i] = text
+        fieldValues = all
+    }
+
+    /// Dictated words come in at the end of what is in the field. Also saved as the card's draft: the card may be gone
+    /// by the time the words are ready (then the draft is what the next look at the card shows).
+    private func appendDictated(_ i: Int, _ said: String) {
+        var all = fieldValues.count == fields.count ? fieldValues : (CardDrafts.load(event.id, "fields", as: [String].self) ?? fields.map { $0.value ?? "" })
+        guard all.indices.contains(i) else { return }
+        all[i] = LiveSpeech.join(all[i].trimmingCharacters(in: .whitespacesAndNewlines), said)
+        fieldValues = all
+        CardDrafts.save(event.id, "fields", all)
     }
 
     /// Sends the form: one "label: value" line per field (CardParts.fieldsReply).
@@ -1229,6 +1254,18 @@ struct CardForm: View {
     let hasOptions: Bool
     let point: (Int) -> Void
     let send: () -> Void
+    /// The card's id: the field's mic records into its own box ("card:<id>:<field>").
+    var cardId: String = ""
+    /// The person types elsewhere (the reply box): the first field then does not take the keyboard when the card comes in.
+    var typing: Bool = false
+    var micShown: Bool = true
+    var api: API? = nil
+    /// A field's text, typed into the field.
+    var edit: (Int, String) -> Void = { _, _ in }
+    /// Dictated words for a field.
+    var dictated: (Int, String) -> Void = { _, _ in }
+    @FocusState private var focusedField: Int?
+    @State private var focusedOnce = false
 
     private var ready: Bool { values.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
 
@@ -1250,37 +1287,115 @@ struct CardForm: View {
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("Form"))
+        .onAppear {
+            // The first empty field takes the keyboard when the card comes in, but never while the person types elsewhere.
+            guard !focusedOnce else { return }
+            focusedOnce = true
+            if let first = CardParts.autofocusField(values, typing: typing) { DispatchQueue.main.async { focusedField = first } }
+        }
+        .onChange(of: focusedField) { _, now in if let now { point(now) } }
+    }
+
+    /// ↵ in a one-line field: on to the next field, or send the form, or close the keyboard.
+    private func advance(_ i: Int) {
+        switch CardParts.afterField(i, values: values, hasOptions: hasOptions) {
+        case .field(let n): focusedField = n
+        case .send: focusedField = nil; send()
+        case .done: focusedField = nil
+        }
     }
 
     private func row(_ i: Int, _ f: CardFieldItem) -> some View {
-        let v = (values[safe: i] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = values[safe: i] ?? ""
+        let v = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let on = at == i
-        let shown = !v.isEmpty ? v : (f.placeholder?.isEmpty == false ? f.placeholder! : (on ? tr("Type it in the reply box below") : "–"))
+        let long = f.kind == "long"
         let valueFont: Font = f.kind == "code" && !v.isEmpty ? .subheadline.weight(.semibold).monospaced() : .subheadline.weight(v.isEmpty ? .regular : .semibold)
-        return Button { point(i) } label: {
-            HStack(alignment: .center, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(f.label).font(.caption).foregroundStyle(Palette.inkMuted)
-                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    Text(shown).font(valueFont).foregroundStyle(v.isEmpty ? Palette.inkFaint : Palette.ink)
-                        .lineLimit(1).truncationMode(.tail)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if !v.isEmpty {
-                    Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Palette.live)
-                } else if on {
-                    Text(tr("Field {n} of {of}", ["n": i + 1, "of": fields.count])).font(.caption).foregroundStyle(Palette.inkMuted).fixedSize()
-                }
+        let hint = f.placeholder?.isEmpty == false ? f.placeholder! : tr("Field {n} of {of}", ["n": i + 1, "of": fields.count])
+        let text = Binding<String>(get: { values[safe: i] ?? "" }, set: { edit(i, $0) })
+        return HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(f.label).font(.caption).foregroundStyle(Palette.inkMuted)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                TextField(hint, text: text, axis: long ? .vertical : .horizontal)
+                    .font(valueFont).foregroundStyle(Palette.ink)
+                    .lineLimit(long ? 1...5 : 1...1)
+                    .focused($focusedField, equals: i)
+                    .submitLabel(long ? .return : (i + 1 < fields.count ? .next : .done))
+                    .onSubmit { if !long { advance(i) } }
+                    .accessibilityIdentifier("card-field-input-\(i)")
             }
-            .padding(.horizontal, 12).padding(.vertical, 10)
-            .background(on ? Palette.surfaceHover : Color.clear)
-            .overlay(alignment: .leading) { if on { Rectangle().fill(Palette.ink).frame(width: 2) } }
-            .contentShape(Rectangle())
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !v.isEmpty {
+                Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Palette.live)
+            }
+            if micShown, !cardId.isEmpty {
+                CardFieldMic(box: "card:\(cardId):\(i)", api: api, current: { values[safe: i] ?? "" }, put: { dictated(i, $0) })
+            }
         }
-        .buttonStyle(PressableStyle())
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(on ? Palette.surfaceHover : Color.clear)
+        .overlay(alignment: .leading) { if on { Rectangle().fill(Palette.ink).frame(width: 2) } }
+        .contentShape(Rectangle())
+        .onTapGesture { focusedField = i }
         .accessibilityIdentifier("card-field-\(i)")
-        .accessibilityValue(v)
-        .accessibilityHint(tr("Type it in the reply box"))
+        .accessibilityElement(children: .contain)
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// The small mic at the right of a form field: tap to record, tap again to stop; the words come in at the end of the
+/// field (DictationJobs, the same path as the reply box's mic). One microphone: while another box records, it waits.
+private struct CardFieldMic: View {
+    let box: String
+    let api: API?
+    let current: () -> String
+    let put: (String) -> Void
+    @ObservedObject private var voice: VoiceNote
+    @ObservedObject private var dictation: Dictation
+    @ObservedObject private var jobs = DictationJobs.shared
+
+    init(box: String, api: API?, current: @escaping () -> String, put: @escaping (String) -> Void) {
+        self.box = box; self.api = api; self.current = current; self.put = put
+        let b = VoiceRecorder.shared.box(box)
+        _voice = ObservedObject(wrappedValue: b.voice)
+        _dictation = ObservedObject(wrappedValue: b.dictation)
+    }
+
+    private var recording: Bool { voice.phase != .idle }
+    private var working: Bool { dictation.busy || jobs.working(box) }
+
+    var body: some View {
+        Button {
+            if recording {
+                Haptics.light()
+                VoiceRecorder.shared.stopToBox(box, before: current(), api: api, keep: put)
+            } else {
+                guard !working else { return }
+                guard VoiceRecorder.shared.mayStart(box) else { Haptics.warning(); return }
+                Haptics.medium()
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                dictation.prefix = current()
+                withAnimation(.spring(response: 0.22, dampingFraction: 0.7)) { voice.begin(); voice.phase = .locked }
+                Task { await dictation.start(); if case .failed = dictation.state { voice.reset() } }
+            }
+        } label: {
+            Image(systemName: recording ? "stop.fill" : (working ? "hourglass" : "mic.fill"))
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(recording ? Palette.danger : Palette.inkMuted)
+                .frame(width: 32, height: 32)
+                .background(recording ? Palette.danger.opacity(0.14) : Palette.surfaceHover, in: Circle())
+                .contentShape(Rectangle().inset(by: -6))
+        }
+        .buttonStyle(.plain)
+        .disabled(working && !recording)
+        .accessibilityLabel(recording ? tr("Stop recording") : tr("Dictate"))
+        .onAppear { Dictation.prewarm(); DictationJobs.shared.show(box, put: put); VoiceRecorder.shared.show(box) }
+        .onDisappear {
+            DictationJobs.shared.hide(box)
+            VoiceRecorder.shared.hide(box)
+            // A recording must not be lost when the card goes: its words go into the field's saved draft (`put`).
+            if recording { VoiceRecorder.shared.stopToBox(box, before: current(), api: api, keep: put) }
+        }
     }
 }

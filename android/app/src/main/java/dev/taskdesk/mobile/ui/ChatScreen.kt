@@ -433,6 +433,7 @@ fun ChatScreen(
             restoreDraft = { text -> if (text.isNotEmpty()) draft = if (draft.isBlank()) text else "$text\n$draft" },
             point = { t -> cardTarget = t },
             putDraft = { text -> draft = text },
+            typing = { draft.isNotBlank() },
         )
     }
     // The target goes with its card (a stack, a question card): another card at the end of the chat (or none) takes it away.
@@ -621,6 +622,7 @@ fun ChatScreen(
             cards.stackToast,
             pickNote = { c, i, note -> dev.taskdesk.mobile.KeyHints.tapped(ctx, "option"); cards.pickNote(c, i, note) },
             skip = cards.skip,
+            dictate = { wav, done -> reply.dictate(wav, done) },
         )
     }
     // One instance for as long as openCards stays: a new one on each recomposition made StackDockCard recompose with it.

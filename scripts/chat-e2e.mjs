@@ -303,12 +303,25 @@ async function setInputValue(page, selector, value) {
 }
 
 async function uiFillFields(page, values, shotFile) {
-  // A form's fields are typed in the chat's reply box: the box points at one field at a time (its chip), Enter stores
-  // the value and moves on; after the last field a card without options sends by itself.
+  // A form's fields can be typed into directly (the first one is focused when the card comes in, the mic sits on its
+  // right) and the chat's reply box writes to the same value: the first field is typed in the field itself, the others
+  // in the reply box, which points at one field at a time. Enter stores the value and moves on; after the last field a
+  // card without options sends by itself.
   await waitUntil(() => page.eval(() => !!document.querySelector('.dock-card.ask .card-fields')), 'card form fields');
+  await waitUntil(() => page.eval(() => document.querySelectorAll('.dock-card.ask .card-field-row .card-field-input').length > 0 && document.querySelectorAll('.dock-card.ask .card-field-row .voice-mic').length > 0), 'form fields with input and mic');
   for (let i = 0; i < values.length; i++) {
+    if (i === 0) {
+      // The first empty field takes the focus only when nobody types elsewhere (an earlier scenario may have left the
+      // reply box focused), so the test clicks into the field like a person would.
+      await page.eval(() => document.querySelector('.dock-card.ask .card-field-row > .dock-opt')?.click());
+      await waitUntil(() => page.eval(() => document.activeElement?.classList.contains('card-field-input')), 'first field focused');
+      await setInputValue(page, '.dock-card.ask .card-field-row .card-field-input', values[i]);
+      if (shotFile && values.length === 1) await page.screenshot(shotFile);
+      await page.eval(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+      continue;
+    }
     await page.eval((idx) => document.querySelectorAll('.dock-card.ask .card-field-row > .dock-opt')[idx]?.click(), i);
-    await waitUntil(() => page.eval((idx) => !!document.querySelector('.dock-card.ask .card-field-row.on') && [...document.querySelectorAll('.dock-card.ask .card-field-row')].indexOf(document.querySelector('.dock-card.ask .card-field-row.on')) === idx && !!document.querySelector('.msg-quote.card-target'), i), `reply box on field ${i + 1}`);
+    await waitUntil(() => page.eval((idx) => !!document.querySelector('.dock-card.ask .card-field-row.on') && [...document.querySelectorAll('.dock-card.ask .card-field-row')].indexOf(document.querySelector('.dock-card.ask .card-field-row.on')) === idx, i), `reply box on field ${i + 1}`);
     await setInputValue(page, '.composer textarea', values[i]);
     if (shotFile && i === values.length - 1) await page.screenshot(shotFile);
     await page.eval(() => document.querySelector('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));

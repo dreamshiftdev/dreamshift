@@ -35,6 +35,8 @@ import {
 import { doneSteps, foldLineText, proposalButtons, wantsText, withNoteLabel, type AskEv, type Dock, type DoneEv } from "./dock.ts";
 import { approvalGone, clock, isSameDay, openApproval, useMinuteTick } from "./approval.ts";
 import { I } from "./icons.tsx";
+import { VoiceError, VoiceMic, useVoice } from "./Voice.tsx";
+import { appendSaid, dictate, showBox } from "./voicetext.ts";
 import { MacCmd } from "./Mac.tsx";
 import { Md } from "./md.tsx";
 import { extraLinks, fieldsReply, replyWithFields } from "./cardparts.ts";
@@ -440,32 +442,44 @@ function CardFields({ task, card, fields, values, onValues, hasOptions, can, onS
     );
     if (focus) setTargetDraft(task, valuesRef.current[i] ?? "");
   };
-  // The reply box points at the first empty field once the card is there, without taking the focus: ↵ opens it there.
+  // The reply box points at the first empty field once the card is there; the field itself takes the focus when nobody types.
   useEffect(() => {
     if (!can) return;
     const first = valuesRef.current.findIndex((v) => !v.trim());
     point(first >= 0 ? first : 0, false);
+    // The first empty field takes the focus when the card comes in, but never while the person types somewhere else.
+    if (!isTyping()) document.getElementById(`${task}-${card}-field-${first >= 0 ? first : 0}`)?.focus({ preventScroll: true });
     return () => clearCardTarget(task, card);
   }, [task, card, can]);
   useModEnter(ready && can && !hasOptions, () => send());
   return (
     <div className="dock-opts card-fields" role="group" aria-label={tr("Form")}>
-      {fields.map((f, i) => {
-        const v = values[i] ?? "";
-        const on = at === i;
-        return (
-          <div className={`dock-opt-wrap card-field-row${on ? " on" : ""}${f.kind ? ` ${f.kind}` : ""}`} key={f.label + i}>
-            {/* design-lint: allow the same option row as every card's (dock-opt) */}
-            <button type="button" className="dock-opt" disabled={!can} onClick={() => point(i)} aria-pressed={on} data-tip={tr("Type it in the reply box")}>
-              <span className="opt-text">
-                <span className="opt-desc card-field-label">{f.label}</span>
-                <span className={`opt-label card-field-value${v.trim() ? "" : " unset"}`}>{v.trim() ? v : f.placeholder || (on ? tr("Type it in the reply box below") : "–")}</span>
-              </span>
-              {v.trim() ? <I.check /> : on ? <span className="card-field-here">{tr("Field {n} of {of}", { n: i + 1, of: fields.length })}</span> : null}
-            </button>
-          </div>
-        );
-      })}
+      {fields.map((f, i) => (
+        <CardFieldRow
+          key={f.label + i}
+          task={task}
+          card={card}
+          field={f}
+          index={i}
+          count={fields.length}
+          value={values[i] ?? ""}
+          on={at === i}
+          can={can}
+          onPoint={() => point(i, false)}
+          onChange={(text) => {
+            const all = valuesRef.current.map((x, k) => (k === i ? text : x));
+            valuesRef.current = all;
+            onValuesRef.current(all);
+          }}
+          onEnter={() => {
+            const all = valuesRef.current;
+            const next = all.findIndex((v, k) => k > i && !v.trim());
+            if (next >= 0) point(next);
+            else if (i + 1 < fields.length) point(i + 1);
+            else if (!hasOptions) send(all);
+          }}
+        />
+      ))}
       {!hasOptions && (
         <div className="dock-opt-wrap">
           {/* design-lint: allow the same option row as every card's (dock-opt) */}
@@ -477,6 +491,60 @@ function CardFields({ task, card, fields, values, onValues, hasOptions, can, onS
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** One row of a card's form: the label, the field to type or dictate into (the mic on its right), the check once it has
+ *  a value. The chat's reply box below writes to the same value ("Field 2 of 2 · …"), so a form can also be answered
+ *  with one prompt. ↵ in a one-line field moves on; a long field takes ↵ as a new line (⌘↵ sends). */
+function CardFieldRow({ task, card, field, index, count, value, on, can, onPoint, onChange, onEnter }: { task: string; card: string; field: NonNullable<AskEv["fields"]>[number]; index: number; count: number; value: string; on: boolean; can: boolean; onPoint: () => void; onChange: (text: string) => void; onEnter: () => void }) {
+  const tr = useT();
+  const box = `card:${card}:${index}`;
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const el = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  // Dictated words come in at the end of what is in the field (voicetext.ts).
+  useEffect(() => showBox(box, (said) => onChangeRef.current(appendSaid(valueRef.current, said))), [box]);
+  const voice = useVoice(box, (rec) => rec && dictate(box, rec, { before: valueRef.current, after: "" }), { label: field.label });
+  const long = field.kind === "long";
+  const Tag = long ? "textarea" : "input";
+  return (
+    <div className={`dock-opt-wrap card-field-row${on ? " on" : ""}${field.kind ? ` ${field.kind}` : ""}`}>
+      <div className="dock-opt card-field-box" onClick={() => { onPoint(); el.current?.focus(); }}>
+        <label className="opt-text" htmlFor={`${task}-${card}-field-${index}`}>
+          <span className="opt-desc card-field-label">{field.label}</span>
+          <Tag
+            ref={el as never}
+            id={`${task}-${card}-field-${index}`}
+            className="card-field-input"
+            disabled={!can}
+            value={value}
+            rows={long ? 3 : undefined}
+            placeholder={field.placeholder || tr("Field {n} of {of}", { n: index + 1, of: count })}
+            spellCheck
+            onFocus={onPoint}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              if (long && !e.metaKey && !e.ctrlKey) return;
+              if (e.metaKey || e.ctrlKey) return; // ⌘↵ sends the card (useModEnter)
+              e.preventDefault();
+              if (value.trim()) onEnter();
+            }}
+          />
+        </label>
+        {value.trim() && !voice.recording ? <I.check /> : null}
+        <VoiceMic voice={voice} />
+        {voice.recording && (
+          <IconButton size="sm" className="voice-mic" onMouseDown={(e) => e.preventDefault()} onClick={() => voice.toggle()} tip={tr("Stop and put the text in the box")} label={tr("Stop and put the text in the box")}>
+            <I.check />
+          </IconButton>
+        )}
+      </div>
+      <VoiceError voice={voice} />
     </div>
   );
 }

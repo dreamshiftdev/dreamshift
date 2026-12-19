@@ -1693,7 +1693,8 @@ struct TaskChat: View {
                         targetField: model.cardTarget?.field,
                         pointTarget: { t in withAnimation(.snappy) { model.cardTarget = t } },
                         setDraft: { text in draft = text },
-                        pickText: { text, note in HardwareKeyboard.shared.tapped("option"); if send(text, askId: a.id, note: note) { decided(tr("Sent")) } })
+                        pickText: { text, note in HardwareKeyboard.shared.tapped("option"); if send(text, askId: a.id, note: note) { decided(tr("Sent")) } },
+                        typing: focused, api: store.api, micShown: store.me?.micShown != false)
                 .id(a.id)
         } else if let st = d.dockStack {
             StackDockCard(event: st, pick: { c, k, note, skip in try await stackPick(st, c, k, note: note, skip: skip) },

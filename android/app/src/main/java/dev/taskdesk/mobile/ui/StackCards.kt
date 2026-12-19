@@ -112,6 +112,8 @@ class ComposerLink(
     val point: (CardTarget) -> Unit = { set(it) },
     /** Puts the text into the box in place of what it holds (a form field moves its value there to edit it). */
     val putDraft: (String) -> Unit = {},
+    /** The person is writing something in the reply box now: a card that comes in must not take the focus from it. */
+    val typing: () -> Boolean = { false },
 ) {
     /** Takes the target away (`card`: only when it is still that card's). */
     fun clear(card: String? = null) {
