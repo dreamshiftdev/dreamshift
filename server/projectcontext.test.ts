@@ -53,6 +53,28 @@ test('project history puts the summary first and searches only visible conversat
   assert.equal(projectChatText(task, sneaky).match(/<\/reference>/g)?.length, 1);
 });
 
+test('a chat too long for one answer says what was left out', () => {
+  const task = { id: 'long', title: 'Payments' };
+  const message = (i: number, text: string) => ({ id: String(i), at: i, kind: 'assistant' as const, text });
+  const steps = Array.from({ length: 30 }, (_, i) => message(i, `step ${i} ${'x'.repeat(590)}`));
+  const shown = (out: string) => out.match(/^Agent: step /gm)?.length ?? 0;
+
+  const all = projectChatText(task, steps);
+  assert.ok(shown(all) > 0 && shown(all) < 30);
+  // The note stands after the fence: text of the other chat cannot pose as it.
+  assert.ok(all.endsWith(`</reference>\n[… ${30 - shown(all)} older messages left out: read_chat with a query]`), all.slice(-120));
+  assert.match(all, /Agent: step 29 /);
+  assert.ok(all.length < 10_400);
+
+  const found = projectChatText(task, [message(99, 'no match'), ...steps], 'step');
+  assert.ok(found.endsWith(`[… ${30 - shown(found)} older matching messages left out: read_chat with more words in query]`), found.slice(-120));
+
+  const long = projectChatText(task, [message(1, 'y'.repeat(3000))]);
+  assert.match(long, /y… \(800 more characters\)\n<\/reference>$/);
+  assert.match(projectChatText(task, [message(1, 'y'.repeat(2200))]), /y\n<\/reference>$/);
+  assert.match(projectChatText(task, steps.slice(0, 3)), /x\n<\/reference>$/);
+});
+
 test('the agent tools and project page endpoint enforce membership', async () => {
   const { mkdtempSync, mkdirSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
