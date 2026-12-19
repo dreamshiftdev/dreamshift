@@ -88,16 +88,35 @@ export function niceTicks(lo: number, hi: number, n = 5): number[] {
   return out;
 }
 
-/** A short number for an axis label: 1,200 / 1.5k / 2.3M / 0.25. Pure. */
-export function shortNum(v: number, pct = false): string {
+/** Decimals that write `s` exactly, up to four (a step of 2.5 needs one, 0.25 two). */
+const places = (s: number) => {
+  for (let d = 0; d < 4; d++) if (Math.abs(Number(s.toFixed(d)) - s) < 1e-9 * Math.max(1, Math.abs(s))) return d;
+  return 4;
+};
+
+/**
+ * A short number for an axis label: 1,200 / 1.5k / 2.3M / 0.25. `step` is the axis' tick step: the label then
+ * keeps enough decimals to tell two ticks apart (122.5k, not 123k). Pure.
+ */
+export function shortNum(v: number, pct = false, step?: number): string {
   if (pct) return `${Math.round(v)}%`;
   const a = Math.abs(v);
-  const r = (x: number) => String(Number(x.toFixed(x >= 100 ? 0 : x >= 10 ? 1 : 2)));
-  if (a >= 1e9) return `${r(v / 1e9)}B`;
-  if (a >= 1e6) return `${r(v / 1e6)}M`;
-  if (a >= 1e4) return `${r(v / 1e3)}k`;
-  if (a >= 1000) return Math.round(v).toLocaleString('en-US');
-  return String(Number(v.toFixed(a >= 10 ? 1 : 2)));
+  if (a < 1000) return String(Number(v.toFixed(step ? places(step) : a >= 10 ? 1 : 2)));
+  if (a < 1e4) return Math.round(v).toLocaleString('en-US');
+  const units = [1e3, 1e6, 1e9];
+  let u = a >= 1e9 ? 2 : a >= 1e6 ? 1 : 0;
+  const label = () => {
+    const x = v / units[u]!;
+    const d = step ? places(step / units[u]!) : Math.abs(x) >= 100 ? 0 : Math.abs(x) >= 10 ? 1 : 2;
+    return Number(x.toFixed(d));
+  };
+  let text = label();
+  // A value that rounds to 1000 reads in the next unit: 999,500 is 1M, not 1000k.
+  if (Math.abs(text) >= 1000 && u < 2) {
+    u++;
+    text = label();
+  }
+  return `${text}${['k', 'M', 'B'][u]}`;
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -217,9 +236,10 @@ export function chartSvg(chart: Chart, w: number, h: number, palette: string[]):
     if (lo > 0 && lo < hi * 0.5) lo = 0;
   }
   const ticks = niceTicks(lo, hi);
+  const tickStep = ticks.length > 1 ? Math.abs(ticks[1]! - ticks[0]!) : 0;
   const vMin = ticks[0]!;
   const vMax = ticks[ticks.length - 1]!;
-  const tickW = Math.max(...ticks.map((t) => shortNum(t, pctAll).length)) * fs * 0.58 + fs * 0.6;
+  const tickW = Math.max(...ticks.map((t) => shortNum(t, pctAll, tickStep).length)) * fs * 0.58 + fs * 0.6;
   const catW = horizontal ? Math.min((right0 - left0) * 0.3, Math.max(...cats.map((c) => clip(c, 18).length)) * fs * 0.55 + fs * 0.6) : 0;
   const L = left0 + (horizontal ? catW : tickW);
   const R = right0 - fs * 0.5;
@@ -233,18 +253,19 @@ export function chartSvg(chart: Chart, w: number, h: number, palette: string[]):
   // Scatter: x values on their own axis.
   const xsAll = scatter ? first.series.flatMap((s) => (s.xs ?? []).filter((x): x is number => x != null)) : [];
   const xTicks = scatter && xsAll.length && xsAll.every((x) => x != null) ? niceTicks(Math.min(...xsAll), Math.max(...xsAll)) : undefined;
+  const xStep = xTicks && xTicks.length > 1 ? Math.abs(xTicks[1]! - xTicks[0]!) : 0;
   const xPos = (x: number) => L + ((x - xTicks![0]!) / (xTicks![xTicks!.length - 1]! - xTicks![0]!)) * (R - L);
 
   // Gridlines and value labels.
   for (const t of ticks) {
     const p = vPos(t);
     svg += horizontal
-      ? `<line x1="${p}" y1="${T}" x2="${p}" y2="${B}" stroke="#d9d9d9" stroke-width="1"/><text x="${p}" y="${B + fs * 1.2}" text-anchor="middle" font-size="${fs * 0.85}" fill="#595959">${esc(shortNum(t, pctAll))}</text>`
-      : `<line x1="${L}" y1="${p}" x2="${R}" y2="${p}" stroke="#d9d9d9" stroke-width="1"/><text x="${L - fs * 0.4}" y="${p + fs * 0.3}" text-anchor="end" font-size="${fs * 0.85}" fill="#595959">${esc(shortNum(t, pctAll))}</text>`;
+      ? `<line x1="${p}" y1="${T}" x2="${p}" y2="${B}" stroke="#d9d9d9" stroke-width="1"/><text x="${p}" y="${B + fs * 1.2}" text-anchor="middle" font-size="${fs * 0.85}" fill="#595959">${esc(shortNum(t, pctAll, tickStep))}</text>`
+      : `<line x1="${L}" y1="${p}" x2="${R}" y2="${p}" stroke="#d9d9d9" stroke-width="1"/><text x="${L - fs * 0.4}" y="${p + fs * 0.3}" text-anchor="end" font-size="${fs * 0.85}" fill="#595959">${esc(shortNum(t, pctAll, tickStep))}</text>`;
   }
   // Category labels (or the scatter's x values), thinned so they do not overlap.
   if (xTicks) {
-    for (const t of xTicks) svg += `<text x="${xPos(t)}" y="${B + fs * 1.2}" text-anchor="middle" font-size="${fs * 0.85}" fill="#595959">${esc(shortNum(t))}</text>`;
+    for (const t of xTicks) svg += `<text x="${xPos(t)}" y="${B + fs * 1.2}" text-anchor="middle" font-size="${fs * 0.85}" fill="#595959">${esc(shortNum(t, false, xStep))}</text>`;
   } else {
     const room = horizontal ? fs * 1.1 : Math.max(...cats.map((c) => clip(c, 14).length), 1) * fs * 0.5 + fs * 0.4;
     const every = Math.max(1, Math.ceil(room / Math.max(1, band)));

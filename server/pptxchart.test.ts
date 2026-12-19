@@ -52,3 +52,20 @@ test('niceTicks and shortNum', () => {
   assert.equal(shortNum(3.2e6), '3.2M');
   assert.equal(shortNum(40, true), '40%');
 });
+
+test('shortNum: a rounded 1000 reads in the next unit, and the sign does not change the decimals', () => {
+  assert.equal(shortNum(999500), '1M');
+  assert.equal(shortNum(999999999), '1B');
+  assert.equal(shortNum(12345), '12.3k');
+  assert.equal(shortNum(-12345), '-12.3k');
+});
+
+test('chartSvg: a line chart’s axis labels keep the tick step, so each label is its gridline', () => {
+  const labels = (vals: number[]) => {
+    const svg = chartSvg({ groups: [{ kind: 'line', horizontal: false, grouping: 'standard', series: [{ name: 'S', cats: vals.map((_, i) => `Q${i + 1}`), vals, points: new Map() }] }] }, 16, 9, []);
+    return [...svg.matchAll(/text-anchor="end"[^>]*>([^<]+)</g)].map((m) => m[1]);
+  };
+  assert.deepEqual(labels([120500, 124000, 128000, 132000]), ['120k', '122.5k', '125k', '127.5k', '130k', '132.5k']);
+  assert.deepEqual(labels([12100, 12600, 12900, 13200]), ['12k', '12.25k', '12.5k', '12.75k', '13k', '13.25k']);
+  assert.deepEqual(labels([998100, 998600, 999000, 999200]), ['998k', '998.25k', '998.5k', '998.75k', '999k', '999.25k']);
+});
