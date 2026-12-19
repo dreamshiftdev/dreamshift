@@ -187,6 +187,9 @@ import type { ItemStatus } from '../shared/contracts/chatitem.gen.ts';
 
 type Msg = { jsonrpc?: string; id?: number | string | null; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { code?: number; message?: string; data?: unknown } };
 
+/** The error is the agent process ending (Acp's exit), not an answer of the agent: only then its stderr says why. */
+export const acpExited = (e: unknown): boolean => !!(e as { exited?: unknown } | null)?.exited;
+
 /** A minimal ACP client over a child's stdio (agy, and every agent of the acp engine, acpagents.ts). Requests from the
  *  agent go to `onRequest` (its result is the answer). */
 export class Acp {
@@ -220,7 +223,7 @@ export class Acp {
     };
     child.stderr?.on('data', err);
     child.on('stderr', err);
-    child.on('exit', (code, signal) => this.fail(new Error(this.why(code, signal))));
+    child.on('exit', (code, signal) => this.fail(Object.assign(new Error(this.why(code, signal)), { exited: true })));
     child.on('error', (e) => this.fail(e));
     child.stdin!.on('error', () => {}); // EPIPE after the agent ended: the exit above says why
   }

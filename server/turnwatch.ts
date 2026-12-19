@@ -18,7 +18,8 @@ export const TOOL_SILENCE_MS = minutes('TASKDESK_TURN_TOOL_SILENCE_MIN', 180);
 /** How often a running turn is checked. */
 export const WATCH_EVERY_MS = Math.max(200, Math.min(60_000, Math.floor((SILENCE_MS || 60_000) / 4)));
 
-/** The words of a stalled turn's error (crashRetryDelay retries it; another subscription may take over first). */
+/** The words of a stalled turn's error: an outage (turnfailure.ts), tried again on the same provider first, then another
+ *  subscription may take over. */
 export const STALLED = /\bstopped answering\b/;
 export function stalledText(engine: string, quietMs: number): string {
   const min = Math.max(1, Math.round(quietMs / 60_000));

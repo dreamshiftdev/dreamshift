@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { clip } from '../web/imagerefs.ts';
+import { retryAfterMs } from './turnfailure.ts';
 
 /** Lines in a text; a final newline ends the last line and starts none ("a\nb\n" is 2, as git and `wc -l` count). */
 export const lineCount = (t: unknown) => (typeof t === 'string' && t ? t.replace(/\n$/, '').split('\n').length : 0);
@@ -82,13 +83,18 @@ export type LoopOptions = LoopHooks & {
 
 export type LoopResult = { lastText: string; steps: number; stopped: 'end' | 'max_steps' | 'aborted'; sessionId: string };
 
-/** An API answered with an error status: the runner maps 402/429 and quota texts to a limit. */
+/** An API answered with an error status: the runner maps it to a failure of the turn (httpFailure in turnfailure.ts). */
 export class LoopHttpError extends Error {
   status: number;
-  constructor(status: number, body: string) {
+  body: string;
+  /** How long the API asked to wait (its Retry-After header), if it said. */
+  retryAfterMs?: number;
+  constructor(status: number, body: string, retryAfter?: number) {
     // clip, not slice: a body cut at 500 never ends in half a surrogate pair.
     super(`HTTP ${status}: ${clip(body, 500)}`);
     this.status = status;
+    this.body = body;
+    if (retryAfter) this.retryAfterMs = retryAfter;
   }
 }
 
@@ -197,7 +203,7 @@ export async function complete(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'head
         await sleep(1000 * 2 ** attempt, o.signal);
         continue;
       }
-      throw new LoopHttpError(res.status, text);
+      throw new LoopHttpError(res.status, text, retryAfterMs(res.headers.get('retry-after')));
     }
     try {
       return await readStream(res, o.model);
