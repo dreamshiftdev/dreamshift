@@ -26,6 +26,11 @@ test('only failures that can heal are retried by themselves', () => {
   assert.equal(retriable('ERR_CONNECTION_FAILED'), true);
   assert.equal(retriable('HTTP_404'), false);
   assert.equal(retriable('HTTP_403'), false);
+  // Another 4xx is the request or the answer, not a passing problem: only a timeout and a rate limit heal.
+  assert.equal(retriable('HTTP_400'), false);
+  assert.equal(retriable('HTTP_410'), false);
+  assert.equal(retriable('HTTP_408'), true);
+  assert.equal(retriable('HTTP_429'), true);
 });
 
 test('retries back off to every 30 s', () => {

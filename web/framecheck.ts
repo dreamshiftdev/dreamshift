@@ -36,7 +36,10 @@ export function frameVerdict(talked: boolean, probe: FrameProbe, retried: boolea
 /** Failures that may heal by themselves (the server or the way to it comes back): the pane tries again on its own.
  *  A missing file (404) or a refused one (403) stays until the agent opens it again. */
 export function retriable(error: string): boolean {
-  return !/^HTTP_40[134]/.test(error);
+  const status = /^HTTP_(\d{3})/.exec(error)?.[1];
+  // Any 4xx is the request or the answer itself (missing, refused, gone, unprocessable): it stays until the agent
+  // opens it again. A timeout (408) and a rate limit (429) pass.
+  return !status || !status.startsWith('4') || status === '408' || status === '429';
 }
 
 /** The wait before the n-th automatic retry of a failed page (0-based): 3 s, 6 s, 12 s, then every 30 s. */
