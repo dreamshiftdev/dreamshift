@@ -46,6 +46,10 @@
 //                   or `ToolbarItem`, where iOS 26 already wraps every item in Liquid Glass chrome and a filled style
 //                   draws a button inside a pill; Android: `Button`/`FilledTonalButton`/`ElevatedButton`/`OutlinedButton`
 //                   inside `TopAppBar`/`ColumnPage` `actions`, where `TextButton`/`IconButton` belong)
+//   ink-raw         a hand-made primary (ink) button on the phones: iPhone `.background(Palette.ink, in: RoundedRectangle|Capsule…)`
+//                   outside Theme.swift (use InkButtonStyle in content, a plain ToolbarItem in the navigation bar);
+//                   Android `ButtonDefaults.buttonColors(containerColor = p.ink …)` (a page's add goes into the top bar's
+//                   `actions` as an IconButton/TextButton; Material's own Button already takes the ink as its primary)
 //   toggle-hover    a :hover rule on a toggle (.chip-btn, [aria-pressed]) that does not leave the pressed one out
 //                   (:not(.on) / :not([aria-pressed=true])): the hover face must never make an off toggle look on
 //
@@ -79,6 +83,7 @@ export const EXEMPT = {
   'button-raw': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/surface\.tsx$/],
   'control-raw': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/surface\.tsx$/, /^web\/components\/ui\//],
   'part-raw': [/\/Parts\.(swift|kt)$/],
+  'ink-raw': [/\/Theme\.swift$/],
   'part-class': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/DesignGallery\.tsx$/],
 }
 
@@ -282,6 +287,7 @@ export function lintText(file, text, defined = null) {
       if (SWIFT_COLOR.test(l)) hit('color-raw', i)
       if (/\.borderedProminent\b/.test(l)) hit('prominent-raw', i)
       if (swiftToolbar.has(i) && /\.buttonStyle\s*\(/.test(l)) hit('toolbar-button', i)
+      if (/\.background\(\s*Palette\.ink\b(?:\.opacity\([^)]*\))?\s*,\s*in:\s*(?:RoundedRectangle|Capsule)\b/.test(l)) hit('ink-raw', i)
       // Waiting is a shimmer on the phones too (Loading.swift): no indeterminate ProgressView, no plain "Loading…".
       if (/\bProgressView\b(?!\s*\(\s*value\s*:)/.test(l) && !/\bstruct\s+ProgressView\b/.test(l)) hit('spinner', i)
       // A skeleton's VoiceOver name (`.accessibilityLabel(Text(tr("Loading…")))`) is read, not shown: not a static text.
@@ -292,6 +298,7 @@ export function lintText(file, text, defined = null) {
         if (/\.padding\(top\s*=\s*[1-4]\.dp\)/.test(l)) hit('icon-offset', i)
       }
       if (/\bIconButton\(.*?Modifier\.size\([123]\d\.dp\)(?=[^{}]*(?:\)\s*\{|$))/.test(l)) hit('icon-size', i)
+      if (/\bbuttonColors\(\s*containerColor\s*=\s*(?:p|LocalPalette\.current)\.ink\b/.test(l)) hit('ink-raw', i)
       if (/\b(?:FilterChip|AssistChip|SuggestionChip)\(|\.size\((?:[5-9]|10)\.dp\)\.background\([^;]*,\s*CircleShape\)/.test(l)) hit('part-raw', i)
       if (KT_COLOR.test(l)) hit('color-raw', i)
       if (ktTopActions.has(i) && /\b(?:Button|FilledTonalButton|ElevatedButton|OutlinedButton)\s*\(/.test(l)) hit('toolbar-button', i)

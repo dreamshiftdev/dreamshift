@@ -656,14 +656,11 @@ struct ApprovalButton: View {
                     Spacer(minLength: 4)
                     Text(approval.host).font(.caption).opacity(0.7).lineLimit(1)
                 }
-                .padding(.horizontal, 14).frame(height: 44)
-                .foregroundStyle(Palette.onInk)
-                .background(Palette.ink, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .contentShape(Rectangle())
+                .frame(height: 44)
             }
-            .buttonStyle(PressableStyle())
+            // The shared ink button (Theme.swift; it dims itself while disabled), not a hand-made copy (design-lint ink-raw).
+            .buttonStyle(InkButtonStyle())
             .disabled(!open || gone || URL(string: approval.url) == nil)
-            .opacity(gone ? 0.45 : 1)
             if gone {
                 Text(tr("The request expired at {time}. Pick New request below for a fresh one.", ["time": clock(approval.expires ?? approval.expired ?? 0)]))
                     .font(.caption.weight(.medium)).foregroundStyle(Palette.warn)

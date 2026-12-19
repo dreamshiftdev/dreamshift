@@ -1337,12 +1337,10 @@ struct LiveBrowserButton: View {
                 Spacer(minLength: 4)
                 if let host = url.flatMap({ URL(string: $0)?.host }) { Text(host).font(.caption).opacity(0.7).lineLimit(1) }
             }
-            .padding(.horizontal, 14).frame(height: 42)
-            .foregroundStyle(Palette.onInk)
-            .background(Palette.ink, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(Rectangle())
+            .frame(height: 42)
         }
-        .buttonStyle(PressableStyle())
+        // The shared ink button (Theme.swift), not a hand-made copy (design-lint ink-raw).
+        .buttonStyle(InkButtonStyle())
         .fullScreenCover(isPresented: $open) { if let api = store.api { LiveBrowserView(api: api, url: url, taskId: taskId) } }
     }
 }

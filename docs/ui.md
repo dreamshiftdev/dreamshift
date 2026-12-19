@@ -21,7 +21,10 @@ Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Wher
    (32 px) for all of them, the primary button included; a form row or dialog footer uses the default (36 px) for
    all. Ghost icon buttons (no box) may sit next to either. A field next to a button takes the button's height
    (`--control-h` / `--control-h-sm`), never a height of its own. The phone apps use the platform's toolbar items,
-   which the system sizes alike; no hand-sized capsule between them. Checked by the design audit (`mixed-height`,
+   which the system sizes alike; no hand-sized capsule between them. A page's own add or main action (Add on
+   Environments, Add person on Team, Add account on Accounts) sits there too, top right: a `ToolbarItem` on the
+   iPhone (Liquid Glass draws its button), an `IconButton`/`TextButton` in the top bar's `actions` on Android; the web
+   puts it in the page head next to the title. Never a filled button as the first row of the list. Checked by the design audit (`mixed-height`,
    scripts/design-audit.mjs) on every page and window size.
 2. **Every control is a shadcn part.** Fields `Input`/`Textarea`, dropdowns `Select`, checkboxes `Checkbox`, one pick
    of a list `RadioGroup` or `Segmented`, on/off `Switch`, toggles `Chip`, action menus `DropdownMenu`, right-click
@@ -112,7 +115,9 @@ parts (`control-raw`), a `Select` inside a `<label>` (`select-in-label`), a togg
 on (`toggle-hover`), SwiftUI's `.borderedProminent` on the iPhone (`prominent-raw`: its label is always white, white on
 the near-white ink in dark mode; use `InkButtonStyle`), styled/filled buttons inside phone navigation toolbars
 (`toolbar-button`: iOS 26 already wraps every `ToolbarItem` in Liquid Glass chrome so `.buttonStyle(…)` draws a button
-inside a pill; Android `TopAppBar` `actions` use `TextButton`/`IconButton`, not `Button`), `all: unset`
+inside a pill; Android `TopAppBar` `actions` use `TextButton`/`IconButton`, not `Button`), hand-made ink buttons on
+the phones (`ink-raw`: `.background(Palette.ink, in: RoundedRectangle|Capsule)` outside Theme.swift, use
+`InkButtonStyle`; Android `buttonColors(containerColor = p.ink)`), `all: unset`
 (`css-unset`), a selector given a rule a second time outside `@media` (`selector-dup`; `.a, .b { … }` lists are fine),
 and every rule in `web/styles.css` (`styles-rule`: that file only shrinks, new CSS goes into `web/css/`). Today's findings are in `design/lint-baseline.json`; the counts may only go
 down (checked against both `design/lint-baseline.json` and the git base commit, so feature PRs do not need to edit `design/lint-baseline.json` when counts drop — only run `node scripts/design-lint.mjs --update` when intentionally resyncing the snapshot or adding a rule). `--list` prints every finding. A value that must

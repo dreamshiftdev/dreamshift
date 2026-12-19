@@ -43,7 +43,6 @@ struct DevicesView: View {
         ScrollViewReader { proxy in
             List {
                 if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) }.id("top-error") }
-                addMenu
                 if computerSent {
                     Section {
                         Label(tr("Sent. Confirm on the computer to finish."), systemImage: "checkmark.circle")
@@ -87,6 +86,9 @@ struct DevicesView: View {
         }
         .navigationTitle(tr("Environments"))
         .navigationBarTitleDisplayMode(.inline)
+        // Add sits in the navigation bar like every other page's add (Team, Accounts, Passwords): the system's own
+        // Liquid Glass button, never a styled button inside the list.
+        .toolbar { ToolbarItem(placement: .primaryAction) { addMenu } }
         .task(id: store.pairing?.id) { selected = nil; computerSent = false; await load() }
         .refreshable { reloadNetwork += 1; await load() }
         .confirmationDialog(removing.map { tr("Remove {name}?", ["name": $0.name]) } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { d in
@@ -185,10 +187,9 @@ struct DevicesView: View {
             }
         } label: {
             // While a join code is made (up to 20 s) the button says so: a tap must never look like it did nothing.
-            Label(tr("Add"), systemImage: addingDevice ? "hourglass" : "plus").font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 12).padding(.vertical, 7)
-                .foregroundStyle(Palette.onInk).background(Palette.ink, in: RoundedRectangle(cornerRadius: 8))
+            Label(tr("Add"), systemImage: addingDevice ? "hourglass" : "plus")
         }
+        .accessibilityLabel(tr("Add"))
     }
 
     private func groupName(_ kind: EnvDevice.Kind) -> String {
