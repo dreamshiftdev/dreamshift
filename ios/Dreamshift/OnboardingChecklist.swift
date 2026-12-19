@@ -45,7 +45,8 @@ enum SetupChecklist {
 }
 
 /// The checklist as a sheet of the setup session's chat (docs/phone-setup.md "The tour and the checklist"): per item
-/// I did it, Later and No; an item only a computer can do says why and shows a computer join code for the desktop app.
+/// I did it, Later and No (and Back to the list for one put off or turned down); an item only a computer can do says
+/// why and shows a computer join code for the desktop app.
 @MainActor
 struct SetupChecklistSheet: View {
     let api: API
@@ -78,7 +79,13 @@ struct SetupChecklistSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { dismiss() } } }
             .refreshable { await load() }
         }
-        .task { await load() }
+        // The setup agent ticks items while the sheet is open: look again every 5 s, as Android does.
+        .task {
+            while !Task.isCancelled {
+                await load()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
     }
 
     private func itemCard(_ item: SetupItemRow) -> some View {
@@ -112,6 +119,9 @@ struct SetupChecklistSheet: View {
                     action(tr("Later"), item, "skip")
                     action(tr("No"), item, "decline")
                 }
+            } else if item.state == "skipped" || item.state == "declined" {
+                // Later and No are not final: as on the web and Android, the item goes back on the list.
+                action(tr("Back to the list"), item, "unskip")
             }
         }
         .padding(14)
