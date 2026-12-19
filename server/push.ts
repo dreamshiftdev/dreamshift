@@ -21,7 +21,7 @@ import { getSettings } from './settings.ts';
 import fs from 'node:fs';
 import http2 from 'node:http2';
 import path from 'node:path';
-import { createHash, createPrivateKey, sign, type KeyObject } from 'node:crypto';
+import { createHash, createPrivateKey, randomUUID, sign, type KeyObject } from 'node:crypto';
 import { DATA_DIR, eventsVersion, getEvents, getTask, listTasks, isTakeover, onChange, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
 import { clip } from './channels.ts';
@@ -47,12 +47,31 @@ export type NotifyKind = (typeof NOTIFY_KINDS)[number];
  *  bundle: the app's bundle id (Android: its application id; newer builds send it). project: an Android app's Firebase
  *  project. key: the phone's AES key for sealed notifications (base64).
  *  relay: the phone is reached through the push relay (pushrelay.ts); `token` is then only the SHA-256 of its token.
+ *  relayOnly: the token stays hashed even after an expired relay handle is cleared. registrationId identifies a direct sign-up.
  *  sid: the phone's own id for this server (its saved server list: "phone://host:port" or "net:<control host>"); a
  *  phone saves several servers and gets notifications from all of them, so every push says which server it is from
  *  (docs/multi-server-push.md). badgeSum: the iPhone has more than one saved server and shows the sum of their counts
  *  itself (its notification service extension and the app): it gets this server's count only inside the payload, never
  *  as `aps.badge` (forDevice). */
-export type Device = { token: string; env: ApnsEnv; person: string | null; name?: string; at: number; muted?: boolean; off?: NotifyKind[]; platform?: 'fcm'; bundle?: string; project?: string; key?: string; relay?: { url: string; handle: string; secret: string }; sid?: string; badgeSum?: true };
+type RelayRegistration = { url: string; handle: string; secret: string };
+export type Device = {
+  token: string;
+  env: ApnsEnv;
+  person: string | null;
+  name?: string;
+  at: number;
+  muted?: boolean;
+  off?: NotifyKind[];
+  platform?: 'fcm';
+  bundle?: string;
+  project?: string;
+  key?: string;
+  relay?: RelayRegistration;
+  relayOnly?: true;
+  registrationId?: string;
+  sid?: string;
+  badgeSum?: true;
+};
 
 // ---------- several servers on one phone (docs/multi-server-push.md) ----------
 
@@ -174,9 +193,10 @@ function saveDevices(list: Device[]) {
   fs.renameSync(tmp, DEVICES_FILE);
 }
 
-/** A phone tells us its device token (on every start: tokens can change) and whether its notifications are on (its
- *  own switch; `muted: true` = off). One entry per token. */
-export function registerDevice(input: { token?: unknown; env?: unknown; name?: unknown; muted?: unknown; off?: unknown; platform?: unknown; sid?: unknown; badgeSum?: unknown }, person: string | null, more: Pick<Device, 'bundle' | 'project' | 'key' | 'relay'> = {}): Device {
+type DeviceInput = { token?: unknown; env?: unknown; name?: unknown; muted?: unknown; off?: unknown; platform?: unknown; sid?: unknown; badgeSum?: unknown };
+type Delivery = Pick<Device, 'bundle' | 'project' | 'key' | 'relay' | 'relayOnly'>;
+
+function phoneDevice(input: DeviceInput, person: string | null, delivery: Delivery): Device {
   const fcm = input.platform === 'fcm';
   const token = fcm ? String(input.token ?? '') : String(input.token ?? '').toLowerCase();
   if (!validToken({ token, platform: fcm ? 'fcm' : undefined })) throw new Error('Bad device token');
@@ -185,9 +205,63 @@ export function registerDevice(input: { token?: unknown; env?: unknown; name?: u
   const name = typeof input.name === 'string' ? clip(input.name, 80) : undefined;
   const off = kindsOf(input.off);
   const sid = sidOf(input.sid);
-  const d: Device = { token, env, person, ...(name ? { name } : {}), at: Date.now(), ...(input.muted === true ? { muted: true } : {}), ...(off.length ? { off } : {}), ...(fcm ? { platform: 'fcm' as const } : {}), ...(more.bundle ? { bundle: more.bundle } : {}), ...(more.project ? { project: more.project } : {}), ...(more.key ? { key: more.key } : {}), ...(more.relay ? { relay: more.relay } : {}), ...(sid ? { sid } : {}), ...(input.badgeSum === true ? { badgeSum: true as const } : {}) };
-  saveDevices([...loadDevices().filter((x) => x.token !== token), d]);
-  return d;
+  const { bundle, project, key, relay, relayOnly } = delivery;
+  return {
+    token,
+    env,
+    person,
+    at: Date.now(),
+    ...(name ? { name } : {}),
+    ...(input.muted === true ? { muted: true } : {}),
+    ...(off.length ? { off } : {}),
+    ...(fcm ? { platform: 'fcm' } : {}),
+    ...(bundle ? { bundle } : {}),
+    ...(project ? { project } : {}),
+    ...(key ? { key } : {}),
+    ...(relay ? { relay } : {}),
+    ...(relayOnly ? { relayOnly } : {}),
+    ...(!relayOnly && !relay ? { registrationId: randomUUID() } : {}),
+    ...(sid ? { sid } : {}),
+    ...(input.badgeSum === true ? { badgeSum: true } : {}),
+  };
+}
+
+function sameRelay(a: RelayRegistration | undefined, b: RelayRegistration | undefined): boolean {
+  return !!a && !!b && a.url === b.url && a.handle === b.handle && a.secret === b.secret;
+}
+
+async function unregisterRelay(relay: RelayRegistration | undefined) {
+  if (relay && relayUrl()) await relayUnregister(relay.url, relay);
+}
+
+/** Save the new route and return the relay handles that were replaced. */
+function savePhone(device: Device, tokens: string[]): RelayRegistration[] {
+  const list = loadDevices();
+  const replaced = list.filter((d) => d.platform === device.platform && tokens.includes(d.token));
+  saveDevices([...list.filter((d) => !replaced.includes(d)), device]);
+  return replaced.flatMap(({ relay }) => relay && !sameRelay(relay, device.relay) ? [relay] : []);
+}
+
+/** A phone tells us its token and notification settings on every app start. One entry per token. */
+export function registerDevice(input: DeviceInput, person: string | null, delivery: Delivery = {}): Device {
+  const device = phoneDevice(input, person, delivery);
+  for (const relay of savePhone(device, [device.token])) void unregisterRelay(relay);
+  return device;
+}
+
+/** A delayed push result may only update the registration it actually used. */
+function changeCurrentDevice(sent: Device, change: (current: Device) => Device | null) {
+  const list = loadDevices();
+  const i = list.findIndex((d) => {
+    if (d.token !== sent.token || d.platform !== sent.platform) return false;
+    if (sent.relay) return sameRelay(d.relay, sent.relay);
+    return !d.relay && !d.relayOnly && d.env === sent.env && d.at === sent.at && d.registrationId === sent.registrationId;
+  });
+  if (i < 0) return;
+  const next = change(list[i]);
+  if (next) list[i] = next;
+  else list.splice(i, 1);
+  saveDevices(list);
 }
 
 /** Whether this phone should go through the relay: the relay's app (an iPhone: its bundle is the relay's `topic`; an
@@ -207,57 +281,108 @@ export function wantsRelay(
  * POST /api/push from a phone (mobile.ts): registers it, through the relay when it needs one (signed up there once per
  * token; the relay's handle is kept, the token itself only as its hash). `configured`: notifications can reach it.
  */
-export async function registerPhone(input: Parameters<typeof registerDevice>[0] & { bundle?: unknown; project?: unknown; key?: unknown }, person: string | null): Promise<{ device: Device; configured: boolean; problem?: string }> {
+export async function registerPhone(input: PhoneInput, person: string | null): Promise<{ device: Device; configured: boolean; problem?: string }> {
+  const android = input.platform === 'fcm';
+  const raw = android ? String(input.token ?? '') : String(input.token ?? '').toLowerCase();
+  if (!(android ? FCM_TOKEN_RE : TOKEN_RE).test(raw)) throw new Error('Bad device token');
+  sidOf(input.sid); // a bad sid fails before the relay is asked
+  const hash = tokenHash(raw);
+  return queueDeviceOperation(hash, (checkPaired) => {
+    checkPaired();
+    return registerPhoneNow(input, person, raw, hash, checkPaired);
+  });
+}
+
+type PhoneInput = DeviceInput & { bundle?: unknown; project?: unknown; key?: unknown };
+// Unpairing invalidates pending sign-ups. A new one waits for any canceled remote registration to be cleaned up.
+const registrations = new Map<string, { tail: Promise<void>; generation: number }>();
+
+function queueDeviceOperation<T>(hash: string, run: (checkPaired: () => void) => Promise<T>): Promise<T> {
+  const pending = registrations.get(hash) ?? { tail: Promise.resolve(), generation: 0 };
+  const generation = pending.generation;
+  const checkPaired = () => {
+    if (pending.generation !== generation) throw new Error('The phone was unpaired while registering for notifications.');
+  };
+  const done = pending.tail.then(() => run(checkPaired));
+  const tail = done.then(() => {}, () => {});
+  pending.tail = tail;
+  registrations.set(hash, pending);
+  void tail.then(() => {
+    if (registrations.get(hash) === pending && pending.tail === tail) registrations.delete(hash);
+  });
+  return done;
+}
+
+async function registerPhoneNow(input: PhoneInput, person: string | null, raw: string, hash: string, checkPaired: () => void) {
   const bundle = typeof input.bundle === 'string' && /^[A-Za-z0-9._-]{1,120}$/.test(input.bundle) ? input.bundle : undefined;
   const project = typeof input.project === 'string' && /^[a-z0-9-]{1,64}$/.test(input.project) ? input.project : undefined;
   const key = keyOf(input.key) ? (input.key as string) : undefined;
   const android = input.platform === 'fcm';
-  sidOf(input.sid); // a bad sid fails before the relay is asked
+  const platform = android ? 'fcm' : undefined;
   const url = relayUrl();
+  const own = { topic: config()?.topic, fcmProject: fcm()?.projectId };
   // Only ask the relay when this server has no key of its own for the phone's app.
-  const relayable = url && key && (android ? project && fcm()?.projectId !== project : bundle && config()?.topic !== bundle);
+  const direct = android ? !!own.fcmProject && (!project || own.fcmProject === project) : !!own.topic && (!bundle || own.topic === bundle);
+  const relayable = url && key && !direct && (android ? project : bundle);
   const apps = url && relayable ? (android ? { topic: null, fcm: await relayFcmProject(url) } : { topic: await relayBundle(url) }) : null;
-  if (!url || !apps || !wantsRelay({ ...input, bundle, project }, apps)) {
-    const device = registerDevice(input, person, { bundle, project, key });
-    return { device, configured: canDeliver(device) };
-  }
-  const raw = android ? String(input.token ?? '') : String(input.token ?? '').toLowerCase();
-  if (!(android ? FCM_TOKEN_RE : TOKEN_RE).test(raw)) throw new Error('Bad device token');
-  const hash = tokenHash(raw);
-  const env: ApnsEnv = input.env === 'production' || android ? 'production' : 'development';
-  const have = loadDevices().find((d) => d.token === hash && d.relay?.url === url);
-  let relay = have?.relay;
+  checkPaired();
+  const stored = loadDevices().find((d) => d.token === hash && d.platform === platform);
+  const sameApp = android ? stored?.project === project : stored?.bundle === bundle;
+  const savedRelay = sameApp ? stored?.relay : undefined;
+  const useRelay = !!url && !!apps && wantsRelay({ ...input, bundle, project }, apps, own);
+  // A relay that is temporarily off or could not describe its apps is not a reason to discard working credentials.
+  const keepSaved = !!savedRelay && !!key && !direct && (!url || (savedRelay.url === url && !(android ? apps?.fcm : apps?.topic)));
+  let relay = savedRelay?.url === url || keepSaved ? savedRelay : undefined;
+  let created: RelayRegistration | undefined;
   let problem: string | undefined;
-  if (!relay) {
+  if (url && useRelay && !relay) {
     try {
-      relay = { url, ...(await relayRegister(url, raw, env, android ? 'fcm' : undefined)) };
+      const env: ApnsEnv = input.env === 'production' || android ? 'production' : 'development';
+      created = { url, ...(await relayRegister(url, raw, env, platform)) };
+      relay = created;
     } catch (e) {
       problem = (e as Error).message;
       console.error(`[push] ${problem}`);
     }
   }
-  // The same phone from before, registered with its token itself (the relay was off or did not serve its app): one entry.
-  const before = loadDevices();
-  if (before.some((d) => d.token === raw)) saveDevices(before.filter((d) => d.token !== raw));
-  const device = registerDevice({ ...input, token: hash }, person, { bundle, project, key, relay });
+  let device: Device;
+  let replaced: RelayRegistration[];
+  try {
+    checkPaired();
+    const viaRelay = useRelay || keepSaved;
+    const delivery = { bundle, project, key, ...(viaRelay ? { relay, relayOnly: true as const } : {}) };
+    device = phoneDevice({ ...input, token: viaRelay ? hash : raw }, person, delivery);
+    replaced = savePhone(device, [raw, hash]);
+  } catch (e) {
+    await unregisterRelay(created);
+    throw e;
+  }
+  // A following registration may need the relay slot that this one just replaced.
+  await Promise.all(replaced.map(unregisterRelay));
   return { device, configured: canDeliver(device), ...(problem ? { problem } : {}) };
 }
 
 /** A notification can reach this phone from here. */
 export function canDeliver(d: Device): boolean {
   if (d.relay) return !!relayUrl() && !!keyOf(d.key);
+  if (d.relayOnly || (d.platform === 'fcm' && HASH_RE.test(d.token))) return false;
   return d.platform === 'fcm' ? fcm() !== null : config() !== null;
 }
 
-/** The phone was unpaired (or Apple says the token is gone). A relay phone is signed off there too, while the relay is
+/** The phone was unpaired. A relay phone is signed off there too, while the relay is
  *  on (TASKDESK_PUSH_RELAY=off or 0: no request to it). */
 export function removeDevice(token: string) {
   const list = loadDevices();
   const hash = tokenHash(token);
+  for (const key of new Set([token, hash])) {
+    const pending = registrations.get(key);
+    if (pending) pending.generation++;
+  }
   const gone = list.filter((d) => d.token === token || d.token === token.toLowerCase() || d.token === hash);
   if (!gone.length) return;
   saveDevices(list.filter((d) => !gone.includes(d)));
-  if (relayUrl()) for (const d of gone) if (d.relay) void relayUnregister(d.relay.url, d.relay);
+  // Remove locally at once. A new pairing must wait for the old handle to free its slot at the relay.
+  for (const d of gone) if (d.relay) void queueDeviceOperation(d.token, () => unregisterRelay(d.relay));
 }
 
 /** The phones of the person a task belongs to. Single-user: every phone. */
@@ -486,6 +611,7 @@ async function sendTo(d: Device, payload: object, collapseId: string, type: 'ale
   // The relay turned off here (TASKDESK_PUSH_RELAY=off or 0) after this phone signed up there: nothing goes that way
   // (its sign-up stays for when the relay is on again).
   if (d.relay) return relayUrl() ? sendViaRelay(d, d.relay, payload, collapseId, type) : false;
+  if (d.relayOnly || (d.platform === 'fcm' && HASH_RE.test(d.token))) return false;
   if (d.platform === 'fcm') {
     const f = fcm();
     if (!f) return false;
@@ -493,7 +619,7 @@ async function sendTo(d: Device, payload: object, collapseId: string, type: 'ale
     if (type === 'alert' && !(payload as { aps?: { alert?: unknown } }).aps?.alert) return true;
     const r = await fcmSend(f, d.token, fcmData(payload as Record<string, unknown>), collapseId);
     if (r.ok) return true;
-    if (r.gone) removeDevice(d.token);
+    if (r.gone) changeCurrentDevice(d, () => null);
     console.error(`[push] ${d.name ?? d.token.slice(0, 8)}: FCM ${r.status} ${r.reason ?? ''}`.trim());
     return false;
   }
@@ -504,14 +630,14 @@ async function sendTo(d: Device, payload: object, collapseId: string, type: 'ale
     const other: ApnsEnv = d.env === 'development' ? 'production' : 'development';
     const again = await post(c, other, d.token, payload, collapseId, type);
     if (again.status === 200) {
-      registerDevice({ token: d.token, env: other, name: d.name, muted: d.muted, off: d.off, sid: d.sid, badgeSum: d.badgeSum }, d.person, { bundle: d.bundle, project: d.project, key: d.key });
+      changeCurrentDevice(d, (current) => ({ ...current, env: other }));
       return true;
     }
     r = again;
   }
   if (r.status === 200) return true;
   // The app was deleted or the token is gone: forget the phone.
-  if (r.status === 410 || (r.status === 400 && (r.reason === 'BadDeviceToken' || r.reason === 'DeviceTokenNotForTopic'))) removeDevice(d.token);
+  if (r.status === 410 || (r.status === 400 && (r.reason === 'BadDeviceToken' || r.reason === 'DeviceTokenNotForTopic'))) changeCurrentDevice(d, () => null);
   console.error(`[push] ${d.name ?? d.token.slice(0, 8)}: ${r.status} ${r.reason ?? ''}`.trim());
   return false;
 }
@@ -524,9 +650,9 @@ async function sendViaRelay(d: Device, relay: NonNullable<Device['relay']>, payl
   if (!body) return true;
   const r = await relaySend(relay.url, relay, body);
   if (r.ok) return true;
-  if (r.gone) removeDevice(d.token);
+  if (r.gone) changeCurrentDevice(d, () => null);
   // The relay forgot the phone (unused for 90 days): it signs up again at the app's next start.
-  else if (r.unknown) saveDevices(loadDevices().map((x) => (x.token === d.token ? { ...x, relay: undefined } : x)));
+  else if (r.unknown) changeCurrentDevice(d, (current) => ({ ...current, relay: undefined, relayOnly: true }));
   console.error(`[push] ${d.name ?? d.token.slice(0, 8)}: relay ${r.status} ${r.reason ?? ''}`.trim());
   return false;
 }
