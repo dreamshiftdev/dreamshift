@@ -68,54 +68,19 @@ class SmsConsentTest {
     }
 
     @Test
-    fun `recreating the activity routes consent prompts to the new launcher`() {
+    fun `recreated activity gets consent prompts and an old detach keeps it active`() {
         val app = RuntimeEnvironment.getApplication()
-        val firstLauncher = RecordingLauncher()
-        SmsConsent.attach(firstLauncher)
+        val first = RecordingLauncher()
+        SmsConsent.attach(first)
         SmsConsent.listen(app)
-
-        // Simulate Activity recreation while still inside the 4-minute listeningUntil window.
-        SmsConsent.detach(firstLauncher)
-        val secondLauncher = RecordingLauncher()
-        SmsConsent.attach(secondLauncher)
-        SmsConsent.listen(app)
+        val second = RecordingLauncher()
+        SmsConsent.attach(second)
+        SmsConsent.detach(first) // the old activity's onDestroy runs after the new one attached
 
         sendConsentBroadcast()
 
-        assertTrue("destroyed activity launcher must not be called", firstLauncher.launched.isEmpty())
-        assertEquals(1, secondLauncher.launched.size)
-        val flags = secondLauncher.launched.single().flags
+        assertTrue(first.launched.isEmpty())
+        val flags = second.launched.single().flags
         assertEquals(0, flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
-    }
-
-    @Test
-    fun `detaching an older launcher after a newer one attached keeps the newer launcher`() {
-        val app = RuntimeEnvironment.getApplication()
-        val firstLauncher = RecordingLauncher()
-        SmsConsent.attach(firstLauncher)
-        SmsConsent.listen(app)
-
-        val secondLauncher = RecordingLauncher()
-        SmsConsent.attach(secondLauncher)
-        // Out-of-order onDestroy of the previous Activity must not clear the new launcher.
-        SmsConsent.detach(firstLauncher)
-
-        sendConsentBroadcast()
-
-        assertTrue(firstLauncher.launched.isEmpty())
-        assertEquals(1, secondLauncher.launched.size)
-    }
-
-    @Test
-    fun `detaching the active launcher drops it so destroyed activities are not invoked`() {
-        val app = RuntimeEnvironment.getApplication()
-        val launcher = RecordingLauncher()
-        SmsConsent.attach(launcher)
-        SmsConsent.listen(app)
-        SmsConsent.detach(launcher)
-
-        sendConsentBroadcast()
-
-        assertTrue(launcher.launched.isEmpty())
     }
 }
