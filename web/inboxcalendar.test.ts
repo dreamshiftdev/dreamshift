@@ -158,3 +158,8 @@ test('toEvent retains HTTPS event links on the Calendar host', () => {
   assert.equal(urlFor(link.replace('google.com/', 'google.com.example.org/')), undefined);
   assert.equal(urlFor(link.replace('/calendar/', '/other/')), undefined);
 });
+
+test('toEvent: a location cut at 300 keeps a whole emoji', () => {
+  const t = toEvent({ id: 'e4', summary: 'Meet', location: `${'a'.repeat(299)}📅tail`, start: { dateTime: '2026-12-11T09:00:00+01:00' }, end: { dateTime: '2026-12-11T09:15:00+01:00' } }, 's1', 'me', 'UTC')!;
+  assert.equal(t.location, 'a'.repeat(299));
+});
