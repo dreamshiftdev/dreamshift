@@ -77,3 +77,15 @@ for (const c of file.cases) {
     assert.deepEqual(got, c.want);
   });
 }
+
+test('a failed pick restores the instructions, checklist and error only on its own open card', () => {
+  const a = { id: 'a', rev: 1, state: 'open' } as const;
+  const b = { ...a, id: 'b' };
+  const drafts = new Map([['a', { note: 'Only update docs', skip: [1], rev: 1, error: 'Offline' }]]);
+  const empty = { comment: '', leftOut: [], error: null };
+  assert.deepEqual(S.pickDraftFor(b, drafts), empty);
+  assert.deepEqual(S.pickDraftFor(a, drafts), { comment: 'Only update docs', leftOut: [1], error: 'Offline' });
+  assert.deepEqual(S.pickDraftFor({ ...a, rev: 2 }, drafts), { comment: 'Only update docs', leftOut: [], error: 'Offline' });
+  assert.deepEqual(S.pickDraftFor({ ...a, state: 'decided' }, drafts), empty);
+  assert.deepEqual(S.pickDraftFor(null, drafts), empty);
+});

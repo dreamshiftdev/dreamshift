@@ -38,6 +38,8 @@ import {
   graceDueAt,
   nextAfter,
   positionOf,
+  pickDraftFor,
+  type PickDraft,
   prunePendingPicks,
   resolvePickConflict,
   shownCards,
@@ -172,20 +174,33 @@ export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv
   const blocked = card ? waitsFor(effectiveStack, card) : [];
   const decidedView = !!card && !waitingCard(card);
   const phase: DecisionPhase | null = card ? decisionPhase(card, inFlightIds) : null;
-  // A new card on screen starts clean: no comment, every item ticked, the plain words folded.
+  // A failed request can take us back to a previous card while the next one is being edited.
+  const [retries, setRetries] = useState(new Map<string, PickDraft>());
   const shownId = card?.id ?? null;
   const shownRev = card?.rev ?? 0;
   const lastShown = useRef<string | null>(null);
   const lastRev = useRef<number>(0);
-  if (lastShown.current !== shownId) {
+  if (lastShown.current !== shownId || (shownId && retries.has(shownId))) {
+    const draft = pickDraftFor(card, retries);
+    if (shownId && retries.has(shownId)) {
+      const rest = new Map(retries);
+      rest.delete(shownId);
+      const previous = lastShown.current;
+      const interrupted = previous && previous !== shownId && !rest.has(previous) &&
+        effectiveStack.cards.some((c) => c.id === previous && waitingCard(c));
+      if (interrupted && (comment || leftOut.length || error)) {
+        rest.set(previous, { note: comment, skip: leftOut, rev: lastRev.current, error });
+      }
+      setRetries(rest);
+    }
     lastShown.current = shownId;
     lastRev.current = shownRev;
-    if (comment) setComment("");
-    if (commentOpen) setCommentOpen(false);
-    if (leftOut.length) setLeftOut([]);
+    setComment(draft.comment);
+    setCommentOpen(!!draft.comment);
+    setLeftOut(draft.leftOut);
     if (plain) setPlain(false);
     if (asking !== null) setAsking(null);
-    if (error) setError(null);
+    setError(draft.error);
   } else if (lastRev.current !== shownRev) {
     lastRev.current = shownRev;
     if (leftOut.length) setLeftOut([]);
@@ -380,12 +395,7 @@ export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv
       }
       // Genuine error or agent updated card (`changed`): restore the person's draft so nothing is lost.
       setAt(pickedCard.id);
-      if (note) {
-        setComment(note);
-        setCommentOpen(true);
-      }
-      if (pickedLeftOut.length) setLeftOut(pickedLeftOut);
-      setError((e as Error).message);
+      setRetries((prev) => new Map(prev).set(pickedCard.id, { ...entry, error: (e as Error).message }));
     } finally {
       setCardInFlight(pickedCard.id, false);
     }

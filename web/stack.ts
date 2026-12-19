@@ -193,6 +193,19 @@ export type PendingPick = {
   at: number;
 };
 
+/** A failed pick can return us to a different card. The note still belongs to it, but checklist
+ *  positions only mean the same thing while its revision is unchanged. */
+export type PickDraft = Pick<PendingPick, 'note' | 'skip' | 'rev'> & { error: string | null };
+
+export function pickDraftFor(card: Pick<StackCard, 'id' | 'rev' | 'state'> | null, drafts: Map<string, PickDraft>) {
+  const draft = card && waitingCard(card) ? drafts.get(card.id) : undefined;
+  return {
+    comment: draft?.note ?? '',
+    leftOut: draft && draft.rev === card?.rev ? draft.skip ?? [] : [],
+    error: draft?.error ?? null,
+  };
+}
+
 /** Applies pending local picks onto a stack's cards so a quick next pick or stale poll never bounces back to a card
  *  whose pick is already in flight. A card the server already decided or whose `rev` moved keeps the server's state. */
 export function applyPendingPicks(cards: StackCard[], pending: Record<string, PendingPick>): StackCard[] {
