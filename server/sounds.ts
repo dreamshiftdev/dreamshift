@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export const SOUND_MAX = 1_000_000;
 export type Sound = { id: string; name: string; type: string; sha256?: string; by?: string; at: number };
@@ -24,7 +25,8 @@ export function audioType(b: Buffer): string | null {
 /** A file name as a sound's name: without its extension, dashes and underscores as spaces. */
 export function soundName(file: string): string {
   const base = path.basename(file).replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[-_]+/g, ' ').replace(/[^\p{L}\p{N} .'!?()]+/gu, '').trim();
-  return (base || 'My sound').slice(0, 40);
+  // clip, not slice: the name goes to the phone apps, and half an emoji is invalid text for their decoders.
+  return clip(base || 'My sound', 40);
 }
 
 const dir = (data = DATA_DIR) => path.join(data, 'sounds');
