@@ -170,6 +170,7 @@ export function Settings({
   jump,
   beside = false,
   onBeside,
+  serverHint,
   children,
 }: {
   sections: SettingsSection[];
@@ -186,6 +187,9 @@ export function Settings({
   beside?: boolean;
   /** Switch between beside the chat and full screen (⇧⌘,); missing where only one fits (no task open, a phone). */
   onBeside?: () => void;
+  /** Only while Dreamshift runs on this computer alone (no server, no other saved server): the banner on top of the list
+   *  that leads straight to adding one (the desktop app's server wizard, the browser's address dialog). */
+  serverHint?: { onAdd: () => void } | null;
   children: ReactNode;
 }) {
   const tr = useT();
@@ -465,6 +469,16 @@ export function Settings({
             </div>
           ) : (
           <>
+          {serverHint && (
+            <div className="settings-server-hint" role="region" aria-label={tr("Use Dreamshift with a server")}>
+              <Badge tone="now">{tr("Recommended")}</Badge>
+              <div className="settings-server-hint-title">{tr("We highly recommend using Dreamshift with a server")}</div>
+              <p>{tr("Your agents keep working when this computer sleeps or is off, and every device you own reaches them.")}</p>
+              <Button variant="primary" onClick={serverHint.onAdd}>
+                {tr("Set up a server")}
+              </Button>
+            </div>
+          )}
           <Who onOpen={() => pick("profile")} sel={marked === "profile"} />
           {groups.map((g) => (
             <div className="settings-group" key={g.name}>

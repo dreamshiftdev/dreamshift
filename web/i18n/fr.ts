@@ -9,6 +9,10 @@ import { PARTS } from './fr/index.ts';
 export const FR_CORE: Record<string, string> = {
   // Account menu and footer
   'Settings': 'Paramètres',
+  'Use Dreamshift with a server': 'Utiliser Dreamshift avec un serveur',
+  'We highly recommend using Dreamshift with a server': 'Nous vous recommandons vivement d’utiliser Dreamshift avec un serveur',
+  'Your agents keep working when this computer sleeps or is off, and every device you own reaches them.': 'Vos agents continuent de travailler quand cet ordinateur est en veille ou éteint, et tous vos appareils y accèdent.',
+  'Set up a server': 'Configurer un serveur',
   'Usage': 'Utilisation',
   'Shortcuts': 'Raccourcis',
   'Language': 'Langue',
