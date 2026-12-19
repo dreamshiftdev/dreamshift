@@ -15,7 +15,7 @@
 import './envalias.ts';
 // Then: on a Mac without Apple's Command Line Tools, no module may reach /usr/bin/git (its install dialog).
 import { startPreviewWatch } from './previewwatch.ts';
-import { AVATAR_PATH, serveAvatar } from './avatars.ts';
+import { AVATAR_PATH, OWNER_AVATAR, serveAvatar } from './avatars.ts';
 import './cltshim.ts';
 import { startOpenModelRefresh } from './openmodels.ts';
 import './codexfresh.ts';
@@ -338,7 +338,8 @@ const onRequest: http.RequestListener = (req, res) => {
   if (url.pathname.startsWith(AVATAR_PATH) && req.method === 'GET') {
     // A person's profile picture (avatars.ts): an <img> cannot send the x-taskdesk header, so the Host check and a
     // person of this server (ctx above) are the key. Pictures are not secret among the people of the server.
-    if (!allowedHost(req) || !isMultiplayer()) {
+    // Alone there is no people list: only the owner's own picture (OWNER_AVATAR) is served.
+    if (!allowedHost(req) || (!isMultiplayer() && url.pathname !== `${AVATAR_PATH}${OWNER_AVATAR}`)) {
       res.writeHead(isMultiplayer() ? 403 : 404).end();
       return;
     }

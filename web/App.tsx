@@ -1798,8 +1798,8 @@ export function App() {
     desktopUpdater()?.updateChannel?.().then((c) => setDesktopChannel(c ?? null)).catch(() => {});
   }, []);
   useEffect(() => {
-    if (server) readDesktopChannel();
-  }, [server, readDesktopChannel]);
+    readDesktopChannel();
+  }, [readDesktopChannel]);
   const matchDesktop = useCallback(
     (c: UpdateChannel, say = true) => {
       desktopUpdater()
@@ -7457,8 +7457,11 @@ export function App() {
       .filter(Boolean)
       .join("\n");
     const pickServer = (c: UpdateChannel) => askSrvUpdate({ channel: c }, tr("Channel: {channel}. The server and all your computers follow it from the next check (never back to an older version)", { channel: tr(channelName(c)) }));
-    const pickLocal = (c: UpdateChannel) =>
-      api
+    // The desktop app carries its own updater and may run a service without a channel file: it follows the pick too.
+    const pickLocal = (c: UpdateChannel) => {
+      if (desktopChannel) matchDesktop(c, false);
+      if (!localVersion?.channel) return flash(tr("Channel: {channel}. This computer follows it from its next update, within 5 minutes (never back to an older version)", { channel: tr(channelName(c)) }));
+      return api
         .setUpdateChannel(c)
         .then((nv) => {
           setLocalVersion(nv);
@@ -7466,6 +7469,7 @@ export function App() {
           flash(tr("Channel: {channel}. This computer follows it from its next update, within 5 minutes (never back to an older version)", { channel: tr(channelName(c)) }));
         })
         .catch((e) => flash((e as Error).message));
+    };
     const macs = server && macPage?.side === "server" ? (macPage.macs ?? []) : [];
     return (
       <SetGroup>
@@ -7496,7 +7500,7 @@ export function App() {
               </span>
             </SetRow>
           ))}
-        {!server && localVersion?.channel && <ChannelPicker value={localVersion.channel} sub={tr("This computer and its desktop app")} onPick={pickLocal} />}
+        {!server && (localVersion?.channel || desktopChannel) && <ChannelPicker value={desktopChannel ?? localVersion?.channel} sub={tr("This computer and its desktop app")} onPick={pickLocal} />}
         {macs.length > 0 && (
           <div className="set-upd-computers" role="group" aria-label={tr("Your computers")}>
             <div className="set-upd-computers-title">{tr("Your computers")}</div>
@@ -7566,7 +7570,7 @@ export function App() {
             <SetTitle title={tr("Profile settings")} />
             <SetGroup>
               {(mp || amAdmin()) && <NameField onSaved={flash} />}
-              {mp && <ProfilePictureField onSaved={flash} />}
+              <ProfilePictureField onSaved={flash} />
               {mp && me && (
                 <SetRow label={tr("Signed in as")}>
                   <Avatar person={me.person} size={16} /> {me.name}

@@ -19,7 +19,7 @@ import { claudeInstalled } from '../claudebin.ts';
 import { chromeInstalled } from '../chromeinstalled.ts';
 import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '../accounts.ts';
 import { broadcast, createTask, getEvents, getTask, listTasks } from '../store.ts';
-import { avatarState, avatarUrl, setUpload, withAvatars } from '../avatars.ts';
+import { OWNER_AVATAR, avatarState, avatarUrl, setUpload, withAvatars } from '../avatars.ts';
 import { readRoutes, routeOutcomes } from '../routelog.ts';
 import { readAuthEvents, summarizeAuthEvents } from '../authevents.ts';
 import { boxDraftOf, cleanup, dictationStatus, finishText, guessLanguage, transcribe } from '../dictate.ts';
@@ -361,7 +361,7 @@ export function register(router: Router) {
       const uc = capsFor(ctx);
       const meshSwitch = isServer() && uc.admin ? meshSwitchFor(readMeshSwitch(), uc.mesh, getSettings().meshSwitchSeen) : null;
       const meshField = meshSwitch ? { meshSwitch } : {};
-      if (!p) return json(res, 200, { ...cloudField, ...meshField, person: null, name: userName(), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, brandRevealed: getSettings().brandRevealed, ...chatStepsMe(), caps: uc });
+      if (!p) return json(res, 200, { ...cloudField, ...meshField, person: null, name: userName(), avatar: avatarUrl(OWNER_AVATAR), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, brandRevealed: getSettings().brandRevealed, ...chatStepsMe(), caps: uc });
       return json(res, 200, { ...cloudField, ...meshField, person: p.id, name: p.name, admin: p.admin, avatar: avatarUrl(p.id), multiplayer: true, addsAccounts: true, people: withAvatars(publicPeople()), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, brandRevealed: getSettings().brandRevealed, ...chatStepsMe(), caps: uc });
     }
     // Multiplayer: who is on this Dreamshift (names and colors for owners and authors); single-user: nobody.
@@ -371,12 +371,12 @@ export function register(router: Router) {
     // The person's own profile picture: GET what is set, POST {data: base64 image} to upload. Without one the apps
     // draw the initial. Like the name, never an agent's: it is how people see each other.
     if (parts[1] === 'profile-picture' && parts.length === 2) {
-      if (!isMultiplayer()) return json(res, 404, { error: 'A shared server only.' });
-      const me = ctxPerson(ctx);
+      // Alone on a computer or server there is no person list: the one owner keeps the picture under OWNER_AVATAR.
+      const me = isMultiplayer() ? ctxPerson(ctx) : { id: OWNER_AVATAR };
       if (!me) return json(res, 403, { error: 'You are not a person of this server.' });
       if (method === 'GET') return json(res, 200, avatarState(me.id));
       if (method !== 'POST') return false;
-      if (ctx.actor.kind === 'agent' || ctx.via || !actingPerson(ctx)) return json(res, 403, { error: 'Only the person changes their profile picture.' });
+      if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && !actingPerson(ctx))) return json(res, 403, { error: 'Only the person changes their profile picture.' });
       const body = await readBody(req, 2 * 1024 * 1024);
       try {
         if (typeof body.data === 'string') setUpload(me.id, Buffer.from(body.data.replace(/^data:[^,]*,/, ''), 'base64'));
