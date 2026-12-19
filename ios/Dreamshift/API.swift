@@ -529,9 +529,11 @@ struct MacPage: Decodable {
         var info: Info?
         /// Connected since (ms), while it is online.
         var since: Double?
+        /// Its Dreamshift version, while it is online (Settings › Maintenance › Updates › Your computers).
+        var version: String?
         /// Its display name (`label` on the wire): the only name shown.
         var displayName: String?
-        enum CodingKeys: String, CodingKey { case id, platform, name, hostName, host, online, primary, info, since, displayName = "label" }
+        enum CodingKeys: String, CodingKey { case id, platform, name, hostName, host, online, primary, info, since, version, displayName = "label" }
         var label: String { ComputerName.label(displayName, host, hostName, name) }
         var canSwitchChannel: Bool { online == true && info?.caps?.contains("update-channel") == true }
         var canSwitchAwake: Bool { online == true && info?.caps?.contains("awake") == true }
@@ -2200,11 +2202,6 @@ struct API {
     func devices() async throws -> [SeenDevice] {
         struct R: Decodable { var devices: [SeenDevice] }
         return try JSONDecoder().decode(R.self, from: await send("/api/devices", timeout: 10)).devices
-    }
-    /// Update settings › Your computers: a paired computer's own update channel, the person's pick (the computer writes it).
-    func setComputerChannel(_ channel: String, mac: String) async throws -> String {
-        struct R: Decodable { var channel: String }
-        return try JSONDecoder().decode(R.self, from: await send("/api/mac/update-channel", method: "POST", body: ["channel": channel, "mac": mac], timeout: 20)).channel
     }
     /// Settings › Maintenance › Your computers › Update now (POST /api/mac/update): the computer updates its own install.
     /// Answers `started`, `latest` or `package` (a Linux .deb or .rpm: the system's package manager). With the Computer

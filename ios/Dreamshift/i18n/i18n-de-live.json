@@ -526,5 +526,14 @@
   "Port 443 is already used by another program": "Port 443 wird schon von einem anderen Programm genutzt",
   "The server has no public IPv4 address": "Der Server hat keine öffentliche IPv4-Adresse",
   "Port 443 is blocked from outside by a firewall in front of the server": "Port 443 wird von außen durch eine Firewall vor dem Server blockiert",
-  "The server could not set up the Dreamshift network": "Der Server konnte das Dreamshift-Netzwerk nicht einrichten"
+  "The server could not set up the Dreamshift network": "Der Server konnte das Dreamshift-Netzwerk nicht einrichten",
+  "This server and all your computers": "Dieser Server und alle deine Computer",
+  "Set by {names} for this server and all computers": "Von {names} für diesen Server und alle Computer festgelegt",
+  "An admin of this server sets it for this server and all computers": "Ein Admin dieses Servers legt ihn für den Server und alle Computer fest",
+  "Offline: follows {channel} when it is back": "Offline: folgt {channel}, sobald er wieder da ist",
+  "Update ready": "Update bereit",
+  "Update": "Aktualisieren",
+  "Channel: {channel}. The server and all your computers follow it from the next check (never back to an older version)": "Kanal: {channel}. Der Server und alle deine Computer folgen ab der nächsten Prüfung (nie zurück auf eine ältere Version)",
+  "Moves to {channel}…": "Wechselt zu {channel}…",
+  "Too old to switch from here: update it there once": "Zu alt, um von hier zu wechseln: einmal dort aktualisieren"
 }
