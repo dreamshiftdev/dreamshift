@@ -8,7 +8,10 @@ import path from 'node:path';
 // A heavy command: a word of its own (start, after a separator, `npx`/`pnpm exec`, a path) and not only asking for
 // help or a version. Package scripts by their usual names count too (`pnpm typecheck`, `npm run lint`, `yarn test`).
 const TOOLS = String.raw`(?:tsc|vue-tsc|eslint|vitest|jest|playwright\s+test|next\s+build|vite\s+build|webpack|nx\s+(?:run|build|test|lint)|turbo\s+(?:run\s+)?(?:build|test|lint|typecheck))`;
-const SCRIPTS = String.raw`(?:pnpm|npm|yarn|bun)(?:\s+-[-\w=]+)*\s+(?:run\s+|-w\s+|--filter\s+\S+\s+)*(?:typecheck|type-check|tsc|lint|test|tests|build|e2e|check)(?::\S+)?(?=\s|$|[;&|)])`;
+// A flag before the script may take a value of its own: `pnpm -C web typecheck`, `pnpm -F web build`, `npm --prefix web
+// run build`, `npm -w web test` (pnpm's `-w` takes none: `pnpm -w test`). yarn names a workspace with a word:
+// `yarn workspace web test`.
+const SCRIPTS = String.raw`(?:pnpm|npm|yarn|bun)(?:\s+-[-\w=]+(?:\s+[^-\s]\S*)?)*\s+(?:run\s+|-w\s+|--filter\s+\S+\s+|workspace\s+\S+\s+)*(?:typecheck|type-check|tsc|lint|test|tests|build|e2e|check)(?::\S+)?(?=\s|$|[;&|)])`;
 const HEAVY = new RegExp(String.raw`(?:^|[\s;&|(\`/]|\bnpx\s+|\bexec\s+)(?:${TOOLS}|${SCRIPTS})(?=\s|$|[;&|)\`])`, 'm');
 const LIGHT = /(?:^|\s)(?:--version|-v|--help|-h|--init|--showConfig|--watch|watch|\S+:watch)(?=\s|$)/;
 

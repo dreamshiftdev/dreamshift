@@ -32,6 +32,16 @@ test('heavy commands: type checks, linters, test runners, builds, browser tests'
     'npm test',
     'yarn test',
     'pnpm --filter web build',
+    // A flag with a value of its own before the script: a folder or a workspace package.
+    'pnpm -C web typecheck',
+    'pnpm -C web test',
+    'pnpm -F web build',
+    'pnpm --dir web build',
+    'npm --prefix web run build',
+    'npm -w web test',
+    'pnpm -w test',
+    'pnpm -r --parallel test',
+    'yarn workspace web test',
     'pnpm run test:unit',
     'pnpm typecheck:app',
     'pnpm run lint:fix',
@@ -66,6 +76,9 @@ test('light commands stay as they are', () => {
     'pnpm add -D eslint@9.1.0',
     "bash -c '. /opt/taskdesk/kit/bin/heavy-slot 2 300 x && tsc'",
     'npm run testing-docs',
+    'pnpm -C web dev',
+    'npm --prefix web install',
+    'yarn workspace web add react',
   ])
     assert.equal(isHeavy(c), false, c);
 });
