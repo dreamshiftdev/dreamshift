@@ -102,22 +102,29 @@ function startChannel(current, stable, beta) {
 async function firstChannel({ env = process.env, file = channelFile(env), fsx = fs, pointer, current }) {
   const fromEnv = channelOf(env.TASKDESK_UPDATE_CHANNEL);
   if (fromEnv) return fromEnv;
-  let text = null;
-  try {
-    text = fsx.readFileSync(file, 'utf8');
-  } catch {}
-  if (text !== null) return channelOf(text) || 'stable';
+  const chosen = () => {
+    try {
+      return channelOf(fsx.readFileSync(file, 'utf8')) || 'stable';
+    } catch {
+      return null;
+    }
+  };
+  const saved = chosen();
+  if (saved) return saved;
   let c;
   try {
     const [stable, beta] = await Promise.all([pointer('stable'), pointer('beta')]);
     c = startChannel(current, versionOfTag(stable), versionOfTag(beta));
   } catch {
-    return 'stable';
+    return chosen() || 'stable';
   }
   try {
     fsx.mkdirSync(path.dirname(file), { recursive: true });
-    fsx.writeFileSync(file, `${c}\n`);
-  } catch {}
+    // The person can pick a channel in Settings while the pointer requests are in flight.
+    fsx.writeFileSync(file, `${c}\n`, { flag: 'wx' });
+  } catch {
+    return chosen() || c;
+  }
   return c;
 }
 
