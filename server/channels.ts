@@ -170,8 +170,8 @@ export const MESSENGER_KEYS: Partial<Record<ChannelId, Record<string, string>>> 
 
 /** A messenger's secret: secret.json with its keys from the vaults. A key still only in secret.json (from before the
  *  vaults) moves there at this read; the file's copy is read until OLD_STORES_UNTIL, unless the vaults have that key
- *  (at a level Dreamshift itself cannot open: then the messenger waits) or it was deleted there. Pure but for the
- *  stores; tested in secrets.test.ts. */
+ *  (at a level Dreamshift itself cannot open: then the messenger waits) or it was deleted there. Null unless every key
+ *  of the messenger is there (issue #5618). Pure but for the stores; tested in secrets.test.ts. */
 export function withKeys<S extends object>(id: ChannelId, p: string | null, file: S | null): S | null {
   const map = MESSENGER_KEYS[id];
   if (!map) return file;
