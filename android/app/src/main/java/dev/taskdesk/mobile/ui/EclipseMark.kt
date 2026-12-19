@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.R
+import dev.taskdesk.mobile.tr
 
 // Eclipse Rising on the phone: the real Dreamshift icon (the brand image) wakes up where the app connects to a server,
 // then four squircle waves, the icon's own shape, leave it one after the other and fade (the same parts as
