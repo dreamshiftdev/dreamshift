@@ -183,6 +183,9 @@ async function cuaState(connector: boolean): Promise<Detected> {
   return localCuaState({ installed: !!cuaDriver.find({ platform: process.platform === 'win32' ? 'windows' : process.platform }), connector, perms: null });
 }
 
+/** The answer of a setup start while no model is ready: the web matches it (`openSetupTask`) and translates it. */
+export const NO_MODEL_YET = 'Connect a model first: then your agent finishes the setup with you.';
+
 /** Each person's setup start still on its way (the checks take a moment). */
 const setupStarts = new Map<string, Promise<unknown>>();
 
@@ -205,6 +208,9 @@ async function startSetupNow(ctx: Ctx, want: string[] | null): Promise<{ task: T
   const states = resolve(items, await detect(ctx), loadStored(ctx.person));
   const left = want ? items.filter((i) => want.includes(i.id) && states.find((s) => s.id === i.id)?.state !== 'na') : openItems(items, states);
   if (!left.length) return { error: 'Nothing open on the checklist.' };
+  // No model yet (a fresh install, "Connect later" in the tour): an agent cannot start, so no chat that fails at once
+  // (#5763). The app opens the model accounts with this sentence instead; the tour's finish checks the same.
+  if (!DEMO && !(await modelsReady(ctx.person, claudeBin())).ready) return { error: NO_MODEL_YET };
   // The whole setup: only what the session asks, in its order; the rest goes into "Set up the rest" at its end.
   const { ask: todo, later } = want ? { ask: left, later: [] } : sessionItems(left, { platform, developer: getSettings(ctx.person ?? null).features.developer });
   // The person's default model (⇧A), else Claude when signed in, else the first provider that is ready.

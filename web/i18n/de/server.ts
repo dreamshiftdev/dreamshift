@@ -673,4 +673,10 @@ export const DE_SERVER: Record<string, string> = {
   'This notification is out of date.': 'Diese Benachrichtigung ist nicht mehr aktuell.',
   "New device on your Dreamshift network": "Neues Gerät in deinem Dreamshift-Netzwerk",
   "{name} joined your Dreamshift network. Not yours? Remove it in Settings › Environments.": "{name} ist deinem Dreamshift-Netzwerk beigetreten. Nicht deins? Entferne es unter Einstellungen › Umgebungen.",
+
+  // A setup start without a model, an engine that is missing or too old (server/routes/setup.ts NO_MODEL_YET, server/turnfailure.ts ENGINE_MISSING, #5763)
+  "Connect a model first: then your agent finishes the setup with you.": "Verbinde zuerst ein Modell: Dann richtet dein Agent den Rest mit dir ein.",
+  "Claude Code is not installed here, so the agent cannot start. Install it (curl -fsSL https://claude.ai/install.sh | bash), then press Resume.": "Claude Code ist hier nicht installiert, daher kann der Agent nicht starten. Installiere es (curl -fsSL https://claude.ai/install.sh | bash) und klicke dann auf Fortsetzen.",
+  "The Codex CLI is not installed here, so the agent cannot start. Pick another model for this chat or install Dreamshift again, then press Resume.": "Die Codex-CLI ist hier nicht installiert, daher kann der Agent nicht starten. Wähle für diesen Chat ein anderes Modell oder installiere Dreamshift neu und klicke dann auf Fortsetzen.",
+  "Claude Code is too old, Dreamshift needs 2.1.326 or newer. Update it (claude update, or: curl -fsSL https://claude.ai/install.sh | bash), then press Resume.": "Claude Code ist zu alt, Dreamshift braucht 2.1.326 oder neuer. Aktualisiere es (claude update, oder: curl -fsSL https://claude.ai/install.sh | bash) und klicke dann auf Fortsetzen.",
 };

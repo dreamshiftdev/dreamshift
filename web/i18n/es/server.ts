@@ -612,4 +612,10 @@ export const ES_SERVER: Record<string, string> = {
   "Dreamshift was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.": "Dreamshift estuvo ausente. Tus mensajes de hace más de 24 horas no se ejecutaron: vuelve a enviarlos si aún los necesitas.",
   "New device on your Dreamshift network": "Nuevo dispositivo en tu red Dreamshift",
   "{name} joined your Dreamshift network. Not yours? Remove it in Settings › Environments.": "{name} se unió a tu red Dreamshift. ¿No es tuyo? Quítalo en Ajustes › Entornos.",
+
+  // A setup start without a model, an engine that is missing or too old (server/routes/setup.ts NO_MODEL_YET, server/turnfailure.ts ENGINE_MISSING, #5763)
+  "Connect a model first: then your agent finishes the setup with you.": "Conecta primero un modelo: después tu agente terminará la configuración contigo.",
+  "Claude Code is not installed here, so the agent cannot start. Install it (curl -fsSL https://claude.ai/install.sh | bash), then press Resume.": "Claude Code no está instalado aquí, así que el agente no puede empezar. Instálalo (curl -fsSL https://claude.ai/install.sh | bash) y luego pulsa Reanudar.",
+  "The Codex CLI is not installed here, so the agent cannot start. Pick another model for this chat or install Dreamshift again, then press Resume.": "La CLI de Codex no está instalada aquí, así que el agente no puede empezar. Elige otro modelo para este chat o vuelve a instalar Dreamshift y luego pulsa Reanudar.",
+  "Claude Code is too old, Dreamshift needs 2.1.326 or newer. Update it (claude update, or: curl -fsSL https://claude.ai/install.sh | bash), then press Resume.": "Claude Code es demasiado antiguo, Dreamshift necesita la versión 2.1.326 o posterior. Actualízalo (claude update, o: curl -fsSL https://claude.ai/install.sh | bash) y luego pulsa Reanudar.",
 };

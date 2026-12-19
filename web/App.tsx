@@ -3552,6 +3552,8 @@ export function App() {
         // The entry counted an item the server no longer finds open (a check that answered since): load the list
         // again, so the entry goes away, instead of an error.
         window.dispatchEvent(new Event(SETUP_ITEMS_EVENT));
+        // No model yet (#5763): no agent can start, so the model accounts open with the reason.
+        if (noModelYet(e)) return void setAccounts(true);
         flash(/Nothing open/.test(e.message) ? tr("Setup is complete: nothing open on the checklist.") : tr("Could not start the setup chat: {error}", { error: e.message }));
       });
   };
@@ -3565,7 +3567,13 @@ export function App() {
         setSelected(t.id);
         setPhoneChat(true);
       })
-      .catch((e: Error) => flash(tr("Could not start the setup chat: {error}", { error: e.message })));
+      .catch((e: Error) => (noModelYet(e) ? setAccounts(true) : flash(tr("Could not start the setup chat: {error}", { error: e.message }))));
+  };
+  /** The server's answer when no model is ready (routes/setup.ts NO_MODEL_YET): says so, translated. */
+  const noModelYet = (e: Error) => {
+    if (!/^Connect a model first/.test(e.message)) return false;
+    flash(serverText(e.message));
+    return true;
   };
   useEffect(() => {
     if (navMoving.current) {

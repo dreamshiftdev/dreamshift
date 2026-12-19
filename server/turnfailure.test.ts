@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AppServerMapper } from './codexturn.ts';
 import {
+  ENGINE_MISSING,
   acpFailure,
   claudeAssistantFailure,
   claudeResultFailure,
@@ -182,4 +183,17 @@ test('own loop: the HTTP status, a 429 a pause unless its body says the credits 
   assert.equal(retryAfterMs(new Date(Date.UTC(2030, 0, 1, 0, 1)).toUTCString(), Date.UTC(2030, 0, 1)), 60_000);
   assert.equal(retryAfterMs(null), undefined);
   assert.equal(retryAfterMs('soon'), undefined);
+});
+
+test('an engine that is missing or too old, and a setup start without a model, read in German, Spanish and French (#5763)', async () => {
+  const { serverText, setLang } = await import('../web/i18n.ts');
+  const texts = [...ENGINE_MISSING.map(([, t]) => t), 'Connect a model first: then your agent finishes the setup with you.'];
+  for (const lang of ['de', 'es', 'fr'] as const) {
+    setLang(lang);
+    try {
+      for (const t of texts) assert.notEqual(serverText(t), t, `${lang}: ${t}`);
+    } finally {
+      setLang('en');
+    }
+  }
 });
