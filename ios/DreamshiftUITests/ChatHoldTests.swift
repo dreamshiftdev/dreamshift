@@ -15,18 +15,28 @@ final class ChatHoldTests: XCTestCase {
         return XCTWaiter().wait(for: [done], timeout: timeout) == .completed
     }
 
+    private var modeArgs: [String] {
+        guard let v = ProcessInfo.processInfo.environment["CHAT_LIST"], !v.isEmpty else { return [] }
+        return ["-chatListLazy", v]
+    }
+
     /// The chat's texts on screen with their place, by label (only labels that show once), from one snapshot: inside
-    /// the chat's scroll view (the tallest one), between the top bar and the area covered by the new-message pill and reply box.
+    /// the chat's scroll/collection view (preferring `chatList`, else the tallest scroll view), between the top bar
+    /// and the area covered by the new-message pill and reply box.
     private func visibleTexts(_ app: XCUIApplication) -> [String: CGFloat] {
         guard let root = try? app.snapshot() else { return [:] }
         let screen = root.frame
         var scrolls: [XCUIElementSnapshot] = []
+        var identified: XCUIElementSnapshot?
         func find(_ e: XCUIElementSnapshot) {
-            if e.elementType == .scrollView { scrolls.append(e) }
+            if e.identifier == "chatList", (e.elementType == .collectionView || e.elementType == .scrollView) {
+                identified = e
+            }
+            if e.elementType == .scrollView || e.elementType == .collectionView { scrolls.append(e) }
             e.children.forEach(find)
         }
         find(root)
-        guard let chat = scrolls.max(by: { $0.frame.height < $1.frame.height }) else { return [:] }
+        guard let chat = identified ?? scrolls.max(by: { $0.frame.height < $1.frame.height }) else { return [:] }
         var seen: [String: CGFloat] = [:]
         var twice = Set<String>()
         func walk(_ e: XCUIElementSnapshot) {
@@ -64,7 +74,7 @@ final class ChatHoldTests: XCTestCase {
     /// scrolled up, so every new message showed the pill instead (TAS-527).
     func testOpenedChatFollowsNewMessages() {
         let app = XCUIApplication()
-        app.launchArguments = ["-demoApp", "1", "-demoLong", "1", "-demoIncoming", "40"]
+        app.launchArguments = ["-demoApp", "1", "-demoLong", "1", "-demoIncoming", "40"] + modeArgs
         app.launch()
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title + ",")).firstMatch
         XCTAssertTrue(until(row, "hittable == true", timeout: 30), "the long demo task is in the list")
@@ -90,7 +100,7 @@ final class ChatHoldTests: XCTestCase {
 
     private func holdsStill(args: [String], drag: CGFloat) {
         let app = XCUIApplication()
-        app.launchArguments = ["-demoApp", "1", "-demoLong", "1", "-demoIncoming", "40"] + args
+        app.launchArguments = ["-demoApp", "1", "-demoLong", "1", "-demoIncoming", "40"] + modeArgs + args
         app.launch()
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title + ",")).firstMatch
         XCTAssertTrue(until(row, "hittable == true", timeout: 30), "the long demo task is in the list")

@@ -383,7 +383,10 @@ struct BugReportSheet: View {
         if let t = request.task { b["task"] = t }
         if let o = request.offer { b["offer"] = o }
         if withErrors { b["clientErrors"] = ErrorLog.lines }
-        if withErrors && !perf.isEmpty { b["clientPerf"] = perf }
+        if withErrors {
+            let perfLines = perf + ["chatList: \(ChatListMode.label)"]
+            b["clientPerf"] = perfLines
+        }
         if let screenshot { b["screenshot"] = screenshot }
         return b
     }

@@ -91,6 +91,7 @@ struct TaskChat: View {
     }
     /// The app came back to the front: the chat loads at once and its poll starts again (#1322).
     @Environment(\.scenePhase) private var phase
+    @Environment(\.locale) private var locale
     @FocusState private var focused: Bool
     /// Files dragged over the chat (iPad): the drop target shows.
     @State private var dropTarget = false
@@ -257,6 +258,8 @@ struct TaskChat: View {
     @State private var shown = TaskChat.pageSize
     @State private var rowActions = ChatRowActions()
     @State private var mediaPresentation: ChatMediaPresentation?
+    @State private var lazyTopInset: CGFloat = 0
+    @State private var lazyScrollRequest: ChatScrollRequest?
     // While reading, grow the page with incoming rows. A moving suffix would evict rows above the
     // viewport and shift everything by their height, even with a perfectly stable scroll offset.
     @State private var rowsAtLeave: Int?
@@ -619,175 +622,10 @@ struct TaskChat: View {
         // the box (each new line typed, the keyboard) laid out every shown message again, ~250 ms per keystroke in a
         // long chat with its earlier pages loaded (CI typing probe). Below it, only the scroll view's frame changes.
         VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    // A plain VStack: a LazyVStack with a bottom anchor drops rows and jumps while the keyboard or a card changes height.
-                    VStack(alignment: .leading, spacing: 14) {
-                        Color.clear.frame(height: 0).id("top")
-                        if showSkeleton { ChatSkeleton().transition(.opacity) }
-                        if showLoadFailed, let loadError {
-                            ChatLoadFailed(message: loadError) { Task { await load() } }
-                        }
-                        // Scrolled up to the oldest shown row: the next page loads by itself, and the chat stays where it was.
-                        // (Where it really is on screen, not onAppear: in this plain VStack every row "appears" at once.)
-                        if allRows.count > pageLength {
-                            VStack(alignment: .leading, spacing: 10) { SkeletonRows(count: 2) }.padding(.vertical, 6)
-                                .onGeometryChange(for: Bool.self, of: { $0.frame(in: .scrollView).maxY > -300 }) { near in
-                                    layout.spinnerNear = near
-                                    loadEarlierIfNear()
-                                }
-                        }
-                        ForEach(allRows.suffix(pageLength)) { r in
-                            ChatRowCell(row: r, inputs: ChatRowInputs.make(for: r, in: rowCtx), actions: rowActions)
-                                .id(r.id)
-                        }
-                        // The agent's text while it writes (the push stream's `delta`): where its message will be. Only the
-                        // bubble observes it; it follows the text to the end while the person is at the newest part.
-                        StreamingBubble(live: model.live) {
-                            // iOS 18: the bottom anchor for size changes (ChatFollow) already keeps the end in view while the
-                            // person is at it; a scroll on each growth of the text was one more layout per update.
-                            if #unavailable(iOS 18) {
-                                if layout.atNewest(card: !dockIds.isEmpty) { proxy.scrollTo("bottom", anchor: .bottom) }
-                            }
-                        }
-                        if isWorking && !hasPrioritizeNotice { workingLine }
-                        if let t = task, t.pending == "limit", t.status == "input" { limitRow(login: t.limitLogin == true, noModel: t.limitNoModel == true, failed: t.limitFailed, removed: t.limitRemoved) }
-                        if let t = task, !t.busy, t.status == "input", t.pending == "error" || t.pending == "stopped" { resumeLine(error: t.pending == "error") }
-                        if dockIds.isEmpty, replyArchive { replyArchiveRow }
-                        // The open card, at the end of the chat: it scrolls with the messages like any of them. Folded to one
-                        // line once the person sent something while it stays open, so their message and the answer show.
-                        if !dockIds.isEmpty, dockFolded, let id = openCardId {
-                            DockLine(text: dockLineText, icon: "chevron.up") {
-                                withAnimation(Motion.tap) { cardFold = nil; cardOpened = id; cardOpenedAt = sentAfterCard }
-                                cardJump += 1
-                            }
-                            .accessibilityHint(tr("Shows the whole card"))
-                            .id("card")
-                            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { layout.dockHeight = $0 }
-                            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { layout.cardTop = $0; updateCardInSight() }
-                                .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .named(ChatFollow.content)).minY }) { y in
-                                    if let id = openCardId { layout.cardPlace = .init(id: id, y: y) }
-                                    syncCardPlace()
-                                }
-                        } else if !dockIds.isEmpty {
-                            dockContent
-                                .disabled(store.offline)
-                                .opacity(store.offline ? 0.55 : 1)
-                                .id("card")
-                                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { layout.dockHeight = $0 }
-                                .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { layout.cardTop = $0; updateCardInSight() }
-                                .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .named(ChatFollow.content)).minY }) { y in
-                                    if let id = openCardId { layout.cardPlace = .init(id: id, y: y) }
-                                    syncCardPlace()
-                                }
-                        }
-                        // Where the chat ends: whether the person is at the newest part (auto-scroll only then).
-                        Color.clear.frame(height: 1).id("bottom")
-                            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { y in
-                                layout.bottomY = y
-                                // iOS 17 has no scroll geometry: the chat's end close to the top of the reply box.
-                                if #unavailable(iOS 18) { setAtEnd(y < layout.sightLine + 24) }
-                            }
-                    }
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                    .coordinateSpace(.named(ChatFollow.content))
-                    // A wide screen (iPad, the chat full width): the chat keeps a readable line length in the middle.
-                    .frame(maxWidth: Readable.width).frame(maxWidth: .infinity)
-                }
-                // Opens at the newest message, no visible scroll; holds still while the person reads above the bottom.
-                .modifier(ChatFollow(atEnd: atEnd, readingCard: readingCard, card: dockIds.isEmpty ? nil : cardPlace) { setAtEnd($0) })
-                #if DEBUG
-                .overlay(alignment: .topLeading) {
-                    // ChatHoldTests reads how the chat holds still (never shown: no size, no colour).
-                    Text(verbatim: "atEnd=\(atEnd) readingCard=\(readingCard) inSight=\(cardInSight)")
-                        .font(.system(size: 1)).opacity(0.01).frame(width: 1, height: 1)
-                        .accessibilityIdentifier("chatScrollState")
-                }
-                #endif
-                .overlay(alignment: .bottom) {
-                    if !atEnd, let seen = seenAtLeave {
-                        let n = ChatScroll.newSince(events.dropFirst(seen).map(\.kind), seen: 0)
-                        if n > 0 {
-                            NewMessagesPill(text: ChatScroll.pillText(n)) {
-                                setAtEnd(true)
-                                withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
-                            }
-                            .padding(.bottom, 10)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                        }
-                    }
-                }
-                .background(Palette.bg)
-                .scrollDismissesKeyboard(.interactively)
-                // Once, after the first layout: the very bottom, also under a tall card, without animation. Opened higher
-                // up, the chat counted as scrolled up and every new message showed the pill.
-                .onAppear { DispatchQueue.main.async { proxy.scrollTo("bottom", anchor: .bottom) } }
-                .onChange(of: ScrollTrigger(rows: allRows.count, dock: dockIds, working: isWorking, sent: model.sent, loaded: loaded)) { old, new in
-                    autoScroll(proxy, from: old, to: new)
-                }
-                .onChange(of: shown) { _, _ in
-                    guard let a = layout.earlierAnchor else { return }
-                    DispatchQueue.main.async {
-                        proxy.scrollTo(a, anchor: .top)
-                        // Let the scroll settle before the next page may load (the spinner is off screen again).
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { layout.earlierAnchor = nil; loadEarlierIfNear() }
-                    }
-                }
-                .onChange(of: cardJump) { _, _ in withAnimation(.snappy) { proxy.scrollTo("card", anchor: .top) }; settleAtEnd() }
-                // A tap on a quote: the quoted message in the middle of the screen (an older page loads first).
-                .onChange(of: quoteJump?.n) { _, _ in
-                    guard let id = quoteJump?.id else { return }
-                    if let i = rowIndex(id), i < hiddenRows { shown += hiddenRows - i + 5 }
-                    DispatchQueue.main.async { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) }; settleAtEnd() }
-                }
-                .onChange(of: findQuery) { _, q in
-                    let matches = ChatFind.matchingRowIds(in: rows, query: q)
-                    findIndex = matches.isEmpty ? -1 : matches.count - 1
-                    findJump += 1
-                }
-                .onChange(of: findJump) { _, _ in
-                    let matches = ChatFind.matchingRowIds(in: rows, query: findQuery)
-                    guard findIndex >= 0 && findIndex < matches.count else { return }
-                    let id = matches[findIndex]
-                    if let i = rows.firstIndex(where: { $0.id == id }) {
-                        if case let .turn(tid, _, _, _, _) = rows[i] { unfolded.insert(tid) }
-                        if i < hiddenRows { shown += hiddenRows - i + 5 }
-                    }
-                    DispatchQueue.main.async { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) } }
-                }
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if showFind {
-                        ChatFindBar(
-                            query: $findQuery,
-                            current: findIndex,
-                            total: findMatches.count,
-                            onStep: { delta in
-                                let matches = ChatFind.matchingRowIds(in: rows, query: findQuery)
-                                findIndex = ChatFind.step(current: findIndex, count: matches.count, by: delta)
-                                findJump += 1
-                            },
-                            onClose: {
-                                showFind = false
-                                findQuery = ""
-                                findIndex = -1
-                            }
-                        )
-                    }
-                }
-                // Earlier pages may load once the chat from Dreamshift is in and laid out at its newest part; they load only
-                // when the person scrolls up to the oldest shown row.
-                .task(id: loaded) {
-                    guard loaded else { return }
-                    try? await Task.sleep(for: .milliseconds(450))
-                    layout.pagingReady = true
-                    loadEarlierIfNear()
-                    #if DEBUG
-                    // `-demoScrollTop 1`: the chat scrolled to its start (the line back to the card shows).
-                    if UserDefaults.standard.bool(forKey: "demoScrollTop") { try? await Task.sleep(for: .milliseconds(400)); proxy.scrollTo("top", anchor: .top) }
-                    // `-demoQuote <event id>`: that message quoted above the reply box (no keyboard), for the screenshots.
-                    if let q = UserDefaults.standard.string(forKey: "demoQuote"), let e = events.first(where: { $0.id == q }) { startQuote(e, focus: false) }
-                    #endif
-                }
+            if model.useLazyList {
+                lazyChatArea(allRows: allRows, findMatches: findMatches, rowCtx: rowCtx)
+            } else {
+                stackChatArea(allRows: allRows, findMatches: findMatches, rowCtx: rowCtx)
             }
             VStack(spacing: 6) {
                 if store.offline { OfflineNote().padding(.horizontal, 12).padding(.top, 6) }
@@ -831,7 +669,7 @@ struct TaskChat: View {
             if f { trimEarlier() }
         }
         // How many rows the chat shows while the person types (the typing meter's "rows ≤", Perf.swift).
-        .onChange(of: min(rows.count, pageLength), initial: true) { _, n in TypingMeter.shared.rows = n }
+        .onChange(of: model.useLazyList ? rows.count : min(rows.count, pageLength), initial: true) { _, n in TypingMeter.shared.rows = n }
         .onDisappear { if focused { TypingMeter.shared.focus(false) } }
         // The task's whole topic under the top bar (the bar itself has no room next to its buttons): one line, a tap
         // shows all of it.
@@ -931,6 +769,347 @@ struct TaskChat: View {
             // (the closed Duo's side strip) the other buttons join that same menu, so each action stays one tap away
             // instead of sitting in a nested, folded "⋯" row.
             ToolbarItemGroup(placement: .secondaryAction) { menuItems }
+        }
+    }
+
+    @ViewBuilder
+    private func stackChatArea(allRows: [ChatRow], findMatches: [String], rowCtx: ChatRowContext) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                // A plain VStack: a LazyVStack with a bottom anchor drops rows and jumps while the keyboard or a card changes height.
+                VStack(alignment: .leading, spacing: 14) {
+                    Color.clear.frame(height: 0).id("top")
+                    if showSkeleton { ChatSkeleton().transition(.opacity) }
+                    if showLoadFailed, let loadError {
+                        ChatLoadFailed(message: loadError) { Task { await load() } }
+                    }
+                    // Scrolled up to the oldest shown row: the next page loads by itself, and the chat stays where it was.
+                    // (Where it really is on screen, not onAppear: in this plain VStack every row "appears" at once.)
+                    if allRows.count > pageLength {
+                        VStack(alignment: .leading, spacing: 10) { SkeletonRows(count: 2) }.padding(.vertical, 6)
+                            .onGeometryChange(for: Bool.self, of: { $0.frame(in: .scrollView).maxY > -300 }) { near in
+                                layout.spinnerNear = near
+                                loadEarlierIfNear()
+                            }
+                    }
+                    ForEach(allRows.suffix(pageLength)) { r in
+                        ChatRowCell(row: r, inputs: ChatRowInputs.make(for: r, in: rowCtx), actions: rowActions)
+                            .id(r.id)
+                    }
+                    // The agent's text while it writes (the push stream's `delta`): where its message will be. Only the
+                    // bubble observes it; it follows the text to the end while the person is at the newest part.
+                    StreamingBubble(live: model.live) {
+                        // iOS 18: the bottom anchor for size changes (ChatFollow) already keeps the end in view while the
+                        // person is at it; a scroll on each growth of the text was one more layout per update.
+                        if #unavailable(iOS 18) {
+                            if layout.atNewest(card: !dockIds.isEmpty) { proxy.scrollTo("bottom", anchor: .bottom) }
+                        }
+                    }
+                    if isWorking && !hasPrioritizeNotice { workingLine }
+                    if let t = task, t.pending == "limit", t.status == "input" { limitRow(login: t.limitLogin == true, noModel: t.limitNoModel == true, failed: t.limitFailed, removed: t.limitRemoved) }
+                    if let t = task, !t.busy, t.status == "input", t.pending == "error" || t.pending == "stopped" { resumeLine(error: t.pending == "error") }
+                    if dockIds.isEmpty, replyArchive { replyArchiveRow }
+                    // The open card, at the end of the chat: it scrolls with the messages like any of them. Folded to one
+                    // line once the person sent something while it stays open, so their message and the answer show.
+                    if !dockIds.isEmpty, dockFolded, let id = openCardId {
+                        DockLine(text: dockLineText, icon: "chevron.up") {
+                            withAnimation(Motion.tap) { cardFold = nil; cardOpened = id; cardOpenedAt = sentAfterCard }
+                            cardJump += 1
+                        }
+                        .accessibilityHint(tr("Shows the whole card"))
+                        .id("card")
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { layout.dockHeight = $0 }
+                        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { layout.cardTop = $0; updateCardInSight() }
+                            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .named(ChatFollow.content)).minY }) { y in
+                                if let id = openCardId { layout.cardPlace = .init(id: id, y: y) }
+                                syncCardPlace()
+                            }
+                    } else if !dockIds.isEmpty {
+                        dockContent
+                            .disabled(store.offline)
+                            .opacity(store.offline ? 0.55 : 1)
+                            .id("card")
+                            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { layout.dockHeight = $0 }
+                            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { layout.cardTop = $0; updateCardInSight() }
+                            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .named(ChatFollow.content)).minY }) { y in
+                                if let id = openCardId { layout.cardPlace = .init(id: id, y: y) }
+                                syncCardPlace()
+                            }
+                    }
+                    // Where the chat ends: whether the person is at the newest part (auto-scroll only then).
+                    Color.clear.frame(height: 1).id("bottom")
+                        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { y in
+                            layout.bottomY = y
+                            // iOS 17 has no scroll geometry: the chat's end close to the top of the reply box.
+                            if #unavailable(iOS 18) { setAtEnd(y < layout.sightLine + 24) }
+                        }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .coordinateSpace(.named(ChatFollow.content))
+                // A wide screen (iPad, the chat full width): the chat keeps a readable line length in the middle.
+                .frame(maxWidth: Readable.width).frame(maxWidth: .infinity)
+            }
+            // Opens at the newest message, no visible scroll; holds still while the person reads above the bottom.
+            .modifier(ChatFollow(atEnd: atEnd, readingCard: readingCard, card: dockIds.isEmpty ? nil : cardPlace) { setAtEnd($0) })
+            #if DEBUG
+            .overlay(alignment: .topLeading) {
+                // ChatHoldTests reads how the chat holds still (never shown: no size, no colour).
+                Text(verbatim: "atEnd=\(atEnd) readingCard=\(readingCard) inSight=\(cardInSight) list=stack")
+                    .font(.system(size: 1)).opacity(0.01).frame(width: 1, height: 1)
+                    .accessibilityIdentifier("chatScrollState")
+            }
+            #endif
+            .overlay(alignment: .bottom) {
+                if !atEnd, let seen = seenAtLeave {
+                    let n = ChatScroll.newSince(events.dropFirst(seen).map(\.kind), seen: 0)
+                    if n > 0 {
+                        NewMessagesPill(text: ChatScroll.pillText(n)) {
+                            setAtEnd(true)
+                            withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+                        }
+                        .padding(.bottom, 10)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+            }
+            .background(Palette.bg)
+            .scrollDismissesKeyboard(.interactively)
+            // Once, after the first layout: the very bottom, also under a tall card, without animation. Opened higher
+            // up, the chat counted as scrolled up and every new message showed the pill.
+            .onAppear { DispatchQueue.main.async { proxy.scrollTo("bottom", anchor: .bottom) } }
+            .onChange(of: ScrollTrigger(rows: allRows.count, dock: dockIds, working: isWorking, sent: model.sent, loaded: loaded)) { old, new in
+                autoScroll(proxy, from: old, to: new)
+            }
+            .onChange(of: shown) { _, _ in
+                guard let a = layout.earlierAnchor else { return }
+                DispatchQueue.main.async {
+                    proxy.scrollTo(a, anchor: .top)
+                    // Let the scroll settle before the next page may load (the spinner is off screen again).
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { layout.earlierAnchor = nil; loadEarlierIfNear() }
+                }
+            }
+            .onChange(of: cardJump) { _, _ in withAnimation(.snappy) { proxy.scrollTo("card", anchor: .top) }; settleAtEnd() }
+            // A tap on a quote: the quoted message in the middle of the screen (an older page loads first).
+            .onChange(of: quoteJump?.n) { _, _ in
+                guard let id = quoteJump?.id else { return }
+                if let i = rowIndex(id), i < hiddenRows { shown += hiddenRows - i + 5 }
+                DispatchQueue.main.async { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) }; settleAtEnd() }
+            }
+            .onChange(of: findQuery) { _, q in
+                let matches = ChatFind.matchingRowIds(in: rows, query: q)
+                findIndex = matches.isEmpty ? -1 : matches.count - 1
+                findJump += 1
+            }
+            .onChange(of: findJump) { _, _ in
+                let matches = ChatFind.matchingRowIds(in: rows, query: findQuery)
+                guard findIndex >= 0 && findIndex < matches.count else { return }
+                let id = matches[findIndex]
+                if let i = rows.firstIndex(where: { $0.id == id }) {
+                    if case let .turn(tid, _, _, _, _) = rows[i] { unfolded.insert(tid) }
+                    if i < hiddenRows { shown += hiddenRows - i + 5 }
+                }
+                DispatchQueue.main.async { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) } }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if showFind {
+                    ChatFindBar(
+                        query: $findQuery,
+                        current: findIndex,
+                        total: findMatches.count,
+                        onStep: { delta in
+                            let matches = ChatFind.matchingRowIds(in: rows, query: findQuery)
+                            findIndex = ChatFind.step(current: findIndex, count: matches.count, by: delta)
+                            findJump += 1
+                        },
+                        onClose: {
+                            showFind = false
+                            findQuery = ""
+                            findIndex = -1
+                        }
+                    )
+                }
+            }
+            // Earlier pages may load once the chat from Dreamshift is in and laid out at its newest part; they load only
+            // when the person scrolls up to the oldest shown row.
+            .task(id: loaded) {
+                guard loaded else { return }
+                try? await Task.sleep(for: .milliseconds(450))
+                layout.pagingReady = true
+                loadEarlierIfNear()
+                #if DEBUG
+                // `-demoScrollTop 1`: the chat scrolled to its start (the line back to the card shows).
+                if UserDefaults.standard.bool(forKey: "demoScrollTop") { try? await Task.sleep(for: .milliseconds(400)); proxy.scrollTo("top", anchor: .top) }
+                // `-demoQuote <event id>`: that message quoted above the reply box (no keyboard), for the screenshots.
+                if let q = UserDefaults.standard.string(forKey: "demoQuote"), let e = events.first(where: { $0.id == q }) { startQuote(e, focus: false) }
+                #endif
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func lazyChatArea(allRows: [ChatRow], findMatches: [String], rowCtx: ChatRowContext) -> some View {
+        let showWorking = isWorking && !hasPrioritizeNotice
+        let showLimit = task.map { $0.pending == "limit" && $0.status == "input" } ?? false
+        let showResume = task.map { !$0.busy && $0.status == "input" && ($0.pending == "error" || $0.pending == "stopped") } ?? false
+        let showReplyArchive = dockIds.isEmpty && replyArchive
+        let activeCardId = dockIds.isEmpty ? nil : openCardId
+        let items = ChatListItems.make(
+            rows: allRows,
+            showSkeleton: showSkeleton,
+            showLoadFailed: showLoadFailed && loadError != nil,
+            working: showWorking,
+            limit: showLimit,
+            resume: showResume,
+            replyArchive: showReplyArchive,
+            cardId: activeCardId
+        )
+        let rowDict = Dictionary(allRows.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        let inputDict = Dictionary(allRows.map { ($0.id, ChatRowInputs.make(for: $0, in: rowCtx)) }, uniquingKeysWith: { _, last in last })
+        let cellEnv = ChatCellEnvironment(
+            store: store,
+            openURL: model.openURL { openLink($0) },
+            locale: locale,
+            openChatMedia: { paths, idx in mediaPresentation = ChatMediaPresentation(paths: paths, index: idx) }
+        )
+        let cardBuilder: (() -> AnyView)? = activeCardId.map { id in
+            {
+                if dockFolded {
+                    return AnyView(
+                        DockLine(text: dockLineText, icon: "chevron.up") {
+                            cardFold = nil; cardOpened = id; cardOpenedAt = sentAfterCard
+                            cardJump += 1
+                        }
+                        .accessibilityHint(tr("Shows the whole card"))
+                    )
+                }
+                return AnyView(
+                    dockContent
+                        .disabled(store.offline)
+                        .opacity(store.offline ? 0.55 : 1)
+                )
+            }
+        }
+        let listInput = ChatListInput(
+            items: items,
+            rows: rowDict,
+            inputs: inputDict,
+            actions: rowActions,
+            live: model.live,
+            tail: { item in lazyTailView(item) },
+            card: cardBuilder,
+            cardId: activeCardId,
+            scrollRequest: lazyScrollRequest,
+            sent: model.sent,
+            loaded: loaded,
+            dockIds: dockIds,
+            topInset: lazyTopInset,
+            env: cellEnv,
+            onAtEndChanged: { setAtEnd($0) },
+            onCardInSightChanged: { v in if cardInSight != v { cardInSight = v } },
+            onReadingCardChanged: { r in if readingCard != r { readingCard = r } },
+            onConsumedScroll: { id in if lazyScrollRequest?.id == id { lazyScrollRequest = nil } }
+        )
+        ChatList(input: listInput)
+            .ignoresSafeArea(.container, edges: .top)
+            .background(Palette.bg)
+            .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.top }) { top in
+                if abs(lazyTopInset - top) > 0.5 { lazyTopInset = top }
+            }
+            #if DEBUG
+            .overlay(alignment: .topLeading) {
+                Text(verbatim: "atEnd=\(atEnd) readingCard=\(readingCard) inSight=\(cardInSight) list=lazy")
+                    .font(.system(size: 1)).opacity(0.01).frame(width: 1, height: 1)
+                    .accessibilityIdentifier("chatScrollState")
+            }
+            #endif
+            .overlay(alignment: .bottom) {
+                if !atEnd, let seen = seenAtLeave {
+                    let n = ChatScroll.newSince(events.dropFirst(seen).map(\.kind), seen: 0)
+                    if n > 0 {
+                        NewMessagesPill(text: ChatScroll.pillText(n)) {
+                            setAtEnd(true)
+                            lazyScrollRequest = ChatScrollRequest(kind: .bottom(animated: true))
+                        }
+                        .padding(.bottom, 10)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if showFind {
+                    ChatFindBar(
+                        query: $findQuery,
+                        current: findIndex,
+                        total: findMatches.count,
+                        onStep: { delta in
+                            let matches = ChatFind.matchingRowIds(in: rows, query: findQuery)
+                            findIndex = ChatFind.step(current: findIndex, count: matches.count, by: delta)
+                            findJump += 1
+                        },
+                        onClose: {
+                            showFind = false
+                            findQuery = ""
+                            findIndex = -1
+                        }
+                    )
+                }
+            }
+            .onChange(of: cardJump) { _, _ in
+                if let id = openCardId { lazyScrollRequest = ChatScrollRequest(kind: .cardTop(id: id, animated: true)) }
+            }
+            .onChange(of: quoteJump?.n) { _, _ in
+                guard let id = quoteJump?.id else { return }
+                let targetId = rowIndex(id).map { rows[$0].id } ?? id
+                lazyScrollRequest = ChatScrollRequest(kind: .item(id: targetId, alignment: .center, animated: true))
+            }
+            .onChange(of: findQuery) { _, q in
+                let matches = ChatFind.matchingRowIds(in: rows, query: q)
+                findIndex = matches.isEmpty ? -1 : matches.count - 1
+                findJump += 1
+            }
+            .onChange(of: findJump) { _, _ in
+                let matches = ChatFind.matchingRowIds(in: rows, query: findQuery)
+                guard findIndex >= 0 && findIndex < matches.count else { return }
+                let id = matches[findIndex]
+                if let i = rows.firstIndex(where: { $0.id == id }), case let .turn(tid, _, _, _, _) = rows[i] {
+                    unfolded.insert(tid)
+                }
+                lazyScrollRequest = ChatScrollRequest(kind: .item(id: id, alignment: .center, animated: true))
+            }
+            .task(id: loaded) {
+                guard loaded else { return }
+                #if DEBUG
+                if UserDefaults.standard.bool(forKey: "demoScrollTop") {
+                    try? await Task.sleep(for: .milliseconds(400))
+                    lazyScrollRequest = ChatScrollRequest(kind: .top)
+                }
+                if let q = UserDefaults.standard.string(forKey: "demoQuote"), let e = events.first(where: { $0.id == q }) {
+                    startQuote(e, focus: false)
+                }
+                #endif
+            }
+    }
+
+    private func lazyTailView(_ item: ChatListItem) -> AnyView {
+        switch item {
+        case .skeleton:
+            return AnyView(ChatSkeleton())
+        case .loadFailed:
+            return AnyView(ChatLoadFailed(message: loadError ?? "") { Task { await load() } })
+        case .working:
+            return AnyView(workingLine)
+        case .limit:
+            if let t = task {
+                return AnyView(limitRow(login: t.limitLogin == true, noModel: t.limitNoModel == true, failed: t.limitFailed, removed: t.limitRemoved))
+            }
+            return AnyView(EmptyView())
+        case .resume:
+            if let t = task { return AnyView(resumeLine(error: t.pending == "error")) }
+            return AnyView(EmptyView())
+        case .replyArchive:
+            return AnyView(replyArchiveRow)
+        default:
+            return AnyView(EmptyView())
         }
     }
 
@@ -1318,6 +1497,7 @@ struct TaskChat: View {
 
     /// The next page of earlier rows, when the oldest shown row is (nearly) on screen and no page is loading.
     private func loadEarlierIfNear() {
+        guard !model.useLazyList else { return }
         guard layout.spinnerNear, layout.pagingReady, layout.earlierAnchor == nil, hiddenRows > 0 else { return }
         layout.earlierAnchor = visibleRows.first?.id
         shown += Self.pageSize
@@ -1326,6 +1506,7 @@ struct TaskChat: View {
     /// The card is in sight while its top is above the top of the reply box. Written only when it flips (a yes/no in
     /// state; the heights and the card's place are in ChatLayout).
     private func updateCardInSight() {
+        guard !model.useLazyList else { return }
         let v = layout.cardTop < layout.sightLine
         if cardInSight != v { cardInSight = v }
         let r = !dockIds.isEmpty && ChatScroll.readingCard(cardTop: layout.cardTop, sightLine: layout.sightLine)
@@ -1359,6 +1540,7 @@ struct TaskChat: View {
     /// every shown row on each change of the screen: typing got slower the longer the chat was open. Scrolling up
     /// loads them again.
     private func trimEarlier() {
+        guard !model.useLazyList else { return }
         guard layout.atEnd, layout.earlierAnchor == nil, shown > Self.pageSize, !showFind else { return }
         shown = Self.pageSize
     }

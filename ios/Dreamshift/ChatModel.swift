@@ -133,6 +133,8 @@ private struct ChatWorked {
 final class ChatModel: ObservableObject {
     let taskId: String
     let store: Store
+    /// Read once per opened chat so the list engine never flips mid-chat (`ChatListMode.lazy`).
+    let useLazyList = ChatListMode.lazy
     @Published private(set) var events: [ChatEvent]
     /// The chat from Dreamshift is in (until then the saved copy or the loading look shows).
     @Published private(set) var loaded = false
