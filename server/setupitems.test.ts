@@ -226,7 +226,7 @@ test('setup session: own server first on a computer, GitHub only for software de
 
 test('computer use on this computer: a Windows PC or a Linux desktop needs no macOS switches', () => {
   assert.deepEqual(localCuaState({ installed: true, connector: true, perms: null }), { ok: true, detail: 'Ready' });
-  assert.deepEqual(localCuaState({ installed: true, connector: false, perms: null }), { ok: false, detail: 'Connector not added (taskdesk add cua-driver)' });
+  assert.deepEqual(localCuaState({ installed: true, connector: false, perms: null }), { ok: false, detail: 'Connector not added (Settings › Connectors: Cua Driver)' });
   assert.deepEqual(localCuaState({ installed: false, connector: true, perms: null }), { ok: false, detail: 'Cua Driver is not installed' });
   assert.deepEqual(localCuaState({ installed: true, connector: true, perms: { accessibility: true, screenRecording: false } }), { ok: false, detail: 'Allow Screen Recording' }, 'a Mac still needs both');
 });
