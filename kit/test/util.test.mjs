@@ -1,7 +1,7 @@
 // The kit's small shared helpers (lib/util.mjs): slug, fill and placeholders, readJson's fallback and writeJson's
 // atomic write. HOME / TASKDESK_KIT_HOME are temp folders, set before the import (util.mjs reads them at import time).
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -11,7 +11,7 @@ import { test } from 'node:test'
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckutil-')))
 process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, 'kit')
-const { CONFIG_DIR, HOME, fill, placeholders, readJson, slug, writeJson } = await import('../lib/util.mjs')
+const { CONFIG_DIR, HOME, fill, placeholders, readJson, shq, slug, writeJson } = await import('../lib/util.mjs')
 
 test('HOME and the config folder come from the environment at import time', () => {
   assert.equal(HOME, root)
@@ -125,4 +125,10 @@ test('writeJson: concurrent writers across processes do not collide or leave tem
   const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
   assert.equal(typeof parsed.worker, 'number')
   assert.equal(typeof parsed.step, 'number')
+})
+
+test("shq: a path with an apostrophe or a space stays one word for sh (hook commands)", () => {
+  for (const p of ["/Users/jo/Jo's projects/taskdesk/kit/hooks/lid-awake.sh", '/opt/taskdesk kit/a b.sh', "it's", "''", '$HOME `x`'])
+    assert.equal(execFileSync('sh', ['-c', `printf %s ${shq(p)}`], { encoding: 'utf8' }), p)
+  assert.equal(shq('/opt/taskdesk/kit/hooks/focus-claude.sh'), "'/opt/taskdesk/kit/hooks/focus-claude.sh'")
 })

@@ -5,7 +5,7 @@
 // person's config often has no profile, and their hooks were set with applyHooks directly; a plain
 // `taskdesk setup` used to take them all out again.
 import path from 'node:path'
-import { HOME, KIT, NODE, readJson, writeJson } from './util.mjs'
+import { HOME, KIT, NODE, readJson, shq, writeJson } from './util.mjs'
 import { profileJson } from './profiles.mjs'
 
 const SETTINGS = path.join(HOME, '.claude', 'settings.json')
@@ -77,7 +77,7 @@ export const HOOKS = {
 }
 
 const ours = (h, def) => typeof h?.command === 'string' && h.command.includes(path.basename(def.script))
-const entry = def => ({ type: 'command', command: `'${NODE}' '${def.script}'`, timeout: def.timeout })
+const entry = def => ({ type: 'command', command: `${shq(NODE)} ${shq(def.script)}`, timeout: def.timeout })
 
 /** The hook names the given profiles ask for, in order, without unknown ones (returned separately). */
 export function profileHooks(profiles) {

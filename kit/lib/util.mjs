@@ -80,6 +80,9 @@ export function tryRun(cmd, args, opts = {}) {
 }
 
 /** A program name a connector may require (`requires`): a plain name, nothing a shell reads as code. */
+/** One word for sh, whatever it holds: a hook command's path in a folder like "Jo's projects" stays one word. */
+export const shq = s => `'${String(s).replace(/'/g, `'\\''`)}'`
+
 export const PROGRAM_NAME = /^[a-z0-9._-]+$/
 
 /** Is this program on the PATH? The name goes to the shell as an argument, never as code. */

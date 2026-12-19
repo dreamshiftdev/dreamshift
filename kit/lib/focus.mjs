@@ -6,13 +6,13 @@
 // Every session, also background ones. Off by default.
 import { updateEventHooks } from './eventhooks.mjs'
 import path from 'node:path'
-import { HOME, KIT, readJson, writeJson } from './util.mjs'
+import { HOME, KIT, readJson, shq, writeJson } from './util.mjs'
 
 const SETTINGS = path.join(HOME, '.claude', 'settings.json')
 const SCRIPT = path.join(KIT, 'hooks', 'focus-claude.sh')
 // Earlier hand-made copies of the same hook are taken over (replaced by the kit's) too.
 const ours = h => typeof h?.command === 'string' && h.command.includes('focus-claude.sh')
-const hook = () => ({ type: 'command', command: `'${SCRIPT}'`, timeout: 5, async: true })
+const hook = () => ({ type: 'command', command: shq(SCRIPT), timeout: 5, async: true })
 const EVENTS = [
   ['Stop', undefined],
   ['Notification', undefined],

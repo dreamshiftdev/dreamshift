@@ -16,7 +16,7 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { BIN, CONFIG_DIR, HOME, NODE, readJson, writeJson } from './util.mjs'
+import { BIN, CONFIG_DIR, HOME, NODE, readJson, shq, writeJson } from './util.mjs'
 
 const SETTINGS = path.join(HOME, '.claude', 'settings.json')
 const CONFIG = path.join(CONFIG_DIR, 'config.json')
@@ -33,7 +33,7 @@ const config = () => readJson(CONFIG, {})
 export const threshold = (c = config()) => (Number.isFinite(c.usageThreshold) ? c.usageThreshold : DEFAULT_THRESHOLD)
 // The command's old name too (cliname.mjs): a status line written before the rename is still ours.
 const ours = sl => typeof sl?.command === 'string' && /(?:taskdesk|dreamshift)['"]? statusline\b/.test(sl.command)
-const command = () => `'${NODE}' '${BIN}' statusline`
+const command = () => `${shq(NODE)} ${shq(BIN)} statusline`
 
 /** Turns the statusLine on (keeping an existing one as chained) or off (putting it back). */
 export function applyUsage(on) {
