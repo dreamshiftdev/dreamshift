@@ -78,7 +78,7 @@ final class LiveStreamTests: XCTestCase {
         var q = DeltaQueue()
         XCTAssertEqual(q.add("t", at: 0, text: "Hel"), [])
         XCTAssertEqual(q.add("t", at: 3, text: "lo \u{1F600}"), [])
-        XCTAssertEqual(q.add("t", at: 7, text: "!"), [], "UTF-16 offsets: the emoji is two units")
+        XCTAssertEqual(q.add("t", at: 8, text: "!"), [], "UTF-16 offsets: the emoji is two units")
         XCTAssertEqual(q.take(), [DeltaQueue.Piece(id: "t", at: 0, text: "Hello \u{1F600}!", units: 9)])
 
         let cases: [[(String, Int, String)]] = [
