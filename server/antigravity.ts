@@ -219,7 +219,8 @@ export class Acp {
     child.stdout!.setEncoding('utf8');
     child.stdout!.on('data', (d: string) => this.read(d));
     const err = (d: Buffer | string) => {
-      this.stderr = (this.stderr + d.toString()).slice(-4000);
+      // The last 4,000 units, never starting on the second half of an emoji.
+      this.stderr = (this.stderr + d.toString()).slice(-4000).replace(/^[\uDC00-\uDFFF]/, '');
     };
     child.stderr?.on('data', err);
     child.on('stderr', err);
