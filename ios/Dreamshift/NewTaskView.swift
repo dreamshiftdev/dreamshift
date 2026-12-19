@@ -561,6 +561,8 @@ struct SettingsView: View {
     @EnvironmentObject var store: Store
     @AppStorage(Store.autoNextKey) private var autoNext = false
     /// Settings › Chats. `-demoBehavior 1` opens it (screenshots).
+    /// Add server (the card on top while Dreamshift runs on one computer alone).
+    @State private var addingServer = false
     @State private var showBehavior = UserDefaults.standard.bool(forKey: "demoBehavior")
     /// `-demoTodos 1` (simulator shots): opens Settings › To-dos at once.
     @State private var showTodos = UserDefaults.standard.bool(forKey: "demoTodos")
@@ -602,6 +604,11 @@ struct SettingsView: View {
         // The same tree as the web's Settings (web/settings.cases.json, SettingsTree.swift): the profile on top, then
         // the groups Preferences, AI agents, Connections and Dreamshift with their sections in order.
         Form {
+            // Dreamshift on one computer alone (no server, no other saved server): the card on top that leads to Add server
+            // (the web's serverHint).
+            if !Host.isServer, !isDemo, store.servers.count < 2 {
+                Section { serverHint }
+            }
             Section {
                 NavigationLink { ProfileView() } label: { profileRow }
             }
@@ -615,6 +622,9 @@ struct SettingsView: View {
             }
         }
         .navigationTitle(tr("Settings"))
+        .sheet(isPresented: $addingServer) {
+            NavigationStack { PairView(onClose: { addingServer = false }) }.environmentObject(store)
+        }
         .task { if Host.isServer, let api = store.api { mac = try? await api.mac() }; macLoaded = true }
         .task { if Host.isServer, !isDemo, let api = store.api { serverUpdate = try? await api.serverUpdate() }; updateLoaded = true }
         .task { if !isDemo, let api = store.api { track = try? await api.track() } }
@@ -761,6 +771,19 @@ struct SettingsView: View {
             if loading { Skeleton(width: 64, height: 11) }
             else if let value { Text(value).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
         }
+    }
+
+    /// The recommendation to use a server: a badge, the sentence, why, and the button that opens Add server.
+    private var serverHint: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Badge(tr("Recommended"), tone: .now)
+            Text(tr("We highly recommend using Dreamshift with a server")).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
+            Text(tr("Your agents keep working when this computer sleeps or is off, and every device you own reaches them."))
+                .font(.subheadline).foregroundStyle(Palette.inkMuted)
+            Button(tr("Set up a server")) { addingServer = true }
+                .buttonStyle(.borderedProminent).tint(Palette.ink)
+        }
+        .padding(.vertical, 4)
     }
 
     /// The profile on top: one row like the others (the web's), Profile settings with the person's picture or first

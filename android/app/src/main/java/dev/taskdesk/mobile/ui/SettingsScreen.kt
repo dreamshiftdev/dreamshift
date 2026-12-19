@@ -3,6 +3,7 @@ package dev.taskdesk.mobile.ui
 import dev.taskdesk.mobile.tr
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -161,6 +162,9 @@ fun SettingsScreen(
     usageLoaded: Boolean = true,
     /** The one account new tasks take (Store.inUse). */
     inUse: InUseState = InUseState.UNKNOWN,
+    /** Only while Dreamshift runs on one computer alone (no server, no other saved server): the card on top that leads to
+     *  adding a server (the web's serverHint); null: no card. */
+    serverHint: (() -> Unit)? = null,
 ) {
     val demo = pairing?.isDemo ?: server.contains(dev.taskdesk.mobile.Demo.HOST)
     var serverState by remember { mutableStateOf<ServerState?>(null) }
@@ -263,6 +267,7 @@ fun SettingsScreen(
         topBar = { TopAppBar(title = { Text(tr("Settings"), fontWeight = FontWeight.SemiBold) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg)) },
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            if (serverHint != null && !isServer && !demo) item(key = "server-hint") { ServerHint(serverHint) }
             item { ProfileRow(me?.name) { SettingsNav.page = SettingsTree.profile.id } }
             SettingsTree.groups.forEach { g ->
                 val shown = SettingsTree.sectionsIn(g).mapNotNull { s -> row(s.id)?.let { s to it } }
@@ -274,6 +279,24 @@ fun SettingsScreen(
             if (demo) item { SetFoot(tr("The demo: sample chats, nothing runs. Leave it in Environments.")) }
             item { Spacer8() }
         }
+    }
+}
+
+/** Local only: the card on top of Settings that recommends a server (the web's `.settings-server-hint`). */
+@Composable
+private fun ServerHint(onAdd: () -> Unit) {
+    val p = LocalPalette.current
+    Column(
+        Modifier.fillMaxWidth().padding(16.dp, 8.dp, 16.dp, 12.dp)
+            .background(p.surface, androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .border(1.dp, p.ink, androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .padding(14.dp),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+    ) {
+        Text(tr("Recommended"), style = MaterialTheme.typography.labelMedium, color = p.onInk, modifier = Modifier.background(p.ink, androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
+        Text(tr("We highly recommend using Dreamshift with a server"), fontWeight = FontWeight.SemiBold, color = p.ink)
+        Text(tr("Your agents keep working when this computer sleeps or is off, and every device you own reaches them."), style = MaterialTheme.typography.bodyMedium, color = p.inkMuted)
+        androidx.compose.material3.Button(onClick = onAdd) { Text(tr("Set up a server")) }
     }
 }
 

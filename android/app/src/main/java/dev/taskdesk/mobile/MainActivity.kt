@@ -786,6 +786,8 @@ class MainActivity : ComponentActivity() {
                                         computerOnline = macPage?.online,
                                         usageLoaded = usageLoaded,
                                         inUse = inUse,
+                                        // Dreamshift on one computer alone: the card on top that leads to Add server.
+                                        serverHint = if (servers.size < 2) ({ store.addingServer.value = true }) else null,
                                         )
                                     }
                                 }
