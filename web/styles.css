@@ -698,9 +698,6 @@ button.media-tile:focus-visible { outline: 2px solid var(--ink); outline-offset:
 
 /* Welcome tour */
 .tour { position: fixed; inset: 0; z-index: 90; background: var(--bg); display: flex; flex-direction: column; overflow: auto; animation: td-fade var(--dur-slow) var(--ease) both; }
-/* Menus, selects and popovers open in a portal on <body> (Radix) at --z-menu/--z-popover, below the tour's 90: while the
-   tour covers the window they go above it, or S4's Location list opens unseen behind the setup screen. */
-body:has(.tour) { --z-popover: 92; --z-menu: 93; }
 .tour-top { display: flex; align-items: center; justify-content: space-between; padding: 18px 28px 0 max(28px, calc(8px + var(--mac-buttons))); min-height: 52px; position: relative; z-index: 1; pointer-events: none; }
 .tour-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: var(--fs-sm); }
 .tour-logo { width: 18px; height: 18px; color: var(--ink); }
