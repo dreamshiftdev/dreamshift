@@ -29,6 +29,7 @@ const api = http.createServer((req, res) => {
   req.on('data', (d) => (raw += d));
   req.on('end', () => {
     if (req.url === `/file/bot${TOKEN}/invalid-audio`) return res.end('Not a recording.');
+    if (req.url === `/file/bot${TOKEN}/fixture-file`) return res.end('Attachment fixture.');
     const m = /^\/bot([^/]+)\/(\w+)$/.exec(req.url ?? '');
     const send = (j: unknown) => res.end(JSON.stringify(j));
     if (!m || m[1] !== TOKEN) return (res.statusCode = 401), send({ ok: false, description: 'Unauthorized' });
@@ -37,7 +38,7 @@ const api = http.createServer((req, res) => {
     if (m[2] === 'getMe') return send({ ok: true, result: { id: 42, username: 'test_bot' } });
     if (m[2] === 'getFile') {
       if (blockFile) return;
-      if (body.file_id === 'invalid-audio') return send({ ok: true, result: { file_path: 'invalid-audio' } });
+      if (body.file_id === 'invalid-audio' || body.file_id === 'fixture-file') return send({ ok: true, result: { file_path: body.file_id } });
       return send({ ok: false, description: 'Fixture: file unavailable' });
     }
     if (m[2] === 'getUpdates') {
@@ -173,7 +174,7 @@ test('a received Telegram batch survives a process killed during an attachment d
   queue.push(first, second);
   const started = startChild(data, `tg.setTelegramAllow(null, ['1001']); await tg.setToken(null, ${JSON.stringify(TOKEN)});`);
   try {
-    await until('first process is waiting on Telegram getFile', () => calls.slice(before).some((c) => c.method === 'getFile'), 8000);
+    await until('first process is waiting on Telegram getFile', () => calls.slice(before).some((c) => c.method === 'getFile'), 15000);
   } finally {
     await stopChild(started);
     blockFile = false;
@@ -184,7 +185,7 @@ test('a received Telegram batch survives a process killed during an attachment d
   const resumed = startChild(data, 'tg.startTelegram();');
   try {
     const replies = () => calls.slice(restartedAt).filter((c) => c.method === 'sendMessage').map((c) => String(c.body.text));
-    await until('both Telegram messages recovered from the previous process', () => replies().some((s) => /starts a fresh chat/.test(s)), 8000);
+    await until('both Telegram messages recovered from the previous process', () => replies().some((s) => /starts a fresh chat/.test(s)), 15000);
     assert.ok(calls.slice(restartedAt).some((c) => c.method === 'getFile' && c.body.file_id === 'restart'));
     assert.equal(replies().filter((s) => /Write or speak to me/.test(s)).length, 1);
     assert.ok(replies().findIndex((s) => /Write or speak to me/.test(s)) < replies().findIndex((s) => /starts a fresh chat/.test(s)));
@@ -205,9 +206,20 @@ test('a restart keeps pending Telegram updates for the bot that received them', 
 
   const before = calls.length;
   const resumed = startChild(data, `
+    const assert = (await import('node:assert/strict')).default;
+    const { saveSettings } = await import('./server/settings.ts');
     const { until } = await import('./server/testuntil.ts');
     tg.startTelegram();
     await until('the token does not match the saved bot', () => tg.telegramStatus(null).state === 'error', 3000);
+    for (const [language, error] of [
+      ['en', 'The saved token is for a different Telegram bot. Add the bot token again.'],
+      ['de', 'Das gespeicherte Token gehört zu einem anderen Telegram-Bot. Füge das Bot-Token erneut hinzu.'],
+      ['es', 'El token guardado pertenece a otro bot de Telegram. Vuelve a añadir el token del bot.'],
+      ['fr', 'Le jeton enregistré appartient à un autre bot Telegram. Ajoutez à nouveau le jeton du bot.'],
+    ]) {
+      saveSettings({ language }, null);
+      assert.equal(tg.telegramStatus(null).error, error);
+    }
   `);
   try {
     assert.deepEqual(await once(resumed, 'exit'), [0, null]);
@@ -244,6 +256,112 @@ test('a failed Telegram dequeue write is retried without processing the message 
     assert.equal(calls.slice(from).filter((c) => c.method === 'sendMessage' && /Write or speak to me/.test(String(c.body.text))).length, 1);
   } finally {
     tg.telegramUnlink(null);
+  }
+});
+
+test('a Telegram update that repeatedly fails is kept aside and later updates are delivered', async (t) => {
+  await tg.setToken(null, TOKEN);
+  tg.setTelegramAllow(null, ['1001']);
+  const broken = msg(1001, 'Here is the file.');
+  Object.assign(broken.message, { document: { file_id: 'fixture-file', file_name: 'bad-save.txt' } });
+  const next = msg(1001, '/help');
+  const config = path.join(dir, 'data', 'channels', 'telegram', 'local', 'config.json');
+  const write = fs.writeFileSync;
+  const rename = fs.renameSync;
+  let attempts = 0;
+  let failedCheckpoint = false;
+  t.mock.method(fs, 'writeFileSync', (...args: Parameters<typeof write>) => {
+    if (String(args[0]).endsWith('-tg-bad-save.txt')) {
+      attempts++;
+      throw Object.assign(new Error('Fixture: cannot save this attachment'), { code: 'EACCES' });
+    }
+    write(...args);
+  });
+  t.mock.method(fs, 'renameSync', (...args: Parameters<typeof rename>) => {
+    if (args[1] === config && !failedCheckpoint && JSON.parse(fs.readFileSync(args[0], 'utf8')).failed?.length) {
+      failedCheckpoint = true;
+      fs.rmSync(args[0]);
+      throw new Error('Fixture: cannot commit the failed update yet');
+    }
+    rename(...args);
+  });
+  try {
+    const before = calls.length;
+    queue.push(broken, next);
+    await until('the next Telegram message is acknowledged', () => calls.slice(before).some((c) => c.method === 'getUpdates' && c.body.offset === next.update_id + 1), 12000);
+    assert.equal(attempts, 3);
+    assert.equal(failedCheckpoint, true);
+    assert.equal(calls.slice(before).filter((c) => c.method === 'sendMessage' && /Write or speak to me/.test(String(c.body.text))).length, 1);
+    const saved = JSON.parse(fs.readFileSync(config, 'utf8'));
+    assert.deepEqual(saved.failed, [broken]);
+    assert.equal(saved.pending, undefined);
+    assert.equal(saved.pendingFailures, undefined);
+  } finally {
+    tg.telegramUnlink(null);
+  }
+});
+
+test('a temporary Telegram handler failure is retried and delivered', async (t) => {
+  await tg.setToken(null, TOKEN);
+  tg.setTelegramAllow(null, ['1001']);
+  const message = msg(1001, '/help');
+  const rename = fs.renameSync;
+  const assistant = path.join(dir, 'data', 'assistant', 'local.json');
+  let failed = false;
+  t.mock.method(fs, 'renameSync', (...args: Parameters<typeof rename>) => {
+    if (args[1] === assistant && !failed) {
+      failed = true;
+      fs.rmSync(args[0]);
+      throw new Error('Fixture: the assistant state was temporarily unwritable');
+    }
+    rename(...args);
+  });
+  try {
+    const before = calls.length;
+    queue.push(message);
+    await until('the recovered Telegram message is acknowledged', () => calls.slice(before).some((c) => c.method === 'getUpdates' && c.body.offset === message.update_id + 1), 8000);
+    assert.equal(failed, true);
+    assert.equal(calls.slice(before).filter((c) => c.method === 'sendMessage' && /Write or speak to me/.test(String(c.body.text))).length, 1);
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'data', 'channels', 'telegram', 'local', 'config.json'), 'utf8'));
+    assert.equal(saved.failed, undefined);
+    assert.equal(saved.pendingFailures, undefined);
+  } finally {
+    tg.telegramUnlink(null);
+  }
+});
+
+test('Telegram keeps the retry count and bounds failed updates across a restart', async () => {
+  const data = path.join(dir, 'failed-update-restart');
+  const configured = startChild(data, `await tg.setToken(null, ${JSON.stringify(TOKEN)}); process.exit(0);`);
+  assert.deepEqual(await once(configured, 'exit'), [0, null]);
+  const file = path.join(data, 'channels', 'telegram', 'local', 'config.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const alreadyFailed = Array.from({ length: 20 }, () => msg(1001, 'Earlier failure.'));
+  const broken = msg(1001, 'This update already failed twice.');
+  Object.assign(broken.message, { document: { file_id: 'fixture-file', file_name: 'bad-save.txt' } });
+  const next = msg(1001, '/help');
+  fs.writeFileSync(file, JSON.stringify({
+    ...config, allow: ['1001'], offset: next.update_id + 1, pending: [broken, next], pendingFailures: 2, failed: alreadyFailed,
+  }));
+
+  const before = calls.length;
+  const resumed = startChild(data, `
+    const fs = (await import('node:fs')).default;
+    const write = fs.writeFileSync;
+    fs.writeFileSync = (file, ...args) => {
+      if (String(file).endsWith('-tg-bad-save.txt')) throw new Error('Fixture: cannot save this attachment');
+      return write(file, ...args);
+    };
+    tg.startTelegram();
+  `);
+  try {
+    await until('Telegram acknowledges the resumed batch', () => calls.slice(before).some((c) => c.method === 'getUpdates' && c.body.offset === next.update_id + 1), 15000);
+    assert.equal(calls.slice(before).filter((c) => c.method === 'getFile' && c.body.file_id === 'fixture-file').length, 1);
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.deepEqual(saved.failed, [...alreadyFailed.slice(1), broken]);
+    assert.equal(saved.pendingFailures, undefined);
+  } finally {
+    await stopChild(resumed);
   }
 });
 

@@ -36,6 +36,7 @@ Now write to your bot.
 - Reply to a message to quote it; the agent sees the quote.
 - The agent reacts to your message with an emoji (Telegram's own set) and shows "typing…" while it works.
 - Dreamshift saves incoming Telegram updates before confirming them to Telegram. If the service restarts during processing, it picks up the saved updates in order.
+- If an update fails three times, Dreamshift logs its ID and moves on so you can still use Telegram. The server keeps up to 20 failed updates in the bot's local config for troubleshooting.
 - Commands: `/new` starts a fresh chat, `/stop` stops the agent, `/help` lists them.
 - What you type in the Dreamshift app in the assistant's chat also shows in Telegram ("💻 In Dreamshift: …"), so the chat there stays whole.
 - Scheduled runs of the chat (a morning briefing) send their message to Telegram.

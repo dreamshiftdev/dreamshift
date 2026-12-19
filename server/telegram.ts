@@ -26,7 +26,18 @@ const TG_COMMANDS = [
 ];
 
 /** `names`: how each allowed account calls itself ("Ada (@ada)"), shown next to its id in Settings. */
-type Config = { allow: string[]; names?: Record<string, string>; chatId: string | null; bot: string | null; botId: string | null; offset: number; pending?: TgUpdate[] };
+type Config = {
+  allow: string[];
+  names?: Record<string, string>;
+  chatId: string | null;
+  bot: string | null;
+  botId: string | null;
+  offset: number;
+  pending?: TgUpdate[];
+  /** Number of failed attempts for the head of pending. */
+  pendingFailures?: number;
+  failed?: TgUpdate[];
+};
 type Secret = { token: string };
 const files = store<Config, Secret>('telegram', () => ({ allow: [], chatId: null, bot: null, botId: null, offset: 0 }));
 
@@ -34,7 +45,8 @@ export const telegramAvailable = () => process.env.TASKDESK_TELEGRAM !== 'off' &
 const API = () => process.env.TASKDESK_TELEGRAM_API || 'https://api.telegram.org';
 
 type State = 'off' | 'connecting' | 'connected' | 'error';
-type Conn = { state: State; error?: string; abort: AbortController; botId: string | null; done?: Promise<void>; handled?: number };
+type Attempt = { updateId: number; failures: number };
+type Conn = { state: State; error?: string; abort: AbortController; botId: string | null; done?: Promise<void>; attempt?: Attempt };
 const conns = new Map<string, Conn>();
 
 /** A bot token as BotFather gives it: "123456789:AA…". */
@@ -94,7 +106,7 @@ const isLinked = (person: string | null) => !!files.secret(person) && files.read
 export function telegramStatus(person: string | null): TelegramStatus {
   const cfg = files.read(person);
   const c = conns.get(keyOf(person));
-  return { available: telegramAvailable(), state: c?.state ?? 'off', bot: cfg.bot, allow: cfg.allow, names: Object.fromEntries(cfg.allow.map((a) => [a, cfg.names?.[a] ?? ''])), linked: isLinked(person), ...(c?.error ? { error: c.error } : {}) };
+  return { available: telegramAvailable(), state: c?.state ?? 'off', bot: cfg.bot, allow: cfg.allow, names: Object.fromEntries(cfg.allow.map((a) => [a, cfg.names?.[a] ?? ''])), linked: isLinked(person), ...(c?.error ? { error: ownWords(person, c.error) } : {}) };
 }
 
 /** Up and able to reach the person: connected, someone may write, and the chat to write to is known. */
@@ -111,7 +123,7 @@ export async function setToken(person: string | null, token: unknown): Promise<T
   const sameBot = files.read(person).botId === String(me.id);
   stop(person);
   files.setSecret(person, { token: token.trim() });
-  files.write(person, { bot: me.username, botId: String(me.id), ...(!sameBot ? { offset: 0, pending: undefined } : {}) });
+  files.write(person, { bot: me.username, botId: String(me.id), ...(!sameBot ? { offset: 0, pending: undefined, pendingFailures: undefined, failed: undefined } : {}) });
   connect(person);
   await waitUp(person);
   return telegramStatus(person);
@@ -137,7 +149,7 @@ export function setTelegramAllow(person: string | null, ids: unknown): TelegramS
 export function telegramUnlink(person: string | null): TelegramStatus {
   stop(person);
   files.setSecret(person, null);
-  files.write(person, { bot: null, botId: null, offset: 0, pending: undefined, allow: [], names: {}, chatId: null });
+  files.write(person, { bot: null, botId: null, offset: 0, pending: undefined, pendingFailures: undefined, failed: undefined, allow: [], names: {}, chatId: null });
   const old = conns.get(keyOf(person));
   if (old) old.botId = null;
   dropCodes(person, 'telegram');
@@ -180,6 +192,8 @@ type TgMsg = {
 type TgUpdate = { update_id: number; message?: TgMsg; callback_query?: { id: string; from: TgUser; data?: string; message?: TgMsg } };
 
 const POLL_LIMIT = 20;
+const MAX_UPDATE_ATTEMPTS = 3;
+const MAX_FAILED_UPDATES = 20;
 
 /** A refresh waits for the old handler to leave before replaying the same bot's pending updates. */
 function connect(person: string | null) {
@@ -192,7 +206,7 @@ function connect(person: string | null) {
   conns.set(key, conn);
   conn.done = (async () => {
     await previous?.done;
-    if (previous && previous.botId === conn.botId) conn.handled = previous.handled;
+    if (previous && previous.botId === conn.botId) conn.attempt = previous.attempt;
     await poll(person, sec.token, conn);
   })().catch((e) => console.error(`[telegram] ${key}: ${(e as Error).message}`)).finally(() => {
     if (conn.abort.signal.aborted && conns.get(key) === conn) conns.delete(key);
@@ -234,17 +248,38 @@ async function poll(person: string | null, token: string, conn: Conn) {
       const pending = cfg.pending ?? [];
       const u = pending[0];
       if (u) {
-        if (conn.handled !== u.update_id) {
-          await update(person, token, u, signal);
-          conn.handled = u.update_id;
+        if (conn.attempt?.updateId !== u.update_id) {
+          let failures = 0;
+          try {
+            await update(person, token, u, signal);
+          } catch (e) {
+            signal.throwIfAborted();
+            failures = (cfg.pendingFailures ?? 0) + 1;
+            const reason = e instanceof Error ? e.message : String(e);
+            console.error(`[telegram] ${key}: update ${u.update_id} failed (attempt ${failures}/${MAX_UPDATE_ATTEMPTS}): ${reason}`);
+          }
+          conn.attempt = { updateId: u.update_id, failures };
         }
-        // If just this write fails, retry it without running the handler twice in this process.
-        // A same-bot token refresh waits for this checkpoint. Explicit unlink or replacement clears the old batch.
+        // Retry a failed checkpoint without rerunning the handler. Keep the failed update and advance the queue
+        // together when retries run out. Only the same bot's current batch may be changed during a token refresh.
+        const { failures } = conn.attempt;
+        const retry = failures > 0 && failures < MAX_UPDATE_ATTEMPTS;
         const current = signal.aborted ? files.read(person) : cfg;
         if (current.botId === cfg.botId && current.pending?.[0]?.update_id === u.update_id) {
-          files.write(person, { pending: pending.length > 1 ? pending.slice(1) : undefined });
+          if (retry) {
+            files.write(person, { pendingFailures: failures });
+          } else {
+            const failed = failures ? [...(current.failed ?? []), u].slice(-MAX_FAILED_UPDATES) : undefined;
+            files.write(person, {
+              pending: pending.length > 1 ? pending.slice(1) : undefined,
+              pendingFailures: undefined,
+              ...(failed ? { failed } : {}),
+            });
+            if (failed) console.error(`[telegram] ${key}: set aside update ${u.update_id}; continuing with the next update`);
+          }
         }
-        conn.handled = undefined;
+        conn.attempt = undefined;
+        if (retry) await delay(1000 * failures, undefined, { signal });
       } else {
         const ups = await call<TgUpdate[]>(token, 'getUpdates', { offset: cfg.offset, timeout: 50, limit: POLL_LIMIT, allowed_updates: ['message', 'callback_query'] }, AbortSignal.any([signal, AbortSignal.timeout(65_000)]));
         signal.throwIfAborted();

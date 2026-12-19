@@ -383,6 +383,7 @@ export const FR_SERVER: Record<string, string> = {
   "{label} at {url} is already added.": "{label} à l’adresse {url} est déjà ajouté.",
   "An endpoint for {url} with the same key is already added.": "Un point de terminaison pour {url} avec la même clé est déjà ajouté.",
   "Someone else on this server connected this Telegram bot already. Make a bot of your own with @BotFather.": "Quelqu’un d’autre sur ce serveur a déjà connecté ce bot Telegram. Créez votre propre bot avec @BotFather.",
+  "The saved token is for a different Telegram bot. Add the bot token again.": "Le jeton enregistré appartient à un autre bot Telegram. Ajoutez à nouveau le jeton du bot.",
   "{ssh} is already added as \"{name}\".": "{ssh} est déjà ajouté sous le nom « {name} ».",
   "A sound named \"{name}\" is already there.": "Un son nommé « {name} » existe déjà.",
   "This sound is already there as \"{name}\".": "Ce son existe déjà sous le nom « {name} ».",
