@@ -726,11 +726,12 @@ test('gateway login: an OAuth app of your own (no registration; its secret from 
   await assert.rejects(gw.startLogin('own', { redirect: 'https://x.example.com/cb', f }), /secret is not stored: taskdesk secret set OWN_OAUTH_CLIENT_SECRET/)
   const store = path.join(process.env.TASKDESK_KIT_HOME, 'secrets.json')
   const before = fs.existsSync(store) ? JSON.parse(fs.readFileSync(store, 'utf8')) : {}
-  fs.writeFileSync(store, JSON.stringify({ ...before, taskdesk: { ...(before.taskdesk ?? {}), OWN_OAUTH_CLIENT_SECRET: 'shh' } }))
+  fs.writeFileSync(store, JSON.stringify({ ...before, taskdesk: { ...(before.taskdesk ?? {}), OWN_OAUTH_CLIENT_SECRET: 'own.client.secret' } }))
   const st = await gw.startLogin('own', { redirect: 'https://x.example.com/cb', f })
   assert.equal(new URL(st.url).searchParams.get('client_id'), 'my-app')
   assert.ok(!calls.includes('/register'), 'no client registration')
-  assert.doesNotMatch(JSON.stringify(st), /shh/)
+  // Dots: no random PKCE value or state (base64url) can hold them, so a match always means the secret leaked.
+  assert.ok(!JSON.stringify(st).includes('own.client.secret'), 'the secret stays out of the login URL')
 })
 
 test('gateway login: a service that takes a client metadata document (CIMD) names it; the document address is the client id', async () => {
