@@ -67,6 +67,26 @@ final class ChatCollectionView: UICollectionView {
     }
 }
 
+/// Cell for `UIHostingConfiguration` rows: constrains horizontal fitting to the layout's `itemWidth` (`.required`)
+/// so multi-line SwiftUI text wraps to the column width before self-sizing its height.
+@MainActor
+final class ChatHostedCell: UICollectionViewCell {
+    override func preferredLayoutAttributesFitting(
+        _ layoutAttributes: UICollectionViewLayoutAttributes
+    ) -> UICollectionViewLayoutAttributes {
+        let attrs = super.preferredLayoutAttributesFitting(layoutAttributes)
+        let targetWidth = layoutAttributes.size.width
+        guard targetWidth > 0 else { return attrs }
+        let fitted = contentView.systemLayoutSizeFitting(
+            CGSize(width: targetWidth, height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        )
+        attrs.frame.size = CGSize(width: targetWidth, height: ceil(fitted.height))
+        return attrs
+    }
+}
+
 /// Cell that embeds the persistent `cardHost.view` without creating a new SwiftUI state tree on cell reuse.
 @MainActor
 final class ChatCardHostCell: UICollectionViewCell {
@@ -87,6 +107,23 @@ final class ChatCardHostCell: UICollectionViewCell {
         hostedView = view
     }
 
+    override func preferredLayoutAttributesFitting(
+        _ layoutAttributes: UICollectionViewLayoutAttributes
+    ) -> UICollectionViewLayoutAttributes {
+        let attrs = super.preferredLayoutAttributesFitting(layoutAttributes)
+        let targetWidth = layoutAttributes.size.width
+        guard targetWidth > 0, hostedView != nil else { return attrs }
+        let fitted = contentView.systemLayoutSizeFitting(
+            CGSize(width: targetWidth, height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        )
+        if fitted.height > 1 {
+            attrs.frame.size = CGSize(width: targetWidth, height: ceil(fitted.height))
+        }
+        return attrs
+    }
+
     override func prepareForReuse() {
         super.prepareForReuse()
         if let v = hostedView, v.superview === contentView {
@@ -102,8 +139,10 @@ private struct ChatStreamCellView: View {
     let env: ChatCellEnvironment
 
     var body: some View {
-        ChatCellRoot(env: env) {
-            StreamingBubble(live: live) {}
+        if !live.shown.isEmpty {
+            ChatCellRoot(env: env) {
+                StreamingBubble(live: live) {}
+            }
         }
     }
 }
@@ -229,7 +268,7 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
     // MARK: - Data source
 
     private func configureDataSource() {
-        let rowReg = UICollectionView.CellRegistration<UICollectionViewCell, String> { [weak self] cell, _, rowId in
+        let rowReg = UICollectionView.CellRegistration<ChatHostedCell, String> { [weak self] cell, _, rowId in
             guard let self, let input = self.currentInput, let row = input.rows[rowId] else {
                 cell.contentConfiguration = nil
                 return
@@ -247,7 +286,7 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
             .background(.clear)
         }
 
-        let streamReg = UICollectionView.CellRegistration<UICollectionViewCell, Void> { [weak self] cell, _, _ in
+        let streamReg = UICollectionView.CellRegistration<ChatHostedCell, Void> { [weak self] cell, _, _ in
             guard let self, let input = self.currentInput else {
                 cell.contentConfiguration = nil
                 return
@@ -260,7 +299,7 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
             .background(.clear)
         }
 
-        let tailReg = UICollectionView.CellRegistration<UICollectionViewCell, ChatListItem> { [weak self] cell, _, item in
+        let tailReg = UICollectionView.CellRegistration<ChatHostedCell, ChatListItem> { [weak self] cell, _, item in
             guard let self, let input = self.currentInput else {
                 cell.contentConfiguration = nil
                 return

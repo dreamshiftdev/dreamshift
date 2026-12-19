@@ -30,7 +30,7 @@ final class ChatCellEnvironmentTests: XCTestCase {
             .turn(id: "turn-1", rows: [], ms: 2500, stopped: false),
         ]
 
-        let cell = UICollectionViewCell(frame: CGRect(x: 0, y: 0, width: 358, height: 100))
+        let cell = ChatHostedCell(frame: CGRect(x: 0, y: 0, width: 358, height: 100))
         for row in samples {
             cell.contentConfiguration = UIHostingConfiguration {
                 ChatCellRoot(env: env) {
@@ -42,12 +42,32 @@ final class ChatCellEnvironmentTests: XCTestCase {
             .background(.clear)
 
             cell.layoutIfNeeded()
-            let size = cell.contentView.systemLayoutSizeFitting(
-                CGSize(width: 358, height: UIView.layoutFittingCompressedSize.height),
-                withHorizontalFittingPriority: .required,
-                verticalFittingPriority: .fittingSizeLevel
-            )
-            XCTAssertGreaterThan(size.height, 0, "row \(row.id) should measure non-zero height")
+            let attrs = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: 0, section: 0))
+            attrs.frame = CGRect(x: 0, y: 0, width: 358, height: 48)
+            let fitted = cell.preferredLayoutAttributesFitting(attrs)
+            XCTAssertEqual(fitted.size.width, 358, accuracy: 0.5)
+            XCTAssertGreaterThan(fitted.size.height, 0, "row \(row.id) should measure non-zero height")
         }
+
+        // A wrapped 3-line assistant reply must measure taller than a single line at 358 pt width.
+        let longRow = ChatRow.event(ChatEvent(
+            id: "wrap1",
+            at: 10,
+            kind: "assistant",
+            text: "Yes. The staging certificate is valid until 14 February 2027, and auto-renewal is on, so nothing to do."
+        ))
+        cell.contentConfiguration = UIHostingConfiguration {
+            ChatCellRoot(env: env) {
+                ChatRowCell(row: longRow, inputs: ChatRowInputs(), actions: actions)
+            }
+        }
+        .margins(.all, 0)
+        .minSize(width: 0, height: 0)
+        .background(.clear)
+        cell.layoutIfNeeded()
+        let wrapAttrs = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: 0, section: 0))
+        wrapAttrs.frame = CGRect(x: 0, y: 0, width: 358, height: 44)
+        let wrapFitted = cell.preferredLayoutAttributesFitting(wrapAttrs)
+        XCTAssertGreaterThan(wrapFitted.size.height, 55, "multi-line reply must wrap at 358 pt width before self-sizing")
     }
 }

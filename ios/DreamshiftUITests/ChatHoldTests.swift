@@ -105,7 +105,8 @@ final class ChatHoldTests: XCTestCase {
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title + ",")).firstMatch
         XCTAssertTrue(until(row, "hittable == true", timeout: 30), "the long demo task is in the list")
         row.tap()
-        let line = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", chatLine)).firstMatch
+        let expectedLine = args.contains("-demoTallCard") ? "Publish the v2.5 release notes now?" : chatLine
+        let line = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", expectedLine)).firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: 20), "the chat opened")
         sleep(2)
         // Up a little (into the card) or further (older messages), slowly (no fling), and let it settle.
