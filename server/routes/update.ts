@@ -30,6 +30,7 @@ import { getTask } from '../store.ts';
 import { publicPeople } from '../people.ts';
 import { desktopService, isServer } from '../mode.ts';
 import { channelOf, computerChannel, readRequest, requestUpdate, serverUpdate, setComputerChannel } from '../serverupdate.ts';
+import { followChannel } from '../channelfollow.ts';
 import { versionInfo } from '../serverversion.ts';
 import { dictationRequest, proposeDictation, requestDictation, serverDictation } from '../serverdictation.ts';
 import { PERSON_ONLY, SECURITY_ACTIONS, proposeSecurity, requestSecurity, securityRequest, serverSecurity, type SecurityAction } from '../serversecurity.ts';
@@ -204,6 +205,8 @@ export function register(router: Router) {
       });
     }
     requestUpdate(r);
+    // One channel: every connected computer moves with the server (offline ones when they are back, channelfollow.ts).
+    if (r.channel) followChannel(r.channel);
     return json(res, 200, { ...serverUpdate(), admin });
   });
 }

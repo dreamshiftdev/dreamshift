@@ -529,9 +529,11 @@ struct MacPage: Decodable {
         var info: Info?
         /// Connected since (ms), while it is online.
         var since: Double?
+        /// Its Dreamshift version, while it is online (Settings › Maintenance › Updates › Your computers).
+        var version: String?
         /// Its display name (`label` on the wire): the only name shown.
         var displayName: String?
-        enum CodingKeys: String, CodingKey { case id, platform, name, hostName, host, online, primary, info, since, displayName = "label" }
+        enum CodingKeys: String, CodingKey { case id, platform, name, hostName, host, online, primary, info, since, version, displayName = "label" }
         var label: String { ComputerName.label(displayName, host, hostName, name) }
         var canSwitchChannel: Bool { online == true && info?.caps?.contains("update-channel") == true }
         var canSwitchAwake: Bool { online == true && info?.caps?.contains("awake") == true }
@@ -1734,63 +1736,6 @@ struct API {
     }
 
 
-    /// A file of a task's local browser (`/local-browser/…` or legacy `/preview/…`, server/localbrowser.ts) for the web view (PreviewScheme): through
-    /// the app's own connection (the bearer token; on the Dreamshift network the node's proxy and secret). The answer as
-    /// it is, any status, redirects not followed (the web view must see them to keep its relative links right).
-    func localBrowserFile(_ path: String, headers: [String: String]) async throws -> (Data, HTTPURLResponse) {
-        try await ready()
-        guard var r = request(path) else { throw APIError.notPaired }
-        r = fresh(r)
-        r.timeoutInterval = 30
-        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
-        let (data, resp) = try await API.session.data(for: r, delegate: NoRedirects.shared)
-        guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        return (data, http)
-    }
-
-    /// `localBrowserFile` for a part of a file (a video's or sound's `Range` request): the answer is handed on piece by
-    /// piece (`WebStream`), so playback starts with the first bytes instead of after the whole part has downloaded.
-    func localBrowserStream(_ path: String, headers: [String: String]) async throws -> (AsyncThrowingStream<Data, Error>, HTTPURLResponse) {
-        try await ready()
-        guard var r = request(path) else { throw APIError.notPaired }
-        r = fresh(r)
-        r.timeoutInterval = 30
-        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
-        return try await ChunkStream.open(r, session: API.session)
-    }
-
-    /// `shareFile` for a part of a file (see `localBrowserStream`); GET only.
-    func shareStream(_ path: String, headers: [String: String]) async throws -> (AsyncThrowingStream<Data, Error>, HTTPURLResponse) {
-        guard path.hasPrefix("/s/") else { throw URLError(.unsupportedURL) }
-        try await ready()
-        guard var r = request(path, method: "GET") else { throw APIError.notPaired }
-        r = fresh(r)
-        r.timeoutInterval = 30
-        r.httpShouldHandleCookies = false
-        r.cachePolicy = .reloadIgnoringLocalCacheData
-        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
-        return try await ChunkStream.open(r, session: API.session)
-    }
-
-    /// A request of a shared page (`/s/<id>/…`, server/meshshare.ts) for the preview's web view (ShareScheme): through
-    /// the app's own connection like `previewFile`, with the page's method and body. Only `/s/…` paths; the phone's own
-    /// cookie store stays out of it (ShareScheme keeps each share's cookies itself), redirects are not followed.
-    func shareFile(_ path: String, method: String, body: Data?, headers: [String: String]) async throws -> (Data, HTTPURLResponse) {
-        guard path.hasPrefix("/s/") else { throw URLError(.unsupportedURL) }
-        if method != "GET", method != "HEAD", API.viewOnly, !direct { throw APIError.viewOnly }
-        try await ready()
-        guard var r = request(path, method: method) else { throw APIError.notPaired }
-        r = fresh(r)
-        r.timeoutInterval = 30
-        r.httpShouldHandleCookies = false
-        r.cachePolicy = .reloadIgnoringLocalCacheData
-        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
-        r.httpBody = body
-        let (data, resp) = try await API.session.data(for: r, delegate: NoRedirects.shared)
-        guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        return (data, http)
-    }
-
     /// Dreamshift network: shares a port of the server for the phone (`POST /api/mesh/shares`, server/meshshare.ts);
     /// the share's id.
     func shareMeshPort(_ port: Int) async throws -> String {
@@ -2203,11 +2148,6 @@ struct API {
     func devices() async throws -> [SeenDevice] {
         struct R: Decodable { var devices: [SeenDevice] }
         return try JSONDecoder().decode(R.self, from: await send("/api/devices", timeout: 10)).devices
-    }
-    /// Update settings › Your computers: a paired computer's own update channel, the person's pick (the computer writes it).
-    func setComputerChannel(_ channel: String, mac: String) async throws -> String {
-        struct R: Decodable { var channel: String }
-        return try JSONDecoder().decode(R.self, from: await send("/api/mac/update-channel", method: "POST", body: ["channel": channel, "mac": mac], timeout: 20)).channel
     }
     /// Settings › Maintenance › Your computers › Update now (POST /api/mac/update): the computer updates its own install.
     /// Answers `started`, `latest` or `package` (a Linux .deb or .rpm: the system's package manager). With the Computer
@@ -2623,69 +2563,6 @@ struct API {
     /// A picture or file (`mediaRequest`), through the same connection rules as every request.
     func data(_ r: URLRequest) async throws -> Data {
         try await perform({ r }) { try await API.session.data(for: $0) }.0
-    }
-}
-
-/// Hands a redirect back as the answer instead of following it (API.previewFile).
-/// A response body as it arrives, in the chunks URLSession delivers (tens of KB), not byte by byte: iterating
-/// `URLSession.AsyncBytes` costs one async step per byte, which on a few MB of video kept the phone's main thread
-/// busy and made playback in the preview stutter. Redirects are not followed (like `NoRedirects`); cancelling the
-/// stream (or the task reading it) cancels the request.
-final class ChunkStream: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    private var head: CheckedContinuation<HTTPURLResponse, Error>?
-    private var out: AsyncThrowingStream<Data, Error>.Continuation?
-    private var task: URLSessionDataTask?
-
-    static func open(_ r: URLRequest, session: URLSession) async throws -> (AsyncThrowingStream<Data, Error>, HTTPURLResponse) {
-        let d = ChunkStream()
-        let stream = AsyncThrowingStream<Data, Error> { c in
-            d.out = c
-            c.onTermination = { _ in d.task?.cancel() }
-        }
-        let t = session.dataTask(with: r)
-        t.delegate = d
-        d.task = t
-        let resp: HTTPURLResponse = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (c: CheckedContinuation<HTTPURLResponse, Error>) in
-                d.head = c
-                t.resume()
-            }
-        } onCancel: { t.cancel() }
-        return (stream, resp)
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
-                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        guard let http = response as? HTTPURLResponse else {
-            head?.resume(throwing: URLError(.badServerResponse))
-            head = nil
-            completionHandler(.cancel)
-            return
-        }
-        head?.resume(returning: http)
-        head = nil
-        completionHandler(.allow)
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        out?.yield(data)
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if let error { head?.resume(throwing: error); head = nil; out?.finish(throwing: error) } else { out?.finish() }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
-    }
-}
-
-final class NoRedirects: NSObject, URLSessionTaskDelegate {
-    static let shared = NoRedirects()
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
     }
 }
 

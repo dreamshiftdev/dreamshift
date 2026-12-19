@@ -2,7 +2,7 @@
 // after), the person's questions and the agent's answers (CardQA.tsx), the keys (1–9 pick, ⌥1–9 or "?" a question on
 // an option, ⌘I question or instructions in the reply box, S skip, → next, ← back, Z undo), and a tile per card with
 // its state. The rules (which card, which order) are web/stack.ts; the server checks every pick.
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, sendKey, type StackCard, type StackSnapshot, type Task } from "./api.ts";
 import { patchStackEvent } from "./eventstore.ts";
 import { Badge, Button, CloseX, IconButton, Kbd, Shimmer } from "./ui.tsx";
@@ -75,12 +75,26 @@ export function StateBadge({ c }: { c: StackCard }) {
  *  the question and its context, the options (each with its "?"), then centred: "Question or instructions" (⌘I) and
  *  Skip (S), the tiles of every card between ← and →, and one line of status. Every text goes into the chat's reply
  *  box (cardtarget.ts), never into a field on the card. */
-export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv; onUndo?: () => void; onClose: (stackId: string) => Promise<unknown> }) {
+export function StackDock({ task, stack, onClose }: StackDockProps) {
+  const latest = useRef(onClose);
+  latest.current = onClose;
+  const close = useCallback((stackId: string) => latest.current(stackId), []);
+  return <StackDockCard task={task} stack={stack} onClose={close} />;
+}
+
+type StackDockProps = { task: Task; stack: StackEv; onUndo?: () => void; onClose: (stackId: string) => Promise<unknown> };
+
+/** It draws again only when the stack event or the task changes (events keep their object while unchanged,
+ *  eventstore.ts): the chat draws on every live event and task update while an agent works, and each drew the whole card
+ *  (its markdown, options and tiles) under the person's scroll. It reads only `task.id`; its close action is called
+ *  through a ref (StackDock), so the newest one always runs. A new prop it reads goes into this compare. */
+const StackDockCard = memo(StackDockView, (a, b) => a.task.id === b.task.id && a.stack === b.stack && a.onClose === b.onClose);
+
+function StackDockView({ task, stack, onClose }: StackDockProps) {
   const tr = useT();
   const root = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<string | null>(null);
   const [flushing, setFlushing] = useState(false);
-  const [clock, setClock] = useState(() => Date.now());
   const [undoing, setUndoing] = useState<string | null>(null);
   const [leftOut, setLeftOut] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -106,13 +120,6 @@ export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv
   const anyInFlight = inFlightIds.size > 0;
   const unsent = useMemo(() => unsentCards(effectiveStack.cards), [effectiveStack.cards]);
   const dueAt = useMemo(() => graceDueAt(effectiveStack.cards), [effectiveStack.cards]);
-  useEffect(() => {
-    if (dueAt === null) return;
-    setClock(Date.now());
-    const id = window.setInterval(() => setClock(Date.now()), 250);
-    return () => window.clearInterval(id);
-  }, [dueAt]);
-  const graceSec = graceCountdownSec(dueAt, clock);
   const flushNow = async () => {
     if (flushing || anyInFlight || !unsent.length) return;
     setError(null);
@@ -587,7 +594,7 @@ export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv
             <>
               <span>
                 {" · "}
-                {flushing || graceSec <= 0 ? <Shimmer>{tr("Sending to the agent…")}</Shimmer> : tr("Sends in {s} s", { s: graceSec })}
+                <GraceCountdown dueAt={dueAt} flushing={flushing} />
               </span>
               <Button size="sm" variant="ghost" disabled={flushing || anyInFlight} onClick={() => void flushNow()} kbd="⇧↵" tip={tr("Send queued decisions to the agent right away")}>
                 {tr("Send now")}
@@ -615,6 +622,18 @@ function Tiles({ stack, current, inFlight, onGo }: { stack: StackEv; current: st
   useEffect(() => {
     box.current?.querySelector<HTMLElement>("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [current]);
+  // A mouse wheel moves the row sideways (a trackpad already does).
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (e.deltaX || !e.deltaY || el.scrollWidth <= el.clientWidth) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, []);
   return (
     <div ref={box} className="stack-tiles" role="group" aria-label={tr("Cards")}>
       {shownCards(stack).map((c, i) => {
@@ -802,4 +821,26 @@ export function StackRow({ stack }: { stack: StackEv }) {
       {open && (selected ? <PastStackCard stack={stack} card={selected} onBack={() => setSelectedId(null)} onGo={(id) => setSelectedId(id)} /> : <Overview stack={stack} onGo={(id) => setSelectedId(id)} allowWithdrawn />)}
     </div>
   );
+}
+
+/** "Sends in 4 s" while queued decisions wait out their 5 s. Its clock ticks here, not in the card: a 250 ms tick in
+ *  StackDock drew the whole card (markdown, options, tiles) four times a second for 5 s after every pick, right while
+ *  the next card came in. Here it ticks once a second and only this text draws again. */
+function GraceCountdown({ dueAt, flushing }: { dueAt: number | null; flushing: boolean }) {
+  const tr = useT();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (dueAt === null) return;
+    setNow(Date.now());
+    let id = 0;
+    const tick = () => {
+      const rem = dueAt - Date.now();
+      setNow(Date.now());
+      if (rem > 0) id = window.setTimeout(tick, Math.max(rem % 1000, 20) + 5);
+    };
+    id = window.setTimeout(tick, Math.max((dueAt - Date.now()) % 1000, 20) + 5);
+    return () => window.clearTimeout(id);
+  }, [dueAt]);
+  const sec = graceCountdownSec(dueAt, now);
+  return flushing || sec <= 0 ? <Shimmer>{tr("Sending to the agent…")}</Shimmer> : <>{tr("Sends in {s} s", { s: sec })}</>;
 }

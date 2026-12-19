@@ -160,14 +160,11 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "keybindings", label: "Keybindings", words: "keys keyboard shortcuts hotkeys keybindings rebind change key cheat sheet" }, // i18n-ignore
   { section: "keybindings", label: "Shortcut hints", words: "key hints tips keyboard" }, // i18n-ignore
   // Care (docs/care.md)
-  { section: "care", label: "Updates", words: "update upgrade new version reload build number about release desktop app server which version behind" }, // i18n-ignore
+  { section: "care", label: "Updates", words: "update upgrade new version reload build number about release desktop app server which version behind update now deploy install commit" }, // i18n-ignore
   { section: "care", label: "Update settings", words: "update channel automatic versions devices" }, // i18n-ignore
-  { section: "care", label: "Server updates", words: "update upgrade server deploy", only: ["server"] }, // i18n-ignore
-  { section: "care", label: "This server", group: "Server updates", words: "commit version server", only: ["server"] }, // i18n-ignore
-  { section: "care", label: "Update now", group: "Server updates", words: "upgrade deploy install", only: ["server"] }, // i18n-ignore
-  { section: "care", label: "Update automatically", group: "Server updates", words: "auto updates timer automatic", only: ["server"] }, // i18n-ignore
-  { section: "care", label: "Channel", group: "Server updates", words: "update channel stable beta edge trunk release", only: ["server"] }, // i18n-ignore
-  { section: "care", label: "Desktop app follows server channel", group: "Server updates", words: "one track track channel sync server desktop phone mobile match same stable beta edge", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "This server", group: "Updates", words: "commit version server", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Update automatically", group: "Updates", words: "auto updates timer automatic", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Channel", group: "Updates", words: "update channel stable beta edge trunk release one track sync server desktop computers same" }, // i18n-ignore
   { section: "care", label: "Server security", words: "security firewall vulnerabilities cve scan trivy kev hardening bot updates delay", only: ["server"] }, // i18n-ignore
   { section: "care", label: "Who takes care of it", group: "Server security", words: "server security mode off base layer bot recommended", only: ["server"] }, // i18n-ignore
   { section: "care", label: "Last scan", group: "Server security", words: "scan vulnerabilities findings cve", only: ["server"] }, // i18n-ignore
@@ -176,9 +173,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "care", label: "Act at once on known exploited vulnerabilities the internet reaches", group: "Server security", words: "emergency kev exploited", only: ["server"] }, // i18n-ignore
   { section: "care", label: "Reboot window", group: "Server security", words: "reboot restart night kernel", only: ["server"] }, // i18n-ignore
   { section: "care", label: "Open the Server Security bot", group: "Server security", words: "bot security agent", only: ["server"] }, // i18n-ignore
-  { section: "care", label: "This computer", group: "Update settings", words: "this computer updates automatic channel", only: ["mac"] }, // i18n-ignore
-  { section: "care", label: "Channel", group: "This computer", words: "update channel stable beta edge trunk release", only: ["mac"] }, // i18n-ignore
-  { section: "care", label: "Your computers", group: "Update settings", words: "computer computers mac windows linux pc desktop app update channel stable beta edge switch", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Your computers", group: "Updates", words: "computer computers mac windows linux pc desktop app update version up to date", only: ["server"] }, // i18n-ignore
   { section: "care", label: "Versions", words: "version channel stable beta edge devices phone iphone android desktop app server build which version" }, // i18n-ignore
   { section: "care", label: "Automatic repairs", words: "keeps itself healthy care health self heal repair maintenance" }, // i18n-ignore
   { section: "care", label: "Nightly check-up", group: "Automatic repairs", words: "nightly care nightly retro night maintenance update check" }, // i18n-ignore

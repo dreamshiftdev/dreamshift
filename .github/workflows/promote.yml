@@ -116,9 +116,12 @@ jobs:
           path: ${{ runner.temp }}/plan.json
           retention-days: 30
 
+  # The tag waits for Android: Google Play is the one step that can refuse (a running review, scripts/play-promote.mjs),
+  # and a tag whose release notes name an Android build Play did not take would put phones on the wrong channel. When
+  # Android is refused, nothing is tagged; promote again without Android or after the review.
   release:
-    needs: plan
-    if: ${{ !inputs.dry_run && needs.plan.outputs.tag != '' }}
+    needs: [plan, android]
+    if: ${{ always() && needs.plan.result == 'success' && !inputs.dry_run && needs.plan.outputs.tag != '' && contains(fromJSON('["success","skipped"]'), needs.android.result) }}
     name: Service (tag and GitHub release)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -203,9 +206,11 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/key.p8"
 
+  # Runs before the tag (the release job waits for it). Never cancels a running Google review: Play refuses the
+  # promotion instead (exit 3, "Android held"), and the whole promotion stops before anything is tagged.
   android:
-    needs: [plan, release]
-    if: ${{ always() && needs.plan.result == 'success' && !inputs.dry_run && needs.plan.outputs.android_code != '' && needs.release.result == 'success' }}
+    needs: [plan]
+    if: ${{ needs.plan.result == 'success' && !inputs.dry_run && needs.plan.outputs.android_code != '' }}
     name: Android
     environment: play
     runs-on: ubuntu-24.04

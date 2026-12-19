@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { APP_ID, helperId, helperName, helperPlistEdits, infoPlistEdits, localizedNames, isMachO, mergePlan, outName, cpusOf, hostArch, ARCHS, LOGINS_BUNDLE, LOGINS_ID, loginsInfoPlist } from './desktop-mac.mjs';
+import { APP_ID, BUNDLE_NAME, helperId, helperName, helperPlistEdits, infoPlistEdits, localizedNames, isMachO, mergePlan, outName, cpusOf, hostArch, ARCHS, LOGINS_BUNDLE, LOGINS_ID, loginsInfoPlist } from './desktop-mac.mjs';
 
 const buf = (n) => {
   const b = Buffer.alloc(4);
@@ -79,7 +79,10 @@ test('infoPlistEdits: the main executable is Taskdesk (the release checks it wit
   for (const [, t] of infoPlistEdits('1.2.3')) assert.ok(['string', 'json', 'bool'].includes(t));
   // Shown as Dreamshift; CFBundleName stays Taskdesk: Electron finds its helpers by it (unlocalized).
   assert.equal(e.CFBundleName.v, 'Taskdesk');
-  assert.equal(e.CFBundleDisplayName.v, 'Dreamshift');
+  // The unlocalized CFBundleDisplayName is the file's name (Taskdesk.app): with any other value Finder ignores the
+  // localized name and shows the file name, "Taskdesk" (#5341). Dreamshift comes from InfoPlist.strings only.
+  assert.equal(e.CFBundleDisplayName.v, BUNDLE_NAME);
+  assert.equal(e.CFBundleExecutable.v, BUNDLE_NAME);
   assert.equal(e.LSHasLocalizedDisplayName.v, 'YES');
   assert.equal(localizedNames(), '"CFBundleName" = "Dreamshift";\n"CFBundleDisplayName" = "Dreamshift";\n');
 });

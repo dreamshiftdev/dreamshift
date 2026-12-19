@@ -17,7 +17,7 @@
 // through the SDK instead. Tests: codexturn.test.ts (recorded sessions in fixtures/codex-appserver/).
 import type { ChildProcess } from 'node:child_process';
 import readline from 'node:readline';
-import type { ThreadEvent, ThreadItem } from '@openai/codex-sdk';
+import type { ThreadErrorEvent, ThreadEvent, ThreadItem, TurnFailedEvent } from '@openai/codex-sdk';
 import { sessionHookTrust } from './codexhooks.ts';
 import { type CodexAuth, isTokenRefresh, loginParams, tokenRefreshAnswer } from './codexauth.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
@@ -28,8 +28,12 @@ export type AgentTextDelta = { type: 'agent_message.delta'; item_id: string; del
 export type ReasoningDelta = { type: 'reasoning.delta'; item_id: string; delta: string };
 /** A user message item started by Codex app-server (exact ack that a `turn/steer` input entered the turn). */
 export type UserMessageStarted = { type: 'user_message.started'; id: string };
+/** A failure as the app-server says it: its words, and `codexErrorInfo`, the kind of error (turnfailure.ts reads it;
+ *  exec gives only the words). */
+export type CodexError = ThreadErrorEvent & { codexErrorInfo?: unknown };
+export type CodexTurnFailed = TurnFailedEvent & { error: { codexErrorInfo?: unknown } };
 /** What a Codex turn yields: the SDK's events, plus the live pieces only the app-server sends. */
-export type CodexTurnEvent = ThreadEvent | AgentTextDelta | ReasoningDelta | UserMessageStarted;
+export type CodexTurnEvent = Exclude<ThreadEvent, ThreadErrorEvent | TurnFailedEvent> | CodexError | CodexTurnFailed | AgentTextDelta | ReasoningDelta | UserMessageStarted;
 
 /** Which way runner.ts runs a Codex turn: the app-server (default) or `codex exec` through the SDK. */
 export type CodexTransport = 'appserver' | 'sdk';
@@ -230,15 +234,16 @@ export class AppServerMapper {
       }
       case 'error': {
         if (!ofTurn() || p.willRetry === true) return [];
-        const e = (p.error ?? {}) as { message?: unknown };
-        return [{ type: 'error', message: str(e.message) || 'Codex reported an error.' }];
+        const e = (p.error ?? {}) as { message?: unknown; codexErrorInfo?: unknown };
+        return [{ type: 'error', message: str(e.message) || 'Codex reported an error.', ...(e.codexErrorInfo != null ? { codexErrorInfo: e.codexErrorInfo } : {}) }];
       }
       case 'turn/completed': {
-        const turn = (p.turn ?? {}) as { id?: unknown; status?: unknown; error?: { message?: unknown } | null };
+        const turn = (p.turn ?? {}) as { id?: unknown; status?: unknown; error?: { message?: unknown; codexErrorInfo?: unknown } | null };
         if (this.turnId && typeof turn.id === 'string' && turn.id !== this.turnId) return [];
         this.ended = str(turn.status) || 'completed';
         const out: CodexTurnEvent[] = this.plan ? [{ type: 'item.completed', item: { id: this.plan, type: 'todo_list', items: this.planItems } }] : [];
-        if (this.ended === 'failed') out.push({ type: 'turn.failed', error: { message: str(turn.error?.message) || 'Codex could not finish the turn.' } });
+        const info = turn.error?.codexErrorInfo;
+        if (this.ended === 'failed') out.push({ type: 'turn.failed', error: { message: str(turn.error?.message) || 'Codex could not finish the turn.', ...(info != null ? { codexErrorInfo: info } : {}) } });
         else if (this.ended === 'completed') out.push({ type: 'turn.completed', usage: { input_tokens: 0, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0 } });
         return out;
       }

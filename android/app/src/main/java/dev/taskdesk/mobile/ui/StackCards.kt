@@ -49,6 +49,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -164,7 +168,6 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
     val cards = remember(rawCards, pending) { Stacks.applyPendingPicks(rawCards, pending) }
     var at by rememberSaveable(stack.id) { mutableStateOf<String?>(null) }
     var flushing by remember(stack.id) { mutableStateOf(false) }
-    var clock by remember(stack.id) { mutableStateOf(System.currentTimeMillis().toDouble()) }
     var leftOut by rememberSaveable(stack.id) { mutableStateOf(listOf<Int>()) }
     // The card on screen stays there while the stack changes under it (an answer brings another card back to its place).
     var pin by rememberSaveable(stack.id) { mutableStateOf<String?>(null) }
@@ -174,15 +177,6 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
     val monitorMode = allDecided && at == null
     val unsent = remember(cards) { Stacks.unsent(cards) }
     val dueAt = remember(cards) { Stacks.graceDueAt(cards) }
-    LaunchedEffect(dueAt) {
-        if (dueAt == null) return@LaunchedEffect
-        clock = System.currentTimeMillis().toDouble()
-        while (true) {
-            delay(250)
-            clock = System.currentTimeMillis().toDouble()
-        }
-    }
-    val graceSec = Stacks.graceCountdownSec(dueAt, clock)
     val pinned = pin?.takeIf { id -> cards.any { it.id == id && Stacks.waiting(it) } }
     val card = Stacks.current(cards, emptyList(), at ?: pinned)
     LaunchedEffect(card?.id, card?.state) { if (card != null && Stacks.waiting(card) && card.id != pin) pin = card.id }
@@ -455,7 +449,7 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
                 if (counts.failed > 0) tr("{n} failed", "n" to counts.failed) else "",
             ).filter { it.isNotEmpty() }.joinToString(" · "),
             sending = unsent.isNotEmpty(),
-            graceSec = graceSec,
+            dueAt = dueAt,
             flushing = flushing,
             onTarget = { openTarget() },
             onSkip = ::skip,
@@ -465,6 +459,28 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
             onFlush = ::flushNow,
         )
     }
+}
+
+/** "Sends in 4 s" while queued decisions wait out their 5 s. Its own composable with its own clock: the clock in
+ *  StackDockCard ticked the whole card (its Markdown, options and tiles) 4 times a second for the 5 s after every pick,
+ *  right while the next card came in. Here it ticks once a second and only this text recomposes. */
+@Composable
+private fun GraceCountdown(dueAt: Double?, flushing: Boolean, style: androidx.compose.ui.text.TextStyle) {
+    val p = LocalPalette.current
+    var now by remember { mutableStateOf(System.currentTimeMillis().toDouble()) }
+    LaunchedEffect(dueAt) {
+        if (dueAt == null) return@LaunchedEffect
+        now = System.currentTimeMillis().toDouble()
+        while (true) {
+            val rem = dueAt - System.currentTimeMillis()
+            if (rem <= 0) break
+            delay((rem % 1000).toLong().coerceAtLeast(20) + 5)
+            now = System.currentTimeMillis().toDouble()
+        }
+    }
+    val sec = Stacks.graceCountdownSec(dueAt, now)
+    if (flushing || sec <= 0) ShimmerText(tr("Sending to the agent…"), style = style)
+    else Text(tr("Sends in {s} s", "s" to sec), style = style, color = p.inkFaint)
 }
 
 /** The card's foot, centred: "Question or instructions" and Skip (or "Change answer" on a decided card), the tiles
@@ -483,7 +499,7 @@ private fun StackFoot(
     targetHere: Boolean,
     status: String,
     sending: Boolean,
-    graceSec: Int,
+    dueAt: Double?,
     flushing: Boolean,
     onTarget: () -> Unit,
     onSkip: () -> Unit,
@@ -521,8 +537,7 @@ private fun StackFoot(
             if (sending) {
                 Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
                     if (status.isNotEmpty()) Text(" · ", style = small, color = p.inkFaint)
-                    if (flushing || graceSec <= 0) ShimmerText(tr("Sending to the agent…"), style = small)
-                    else Text(tr("Sends in {s} s", "s" to graceSec), style = small, color = p.inkFaint)
+                    GraceCountdown(dueAt, flushing, small)
                 }
                 TextButton(
                     onClick = onFlush,
@@ -551,10 +566,22 @@ private fun StackTiles(cards: List<StackCard>, current: String?, inFlight: Set<S
         if (!whole) state.animateScrollToItem((i - 2).coerceAtLeast(0))
     }
     LazyRow(
-        modifier.semantics { contentDescription = tr("Cards") },
+        modifier.semantics { contentDescription = tr("Cards") }.drawWithContent {
+            drawContent()
+            // A thin scrollbar under the tiles, so a long row shows that it scrolls sideways.
+            val info = state.layoutInfo
+            val total = info.totalItemsCount
+            val seen = info.visibleItemsInfo
+            if (total > 0 && seen.isNotEmpty() && seen.size < total) {
+                val first = seen.first()
+                val len = (size.width * seen.size / total.toFloat()).coerceAtLeast(24.dp.toPx())
+                val x = (size.width - len) * (first.index.toFloat() / (total - seen.size).coerceAtLeast(1)).coerceIn(0f, 1f)
+                drawRoundRect(p.line, Offset(x, size.height - 3.dp.toPx()), Size(len, 3.dp.toPx()), CornerRadius(2.dp.toPx()))
+            }
+        },
         state = state,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
-        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 3.dp),
+        contentPadding = PaddingValues(start = 3.dp, end = 3.dp, top = 3.dp, bottom = 8.dp),
     ) {
         itemsIndexed(shown, key = { _, c -> c.id }) { i, c ->
             val phase = Stacks.decisionPhase(c, inFlight)

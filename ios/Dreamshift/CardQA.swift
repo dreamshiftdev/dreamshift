@@ -76,13 +76,62 @@ struct QuestionThread: View {
     }
 }
 
-/// A small dot that pulses while the agent writes its answer.
+/// A small dot that pulses while the agent writes its answer. A Core Animation on the dot's layer (as `WorkWave` and
+/// the shimmer): a SwiftUI `repeatForever` ran on the main thread on every frame, inside the open card, while the
+/// person scrolled the chat. Reduce Motion: a still dot.
 private struct PulseDot: View {
-    @State private var on = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        Dot(tone: .info, size: .sm)
-            .opacity(on ? 1 : 0.3)
-            .onAppear { withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { on = true } }
+        PulseLayer(color: UIColor(PartColor.of(DotTone.info.token) ?? Palette.inkFaint), still: reduceMotion)
+            .frame(width: Dot.side(.sm), height: Dot.side(.sm))
+            .accessibilityHidden(true)
+    }
+}
+
+private struct PulseLayer: UIViewRepresentable {
+    let color: UIColor
+    let still: Bool
+
+    func makeUIView(context: Context) -> PulseView { PulseView() }
+    func updateUIView(_ view: PulseView, context: Context) { view.update(color: color, still: still) }
+
+    final class PulseView: UIView {
+        private static let key = "pulse"
+        private var still = false
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            layer.cornerRadius = bounds.height / 2
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            animate()
+        }
+
+        /// The color is a dynamic UIColor on `backgroundColor`, so dark mode resolves it by itself.
+        func update(color: UIColor, still: Bool) {
+            backgroundColor = color
+            self.still = still
+            animate()
+        }
+
+        private func animate() {
+            guard window != nil, !still else {
+                layer.removeAnimation(forKey: Self.key)
+                layer.opacity = 1
+                return
+            }
+            guard layer.animation(forKey: Self.key) == nil else { return }
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 0.3
+            pulse.toValue = 1
+            pulse.duration = 0.8
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(pulse, forKey: Self.key)
+        }
     }
 }
 

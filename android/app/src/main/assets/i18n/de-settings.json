@@ -768,5 +768,14 @@
   "Add “{name}” to your Dreamshift network?": "„{name}“ zu deinem Dreamshift-Netzwerk hinzufügen?",
   "Add this computer to your Dreamshift network?": "Diesen Computer zu deinem Dreamshift-Netzwerk hinzufügen?",
   "Whoever uses that computer gets full access to your Dreamshift. Add only a computer in front of you, never a code someone sent you.": "Wer diesen Computer benutzt, hat vollen Zugriff auf dein Dreamshift. Füge nur einen Computer hinzu, der vor dir steht, nie einen Code, den dir jemand geschickt hat.",
-  "Get a code to paste instead": "Stattdessen einen Code zum Einfügen holen"
+  "Get a code to paste instead": "Stattdessen einen Code zum Einfügen holen",
+  "Offline: follows {channel} when it is back": "Offline: folgt {channel}, sobald er wieder da ist",
+  "Too old to switch from here: update it there once": "Zu alt, um von hier zu wechseln: einmal dort aktualisieren",
+  "Moves to {channel}…": "Wechselt zu {channel}…",
+  "Update ready": "Update bereit",
+  "Update": "Aktualisieren",
+  "This server and all your computers": "Dieser Server und alle deine Computer",
+  "Channel: {channel}. The server and all your computers follow it from the next check (never back to an older version)": "Kanal: {channel}. Der Server und alle deine Computer folgen ab der nächsten Prüfung (nie zurück auf eine ältere Version)",
+  "Set by {names} for this server and all computers": "Von {names} für diesen Server und alle Computer festgelegt",
+  "An admin of this server sets it for this server and all computers": "Ein Admin dieses Servers legt ihn für den Server und alle Computer fest"
 }

@@ -202,12 +202,25 @@ class Store(app: Application) : AndroidViewModel(app) {
         pendingPicks.entries.filter { it.key.first == taskId }.associate { it.key.second to it.value }
     private fun applyingStackLocal(taskId: String, list: List<ChatEvent>): List<ChatEvent> =
         Stacks.applyingPendingPicks(Stacks.applyingClosed(list, closedFor(taskId)), pendingFor(taskId))
+    /** The open chat's ETag (Api.events, like the iPhone's ChatModel.etag): which chat and fold mode it names
+     *  ("<id>|<folded>") and the ETag of the server's events the chat shows. The poll sends it and mostly gets a 304:
+     *  nothing downloaded, decoded or set, so nothing in the chat recomposes. */
+    private var chatEtag: Pair<String, String>? = null
+    /** Counts the chat's local changes: a load that started before one must not bring its ETag back. */
+    private var localGen = 0
+    /** A change to the open chat the server does not have yet (a copy from the cache, a pick, a close, a new task's
+     *  first message): the next load asks without an ETag, so it brings the whole chat. */
+    private fun localEvents(list: List<ChatEvent>) {
+        events.value = list
+        chatEtag = null
+        localGen++
+    }
     private fun setPendingPick(taskId: String, stackId: String, cardId: String, pick: Stacks.PendingPick?) {
         val key = taskId to stackId
         val cur = pendingPicks[key].orEmpty()
         val next = if (pick != null) cur + (cardId to pick) else cur - cardId
         pendingPicks = if (next.isEmpty()) pendingPicks - key else pendingPicks + (key to next)
-        if (openTask.value == taskId) events.value = applyingStackLocal(taskId, events.value)
+        if (openTask.value == taskId) localEvents(applyingStackLocal(taskId, events.value))
     }
     private fun patchStackLocal(taskId: String, stackId: String, reply: dev.taskdesk.mobile.api.StackActionReply) {
         val snap = reply.stack
@@ -222,7 +235,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             }
         }
         if (openTask.value == taskId) {
-            events.value = applyingStackLocal(
+            localEvents(applyingStackLocal(
                 taskId,
                 events.value.map { e ->
                     if (e.id != stackId || e.kind != "stack") e
@@ -232,7 +245,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                         closed = if (snap != null) snap.closed else e.closed,
                     )
                 },
-            )
+            ))
         }
     }
 
@@ -685,14 +698,38 @@ class Store(app: Application) : AndroidViewModel(app) {
         // marked by the next list load after its create answered (refreshNow, Unread.seeOpen).
         id?.takeIf { it !in starting }?.let { i -> tasks.value.firstOrNull { it.id == i }?.let { markSeen(it, false) } }
         if (id != null && headsUp.value?.id == id) headsUp.value = null
-        events.value = id?.let { applyingStackLocal(it, cache.events(it)) }.orEmpty()
+        localEvents(id?.let { applyingStackLocal(it, cache.events(it)) }.orEmpty())
         refresh()
+    }
+
+    /** The saved copies (ChatCache): encoded off the main thread, written on it, and only while the same server is
+     *  current (its folder moves away with a switch, ServerFiles). Loads overlap, so only the newest one writes. Every
+     *  poll of the open chat used to encode and write the whole chat on the main thread, also when nothing changed. */
+    private var tasksSaveSeq = 0
+    private var eventsSaveSeq = 0
+    private var savedEvents: Pair<String, List<ChatEvent>>? = null
+
+    private suspend fun saveTasksOffMain(p: Pairing, list: List<TaskItem>) {
+        val seq = ++tasksSaveSeq
+        val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { cache.encodeTasks(list) }
+        if (seq == tasksSaveSeq && pairing.value == p) cache.saveTasksText(text)
+    }
+
+    private suspend fun saveEventsOffMain(p: Pairing, id: String, ev: List<ChatEvent>) {
+        val last = savedEvents
+        if (last != null && last.first == id && last.second == ev) return
+        val seq = ++eventsSaveSeq
+        val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { cache.encodeEvents(ev) }
+        if (seq != eventsSaveSeq || pairing.value != p) return
+        cache.saveEventsText(id, text)
+        savedEvents = id to ev
     }
 
     /** Try again after a chat's first load failed (#1417): clears the error so placeholders show while it loads. */
     fun reloadChat() {
         if (openTask.value == null) return
         chatLoadGen++
+        chatEtag = null
         chatLoadError.value = null
         chatLoggedError = null
         refresh()
@@ -806,7 +843,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 val hu = Priority.headsUp(list, headsUpKeys, headsUp.value, openTask.value, headsUpLater, System.currentTimeMillis().toDouble())
                 headsUpKeys = hu.keys
                 headsUp.value = hu.show
-                cache.saveTasks(list)
+                saveTasksOffMain(p, list)
             }
             loaded.value = true
             val list = tasks.value
@@ -830,7 +867,13 @@ class Store(app: Application) : AndroidViewModel(app) {
                 }
                 // A task this phone just started may not be on the server yet: its 404 waits for the next poll (#1106).
                 val wantFolded = (TurnFold.Mode.of(me.value?.chatSteps) ?: TurnFold.Mode.FOLD) == TurnFold.Mode.FOLD
-                val ev = try { api.events(id, folded = wantFolded) } catch (e: ApiException) { if (NewTaskRules.notYet(e.code, id, startedAt, System.currentTimeMillis())) null else throw e }
+                // The ETag only once the chat shows the server's events in this fold mode (a cached copy has none).
+                val etagKey = "$id|$wantFolded"
+                val sentEtag = chatEtag?.takeIf { it.first == etagKey && chatLoaded.value }?.second
+                val startedLocal = localGen
+                val got = try { api.events(id, wantFolded, sentEtag) } catch (e: ApiException) { if (NewTaskRules.notYet(e.code, id, startedAt, System.currentTimeMillis())) null else throw e }
+                // 304: the chat did not change; nothing to decode or set (chatLoaded is already true with an ETag).
+                val ev = got?.first
                 if (ev != null && pairing.value == p) {
                     VoiceOutbox.settle(id, ev)
                     if (gen == chatLoadGen && openTask.value == id) {
@@ -842,10 +885,11 @@ class Store(app: Application) : AndroidViewModel(app) {
                             }
                         }
                         events.value = applyingStackLocal(id, ev)
+                        chatEtag = got?.second?.takeIf { startedLocal == localGen }?.let { etagKey to it }
                         chatLoaded.value = true
                         chatLoadError.value = null
                         chatLoggedError = null
-                        cache.saveEvents(id, ev)
+                        saveEventsOffMain(p, id, ev)
                     }
                 }
             }
@@ -1588,7 +1632,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         val reason = tr("Closed by you")
         val title = stack.title ?: tr("Decisions")
         closedStacks = closedStacks + ((id to stack.id) to reason)
-        if (openTask.value == id) events.value = applyingStackLocal(id, events.value)
+        if (openTask.value == id) localEvents(applyingStackLocal(id, events.value))
         viewModelScope.launch {
             val p = pairing.value
             if (p == null) {
@@ -1619,7 +1663,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     private fun rollbackStackClose(id: String, stackId: String, msg: String) {
         closedStacks = closedStacks - (id to stackId)
         if (openTask.value == id) {
-            events.value = events.value.map { e -> if (e.id == stackId && e.kind == "stack") e.copy(closed = null) else e }
+            localEvents(events.value.map { e -> if (e.id == stackId && e.kind == "stack") e.copy(closed = null) else e })
         }
         toast.value = Toast(tr("Not closed: {error}", "error" to msg))
     }
@@ -2072,7 +2116,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         viewerLoad?.cancel(); viewerLoad = null
         error.value = null; readError = null
         me.value = null; people.value = emptyMap(); brokenLogins.value = 0; personal.value = PersonalPrefs()
-        events.value = emptyList(); todos.value = TodosPage(); bots.value = emptyList()
+        localEvents(emptyList()); todos.value = TodosPage(); bots.value = emptyList()
         // Another server: its lists load again, so their screens shimmer again until the first answer.
         modelsLoaded.value = false; usageLoaded.value = false; todosLoaded.value = false
         projects.value = null; projectsAt = 0
@@ -2123,7 +2167,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         shared.value = null
         done()
         open(id)
-        events.value = listOf(ChatEvent(id = "u-$id", at = now, kind = "user", text = text, by = "person", mode = "continue"))
+        localEvents(listOf(ChatEvent(id = "u-$id", at = now, kind = "user", text = text, by = "person", mode = "continue")))
         viewModelScope.launch {
             try {
                 val api = Api(p)

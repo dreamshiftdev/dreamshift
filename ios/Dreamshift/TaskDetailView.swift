@@ -840,7 +840,7 @@ struct TaskChat: View {
                                 syncCardPlace()
                             }
                     } else if !dockIds.isEmpty {
-                        dockContent
+                        keyedDockContent
                             .disabled(store.offline)
                             .opacity(store.offline ? 0.55 : 1)
                             .id("card")
@@ -1010,7 +1010,7 @@ struct TaskChat: View {
                     )
                 }
                 return AnyView(
-                    dockContent
+                    keyedDockContent
                         .disabled(store.offline)
                         .opacity(store.offline ? 0.55 : 1)
                 )
@@ -1639,6 +1639,23 @@ struct TaskChat: View {
         return tr("Needs you")
     }
 
+    /// Everything `dockContent` shows: its card's event and the few chat values it hands to the card. The open card is
+    /// drawn again only when one of them changed. Before, every build of the chat (each poll or push with a new step of
+    /// the agent above the card, each flip of `atEnd` or `cardInSight` while the person scrolls) laid out the whole open
+    /// card again, and in the virtualized list measured it too: the scrolling stuttered while the agent worked.
+    /// A new value `dockContent` reads goes into this key, else the card does not update on it.
+    private var dockKey: DockKey {
+        DockKey(ask: focusedAsk, stack: d.dockStack, proposal: dockProposal, done: dockDone, taskId: taskId,
+                owner: teammate?.name, note: hasNote, own: own, canRunHere: canRunHere, canArchive: canArchive,
+                status: task?.status, archiveLabel: task?.archiveLabel, keyPickSeq: stackKeyPickSeq, keyPickIndex: stackKeyPickIndex,
+                target: model.cardTarget?.card, exits: focusedAsk.map(commandExits) ?? [:],
+                fromName: dockProposal.flatMap { store.personName($0.proposal?.from) })
+    }
+
+    private var keyedDockContent: some View {
+        Keyed(key: dockKey) { dockContent }.equatable()
+    }
+
     @ViewBuilder private var dockContent: some View {
         if let a = focusedAsk {
             DockAskCard(event: a, taskId: taskId, owner: teammate?.name, note: hasNote,
@@ -1758,11 +1775,12 @@ struct TaskChat: View {
         let idempKey = "ios-stack-pick-\(UUID().uuidString)"
         do {
             let (code, reply) = try await api.stackAction(taskId, "stack-pick", body: body, key: idempKey)
-            model.setPendingPick(stackId: st.id, cardId: c.id, pick: nil)
             if let snap = reply.stack {
-                model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed))
+                model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed), settled: c.id)
             } else if let updatedCard = reply.card {
-                model.patchStack(st.id, card: updatedCard)
+                model.patchStack(st.id, card: updatedCard, settled: c.id)
+            } else {
+                model.setPendingPick(stackId: st.id, cardId: c.id, pick: nil)
             }
             if code == 409 {
                 let errMsg = reply.error ?? tr("Decided already.")
@@ -1810,12 +1828,12 @@ struct TaskChat: View {
         guard let api = store.api else { return "silent" }
         if store.offline { throw APIError.viewOnly }
         let (code, reply) = try await api.stackAction(taskId, "stack-undo", body: ["stack": st.id, "card": c.id])
-        model.setPendingPick(stackId: st.id, cardId: c.id, pick: nil)
         if let snap = reply.stack {
-            model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed))
+            model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed), settled: c.id)
         } else if let updatedCard = reply.card {
-            model.patchStack(st.id, card: updatedCard)
+            model.patchStack(st.id, card: updatedCard, settled: c.id)
         } else {
+            model.setPendingPick(stackId: st.id, cardId: c.id, pick: nil)
             _ = await load()
         }
         if code == 409 { throw APIError.http(409, reply.error ?? "") }
@@ -4350,4 +4368,38 @@ extension String {
         out += strip(ns.substring(from: at))
         return out
     }
+}
+
+/// What the open card of a chat shows (`TaskChat.dockKey`).
+struct DockKey: Equatable {
+    var ask: ChatEvent?
+    var stack: ChatEvent?
+    var proposal: ChatEvent?
+    var done: ChatEvent?
+    var taskId: String
+    var owner: String?
+    var note: Bool
+    var own: Bool
+    var canRunHere: Bool
+    var canArchive: Bool
+    var status: String?
+    var archiveLabel: String?
+    var keyPickSeq: Int
+    var keyPickIndex: Int?
+    /// The reply box's card target (`ChatModel.cardTarget`): the stack card shows where it points.
+    var target: String?
+    /// The exit code of each command of the question card that ran (`commandExits`): a finished command shows its result.
+    var exits: [Int: Int]
+    /// The suggestion's sender as the card names it (`SuggestBar` fromName).
+    var fromName: String?
+}
+
+/// Builds its content again only when `key` changed (with `.equatable()`). For content whose closures are new on every
+/// build of the parent but act the same: without it SwiftUI cannot tell that nothing changed and runs its body again.
+/// The content's own state and environment still update it as usual.
+struct Keyed<Key: Equatable, Content: View>: View, Equatable {
+    let key: Key
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
+    static func == (a: Self, b: Self) -> Bool { a.key == b.key }
 }

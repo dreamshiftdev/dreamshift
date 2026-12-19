@@ -1094,6 +1094,14 @@ function macReady(person: string | null, macId?: string) {
   }
 }
 
+/** Every ready computer of every person, with its own install's channel (channelfollow.ts: one channel for the
+ *  server and every paired computer). */
+export function readyComputers(): { person: string | null; macId: string; channel?: 'stable' | 'beta' | 'edge'; caps: string[] }[] {
+  const out: { person: string | null; macId: string; channel?: 'stable' | 'beta' | 'edge'; caps: string[] }[] = [];
+  for (const map of conns.values()) for (const c of map.values()) if (c.ready) out.push({ person: c.person, macId: c.node.id, channel: c.info.channel, caps: c.info.caps ?? [] });
+  return out;
+}
+
 /** Is the person's Mac connected (a specific one, else the default Mac, where tasks on "my-mac" run)? `macStatus().online`: any of them. */
 export const macConnected = (person: string | null, macId?: string | null) => !!connFor(person, macId, false)?.ready;
 
@@ -1148,6 +1156,7 @@ export type PairedMacStatus = Omit<PairedMac, 'label'> & {
   label: string;
   since: number | null;
   info: MacInfo | null;
+  version?: string;
 };
 
 /** The person's own custom name for a paired computer (default: the primary one), or null if never renamed. */
@@ -1216,6 +1225,8 @@ export function macStatus(person: string | null) {
         label: macShownLabel(m, c),
         since: online ? c!.since : null,
         info: online ? shownInfo(c!.info) : null,
+        // Its Dreamshift version (Settings › Maintenance › Updates lists it per computer).
+        ...(online && c!.version ? { version: c!.version } : {}),
       };
     })
     .sort((a, b) => (a.primary === b.primary ? a.pairedAt - b.pairedAt : a.primary ? -1 : 1));

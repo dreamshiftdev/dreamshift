@@ -104,7 +104,8 @@ import { findSecret, pw } from './secrets.ts';
 import { summarize as summarizeLogins, withSeal, withVaultLevels } from './logins.ts';
 import { accountsOf } from './vault.ts';
 import { CALLER, dropEngineServers, handleEngineMcp, registerEngineServers, setDreamshiftHandler, type SdkServer } from './enginemcp.ts';
-import { STALLED, WATCH_EVERY_MS, stalledFor, stalledText } from './turnwatch.ts';
+import { WATCH_EVERY_MS, stalledFor, stalledText } from './turnwatch.ts';
+import { CRASH_RETRIES, ENGINE_MISSING, LIMIT_ERROR, LIMIT_TEXT, SESSION_LOST, TRANSIENT_ERROR, UNIT_BUSY, acpFailure, claudeAssistantFailure, claudeResultFailure, codexFailure, crashRetryDelay, failureFromText, failurePolicy, httpFailure, localFailure, retryDelay, type TurnFailure } from './turnfailure.ts';
 import { LoopHttpError, askOnce, lineCount, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
 import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
@@ -118,7 +119,7 @@ import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFol
 import { highMemoryPressure, MEMORY_WAIT, busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { Acp, Updates, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agyStartFailure, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, parseAgyWarning, type AcpChild, type AcpPromptResult } from './antigravity.ts';
+import { Acp, Updates, acpExited, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agyStartFailure, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, parseAgyWarning, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, loginFileFacts, LOOP_KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, agyAccountEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
@@ -193,6 +194,9 @@ type TurnOutcome = {
   /** The agent's chat texts of this turn: after a card, a text that only repeats one of them stays out (#1491). */
   texts?: string[];
   error: string | null;
+  /** Why the turn failed, as the engine said it in its own fields (turnfailure.ts). Without it `settleTurn` reads the
+   *  error's words (failureFromText). */
+  failure?: TurnFailure;
   aborted: boolean;
   /** Codex reported a 401 (signed out) in its event stream: its stderr then holds only transport errors. */
   codexSignedOut?: boolean;
@@ -213,9 +217,6 @@ type TurnOutcome = {
   modelLimit?: { resetsAt: number | null };
 };
 
-const LIMIT_TEXT = /you['’]ve hit your .*limit|usage limit reached/i;
-/** Errors of other providers that mean "no more credits or quota": the task waits like at a usage limit. */
-const LIMIT_ERROR = /\b402\b|insufficient (credits|balance|quota)|quota exceeded|rate.?limit|too many requests|\b429\b|credit balance|credit.?limit/i;
 /** A short-lived "no credits" error: OpenRouter holds credits for requests still running ("Retry after in-flight requests
  * settle"). The task stays on its provider and tries again by itself instead of waiting for the person. */
 export const TRANSIENT_LIMIT = /in-flight requests|retry after in-flight/i;
@@ -532,27 +533,8 @@ export function fitModel(p: Provider, model: string): string {
   return model;
 }
 
-/** The Claude Code process ended without a reason we know (a bare "exited with code 1": a crash, an OOM kill, a cut
- *  connection), the API or the network failed for a short time (overloaded, a 5xx, a reset connection), or the
- *  session the task resumes is gone (SESSION_LOST: the next try starts a new session with a handover). The task tries
- *  again by itself a few times before it waits for the person (then the Resume button, X). Errors that name another
- *  cause (stderr, a bad model, a full disk) are not retried: the same turn would fail the same way. */
-export const CRASH_RETRIES = Number(process.env.TASKDESK_CRASH_RETRIES ?? 3);
-/** Claude Code cannot resume the task's session: its transcript is gone (another user or machine, a cleaned folder). */
-export const SESSION_LOST = /No conversation found with session ID/i;
-/** Errors of the API or the network that pass by themselves. */
-export const TRANSIENT_ERROR =
-  /\b(overloaded(_error)?|API Error: (5\d\d|529)|Internal server error|Bad Gateway|Service Unavailable|Gateway Time-?out|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|fetch failed|Connection error|Request timed out|not your usage limit)\b|\b(?:INTERNAL|UNAVAILABLE|DEADLINE_EXCEEDED|UNKNOWN)\s*\(code\s+(?:5\d\d|529)\)/i;
-export function crashRetryDelay(error: string | undefined, tries: number, max = CRASH_RETRIES): number | null {
-  if (!error || tries > max) return null;
-  const e = error.trim();
-  if (SESSION_LOST.test(e)) return tries === 1 ? 2 : 30 * tries;
-  // The silence watchdog ended a turn the engine never ended (turnwatch.ts): the next try resumes the session.
-  if (BARE_EXIT.test(e) || TRANSIENT_ERROR.test(e) || STALLED.test(e)) return 30 * tries;
-  // systemd-run found the unit's name still taken (ownerSpawner stops that unit): the next try starts in a free one.
-  if (/^Claude Code process exited with code \d+\. stderr: /.test(e) && UNIT_BUSY.test(e)) return 30 * tries;
-  return null;
-}
+// The crash retry and the kinds of a failed turn live in turnfailure.ts; these names stay here for their callers.
+export { CRASH_RETRIES, SESSION_LOST, TRANSIENT_ERROR, UNIT_BUSY, crashRetryDelay };
 const crashTries = new Map<string, number>();
 /** Brief startup window for an unexplained engine exit, including turns started just after boot. */
 const RESTART_WINDOW_MS = 120_000;
@@ -2392,14 +2374,6 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   });
 }
 
-/** The SDKs' words for an engine that is missing or too old, as one plain sentence. "is not installed" / "is too old"
- *  keep these out of bug report offers (`notABug`), and none is retried. */
-const ENGINE_MISSING: [RegExp, string][] = [
-  [/^Claude Code native binary not found\b/, 'Claude Code is not installed here, so the agent cannot start. Install it (curl -fsSL https://claude.ai/install.sh | bash), then press Resume.'],
-  [/^Unable to locate Codex CLI binaries\b/, 'The Codex CLI is not installed here, so the agent cannot start. Pick another model for this chat or install Dreamshift again, then press Resume.'],
-  [/^This Claude Code is too old to read MCP servers over stdin\b/, 'Claude Code is too old, Dreamshift needs 2.1.326 or newer. Update it (claude update, or: curl -fsSL https://claude.ai/install.sh | bash), then press Resume.'],
-];
-
 /** The error a turn ends with: a missing engine in plain words, else the error with the run-as wrapper's refusal. */
 export function turnErrorText(error: string, refusal: string | null, stderrTail?: string | null): string {
   const missing = ENGINE_MISSING.find(([re]) => re.test(error.trim()));
@@ -2677,6 +2651,10 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
       const codexExit = run.engineKind === 'codex' && /^Codex Exec exited with code \d+:/.test(error);
       if (!(codexExit && (run.outcome.error || run.outcome.limit))) {
         run.outcome.error = turnErrorText(error, run.refusal ?? null, run.stderrTail?.text());
+        // The wrapper refused to start the agent: this machine's setup. What the engine said before stays (a
+        // structured failure of the turn); else Dreamshift's own code may have thrown.
+        if (run.refusal) run.outcome.failure = { kind: 'setup', text: run.outcome.error, source: 'structured' };
+        else run.outcome.failure ??= localFailure(err, run.outcome.error) ?? undefined;
       }
     }
   } finally {
@@ -2687,6 +2665,7 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
       // It had put up its card or its done report and only never ended the turn: the turn is over as it is, never run
       // again (that would repeat its actions).
       run.outcome.error = run.outcome.ask || run.outcome.done ? null : stalledText(provider.name, run.stalled);
+      run.outcome.failure = run.outcome.error ? { kind: 'transient', text: run.outcome.error, source: 'structured' } : undefined;
     }
     // Also after a stop or an error (no result came): the next message's parent is the session's last entry.
     if (run.lastUuid && can(engineOf(provider), 'rewind') && runSessionId(task.id, run)) saveSession(task.id, { lastUuid: run.lastUuid });
@@ -3474,13 +3453,22 @@ export const codexSignedOut = (p: Provider, name: string) =>
 /** Codex on another place without a sign-in there (codexAwayFor: that machine's own Codex login). */
 export const codexSignedOutThere = (placeName: string) => `Codex is not signed in on ${placeName}: run \`codex login\` there (or \`codex login --device-auth\`), then send the message again.`;
 
-/** Codex reports provider failures in JSONL. Its process can then exit 1 with only its stdin banner on stderr. */
-export function codexStreamFailure(outcome: Pick<TurnOutcome, 'error' | 'limit'>, text: string) {
-  if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || quotaText(text)) {
+/** Codex reports provider failures in JSONL. Its process can then exit 1 with only its stdin banner on stderr. The
+ *  app-server says the kind too (`codexErrorInfo`): it wins over the words, which exec gives alone. */
+export function codexStreamFailure(outcome: Pick<TurnOutcome, 'error' | 'limit' | 'failure' | 'codexSignedOut'>, text: string, info?: unknown) {
+  const failure = info === undefined ? null : codexFailure(info, text);
+  if (failure ? failure.kind === 'quota' : LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || quotaText(text)) {
     const ms = resetsIn(text);
     outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
     outcome.error = null;
-  } else if (!outcome.limit) outcome.error = text;
+    delete outcome.failure;
+  } else if (!outcome.limit) {
+    outcome.error = text;
+    if (failure) outcome.failure = failure;
+    else delete outcome.failure;
+    // A sign-in Codex refused: the turn ends as signed out (codexExitFailure), like its 401 in words.
+    if (failure?.kind === 'auth') outcome.codexSignedOut = true;
+  }
 }
 
 export function codexExitFailure(outcome: Pick<TurnOutcome, 'error' | 'limit' | 'codexSignedOut' | 'codexBareExit'>, exit: string, provider: Provider, name: string): string | null {
@@ -4049,8 +4037,12 @@ async function runCodex(task: Task, run: Run, provider: Provider, message: strin
 function replayCodexOutcome(outcome: TurnOutcome, e: CodexTurnEvent) {
   if (e.type === 'turn.started') outcome.codexStarted = true;
   if (e.type !== 'thread.started') outcome.read = true;
-  if (e.type === 'turn.completed') outcome.error = outcome.limit = null;
-  if (e.type === 'error' || e.type === 'turn.failed') codexStreamFailure(outcome, e.type === 'error' ? e.message : e.error.message);
+  if (e.type === 'turn.completed') {
+    outcome.error = outcome.limit = null;
+    delete outcome.failure;
+  }
+  if (e.type === 'error') codexStreamFailure(outcome, e.message, e.codexErrorInfo);
+  if (e.type === 'turn.failed') codexStreamFailure(outcome, e.error.message, e.error.codexErrorInfo);
   if (e.type === 'item.completed' && e.item.type === 'error' && CODEX_SIGNED_OUT.test(e.item.message)) outcome.codexSignedOut = true;
 }
 
@@ -4350,12 +4342,15 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       return;
     }
     const text = (e as Error).message;
-    const status = e instanceof LoopHttpError ? e.status : 0;
-    if (status === 402 || status === 429 || LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text)) {
+    // The API's status says what failed; a 429 is a pause on the same provider, not an hour-long quota (turnfailure.ts).
+    const failure = e instanceof LoopHttpError ? httpFailure(e.status, e.body, e.retryAfterMs) : (localFailure(e, text) ?? failureFromText(text));
+    if (failure.kind === 'quota') {
       const ms = resetsIn(text);
       run.outcome.limit = { text: `${provider.name}: ${text}`.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
-    } else if (status === 401 || status === 403) run.outcome.error = `${provider.name} refused the key (${text.slice(0, 200)}). Check the key in Settings › AI providers.`;
-    else run.outcome.error = text.startsWith(provider.name) ? text : `${provider.name}: ${text}`;
+    } else {
+      run.outcome.error = failure.kind === 'auth' && e instanceof LoopHttpError ? `${provider.name} refused the key (${text.slice(0, 200)}). Check the key in Settings › AI providers.` : text.startsWith(provider.name) ? text : `${provider.name}: ${text}`;
+      run.outcome.failure = failure;
+    }
   } finally {
     endEngineTurn(task, run);
   }
@@ -4434,7 +4429,8 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
   // A failed turn read nothing; any other turn event means Codex took the message.
   if (e.type !== 'turn.failed' && e.type !== 'error') outcome.read = true;
   if (e.type === 'turn.failed' || e.type === 'error') {
-    codexStreamFailure(outcome, e.type === 'error' ? e.message : e.error.message);
+    if (e.type === 'error') codexStreamFailure(outcome, e.message, e.codexErrorInfo);
+    else codexStreamFailure(outcome, e.error.message, e.error.codexErrorInfo);
     return;
   }
   // The agent's text as it is written (app-server): to the apps, like Claude Code's text pieces. The message itself
@@ -4451,7 +4447,10 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
     if (live) showThought(live, e.item_id, toolEvents);
     return;
   }
-  if (e.type === 'turn.completed') outcome.error = outcome.limit = null;
+  if (e.type === 'turn.completed') {
+    outcome.error = outcome.limit = null;
+    delete outcome.failure;
+  }
   if (e.type !== 'item.started' && e.type !== 'item.updated' && e.type !== 'item.completed') return;
   const item = e.item;
   const done = e.type === 'item.completed';
@@ -4590,9 +4589,6 @@ function showThought(live: CodexLive, itemId: string, toolEvents: Map<string, st
   }
   live.thoughts.set(itemId, t);
 }
-
-/** systemd-run's refusal when a unit of that name still exists. */
-export const UNIT_BUSY = /already loaded or has a fragment file/i;
 
 const AGY_NOTE = otherEngineNote('Google Antigravity');
 
@@ -4804,7 +4800,6 @@ function acpGuard(task: Task, away: boolean): AcpGuard {
 }
 
 /** An agent's answer that it has no sign-in for the task's owner. */
-const ACP_TURN_SIGNED_OUT = /authentication required|sign in|not signed in|log in|unauthori[sz]ed/i;
 
 /**
  * The part of an ACP turn from its prompt on, also for a reattach: waits for the prompt's answer, maps errors, and
@@ -4838,7 +4833,10 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
     run.outcome.lastText = t.updates.last;
     const warn = heldWarn ?? (flavor === AGY ? parseAgyWarning(t.updates.last) : null);
     if (r.stopReason === 'cancelled' || run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
-    else if (r.stopReason === 'refusal') run.outcome.error = `${flavor.name} refused to go on with this request.`;
+    else if (r.stopReason === 'refusal') {
+      run.outcome.error = `${flavor.name} refused to go on with this request.`;
+      run.outcome.failure = { kind: 'request', text: run.outcome.error, source: 'structured', code: r.stopReason };
+    }
     else if (warn && !run.outcome.ask && !run.outcome.done) {
       if (warn.kind === 'limit') {
         const ms = resetsIn(warn.message);
@@ -4869,9 +4867,13 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
       return;
     }
     const acp = t.acp();
-    const text = `${(e as Error).message}${acp.stderr ? ` ${acp.stderr.slice(-300)}` : ''}`;
+    const err = e as Error & { code?: unknown; data?: unknown };
+    // Only the agent process ending names its cause in its stderr. A JSON-RPC error answer names its own: a line a
+    // connector or tool logged there ("rate limit", "log in") says nothing about the provider.
+    const text = acpExited(err) && acp.stderr ? `${err.message} ${acp.stderr.slice(-300)}` : err.message;
+    const failure = acpFailure(err, text);
     const place = placeOf(task);
-    const signedOut = ACP_TURN_SIGNED_OUT.test(text) || (flavor === AGY && GOOGLE_VERIFICATION.test(text));
+    const signedOut = failure.kind === 'auth' || (flavor === AGY && GOOGLE_VERIFICATION.test(text));
     const missing = /\bexit 127\b|\bspawn .+ ENOENT\b/.test(text);
     if (isMacPlace(place) && (signedOut || missing)) {
       run.outcome.placeSetup = true;
@@ -4882,10 +4884,13 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
       const keyOnly = task.incognito && flavor.spec?.keyEnv;
       run.outcome.error = keyOnly ? `${provider.name} is not signed in for this incognito chat: its sign-in stays out of the box, so it runs there only with an API key (⇧A → ${provider.name} → API key).` : agySignedOut(provider, ownerName(task));
     }
-    else if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || quotaText(text) || /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i.test(text)) {
+    else if (failure.kind === 'quota') {
       const ms = resetsIn(text);
-      run.outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
-    } else run.outcome.error = (e as Error).message;
+      run.outcome.limit = { text: text.slice(0, 300), resetsAt: failure.resetsAt ?? (ms ? Date.now() + ms : null) };
+    } else {
+      run.outcome.error = err.message;
+      run.outcome.failure = localFailure(err, err.message) ?? failure;
+    }
   } finally {
     run.abort.signal.removeEventListener('abort', stop);
     const child = t.child();
@@ -5706,13 +5711,17 @@ export function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvent
     // too. Without an error the same words are the answer ("Stripe says usage limit reached …").
     const limitText = m.message.content.flatMap((b) => (b.type === 'text' && LIMIT_TEXT.test(b.text) && b.text.length < 300 ? [{ text: b.text }] : []))[0];
     const busy = m.message.content.some((b) => b.type === 'text' && /not your usage limit/i.test(b.text));
-    if (!busy && (m.error === 'rate_limit' || (m.error && limitText))) {
+    // A rate limit is the account's only with its limit words or a refused rate_limit_event in this turn; else the API
+    // was busy for a moment and the turn ends with an error that passes (turnfailure.ts).
+    const rejected = !!(outcome.limit || outcome.modelLimit);
+    if (!busy && ((m.error === 'rate_limit' && (limitText || rejected)) || (m.error && limitText))) {
       // Not a chat message: the task shows the limit state instead.
       broadcast({ type: 'delta-clear', taskId });
       const partial = outcome.limit?.partial || (!outcome.limit && !!outcome.modelLimit);
       outcome.limit = { text: limitText?.text ?? outcome.limit?.text ?? 'Usage limit reached.', resetsAt: outcome.limit?.resetsAt ?? outcome.modelLimit?.resetsAt ?? null, ...(partial ? { partial: true } : {}) };
       return;
     }
+    if (m.error) outcome.failure = claudeAssistantFailure(m.error, rejected && !busy, m.message.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n'));
     // What this request sent to the model (system prompt, tools, memory, messages): the panel shows it next to the
     // window, so the person sees how full the session is. A compaction writes the smaller number right after.
     const u = (m.message as { usage?: { input_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } | null }).usage;
@@ -5787,6 +5796,9 @@ export function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvent
     if (m.subtype !== 'success') outcome.error = `The session ended with: ${m.subtype}`;
     else if (m.is_error) outcome.error = m.result || 'The session ended with an error.';
     else if (outcome.textRow) patchEvent(taskId, outcome.textRow, { phase: 'final_answer' });
+    // Why, from the result's own fields; a turn that went on after an API error and ended well failed nowhere.
+    if (m.subtype !== 'success' || m.is_error) outcome.failure = claudeResultFailure(m, outcome.error ?? '') ?? outcome.failure;
+    else delete outcome.failure;
     outcome.textRow = undefined;
   }
 }
@@ -5999,7 +6011,10 @@ async function settleTurn(taskId: string, run: Run) {
   const images = outcome.error ? imageLimit([outcome.lastText, outcome.error]) : null;
   const refused = images === null && outcome.error && engineOf(getProvider(task.provider)) === 'claude' ? refusedModel(outcome.error) : null;
   const refusedName = refused || task.model?.trim();
-  if (refused !== null && refusedName) outcome.error = cannotRunText(refusedName, getProvider(task.provider));
+  if (refused !== null && refusedName) {
+    outcome.error = cannotRunText(refusedName, getProvider(task.provider));
+    outcome.failure = { kind: 'request', text: outcome.error, source: 'text' };
+  }
   // Other providers say "no credits / quota" as an error: the task waits like at a usage limit.
   // Claude Code shows the API error as the last text ("API Error: 402 …") and then exits with code 1.
   // Only the API error Claude Code gives up with counts (it retries a 429 by itself before), not text of the work.
@@ -6068,6 +6083,7 @@ async function settleTurn(taskId: string, run: Run) {
     if (refused) {
       crashTries.delete(taskId);
       outcome.error = `${getProvider(task.provider).name} refused the key (${refused.replace(/\.$/, '')}). Check the key in Settings › AI providers.`;
+      outcome.failure = { kind: 'auth', text: outcome.error, source: 'text' };
     }
   }
   const transientLimit = outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && TRANSIENT_LIMIT.test(outcome.limit.text);
@@ -6261,21 +6277,31 @@ async function settleTurn(taskId: string, run: Run) {
     agyStartTries.delete(taskId);
     outcome.error = startFailure;
   }
-  // Keep the existing session/image/model-refusal handling for failures we can fix on this engine (or that the person must fix).
+  // What failed decides what happens (failurePolicy, turnfailure.ts): the engine's own fields, else its words. Only a
+  // used-up quota or a failed sign-in moves the chat to the owner's next subscription at once; a short outage is tried
+  // again on the same provider first and moves only once those tries are used up; anything else stays (a new session,
+  // the crash retry when its cause passes, else the error card).
+  const failed = outcome.error ? (outcome.failure ?? failureFromText(outcome.error)) : null;
+  const policy = failed ? failurePolicy(failed.kind) : null;
   const modelRefused = !!(outcome.error && /^Claude Code cannot run the model /.test(outcome.error));
-  // A failed /compact left no work for another provider: it ends with its error (#3386).
-  const canSwitchOnError = !!(outcome.error && !run.compactOnly && images === null && !SESSION_LOST.test(outcome.error) && !modelRefused && !task.incognito
-    && (!isMultiplayer() || (task.owner && getPerson(task.owner))));
-  let failedProviderRetry: { from: Provider; reason: string } | null = null;
   const tries = (crashTries.get(taskId) ?? 0) + 1;
+  // The session is gone (or holds more images than the model takes): the next turn starts a new one.
+  const lost = !!outcome.error && (failed?.kind === 'session' || SESSION_LOST.test(outcome.error) || images !== null);
+  const retryIn = (error: string) => (images !== null ? (tries > CRASH_RETRIES ? null : tries === 1 ? 2 : 30 * tries) : run.compactOnly && !lost ? null : retryDelay(failed!, error, tries));
+  // A failed /compact left no work for another provider: it ends with its error (#3386).
+  const canSwitchOnError = !!(outcome.error && policy && policy.move !== 'never' && !run.compactOnly && images === null && !modelRefused && !task.incognito
+    && (!isMultiplayer() || (task.owner && getPerson(task.owner))))
+    && !(policy?.move === 'after-retries' && retryIn(outcome.error!) !== null);
+  let failedProviderRetry: { from: Provider; reason: string } | null = null;
   if (canSwitchOnError && outcome.error) {
     const from = getProvider(task.provider);
     const previousProvider = task.provider;
     const reason = outcome.error;
     // A bad turn on one task must not take a provider away from other tasks.
     const retryAt = Date.now() + 5 * 60_000;
-    // The error can pass while the crash retry would still try it again: then the task may go back after the cooldown.
-    const providerRetryAt: Record<string, number | null> = { ...task.providerRetryAt, [from.id]: crashRetryDelay(reason, tries) !== null ? retryAt : null };
+    // An error that can pass lets the task go back after the cooldown; any other skips the provider for this task.
+    const passes = failed?.kind === 'transient' || crashRetryDelay(reason, 1) !== null;
+    const providerRetryAt: Record<string, number | null> = { ...task.providerRetryAt, [from.id]: passes ? retryAt : null };
     const to = await pickSubscription({ ...task, providerRetryAt }, from.id);
     const model = to && await modelOn(to, task);
     const cur = getTask(taskId);
@@ -6295,13 +6321,12 @@ async function settleTurn(taskId: string, run: Run) {
   if (outcome.error) {
     // The session is gone: the next turn (the retry below, or the person's Resume) starts a new one with the
     // conversation so far (lostSession in runTurn), instead of failing on the same session id again.
-    const lost = SESSION_LOST.test(outcome.error) || images !== null;
     if (lost) {
       const fr = getTask(taskId)?.freshRun;
       if (run.fresh && fr) updateTask(taskId, { freshRun: { ...fr, sessionId: null, sessionProvider: null, lastUuid: null } });
       else updateTask(taskId, { sessionId: null, lastUuid: null, resumeAt: null, lostSession: true });
     }
-    const secs = images !== null ? (tries > CRASH_RETRIES ? null : tries === 1 ? 2 : 30 * tries) : run.compactOnly && !lost ? null : crashRetryDelay(outcome.error, tries);
+    const secs = retryIn(outcome.error);
     const most = images ? `at most ${images} images` : 'only a few images';
     if (secs !== null) {
       crashTries.set(taskId, tries);

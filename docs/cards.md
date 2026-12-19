@@ -402,7 +402,8 @@ A chat that waits for a usage limit, an expired Claude login, a failed turn or a
 with `limitLogin`, `limitFailed` or `limitRemoved`) shows one row at the end of the chat, on the web and in the phone
 apps: "The Claude account hit its usage limit. Switch the account and the chat goes on." with **Switch account**, or
 "The Claude login expired. Sign in again (or switch the account), then reply to go on." with **Sign in again**. After a
-failed turn it says "{provider} could not finish the turn. Dreamshift goes on when another subscription has room." and
+failed turn that moves a chat on (a sign-in or quota failure, or an outage still there after its retries on the same
+provider; `failurePolicy` in `server/turnfailure.ts`) with no other subscription ready yet it says "{provider} could not finish the turn. Dreamshift goes on when another subscription has room." and
 the chat list row shows "!" and "Turn failed"; for a removed provider (only when no close replacement is ready: `replaceRemoved` in `runner.ts` first moves the chat to another provider of the same kind, then of the same engine where Dreamshift may switch by itself, keeping model and effort) "{provider} was removed. Pick another model to go
 on." and the row keeps the gauge with "No model". The web opens ⇧A; the phone apps open their account list: "Use this account" puts it first
 (`POST /api/accounts/switch`), "Sign in again" on a rejected login starts Dreamshift's automatic re-login

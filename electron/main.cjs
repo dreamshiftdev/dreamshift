@@ -114,8 +114,9 @@ function taskbarDetails(w) {
 // The internal name stays "Taskdesk" after the rename to Dreamshift: Electron names the userData folder after it
 // (~/Library/Application Support/Taskdesk, %APPDATA%\Taskdesk, ~/.config/Taskdesk: server.json, prefs, setup, the
 // network's node state) and safeStorage its key ("Taskdesk Safe Storage" in the macOS Keychain, cloud token, device
-// key). The name a person reads is "Dreamshift" (menus, About, window titles, CFBundleDisplayName). userData is pinned
-// too, so nothing that sets the name later can move it; a start with --user-data-dir (the smoke test) keeps its own.
+// key). The name a person reads is "Dreamshift" (menus, About, window titles, the localized CFBundleDisplayName).
+// userData is pinned too, so nothing that sets the name later can move it; a start with --user-data-dir (the smoke
+// test) keeps its own.
 app.setName('Taskdesk');
 if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'Taskdesk'));
 // Keep Chromium's network service off raw LAN DNS on macOS so every lookup goes through mDNSResponder (#1370).

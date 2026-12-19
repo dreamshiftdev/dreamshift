@@ -13,6 +13,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,7 +71,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -89,6 +94,9 @@ import dev.taskdesk.mobile.R
 import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.ui.BotAvatarState
 import dev.taskdesk.mobile.ui.BotFace
+import dev.taskdesk.mobile.ui.Dot
+import dev.taskdesk.mobile.ui.DotTone
+import dev.taskdesk.mobile.ui.PartSize
 import dev.taskdesk.mobile.ui.StatusKind
 import dev.taskdesk.mobile.ui.StatusMark
 import dev.taskdesk.mobile.ui.IconLabel
@@ -405,12 +413,11 @@ internal fun WizardMascot(say: String) {
     }
 }
 
-/** Compact architecture diagram on S1 (matches web/DataFlow.tsx): Your devices ⇄ Your server → Your AI account. */
+/** Compact architecture diagram on S1 (matches web/DataFlow.tsx): Your devices ⇄ Your server → Your AI account.
+ *  "Your server" uses a generic server rack icon (not the Dreamshift brand mark) so it never implies data lives with Dreamshift. */
 @Composable
 private fun SetupDataFlowCard() {
     val p = LocalPalette.current
-    // design-lint: allow official Dreamshift corona packet pulse (#F56E1E)
-    val corona = Color(0xFFF56E1E)
     val transition = rememberInfiniteTransition(label = "dataflow") // i18n-ignore: animation label
     val travel by transition.animateFloat(
         initialValue = 0f,
@@ -436,7 +443,7 @@ private fun SetupDataFlowCard() {
                     }
                     Text(tr("Your devices"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = p.ink, textAlign = TextAlign.Center)
                 }
-                DataFlowLink(label = tr("encrypted"), locked = true, travel = travel, corona = corona, modifier = Modifier.weight(0.9f))
+                DataFlowLink(label = tr("encrypted"), locked = true, travel = travel, modifier = Modifier.weight(0.9f))
                 Surface(
                     shape = RoundedCornerShape(11.dp),
                     color = p.bubble,
@@ -447,15 +454,23 @@ private fun SetupDataFlowCard() {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Image(
-                            painter = painterResource(R.drawable.brand_dreamshift),
-                            contentDescription = null,
-                            modifier = Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)),
-                        )
+                        Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                            Surface(
+                                shape = RoundedCornerShape(7.dp),
+                                color = p.surface,
+                                border = BorderStroke(1.dp, p.line),
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    ServerRackGlyph(tint = p.ink)
+                                }
+                            }
+                            Dot(tone = DotTone.ok, size = PartSize.sm, modifier = Modifier.align(Alignment.TopEnd))
+                        }
                         Text(tr("Your server"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1)
                     }
                 }
-                DataFlowLink(label = tr("prompts only"), locked = false, travel = travel, corona = corona, modifier = Modifier.weight(0.9f))
+                DataFlowLink(label = tr("prompts only"), locked = false, travel = travel, modifier = Modifier.weight(0.9f))
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Surface(shape = RoundedCornerShape(8.dp), color = p.bubble) {
                         Text("AI", color = p.ink, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)) // i18n-ignore: monogram
@@ -472,13 +487,30 @@ private fun SetupDataFlowCard() {
 }
 
 @Composable
-private fun DataFlowLink(label: String, locked: Boolean, travel: Float, corona: Color, modifier: Modifier = Modifier) {
+private fun ServerRackGlyph(tint: Color) {
+    Canvas(Modifier.size(dev.taskdesk.mobile.ui.IconSize.inline)) {
+        val sw = size.width * 0.11f
+        val cr = CornerRadius(size.width * 0.12f, size.width * 0.12f)
+        val w = size.width * 0.84f
+        val h = size.height * 0.32f
+        val x = size.width * 0.08f
+        val y1 = size.height * 0.14f
+        val y2 = size.height * 0.54f
+        drawRoundRect(color = tint, topLeft = Offset(x, y1), size = Size(w, h), cornerRadius = cr, style = Stroke(width = sw))
+        drawRoundRect(color = tint, topLeft = Offset(x, y2), size = Size(w, h), cornerRadius = cr, style = Stroke(width = sw))
+        drawCircle(color = tint, radius = sw * 0.65f, center = Offset(x + w * 0.22f, y1 + h * 0.5f))
+        drawCircle(color = tint, radius = sw * 0.65f, center = Offset(x + w * 0.22f, y2 + h * 0.5f))
+    }
+}
+
+@Composable
+private fun DataFlowLink(label: String, locked: Boolean, travel: Float, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth().height(8.dp), contentAlignment = Alignment.CenterStart) {
             Box(Modifier.fillMaxWidth().height(1.5.dp).background(p.line))
-            val maxOffset = (maxWidth - 5.dp).coerceAtLeast(0.dp)
-            Box(Modifier.offset(x = maxOffset * travel).size(5.dp).clip(CircleShape).background(corona))
+            val maxOffset = (maxWidth - 6.dp).coerceAtLeast(0.dp)
+            Dot(tone = DotTone.ok, size = PartSize.sm, modifier = Modifier.offset(x = maxOffset * travel))
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             if (locked) Icon(Icons.Filled.Lock, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(dev.taskdesk.mobile.ui.IconSize.inline))

@@ -257,7 +257,7 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
   let company = prev?.company ?? '';
   if (body.company !== undefined) {
     if (body.company !== null && typeof body.company !== 'string') return { error: 'The company is a short name (e.g. "Acme"), or "" for none.' };
-    company = (body.company ?? '').trim().slice(0, 40);
+    company = clip((body.company ?? '').trim(), 40);
   }
   let unit = prev?.unit ?? '';
   if (body.unit !== undefined) {
@@ -298,7 +298,7 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
 export function unitOf(raw: string): string {
   return raw
     .split(/[/›>]/)
-    .map((x) => x.trim().replace(/\s+/g, ' ').slice(0, 30))
+    .map((x) => clip(x.trim().replace(/\s+/g, ' '), 30))
     .filter(Boolean)
     .slice(0, 3)
     .join(' / ');

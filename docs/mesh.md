@@ -170,10 +170,28 @@ it names, behind the same login as Dreamshift itself, never public.
   `/s/<id>/` on its own origin (`web/netlinks.ts` `shareUrlHere`).
   A share link's own window (`openShareWindow` in `electron/main.cjs`) stays on the share (`staysInShare` in
   `electron/mesh.cjs`): a new window or a link to another site opens in the default browser.
-- **The phone apps** load it through their API like a chat's files, on an origin of the app's own per share (iOS
-  `taskdesk-share://<id>/…`, Android `https://<id>.share.taskdesk.invalid/…`): the phone listener serves
-  `/s/<id>/<page>` to requests with the phone's bearer token (`servePhoneShare`), at the page's root and never on
-  Dreamshift's origin. Their WebSockets (a dev server's live reload) do not go through that loader.
+- **The phone apps** load a chat's files and a share's page from a loopback address of their own node, so the web
+  view uses its own network stack (cache, `Range` for video, WebSockets, form posts, downloads) and the app adds only what
+  a web view cannot send (`mesh/meshclient/preview.go`, gomobile `PreviewFiles`/`PreviewShare`):
+  - **Files**: one listener, `http://127.0.0.1:<port>/local-browser/<token>/…` (also the older `/preview/…`); GET and HEAD
+    only; the page's own token in the path is the key, as on the web, and the person's bearer token goes to the server
+    so the owner of a task sees the whole folder. Pages run in the server's sandbox (no origin of their own).
+  - **A share**: a listener per share on its own port, so the page's root-relative links and redirects work and each
+    share has its own origin (storage, cache). Everything goes to `/s/<id>/…` of the server with the bearer token
+    (`servePhoneShare`). Another app on the phone can reach a loopback port, so the first request is the app's one-time
+    `/__td/open/<token>?to=<path>`, which sets an HttpOnly cookie for that listener; every later request needs it, and one
+    that another origin starts (Origin or Referer of another port, `Sec-Fetch-Site` not same-origin/none) is refused,
+    because the cookie jar of 127.0.0.1 ignores ports. Cookies a share sets are kept in the listener per share and
+    never reach the web view's jar.
+  - **Nothing else**: no `/api`, no `/ws`, no path with `.`/`..` segments (also percent-encoded), no other Host than
+    the listener's own address (DNS rebinding), loopback only. A share's own paths such as `/api/…` reach the shared
+    app, never Dreamshift's API.
+  - **Lifetime**: the listeners belong to the process, not to the node: a node that stops (the app in the background)
+    and starts again keeps their ports, so an open page stays valid; meanwhile they answer 502 with
+    `X-Taskdesk-Net-Error` and the app reloads the page once the node is back. Closing a share ends its listener
+    (`PreviewCloseShare`), leaving the server ends all (`PreviewClose`).
+  - The address a person sees, copies or shares stays the app's own link form (`taskdesk://netshare/<id>`, the
+    `/local-browser/…` path), never the 127.0.0.1 one. Tests: `mesh/meshclient/preview_test.go`.
 - **Links in cards and chat** follow one rule (`web/netlinks.ts` `routeLink`, cases `web/netlinks.cases.json`, run by
   the web, iOS and Android): a share link opens in the local browser; on the Dreamshift network an old chat's `*.ts.net`
   address (from the time of Tailscale) still counts as the server's: a chat's files (`/local-browser/…`) open in the local browser, another port is shared

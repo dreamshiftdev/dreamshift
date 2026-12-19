@@ -40,6 +40,7 @@ import { ChatSkeleton } from "./skeletons.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
+import { HeadMenu } from "./HeadMenu.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -54,7 +55,7 @@ import { useRetrySrc } from "./mediaretry.ts";
 import { useModels } from "./Models.tsx";
 import { providerOf } from "./provideraccount.ts";
 import { creditBalance, isCreditOffer, limitOffers } from "./defaultModel.ts";
-import { Md, ago, duration, kTok, tildify } from "./md.tsx";
+import { Md, StreamMd, ago, duration, kTok, tildify } from "./md.tsx";
 import { dayMonth } from "./ago.ts";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
 import { HANDOVER_EVENT, handoverShown, proposalShown } from "./takeover.ts";
@@ -3807,36 +3808,6 @@ function TaskHandoverDialog({ task, onClose }: { task: Task; onClose: () => void
   );
 }
 
-/** The task header's ⋯ menu: the rare actions (terminal, Claude Code, server browser, tiling, rename), each with its key. */
-function HeadMenu({ items }: { items: { icon?: () => ReactNode; label: string; keys?: string; hint?: string; off?: boolean; run: () => void }[] }) {
-  const tr = useT();
-  const [open, setOpen] = useState(false);
-  return (
-    <span className="rowmenu head-menu">
-      <DropdownMenu open={open} onOpenChange={setOpen}>
-        <DropdownMenuTrigger asChild>
-          <IconButton className={open ? "on" : undefined} label={tr("More actions")} tip={open ? "" : tr("More")}>
-            <I.more />
-          </IconButton>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent className="head-menu-list">
-          {items.map((it) => (
-            <DropdownMenuItem key={it.label} disabled={it.off} title={it.hint} onSelect={() => it.run()} aria-keyshortcuts={ariaKeys(it.keys)}>
-              {it.icon && (
-                <span className="head-menu-ico" aria-hidden>
-                  <it.icon />
-                </span>
-              )}
-              <span className="head-menu-label">{it.label}</span>
-              {it.keys && <Kbd hint>{it.keys}</Kbd>}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </span>
-  );
-}
-
 /** What a next step does, under its label: its description, or (older cards without one) the message it sends or the
  *  start of the new task's prompt, so a button never shows only a label. */
 export function stepText(s: { description?: string; kind: string; reply?: string; prompt?: string; label: string }): string {
@@ -3851,7 +3822,7 @@ export function stepText(s: { description?: string; kind: string; reply?: string
 function StreamBubble({ taskId, scrollRef, stick }: { taskId: string; scrollRef: React.RefObject<HTMLDivElement | null>; stick: React.RefObject<boolean> }) {
   const text = useStream(taskId);
   useEffect(() => stickToEnd(scrollRef.current, () => !!stick.current), [text, scrollRef, stick]);
-  return text ? <Md text={text} className="msg-agent streaming" /> : null;
+  return text ? <StreamMd text={text} className="msg-agent streaming" /> : null;
 }
 
 /** "Start now" on a task that waits for room: it shimmers until the server took it, and a refusal shows as a toast. */
