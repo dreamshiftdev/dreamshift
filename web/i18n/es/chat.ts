@@ -593,8 +593,6 @@ export const ES_CHAT: Record<string, string> = {
   "What it means, in plain words, and the risks": "Qué significa, con palabras sencillas, y los riesgos",
   "Questions on this card": "Preguntas sobre esta tarjeta",
   "The agent answers…": "El agente responde…",
-  "Your question on this option. ↵ sends, empty ↵ asks for an explanation": "Tu pregunta sobre esta opción. ↵ envía, ↵ vacío pide una explicación",
-  "Your question on this next step. ↵ sends, empty ↵ asks for an explanation": "Tu pregunta sobre este siguiente paso. ↵ envía, ↵ vacío pide una explicación",
   "Ask again. The answers show under it": "Volver a preguntar. Las respuestas salen debajo",
   "Ask about this option before you decide. Nothing is picked": "Pregunta sobre esta opción antes de decidir. No se elige nada",
   "Ask about this next step before you decide. Nothing is picked": "Pregunta sobre este siguiente paso antes de decidir. No se elige nada",
