@@ -36,6 +36,9 @@ test('two starts at once: one setup task, both answers name it', async () => {
   // A Claude Code that says it is signed in (and fails any turn): a model is ready now.
   fs.writeFileSync(process.env.TASKDESK_CLAUDE!, '#!/bin/sh\n[ "$1" = auth ] && echo \'{"loggedIn":true}\' && exit 0\nexit 1\n', { mode: 0o755 });
   (await import('./modelready.ts')).invalidateClaudeLogin();
+  // A server judges its own sign-in: Claude Code's login file (a single-user server).
+  fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.claude', '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'test-token' } }));
   const [a, b] = await Promise.all([start(), start({ ids: ['github'] })]);
   assert.equal(a.status, 200, JSON.stringify(a.body));
   assert.equal(b.status, 200, JSON.stringify(b.body));
