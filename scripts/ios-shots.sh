@@ -475,10 +475,20 @@ process.once('SIGUSR2', async () => {
 JS
   server_args=(--import "$DATA/relink.mjs")
 fi
-env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_MODE=server TASKDESK_BOTS=on TASKDESK_DATA="$DATA" TASKDESK_PORT=5290 TASKDESK_MOBILE_PORT=$PORT \
+env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_MODE=server TASKDESK_BOTS=on TASKDESK_DATA="$DATA" TASKDESK_PORT=5290 TASKDESK_DRAIN_SECONDS=0 TASKDESK_MOBILE_PORT=$PORT \
   TASKDESK_MESH_CONTROL=https://mesh.example.com TASKDESK_MESH_NAME=td-shots \
   TASKDESK_ACCOUNT_USAGE=off TASKDESK_BROWSER_BIN="$CHROME" node ${server_args[@]+"${server_args[@]}"} "$ROOT/server/index.ts" > "$OUT/server.log" 2>&1 &
 server_pid=$!
+# Stop the test server when this run ends, also on a failure, and wait until its ports are free: the next run (the
+# workflow's German shots) starts the same server on 5290. A SIGTERM alone returns at once while the server drains.
+stop_server() {
+  kill "$server_pid" 2>/dev/null || true
+  for _ in $(seq 1 20); do kill -0 "$server_pid" 2>/dev/null || break; sleep 1; done
+  kill -9 "$server_pid" 2>/dev/null || true
+  wait "$server_pid" 2>/dev/null || true
+  for _ in $(seq 1 30); do lsof -nP -iTCP:5290 -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1 || break; sleep 1; done
+}
+trap stop_server EXIT
 for _ in $(seq 1 60); do grep -q "Chrome .* up\|did not start" "$OUT/server.log" 2>/dev/null && break; sleep 1; done
 cat "$OUT/server.log"
 TOKEN="$(cat "$DATA/mobile-token")"
@@ -502,7 +512,6 @@ shot() { # name, wait seconds, launch args…
 # (Settings' profile card says "Add your name") or with an empty screen.
 shot _warmup 15; rm -f "$OUT/_warmup.png"
 if [ "${SHOTS_ONLY:-}" = chat-diff ]; then
-  trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
   BAR=1
   for mode in 0 1; do
     label=$([ "$mode" = 1 ] && echo lazy || echo stack)
@@ -520,7 +529,6 @@ if [ "${SHOTS_ONLY:-}" = chat-diff ]; then
   exit 0
 fi
 if [ "${SHOTS_ONLY:-}" = relink ]; then
-  trap 'kill "$server_pid" 2>/dev/null || true' EXIT
   shot relink-before 8 -demoSettings 1
   kill -USR2 "$server_pid"
   sleep 12
