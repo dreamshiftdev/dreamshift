@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { CdpCaller, CdpMux, PipeTransport, SocketTransport, webUrl, type MuxClient } from './cdpmux.ts';
 import { blockedSite, cookiesForSite, normSite, siteOf, storageForSite, type Cookie, type StorageEntry } from './sitefilter.ts';
-import { isMultiplayer, listPeople, type Person, type PersonId } from './people.ts';
+import { isMultiplayer, listPeople, onPeopleReloaded, type Person, type PersonId } from './people.ts';
 import type { Ctx } from './ctx.ts';
 import { LiveVideo, NotCapturable, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
@@ -2864,6 +2864,170 @@ export function migrateDefaultProfile(profilesDir: string, adminId: string): boo
 
 export const browserOff = (env: NodeJS.ProcessEnv = process.env) => /^(0|off|false|no)$/i.test(env.TASKDESK_BROWSER?.trim() ?? '');
 
+let browserRun: { bin: string; sandbox: boolean; host: string | null } | null = null;
+const startingProfiles = new Set<string>();
+
+/** Starts Chrome and the agent endpoint for each active profile that does not have one yet. */
+async function startProfiles() {
+  if (!browserRun || shuttingDown) return;
+  const { bin, sandbox, host } = browserRun;
+  const names = activeProfileNames();
+  for (const name of names) {
+    if (profiles.has(name) || startingProfiles.has(name)) continue;
+    startingProfiles.add(name);
+    try {
+      // A real window on a virtual screen when Xvfb is there: the panel's video then follows its size (xdisplay.ts).
+      const xvfb = xvfbBin();
+      const display = !host && xvfb ? await startDisplay(xvfb, (l) => console.error(l)) : null;
+      const windowed = host ? !!xvfb : !!display;
+      const browser = new ServerBrowser({ name, bin, dir: path.join(BROWSER_DIR, 'profiles', name), sandbox, headless: !windowed, display: display ?? undefined, onLog: (l) => console.error(l), host: host ?? undefined, xvfb: host ? xvfb : null });
+      const p: Profile = { name, browser, view: new LiveView(name, () => browser.mux), endpoint: null };
+      p.view.videoFit = windowed;
+      profiles.set(name, p);
+      // A Mac persona sets the platform and client hints on every page too, not only the user agent (uapersona.ts).
+      const personaOf = () => (browserOs() === 'mac' && browser.version ? uaOverride(browser.version, false, 'mac') : null);
+      // Passkeys go to the person's Mac (passkey.ts). The profile's person: its name in multiplayer, else the single user.
+      const owner = isMultiplayer() ? name : null;
+      const passkeys = /^(0|off|false|no)$/i.test(process.env.TASKDESK_BROWSER_PASSKEYS?.trim() ?? '')
+        ? null
+        : new PasskeyRelay({
+            profile: name,
+            ready: () => macConnected(owner) && macPasskeys(owner),
+            relay: (req, ms) => passkeyOnMac(owner, req, ms),
+            say: (text) => p.view.notify(text),
+            onLog: (l) => console.log(`[browser ${name}] ${l}`),
+            persona: personaOf,
+          });
+      // With the passkey relay the persona rides on its pages (one watcher that is known to reach every tab); else its own.
+      const persona = passkeys ? null : new UaPersona(personaOf);
+      const checks = new ChallengeWatcher({ profile: name, bin, userAgent: browser.version ? desktopUA(browser.version) : null, sandbox, env: browserEnv(), extraArgs: () => browserNetworkArgs(),
+        persona: personaOf,
+        toCareful: async (site, target) => {
+          // A task's tab gets the blocked-site card instead (siteblock.ts): the person tries the residential IP or keeps it.
+          if (target && tabTask(name, target).task) return false;
+          if (!browserExits().careful || careful.sites().includes(site)) return false;
+          saveSiteRoute(site, 'careful');
+          // The check itself runs on challenges.cloudflare.com: it must use the same IP as the site.
+          if (!careful.sites().includes(CHALLENGE_SITE)) saveSiteRoute(CHALLENGE_SITE, 'careful');
+          careful.cache = null;
+          // The local proxy takes the route at once; the watcher reloads the tab (no browser restart).
+          await applyProxyConfig().catch(() => {});
+          p.view.notify(`${site} showed a Cloudflare check: it now goes through careful mode (the tab reloads through it).`);
+          return true;
+        },
+      });
+      const pacer = new Pacer();
+      const realInput = windowed && process.env.TASKDESK_BROWSER_REALINPUT !== '0' && hasXdotool() ? new RealInput(() => display ?? browser.hostDisplay, () => browser.mux) : null;
+      browser.onStart((m) => {
+        p.view.reset();
+        // Clicks as real X11 input on the window's screen (bot checks reject DevTools clicks). TASKDESK_BROWSER_REALINPUT=0 turns it off.
+        if (realInput) m.realInput = realInput.handle;
+        // Careful mode (careful.ts): agents act like a person on the careful sites (the "careful" exit, browsernet.ts).
+        m.pace = (target, method, params) => {
+          // An agent opens a site that bans or blocks servers while there is no residential IP: one hint card per task.
+          if (method === 'Page.navigate' && typeof params.url === 'string') hardSiteSeen(name, target, params.url);
+          if (!pacedMethod(method)) return 0;
+          const url = method === 'Page.navigate' && typeof params.url === 'string' ? params.url : p.view.urlOf(target);
+          const site = siteOfUrl(url, careful.sites());
+          return site ? pacer.delay(site, method, params) : 0;
+        };
+        // The tabs open before a restart come back (browsertabs.ts).
+        void m
+          .caller()
+          .then(({ cdp }) =>
+            keepTabs({
+              cdp,
+              file: path.join(BROWSER_DIR, `open-tabs-${name}.json`),
+              taskOf: (id) => ({ ...tabTask(name, id), active: tabActivity(name).get(id) }),
+              claim: (id, k) => {
+                restoreTabTask(name, id, k.task, k.at);
+                if (k.active) tabActivity(name).touch(id, k.active);
+              },
+              frozen: () => shuttingDown,
+              ignore: (url) => url === NEW_TAB_URL,
+              onLog: (l) => console.log(`[browser ${name}] ${l}`),
+            }),
+          )
+          .catch((e) => console.error(`[browser ${name}] keeping tabs: ${(e as Error).message}`));
+        // Tabs nobody needs any more close by themselves (browsertabs.ts): a done task's at once, unused ones after 1 to 24 h by what their task does, the oldest idle ones over the cap.
+        sweepers.delete(name);
+        // A new Chrome: the tabs of the one before are gone without a close event, so their trail goes too.
+        trails.set(name, new SiteTrail());
+        void m
+          .caller()
+          .then(({ cdp }) =>
+            watchTabs({
+              cdp,
+              activity: tabActivity(name),
+              taskOf: (id) => tabTask(name, id).task,
+              // A tab a task's page opened (a sign-in popup) belongs to that task; one opened without an opener while
+              // a task's agent is in a browser call (a target=_blank click) belongs to that task.
+              onOpened: (id, opener) => {
+                if (tabTask(name, id).task) return;
+                const task = opener ? openerTask(id, (x) => (x === id ? opener : undefined), (x) => tabTask(name, x).task) : (callingTask.get(name) ?? undefined);
+                if (task) claimTab(name, id, task);
+              },
+              onUrl: (id, url) => siteTrail(name).visit(id, url, sensitiveSites()),
+              onClosed: (id) => siteTrail(name).close(id),
+              onBlanked: (id) => releaseTab(name, id),
+              taskDone,
+              taskKind,
+              max: maxTabs(),
+              // The watched tab, and the tab a running agent call uses.
+              keep: () => {
+                const touched = callingTask.get(name) ? lastTouched.get(name) : undefined;
+                return touched ? [...p.view.inUse(), touched] : p.view.inUse();
+              },
+              onLog: (l) => console.log(`[browser ${name}] ${l}`),
+            }),
+          )
+          .then(({ sweep }) => {
+            if (browser.mux !== m) return;
+            sweepers.set(name, sweep);
+            sweepAllSoon(60_000);
+          })
+          .catch((e) => console.error(`[browser ${name}] watching tabs: ${(e as Error).message}`));
+        void m
+          .caller()
+          .then(({ cdp }) =>
+            watchDownloads({
+              cdp,
+              dir: path.join(BROWSER_DIR, 'downloads', name),
+              taskOf: (id) => tabTask(name, id).task ?? callingTask.get(name) ?? undefined,
+              onChange: (list, busyFrames) => {
+                downloading.set(name, busyFrames);
+                p.view.setDownloads(list);
+              },
+            }),
+          )
+          .catch((e) => console.error(`[browser ${name}] downloads: ${(e as Error).message}`));
+        // Idle tabs are frozen (tabfreeze.ts): no CPU for pages nobody uses; any message for one makes it active first.
+        freezers.get(name)?.stop();
+        freezers.delete(name);
+        const idle = freezeIdleMs();
+        if (idle > 0) {
+          const freezer = new TabFreezer({ mux: m, idleMs: idle, keep: () => freezeKeep(name, p.view), busyFrames: () => downloading.get(name) ?? [], onLog: (l) => console.log(`[browser ${name}] ${l}`) });
+          freezers.set(name, freezer);
+          void freezer.start().catch((e) => console.error(`[browser ${name}] freezing idle tabs: ${(e as Error).message}`));
+        }
+        // Sensitive sites (sensitive.ts): wiped once after Chrome is up, after its tabs came back (browsertabs.ts).
+        setTimeout(() => {
+          if (browser.mux === m) void wipeSensitive(name, 'start');
+        }, START_WIPE_DELAY_MS).unref();
+        void checks.watch(m).catch((e) => console.error(`[browser ${name}] Cloudflare watch: ${(e as Error).message}`));
+        void watchBlocks(name, m).catch((e) => console.error(`[browser ${name}] block watch: ${(e as Error).message}`));
+        if (persona) void persona.watch(m).catch((e) => console.error(`[browser ${name}] persona: ${(e as Error).message}`));
+        if (passkeys) void passkeys.watch(m).catch((e) => console.error(`[browser ${name}] passkeys: ${(e as Error).message}`));
+      });
+      p.endpoint = await startEndpoint(name, () => browser.mux, BROWSER_DIR, name === names[0] ? MAC_SOCKET : null, isMultiplayer() ? name : null);
+      writeMcpConfig(p, name === names[0]);
+      void browser.start().then((m) => console.log(m ? `[browser ${name}] Chrome ${browser.version ?? '?'} up (${path.basename(bin)}, sandbox ${sandbox ? 'on' : 'off'}, ${host ? `browser host, ${windowed ? 'window' : 'headless'}${browser.adopted ? ', kept from before' : ''}` : display ? `window on ${display}` : 'headless'})` : `[browser ${name}] did not start: ${browser.error}`));
+    } finally {
+      startingProfiles.delete(name);
+    }
+  }
+}
+
 /** Starts every profile's Chrome and its agent endpoint (server mode, at service start). */
 export async function startBrowsers() {
   if (browserOff()) return;
@@ -2902,7 +3066,6 @@ export async function startBrowsers() {
     if ((e.type === 'task' && e.task?.status === 'archived') || e.type === 'task-deleted') sweepAllSoon();
   });
   const sandbox = !/^(0|off|false|no)$/i.test(process.env.TASKDESK_BROWSER_SANDBOX?.trim() ?? '');
-  const names = activeProfileNames();
   if (isMultiplayer()) {
     const admin = listPeople().find((p) => p.admin);
     try {
@@ -2924,155 +3087,11 @@ export async function startBrowsers() {
   } catch (e) {
     console.error(`[browser] residential IP list: ${(e as Error).message}`);
   }
-  for (const name of names) {
-    if (profiles.has(name)) continue;
-    // A real window on a virtual screen when Xvfb is there: the panel's video then follows its size (xdisplay.ts).
-    const xvfb = xvfbBin();
-    const display = !host && xvfb ? await startDisplay(xvfb, (l) => console.error(l)) : null;
-    const windowed = host ? !!xvfb : !!display;
-    const browser = new ServerBrowser({ name, bin, dir: path.join(BROWSER_DIR, 'profiles', name), sandbox, headless: !windowed, display: display ?? undefined, onLog: (l) => console.error(l), host: host ?? undefined, xvfb: host ? xvfb : null });
-    const p: Profile = { name, browser, view: new LiveView(name, () => browser.mux), endpoint: null };
-    p.view.videoFit = windowed;
-    profiles.set(name, p);
-    // A Mac persona sets the platform and client hints on every page too, not only the user agent (uapersona.ts).
-    const personaOf = () => (browserOs() === 'mac' && browser.version ? uaOverride(browser.version, false, 'mac') : null);
-    // Passkeys go to the person's Mac (passkey.ts). The profile's person: its name in multiplayer, else the single user.
-    const owner = isMultiplayer() ? name : null;
-    const passkeys = /^(0|off|false|no)$/i.test(process.env.TASKDESK_BROWSER_PASSKEYS?.trim() ?? '')
-      ? null
-      : new PasskeyRelay({
-          profile: name,
-          ready: () => macConnected(owner) && macPasskeys(owner),
-          relay: (req, ms) => passkeyOnMac(owner, req, ms),
-          say: (text) => p.view.notify(text),
-          onLog: (l) => console.log(`[browser ${name}] ${l}`),
-          persona: personaOf,
-        });
-    // With the passkey relay the persona rides on its pages (one watcher that is known to reach every tab); else its own.
-    const persona = passkeys ? null : new UaPersona(personaOf);
-    const checks = new ChallengeWatcher({ profile: name, bin, userAgent: browser.version ? desktopUA(browser.version) : null, sandbox, env: browserEnv(), extraArgs: () => browserNetworkArgs(),
-      persona: personaOf,
-      toCareful: async (site, target) => {
-        // A task's tab gets the blocked-site card instead (siteblock.ts): the person tries the residential IP or keeps it.
-        if (target && tabTask(name, target).task) return false;
-        if (!browserExits().careful || careful.sites().includes(site)) return false;
-        saveSiteRoute(site, 'careful');
-        // The check itself runs on challenges.cloudflare.com: it must use the same IP as the site.
-        if (!careful.sites().includes(CHALLENGE_SITE)) saveSiteRoute(CHALLENGE_SITE, 'careful');
-        careful.cache = null;
-        // The local proxy takes the route at once; the watcher reloads the tab (no browser restart).
-        await applyProxyConfig().catch(() => {});
-        p.view.notify(`${site} showed a Cloudflare check: it now goes through careful mode (the tab reloads through it).`);
-        return true;
-      },
-    });
-    const pacer = new Pacer();
-    const realInput = windowed && process.env.TASKDESK_BROWSER_REALINPUT !== '0' && hasXdotool() ? new RealInput(() => display ?? browser.hostDisplay, () => browser.mux) : null;
-    browser.onStart((m) => {
-      p.view.reset();
-      // Clicks as real X11 input on the window's screen (bot checks reject DevTools clicks). TASKDESK_BROWSER_REALINPUT=0 turns it off.
-      if (realInput) m.realInput = realInput.handle;
-      // Careful mode (careful.ts): agents act like a person on the careful sites (the "careful" exit, browsernet.ts).
-      m.pace = (target, method, params) => {
-        // An agent opens a site that bans or blocks servers while there is no residential IP: one hint card per task.
-        if (method === 'Page.navigate' && typeof params.url === 'string') hardSiteSeen(name, target, params.url);
-        if (!pacedMethod(method)) return 0;
-        const url = method === 'Page.navigate' && typeof params.url === 'string' ? params.url : p.view.urlOf(target);
-        const site = siteOfUrl(url, careful.sites());
-        return site ? pacer.delay(site, method, params) : 0;
-      };
-      // The tabs open before a restart come back (browsertabs.ts).
-      void m
-        .caller()
-        .then(({ cdp }) =>
-          keepTabs({
-            cdp,
-            file: path.join(BROWSER_DIR, `open-tabs-${name}.json`),
-            taskOf: (id) => ({ ...tabTask(name, id), active: tabActivity(name).get(id) }),
-            claim: (id, k) => {
-              restoreTabTask(name, id, k.task, k.at);
-              if (k.active) tabActivity(name).touch(id, k.active);
-            },
-            frozen: () => shuttingDown,
-            ignore: (url) => url === NEW_TAB_URL,
-            onLog: (l) => console.log(`[browser ${name}] ${l}`),
-          }),
-        )
-        .catch((e) => console.error(`[browser ${name}] keeping tabs: ${(e as Error).message}`));
-      // Tabs nobody needs any more close by themselves (browsertabs.ts): a done task's at once, unused ones after 1 to 24 h by what their task does, the oldest idle ones over the cap.
-      sweepers.delete(name);
-      // A new Chrome: the tabs of the one before are gone without a close event, so their trail goes too.
-      trails.set(name, new SiteTrail());
-      void m
-        .caller()
-        .then(({ cdp }) =>
-          watchTabs({
-            cdp,
-            activity: tabActivity(name),
-            taskOf: (id) => tabTask(name, id).task,
-            // A tab a task's page opened (a sign-in popup) belongs to that task; one opened without an opener while
-            // a task's agent is in a browser call (a target=_blank click) belongs to that task.
-            onOpened: (id, opener) => {
-              if (tabTask(name, id).task) return;
-              const task = opener ? openerTask(id, (x) => (x === id ? opener : undefined), (x) => tabTask(name, x).task) : (callingTask.get(name) ?? undefined);
-              if (task) claimTab(name, id, task);
-            },
-            onUrl: (id, url) => siteTrail(name).visit(id, url, sensitiveSites()),
-            onClosed: (id) => siteTrail(name).close(id),
-            onBlanked: (id) => releaseTab(name, id),
-            taskDone,
-            taskKind,
-            max: maxTabs(),
-            // The watched tab, and the tab a running agent call uses.
-            keep: () => {
-              const touched = callingTask.get(name) ? lastTouched.get(name) : undefined;
-              return touched ? [...p.view.inUse(), touched] : p.view.inUse();
-            },
-            onLog: (l) => console.log(`[browser ${name}] ${l}`),
-          }),
-        )
-        .then(({ sweep }) => {
-          if (browser.mux !== m) return;
-          sweepers.set(name, sweep);
-          sweepAllSoon(60_000);
-        })
-        .catch((e) => console.error(`[browser ${name}] watching tabs: ${(e as Error).message}`));
-      void m
-        .caller()
-        .then(({ cdp }) =>
-          watchDownloads({
-            cdp,
-            dir: path.join(BROWSER_DIR, 'downloads', name),
-            taskOf: (id) => tabTask(name, id).task ?? callingTask.get(name) ?? undefined,
-            onChange: (list, busyFrames) => {
-              downloading.set(name, busyFrames);
-              p.view.setDownloads(list);
-            },
-          }),
-        )
-        .catch((e) => console.error(`[browser ${name}] downloads: ${(e as Error).message}`));
-      // Idle tabs are frozen (tabfreeze.ts): no CPU for pages nobody uses; any message for one makes it active first.
-      freezers.get(name)?.stop();
-      freezers.delete(name);
-      const idle = freezeIdleMs();
-      if (idle > 0) {
-        const freezer = new TabFreezer({ mux: m, idleMs: idle, keep: () => freezeKeep(name, p.view), busyFrames: () => downloading.get(name) ?? [], onLog: (l) => console.log(`[browser ${name}] ${l}`) });
-        freezers.set(name, freezer);
-        void freezer.start().catch((e) => console.error(`[browser ${name}] freezing idle tabs: ${(e as Error).message}`));
-      }
-      // Sensitive sites (sensitive.ts): wiped once after Chrome is up, after its tabs came back (browsertabs.ts).
-      setTimeout(() => {
-        if (browser.mux === m) void wipeSensitive(name, 'start');
-      }, START_WIPE_DELAY_MS).unref();
-      void checks.watch(m).catch((e) => console.error(`[browser ${name}] Cloudflare watch: ${(e as Error).message}`));
-      void watchBlocks(name, m).catch((e) => console.error(`[browser ${name}] block watch: ${(e as Error).message}`));
-      if (persona) void persona.watch(m).catch((e) => console.error(`[browser ${name}] persona: ${(e as Error).message}`));
-      if (passkeys) void passkeys.watch(m).catch((e) => console.error(`[browser ${name}] passkeys: ${(e as Error).message}`));
-    });
-    p.endpoint = await startEndpoint(name, () => browser.mux, BROWSER_DIR, name === names[0] ? MAC_SOCKET : null, isMultiplayer() ? name : null);
-    writeMcpConfig(p, name === names[0]);
-    void browser.start().then((m) => console.log(m ? `[browser ${name}] Chrome ${browser.version ?? '?'} up (${path.basename(bin)}, sandbox ${sandbox ? 'on' : 'off'}, ${host ? `browser host, ${windowed ? 'window' : 'headless'}${browser.adopted ? ', kept from before' : ''}` : display ? `window on ${display}` : 'headless'})` : `[browser ${name}] did not start: ${browser.error}`));
-  }
+  browserRun = { bin, sandbox, host };
+  onPeopleReloaded(() => {
+    void startProfiles().catch((e) => console.error(`[browser] ${(e as Error).message}`));
+  });
+  await startProfiles();
   // Sensitive sites: profiles on disk whose Chrome does not run here (e.g. "default" after the move to multiplayer)
   // are wiped once on disk; running ones are checked every few minutes (wiped after 30 minutes without a tab).
   try {
