@@ -879,7 +879,7 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
             }
         }
         if (s.line == null && linked && others.isNotEmpty()) ShareLine(call, s.number, others, offline)
-        if (s.line == null && (linked || s.allow.isNotEmpty())) {
+        if (s.line != null || linked || s.allow.isNotEmpty()) {
             Head(tr("Who may write to the assistant"))
             s.allow.forEach { n ->
                 LabeledRow("+$n", mono = true) { TextButton(onClick = { saveAllow(s.allow - n) }, enabled = !busy && !offline) { Text(tr("Remove")) } }

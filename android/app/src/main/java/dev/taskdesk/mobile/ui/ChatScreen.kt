@@ -406,18 +406,24 @@ fun ChatScreen(
         takeDraft = { if (cardTarget == null) "" else draft.trim().also { if (it.isNotEmpty()) draft = "" } },
         restoreDraft = { text -> if (text.isNotEmpty()) draft = if (draft.isBlank()) text else "$text\n$draft" },
     )
-    // The target goes with its stack: another card at the end of the chat (or none) takes it away.
+    // The target goes with its card (a stack, a question card): another card at the end of the chat (or none) takes it away.
     LaunchedEffect(dockCard?.id, dockCard?.kind) {
         val t = cardTarget ?: return@LaunchedEffect
-        if (dockCard == null || dockCard.kind != "stack" || !t.card.startsWith(dockCard.id + ":")) cardTarget = null
+        if (dockCard == null || !t.card.startsWith(dockCard.id + ":")) cardTarget = null
     }
     var menuByKey by remember { mutableStateOf(false) }
     LaunchedEffect(keyLater) { if (keyLater > 0 && taskId != null && !archived) { menuByKey = true; menu = true } }
     LaunchedEffect(keyPick) {
         val i = (keyPick ?: return@LaunchedEffect).second - 1
         dock.ask?.let { a ->
+            // The order on the card (Cards.kt AskCard): the commands, the passkey page, then the options.
+            val cmds = a.commands.orEmpty()
+            if (i < cmds.size) { if (cmds[i].secret != true && cmds[i].where != "mac") cards.run(a, i); return@LaunchedEffect }
+            val ap = a.approval
+            if (ap != null && i == cmds.size) { if (!ap.gone()) cards.openApproval(a); return@LaunchedEffect }
             val opts = a.options.orEmpty()
-            opts.indices.filter { !opts[it].isRemind }.getOrNull(i)?.let { cards.pick(a, listOf(it)) }
+            val k = i - cmds.size - (if (ap != null) 1 else 0)
+            if (!dev.taskdesk.mobile.MultiAsk.paged(a)) opts.indices.filter { !opts[it].isRemind }.getOrNull(k)?.let { cards.pick(a, listOf(it)) }
             return@LaunchedEffect
         }
         dock.proposal?.let { pr -> if (i in pr.options.orEmpty().indices) cards.pick(pr, listOf(i)); return@LaunchedEffect }
@@ -583,6 +589,8 @@ fun ChatScreen(
             { url -> if (PreviewTap.of(url, taskPages) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) },
             cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo, cards.stackAsk, cards.stackFlush, cards.stackClose, cards.tick, cards.openApproval,
             cards.stackToast,
+            pickNote = { c, i, note -> dev.taskdesk.mobile.KeyHints.tapped(ctx, "option"); cards.pickNote(c, i, note) },
+            skip = cards.skip,
         )
     }
     val total = shown.size + (if (dockCard != null) 1 else 0) + (if (archiveUnder != null && !archiveInline) 1 else 0)
@@ -1001,7 +1009,7 @@ fun ChatScreen(
                                     else -> OpenAskCard(c, openCards, if (canRun) { index ->
                                         val cmd = c.commands.orEmpty()[index]
                                         terminal = mapOf("kind" to "secret", "askId" to c.id, "index" to index, "command" to cmd.command)
-                                    } else null)
+                                    } else null, composerLink, events.filter { it.kind == "command" && it.askId == c.id })
                                 }
                             }
                         }

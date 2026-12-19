@@ -155,6 +155,25 @@ the rules, `server/cardqaflow.ts` the effects; tests `server/cardqa.test.ts`).
   pictures stand side by side where there is room. The agents are told that a UI change goes up with a before and an
   after screenshot taken on a test instance (`agentAppend`), and adding media later never voids a decision.
 
+## One look for every card
+
+Every card that asks the person something has the decision stack's look (web `web/DecisionLook.tsx`,
+`web/css/decision-look.css`; iPhone `Dock.swift`, Android `Cards.kt`): the person learns one card, not eight.
+
+- An optional **tag** above the question says what kind of card it is: "Approval" (a passkey card), "Sign-in" (a card
+  with `browser`), "Dreamshift suggests" / "Dreamshift warns" / "Handover from …" (proposals), "Suggested chat" (a split).
+- The question, its context, media and links, then **one list of rows**: the card's commands (each a row with the
+  command small under its label; the row runs it, a copy button beside it), the passkey page ("Approve with passkey"),
+  the server browser, then the options. Keys 1–9 count in that order; the first row is the recommendation (dark).
+- **No text field in a card.** "?" on an option and **Question or instructions** (⌘I) point the chat's reply box at the
+  card (`web/cardtarget.ts`, the chip above the reply box). ↵ sends the text there: a question on an option goes to
+  the explain route and the answer shows under it; Question or instructions answers the card with the text (a question
+  leaves it open, `sideQuestion`). A pick while text waits for the card takes it as its note.
+- The **centred foot**: Question or instructions (⌘I; "Write your answer" on a card that only wants text) and **Skip**
+  (S: the card is answered with "(skipped)"). A next-step offer has no Skip (Not now is its second option); a card with
+  several questions has the stack's foot (Skip, Next / Submit, ← a tile per question →, "Question 2 of 3").
+- Proposals have no foot (Dreamshift asks, not the agent): every choice is a row, no ⋯ menu.
+
 ## 1. The dock
 
 On the iPhone, the one place in a chat that needs the person: pinned between the chat and the reply box (on the web the open card is the last thing in the chat instead, see above). It shows, in this order:
@@ -183,20 +202,20 @@ On the iPhone, the one place in a chat that needs the person: pinned between the
 - **Option + note** (off: a pick never takes the reply box's text; it stays until it is sent or deleted. The server still reads `note`): when the reply box had text, the options read "EU + note"; a click sends `{ text: reply, note }`
   and empties the box. Without text a click sends the reply alone.
 - `multi: true`: checkboxes next to the options and "Send N" (⇧1–9, ⇧↵ on the web), as before.
-- **Explain**: a "?" next to every option and next step (web: shows on hover or focus, always on touch screens; also ⌥1–9; iPhone: always visible, also long-press).
+- **Explain**: a "?" next to every option and next step (web: shows on hover or focus, always on touch screens; also ⌥1–9; iPhone: always visible, also long-press). On a question card it points the reply box at the option (see "One look for every card"); the done card still opens its own field until it gets the same look.
 - **No text field inside the card.** A card with `input` (or without options) puts the reply box into answer mode: its
   placeholder becomes the card's placeholder (else "Your answer…"), the web opens and focuses the reply box.
 - Remind options: one row of small bell chips under the options ("🔔 Fri 9:35"), not big buttons.
-- Commands, the server-browser button, links and media stay on the card, compact. Commands run from both clients
+- Commands and the server browser are rows of the card's list (see "One look for every card"); links and media stay on the card, compact. Commands run from both clients
   (`card-command`); secret commands only on the web (they need the terminal).
-- **Several questions** (`more` on ask_user, web/multiask.ts; iPhone `MultiAsk.swift`, Android `MultiAsk.kt`, the same cases in web/multiask.cases.json): one page per question with "‹ 1 of 3 ›"
-  in a grey head, radio buttons (or tick boxes with `multi`), Other with a text field, Skip, and Next / Submit (⌘↵).
-  Number keys pick on the shown page. Nothing goes out before Submit; then one message lists each question with its
-  answer ("(skipped)" for a skipped one). The orchestrator never answers such a card. Its notification has no one-tap answer. The phone apps show the same pages (Other with its text field, Skip,
-  Next / Submit), without the keys.
-- **Next-step box** (`offer` on ask_user; web for now): one optional follow-up as a small box like Claude's: the
-  recap (`context`, muted), the question, the action as the primary button (⌘↵, 1) and "Not now" (2, and the ×),
-  which Dreamshift adds and which tells the agent no. The orchestrator never answers it. Phones show it as a normal card.
+- **Several questions** (`more` on ask_user, web/multiask.ts; iPhone `MultiAsk.swift`, Android `MultiAsk.kt`, the same cases in web/multiask.cases.json): one question at a time, radio buttons (or tick boxes with `multi`) and Other, then the decision stack's
+  foot: Skip (S), Next / Submit (⌘↵), ← a tile per question → (← and → move too) and "Question 2 of 3". Other's text
+  is typed in the reply box ("Your answer · …" chip); ↵ there takes it and moves on. Number keys pick on the shown question. Nothing goes out before Submit; then one message lists each question with its
+  answer ("(skipped)" for a skipped one). The orchestrator never answers such a card. Its notification has no one-tap answer. The phone apps show the same (Other through the reply box, Skip,
+  Next / Submit, the tiles), without the keys.
+- **Next-step offer** (`offer` on ask_user): one optional follow-up as a normal question card: the recap (`context`),
+  the question, the action as the first option (⌘↵, 1) and "Not now" (2), which Dreamshift adds and which tells the
+  agent no. No Skip. The orchestrator never answers it.
 
 ### Cards that close by themselves (sign-ins)
 
@@ -233,8 +252,8 @@ A card with `approval` ({url, label, check, expires | minutes}, ask_user; `serve
 another site: a production guard, a release OK, a shell window. The passkey belongs to that page's origin, so Dreamshift
 cannot sign itself; the page opens in a window of its own on the device the person uses.
 
-- Head "Needs your passkey" with a lock. A box: "<label> waits for your passkey", one button **Approve with passkey**
-  (web: number key 1 after the commands) and the page's host. The card also gets an option **Approved** (not drawn as
+- The tag "Approval" with a lock. The first row **Approve with passkey · <label>** (number key 1 after the commands)
+  with the page's host, how long the request is valid and whether the card closes by itself under it. The card also gets an option **Approved** (not drawn as
   the recommendation): the fallback when there is no `check` or it is slow.
 - Where the page opens: web in a browser: a popup window (`web/approval.ts`); desktop app: a small Chrome app window
   (`electron/approval.cjs`: Electron has no iCloud Keychain passkeys for other sites, Chrome has; Apple's sign-in sheet,
@@ -277,10 +296,11 @@ cannot sign itself; the page opens in a window of its own on the device the pers
 
 ### Dreamshift suggests (proposals)
 
-A compact card in the dock: icon, "Dreamshift suggests", the question (up to 3 lines), for a bug offer the first line of
-its context (2 lines), then the buttons: the first option as the main button, the last one (Not now, Keep separate,
-Stay here) quiet on the right, options marked `more` in a ⋯ menu (`proposalButtons` in `web/dock.ts`). Every option keeps
-its key 1–9 on the web, also the ones in the menu. No Explain, no note. After a choice the client shows what happened ("Split into its own chat", "Merged").
+A card in the one look: the tag with the kind's icon ("Dreamshift suggests", "Dreamshift warns", "Handover from …"),
+the question, for a bug offer, a handover or a warning the first paragraph of its context (Server Security's choices: all
+of it), then every option as a row in its key order (`proposalButtons` in `web/dock.ts`), the first one dark. A
+suggested chat (split) shows its title as the question, the start of the brief (Show the whole brief and why, Copy the
+brief) and the rows Start chat (1) and Do it here (2). No Explain, no note. After a choice the client shows what happened ("Split into its own chat", "Merged").
 
 A Bot takeover offer (proposal kind `takeover`, `server/handover.ts` `syncOfferCard`) is such a card in the Bot's chat
 with **Take it over** / **No**, shown only to the person the Bot is offered to (`proposalShown` in `web/takeover.ts`,
@@ -382,7 +402,8 @@ A chat that waits for a usage limit, an expired Claude login, a failed turn or a
 with `limitLogin`, `limitFailed` or `limitRemoved`) shows one row at the end of the chat, on the web and in the phone
 apps: "The Claude account hit its usage limit. Switch the account and the chat goes on." with **Switch account**, or
 "The Claude login expired. Sign in again (or switch the account), then reply to go on." with **Sign in again**. After a
-failed turn it says "{provider} could not finish the turn. Dreamshift goes on when another subscription has room." and
+failed turn that moves a chat on (a sign-in or quota failure, or an outage still there after its retries on the same
+provider; `failurePolicy` in `server/turnfailure.ts`) with no other subscription ready yet it says "{provider} could not finish the turn. Dreamshift goes on when another subscription has room." and
 the chat list row shows "!" and "Turn failed"; for a removed provider (only when no close replacement is ready: `replaceRemoved` in `runner.ts` first moves the chat to another provider of the same kind, then of the same engine where Dreamshift may switch by itself, keeping model and effort) "{provider} was removed. Pick another model to go
 on." and the row keeps the gauge with "No model". The web opens ⇧A; the phone apps open their account list: "Use this account" puts it first
 (`POST /api/accounts/switch`), "Sign in again" on a rejected login starts Dreamshift's automatic re-login

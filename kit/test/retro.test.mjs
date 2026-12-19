@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { extract as extractEpisodes } from '../retro/extract.mjs'
 
 const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'retro')
 const T0 = Date.parse('2026-11-20T10:00:00Z')
@@ -55,6 +56,26 @@ test('extract: one episode per interruption, only the person\'s tasks', () => {
   assert.equal(eps[1].done, 'Merged.')
   assert.ok(!JSON.stringify(eps).includes('alice'))
   assert.equal(m.asks, 2); assert.equal(m.dones, 1); assert.equal(m.restarts, 1); assert.equal(m.corrections, 1)
+})
+
+test('extract: long replies keep requests before and after pasted context', () => {
+  const paste = 'x'.repeat(700)
+  const events = [
+    { kind: 'user', text: 'Fix the build' },
+    { kind: 'ask', question: 'Which error?' },
+    { kind: 'user', text: paste + '\nFix the last error' },
+    { kind: 'done', summary: 'Fixed' },
+    { kind: 'user', text: 'Try again\n' + paste },
+    { kind: 'user', text: 'a'.repeat(99) + '😀' + paste + '😀' + 'b'.repeat(496) },
+    { kind: 'user', text: '  ' + 'c'.repeat(598) + '\n\t d ' },
+  ].map((e, i) => ({ ...e, at: at(i) }))
+  const { episodes } = extractEpisodes({ tasks: [{ id: 'a' }], eventsOf: () => events, since: T0, until: at(10) })
+  assert.deepEqual(episodes.map((e) => e.type), ['ask', 'after-done', 'interjection', 'interjection'])
+  assert.equal(episodes[0].reply.length, 600)
+  assert.ok(episodes[0].reply.endsWith(' Fix the last error'))
+  assert.ok(episodes[1].reply.startsWith('Try again '))
+  assert.equal(episodes[2].reply, 'a'.repeat(99) + ' … ' + 'b'.repeat(496))
+  assert.equal(episodes[3].reply, 'c'.repeat(598) + ' d')
 })
 
 test('extract: a copied events folder adds events once (dedupe by id)', () => {

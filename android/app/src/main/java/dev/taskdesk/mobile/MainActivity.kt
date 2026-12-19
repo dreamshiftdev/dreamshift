@@ -1021,6 +1021,14 @@ class MainActivity : ComponentActivity() {
                 dev.taskdesk.mobile.ui.SettingsNav.page = "residential-ip"
             }
         },
+        pickNote = { card, indices, note ->
+            store.pick(card, indices, note) {
+                store.open(null)
+                store.setTab(Store.Tab.SETTINGS)
+                dev.taskdesk.mobile.ui.SettingsNav.page = "residential-ip"
+            }
+        },
+        skip = { card, note -> store.skipCard(card, note) },
         openApproval = { card -> openApproval(id, card) },
         explain = { cardId, i, text -> store.explain(cardId, i, text) },
         remindOption = { card, i -> store.remindFrom(id, mapOf("askId" to card.id, "option" to i)) },

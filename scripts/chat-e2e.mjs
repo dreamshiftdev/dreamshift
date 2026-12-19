@@ -263,10 +263,11 @@ async function uiExplain(page, index, text) {
     return true;
   }, index);
   if (!ok) throw new Error(`explain button #${index} not found`);
-  await waitUntil(() => page.eval(() => !!document.querySelector('.card-ask-field')), 'inline card question field');
-  await setTextarea(page, '.card-ask-field', text);
+  // The question is typed in the chat's reply box (cardtarget.ts): the chip shows above it, ↵ sends it to the card.
+  await waitUntil(() => page.eval(() => !!document.querySelector('.msg-quote.card-target')), 'reply box pointed at the option');
+  await setTextarea(page, '.composer textarea', text);
   await sleep(100);
-  await page.eval(() => document.querySelector('.card-ask-bar button').click());
+  await page.eval(() => document.querySelector('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
 }
 
 async function uiClickNext(page, index) {
@@ -319,13 +320,11 @@ async function uiFillFields(page, values, shotFile) {
 }
 
 async function uiRunCommand(page, index, taskId, askId, shotFile) {
-  await waitUntil(() => page.eval((idx) => document.querySelectorAll('.dock-card.ask .dock-cmd').length > idx, index), 'card command row');
+  await waitUntil(() => page.eval((idx) => document.querySelectorAll('.dock-card.ask .dock-opt-wrap.cmd').length > idx, index), 'card command row');
   if (shotFile) await page.screenshot(shotFile);
   const ok = await page.eval((idx) => {
-    const row = document.querySelectorAll('.dock-card.ask .dock-cmd')[idx];
-    if (!row) return false;
-    const btns = [...row.querySelectorAll('button')];
-    const runBtn = btns.find((b) => /\b(run|again)\b/i.test(b.textContent ?? '')) ?? btns[btns.length - 1];
+    // A command is a row like an option: the row runs it (the copy button sits beside it).
+    const runBtn = document.querySelectorAll('.dock-card.ask .dock-opt-wrap.cmd > .dock-opt')[idx];
     if (!runBtn || runBtn.disabled) return false;
     runBtn.click();
     return true;

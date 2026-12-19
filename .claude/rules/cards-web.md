@@ -3,6 +3,8 @@ paths:
   - "web/dock.ts"
   - "web/dock.test.ts"
   - "web/Dock.tsx"
+  - "web/DecisionLook.tsx"
+  - "web/css/decision-look.css"
   - "web/cardfold.cases.json"
   - "web/inbox.ts"
   - "web/md.tsx"
@@ -16,7 +18,9 @@ The folded line of the open card (`foldLineText` in `web/dock.ts`, Android `Card
 
 Links to a Dreamshift page (`#/settings/voice`, `#/todos`; `appPage` in `web/links.ts`, tested) open here in the app, in a card's link chips (`LinkChips` in `Chat.tsx`) and in Markdown text alike (cards, messages: the `md.tsx` hook gives every other link `target=_blank`; with it a `#/` link went to a new window, which the desktop app hands to the system browser on 127.0.0.1, #1352). The phone apps do not map these web addresses to their own screens.
 
-Questions on a card (docs/cards.md "Questions on a card"): "?" next to an option or a next step opens the field of `web/CardQA.tsx` (`AskField`; ⌥1–9 too), the question goes out with `api.explain(…, text)` and the card keeps its buttons and stays open; `QuestionThread` shows each option's questions and the agent's answers (`qa` on the event), both while open and inside expanded past `AskCard`/`DoneCard` views on web, iOS and Android. The chat leaves out messages with `cardQ`. On a stack card the "?" and "Question or instructions" (⌘I / Ctrl+I) open no field: they point the reply box at the card (`web/cardtarget.ts`), ↵ sends with `api.stackAsk`, a pick takes the text as `note` on `api.stackPick` (.claude/rules/decision-stack.md); captioned `media` show side by side (`MediaList` `captions`).
+One look (docs/cards.md "One look for every card"): `DockAsk`, `DockPages`, `DockSplit` and `DockProposal` in `web/Dock.tsx` draw every asking card like a stack card with `web/DecisionLook.tsx` (`CardTag`, `CardFoot`, `useCardLetters` for ⌘I and S): one list of `.dock-opt` rows (commands with the command small under the label and a copy button, the passkey row, the server-browser row, the options), the centred foot (Question or instructions ⌘I, Skip S), several questions with the stack's tiles (← →) and Other through the reply box. The next-step offer is a plain `DockAsk` (no Skip); proposals have every choice as a row and no foot. The chat e2e finds a command row as `.dock-opt-wrap.cmd` and a question on an option through the reply box's `.card-target` chip.
+
+Questions on a card (docs/cards.md "Questions on a card"): "?" next to an option of a question card points the reply box at it (`setCardTarget`, "Question on option n · label"); ↵ sends with `api.explain(…, text)` and the card keeps its buttons and stays open. On a done card's next step "?" still opens the field of `web/CardQA.tsx` (`AskField`; ⌥1–9 too); `QuestionThread` shows each option's questions and the agent's answers (`qa` on the event), both while open and inside expanded past `AskCard`/`DoneCard` views on web, iOS and Android. The chat leaves out messages with `cardQ`. On a stack card the "?" and "Question or instructions" (⌘I / Ctrl+I) open no field: they point the reply box at the card (`web/cardtarget.ts`), ↵ sends with `api.stackAsk`, a pick takes the text as `note` on `api.stackPick` (.claude/rules/decision-stack.md); captioned `media` show side by side (`MediaList` `captions`).
 
 Replaced `ask_user` cards are never hidden (`server/tools.ts`, `server/store.ts`): they stay folded in the chat with "Replaced by a newer card.". In `web/Chat.tsx`, only the card currently shown in the dock (`dock.asks[0]` or `dock.proposal`, or the active stack) is suppressed in the stream so other open cards remain visible.
 

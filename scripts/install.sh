@@ -362,7 +362,7 @@ HAS_GO=0
 # The app's version is Dreamshift's own (package.json), like the Windows and Linux builds; part of the stamp, so a release
 # rebuilds the app once and it never shows an old number.
 APP_VERSION="$(node -p "require('./package.json').version")"
-APP_STAMP="recipe 5 | v$APP_VERSION | ${SIGN_ID:-adhoc} | go $HAS_GO | $(cat "${APP_FILES[@]}" "${MESH_FILES[@]}" native/fnkey.swift native/allowpanel.swift assets/Taskdesk.icns assets/Taskdesk.png assets/Dreamshift.png node_modules/electron/package.json | shasum | cut -c1-40)"
+APP_STAMP="recipe 6 | v$APP_VERSION | ${SIGN_ID:-adhoc} | go $HAS_GO | $(cat "${APP_FILES[@]}" "${MESH_FILES[@]}" native/fnkey.swift native/allowpanel.swift assets/Taskdesk.icns assets/Taskdesk.png assets/Dreamshift.png node_modules/electron/package.json | shasum | cut -c1-40)"
 STAMP_FILE="$APP/Contents/Resources/app/.build"
 if [ -d "$APP" ] && [ "${FORCE_APP:-0}" != 1 ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$APP_STAMP" ]; then
   ok "App: unchanged, stays open ($APP)"
@@ -394,8 +394,15 @@ else
   mkdir -p "$STAGE/Contents/Resources/assets"
   cp assets/Taskdesk.png assets/Dreamshift.png "$STAGE/Contents/Resources/assets/"
   P="$STAGE/Contents/Info.plist"
-  /usr/libexec/PlistBuddy -c "Set :CFBundleName Dreamshift" -c "Set :CFBundleDisplayName Dreamshift" -c "Set :CFBundleIdentifier dev.taskdesk.app" \
+  # Shown as Dreamshift the way the release build does it (scripts/desktop-mac.mjs, infoPlistEdits, #5346): the
+  # unlocalized CFBundleName and CFBundleDisplayName stay Taskdesk, the file's name (Taskdesk.app); any other value
+  # makes Finder take the app for one the person renamed and show "Taskdesk". The name a person reads comes from each
+  # .lproj's InfoPlist.strings (localizedNames), which LSHasLocalizedDisplayName makes Finder, the Dock and the menu use.
+  /usr/libexec/PlistBuddy -c "Set :CFBundleName Taskdesk" -c "Set :CFBundleDisplayName Taskdesk" -c "Set :CFBundleIdentifier dev.taskdesk.app" \
     -c "Set :CFBundleShortVersionString $APP_VERSION" -c "Set :CFBundleVersion $APP_VERSION" "$P"
+  /usr/libexec/PlistBuddy -c "Add :LSHasLocalizedDisplayName bool true" "$P" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :LSHasLocalizedDisplayName true" "$P"
+  NAMES="$(node --input-type=module -e 'import { localizedNames } from "./scripts/desktop-mac.mjs"; process.stdout.write(localizedNames())')"
+  for L in "$STAGE"/Contents/Resources/*.lproj; do [ -d "$L" ] && printf '%s\n' "$NAMES" > "$L/InfoPlist.strings"; done
   # taskdesk:// links (invite links from Settings › Environments › Add) open with this app (main.cjs, open-url),
   # and dreamshift:// ones, the product's new name (electron/deeplink.cjs).
   /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" -c "Add :CFBundleURLTypes:0 dict" -c "Add :CFBundleURLTypes:0:CFBundleURLName string Dreamshift" \

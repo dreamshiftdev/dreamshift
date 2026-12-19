@@ -39,7 +39,7 @@ const CACHE_TTL = 24 * 3600_000;
 const IDLE_MS = 15 * 60_000;
 const CALL_TIMEOUT = 30 * 60_000;
 
-type Cfg = McpServerConfig & { person?: string | null; command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string>; headersHelper?: string; type?: string; /** type 'mac': the computer's platform when it is not a Mac (cua_pc). */ computer?: string };
+type Cfg = McpServerConfig & { person?: string | null; command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string>; headersHelper?: string; /** Headers from a helper that ran elsewhere (a person's kit): checked, sent as they are, never expanded. */ fixedHeaders?: Record<string, string>; /** A person's connector on a shared server: no ${VAR} is filled from this service's environment. */ noExpand?: boolean; type?: string; /** type 'mac': the computer's platform when it is not a Mac (cua_pc). */ computer?: string };
 type Cached = { at: number; init?: { capabilities: unknown; serverInfo: unknown; instructions?: string }; lists: Record<string, unknown> };
 
 /** Legacy monolithic cache files larger than this are parsed and pruned off the main thread so startup stays responsive. */
@@ -218,8 +218,50 @@ function saveCache() {
   }, 5_000).unref();
 }
 
-/** ${VAR} and ${VAR:-default} from this Mac's environment, as Claude Code expands them in MCP configs. */
-const expand = (s: string) => s.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (_, k: string, d?: string) => process.env[k] ?? d ?? '');
+/**
+ * ${VAR} and ${VAR:-default} in a connector's config, as Claude Code expands them in MCP configs. Only from the
+ * environment sessions get (cleanEnv): the service's own secrets (TASKDESK_SECRET_*, TASKDESK_ACCOUNT_*, CLAUDE_CODE_*,
+ * the sockets) are never filled in. `env` null (a person's connector on a shared server): nothing from the service at
+ * all, only the default (GHSA-hxfr-74cj-rc9j).
+ */
+export function expandVars(s: string, env: Record<string, string> | null): string {
+  return s.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (_, k: string, d?: string) => (env && Object.hasOwn(env, k) ? env[k] : undefined) ?? d ?? '');
+}
+
+/** A header name (RFC 9110 token) and the names a connector must not set: they belong to the connection itself. */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,256}$/;
+const HEADER_RESERVED = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'upgrade', 'keep-alive', 'te', 'trailer', 'proxy-authorization', 'proxy-connection']);
+
+/**
+ * The headers a helper printed (a JSON object of strings), checked before they are sent: a name must be a header
+ * token and not one of the connection's own, a value a string of at most 16 KiB without CR, LF or NUL; at most 64.
+ * Anything else ends the connector with an error, so nothing a helper prints can change where or how it connects.
+ */
+export function checkHelperHeaders(name: string, raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`${name}: its headers helper did not print a JSON object`);
+  const out: Record<string, string> = Object.create(null) as Record<string, string>;
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (entries.length > 64) throw new Error(`${name}: its headers helper printed too many headers`);
+  const names = new Set<string>();
+  for (const [k, v] of entries) {
+    const low = k.toLowerCase();
+    if (!HEADER_NAME.test(k) || HEADER_RESERVED.has(low) || low === '__proto__' || names.has(low)) throw new Error(`${name}: its headers helper printed a header that is not allowed (${JSON.stringify(k.slice(0, 64))})`);
+    names.add(low);
+    if (typeof v !== 'string' || v.length > 16_384 || /[\r\n\0]/.test(v)) throw new Error(`${name}: its headers helper printed a bad value for ${k}`);
+    out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * A person's connector on a shared server, for an engine that is not Claude Code (runner.ts engineServers): the headers
+ * their kit printed (run as them) are checked and sent as they are, and nothing in the config is expanded with this
+ * service's environment, which holds the server's own keys (GHSA-hxfr-74cj-rc9j).
+ */
+export function personConnectorCfg(name: string, cfg: object, kitHeaders?: unknown): McpServerConfig {
+  const { headersHelper: _, ...rest } = cfg as Cfg;
+  return { ...rest, noExpand: true, ...(kitHeaders === undefined ? {} : { fixedHeaders: checkHelperHeaders(name, kitHeaders) }) } as unknown as McpServerConfig;
+}
 
 /** Headers from a headersHelper command (prints a JSON object). */
 function helperHeaders(name: string, cfg: Cfg): Promise<Record<string, string>> {
@@ -227,10 +269,16 @@ function helperHeaders(name: string, cfg: Cfg): Promise<Record<string, string>> 
   return new Promise((resolve, reject) => {
     execFile('/bin/sh', ['-c', cfg.headersHelper!], { env: cleanEnv({ CLAUDE_CODE_MCP_SERVER_NAME: name, CLAUDE_CODE_MCP_SERVER_URL: cfg.url ?? '' }), timeout: 30_000 }, (e, out) => {
       if (e) return reject(new Error(`${name}: its headers helper failed (${e.message.split('\n')[0]})`));
+      let parsed: unknown;
       try {
-        resolve(JSON.parse(String(out)) as Record<string, string>);
+        parsed = JSON.parse(String(out));
       } catch {
-        reject(new Error(`${name}: its headers helper did not print JSON`));
+        return reject(new Error(`${name}: its headers helper did not print JSON`));
+      }
+      try {
+        resolve(checkHelperHeaders(name, parsed));
+      } catch (err) {
+        reject(err as Error);
       }
     });
   });
@@ -373,14 +421,18 @@ async function openTransport(name: string, cfg: Cfg, cwd: string): Promise<Trans
   if (type === 'stdio') {
     if (!cfg.command) throw new Error(`${name}: no command`);
     const env: Record<string, string> = cleanEnv();
+    const from = cfg.noExpand ? null : cleanEnv();
+    const expand = (s: string) => expandVars(s, from);
     for (const [k, v] of Object.entries(cfg.env ?? {})) env[k] = expand(v);
     return new StdioClientTransport({ command: expand(cfg.command), args: (cfg.args ?? []).map(expand), env, cwd, stderr: 'ignore' });
   }
   if (type === 'http' || type === 'sse') {
-    const url = new URL(expand(cfg.url ?? ''));
+    const from = cfg.noExpand ? null : cleanEnv();
+    const url = new URL(expandVars(cfg.url ?? '', from));
     const headers: Record<string, string> = {};
-    for (const [k, v] of Object.entries(cfg.headers ?? {})) headers[k] = expand(v);
-    Object.assign(headers, await helperHeaders(name, cfg));
+    for (const [k, v] of Object.entries(cfg.headers ?? {})) headers[k] = expandVars(v, from);
+    // Helper output goes in after the expansion, as it is: a ${VAR} in it stays text (Claude Code does the same).
+    Object.assign(headers, checkHelperHeaders(name, cfg.fixedHeaders ?? {}), await helperHeaders(name, cfg));
     const hasAuth = Object.keys(headers).some((h) => h.toLowerCase() === 'authorization');
     // Multiplayer: the service's logins belong to nobody; never lend them to a session.
     const authProvider = hasAuth || isMultiplayer() ? undefined : keychainAuth(name, url.toString());
@@ -628,9 +680,9 @@ function kitCacheStamp(name: string, file = path.join(process.env.TASKDESK_KIT_H
 
 /** Config fields that identify a connector's tool catalog without rotating auth header values (OAuth tokens, API keys). */
 function stableCacheCfg(cfg: Cfg): Record<string, unknown> {
-  if (!cfg.headers) return cfg as unknown as Record<string, unknown>;
-  const { headers, ...rest } = cfg;
-  return { ...rest, headerNames: Object.keys(headers).sort() };
+  if (!cfg.headers && !cfg.fixedHeaders) return cfg as unknown as Record<string, unknown>;
+  const { headers, fixedHeaders, ...rest } = cfg;
+  return { ...rest, headerNames: Object.keys({ ...headers, ...fixedHeaders }).sort() };
 }
 
 export function proxyServer(name: string, config: McpServerConfig, cwd = os.homedir(), opts: ProxyOpts = {}): McpSdkServerConfigWithInstance {

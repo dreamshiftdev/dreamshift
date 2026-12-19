@@ -592,7 +592,7 @@ struct StackDockCard: View {
         return ScrollViewReader { proxy in
             ViewThatFits(in: .horizontal) {
                 row
-                ScrollView(.horizontal, showsIndicators: false) { row.padding(.horizontal, 2) }
+                ScrollView(.horizontal, showsIndicators: true) { row.padding(.horizontal, 2).padding(.bottom, 6) }
             }
             .onAppear { if let current { proxy.scrollTo(current, anchor: .center) } }
             .onChange(of: current) { _, id in

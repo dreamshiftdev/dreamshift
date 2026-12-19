@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { until } from './testuntil.ts';
-import { Acp, BRIDGE, Updates, agySupportsSteer, isAcpSteerDeclined, allowPermission, guardedPermission, isReadOnlyPermission, permissionCall, readOnlyPermission, rejectPermission, bridgeServer, parseAgyWarning, parseModels, parseUsage, toolEvent, type AcpPromptResult, type ToolEv } from './antigravity.ts';
+import { Acp, BRIDGE, Updates, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, isReadOnlyPermission, permissionCall, readOnlyPermission, rejectPermission, bridgeServer, parseAgyWarning, parseModels, parseUsage, toolEvent, type AcpPromptResult, type ToolEv } from './antigravity.ts';
 
 test('parseModels reads the id and label lines of agy models', () => {
   const out = 'Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n';
@@ -465,6 +465,34 @@ test('isAcpSteerDeclined separates steer-busy rejections from auth, quota, and p
   assert.equal(isAcpSteerDeclined(new Error('Not logged in: authentication required')), false);
   assert.equal(isAcpSteerDeclined(new Error('RESOURCE_EXHAUSTED: quota exceeded')), false);
   assert.equal(isAcpSteerDeclined(new Error('Antigravity ended (exit 1)')), false);
+});
+
+test("isAcpSteerBusy: agy's refusal while it waits for our answer to a permission or question (agy 1.5.21)", () => {
+  const agy = Object.assign(new Error("Can't add this prompt to session b4cf3710: the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again"), { code: -32603 });
+  assert.equal(isAcpSteerBusy(agy), true);
+  assert.equal(isAcpSteerBusy(new Error('Antigravity ended (exit 1)')), false);
+  assert.equal(isAcpSteerBusy(new Error('RESOURCE_EXHAUSTED: quota exceeded')), false);
+});
+
+test('Acp.answering: counts the agent requests not answered yet; onAnswered after each answer', async () => {
+  const { PassThrough } = await import('node:stream');
+  const { EventEmitter } = await import('node:events');
+  const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: null });
+  const sent: string[] = [];
+  child.stdin.on('data', (d: Buffer) => sent.push(d.toString()));
+  let release = () => {};
+  const acp = new Acp(child, () => {}, () => new Promise((r) => (release = () => r({ outcome: { outcome: 'selected', optionId: 'once' } }))));
+  let answered = 0;
+  acp.onAnswered = () => answered++;
+  child.stdout.write('{"jsonrpc":"2.0","id":900,"method":"session/request_permission","params":{"options":[]}}\n');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(acp.answering, 1);
+  assert.equal(answered, 0);
+  release();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(acp.answering, 0);
+  assert.equal(answered, 1);
+  assert.equal(JSON.parse(sent.at(-1)!).id, 900);
 });
 
 test('Updates tracks active tools and fires onStepBoundary when the last tool finishes', () => {

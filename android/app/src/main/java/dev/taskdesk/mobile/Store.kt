@@ -1643,8 +1643,16 @@ class Store(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { if (call { it.reply(id, text, askId = card.id) }) decided(id, tr("Sent")) }
     }
 
-    /** One option (or several of a `multi` card): their replies as one answer to the card. */
-    fun pick(card: ChatEvent, indices: List<Int>, onResidentialIp: (() -> Unit)? = null) {
+    /** Skip on a question card: the agent goes on without an answer; `note` (the text waiting in the reply box for the
+     *  card) goes along (web Dock.tsx skip). */
+    fun skipCard(card: ChatEvent, note: String? = null) {
+        val id = openTask.value ?: return
+        viewModelScope.launch { if (call { it.reply(id, Cards.SKIPPED, askId = card.id, note = note?.trim()?.takeIf { n -> n.isNotEmpty() }) }) decided(id, tr("Sent")) }
+    }
+
+    /** One option (or several of a `multi` card): their replies as one answer to the card. `note`: the text that waited
+     *  in the reply box for this card goes along (server asks.ts withNote). */
+    fun pick(card: ChatEvent, indices: List<Int>, note: String? = null, onResidentialIp: (() -> Unit)? = null) {
         val id = openTask.value ?: return
         val opts = card.options.orEmpty()
         val replies = indices.filter { it in opts.indices && !opts[it].isRemind }.map { opts[it].replyText }
@@ -1652,7 +1660,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (card.proposal?.kind == "bug") { pickBug(id, card, replies.first()); return }
         val openResidentialIp = replies.firstOrNull() in setOf("risky-setup", "hard-setup", "block-setup")
         viewModelScope.launch {
-            if (call { it.reply(id, Cards.combine(replies), askId = card.id) }) {
+            if (call { it.reply(id, Cards.combine(replies), askId = card.id, note = note?.trim()?.takeIf { n -> n.isNotEmpty() }) }) {
                 decided(id, Cards.proposalResult(card.proposal, replies.first()))
                 if (openResidentialIp) onResidentialIp?.invoke()
             }

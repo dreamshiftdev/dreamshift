@@ -239,7 +239,7 @@ struct WhatsAppView: View {
                     if second || st.state == "linking" { linkSection(st) }
                 }
                 if st.line == nil, linked { shareSection(st) }
-                if st.line == nil, linked || !st.allow.isEmpty { allowSection(st) }
+                if st.line != nil || linked || !st.allow.isEmpty { allowSection(st) }
                 Section {
                     LabeledContent(tr("Agent's folder for this chat")) { Text(st.notes).font(.caption.monospaced()).multilineTextAlignment(.trailing) }
                 } header: { Text(tr("Privacy")) } footer: {

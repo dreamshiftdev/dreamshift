@@ -498,12 +498,10 @@ struct SetupMascot: View {
 }
 
 /// Compact architecture diagram on S1 (matches web/DataFlow.tsx): Your devices ⇄ Your server → Your AI account.
+/// "Your server" intentionally uses a server rack icon (not the Dreamshift brand mark) so it is visually clear the data lives on your own server.
 struct SetupDataFlow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulse = false
-
-    // design-lint: allow official Dreamshift corona packet pulse (#F56E1E)
-    private static let corona = Color(hex: 0xF56E1E, dark: 0xF56E1E)
 
     var body: some View {
         VStack(spacing: 10) {
@@ -520,12 +518,18 @@ struct SetupDataFlow: View {
                 }
                 link(label: tr("encrypted"), locked: true)
                 VStack(spacing: 5) {
-                    Image("brand-dreamshift")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 28, height: 28)
-                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        .shadow(color: Self.corona.opacity(0.24), radius: 6, y: 2)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Palette.surface)
+                            .frame(width: 28, height: 28)
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+                        Image(systemName: "server.rack")
+                            .iconSize(.small, weight: .medium)
+                            .foregroundStyle(Palette.ink)
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        Dot(tone: .ok, size: .sm).offset(x: 2, y: -2)
+                    }
                     Text(tr("Your server"))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Palette.ink)
@@ -582,10 +586,8 @@ struct SetupDataFlow: View {
                 ZStack(alignment: .leading) {
                     Rectangle().fill(Palette.line).frame(height: 1.5)
                     if !reduceMotion {
-                        Circle()
-                            .fill(Self.corona)
-                            .frame(width: 5, height: 5)
-                            .offset(x: pulse ? max(0, geo.size.width - 5) : 0)
+                        Dot(tone: .ok, size: .sm)
+                            .offset(x: pulse ? max(0, geo.size.width - 6) : 0)
                     }
                 }
                 .frame(maxHeight: .infinity)

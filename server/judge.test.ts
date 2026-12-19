@@ -89,7 +89,11 @@ if [ "$mode" = codex ]; then
   if [[ "$*" != *'responses.process_mode="after_complete_response"'* ]]; then
     printf '%s\\n' '${JSON.stringify({ type: 'item.completed', item: { id: 'partial', type: 'agent_message', text: interrupted } })}'
   fi
+  if [ -f "$L/hold-exit" ]; then
+    echo '{"type":"item.completed","item":{"type":"agent_message","id":"private-id","text":"private-reply"}}'
+  fi
   echo '{"type":"turn.completed","usage":{"input_tokens":0,"cached_input_tokens":0,"output_tokens":0}}'
+  if [ -f "$L/hold-exit" ]; then exec '${process.execPath}' -e 'setInterval(() => {}, 1 << 30)'; fi
   exit 0
 fi
 echo $$ > "$L/$unit.pid"
@@ -137,6 +141,24 @@ test('an empty Codex retry cannot continue the task from an interrupted judge re
   assert.equal(note?.action, 'escalate');
   assert.equal(note?.reason, 'The orchestrator gave no clear decision.');
   assert.equal(store.getTask(task.id)!.autoTurns, 0);
+});
+
+test('a Codex judge timeout after turn.completed logs the stage and timings without content', async (t) => {
+  const hold = path.join(log, 'hold-exit');
+  fs.writeFileSync(hold, '');
+  t.after(() => fs.rmSync(hold, { force: true }));
+  const warnings = t.mock.method(console, 'warn', () => {});
+  const task = store.createTask({ prompt: 'private-prompt', cwd: work, model: '', provider: 'codex', owner: 'sam' });
+  store.updateTask(task.id, { lastMode: 'continue' });
+  assert.equal(await orchestrate(task.id, 'done'), null);
+  const prefix = `[${task.id}] Codex judge timed out `;
+  const lines = warnings.mock.calls.map((c) => String(c.arguments[0])).filter((s) => s.startsWith(prefix));
+  assert.equal(lines.length, 1);
+  assert.doesNotMatch(lines[0], /private-/);
+  const d = JSON.parse(lines[0].slice(prefix.length));
+  assert.equal(d.stage, 'after_turn');
+  assert.equal(d.lastEvent, 'turn.completed');
+  assert.ok(d.firstMessageMs <= d.turnCompletedMs && d.turnCompletedMs <= d.elapsedMs);
 });
 
 test('a judge that hangs ends after the timeout: the task waits for the person with a note, the judge is stopped', async () => {

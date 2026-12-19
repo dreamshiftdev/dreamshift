@@ -744,7 +744,7 @@ type UsageBreakdown = {
   work: number;
 };
 
-type FeeLike = { id?: string; vendor?: string; owner?: string; inPeriod: number };
+type FeeLike = { id?: string; ids?: string[]; vendor?: string; owner?: string; inPeriod: number };
 
 type CostSplitOptions = {
   from: number;
@@ -858,7 +858,11 @@ export function costSplit(rows: UsageRow[], fees: FeeLike[], o: CostSplitOptions
     else usage.set(key, [row]);
   };
   const groupOf = (kind: string, owner?: string) => JSON.stringify([kind, owner ?? null]);
-  const billedAccount = new Set(fees.map((fee) => fee.id));
+  const billedAccount = new Map<string, string>();
+  for (const fee of fees) {
+    if (!fee.id) continue;
+    for (const id of fee.ids ?? [fee.id]) billedAccount.set(id, fee.id);
+  }
   // Resolve aliases once per model. The long-context tier still depends on each call.
   const prices = new Map<string, ModelPrice | null>();
   const listPrices = priceList();
@@ -888,7 +892,7 @@ export function costSplit(rows: UsageRow[], fees: FeeLike[], o: CostSplitOptions
       actual.add(row, kind, cost);
     } else {
       p.planRows++;
-      const key = kind === 'claude' && row.a && billedAccount.has(row.a) ? row.a : groupOf(kind, row.p);
+      const key = (kind === 'claude' && row.a ? billedAccount.get(row.a) : undefined) ?? groupOf(kind, row.p);
       addUsage(key, { row, value: cost, tokens: row.i + row.o + row.cr + row.cw });
     }
   }

@@ -950,6 +950,28 @@ const sourceKey = (kind: string, parts: string[]) => `${kind}:${createHash('sha2
 const syncHash = (key: string, source: string, field: string, value: string) =>
   createHmac('sha256', key).update(`${source}\u0000${field}\u0000${value}`).digest('base64url');
 
+/** A card import whose number cleanCard refuses (a library/loyalty card, or only the last 4 digits) is kept as a note
+ *  with its fields instead of being dropped. */
+function keepableCard(it: ImportedItem): ImportedItem {
+  if (!it.card) return it;
+  try {
+    cleanCard(it.card);
+    return it;
+  } catch {
+    const c = it.card;
+    const lines = [
+      it.notes,
+      c.number ? `Card number: ${c.number}` : '',
+      c.name ? `Name on card: ${c.name}` : '',
+      c.expMonth && c.expYear ? `Expiry: ${c.expMonth}/${c.expYear}` : '',
+      c.cvc ? `Security code: ${c.cvc}` : '',
+      c.zip ? `Billing ZIP: ${c.zip}` : '',
+    ].filter(Boolean);
+    const { card: _, ...rest } = it;
+    return { ...rest, kind: 'note', notes: lines.join('\n') || undefined };
+  }
+}
+
 /** Imported items (pwimport.ts) into a vault. The same item imported again (same source id, or the same title,
  *  websites and username) is updated, not added twice. */
 /** `addOnly` (an agent's import): items already in the vault stay as they are (counted as skipped), only new ones go in. */
@@ -961,8 +983,8 @@ export function importItems(person: string, slug: unknown, items: ImportedItem[]
   let kept = 0;
   const moved = new Set(v.movedSources ?? []);
   const seen = new Map<string, number>();
-  for (const it of items) {
-    const base = it.sourceId ? sourceKey(origin, [it.sourceId]) : sourceKey('file', [it.kind, it.title, ...it.urls, it.username ?? '', it.card?.number.slice(-4) ?? '']);
+  for (const raw of items) {
+    const base = raw.sourceId ? sourceKey(origin, [raw.sourceId]) : sourceKey('file', [raw.kind, raw.title, ...raw.urls, raw.username ?? '', raw.card?.number.slice(-4) ?? '']);
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
     const key = n === 1 ? base : `${base}#${n}`;
@@ -975,6 +997,7 @@ export function importItems(person: string, slug: unknown, items: ImportedItem[]
       kept++;
       continue;
     }
+    const it = keepableCard(raw);
     try {
       const input: ItemInput = { kind: it.kind, title: it.title, urls: it.urls.length ? it.urls : undefined, folder: it.folder };
       let synced: Record<string, string> | undefined;

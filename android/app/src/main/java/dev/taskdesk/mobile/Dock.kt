@@ -96,6 +96,9 @@ object Cards {
     fun wantsText(a: ChatEvent): Boolean =
         a.proposal == null && (a.input != null || (a.options.orEmpty().all { it.isRemind } && a.commands.isNullOrEmpty() && a.browser == null))
 
+    /** The reply of Skip on a question card (web Dock.tsx): the agent goes on without an answer. */
+    const val SKIPPED = "(skipped)"
+
     /** One answer for several picked options (combineReplies in web/Chat.tsx, Picks.combine on the iPhone). */
     fun combine(replies: List<String>): String =
         if (replies.size == 1) replies[0] else SEVERAL + replies.joinToString("\n") { "- $it" }

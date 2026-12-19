@@ -248,6 +248,12 @@ test('people-request.sh: a removal runs remove-person.sh for a person the app to
   assert.equal(status.id, 'bob');
 });
 
+test('people-request.sh: removing the first person (id admin) finishes', { skip: noTools }, () => {
+  const { status, calls } = runRemove({ ...RM, id: 'admin' }, { allow: 'td-admin\n' });
+  assert.equal(status.state, 'done', status.message);
+  assert.equal(calls.trim(), 'removed admin');
+});
+
 test('people-request.sh: refuses a removal of someone still on the server, of another account, or odd', { skip: noTools }, () => {
   const refused = (req: unknown, opts: Parameters<typeof runRemove>[1], what: RegExp) => {
     const { r, status, calls } = runRemove(req, opts);
@@ -260,7 +266,6 @@ test('people-request.sh: refuses a removal of someone still on the server, of an
   refused(RM, { allow: 'td-alice\n' }, /not one of the people/);
   refused(RM, { allow: 'td-bobby\n' }, /not one of the people/);
   refused({ ...RM, id: 'bob; rm -rf /' }, {}, /valid person id/);
-  refused({ ...RM, id: 'admin' }, {}, /reserved/);
   refused({ ...RM, kind: 'delete-all' }, {}, /valid kind/);
   refused({ ...RM, name: '--sudo' }, {}, /valid name/);
   refused({ ...RM, rid: '../x' }, {}, /valid id/);
@@ -290,7 +295,7 @@ test('remove-person.sh: checks the id; a dry run changes nothing and says the ho
   const bad = spawnSync('bash', [REMOVE_SCRIPT, 'Bob; rm -rf /', '--dry-run'], { encoding: 'utf8' });
   assert.notEqual(bad.status, 0);
   assert.match(bad.stderr, /lower-case letters/);
-  assert.notEqual(spawnSync('bash', [REMOVE_SCRIPT, 'admin', '--dry-run'], { encoding: 'utf8' }).status, 0);
+  assert.equal(spawnSync('bash', [REMOVE_SCRIPT, 'admin', '--dry-run'], { encoding: 'utf8', env: { ...process.env, SKIP_SYSTEMD: '1' } }).status, 0);
   const dry = spawnSync('bash', [REMOVE_SCRIPT, 'nobody-here-x', '--dry-run'], { encoding: 'utf8', env: { ...process.env, SKIP_SYSTEMD: '1' } });
   assert.equal(dry.status, 0, dry.stderr + dry.stdout);
   assert.match(dry.stdout, /userdel -r td-nobody-here-x/);

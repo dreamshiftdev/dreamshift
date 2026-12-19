@@ -165,7 +165,7 @@ data class TaskItem(
 @Serializable data class Command(val label: String = "", val command: String = "", val cwd: String? = null, val secret: Boolean? = null, val where: String? = null)
 @Serializable data class Todo(val text: String = "", val done: Boolean? = null)
 /** An approval card's page; `expires` when the site's request ends, `expired` when Dreamshift saw it end (web/approval.ts). */
-@Serializable data class Approval(val url: String = "", val label: String? = null, val done: Double? = null, val expires: Double? = null, val expired: Double? = null) {
+@Serializable data class Approval(val url: String = "", val label: String? = null, val done: Double? = null, val expires: Double? = null, val expired: Double? = null, /** an address Dreamshift asks till the site says approved: the card closes by itself */ val check: String? = null) {
     /** The site's request ended: its page has nothing to approve any more (web `approvalGone`). */
     fun gone(nowMs: Double = System.currentTimeMillis().toDouble()): Boolean = done == null && (expired != null || (expires != null && expires <= nowMs))
 }
@@ -253,6 +253,9 @@ data class ChatEvent(
     val label: String? = null,
     val command: String? = null,
     val exitCode: Int? = null,
+    /** A card's command run (kind "command"): the card and the command's place on it (web cardRuns), for its ✓/✗ on the card. */
+    val askId: String? = null,
+    val index: Int? = null,
     val queued: Boolean? = null,
     val sendingNow: Boolean? = null,
     val uuid: String? = null,

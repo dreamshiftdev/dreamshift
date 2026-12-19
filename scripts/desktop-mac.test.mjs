@@ -1,6 +1,9 @@
 // The pure parts of the macOS app build (scripts/desktop-mac.mjs). The build itself needs a Mac (lipo, ditto, plutil).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { APP_ID, helperId, helperName, helperPlistEdits, infoPlistEdits, localizedNames, isMachO, mergePlan, outName, cpusOf, hostArch, ARCHS, LOGINS_BUNDLE, LOGINS_ID, loginsInfoPlist } from './desktop-mac.mjs';
 
 const buf = (n) => {
@@ -113,4 +116,19 @@ test('the logins helper bundle: its own id, its executable, no Dock icon', () =>
   assert.match(p, /<key>CFBundleExecutable<\/key><string>taskdesk-logins<\/string>/);
   assert.match(p, /<key>LSUIElement<\/key><true\/>/);
   assert.match(loginsInfoPlist('1.2.3<x>'), /<string>1\.2\.3x<\/string>/);
+});
+
+test('scripts/install.sh names the app like the release build: Taskdesk unlocalized, Dreamshift in InfoPlist.strings', () => {
+  const root = path.join(import.meta.dirname, '..');
+  const sh = fs.readFileSync(path.join(root, 'scripts/install.sh'), 'utf8');
+  // The file is Taskdesk.app, so the unlocalized names stay Taskdesk, or Finder shows "Taskdesk" (#5346).
+  assert.match(sh, /PlistBuddy -c "Set :CFBundleName Taskdesk" -c "Set :CFBundleDisplayName Taskdesk"/);
+  assert.doesNotMatch(sh, /Set :CFBundle(Display)?Name Dreamshift/);
+  assert.match(sh, /LSHasLocalizedDisplayName bool true/);
+  // Every .lproj gets the release build's InfoPlist.strings: run install.sh's own line and compare.
+  const line = sh.split('\n').find((l) => l.trim().startsWith('NAMES="$(node'));
+  assert.ok(line, 'install.sh writes InfoPlist.strings from localizedNames');
+  assert.match(sh, /for L in "\$STAGE"\/Contents\/Resources\/\*\.lproj; do .*printf '%s\\n' "\$NAMES" > "\$L\/InfoPlist\.strings"/);
+  const out = execFileSync('bash', ['-c', `${line.trim()}; printf '%s\\n' "$NAMES"`], { cwd: root, encoding: 'utf8' });
+  assert.equal(out, localizedNames());
 });

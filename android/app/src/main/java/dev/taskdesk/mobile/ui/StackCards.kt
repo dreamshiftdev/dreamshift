@@ -49,6 +49,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -551,10 +555,22 @@ private fun StackTiles(cards: List<StackCard>, current: String?, inFlight: Set<S
         if (!whole) state.animateScrollToItem((i - 2).coerceAtLeast(0))
     }
     LazyRow(
-        modifier.semantics { contentDescription = tr("Cards") },
+        modifier.semantics { contentDescription = tr("Cards") }.drawWithContent {
+            drawContent()
+            // A thin scrollbar under the tiles, so a long row shows that it scrolls sideways.
+            val info = state.layoutInfo
+            val total = info.totalItemsCount
+            val seen = info.visibleItemsInfo
+            if (total > 0 && seen.isNotEmpty() && seen.size < total) {
+                val first = seen.first()
+                val len = (size.width * seen.size / total.toFloat()).coerceAtLeast(24.dp.toPx())
+                val x = (size.width - len) * (first.index.toFloat() / (total - seen.size).coerceAtLeast(1)).coerceIn(0f, 1f)
+                drawRoundRect(p.line, Offset(x, size.height - 3.dp.toPx()), Size(len, 3.dp.toPx()), CornerRadius(2.dp.toPx()))
+            }
+        },
         state = state,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
-        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 3.dp),
+        contentPadding = PaddingValues(start = 3.dp, end = 3.dp, top = 3.dp, bottom = 8.dp),
     ) {
         itemsIndexed(shown, key = { _, c -> c.id }) { i, c ->
             val phase = Stacks.decisionPhase(c, inFlight)

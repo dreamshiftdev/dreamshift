@@ -1346,13 +1346,8 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .dock-title { flex: none; display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.02em; }
 .dock-opt-wrap > .opt-pick { background: transparent; box-shadow: none; width: 32px; }
 .dock-opt-wrap > .opt-pick:hover, .dock-opt-wrap > .opt-pick:focus-visible { background: var(--surface-hover); }
-.dock-write kbd { color: var(--ink); }
 .dock-body { padding: 10px 16px 14px; display: flex; flex-direction: column; gap: 10px; }
 .dock-q { font-weight: 600; font-size: var(--fs-md); }
-.approval-box { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface-hover); }
-.approval-what { font-size: var(--fs-md); }
-.approval-btn { height: 36px; padding: 0 16px; font-size: var(--fs-md); }
-.approval-btn kbd { color: inherit; background: transparent; border-color: currentColor; opacity: 0.7; }
 .approval-hint { color: var(--ink-muted); font-size: var(--fs-xs); }
 .srow-passkey { display: inline-block; margin-right: 5px; padding: 0 5px; border-radius: 6px; font-size: var(--fs-2xs); font-weight: 600; line-height: 15px; background: var(--action); color: var(--on-action); }
 .dock-q p { margin: 0; }
@@ -1376,15 +1371,6 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .dock-remind { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border: 0; border-radius: 12px; background: var(--surface-hover); box-shadow: 0 0 0 1px var(--line); color: var(--ink-muted); font-size: var(--fs-xs); }
 .dock-remind:hover:not(:disabled) { background: var(--surface-strong); color: var(--ink); }
 .dock-remind svg { width: 12px; height: 12px; }
-.dock-write { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; color: var(--ink-muted); font-size: var(--fs-xs); }
-.dock-write:hover { color: var(--ink); }
-.dock-cmds { display: flex; flex-direction: column; gap: 6px; }
-.dock-cmd { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 6px 6px 10px; border-radius: var(--radius-sm); background: var(--surface-hover); box-shadow: 0 0 0 1px var(--line); }
-.dock-cmd-label { flex: none; max-width: 40%; display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dock-cmd code { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dock-cmd.ok { box-shadow: 0 0 0 1px color-mix(in srgb, var(--add) 40%, transparent); }
-.dock-cmd.failed { box-shadow: 0 0 0 1px color-mix(in srgb, var(--danger) 40%, transparent); }
-.dock-cmd .btn { flex: none; }
 .dock-archive { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: var(--control-h-sm); padding: 0 14px; border: 0; border-radius: var(--radius-sm); background: var(--surface-hover); box-shadow: 0 0 0 1px var(--line); color: var(--ink); font: inherit; font-weight: 500; }
 .dock-archive:hover:not(:disabled) { background: var(--surface-strong); }
 .dock-archive svg { width: 16px; height: 16px; }
@@ -1396,7 +1382,6 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .dock-todos { display: flex; flex-direction: column; gap: 6px; }
 .dock-todos .todo { align-items: center; }
 .dock-todos .todo-text { flex: 1; min-width: 0; }
-.dock-card.proposal { padding: 14px 16px; gap: 8px; }
 /* "Dreamshift suggests" (DockProposal): icon + label + question, one line of context, then the buttons. */
 .dock-suggest { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
 .dock-suggest-icon { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-sm); background: var(--info-soft); color: var(--info); }
@@ -1406,10 +1391,6 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .dock-suggest-q { font-size: var(--fs-md); font-weight: 600; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .dock-suggest-why { margin: 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--ink-muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .dock-suggest-cmd code { display: block; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dock-suggest-btns { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-.dock-suggest-end { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
-.dock-suggest-btns .btn.ghost { color: var(--ink-muted); box-shadow: none; border-color: transparent; }
-.dock-suggest-btns .btn.ghost:hover:not(:disabled) { color: var(--ink); }
 .dock-suggest-more { padding: 0 8px; }
 .dock-suggest-more svg { width: 16px; height: 16px; }
 

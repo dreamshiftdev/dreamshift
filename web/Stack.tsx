@@ -615,6 +615,18 @@ function Tiles({ stack, current, inFlight, onGo }: { stack: StackEv; current: st
   useEffect(() => {
     box.current?.querySelector<HTMLElement>("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [current]);
+  // A mouse wheel moves the row sideways (a trackpad already does).
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (e.deltaX || !e.deltaY || el.scrollWidth <= el.clientWidth) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, []);
   return (
     <div ref={box} className="stack-tiles" role="group" aria-label={tr("Cards")}>
       {shownCards(stack).map((c, i) => {

@@ -350,6 +350,47 @@ enum MeshNet {
         end(server, removeState: true, after: after)
     }
 
+    // MARK: Preview listeners (mesh/mobile: PreviewFiles, PreviewShare, PreviewCloseShare, PreviewClose)
+
+    /// The loopback port of the task's files listener (`http://127.0.0.1:<port>/local-browser/…`; the web view loads
+    /// from it, PreviewListeners.swift). `bearer`: the person's token for the server, which the listener adds to its
+    /// requests; ask again when it changes. The listener keeps its port while the node stops and starts again.
+    /// The node must run: the caller waits for `API.ready()` first. The call runs on the node's own queue, in order
+    /// with the other preview calls.
+    static func previewFiles(bearer: String) async throws -> Int {
+        try await withCheckedThrowingContinuation { c in
+            queue.async {
+                var port = 0
+                var err: NSError?
+                if !MobilePreviewFiles(bearer, &port, &err) || port <= 0 {
+                    c.resume(throwing: APIError.mesh(err?.localizedDescription ?? tr("unexpected answer from the network")))
+                } else {
+                    c.resume(returning: port)
+                }
+            }
+        }
+    }
+
+    /// A share's own listener: its port and the one-time token of the first address (`PreviewListeners.openURL`).
+    /// Asking twice for the same share gives the same port and token; after `previewCloseShare` a new token.
+    static func previewShare(id: String, bearer: String) async throws -> (port: Int, token: String) {
+        try await withCheckedThrowingContinuation { c in
+            queue.async {
+                var err: NSError?
+                let json = MobilePreviewShare(id, bearer, &err)
+                if let err { return c.resume(throwing: APIError.mesh(err.localizedDescription)) }
+                guard let o = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any],
+                      let port = o["port"] as? Int, let token = o["token"] as? String, port > 0, !token.isEmpty else {
+                    return c.resume(throwing: APIError.mesh(tr("unexpected answer from the network")))
+                }
+                c.resume(returning: (port, token))
+            }
+        }
+    }
+
+    /// Ends a share's listener (nobody shows that share any more).
+    static func previewCloseShare(_ id: String) { queue.async { MobilePreviewCloseShare(id) } }
+
     /// Another saved server became the current one: this server's node ends (its keys stay for a switch back), after
     /// `after` (Push.unregister) went out over it, at most 5 s. Nothing ends when the server is current again by then.
     static func leave(_ server: MeshServer, after: Task<Void, Never>? = nil) {
@@ -373,6 +414,7 @@ enum MeshNet {
                     return true
                 }
                 if was || now { MobileStop() }
+                MobilePreviewClose() // the preview listeners hold the bearer of the server that left
                 if removeState { try? FileManager.default.removeItem(at: stateDir(server)) }
             }
         }

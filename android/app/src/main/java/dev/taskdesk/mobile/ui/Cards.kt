@@ -39,7 +39,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -54,13 +53,15 @@ import dev.taskdesk.mobile.Cards
 import dev.taskdesk.mobile.api.canDismissOffer
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import dev.taskdesk.mobile.MultiAsk
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import dev.taskdesk.mobile.api.ChatEvent
 
 /** What the open card can do (Store's actions for the open task). */
@@ -94,6 +95,10 @@ class CardActions(
     val openApproval: (ChatEvent) -> Unit = { card -> card.approval?.let { openUrl(it.url) } },
     /** The app's toast with an Undo action (a stack pick: "Decided D-3: Merge", like the web's toast). */
     val stackToast: (text: String, undo: () -> Unit) -> Unit = { _, _ -> },
+    /** An option (or several) with the text that waited in the reply box for the card as its note (web onPick's note). */
+    val pickNote: (ChatEvent, List<Int>, String) -> Unit = { card, indices, _ -> pick(card, indices) },
+    /** Skip on a question card: the agent goes on without an answer; the reply box's text for the card goes along. */
+    val skip: (ChatEvent, String) -> Unit = { _, _ -> },
 )
 
 /** The open card folded to one line (Cards.cardFolded): the person sent something while it stays open, so their
@@ -133,78 +138,157 @@ fun RaisedCard(title: String, strong: Boolean, modifier: Modifier = Modifier, ic
     }
 }
 
-/** The open question card (or a "Dreamshift suggests" proposal): one tap on an option sends it; a `multi` card ticks
- *  boxes and sends them together; "?" opens a field for a question on an option, answered inside the card under it
- *  (CardQA.kt); reminders are bell chips. */
+/** The open question card, a "Dreamshift suggests" proposal or a suggested chat, in the one decision look
+ *  (DecisionLook.kt, web Dock.tsx DockAsk / DockProposal / DockSplit). `link`: the chat's reply box, which "?" on an
+ *  option and the foot point at this card; `runs`: the card's command runs (kind "command" with its askId), for their
+ *  ✓/✗. */
+@Composable
+fun OpenAskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)? = null, link: ComposerLink? = null, runs: List<ChatEvent> = emptyList()) {
+    when {
+        card.proposal?.splitText != null -> SplitCard(card, a)
+        card.proposal != null -> ProposalCard(card, a)
+        else -> AskCard(card, a, runSecret, link, runs)
+    }
+}
+
+/** A site's host (and port) for a row's line under it, like the web's `new URL(url).host`. */
+private fun hostOf(url: String): String = runCatching {
+    val u = java.net.URI(url)
+    u.host?.let { h -> if (u.port > 0) "$h:${u.port}" else h }
+}.getOrNull() ?: url
+
+/** The shown question (web DockAsk): an optional tag ("Approval", "Sign-in"), the question and its context, one list of
+ *  rows (the card's commands, the passkey page, the server browser, the options; numbered 1–9 in that order for the
+ *  keyboard), and the centred foot. Every text goes in the chat's reply box: "?" on an option and Question or
+ *  instructions point it at this card (CardTarget); a pick or Skip takes the text waiting there along as its note. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun OpenAskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)? = null) {
+private fun AskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)?, link: ComposerLink?, runs: List<ChatEvent>) {
     val p = LocalPalette.current
     val clipboard = LocalClipboardManager.current
-    val proposal = card.proposal != null
-    val multi = card.multi == true && !proposal
-    var ticked by rememberSaveable(card.id) { mutableStateOf(listOf<Int>()) }
-    var asking by rememberSaveable(card.id) { mutableStateOf<Int?>(null) }
     val opts = card.options.orEmpty()
     val paged = MultiAsk.paged(card)
-    RaisedCard(if (card.proposal?.kind == "risky-login" || card.proposal?.kind == "hard-site" || card.proposal?.kind == "site-blocked") tr("Dreamshift warns") else if (proposal) tr("Dreamshift suggests") else tr("Needs you"), strong = true, icon = proposalIcon(card.proposal?.kind),
-        trailing = if (card.canDismissOffer) {
-            { IconButton(onClick = { a.pick(card, listOf(1)) }) { Icon(Icons.Filled.Close, tr("Not now")) } }
-        } else null,
-    ) {
-        if (!paged) Markdown(card.question.orEmpty(), card = true)
-        card.proposal?.splitText?.let { brief ->
-            var whole by rememberSaveable(card.id) { mutableStateOf(false) }
-            TextButton(onClick = { whole = !whole }) { Text(if (whole) tr("Show less") else tr("Show the whole brief and why")) }
-            if (whole) {
-                Markdown(brief, card = true)
-                card.context?.substringBefore("\n\nThe new chat's brief:")?.substringBefore("\n\nThe new task's brief:")?.let { Markdown(it, muted = true, card = true) }
-                TextButton(onClick = { clipboard.setText(AnnotatedString(brief)) }) { Text(tr("Copy the brief")) }
-            }
+    val choices = opts.mapIndexedNotNull { i, o -> if (o.isRemind) null else i to o }
+    val multi = !paged && card.multi == true && choices.size > 1
+    var ticked by rememberSaveable(card.id) { mutableStateOf(listOf<Int>()) }
+    val commands = card.commands.orEmpty()
+    val approval = card.approval
+    // The site's request ended (Approval.gone): its page has nothing to approve, so the row is off until a new request.
+    var clock by remember(card.id) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(card.id, approval?.expires) {
+        while (approval?.expires != null && !approval.gone(clock.toDouble())) {
+            delay(30_000)
+            clock = System.currentTimeMillis()
         }
-        if (card.proposal?.splitText == null) card.context?.takeIf { it.isNotBlank() }?.let { Markdown(if (card.proposal?.kind == "site-blocked") it.substringBefore("\n\n") else it, muted = true, card = true) }
-        if (paged) PagedQuestions(card) { a.answer(card, it) }
-        card.fields?.takeIf { it.isNotEmpty() }?.let { CardForm(card.id, it) { text -> a.answer(card, text) } }
-        if (!paged && Cards.wantsText(card) && card.fields.isNullOrEmpty()) Text(card.input?.placeholder?.let { tr("Answer below: {hint}", "hint" to it) } ?: tr("Answer in the reply box below."), color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
-        val choices = opts.mapIndexedNotNull { i, o -> if (o.isRemind) null else i to o }
-        val markFirst = card.approval == null && choices.size > 1 && choices.none { RECOMMEND.containsMatchIn(it.second.label + (it.second.description ?: "")) }
-        if (!paged && choices.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(0.5.dp, p.line, RoundedCornerShape(10.dp))) {
-                choices.forEachIndexed { idx, (i, o) ->
-                    val on = i in ticked
-                    val (label, rec) = recommended(o.label)
-                    val first = idx == 0 && card.approval == null
-                    val tag = rec || (markFirst && idx == 0)
-                    if (idx > 0 && !(idx == 1 && card.approval == null)) {
-                        Box(Modifier.fillMaxWidth().padding(0.dp).background(p.line).heightIn(min = 0.5.dp, max = 0.5.dp))
-                    }
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .background(if (first) p.ink else if (on) p.bubble else p.surface)
-                            .clickable { if (multi) ticked = if (on) ticked - i else (ticked + i).sorted() else a.pick(card, listOf(i)) }
-                            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (multi) Checkbox(
-                            checked = on,
-                            onCheckedChange = { ticked = if (on) ticked - i else (ticked + i).sorted() },
-                            colors = if (first) androidx.compose.material3.CheckboxDefaults.colors(checkedColor = p.onInk, uncheckedColor = p.onInk.copy(alpha = 0.72f), checkmarkColor = p.ink) else androidx.compose.material3.CheckboxDefaults.colors(),
-                        )
-                        Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(label, fontWeight = FontWeight.Medium, color = if (first) p.onInk else p.ink, modifier = Modifier.weight(1f, fill = false))
-                                if (tag) RecommendedTag(onDark = first)
-                            }
-                            o.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (first) p.onInk.copy(alpha = 0.72f) else p.inkMuted) }
-                        }
-                        if (!proposal) IconButton(onClick = { asking = if (asking == i) null else i }) { Icon(Glyphs.Help, tr("Ask about this option"), tint = if (first) p.onInk.copy(alpha = 0.75f) else p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(IconSize.row)) }
-                    }
-                    if (!proposal && asking == i) AskField(onSend = { a.explain(card.id, i, it) }, onClose = { asking = null }, key = card.id + ":" + i)
-                    if (!proposal) QuestionThread(card.qa, i)
+    }
+    val gone = approval?.gone(clock.toDouble()) == true
+    val cmds = commands.size + (if (approval != null) 1 else 0)
+    val key = card.id + ":"
+    val text = !paged && Cards.wantsText(card)
+    val short = card.question.orEmpty().replace(Regex("\\s+"), " ").trim().take(48)
+    val here = link?.target()?.card == key
+    /** The text waiting in the reply box for this card: it goes along with a pick or Skip as the note. */
+    fun takeNote(): String {
+        val l = link ?: return ""
+        if (l.target()?.card != key) return ""
+        return l.takeDraft().also { l.clear(key) }
+    }
+    fun send(indices: List<Int>) = a.pickNote(card, indices, takeNote())
+    // "?" on an option: the reply box asks about it; the agent answers inside the card, nothing is picked.
+    fun askOn(i: Int, n: Int, label: String) {
+        val l = link ?: return a.explain(card.id, i, null)
+        l.set(CardTarget(tr("Question on option {n} · {label}", "n" to n, "label" to label), key) { t, done -> a.explain(card.id, i, t); done(true) })
+    }
+    // Question or instructions: the reply box writes to this card (its text answers the card).
+    val instructions: (() -> Unit)? = link?.let { l ->
+        {
+            val label = if (text) tr("Your answer · {q}", "q" to short) else tr("Question or instructions · {card}", "card" to short)
+            l.set(CardTarget(label, key) { t, done -> a.answer(card, t); done(true) })
+        }
+    }
+    // Skip: the agent goes on without an answer (the text in the reply box goes along). A next-step offer
+    // (card.canDismissOffer) has no Skip: its second option, Not now, is that.
+    val offer = card.offer == true || card.canDismissOffer
+    val skip: (() -> Unit)? = if (paged || offer) null else ({ a.skip(card, takeNote()) })
+    DisposableEffect(card.id) { onDispose { link?.clear(key) } }
+    DecisionCard {
+        when {
+            approval != null -> CardTag(tr("Approval"), Icons.Filled.Lock, TagTone.lock)
+            card.browser != null -> CardTag(tr("Sign-in"), Glyphs.Globe, TagTone.lock)
+        }
+        if (!paged) Markdown(card.question.orEmpty(), card = true)
+        card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
+        card.fields?.takeIf { it.isNotEmpty() }?.let { CardForm(card.id, it) { t -> a.answer(card, t) } }
+        val rows = commands.isNotEmpty() || approval != null || card.browser != null || (!paged && choices.isNotEmpty())
+        if (rows) DecisionRows {
+            var n = 0
+            commands.forEachIndexed { ci, c ->
+                if (n++ > 0) RowLine()
+                val run = runs.lastOrNull { it.index == ci }
+                if (c.where == "mac") MacCommandRow(c) { a.run(card, ci) }
+                else CommandRow(c, run, first = ci == 0 && run == null, canRun = c.secret != true || runSecret != null, onCopy = { clipboard.setText(AnnotatedString(c.command)) }) {
+                    if (c.secret == true) runSecret?.invoke(ci) else a.run(card, ci)
                 }
             }
+            approval?.let { ap ->
+                if (n++ > 0) RowLine()
+                val now = clock
+                val at = { ms: Double -> RemindTimes.text(ms.toLong(), now) }
+                val hint = if (gone) {
+                    val t = ap.expires ?: ap.expired ?: 0.0
+                    if (RemindTimes.isToday(t.toLong(), now)) tr("The request on {host} expired at {time}. Pick New request below for a fresh one.", "host" to hostOf(ap.url), "time" to at(t))
+                    else tr("The request on {host} expired ({when}). Pick New request below for a fresh one.", "host" to hostOf(ap.url), "when" to at(t))
+                } else {
+                    val until = ap.expires?.let { e -> " · " + if (RemindTimes.isToday(e.toLong(), now)) tr("valid until {time}", "time" to at(e)) else tr("valid until {when}", "when" to at(e)) }.orEmpty()
+                    hostOf(ap.url) + until + " · " + (if (ap.check != null) tr("this card closes by itself once you approved") else tr("tap Approved below when you are done"))
+                }
+                val first = !gone
+                DecisionRow(first = first, enabled = !gone, onClickLabel = tr("Open the approval page"), onClick = { a.openApproval(card) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Filled.Lock, null, Modifier.size(12.dp), tint = rowInk(first)) // design-lint: allow the 12 dp icon inside a row label, as the web
+                        Text(tr("Approve with passkey") + (ap.label?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""), fontWeight = FontWeight.Medium, color = rowInk(first).let { if (gone) it.copy(alpha = 0.5f) else it })
+                    }
+                    Text(hint, style = MaterialTheme.typography.bodySmall, color = if (gone) p.warn else rowInk(first, faint = true))
+                }
+            }
+            card.browser?.let { u ->
+                if (n++ > 0) RowLine()
+                DecisionRow(first = cmds == 0, onClick = { a.openBrowser(u) }) { RowText(tr("Open the server browser"), hostOf(u), first = cmds == 0) }
+            }
+            if (!paged) choices.forEachIndexed { k, (i, o) ->
+                if (n++ > 0) RowLine()
+                val on = i in ticked
+                val first = k == 0 && cmds == 0 && card.browser == null
+                val (label, rec) = recommended(o.label)
+                fun toggle() { ticked = if (on) ticked - i else (ticked + i).sorted() }
+                DecisionRow(
+                    first = first,
+                    picked = on,
+                    onClick = { if (multi) toggle() else send(listOf(i)) },
+                    leading = if (multi) ({
+                        Checkbox(
+                            checked = on,
+                            onCheckedChange = { toggle() },
+                            colors = if (first) androidx.compose.material3.CheckboxDefaults.colors(checkedColor = p.onInk, uncheckedColor = p.onInk.copy(alpha = 0.72f), checkmarkColor = p.ink) else androidx.compose.material3.CheckboxDefaults.colors(),
+                        )
+                    }) else null,
+                    trailing = {
+                        IconButton(onClick = { askOn(i, cmds + k + 1, o.label) }) {
+                            Icon(Glyphs.Help, tr("Ask about this option"), tint = if (first) p.onInk.copy(alpha = 0.75f) else p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(IconSize.row))
+                        }
+                    },
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(label, fontWeight = FontWeight.Medium, color = rowInk(first), modifier = Modifier.weight(1f, fill = false))
+                        if (rec) RecommendedTag(onDark = first)
+                    }
+                    o.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = rowInk(first, faint = true)) }
+                }
+                QuestionThread(card.qa, i)
+            }
         }
-        if (multi && ticked.isNotEmpty()) Button(onClick = { a.pick(card, ticked); ticked = emptyList() }) { Text(if (ticked.size == 1) tr("Send") else tr("Send {n}", "n" to ticked.size)) }
+        if (multi && ticked.isNotEmpty()) Button(onClick = { send(ticked); ticked = emptyList() }) { Text(if (ticked.size == 1) tr("Send") else tr("Send {n}", "n" to ticked.size)) }
+        if (paged) PagedQuestions(card, link) { a.answer(card, it) }
         val reminds = opts.indices.filter { opts[it].isRemind }
         if (reminds.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             reminds.forEach { i ->
@@ -213,67 +297,75 @@ fun OpenAskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)? = n
                 ActionChip(tag, onClick = { a.remindOption(card, i) }, icon = Icons.Filled.Notifications)
             }
         }
-        card.commands.orEmpty().forEachIndexed { i, c ->
-            var copied by remember(card.id, i) { mutableStateOf(false) }
-            Row(
-                Modifier.fillMaxWidth().background(p.bg, RoundedCornerShape(10.dp)).border(1.dp, p.line, RoundedCornerShape(10.dp))
-                    .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(c.label, fontWeight = FontWeight.Medium, color = p.ink, style = MaterialTheme.typography.bodyMedium)
-                    Text(c.command, fontFamily = GeistMono, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                    if (c.secret == true && (runSecret == null || c.where == "mac")) Text(tr("Asks for a secret: run it from the web."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-                }
-                TextButton(
-                    onClick = { clipboard.setText(AnnotatedString(c.command)); copied = true },
-                    modifier = Modifier.semantics { contentDescription = tr("Copy the command") },
-                ) {
-                    Text(if (copied) tr("Copied") else tr("Copy"))
-                }
-                if (c.secret == true && c.where != "mac" && runSecret != null) TextButton(onClick = { runSecret(i) }) { Text(tr("Run")) }
-                if (c.secret != true) TextButton(onClick = { a.run(card, i) }) { Text(if (c.where == "mac") tr("Run on computer") else tr("Run"), fontWeight = FontWeight.SemiBold) }
-            }
-        }
-        card.approval?.takeIf { it.done == null }?.let { ap ->
-            // "9:00" today, else with its day ("tomorrow 9:00", "Wed 9:00", "8 Dec 9:00"): a request may stay valid for days,
-            // and "Valid until 9:00" for tomorrow morning read as already over (web/approval.ts clock).
-            val now = System.currentTimeMillis()
-            val clock = { ms: Double -> RemindTimes.text(ms.toLong(), now) }
-            if (ap.gone()) {
-                val at = ap.expires ?: ap.expired ?: 0.0
-                val msg = if (RemindTimes.isToday(at.toLong(), now)) {
-                    tr("The request expired at {time}. Pick New request below for a fresh one.", "time" to clock(at))
-                } else {
-                    tr("The request expired ({when}). Pick New request below for a fresh one.", "when" to clock(at))
-                }
-                Text(msg, style = MaterialTheme.typography.bodySmall, color = p.warn)
-            } else {
-                Button(onClick = { a.openApproval(card) }) { Text(ap.label?.let { tr("Approve: {label}", "label" to it) } ?: tr("Open the approval page")) }
-                ap.expires?.let {
-                    val msg = if (RemindTimes.isToday(it.toLong(), now)) tr("Valid until {time}.", "time" to clock(it))
-                    else tr("Valid until {when}.", "when" to clock(it))
-                    Text(msg, style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
-                }
-            }
-        }
-        card.tick?.let { t ->
-            var on by rememberSaveable(card.id + ":tick") { mutableStateOf(t.on) }
-            Row(Modifier.fillMaxWidth().clickable { on = !on; a.tick(card, on) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Checkbox(checked = on, onCheckedChange = { on = it; a.tick(card, it) })
-                Text(if (t.label == "Report to Dreamshift") tr("Report to Dreamshift") else t.label, style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
-            }
-            t.hint?.let { Text(tr(it), style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
-        }
-        card.browser?.let { u -> LiveBrowserButton(u) { a.openBrowser(u) } }
         Links(card, a)
+        if (!paged) CardFoot(instructions, skip, answer = text && card.fields.isNullOrEmpty(), here = here)
     }
 }
 
-/** The pages of a several-questions card (ask_user `more`), like the web's and the iPhone's: the question, "‹ 1 of 3 ›",
- *  radio buttons or tick boxes, Other with a text field, Skip, and Next / Submit. Submit sends once. */
+/** A card's command as a row (web Dock.tsx): its label (+ "secret", + ✓/✗ with the exit code after a run), the command
+ *  small in monospace under it, a play icon; a tap runs it. The copy button sits beside the row. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PagedQuestions(card: ChatEvent, send: (String) -> Unit) {
+private fun CommandRow(c: dev.taskdesk.mobile.api.Command, run: ChatEvent?, first: Boolean, canRun: Boolean, onCopy: () -> Unit, onRun: () -> Unit) {
+    val p = LocalPalette.current
+    var copied by remember(c.command) { mutableStateOf(false) }
+    val ok = run?.exitCode == 0
+    DecisionRow(
+        first = first,
+        enabled = canRun,
+        onClick = onRun,
+        onClickLabel = if (run != null) tr("Runs it again in the terminal") else tr("Runs in the terminal; the agent gets the result"),
+        end = { Icon(if (run != null) Glyphs.Repeat else Icons.Filled.PlayArrow, null, tint = rowInk(first, faint = true), modifier = Modifier.padding(start = 6.dp).size(IconSize.inline)) },
+        trailing = {
+            IconButton(onClick = { onCopy(); copied = true }) {
+                Icon(if (copied) Icons.Filled.Check else Glyphs.Copy, tr("Copy the command"), tint = rowInk(first, faint = true), modifier = Modifier.size(IconSize.inline))
+            }
+        },
+    ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
+            Text(c.label, fontWeight = FontWeight.Medium, color = rowInk(first), modifier = Modifier.align(Alignment.CenterVertically))
+            if (c.secret == true) Badge(tr("secret"), size = BadgeSize.sm, modifier = Modifier.align(Alignment.CenterVertically))
+            if (run != null) Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                val tone = if (ok) p.live else p.danger
+                Icon(if (ok) Icons.Filled.Check else Icons.Filled.Close, null, Modifier.size(12.dp), tint = tone) // design-lint: allow the 12 dp exit mark beside the label, as the web
+                Text(tr("exit {code}", "code" to (run.exitCode?.toString() ?: "")), style = MaterialTheme.typography.labelSmall, color = tone)
+            }
+        }
+        Text(c.command, fontFamily = GeistMono, style = MaterialTheme.typography.bodySmall, color = rowInk(first, faint = true), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (!canRun) Text(tr("Asks for a secret: run it from the web."), style = MaterialTheme.typography.bodySmall, color = rowInk(first, faint = true))
+    }
+}
+
+/** A command for the person's computer (`where: mac`) keeps its own view inside the list: label, command, Copy and
+ *  Run on computer. */
+@Composable
+private fun MacCommandRow(c: dev.taskdesk.mobile.api.Command, onRun: () -> Unit) {
+    val p = LocalPalette.current
+    val clipboard = LocalClipboardManager.current
+    var copied by remember(c.command) { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().background(p.surface).padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(c.label, fontWeight = FontWeight.Medium, color = p.ink, style = MaterialTheme.typography.bodyMedium)
+            Text(c.command, fontFamily = GeistMono, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            if (c.secret == true) Text(tr("Asks for a secret: run it from the web."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+        }
+        TextButton(
+            onClick = { clipboard.setText(AnnotatedString(c.command)); copied = true },
+            modifier = Modifier.semantics { contentDescription = tr("Copy the command") },
+        ) {
+            Text(if (copied) tr("Copied") else tr("Copy"))
+        }
+        if (c.secret != true) TextButton(onClick = onRun) { Text(tr("Run on computer"), fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+/** The pages of a several-questions card (ask_user `more`, web Dock.tsx DockPages): one question at a time with radio
+ *  buttons or tick boxes and Other, then the decision stack's foot: Skip and Next / Submit, ← a tile per question →, and
+ *  "Question n of m". Other's text is typed in the chat's reply box (CardTarget "Your answer · …"); sending it writes it
+ *  as the page's answer and moves on (or submits on the last page). Submit sends once. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PagedQuestions(card: ChatEvent, link: ComposerLink?, send: (String) -> Unit) {
     val p = LocalPalette.current
     val pages = remember(card.id) { MultiAsk.pages(card) }
     // Goes on where it was: the picks, Other texts and the page stay as a draft of this card (Drafts.cardPages).
@@ -286,74 +378,193 @@ private fun PagedQuestions(card: ChatEvent, send: (String) -> Unit) {
         dev.taskdesk.mobile.Drafts.setCardPages(ctx, card.id, if (touched) dev.taskdesk.mobile.Drafts.PagesDraft(at, states) else null)
     }
     var sent by rememberSaveable(card.id) { mutableStateOf(false) }
+    val key = card.id + ":"
     val page = pages[at.coerceIn(0, pages.size - 1)]
     val st = states.getOrNull(at) ?: MultiAsk.PageState()
     val last = at == pages.size - 1
-    val focus = remember { FocusRequester() }
-    fun update(on: Int = at, f: (MultiAsk.PageState) -> MultiAsk.PageState) { states = states.mapIndexed { i, x -> if (i == on) f(x) else x } }
-    fun next(skip: Boolean) {
+    fun go(to: Int) { at = to.coerceIn(0, pages.size - 1) }
+    /** Moves on from page `from` with its state `s`; on the last page the answers go out together. */
+    fun finish(from: Int, s: MultiAsk.PageState) {
         if (sent) return
-        val nextStates = if (skip) states.mapIndexed { i, x -> if (i == at) MultiAsk.PageState(skipped = true) else x } else states
-        if (skip) states = nextStates
-        if (!last) { at += 1; return }
+        val all = states.mapIndexed { i, x -> if (i == from) s else x }
+        states = all
+        if (from < pages.size - 1) return go(from + 1)
         sent = true
-        send(MultiAsk.text(pages, nextStates))
+        link?.clear(key)
+        send(MultiAsk.text(pages, all))
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { Markdown(page.question, card = true) }
-        IconButton(onClick = { at -= 1 }, enabled = at > 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, tr("Previous question"), tint = if (at > 0) p.ink else p.inkFaint) }
-        Text(tr("{n} of {count}", "n" to at + 1, "count" to pages.size), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
-        IconButton(onClick = { at += 1 }, enabled = !last) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr("Next question"), tint = if (!last) p.ink else p.inkFaint) }
+    fun next(skip: Boolean) = finish(at, if (skip) MultiAsk.PageState(skipped = true) else st)
+    // Other: the own answer is typed in the chat's reply box; Send there writes it here and moves on.
+    fun writeOther(n: Int) {
+        val l = link ?: return
+        val q = pages[n].question.replace(Regex("\\s+"), " ").trim().take(48)
+        l.set(CardTarget(tr("Your answer · {q}", "q" to q), key) { text, done ->
+            finish(n, MultiAsk.PageState(picked = if (pages[n].multi == true) states.getOrNull(n)?.picked.orEmpty() else emptyList(), other = text))
+            done(true)
+        })
     }
+    fun choose(k: Int) {
+        val s = MultiAsk.pick(page, st, k)
+        states = states.mapIndexed { i, x -> if (i == at) s else x }
+        if (k < 0 && s.other != null) writeOther(at) else if (k < 0) link?.clear(key)
+    }
+    DisposableEffect(card.id) { onDispose { link?.clear(key) } }
     val multi = page.multi == true
-    @Composable
-    fun row(k: Int, label: String, description: String?) {
-        val on = if (k < 0) st.other != null else k in st.picked
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(1.dp, if (on) p.ink else p.line, RoundedCornerShape(10.dp))
-                .clickable { update { MultiAsk.pick(page, it, k) } }
-                .padding(start = 4.dp, top = 4.dp, bottom = 4.dp, end = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (multi) Checkbox(checked = on, onCheckedChange = { update { MultiAsk.pick(page, it, k) } })
-            else RadioButton(selected = on, onClick = { update { MultiAsk.pick(page, it, k) } })
-            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                Text(label, fontWeight = FontWeight.Medium, color = p.ink)
-                description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
+    Markdown(page.question, card = true)
+    val otherDesc = st.other?.trim()?.takeIf { it.isNotEmpty() } ?: if (st.other != null) tr("Type it in the reply box below") else null
+    DecisionRows {
+        @Composable
+        fun row(k: Int, label: String, description: String?) {
+            val on = if (k < 0) st.other != null else k in st.picked
+            if (k != 0) RowLine()
+            DecisionRow(
+                first = false,
+                picked = on,
+                enabled = !sent,
+                onClick = { if (k < 0 && on && !multi) writeOther(at) else choose(k) },
+                leading = {
+                    if (multi) Checkbox(checked = on, enabled = !sent, onCheckedChange = { choose(k) })
+                    else RadioButton(selected = on, enabled = !sent, onClick = { if (k < 0 && on) writeOther(at) else choose(k) })
+                },
+            ) { RowText(label, description) }
+        }
+        page.options.forEachIndexed { k, o -> row(k, o.label, o.description) }
+        row(-1, tr("Other"), otherDesc)
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        RowLine()
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = { next(skip = true) }, enabled = !sent) { Text(tr("Skip")) }
+            Button(onClick = { next(skip = false) }, enabled = MultiAsk.answered(st) && !sent) {
+                Text(if (sent) tr("Sent") else if (last) tr("Submit") else tr("Next##step"))
             }
         }
-    }
-    page.options.forEachIndexed { k, o -> row(k, o.label, o.description) }
-    row(-1, tr("Other"), null)
-    if (st.other != null) {
-        // One field per page, its writes bound to its own page: the keyboard commits its text once more when the field
-        // loses focus (Next), and that late write must not land on the next page as its Other.
-        val here = at
-        key(here) {
-            OutlinedTextField(
-                value = st.other,
-                onValueChange = { v -> update(here) { if (it.other == null && here != at) it else it.copy(other = v, skipped = false) } },
-                placeholder = { Text(tr("Write your own answer")) },
-                maxLines = 6,
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
-            )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            IconButton(onClick = { go(at - 1) }, enabled = at > 0, modifier = Modifier.size(36.dp)) { // design-lint: allow 36 dp arrows beside the tiles, the same size on every app
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, tr("Previous question"), tint = if (at > 0) p.inkMuted else p.inkFaint, modifier = Modifier.size(IconSize.row))
+            }
+            Row(Modifier.weight(1f, fill = false).semantics { contentDescription = tr("Questions") }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                pages.forEachIndexed { i, _ ->
+                    val s = states.getOrNull(i) ?: MultiAsk.PageState()
+                    val done = MultiAsk.answered(s)
+                    val cur = i == at
+                    val (fill, ink) = when {
+                        done && s.skipped -> p.bubble to p.inkFaint
+                        done -> p.surfaceStrong to p.inkMuted
+                        else -> p.surface to p.inkMuted
+                    }
+                    val shape = RoundedCornerShape(6.dp)
+                    Box(
+                        Modifier.size(28.dp).clip(shape).background(fill, shape)
+                            .border(if (cur) 2.dp else 1.dp, if (cur) p.ink else if (done) androidx.compose.ui.graphics.Color.Transparent else p.line, shape)
+                            .clickable(onClickLabel = tr("Question {n}", "n" to i + 1)) { go(i) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text((i + 1).toString(), fontFamily = GeistMono, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = if (cur) p.ink else ink, maxLines = 1)
+                    }
+                }
+            }
+            IconButton(onClick = { go(at + 1) }, enabled = !last, modifier = Modifier.size(36.dp)) { // design-lint: allow 36 dp arrows beside the tiles, the same size on every app
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr("Next question"), tint = if (!last) p.inkMuted else p.inkFaint, modifier = Modifier.size(IconSize.row))
+            }
         }
-        LaunchedEffect(at) { runCatching { focus.requestFocus() } }
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-        OutlinedButton(onClick = { next(skip = true) }, enabled = !sent) { Text(tr("Skip")) }
-        Button(onClick = { next(skip = false) }, enabled = MultiAsk.answered(st) && !sent) {
-            Text(if (sent) tr("Sent") else if (last) tr("Submit") else tr("Next##step"))
-        }
+        Text(tr("Question {n} of {of}", "n" to at + 1, "of" to pages.size), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, textAlign = TextAlign.Center)
     }
 }
 
-/** The icon in a "Dreamshift suggests" card's head: a Bot takeover shows the Bot; the other kinds none yet. */
-private fun proposalIcon(kind: String?): androidx.compose.ui.graphics.vector.ImageVector? = when (kind) {
+/** The icon of a proposal's tag (web PROPOSAL_ICON): a Bot takeover shows the Bot. */
+private fun proposalIcon(kind: String?): androidx.compose.ui.graphics.vector.ImageVector = when (kind) {
     "takeover" -> Glyphs.SmartToy
     "risky-login", "hard-site", "site-blocked" -> Glyphs.ErrorCircle
     "security-mode" -> Glyphs.Shield
-    else -> null
+    "merge" -> Glyphs.Merge
+    "move", "mac" -> Glyphs.Server
+    "bug" -> Glyphs.Bug
+    else -> Glyphs.Split
+}
+
+/** "Dreamshift suggests", in the decision look (web DockProposal): the tag (suggests, warns, a handover), the question
+ *  and the first paragraph of its context (Server Security's choices: the whole context), then every choice as a row in
+ *  their order, the first one primary. The tickbox (Report to Dreamshift) and its hint stay below. */
+@Composable
+private fun ProposalCard(card: ChatEvent, a: CardActions) {
+    val p = LocalPalette.current
+    val kind = card.proposal?.kind
+    val warns = kind == "risky-login" || kind == "hard-site" || kind == "site-blocked"
+    val tag = when {
+        kind == "takeover" -> tr("Handover from {name}", "name" to (card.proposal?.fromPerson?.takeIf { it.isNotEmpty() }?.let { dev.taskdesk.mobile.PeopleRules.name(it, emptyMap()) } ?: tr("Owner")))
+        warns -> tr("Dreamshift warns")
+        else -> tr("Dreamshift suggests")
+    }
+    val opts = card.options.orEmpty().mapIndexedNotNull { i, o -> if (o.isRemind) null else i to o }
+    DecisionCard {
+        CardTag(tag, proposalIcon(kind), if (warns) TagTone.warn else TagTone.info)
+        Markdown(card.question.orEmpty(), card = true)
+        // A bug offer, a handover and a warning say what it means in their first paragraph; Server Security's three
+        // choices say what each one does, in full.
+        if (kind == "security-mode") card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
+        else if (kind == "bug" || kind == "takeover" || warns) card.context?.substringBefore("\n\n")?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = p.inkMuted)
+        }
+        card.commands.orEmpty().forEach { c ->
+            Text(c.command, fontFamily = GeistMono, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        }
+        if (opts.isNotEmpty()) DecisionRows {
+            opts.forEachIndexed { k, (i, o) ->
+                if (k > 0) RowLine()
+                DecisionRow(first = k == 0, onClick = { a.pick(card, listOf(i)) }) { RowText(o.label, o.description, first = k == 0) }
+            }
+        }
+        card.tick?.let { t ->
+            var on by rememberSaveable(card.id + ":tick") { mutableStateOf(t.on) }
+            Row(Modifier.fillMaxWidth().clickable { on = !on; a.tick(card, on) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Checkbox(checked = on, onCheckedChange = { on = it; a.tick(card, it) })
+                Text(if (t.label == "Report to Dreamshift") tr("Report to Dreamshift") else t.label, style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+            }
+            t.hint?.let { Text(tr(it), style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
+        }
+        Links(card, a)
+    }
+}
+
+/** A suggested chat (propose_split, web DockSplit): the tag "Suggested chat", the new chat's title as the question, the
+ *  brief clamped to three lines (Show the whole brief and why; Copy the brief), then Start chat and Do it here. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SplitCard(card: ChatEvent, a: CardActions) {
+    val p = LocalPalette.current
+    val clipboard = LocalClipboardManager.current
+    var whole by rememberSaveable(card.id) { mutableStateOf(false) }
+    val title = card.proposal?.title.orEmpty()
+    val brief = card.proposal?.brief.orEmpty()
+    val why = card.context.orEmpty().split(Regex("\n\nThe new (?:chat|task)'s brief:")).first().trim()
+    val opts = card.options.orEmpty()
+    val start = opts.indexOfFirst { it.replyText == "split" }.takeIf { it >= 0 } ?: 0
+    val here = opts.indexOfFirst { it.replyText == "together" }.takeIf { it >= 0 } ?: 1
+    DecisionCard {
+        CardTag(tr("Suggested chat"), Glyphs.Split, TagTone.info)
+        Markdown(title, card = true)
+        if (whole) Markdown(brief, card = true)
+        else Text(Cards.noMarks(brief), style = MaterialTheme.typography.bodyMedium, color = p.ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (whole && why.isNotEmpty()) Markdown(why, muted = true, card = true)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = { whole = !whole }) { Text(if (whole) tr("Show less") else tr("Show the whole brief and why"), color = p.inkMuted) }
+            TextButton(onClick = { clipboard.setText(AnnotatedString(card.proposal?.splitText ?: brief)) }) {
+                Icon(Glyphs.Copy, null, Modifier.size(IconSize.inline), tint = p.inkMuted)
+                Text(" " + tr("Copy the brief"), color = p.inkMuted)
+            }
+        }
+        val rows = listOf(
+            Triple(start, tr("Start chat"), tr("Start it as a chat of its own, in the same folder")),
+            Triple(here, tr("Do it here"), tr("Keep it in this chat: the agent does it here")),
+        ).filter { it.first in opts.indices }
+        if (rows.isNotEmpty()) DecisionRows {
+            rows.forEachIndexed { k, (i, label, desc) ->
+                if (k > 0) RowLine()
+                DecisionRow(first = k == 0, onClick = { a.pick(card, listOf(i)) }) { RowText(label, desc, first = k == 0) }
+            }
+        }
+    }
 }
 
 /** A card's link chips: a tap opens the link the set way (Settings › App › Links › Open links in), holding it the other way once. */

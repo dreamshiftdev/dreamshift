@@ -572,8 +572,13 @@ struct TaskChat: View {
         .onDisappear { speaker.stop(); model.stopPoll(); model.cardTarget = nil; DictationJobs.shared.hide(taskId); VoiceRecorder.shared.hide(taskId) }
         // A card's target in the reply box goes with its stack: a stack that leaves the dock takes it away.
         .onChange(of: d.dockStack?.id) { _, id in
-            guard let t = model.cardTarget else { return }
+            guard let t = model.cardTarget, !t.card.hasPrefix(DockAskCard.key("")) else { return }
             if let id, t.card.hasPrefix(id + ":") { return }
+            model.cardTarget = nil
+        }
+        // And with its question card: an answered (or replaced) card takes its target away.
+        .onChange(of: focusedAsk?.id) { old, _ in
+            guard let old, model.cardTarget?.card == DockAskCard.key(old) else { return }
             model.cardTarget = nil
         }
         // A dictated text that is ready goes into the box while it shows (else into the saved draft, DictationJobs).
@@ -1637,7 +1642,7 @@ struct TaskChat: View {
     @ViewBuilder private var dockContent: some View {
         if let a = focusedAsk {
             DockAskCard(event: a, taskId: taskId, owner: teammate?.name, note: hasNote,
-                        pick: { i in HardwareKeyboard.shared.tapped("option"); pickOption(a, i) }, pickMany: { idx in pickOptions(a, idx) },
+                        pick: { i, note in HardwareKeyboard.shared.tapped("option"); pickOption(a, i, note: note) }, pickMany: { idx, note in pickOptions(a, idx, note: note) },
                         explain: { i, text in explain(a.id, i, text) },
                         remindOption: own ? { i in let o = a.options?[safe: i]; remindFrom(["askId": a.id, "option": i], at: o?.at, atMs: o?.atMs) } : nil,
                         run: { i in try await runCommand(a, i) },
@@ -1645,7 +1650,16 @@ struct TaskChat: View {
                             guard let command = a.commands?[safe: i] else { return }
                             terminal = .init(body: ["kind": "secret", "askId": a.id, "index": i, "command": command.command])
                         } : nil,
-                        answer: { text in if send(text, askId: a.id, note: nil) { decided(tr("Sent")) } })
+                        exits: commandExits(a),
+                        answer: { text in if send(text, askId: a.id, note: nil) { decided(tr("Sent")) } },
+                        skip: { note in if send("(skipped)", askId: a.id, note: note) { decided(tr("Sent")) } },
+                        target: model.cardTarget?.card,
+                        setTarget: { t in withAnimation(.snappy) { model.cardTarget = t }; focused = true },
+                        clearTarget: { card in
+                            guard card == nil || model.cardTarget?.card == card else { return }
+                            withAnimation(.snappy) { model.cardTarget = nil }
+                        },
+                        draft: { draft })
                 .id(a.id)
         } else if let st = d.dockStack {
             StackDockCard(event: st, pick: { c, k, note, skip in try await stackPick(st, c, k, note: note, skip: skip) },
@@ -1666,7 +1680,7 @@ struct TaskChat: View {
                           picked: { text, undo in store.show(text, undo: undo, reopen: nil, icon: "checkmark") })
                 .id(st.id)
         } else if let p = dockProposal {
-            SuggestBar(event: p, pick: { i in pickProposal(p, i) }, setTick: { on in setCardTick(p, on) })
+            SuggestBar(event: p, pick: { i in pickProposal(p, i) }, setTick: { on in setCardTick(p, on) }, fromName: store.personName(p.proposal?.from))
         } else if let d = dockDone {
             DockDoneCard(event: d, canArchive: canArchive && task?.status != "archived", archiveLabel: task?.archiveLabel ?? "Archive", note: hasNote, // i18n-ignore: the English key; DockDoneCard shows it through ArchiveWord.shown
                          archive: { HardwareKeyboard.shared.tapped("archive"); archive() }, next: { i in pickNext(i, d) }, nextMany: { idx in pickNextMany(idx, d) },
@@ -1674,6 +1688,15 @@ struct TaskChat: View {
                          remind: own ? { i in let s = d.nextSteps?[safe: i]; remindFrom(["step": i], at: s?.at, atMs: s?.atMs) } : nil)
                 .id(d.id)
         }
+    }
+
+    /// The exit code of each command of a question card that ran (by its index; web Chat.tsx `cardRuns`).
+    private func commandExits(_ a: ChatEvent) -> [Int: Int] {
+        var out: [Int: Int] = [:]
+        for e in events where e.kind == "command" && e.askId == a.id {
+            if let i = e.index, let code = e.exitCode { out[i] = code }
+        }
+        return out
     }
 
     /// The reply box's text while a card's target is set: it goes with a pick on that card as its note. Empties the box.
@@ -1712,10 +1735,11 @@ struct TaskChat: View {
     /// No note with a pick any more (see hasNote); the callers keep their note paths for the day it comes back.
     private var noteText: String? { nil }
 
-    /// An option of the dock's card: sent at once; the reply box's text goes along as its note.
-    private func pickOption(_ a: ChatEvent, _ i: Int) {
+    /// An option of the dock's card: sent at once; the reply box's text goes along as its note while it points at the
+    /// card (CardTarget; the send empties the box, a failed one gives it back).
+    private func pickOption(_ a: ChatEvent, _ i: Int, note picked: String? = nil) {
         guard let o = a.options?[safe: i] else { return }
-        let note = noteText
+        let note = picked ?? noteText
         if send(o.reply ?? o.label, askId: a.id, note: note) { decided(tr("Sent")) }
     }
 
@@ -1856,11 +1880,11 @@ struct TaskChat: View {
     }
 
     /// Several options of a `multi` card, as one answer.
-    private func pickOptions(_ a: ChatEvent, _ idx: [Int]) {
+    private func pickOptions(_ a: ChatEvent, _ idx: [Int], note picked: String? = nil) {
         let opts = a.options ?? []
         let replies = idx.filter { $0 < opts.count && !opts[$0].isRemind }.map { opts[$0].reply ?? opts[$0].label }
         guard !replies.isEmpty else { return }
-        let note = noteText
+        let note = picked ?? noteText
         if send(Picks.combine(replies), askId: a.id, note: note) { decided(tr("Sent")) }
     }
 
@@ -2559,8 +2583,15 @@ struct TaskChat: View {
         case "cards.pick":
             let i = n - 1
             if let a = focusedAsk {
+                // The card's rows are numbered in their order: its commands, the passkey page, then the options.
+                let cmds = a.commands ?? []
+                if let c = cmds[safe: i] {
+                    if c.secret != true { Task { _ = try? await runCommand(a, i) } }
+                    return
+                }
+                let base = cmds.count + (a.approval != nil ? 1 : 0)
                 let opts = (a.options ?? []).enumerated().filter { !$0.element.isRemind }.map(\.offset)
-                if opts.indices.contains(i) { pickOption(a, opts[i]) }
+                if opts.indices.contains(i - base) { pickOption(a, opts[i - base]) }
             } else if d.dockStack != nil {
                 stackKeyPickIndex = i
                 stackKeyPickSeq += 1

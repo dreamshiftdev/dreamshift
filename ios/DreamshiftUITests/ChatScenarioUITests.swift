@@ -220,8 +220,8 @@ final class ChatScenarioUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Scenario: ask-explain — verify card_answer renders inside open card, tap "?" to open AskField and send a question,
-    /// confirm card stays open, then pick "Plan A".
+    /// Scenario: ask-explain — verify card_answer renders inside open card, tap "?" (the reply box then points at the
+    /// option) and send a question from the reply box, confirm card stays open, then pick "Plan A".
     func testAskExplainCardAnswerAndPick() throws {
         let h = try harness()
         let app = launch(task: "canary-ask-explain", pair: h.pair)
@@ -229,16 +229,18 @@ final class ChatScenarioUITests: XCTestCase {
         waitUntilSettled(app)
         attach(app, "scenario-ask-explain")
 
-        // Tap "?" on the first option, send a question via AskField, verify the card stays open
+        // Tap "?" on the first option: the reply box asks about it (its chip "Question on option 1 · …"). Send a
+        // question from there, verify the card stays open.
         let askBtn = app.buttons["Ask about this option"].firstMatch
         XCTAssertTrue(askBtn.waitForExistence(timeout: 10), "explain ? button visible")
         askBtn.tap()
-        let field = app.textFields["ask-field-input"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "AskField text field opened")
-        typeInto(field, in: app, text: "More details?")
-        let sendField = app.buttons["ask-field-send"]
-        XCTAssertTrue(sendField.waitForExistence(timeout: 10), "AskField Send button visible")
-        sendField.tap()
+        XCTAssertTrue(findText(app, containing: "Question on option").waitForExistence(timeout: 10), "reply box points at the option")
+        let box = app.textFields["composer-input"]
+        XCTAssertTrue(box.waitForExistence(timeout: 10), "reply box visible")
+        typeInto(box, in: app, text: "More details?")
+        let sendBox = app.buttons["composer-send"]
+        XCTAssertTrue(sendBox.waitForExistence(timeout: 10), "reply box Send button visible")
+        sendBox.tap()
         try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-ask-explain") { events in
             let hasCardQ = events.contains { ($0["kind"] as? String) == "user" && $0["cardQ"] != nil }
             let stillOpen = events.contains { ($0["id"] as? String) == "ce2" && ($0["answered"] as? Bool) != true }
