@@ -1135,9 +1135,7 @@ final class Store: ObservableObject {
     /// Mark a task read (looked at) or unread for me; the title turns bold or plain at once.
     func markSeen(_ t: TaskItem, unread: Bool) async {
         if unread == Unread.isUnread(t, pinWho) { return }
-        var seen = t.seen ?? [:]
-        seen[pinWho] = unread ? -1 : Date().timeIntervalSince1970 * 1000
-        let patch = TaskPatch(setSeen: true, seen: seen, seenWho: pinWho)
+        let patch = TaskPatch.seen(for: t, who: pinWho, unread: unread)
         _ = await run(t.id, "seen", body: ["unread": unread], patch: patch)
     }
 
@@ -1259,8 +1257,8 @@ final class Store: ObservableObject {
             guard let l = local[t.id] else { return t }
             if l.patch.deleted { return nil }
             var c = t
-            l.patch.apply(&c)
             c.updatedAt = max(c.updatedAt, l.at.timeIntervalSince1970 * 1000)
+            l.patch.apply(&c)
             // Into another list (unarchive, resume, a reminder…): newest there at once, as the server will put it
             // (store.ts sets viewAt when the view changes), so the row does not move a second time when it confirms.
             if c.view != t.view { c.viewAt = max(c.viewAt ?? 0, l.at.timeIntervalSince1970 * 1000) }
