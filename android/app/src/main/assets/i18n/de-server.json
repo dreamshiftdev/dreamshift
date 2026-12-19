@@ -528,6 +528,7 @@
   "🔑 {name}: {reason}. Sign in again in Settings › Connectors: {url}": "🔑 {name}: {reason}. Melde dich unter Einstellungen › Konnektoren erneut an: {url}",
   "Kept “{title}” in this chat (no split)": "„{title}“ in diesem Chat behalten (keine Abtrennung)",
   "Schedule ended": "Zeitplan beendet",
+  "Back to Bots": "Zurück zu den Bots",
   "Back to Scheduled: nothing left to decide": "Zurück zu Geplant: nichts mehr zu entscheiden",
   "New chats run on {place}": "Neue Chats laufen auf {place}",
   "New chats use {provider}": "Neue Chats nutzen {provider}",

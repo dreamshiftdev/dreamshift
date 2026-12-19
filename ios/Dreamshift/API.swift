@@ -264,7 +264,9 @@ struct TaskItem: Codable, Identifiable, Equatable {
         if let remindAt, remindAt > now { return .reminders }
         if needsYou { return .input }
         // A reply to read (a run or an answer with something for the person) shows under Needs input until Archive.
-        if isWorkflow && !(status == "input" && pending == "reply") { return .workflows }
+        // A Bot that is not ended counts like a schedule even without routines: it wakes by itself (a scan, a message),
+        // and Archive on it is Back to Bots (web/view.ts viewOf, rule 5).
+        if (isWorkflow || bot != nil) && !(status == "input" && pending == "reply") { return .workflows }
         return .input
     }
 

@@ -61,6 +61,7 @@ export const DE_SERVER: Record<string, string> = {
   'Resumed': 'Fortgesetzt',
   'Stopped': 'Gestoppt',
   'Sent now: the current step was stopped': 'Jetzt gesendet: der laufende Schritt wurde gestoppt',
+  'Back to Bots': 'Zurück zu den Bots',
   'Back to Scheduled: nothing left to decide': 'Zurück zu Geplant: nichts mehr zu entscheiden',
   'Reminder: the agent goes on': 'Erinnerung: der Agent macht weiter',
   'Reminder: back in Needs input': 'Erinnerung: zurück in Braucht dich',

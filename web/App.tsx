@@ -4169,7 +4169,7 @@ export function App() {
     if (!un) {
       // The task stays open; Undo and Next task in the toast.
       decided(task, task.bot && !task.channel ? tr("Back in Bots") : task.workflow?.jobs.length ? tr("Back in Scheduled") : tr("Archived"), true, true);
-      await mutate(task.id, patches.archive(), () => api.action(task.id, "archive")).catch((e) => flash((e as Error).message));
+      await mutate(task.id, patches.archive(task), () => api.action(task.id, "archive")).catch((e) => flash((e as Error).message));
       return;
     }
     // Unarchive: go on to its neighbour in Archive.
@@ -4248,8 +4248,8 @@ export function App() {
         const next = list[i + 1] ?? list[i - 1];
         setSelected(next?.id ?? null);
       }
-      flash(un ? (t.bot && !t.channel ? tr("Back in Bots") : tr("Moved back to Needs you")) : t.bot && !t.channel && t.workflow?.jobs.length ? tr("Back in Bots") : tr("Archived"), { undo: true });
-      void mutate(t.id, un ? patches.unarchive() : patches.archive(), () => api.action(t.id, un ? "unarchive" : "archive")).catch((e) => flash((e as Error).message));
+      flash(un ? (t.bot && !t.channel ? tr("Back in Bots") : tr("Moved back to Needs you")) : t.bot && !t.channel ? tr("Back in Bots") : tr("Archived"), { undo: true });
+      void mutate(t.id, un ? patches.unarchive() : patches.archive(t), () => api.action(t.id, un ? "unarchive" : "archive")).catch((e) => flash((e as Error).message));
     },
     [denied, remember, flash, mutate, rowSel, list],
   );

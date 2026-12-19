@@ -53,6 +53,7 @@ export const ES_SERVER: Record<string, string> = {
   "Resumed": "Reanudado",
   "Stopped": "Detenido",
   "Sent now: the current step was stopped": "Enviado ahora: se detuvo el paso actual",
+  "Back to Bots": "Volver a Bots",
   "Back to Scheduled: nothing left to decide": "De vuelta a Programado: no queda nada por decidir",
   "Reminder: the agent goes on": "Recordatorio: el agente continúa",
   "Reminder: back in Needs input": "Recordatorio: de vuelta en Te necesita",

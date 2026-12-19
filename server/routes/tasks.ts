@@ -64,7 +64,7 @@ import { activity, byOf, refOf } from '../activity.ts';
 import { addJob, checkCron, normalizeCron } from '../addjob.ts';
 import { botDirOf } from '../../web/botdir.ts';
 import { botDataDirFor } from '../botdatadir.ts';
-import { aiLimitEqual, aiLimitText, botFrom, botTitle, DEFAULT_BOT_FACE, LEVELS, raisesBudget, type Bot, type Level } from '../bots.ts';
+import { aiLimitEqual, aiLimitText, backToBots, botFrom, botTitle, DEFAULT_BOT_FACE, LEVELS, raisesBudget, standingBot, type Bot, type Level } from '../bots.ts';
 import { isFixedBot } from '../fixedbots.ts';
 import { applyWork, sortWork } from '../worklist.ts';
 import { answerTakeover, declineHandover, handoverOffer, syncOfferCard, takeHandover } from '../handover.ts';
@@ -1848,6 +1848,15 @@ export function register(router: Router) {
           return json(res, 200, { ok: true, title: t?.title, brief: t?.brief });
         }
         if (action === 'archive') {
+          // A Bot ends only by End Bot (endJobs); every other Archive on it is Back to Bots (bots.ts backToBots).
+          if (standingBot(task) && body.endJobs !== true) {
+            if (task.status === 'archived') return json(res, 200, { ok: true });
+            stop(task.id);
+            updateTask(task.id, backToBots());
+            archiveSideChats(task);
+            activity(task.id, 'archive', 'Back to Bots', { by: byOf(ctx, task.id) });
+            return json(res, 200, { ok: true });
+          }
           stop(task.id);
           updateTask(task.id, { status: 'archived', pending: null, remindAt: null, ...(body.endJobs === true ? { workflow: null, endedJobs: task.workflow?.jobs ?? null } : {}) });
           archiveSideChats(task);
@@ -1920,7 +1929,8 @@ export function register(router: Router) {
           // One scheduled run (jobId), or the whole workflow.
           const jobs = task.workflow?.jobs ?? [];
           const left = typeof body.jobId === 'string' ? jobs.filter((j) => j.id !== body.jobId) : [];
-          updateTask(task.id, { workflow: left.length ? { jobs: left } : null });
+          // An archived Bot losing its last routine stays a Bot in Bots: archived without routines would read as ended.
+          updateTask(task.id, { workflow: left.length ? { jobs: left } : null, ...(!left.length && standingBot(task) && task.status === 'archived' ? backToBots() : {}) });
           const gone = jobs.filter((j) => !left.includes(j));
           if (gone.length) activity(task.id, 'unschedule', left.length ? `Scheduled run ${gone.map((j) => j.cron).join(', ')} removed` : 'Schedule ended', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });

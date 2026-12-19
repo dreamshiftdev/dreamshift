@@ -527,6 +527,7 @@
   "🔑 {name}: {reason}. Sign in again in Settings › Connectors: {url}": "🔑 {name}: {reason}. Vuelve a iniciar sesión en Ajustes › Conectores: {url}",
   "Kept “{title}” in this chat (no split)": "«{title}» mantenido en este chat (sin separar)",
   "Schedule ended": "Programación finalizada",
+  "Back to Bots": "Volver a Bots",
   "Back to Scheduled: nothing left to decide": "De vuelta a Programado: no queda nada por decidir",
   "New chats run on {place}": "Los nuevos chats se ejecutan en {place}",
   "New chats use {provider}": "Los nuevos chats usan {provider}",
