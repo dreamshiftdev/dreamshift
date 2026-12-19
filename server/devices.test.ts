@@ -39,7 +39,8 @@ test('noteDevice / seenDevices: per person', () => {
   assert.deepEqual(seenDevices(null, 200), []);
 });
 
-test('thisComputerChannel: the channel file; the desktop app\'s own service without one follows its app, never edge (#5762)', () => {
+// Only on a computer: a server reads its own channel (serverupdate.ts) and never runs as a desktop app's service.
+test('thisComputerChannel: the channel file; the desktop app\'s own service without one follows its app, never edge (#5762)', { skip: process.env.TASKDESK_MODE === 'server' }, () => {
   resetSeenForTests();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-chan-'));
   const file = path.join(dir, 'update-channel');
