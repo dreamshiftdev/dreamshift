@@ -106,7 +106,7 @@ final class ChatListGeometryTests: XCTestCase {
 
         // A zero-height row (the stream) that appears above the view adds its spacing too.
         var z = makeGeo(height: 400, topInset: 50, items: ["z", "r1", "r2", "r3"], heights: [0, 200, 200, 200])
-        let zOffset: CGFloat = 300
+        let zOffset: CGFloat = 150   // below maxY (240), so no clamp
         let zR2 = z.frameY(at: 2) - zOffset
         let zAdj = z.updateHeight(at: 0, to: 30, mode: .hold("r2"), currentOffsetY: zOffset)
         XCTAssertEqual(z.frameY(at: 2) - (zOffset + zAdj.offsetDelta), zR2)
