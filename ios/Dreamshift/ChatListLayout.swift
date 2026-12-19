@@ -151,14 +151,15 @@ struct ChatListGeometry<ID: Hashable> {
         let oldRawHeight = rawContentHeight
         let oldMaxY = maxY
         // A row whose top is above the visible band never pushes the rows in view: its change goes upward, off
-        // screen. That is a row wholly above the view, or one measured for the first time (it comes into view at
-        // the top while the person scrolls up, with its estimate). A measured row the person sees part of (a fold
-        // they tap open, the card they read) keeps its top still instead.
+        // screen. That is a row wholly above the view, one measured for the first time (it comes into view at
+        // the top while the person scrolls up, with its estimate), or any such row while the finger is down or the
+        // list glides (nobody taps a fold open then; the rows under the finger must stay under it). Idle, a measured
+        // row the person sees part of (a fold they tap open, the card they read) keeps its top still instead.
         let visibleTop = currentOffsetY + top
         let rowTop = frameY(at: index)
         let wasMeasured = index < measured.count ? measured[index] : true
         let startsAboveView = rowTop < visibleTop - 0.5
-            && (!wasMeasured || rowTop + heights[index] <= visibleTop + 0.5)
+            && (interacting || !wasMeasured || rowTop + heights[index] <= visibleTop + 0.5)
         if index < measured.count { measured[index] = true }
         let oldAnchorY: CGFloat?
         if case let .hold(anchorId) = mode, let ai = indexById[anchorId] {

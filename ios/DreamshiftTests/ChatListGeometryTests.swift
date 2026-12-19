@@ -131,6 +131,21 @@ final class ChatListGeometryTests: XCTestCase {
         XCTAssertEqual(g.frameY(at: 2) - (above + adj2.offsetDelta), r2Before)
     }
 
+    func testWhileDraggingRowPartlyInViewAtTopChangesUpward() {
+        // The same measured r1, partly in view at the top, changes size while the finger is down: the rows under the
+        // finger stay put, r1's bottom stays where it is and its top moves.
+        var g = makeGeo(height: 400, topInset: 50, items: ["r0", "r1", "r2", "r3"], heights: [200, 200, 200, 200])
+        g.setItems(["r0", "r1", "r2", "r3"], heights: [200, 200, 200, 200], measured: [true, true, true, true])
+        let offsetY = g.frameY(at: 1) + 50 - g.top
+        let r2Before = g.frameY(at: 2) - offsetY
+        let adj = g.updateHeight(at: 1, to: 316, mode: .hold("r1"), currentOffsetY: offsetY, interacting: true)
+        XCTAssertEqual(adj.offsetDelta, 116)
+        XCTAssertEqual(g.frameY(at: 2) - (offsetY + adj.offsetDelta), r2Before)
+        let back = g.updateHeight(at: 1, to: 200, mode: .hold("r1"), currentOffsetY: offsetY + adj.offsetDelta, interacting: true)
+        XCTAssertEqual(back.offsetDelta, -116)
+        XCTAssertEqual(g.frameY(at: 2) - (offsetY + adj.offsetDelta + back.offsetDelta), r2Before)
+    }
+
     func testInteractingNeverClampsOrJumps() {
         var g = makeGeo(height: 400, topInset: 50, items: ["a", "b", "c", "stream"], heights: [200, 200, 200, 0])
         // Bouncing 40 pt past the bottom while the stream grows: the bounce stays, the bottom follows by the growth.
