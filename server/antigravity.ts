@@ -463,7 +463,8 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
   const failed = status === 'failed' || (typeof exit === 'number' && exit !== 0);
   const json = (v: unknown, max = 4000) => JSON.stringify(v, null, 2).slice(0, max);
   // A finished call: its result, whether it failed, and for the item its status and exit code.
-  const finish = (ev: ToolEv): ToolEv => (done ? { ...ev, result: resultText(u).slice(-4000), isError: failed, status: failed ? 'failed' : 'completed', ...(typeof exit === 'number' ? { exitCode: exit } : {}) } : ev);
+  // The kept tail of a result never starts on the second half of an emoji.
+  const finish = (ev: ToolEv): ToolEv => (done ? { ...ev, result: resultText(u).slice(-4000).replace(/^[\uDC00-\uDFFF]/, ''), isError: failed, status: failed ? 'failed' : 'completed', ...(typeof exit === 'number' ? { exitCode: exit } : {}) } : ev);
   if (/^mcp_taskdesk_/.test(name)) return null;
   const grok = str(((u._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { namespace?: unknown } | undefined)?.namespace) === 'grok_build';
   // Grok Build sends every todo_write again as an ACP plan update, which already is the step list.

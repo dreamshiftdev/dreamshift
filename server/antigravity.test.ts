@@ -61,6 +61,9 @@ test('toolEvent maps shell, edits, the plan and MCP tools; the taskdesk tools ar
   // The summary is cut at 160: never through an emoji.
   const longShell = toolEvent({ name: 'run_command', kind: 'execute', rawInput: { CommandLine: `${'a'.repeat(159)}📅tail` } });
   assert.ok(!/[\uD800-\uDBFF]/.test(longShell?.summary ?? ''), 'no half of a surrogate pair');
+  // The result keeps its last 4,000 by character: it never starts on half an emoji.
+  const longResult = toolEvent({ name: 'run_command', kind: 'execute', status: 'completed', rawInput: { CommandLine: 'ls' }, rawOutput: { output: '📅' + 'y'.repeat(3999), exit_code: 0 } });
+  assert.ok(!/^[\uDC00-\uDFFF]/.test(longResult?.result ?? ''), 'the kept tail starts on a whole character');
   const failed = toolEvent({ name: 'run_command', kind: 'execute', status: 'completed', rawInput: { CommandLine: 'false' }, rawOutput: { output: '', exit_code: 1 } });
   assert.equal(failed?.isError, true);
   const running = toolEvent({ name: 'run_command', kind: 'execute', status: 'in_progress', rawInput: { CommandLine: 'sleep 1' } });
