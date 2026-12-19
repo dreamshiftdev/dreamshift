@@ -419,7 +419,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "The device connects to this server's own network with it; no account needed": "Damit verbindet sich das Gerät mit dem eigenen Netzwerk dieses Servers; kein Konto nötig",
   "Valid once, until {time}. Keep it private: whoever uses it acts as you.": "Einmal gültig, bis {time}. Halte ihn privat: Wer ihn nutzt, handelt als du.",
   "Invite link for the Dreamshift network": "Einladungslink für das Dreamshift-Netzwerk",
-  "Paste it on the desktop app's start page, or in its menu: File › Server › Add Server…": "Füge ihn auf der Startseite der Desktop-App ein oder in ihrem Menü: Ablage › Server › Server hinzufügen…",
+  "Paste it on the desktop app's start page, or in its menu: File › Server › Add Server…": "Füge ihn auf der Startseite der Desktop-App ein oder in ihrem Menü: Datei › Server › Server hinzufügen …",
   "Server": "Server",
   "My devices": "Meine Geräte",
   "Runs agents": "Führt Agents aus",
@@ -479,7 +479,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "{n} GB free": "{n} GB frei",
   "Name": "Name",
   "Agent host": "Agent-Host", // private-scan: allow generic placeholder name of a place, also in web/Places.tsx
-  "A place is one more machine for agents. A Dreamshift server is not added here: connect to it with the invite link its setup gave you (File › Server › Add Server…).": "Ein Ort ist ein weiterer Rechner für Agenten. Ein Dreamshift-Server wird hier nicht hinzugefügt: Verbinde dich mit ihm über den Einladungslink, den dir seine Einrichtung gegeben hat (Ablage › Server › Server hinzufügen…).",
+  "A place is one more machine for agents. A Dreamshift server is not added here: connect to it with the invite link its setup gave you (File › Server › Add Server…).": "Ein Ort ist ein weiterer Rechner für Agenten. Ein Dreamshift-Server wird hier nicht hinzugefügt: Verbinde dich mit ihm über den Einladungslink, den dir seine Einrichtung gegeben hat (Datei › Server › Server hinzufügen …).",
   "SSH host (alias from ~/.ssh/config or user@host)": "SSH-Host (Alias aus ~/.ssh/config oder user@host)",
   "Add and check": "Hinzufügen und prüfen",
   "move": "umziehen",
