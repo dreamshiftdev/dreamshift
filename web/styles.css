@@ -1348,7 +1348,6 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .dock-archive.primary kbd { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--on-action) 30%, transparent); }
 .dock-hint { font-size: var(--fs-xs); color: var(--ink-faint); margin-top: -4px; }
 .dock-foot .links { margin: 0; }
-.dock-steps { display: flex; flex-direction: column; gap: 6px; }
 .dock-todos { display: flex; flex-direction: column; gap: 6px; }
 .dock-todos .todo { align-items: center; }
 .dock-todos .todo-text { flex: 1; min-width: 0; }

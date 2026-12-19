@@ -541,7 +541,7 @@ class ChatScenarioUiTest {
     }
 
     @Test
-    fun doneNextStepTickAndGoOn() {
+    fun doneNextStepRowStartsIt() {
         var nextPicked: List<Int>? = null
         val done = ChatEvent(
             id = "cn2",
@@ -554,9 +554,70 @@ class ChatScenarioUiTest {
                 OpenDoneCard(done, noopActions(next = { _, indices -> nextPicked = indices }))
             }
         }
+        // A tap on the row starts that step at once; the foot's main button starts the first step too.
         compose.onNodeWithText("Send the code").performClick()
-        compose.onNodeWithText("Go on").assertIsDisplayed().performClick()
         assertEquals(listOf(0), nextPicked)
+        nextPicked = null
+        compose.onNodeWithText("Start step 1").assertIsDisplayed().performClick()
+        assertEquals(listOf(0), nextPicked)
+    }
+
+    @Test
+    fun doneTickTwoStepsAndStartBoth() {
+        var nextPicked: List<Int>? = null
+        val done = ChatEvent(
+            id = "cn3",
+            kind = "done",
+            summary = "two steps",
+            nextSteps = listOf(
+                NextStep(label = "Write the tests", kind = "here", reply = "tests"),
+                NextStep(label = "Open the PR", kind = "here", reply = "pr"),
+            ),
+        )
+        compose.setContent {
+            DreamshiftTheme {
+                OpenDoneCard(done, noopActions(next = { _, indices -> nextPicked = indices }))
+            }
+        }
+        val boxes = compose.onAllNodes(androidx.compose.ui.test.isToggleable())
+        boxes[0].performClick()
+        boxes[1].performClick()
+        compose.onNodeWithText("Start 2 steps").assertIsDisplayed().performClick()
+        assertEquals(listOf(0, 1), nextPicked)
+    }
+
+    @Test
+    fun doneInstructionsWithNothingTickedIsAPlainMessage() {
+        var noted: Pair<List<Int>, String>? = null
+        val done = ChatEvent(
+            id = "cn4",
+            kind = "done",
+            summary = "instructions",
+            nextSteps = listOf(NextStep(label = "Write the tests", kind = "here", reply = "tests")),
+        )
+        val box = TestBox()
+        compose.setContent {
+            DreamshiftTheme {
+                OpenDoneCard(done, CardActions(
+                    pick = { _, _ -> }, explain = { _, _, _ -> }, remindOption = { _, _ -> }, remindStep = {}, run = { _, _ -> },
+                    next = { _, _ -> }, todo = { _, _ -> }, archive = {}, openUrl = {},
+                    nextNote = { _, indices, note -> noted = indices to note },
+                ), link = box.link)
+            }
+        }
+        compose.onNodeWithText("Question or instructions").performClick()
+        compose.waitForIdle()
+        assertEquals("Question or instructions · Done", box.target?.label)
+        // Nothing ticked: the card takes nothing and the reply box sends the text as a normal message.
+        assertTrue(box.target!!.asMessage())
+        // With a step ticked the text starts it as its note.
+        compose.onAllNodes(androidx.compose.ui.test.isToggleable())[0].performClick()
+        compose.waitForIdle()
+        assertEquals(false, box.target!!.asMessage())
+        box.send("use vitest")
+        compose.waitForIdle()
+        assertEquals(listOf(0) to "use vitest", noted)
+        assertEquals(null, box.target)
     }
 
     @Test

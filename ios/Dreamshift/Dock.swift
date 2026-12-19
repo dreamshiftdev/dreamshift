@@ -279,7 +279,7 @@ struct DockAskCard: View {
             } else if options.isEmpty {
                 sendFields(all)
             }
-            return true
+            return .taken
         }
         if focus {
             setTarget(t)
@@ -357,7 +357,7 @@ struct DockAskCard: View {
         guard let explain else { return }
         setTarget(CardTarget(label: tr("Question on option {n} · {label}", ["n": n, "label": label]), card: key) { text in
             explain(i, text)
-            return true
+            return .taken
         })
     }
 
@@ -368,7 +368,7 @@ struct DockAskCard: View {
         let label = wantsText ? tr("Your answer · {q}", ["q": short]) : tr("Question or instructions · {card}", ["card": short])
         setTarget(CardTarget(label: label, card: key) { text in
             answer(text)
-            return true
+            return .taken
         })
     }
 
@@ -569,34 +569,55 @@ struct DockAskCard: View {
     }
 }
 
-/// The open done card in the dock: "✓ Done", the summary (3 lines, "more"), the to-dos as a checklist, the next steps as
-/// one list (first one dark, boxes to send several together, "?" to explain), Archive below, remind chips, links.
+/// The open done card in the dock, in the one decision look (web Dock.tsx DockDone; docs/cards.md "One look for every
+/// card"): the "✓ Done" tag, the summary, media, the to-dos as a checklist, the next steps as one box of rows like a
+/// multi-choice card's options (a tap starts the step at once, the box on the right ticks it, "?" points the reply box at
+/// it), then the centred foot: Start (the ticked steps, else the first one; ⌘↵), the first reminder when there are only
+/// reminders, Archive (E) and Question or instructions (⌘I). The text typed there starts the ticked steps as their note;
+/// with nothing ticked it goes out as a plain message (CardSent.message). Remind chips and links below.
 struct DockDoneCard: View {
     let event: ChatEvent
     /// Archive is the owner's (and not there for an archived task).
     let canArchive: Bool
     var archiveLabel = "Archive"
-    /// The reply box has text: the steps send it along.
-    let note: Bool
     let archive: () -> Void
     let next: (Int) -> Void
-    let nextMany: ([Int]) -> Void
+    /// Several next steps together, with the text typed for them (nil: none).
+    let nextMany: ([Int], String?) -> Void
     let tick: (Int, Bool) -> Void
     /// A question on a next step (its index; the text, nil or empty: "Explain this next step"): the answer shows in the card.
     var explain: ((Int, String?) -> Void)? = nil
     var remind: ((Int) -> Void)? = nil
+    /// The reply box's target now (CardTarget.card), nil without one.
+    var target: String? = nil
+    /// Points the reply box at this card (and gives it the keyboard).
+    var setTarget: (CardTarget) -> Void = { _ in }
+    /// Takes the target away (a card key: only while it is still this card's).
+    var clearTarget: (String?) -> Void = { _ in }
+    /// The reply box holds nothing to send: ⌘↵ is the card's Start (with text, ⌘↵ sends the box).
+    var boxEmpty = true
     @State private var picked: [Int] = Picks.demo
-    /// The next step whose question field is open ("?").
-    @State private var asking: Int?
 
     private var steps: [Indexed<NextStep>] { (event.nextSteps ?? []).enumerated().filter { $0.element.kind != "remind" }.map { Indexed(id: $0.offset, value: $0.element) } }
     private var reminds: [RemindItem] { (event.nextSteps ?? []).enumerated().filter { $0.element.kind == "remind" }.map { RemindItem(id: $0.offset, label: $0.element.label, at: $0.element.at, atMs: $0.element.atMs) } }
     private var todos: [TodoItem] { event.todos ?? [] }
     private var openTodos: Int { todos.filter { $0.done != true }.count }
+    /// With only reminders the first one is the main button, before Archive (an archived task gets no reminder; web/dock.ts
+    /// doneSteps `main`). Archive is dark only when the agent suggests nothing else.
+    private var remindMain: Bool { steps.isEmpty && !reminds.isEmpty }
+    private var archiveMain: Bool { steps.isEmpty && reminds.isEmpty }
+    /// The reply box's target key of a done card.
+    static func key(_ id: String) -> String { "done:" + id }
+    private var key: String { Self.key(event.id) }
+
+    private var startLabel: String {
+        let n = picked.count
+        return n > 1 ? tr("Start {n} steps", ["n": n]) : n == 1 ? tr("Start 1 step") : tr("Start step 1")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            CardHead(icon: "checkmark", title: tr("Done"), strong: false)
+            CardTag(icon: "checkmark", text: tr("Done"), tone: .info)
             Markdown(text: event.summary ?? "", card: true).font(.callout).foregroundStyle(Palette.ink)
             MediaList(paths: event.mediaPaths)
             if !todos.isEmpty {
@@ -617,91 +638,143 @@ struct DockDoneCard: View {
                     }
                 }
             }
-            // The next steps as one list, the first (recommended) one dark; several can be ticked and sent together.
-            if !steps.isEmpty {
-                Text(tr("Next steps")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
-                VStack(alignment: .leading, spacing: 8) {
-                    VStack(spacing: 0) {
-                        ForEach(Array(steps.enumerated()), id: \.element.id) { idx, item in
-                            let i = item.id
-                            let s = item.value
-                            let first = i == steps.first?.id
-                            if idx > 0 {
-                                Rectangle().fill(idx == 1 ? Color.clear : Palette.line).frame(height: 0.5)
-                            }
-                            HStack(spacing: 4) {
-                                DockOption(label: s.label, description: s.description, primary: first,
-                                           tag: s.kind == "new" ? tr("New chat") : nil, tagIcon: s.kind == "new" ? "plus" : nil, note: note) { next(i) }
-                                    .contextMenu { if let explain { Button(tr("Explain"), systemImage: "questionmark.bubble") { explain(i, nil) } } }
-                                if steps.count > 1 {
-                                    Button { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } label: {
-                                        Checkbox(on: picked.contains(i), style: .title3, onInk: first)
-                                            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(PressableStyle())
-                                    .accessibilityLabel(picked.contains(i) ? tr("Picked") : tr("Pick"))
-                                }
-                                if explain != nil { ExplainButton(onDark: first, step: true, asked: !CardQA.questions(event.qa, option: i).isEmpty) { withAnimation(Motion.tap) { asking = asking == i ? nil : i } } }
-                            }
-                            .background(first ? Palette.ink : (picked.contains(i) ? Palette.surfaceHover : Color.clear))
-                            if asking == i, let explain {
-                                AskField(placeholder: tr("Your question on this next step. Empty asks for an explanation"), onSend: { text in explain(i, text) }, onClose: { asking = nil })
-                            }
-                            QuestionThread(qa: event.qa, option: i)
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
-                    if !picked.isEmpty {
-                        Button {
-                            let p = picked
-                            picked = []
-                            nextMany(p)
-                        } label: {
-                            CapsuleLabel(note ? tr("Send {n} together + note", ["n": picked.count]) : tr("Send {n} together", ["n": picked.count]), primary: true, icon: "paperplane.fill")
-                        }
-                        .buttonStyle(PressableStyle())
-                    }
-                }
-            }
-            // With only reminders the first one is the main button, before Archive (an archived task gets no
-            // reminder; web/dock.ts doneSteps `main`). Archive is dark only when the agent suggests nothing else.
-            let remindMain = steps.isEmpty && !reminds.isEmpty
-            let archiveMain = steps.isEmpty && reminds.isEmpty
-            if remindMain || canArchive {
-                // The buttons wrap onto a new line where the card is narrow (an iPhone, the iPad's split view).
-                // Large text can wrap within a button too. The to-dos note gets its own line under them.
-                VStack(alignment: .leading, spacing: 6) {
-                    FlowLayout(spacing: 10) {
-                        if remindMain, let first = reminds.first {
-                            Button { remind?(first.id) } label: {
-                                CapsuleLabel(RemindTime.when(first.at, atMs: first.atMs).map { tr("Remind me {when}", ["when": RemindTime.text($0)]) } ?? first.label, primary: true, icon: "bell", wraps: true)
-                            }
-                            .buttonStyle(PressableStyle())
-                            .disabled(remind == nil)
-                            .accessibilityLabel(tr("{label}, remind {when}", ["label": first.label, "when": RemindTime.tag(first.at, atMs: first.atMs)]))
-                        }
-                        if canArchive {
-                            Button(action: archive) {
-                                CapsuleLabel(ArchiveWord.shown(archiveLabel), primary: archiveMain, icon: "archivebox", wraps: true)
-                            }
-                            .buttonStyle(PressableStyle())
-                        }
-                    }
-                    if canArchive && openTodos > 0 {
-                        Text(tr("Open to-dos stay in Your to-dos.")).font(.caption).foregroundStyle(Palette.inkFaint)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+            if !steps.isEmpty { rows }
+            foot
+            if canArchive && openTodos > 0 {
+                Text(tr("Open to-dos stay in Your to-dos.")).font(.caption).foregroundStyle(Palette.inkFaint)
+                    .multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             BellChips(items: remindMain ? Array(reminds.dropFirst()) : reminds, tap: remind)
             LinkChips(links: CardParts.extraLinks(event.plainLinks, in: [event.summary]))
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
         .raisedCard()
-        .onAppear {
-            if !picked.isEmpty { Picks.demoSend { let p = picked; picked = []; nextMany(p) } }
+        // The keys of a hardware keyboard (iPad): ⌘↵ starts the steps, ⌘I writes to the card. E (Archive) and 1–9 (a
+        // step) are the chat's keys (TaskDetailView `key`).
+        .background {
+            Group {
+                if !steps.isEmpty && boxEmpty {
+                    Button(startLabel) { start() }.keyboardShortcut(.return, modifiers: .command)
+                }
+                Button(tr("Question or instructions")) { instructions() }.keyboardShortcut("i", modifiers: .command)
+            }
+            .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
         }
+        .onAppear {
+            if !picked.isEmpty { Picks.demoSend { start() } }
+        }
+    }
+
+    /// The next steps as one box of rows, like a multi-choice card's options; no row is dark (the foot's Start is the
+    /// main action).
+    private var rows: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(steps.enumerated()), id: \.element.id) { idx, item in
+                if idx > 0 { CardRowLine() }
+                stepRow(idx, item)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
+    }
+
+    /// A next step: a tap starts it at once, the box ticks it, "?" points the reply box at it.
+    @ViewBuilder private func stepRow(_ idx: Int, _ item: Indexed<NextStep>) -> some View {
+        let i = item.id
+        let s = item.value
+        HStack(spacing: 4) {
+            DockOption(label: s.label, description: s.description, primary: false,
+                       tag: s.kind == "new" ? tr("New chat") : nil, tagIcon: s.kind == "new" ? "plus" : nil) {
+                clearTarget(key)
+                next(i)
+            }
+            .contextMenu { if let explain { Button(tr("Explain"), systemImage: "questionmark.bubble") { explain(i, nil) } } }
+            Button { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } label: {
+                Checkbox(on: picked.contains(i), style: .title3)
+                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel(picked.contains(i) ? tr("Picked") : tr("Pick"))
+            .accessibilityIdentifier("done-pick-\(idx)")
+            if explain != nil {
+                ExplainButton(step: true, asked: !CardQA.questions(event.qa, option: i).isEmpty) { askOn(i, n: idx + 1, label: s.label) }
+            }
+        }
+        .background(picked.contains(i) ? Palette.surfaceHover : Color.clear)
+        QuestionThread(qa: event.qa, option: i)
+    }
+
+    /// Centred under the steps, a line above: Start, the first reminder (only reminders), Archive, Question or
+    /// instructions. They wrap under each other where the card is narrow.
+    private var foot: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { footButtons }
+            VStack(spacing: 8) { footButtons }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 10)
+        .overlay(alignment: .top) { CardRowLine() }
+    }
+
+    @ViewBuilder private var footButtons: some View {
+        if !steps.isEmpty {
+            Button { start() } label: { CapsuleLabel(startLabel, primary: true, icon: "play.fill") }
+                .buttonStyle(PressableStyle())
+                .accessibilityHint(picked.isEmpty ? tr("Starts the first, recommended step") : tr("Starts the ticked steps"))
+                .accessibilityIdentifier("done-start")
+        }
+        if remindMain, let first = reminds.first {
+            Button { remind?(first.id) } label: {
+                CapsuleLabel(RemindTime.when(first.at, atMs: first.atMs).map { tr("Remind me {when}", ["when": RemindTime.text($0)]) } ?? first.label, primary: true, icon: "bell", wraps: true)
+            }
+            .buttonStyle(PressableStyle())
+            .disabled(remind == nil)
+            .accessibilityLabel(tr("{label}, remind {when}", ["label": first.label, "when": RemindTime.tag(first.at, atMs: first.atMs)]))
+        }
+        if canArchive {
+            Button(action: archive) { CapsuleLabel(ArchiveWord.shown(archiveLabel), primary: archiveMain, icon: "archivebox") }
+                .buttonStyle(PressableStyle())
+                .accessibilityIdentifier("done-archive")
+        }
+        Button { instructions() } label: { CapsuleLabel(tr("Question or instructions")) }
+            .buttonStyle(PressableStyle())
+            .accessibilityAddTraits(target == key ? .isSelected : [])
+            .accessibilityHint(tr("Type it in the reply box; ticked steps take it along as their note"))
+            .accessibilityIdentifier("done-instructions")
+    }
+
+    /// Start (⌘↵): the ticked steps together, else the first (recommended) one.
+    private func start() {
+        clearTarget(key)
+        if !picked.isEmpty {
+            let p = picked
+            picked = []
+            nextMany(p, nil)
+        } else if let first = steps.first {
+            next(first.id)
+        }
+    }
+
+    /// "?" on a step: the reply box asks about it (the explain route); the answer shows under the step, nothing starts.
+    private func askOn(_ i: Int, n: Int, label: String) {
+        guard let explain else { return }
+        setTarget(CardTarget(label: tr("Question on next step {n} · {label}", ["n": n, "label": label]), card: key) { text in
+            explain(i, text)
+            return .taken
+        })
+    }
+
+    /// Question or instructions (⌘I): with ticked steps the text starts them as their note (the ticks clear); with none
+    /// it goes out as a plain message.
+    private func instructions() {
+        setTarget(CardTarget(label: tr("Question or instructions · {card}", ["card": tr("Done")]), card: key) { text in
+            guard !picked.isEmpty else { return .message }
+            let p = picked
+            picked = []
+            nextMany(p, text)
+            return .taken
+        })
     }
 }
 

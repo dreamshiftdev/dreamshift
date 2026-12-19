@@ -329,8 +329,20 @@ struct CardTarget {
     /// This target: a send that points the box at the next field must not lose the new target (the reply box only
     /// takes away the one it sent to).
     var token = UUID()
-    /// Sends the typed text; false keeps it in the reply box (the card shows why).
-    let send: @MainActor (String) async -> Bool
+    /// Sends the typed text: `.kept` keeps it in the reply box (the card shows why); `.message`: the card takes nothing,
+    /// the text goes out as a plain message (a done card's question or instructions with no step ticked; web
+    /// cardtarget.ts `"message"`).
+    let send: @MainActor (String) async -> CardSent
+}
+
+/// What a card did with the reply box's text (CardTarget.send).
+enum CardSent: Equatable {
+    /// Refused: the text stays in the box.
+    case kept
+    /// The card took it.
+    case taken
+    /// The card took nothing: the reply box sends it as a normal message.
+    case message
 }
 
 /// The stack's card that waits now, the last thing in the chat (web Stack.tsx StackDock). One look for every card: the
@@ -715,8 +727,8 @@ struct StackDockCard: View {
         if monitorMode {
             let all = cards
             setTarget(CardTarget(label: tr("Question on the stack · {title}", ["title": event.title ?? ""]), card: key(nil)) { text in
-                guard let last = all.last(where: { $0.state != "withdrawn" }) else { return false }
-                return await askNow(last, text, nil)
+                guard let last = all.last(where: { $0.state != "withdrawn" }) else { return .kept }
+                return await askNow(last, text, nil) ? .taken : .kept
             })
             return
         }
@@ -727,7 +739,7 @@ struct StackDockCard: View {
         } else {
             label = tr("Question or instructions · {card}", ["card": c.id])
         }
-        setTarget(CardTarget(label: label, card: key(c.id)) { text in await askNow(c, text, k) })
+        setTarget(CardTarget(label: label, card: key(c.id)) { text in await askNow(c, text, k) ? .taken : .kept })
     }
 
     /// A question or instructions on the card or one of its options: it goes to the agent, and the person goes on with

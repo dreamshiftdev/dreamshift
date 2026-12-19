@@ -1717,10 +1717,17 @@ struct TaskChat: View {
         } else if let p = dockProposal {
             SuggestBar(event: p, pick: { i in pickProposal(p, i) }, setTick: { on in setCardTick(p, on) }, fromName: store.personName(p.proposal?.from))
         } else if let d = dockDone {
-            DockDoneCard(event: d, canArchive: canArchive && task?.status != "archived", archiveLabel: task?.archiveLabel ?? "Archive", note: hasNote, // i18n-ignore: the English key; DockDoneCard shows it through ArchiveWord.shown
-                         archive: { HardwareKeyboard.shared.tapped("archive"); archive() }, next: { i in pickNext(i, d) }, nextMany: { idx in pickNextMany(idx, d) },
+            DockDoneCard(event: d, canArchive: canArchive && task?.status != "archived", archiveLabel: task?.archiveLabel ?? "Archive", // i18n-ignore: the English key; DockDoneCard shows it through ArchiveWord.shown
+                         archive: { HardwareKeyboard.shared.tapped("archive"); archive() }, next: { i in pickNext(i, d) }, nextMany: { idx, note in pickNextMany(idx, d, note: note) },
                          tick: { i, done in tickTodo(i, done) }, explain: { i, text in explain(d.id, i, text) },
-                         remind: own ? { i in let s = d.nextSteps?[safe: i]; remindFrom(["step": i], at: s?.at, atMs: s?.atMs) } : nil)
+                         remind: own ? { i in let s = d.nextSteps?[safe: i]; remindFrom(["step": i], at: s?.at, atMs: s?.atMs) } : nil,
+                         target: model.cardTarget?.card,
+                         setTarget: { t in withAnimation(.snappy) { model.cardTarget = t }; focused = true },
+                         clearTarget: { card in
+                             guard card == nil || model.cardTarget?.card == card else { return }
+                             withAnimation(.snappy) { model.cardTarget = nil }
+                         },
+                         boxEmpty: draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.ready.isEmpty)
                 .id(d.id)
         }
     }
@@ -2613,8 +2620,9 @@ struct TaskChat: View {
     }
 
     /// Several next steps at once: the "here" ones go on in this task as one message; each "new" one starts its own task.
-    /// This task stays open, also when every pick was a new task.
-    private func pickNextMany(_ idx: [Int], _ done: ChatEvent) {
+    /// This task stays open, also when every pick was a new task. `note`: the text the reply box sent to the done card
+    /// (Question or instructions with ticked steps); the box is already empty, a failed send gives it back.
+    private func pickNextMany(_ idx: [Int], _ done: ChatEvent, note: String? = nil) {
         guard let steps = done.nextSteps else { return }
         let picks = idx.filter { $0 >= 0 && $0 < steps.count }
         guard !picks.isEmpty else { return }
@@ -2622,13 +2630,14 @@ struct TaskChat: View {
         let id = taskId
         let st = store
         var body: [String: Any] = ["indices": picks]
-        let box = draft
-        if let n = noteText { body["note"] = n; draft = "" }
+        let given = note.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+        let box = given ?? draft
+        if let n = given { body["note"] = n } else if let n = noteText { body["note"] = n; draft = "" }
         repliedCards.insert(done.id)
         Haptics.decide()
         Task {
             if await st.run(id, "next", body: body, patch: allNew ? TaskPatch() : .reply("continue")) {
-                if body["note"] != nil { files.clear() }
+                if body["note"] != nil, given == nil { files.clear() }
             } else {
                 Haptics.error()
                 repliedCards.remove(done.id)
@@ -2807,19 +2816,24 @@ struct TaskChat: View {
             draft = dictation.boxText(said)
             sending = false
         }
-        // A card's target (CardTarget): the text goes to the card, not as a message. A refusal puts it back in the box.
+        // A card's target (CardTarget): the text goes to the card, not as a message. A refusal puts it back in the box;
+        // `.message` (a done card with no step ticked) sends it below as a plain message (web Chat.tsx send()).
         if let target = model.cardTarget {
             let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
             if !text.isEmpty {
+                let box = draft
                 draft = ""
                 Haptics.send()
-                if await target.send(text) {
-                    // Only the target it sent to: a form's next field (a new target of the same card) stays.
-                    if model.cardTarget?.token == target.token { withAnimation(.snappy) { model.cardTarget = nil } }
-                } else {
+                let took = await target.send(text)
+                if took == .kept {
                     restoreTargetDraft(text)
+                    return
                 }
-                return
+                // Only the target it sent to: a form's next field (a new target of the same card) stays.
+                if model.cardTarget?.token == target.token { withAnimation(.snappy) { model.cardTarget = nil } }
+                if took == .taken { return }
+                // The card took nothing: the text goes out below as a normal message.
+                draft = draft.isEmpty ? box : box + "\n" + draft
             }
         }
         if slash {

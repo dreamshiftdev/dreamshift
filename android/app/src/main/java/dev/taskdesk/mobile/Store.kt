@@ -1885,13 +1885,15 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** Next steps of the done card: "here" ones go on in this task; each "new" one starts its own task. This task stays
      *  open (also when every pick was a new task): Archive stays its own click, as on the web and the iPhone. */
-    fun next(card: ChatEvent, indices: List<Int>) {
+    /** Starts next steps of a done card; `note` (the reply box's text for the card) goes along to the agent. */
+    fun next(card: ChatEvent, indices: List<Int>, note: String = "") {
         val id = openTask.value ?: return
         val steps = card.nextSteps.orEmpty()
         val picks = indices.filter { it in steps.indices && !steps[it].isRemind }
         if (picks.isEmpty()) return
         val allNew = picks.all { steps[it].kind == "new" }
-        val body: Map<String, Any?> = if (picks.size == 1) mapOf("index" to picks[0]) else mapOf("indices" to picks)
+        val body: Map<String, Any?> = (if (picks.size == 1) mapOf("index" to picks[0]) else mapOf("indices" to picks)) +
+            (if (note.isNotBlank()) mapOf("note" to note) else emptyMap())
         action(id, "next", body) { decided(id, if (allNew) tr("Started as a new chat") else tr("Sent")) }
     }
 

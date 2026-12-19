@@ -215,7 +215,7 @@ On the iPhone, the one place in a chat that needs the person: pinned between the
 - **Option + note** (off: a pick never takes the reply box's text; it stays until it is sent or deleted. The server still reads `note`): when the reply box had text, the options read "EU + note"; a click sends `{ text: reply, note }`
   and empties the box. Without text a click sends the reply alone.
 - `multi: true`: checkboxes next to the options and "Send N" (⇧1–9, ⇧↵ on the web), as before.
-- **Explain**: a "?" next to every option and next step (web: shows on hover or focus, always on touch screens; also ⌥1–9; iPhone: always visible, also long-press). On a question card it points the reply box at the option (see "One look for every card"); the done card still opens its own field until it gets the same look.
+- **Explain**: a "?" next to every option and next step (web: shows on hover or focus, always on touch screens; also ⌥1–9; iPhone: always visible, also long-press). On a question card and a done card it points the reply box at the option or step (see "One look for every card").
 - **No text field inside the card.** A card with `input` (or without options) puts the reply box into answer mode: its
   placeholder becomes the card's placeholder (else "Your answer…"), the web opens and focuses the reply box.
 - Remind options: one row of small bell chips under the options ("🔔 Fri 9:35"), not big buttons.
@@ -291,11 +291,16 @@ cannot sign itself; the page opens in a window of its own on the device the pers
 
 ### Done card in the dock
 
-- Head "✓ Done" (iPhone; the web has no head line). Summary clamped to 3 lines with "more".
+- The decision look ("One look for every card"): the tag "✓ Done", the summary (clamped to 3 lines with "more").
 - To-dos as a checklist (tick = `todo`). They never block anything.
-- The next steps as one list, like the classic cards: each a full-width row with its description (a step that starts
-  a new chat has the tag "New chat" and leaves this chat open: Archive stays its own click), the first one dark (the recommendation), a "?" next to each; with two or more, boxes to tick several
-  and "Send n together". **Archive** below (E on the web), dark when there are no next steps; on the web in one foot row with the reminders and links.
+- The next steps as one box of rows, like a decision's options: key 1–9 on the left, label and description (a step that
+  starts a new chat has the tag "New chat" and leaves this chat open: Archive stays its own click), a box on the right
+  to tick several, a "?" next to each. A row starts its step at once; "?" points the reply box at the step ("Question on
+  next step n · label"), the agent answers inside the card. No row is dark: the foot's first button is the main action.
+- The centred foot: **Start n steps** (⌘↵; the ticked ones, with nothing ticked "Start step 1" starts the first,
+  recommended one), **Archive** (E; dark when there are no next steps) and **Question or instructions** (⌘I). The text
+  typed for the card starts the ticked steps as their note; with nothing ticked it goes out as a normal message (a
+  target's `send` answers `"message"`, `web/cardtarget.ts`). Only reminders: "Remind me …" is the first button.
 - Remind steps: bell chips. Links: chips.
 - A done card comes only when the work is shipped (Archive is on it): a question answered, a decision to build
   nothing, or the change merged and live. `report_done` refuses while a GitHub PR it names is still open

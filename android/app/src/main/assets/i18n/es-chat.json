@@ -734,5 +734,9 @@
   "Field {n} of {of} · {label}": "Campo {n} de {of} · {label}",
   "Field {n} of {of}": "Campo {n} de {of}",
   "Type it in the reply box": "Escríbelo en el campo de texto",
-  "Form": "Formulario"
+  "Form": "Formulario",
+  "Question on next step {n} · {label}": "Pregunta sobre el paso {n} · {label}",
+  "Start {n} steps": "Iniciar {n} pasos",
+  "Start 1 step": "Iniciar 1 paso",
+  "Start step 1": "Iniciar el paso 1"
 }

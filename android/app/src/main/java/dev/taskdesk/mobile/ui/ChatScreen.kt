@@ -839,7 +839,9 @@ fun ChatScreen(
                         // A card's target: the text goes to the card, not as a message; a refusal puts it back in the box.
                         cardTarget?.let { t ->
                             val text = draft.trim()
-                            if (text.isNotEmpty()) {
+                            // The card takes nothing this time: the text goes on below as a plain message.
+                            if (text.isNotEmpty() && t.asMessage()) cardTarget = null
+                            else if (text.isNotEmpty()) {
                                 draft = ""
                                 t.send(text) { ok ->
                                     // A card may point the box somewhere new while it takes the text (a form moves on to its
@@ -1055,7 +1057,7 @@ fun ChatScreen(
                             else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 MediaList(Media.of(c))
                                 when (c.kind) {
-                                    "done" -> OpenDoneCard(c, openCards)
+                                    "done" -> OpenDoneCard(c, openCards, composerLink)
                                     "stack" -> StackDockCard(c, stackActions, composerLink)
                                     else -> OpenAskCard(c, openCards, if (canRun) { index ->
                                         val cmd = c.commands.orEmpty()[index]

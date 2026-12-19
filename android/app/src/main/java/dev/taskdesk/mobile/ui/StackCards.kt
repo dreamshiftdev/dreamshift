@@ -94,6 +94,9 @@ class CardTarget(
     val card: String,
     /** A form's field the text goes to (Cards.kt CardForm), else null. */
     val field: Int? = null,
+    /** Read at Send (web: a `send` that returns "message"): true when the card takes nothing this time and the text goes
+     *  out as a plain message (a done card's Question or instructions with no step ticked). The target is dropped. */
+    val asMessage: () -> Boolean = { false },
     val send: (text: String, done: (Boolean) -> Unit) -> Unit,
 )
 

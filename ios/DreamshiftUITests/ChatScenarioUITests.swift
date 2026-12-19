@@ -384,19 +384,72 @@ final class ChatScenarioUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Scenario: done-next — tap next step "Send the code", verify server records chosen step and reply.
+    /// Scenario: done-next — the done card in the decision look (the "Done" tag, the step as a row with its tick box,
+    /// the foot's "Start step 1", Archive and "Question or instructions"); a tap on the row "Send the code" starts it at
+    /// once. Verify the server records the chosen step and its reply.
     func testDoneNextStepTap() throws {
         let h = try harness()
         let app = launch(task: "canary-done-next", pair: h.pair)
         let step = findButton(app, containing: "Send the code")
-        XCTAssertTrue(step.waitForExistence(timeout: 20), "done-next step button visible")
+        XCTAssertTrue(step.waitForExistence(timeout: 20), "done-next step row visible")
         waitUntilSettled(app)
+        XCTAssertTrue(app.buttons["done-pick-0"].exists, "the step's tick box")
+        XCTAssertTrue(findButton(app, containing: "Start step 1").exists, "the foot's Start step 1")
+        XCTAssertTrue(app.buttons["done-instructions"].exists, "the foot's Question or instructions")
         attach(app, "scenario-done-next")
         step.tap()
         try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-done-next") { events in
             let picked = events.contains { ($0["id"] as? String) == "cn2" && ($0["chosen"] as? Int) == 0 }
             let replied = events.contains { ($0["kind"] as? String) == "user" && (($0["text"] as? String) ?? "").contains("NEXT-STEP-5521") }
             return picked && replied
+        }
+        app.terminate()
+    }
+
+    /// Done card: tick both steps, the foot reads "Start 2 steps" and starts both together (one message with both
+    /// replies, the card's chosenMany).
+    func testDoneStartTickedSteps() throws {
+        let h = try harness()
+        let app = launch(task: "canary-done-many", pair: h.pair)
+        XCTAssertTrue(findButton(app, containing: "Write the notes").waitForExistence(timeout: 20), "done card with two steps visible")
+        waitUntilSettled(app)
+        app.buttons["done-pick-0"].tap()
+        app.buttons["done-pick-1"].tap()
+        let start = findButton(app, containing: "Start 2 steps")
+        XCTAssertTrue(start.waitForExistence(timeout: 5), "the foot reads Start 2 steps")
+        attach(app, "scenario-done-many")
+        start.tap()
+        try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-done-many") { events in
+            let picked = events.contains { ($0["id"] as? String) == "cdm2" && (($0["chosenMany"] as? [Int]) ?? []) == [0, 1] }
+            let replied = events.contains { e in
+                guard (e["kind"] as? String) == "user", let t = e["text"] as? String else { return false }
+                return t.contains("STEP-A-7310") && t.contains("STEP-B-7311")
+            }
+            return picked && replied
+        }
+        app.terminate()
+    }
+
+    /// Done card: "Question or instructions" with nothing ticked points the reply box at the card ("Question or
+    /// instructions · Done"); the text goes out as a plain message and starts no step.
+    func testDoneInstructionsPlainMessage() throws {
+        let h = try harness()
+        let app = launch(task: "canary-done-plain", pair: h.pair)
+        XCTAssertTrue(findButton(app, containing: "Ship it").waitForExistence(timeout: 20), "done card visible")
+        waitUntilSettled(app)
+        app.buttons["done-instructions"].tap()
+        XCTAssertTrue(findText(app, containing: "Question or instructions · Done").waitForExistence(timeout: 10), "reply box points at the done card")
+        let box = app.textFields["composer-input"]
+        XCTAssertTrue(box.waitForExistence(timeout: 10), "reply box visible")
+        typeInto(box, in: app, text: "PLAIN-MSG-4471 how is it going?")
+        attach(app, "scenario-done-instructions")
+        app.buttons["composer-send"].tap()
+        try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-done-plain") { events in
+            let sent = events.contains { e in
+                (e["kind"] as? String) == "user" && e["cardQ"] == nil && ((e["text"] as? String) ?? "").contains("PLAIN-MSG-4471")
+            }
+            let noStep = events.contains { ($0["id"] as? String) == "cdp2" && $0["chosen"] == nil }
+            return sent && noStep
         }
         app.terminate()
     }

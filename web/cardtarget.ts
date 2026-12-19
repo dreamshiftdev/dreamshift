@@ -15,8 +15,9 @@ export type CardTarget = {
   card: string;
   /** A form's field the text goes to (CardFields in Dock.tsx). */
   field?: number;
-  /** Sends the typed text; false keeps the text in the box (the card shows why). */
-  send: (text: string) => Promise<boolean>;
+  /** Sends the typed text; false keeps the text in the box (the card shows why); "message": the card takes nothing, the
+   *  text goes out as a plain message (a done card's question or instructions with no step ticked). */
+  send: (text: string) => Promise<boolean | "message">;
 };
 
 const CHANGED = "taskdesk:card-target";

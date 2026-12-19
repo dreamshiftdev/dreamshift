@@ -135,16 +135,18 @@ fun rowInk(first: Boolean, faint: Boolean = false): Color {
     return if (first) p.onInk.copy(alpha = if (faint) 0.72f else 1f) else if (faint) p.inkMuted else p.ink
 }
 
-/** The centred foot of a single card: Question or instructions (points the reply box at the card; "Write your answer"
- *  when the card only wants text) and Skip. Framed while the reply box writes to this card. */
+/** The centred foot of a single card: the card's own buttons first (`lead`: a done card's Start and Archive), then
+ *  Question or instructions (points the reply box at the card; "Write your answer" when the card only wants text) and
+ *  Skip. Framed while the reply box writes to this card. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CardFoot(onInstructions: (() -> Unit)?, onSkip: (() -> Unit)?, answer: Boolean = false, here: Boolean = false) {
-    if (onInstructions == null && onSkip == null) return
+fun CardFoot(onInstructions: (() -> Unit)?, onSkip: (() -> Unit)?, answer: Boolean = false, here: Boolean = false, lead: (@Composable () -> Unit)? = null) {
+    if (onInstructions == null && onSkip == null && lead == null) return
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth().padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         RowLine()
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            lead?.invoke()
             if (onInstructions != null) OutlinedButton(
                 onClick = onInstructions,
                 modifier = if (here) Modifier.border(1.dp, p.ink, RoundedCornerShape(50)) else Modifier,

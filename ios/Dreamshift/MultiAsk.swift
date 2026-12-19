@@ -284,7 +284,7 @@ struct DockPages: View {
         let q = String(p.question.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).prefix(48))
         setTarget(CardTarget(label: tr("Your answer · {q}", ["q": q]), card: key) { text in
             finish(n, AskPageState(picked: p.multi == true ? (states[safe: n]?.picked ?? []) : [], other: text, skipped: false))
-            return true
+            return .taken
         })
     }
 

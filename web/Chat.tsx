@@ -2645,11 +2645,14 @@ export const Chat = memo(function Chat(props: {
       const text = draft.trim();
       setDraft("");
       // A card may point the box somewhere new while it takes the text (a form moves on to its next field): keep that one.
-      if (await target.send(text)) {
-        if (cardTarget(task.id) === target) clearCardTarget(task.id, target.card);
+      const took = await target.send(text);
+      if (took && cardTarget(task.id) === target) clearCardTarget(task.id, target.card);
+      if (!took) {
+        setDraft((d) => (d ? `${text}\n${d}` : text));
+        return;
       }
-      else setDraft((d) => (d ? `${text}\n${d}` : text));
-      return;
+      // "message": the card took nothing, the text goes on below as a plain message (`draft` still holds it here).
+      if (took !== "message") return;
     }
     const own = slashAction(draft.trim(), slashes);
     if (own) return runSlash(own.slash, own.args);

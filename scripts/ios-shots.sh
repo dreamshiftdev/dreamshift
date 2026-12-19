@@ -394,6 +394,8 @@ tasks.extend([
     mk("canary-done-next", "Canary: done next step", "done", 20010),
     mk("canary-media-out", "Canary: media preview", "done", 20011),
     mk("canary-handover", "Canary: model handover", "done", 20012),
+    mk("canary-done-many", "Canary: done two steps", "done", 20013),
+    mk("canary-done-plain", "Canary: done plain message", "done", 20014),
 ])
 json.dump(tasks, open(tasks_path, 'w'))
 def write_ev(tid, rows):
@@ -443,6 +445,14 @@ write_ev("canary-decisions-stack", [
 write_ev("canary-done-next", [
     {"id": "cn1", "at": now - 60000, "kind": "user", "by": "person", "text": "Give me a next step."},
     {"id": "cn2", "at": now - 20000, "kind": "done", "summary": "next step test", "links": [], "nextSteps": [{"label": "Send the code", "kind": "here", "reply": "NEXT-STEP-5521"}]},
+])
+write_ev("canary-done-many", [
+    {"id": "cdm1", "at": now - 60000, "kind": "user", "by": "person", "text": "Give me two next steps."},
+    {"id": "cdm2", "at": now - 20000, "kind": "done", "summary": "two steps test", "links": [], "nextSteps": [{"label": "Write the notes", "kind": "here", "reply": "STEP-A-7310"}, {"label": "Tag the release", "kind": "here", "reply": "STEP-B-7311"}]},
+])
+write_ev("canary-done-plain", [
+    {"id": "cdp1", "at": now - 60000, "kind": "user", "by": "person", "text": "Give me a next step."},
+    {"id": "cdp2", "at": now - 20000, "kind": "done", "summary": "plain message test", "links": [], "nextSteps": [{"label": "Ship it", "kind": "here", "reply": "SHIP-6620"}]},
 ])
 write_ev("canary-media-out", [
     {"id": "cmo1", "at": now - 60000, "kind": "user", "by": "person", "text": "Show the canary image."},
