@@ -52,6 +52,12 @@ enum Demo {
         /// `-demoIncoming <seconds>` with `-demoLong 1` (ChatHoldTests): the long chat gets new rows while it is open,
         /// one batch each time: when each comes in (first a tool step, then the agent's message, then a short one).
         var incoming: [Double] = []
+        /// `-demoBusy <seconds>` with `-demoLong 1` (TypingPerfTests): the long chat's agent works that long, a tool row
+        /// every 1.5 s, and writes the whole time (TypingProbe.busyText).
+        var busyUntil = 0.0
+        var busyRowAt = 0.0
+        /// `-demoPatchOld <seconds>` with `-demoLong 1` (ChatListTests): grows early assistant rows above the viewport.
+        var patchOldAt = 0.0
         var bugOffers = true
         /// Settings › Profile › Profile picture (the team flavour only: a shared server): an upload, with a GitHub picture
         /// to go back to (ProfilePictureRow).
@@ -141,7 +147,9 @@ enum Demo {
             if UserDefaults.standard.bool(forKey: "demoLong") {
                 let areas = ["billing", "search", "onboarding", "the API", "sign-in", "exports", "the mobile app", "settings"]
                 var long: [Obj] = [user("l0", "Write the release notes for v2.5 from the merged pull requests, one section per area.")]
-                for k in 0 ..< 16 {
+                // `-demoLongCount <n>` (TypingPerfTests / ChatListTests): n sections instead of 16, five rows each.
+                let sections = max(16, UserDefaults.standard.integer(forKey: "demoLongCount"))
+                for k in 0 ..< sections {
                     let area = areas[k % areas.count]
                     long.append(step("l\(k)r", "Read", #"{"file_path":"/home/alice/Source/web-app/CHANGELOG.md"}"#, "412 lines", summary: "CHANGELOG.md"))
                     long.append(step("l\(k)b", "Bash", "git log --oneline v2.4..HEAD -- \(area)",
@@ -153,11 +161,16 @@ enum Demo {
                     if k % 2 == 0 { text += "```ts\nexport function load(id: string) {\n  return api.get(`/\(k)/${id}`, { cache: 'no-store' });\n}\n```\n\n" }
                     if k % 4 == 1 { text += "| Change | Before | After |\n| --- | --- | --- |\n| First load | 1.8 s | 0.9 s |\n| Memory | 210 MB | 160 MB |\n\n" }
                     text += "> Next: the migration notes for \(area)."
+                    if k == 0 { text += "\n\nAnchor token: v25-needle-top." }
                     long.append(said("l\(k)s", text))
                     long.append(step("l\(k)e", "Edit", #"{"file_path":"/home/alice/Source/web-app/docs/release-2.5.md"}"#, "Updated", summary: "release-2.5.md"))
-                    long.append(k % 3 == 0 ? user("l\(k)u", "Good. Keep it short for \(area).") : said("l\(k)n", "Section \(k + 1) of 16 is written."))
+                    long.append(k % 3 == 0 ? user("l\(k)u", "Good. Keep it short for \(area).") : said("l\(k)n", "Section \(k + 1) of \(sections) is written."))
                 }
                 long.append(said("lend", "That is the whole release, ready for a read."))
+                // `-demoQuoteFar 1` (ChatListTests): newest reply quotes the opening message (`l0`) near the top.
+                if UserDefaults.standard.bool(forKey: "demoQuoteFar") {
+                    long.append(said("lquotefar", "[Replying to my message]\n> Write the release notes for v2.5 from the merged pull requests, one section per area.\n\nDouble-checked the opening request at the top."))
+                }
                 // `-demoTallCard 1` (ChatHoldTests): the long chat ends with an open card taller than the screen.
                 if UserDefaults.standard.bool(forKey: "demoTallCard") {
                     let parts = areas.map { "**\($0.prefix(1).uppercased() + $0.dropFirst()):** the notes for \($0) are written and checked against the merged pull requests. Nothing in them needs a decision from you." }
@@ -169,8 +182,21 @@ enum Demo {
                 events["t9"] = long
                 let wait = UserDefaults.standard.double(forKey: "demoIncoming")
                 if wait > 0 { incoming = [now + wait * 1000, now + (wait + 4) * 1000, now + (wait + 8) * 1000] }
-                tasks.insert(["id": "t9", "title": "Write the v2.5 release notes", "cwd": Demo.dir + "web-app", "status": "input", "busy": false,
+                let patchDelay = UserDefaults.standard.double(forKey: "demoPatchOld")
+                if patchDelay > 0 { patchOldAt = now + patchDelay * 1000 }
+                let busy = UserDefaults.standard.double(forKey: "demoBusy")
+                if busy > 0 {
+                    busyUntil = now + busy * 1000
+                    busyRowAt = now
+                }
+                let streamGrow = UserDefaults.standard.double(forKey: "demoStreamGrow")
+                if streamGrow > 0 {
+                    Task { @MainActor in TypingProbe.streamGrow("t9", after: streamGrow) }
+                }
+                tasks.insert(["id": "t9", "title": "Write the v2.5 release notes", "cwd": Demo.dir + "web-app",
+                              "status": busy > 0 ? "working" : "input", "busy": busy > 0,
                               "updatedAt": now - 20_000, "preview": "That is the whole release, ready for a read."], at: 0)
+                if busy > 0 { Task { @MainActor in TypingProbe.busyText("t9") } }
                 let jobs = ["Check the invoices", "Answer the support mail", "Update the docs", "Review the pull request", "Plan the sprint"]
                 for i in 0 ..< 40 {
                     let id = "lt\(i)"
@@ -556,6 +582,27 @@ enum Demo {
                 : k == 1 ? ["id": "in\(s.n)", "at": now, "kind": "assistant", "text": "## Follow-up\n\nOne more change came in: **exports** now keep the column order.\n\n- Faster CSV export\n- A clearer error when a file is too big"]
                 : ["id": "in\(s.n)", "at": now, "kind": "assistant", "text": "Added it to the notes."]
             s.events["t9", default: []].append(row)
+            if let i = s.index("t9") { s.tasks[i]["updatedAt"] = now }
+        }
+        if s.patchOldAt > 0, now >= s.patchOldAt {
+            s.patchOldAt = 0
+            if var list = s.events["t9"] {
+                let extra = (1 ... 12).map { "\n- Extra patched detail line \($0) added above the viewport." }.joined()
+                for idx in list.indices {
+                    if let id = list[idx]["id"] as? String, (id == "l0s" || id == "l1s" || id == "l2s"),
+                       let text = list[idx]["text"] as? String {
+                        list[idx]["text"] = text + extra
+                    }
+                }
+                s.events["t9"] = list
+                if let i = s.index("t9") { s.tasks[i]["updatedAt"] = now }
+            }
+        }
+        if s.busyUntil > 0, now < s.busyUntil, now - s.busyRowAt >= 1500 {
+            s.busyRowAt = now
+            s.n += 1
+            s.events["t9", default: []].append(["id": "busy\(s.n)", "at": now, "kind": "tool", "name": "Bash",
+                                                "summary": "check step \(s.n)", "args": "check step \(s.n)", "result": "ok"])
             if let i = s.index("t9") { s.tasks[i]["updatedAt"] = now }
         }
         for (id, until) in s.workUntil where until <= now {

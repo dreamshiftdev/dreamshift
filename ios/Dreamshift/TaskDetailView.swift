@@ -666,7 +666,11 @@ struct TaskChat: View {
         .onChange(of: focused, initial: true) { _, f in
             model.composing = f
             TypingMeter.shared.focus(f)
-            if f { trimEarlier() }
+            if f {
+                TypingProbe.note("trim atEnd=\(layout.atEnd) list=\(ChatListMode.label) shown=\(model.useLazyList ? rows.count : min(rows.count, pageLength))")
+                trimEarlier()
+                TypingProbe.focused()
+            }
         }
         // How many rows the chat shows while the person types (the typing meter's "rows ≤", Perf.swift).
         .onChange(of: model.useLazyList ? rows.count : min(rows.count, pageLength), initial: true) { _, n in TypingMeter.shared.rows = n }

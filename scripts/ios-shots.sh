@@ -50,6 +50,55 @@ if [ "${SHOTS_ONLY:-}" = chat-hold ]; then
   xcrun xcresulttool export attachments --path "$result" --output-path "$OUT/chat-hold"
   exit "$code"
 fi
+# SHOTS_ONLY=chat-list runs ChatHoldTests in both stack and lazy modes plus ChatListTests (lazy mode).
+if [ "${SHOTS_ONLY:-}" = chat-list ]; then
+  cd "$ROOT/ios"
+  code=0
+  for mode in 0 1; do
+    label=$([ "$mode" = 1 ] && echo lazy || echo stack)
+    result="$DATA/chat-hold-$label.xcresult"
+    rm -rf "$result"
+    TEST_RUNNER_CHAT_LIST="$mode" xcodebuild test-without-building -project Dreamshift.xcodeproj -scheme Dreamshift \
+      -destination "id=$DEV" -derivedDataPath build -only-testing:DreamshiftUITests/ChatHoldTests \
+      -testLanguage en -testRegion US -resultBundlePath "$result" -quiet || {
+        rc=$?; code=$rc
+        node "$ROOT/scripts/ios-test-failures.mjs" "$result" "ChatHoldTests ($label)" || true
+      }
+    xcrun xcresulttool export attachments --path "$result" --output-path "$OUT/chat-hold-$label" || true
+  done
+  result="$DATA/chat-list.xcresult"
+  rm -rf "$result"
+  xcodebuild test-without-building -project Dreamshift.xcodeproj -scheme Dreamshift \
+    -destination "id=$DEV" -derivedDataPath build -only-testing:DreamshiftUITests/ChatListTests \
+    -testLanguage en -testRegion US -resultBundlePath "$result" -quiet || {
+      rc=$?; code=$rc
+      node "$ROOT/scripts/ios-test-failures.mjs" "$result" "ChatListTests (lazy)" || true
+    }
+  xcrun xcresulttool export attachments --path "$result" --output-path "$OUT/chat-list-tests" || true
+  exit "$code"
+fi
+# SHOTS_ONLY=typing-ab runs TypingPerfTests in stack vs lazy mode on the same runner and prints the A/B summary.
+if [ "${SHOTS_ONLY:-}" = typing-ab ]; then
+  cd "$ROOT/ios"
+  xcrun simctl spawn "$DEV" log stream --style compact --predicate 'subsystem == "typingprobe"' > "$OUT/typing.log" 2>&1 &
+  log_pid=$!
+  trap 'kill "$log_pid" 2>/dev/null || true' EXIT
+  sleep 2
+  result="$DATA/typing-ab.xcresult"
+  rm -rf "$result"
+  code=0
+  TEST_RUNNER_CHAT_LIST="${CHAT_LIST:-ab}" xcodebuild test-without-building -project Dreamshift.xcodeproj -scheme Dreamshift \
+    -destination "id=$DEV" -derivedDataPath build -only-testing:DreamshiftUITests/TypingPerfTests \
+    -test-iterations "${TYPING_ITERS:-2}" -testLanguage en -testRegion US -resultBundlePath "$result" || code=$?
+  sleep 2
+  kill "$log_pid" 2>/dev/null || true
+  wait "$log_pid" 2>/dev/null || true
+  echo "### Typing A/B (stack vs lazy)" | tee "$OUT/typing-ab.md"
+  node "$ROOT/scripts/ios-typing-summary.mjs" "$OUT/typing.log" | tee -a "$OUT/typing-ab.md"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$OUT/typing-ab.md" >> "$GITHUB_STEP_SUMMARY"; fi
+  xcrun xcresulttool export attachments --path "$result" --output-path "$OUT/typing-ab" || true
+  exit "$code"
+fi
 # The person's settings. Always a finished welcome tour (onboardedAt) and a name: without them the app puts the
 # tour ("What should Dreamshift call you?", OnboardingGate in OnboardingView.swift) over every shot.
 EXTRA='{}'
@@ -441,14 +490,35 @@ LANG_ARGS=()
 shot() { # name, wait seconds, launch args…
   local name="$1" wait="$2"; shift 2
   xcrun simctl terminate "$DEV" dev.taskdesk.mobile 2>/dev/null || true
-  xcrun simctl launch "$DEV" dev.taskdesk.mobile ${LANG_ARGS[@]+"${LANG_ARGS[@]}"} -demoPair "$PAIR" "$@"
+  local list_args=()
+  [ -z "${CHAT_LIST:-}" ] || list_args=(-chatListLazy "$CHAT_LIST")
+  xcrun simctl launch "$DEV" dev.taskdesk.mobile ${LANG_ARGS[@]+"${LANG_ARGS[@]}"} ${list_args[@]+"${list_args[@]}"} -demoPair "$PAIR" "$@"
   [ -z "${BAR:-}" ] || xcrun simctl status_bar "$DEV" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode notSupported --batteryState discharging --batteryLevel 100 || true
   sleep "$wait"
+  mkdir -p "$(dirname "$OUT/$name.png")"
   xcrun simctl io "$DEV" screenshot ${SHOTS_DISPLAY:+--display="$SHOTS_DISPLAY" --mask=black} "$OUT/$name.png"
 }
 # One launch before the first shot: the first launches on a fresh server and simulator come up without the person
 # (Settings' profile card says "Add your name") or with an empty screen.
 shot _warmup 15; rm -f "$OUT/_warmup.png"
+if [ "${SHOTS_ONLY:-}" = chat-diff ]; then
+  trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+  BAR=1
+  for mode in 0 1; do
+    label=$([ "$mode" = 1 ] && echo lazy || echo stack)
+    CHAT_LIST="$mode" shot "$label/ask" 8 -demoOpen demo-ask
+    CHAT_LIST="$mode" shot "$label/multi" 6 -demoOpen demo-multi
+    CHAT_LIST="$mode" shot "$label/reply" 6 -demoOpen demo-reply
+    CHAT_LIST="$mode" shot "$label/answered" 6 -demoOpen demo-answered
+    CHAT_LIST="$mode" shot "$label/done" 6 -demoOpen demo-done
+    CHAT_LIST="$mode" shot "$label/limit" 6 -demoOpen demo-limit
+    CHAT_LIST="$mode" shot "$label/long" 6 -demoOpen demo-long
+  done
+  echo "### Chat screenshot diff (stack vs lazy)" | tee "$OUT/chat-diff.md"
+  swift "$ROOT/scripts/ios-shot-diff.swift" "$OUT/stack" "$OUT/lazy" "$OUT/diff" | tee -a "$OUT/chat-diff.md"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$OUT/chat-diff.md" >> "$GITHUB_STEP_SUMMARY"; fi
+  exit 0
+fi
 if [ "${SHOTS_ONLY:-}" = relink ]; then
   trap 'kill "$server_pid" 2>/dev/null || true' EXIT
   shot relink-before 8 -demoSettings 1
