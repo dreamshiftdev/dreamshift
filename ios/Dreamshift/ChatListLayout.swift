@@ -459,6 +459,25 @@ final class ChatListLayout: UICollectionViewLayout {
     /// Called whenever a cell reports a new self-sized height, so the controller updates its height cache.
     var onMeasured: ((AnyHashable, CGFloat) -> Void)?
 
+    #if DEBUG
+    /// DEBUG: the last height changes ("index:old>new offset change", "f" when it came while the finger was down
+    /// or the list glided), for the UI tests' logs (ChatListController.debugState).
+    var heightLog: [String] = []
+    #endif
+
+    /// Applies a row's new height to the geometry and returns the content size and offset change.
+    private func applyHeight(_ height: CGFloat, at index: Int, offsetY: CGFloat) -> ChatListGeometry<AnyHashable>.HeightAdjustment {
+        #if DEBUG
+        let old = geometry.height(at: index)
+        #endif
+        let adj = geometry.updateHeight(at: index, to: height, mode: anchorMode, currentOffsetY: offsetY, interacting: interacting)
+        #if DEBUG
+        heightLog.append(String(format: "%d:%.0f>%.0f%@%.0f%@", index, old, height, adj.offsetDelta < 0 ? "" : "+", adj.offsetDelta, interacting ? "f" : ""))
+        if heightLog.count > 12 { heightLog.removeFirst(heightLog.count - 12) }
+        #endif
+        return adj
+    }
+
     func beginLayoutPass() {
         layoutPassDepth += 1
         if layoutPassDepth == 1 {
@@ -540,7 +559,7 @@ final class ChatListLayout: UICollectionViewLayout {
         guard let cv = collectionView, index >= 0, index < geometry.heights.count else { return }
         guard abs(geometry.height(at: index) - height) > 0.5 else { return }
         let oldShortPad = geometry.shortPad
-        let adj = geometry.updateHeight(at: index, to: height, mode: anchorMode, currentOffsetY: cv.contentOffset.y, interacting: interacting)
+        let adj = applyHeight(height, at: index, offsetY: cv.contentOffset.y)
         let ctx = UICollectionViewLayoutInvalidationContext()
         let affected = affectedIndexPaths(in: cv, changed: index, shortPadChanged: abs(geometry.shortPad - oldShortPad) > 0.5)
         if !affected.isEmpty { ctx.invalidateItems(at: affected) }
@@ -631,7 +650,7 @@ final class ChatListLayout: UICollectionViewLayout {
         for i in batch.keys.sorted() {
             guard i >= 0, i < geometry.heights.count, let h = batch[i] else { continue }
             guard abs(h - geometry.height(at: i)) > 0.5 else { continue }
-            let adj = geometry.updateHeight(at: i, to: h, mode: anchorMode, currentOffsetY: baseOffsetY + totalOffsetDelta, interacting: interacting)
+            let adj = applyHeight(h, at: i, offsetY: baseOffsetY + totalOffsetDelta)
             totalSizeDelta += adj.contentSizeDelta
             totalOffsetDelta += adj.offsetDelta
             minChanged = min(minChanged, i)
@@ -663,7 +682,7 @@ final class ChatListLayout: UICollectionViewLayout {
         guard i >= 0, i < geometry.items.count else { return ctx }
         let oldShortPad = geometry.shortPad
         let newHeight = max(0, preferredAttributes.size.height)
-        let adj = geometry.updateHeight(at: i, to: newHeight, mode: anchorMode, currentOffsetY: cv.contentOffset.y, interacting: interacting)
+        let adj = applyHeight(newHeight, at: i, offsetY: cv.contentOffset.y)
         onMeasured?(geometry.items[i], newHeight)
         let affected = affectedIndexPaths(in: cv, changed: i, shortPadChanged: abs(geometry.shortPad - oldShortPad) > 0.5)
         if !affected.isEmpty { ctx.invalidateItems(at: affected) }
