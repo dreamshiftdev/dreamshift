@@ -578,10 +578,27 @@ async function main() {
     record('render-count', rc.code === 0 ? 'pass' : 'fail', rc.code === 0 ? last.slice(0, 300) : rc.outText.trim().split('\n').slice(-4).join(' | ').slice(0, 500));
   }
 
+  // A fresh install's first page (the welcome tour's practice demo and its coach) loads without a render error or a
+  // mark-read loop (scripts/first-page.mjs, its own test instance on an empty data folder; #5732).
+  if (!only || only.split(',').includes('first-page')) {
+    const fp = await new Promise((resolve) => {
+      const p = spawn(process.execPath, [path.join(ROOT, 'scripts/first-page.mjs')], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let outText = '';
+      p.stdout.on('data', (d) => (outText += d));
+      p.stderr.on('data', (d) => (outText += d));
+      const t = setTimeout(() => p.kill('SIGKILL'), 180_000);
+      p.on('exit', (code) => (clearTimeout(t), resolve({ code, outText })));
+    });
+    fs.writeFileSync(path.join(out, 'first-page.log'), fp.outText);
+    const last = fp.outText.trim().split('\n').at(-1) ?? '';
+    record('first-page', fp.code === 0 ? 'pass' : 'fail', fp.code === 0 ? last.slice(0, 300) : fp.outText.trim().split('\n').slice(-4).join(' | ').slice(0, 500));
+  }
+
   const ended = Date.now();
   const allScenarios = [
     ...scenarios,
     { id: 'render-count', title: "Another chat's live update draws one row and nothing of the open chat" },
+    { id: 'first-page', title: "A fresh install's first page (practice demo and coach) loads without a render error" },
     { id: 'contract', title: 'Chat rows fit the ChatItem contract' },
     { id: 'raw-stream', title: 'Recorded raw stream matches loop fixtures' },
     { id: 'page-errors', title: 'Zero uncaught browser errors' },

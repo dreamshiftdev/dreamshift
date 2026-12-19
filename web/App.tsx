@@ -147,7 +147,7 @@ import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
 import { DONE_WINDOWS, GROUPINGS, ORDER_FIELDS, TODOS_DISPLAY, TODOS_GROUP, TODOS_ORDER, TODOS_WHO, WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
-import { boldRow, isUnread } from "./unread.ts";
+import { boldRow, isUnread, newsAt } from "./unread.ts";
 import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize, sidebarEntries, sidebarOf, updateProject, withGroupProjects } from "./sidesort.ts";
 import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, inboxOpensChannels, useInbox } from "./InboxPage.tsx";
 import { SendingToast, UndoSendRow } from "./SendTiming.tsx";
@@ -4213,14 +4213,29 @@ export function App() {
   const openUnread = !!task && isUnread(task, pinWho());
   const openId = task?.id ?? null;
   const openPending = !!openId && pendingTasks.has(openId);
+  // Each news of a task is marked read once while it stays open: when the answer does not take (the service keeps it
+  // under another person, as before /api/me answers on a shared server), asking again would loop without end, and the
+  // task list's store draws each answer at once (React error #185, #5732).
+  const openNews = task ? newsAt(task) : 0;
+  const markedRef = useRef<string | null>(null);
   useEffect(() => {
     if (keepUnreadRef.current && keepUnreadRef.current !== openId) keepUnreadRef.current = null;
     if (!openId || !openUnread || keepUnreadRef.current === openId || openPending) return;
-    const mark = () => !document.hidden && markSeen(openId);
+    const once = `${openId} ${openNews}`;
+    if (markedRef.current === once) return;
+    const mark = () => {
+      if (document.hidden) return;
+      markedRef.current = once;
+      markSeen(openId);
+    };
     mark();
     document.addEventListener("visibilitychange", mark);
     return () => document.removeEventListener("visibilitychange", mark);
-  }, [openId, openUnread, openPending, markSeen]);
+  }, [openId, openUnread, openPending, openNews, markSeen]);
+  // Another task opened: coming back marks its news read again.
+  useEffect(() => {
+    if (markedRef.current && !markedRef.current.startsWith(`${openId} `)) markedRef.current = null;
+  }, [openId]);
   const archiveRow = useCallback(
     (t: Task) => {
       if (denied(t, t.status === "archived" ? "unarchive" : "archive")) return;
@@ -4770,13 +4785,25 @@ export function App() {
   panelActiveRef.current = panelActive;
   // The side chat on screen in the side panel is read like the open task.
   const sideChatSeen = !!sideChat && panelActive === "chat" && isUnread(sideChat, pinWho()) && !pendingTasks.has(sideChat.id);
+  // Once per news, like the open task (markedRef above).
+  const sideChatNews = sideChat ? newsAt(sideChat) : 0;
+  const sideMarkedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!sideChatSeen || !sideChatId) return;
-    const mark = () => !document.hidden && markSeen(sideChatId);
+    const once = `${sideChatId} ${sideChatNews}`;
+    if (sideMarkedRef.current === once) return;
+    const mark = () => {
+      if (document.hidden) return;
+      sideMarkedRef.current = once;
+      markSeen(sideChatId);
+    };
     mark();
     document.addEventListener("visibilitychange", mark);
     return () => document.removeEventListener("visibilitychange", mark);
-  }, [sideChatSeen, sideChatId, markSeen]);
+  }, [sideChatSeen, sideChatId, sideChatNews, markSeen]);
+  useEffect(() => {
+    if (sideMarkedRef.current && !sideMarkedRef.current.startsWith(`${sideChatId} `)) sideMarkedRef.current = null;
+  }, [sideChatId]);
   // Changes in the launcher with its +N −M: read while the launcher shows.
   const changeCounts = useChangeCounts(task && !creating && devOn && !task.incognito ? task.id : null, launcher || panelOpen === "empty");
   openTaskRef.current = task && !creating ? task.id : null;
