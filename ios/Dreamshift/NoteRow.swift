@@ -89,10 +89,24 @@ struct NoteRow: View {
     let event: ChatEvent
     var canAct = false
     var onAction: ((ChatItem.Action) -> Void)? = nil
-    @State private var acted = false
-    @State private var open = false
+    /// Lifted open / acted state for virtualized cells (nil: local `@State` fallback).
+    var isOpen: Bool? = nil
+    var onToggle: (() -> Void)? = nil
+    var isActed: Bool? = nil
+    var onMarkActed: (() -> Void)? = nil
+    @State private var localActed = false
+    @State private var localOpen = false
     @State private var renderedWidth: CGFloat = 0
     @State private var naturalWidth: CGFloat = 0
+    @Environment(\.chatRowAnimatesLocally) private var animateLocally
+
+    private var open: Bool { isOpen ?? localOpen }
+    private var acted: Bool { isActed ?? localActed }
+
+    private func toggleOpen() {
+        let work = { if let onToggle { onToggle() } else { localOpen.toggle() } }
+        if animateLocally { withAnimation(.snappy) { work() } } else { work() }
+    }
 
     private var noticeAction: ChatItem.Action? {
         if case .notice(let n) = event.item { return n.action }
@@ -159,7 +173,7 @@ struct NoteRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if expandable {
-                    Button { withAnimation(.snappy) { open.toggle() } } label: { mainLine }
+                    Button { toggleOpen() } label: { mainLine }
                         .buttonStyle(.plain)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
@@ -169,7 +183,7 @@ struct NoteRow: View {
                 }
                 if canAct, !acted, let action = noticeAction, let label = Notes.actionLabel(action.key), let onAction {
                     Button(label) {
-                        acted = true
+                        if let onMarkActed { onMarkActed() } else { localActed = true }
                         onAction(action)
                     }
                     .font(.caption.weight(.medium))
@@ -222,7 +236,17 @@ struct AutomationRow: View {
     let event: ChatEvent
     var jobName: String? = nil
     var onOpenSchedule: (() -> Void)? = nil
-    @State private var open = false
+    var isOpen: Bool? = nil
+    var onToggle: (() -> Void)? = nil
+    @State private var localOpen = false
+    @Environment(\.chatRowAnimatesLocally) private var animateLocally
+
+    private var open: Bool { isOpen ?? localOpen }
+
+    private func toggleOpen() {
+        let work = { if let onToggle { onToggle() } else { localOpen.toggle() } }
+        if animateLocally { withAnimation(.snappy) { work() } } else { work() }
+    }
 
     private var name: String {
         if let jobName, !jobName.isEmpty { return jobName }
@@ -255,7 +279,7 @@ struct AutomationRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button { withAnimation(.snappy) { open.toggle() } } label: {
+            Button { toggleOpen() } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "clock").font(.footnote).foregroundStyle(Palette.inkFaint)
                     (Text(tr("Automation")).foregroundStyle(Palette.inkMuted) + Text(" · " + name).foregroundStyle(Palette.inkFaint))
@@ -324,11 +348,21 @@ enum JobNames {
 struct AgentSentRow: View {
     let event: ChatEvent
     let taskTitle: String
-    @State private var open = false
+    var isOpen: Bool? = nil
+    var onToggle: (() -> Void)? = nil
+    @State private var localOpen = false
+    @Environment(\.chatRowAnimatesLocally) private var animateLocally
+
+    private var open: Bool { isOpen ?? localOpen }
+
+    private func toggleOpen() {
+        let work = { if let onToggle { onToggle() } else { localOpen.toggle() } }
+        if animateLocally { withAnimation(.snappy) { work() } } else { work() }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button { withAnimation(.snappy) { open.toggle() } } label: {
+            Button { toggleOpen() } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "person.crop.circle.badge.checkmark").font(.footnote).foregroundStyle(Palette.inkFaint)
                     Text(tr("Received a message from {title}", ["title": taskTitle])).font(.body).foregroundStyle(Palette.inkFaint).lineLimit(open ? nil : 1).multilineTextAlignment(.leading)

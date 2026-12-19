@@ -538,6 +538,11 @@ struct FoldedCard: View {
     var owner: String? = nil
     var answeredBy: String? = nil
     let toggle: () -> Void
+    @Environment(\.chatRowAnimatesLocally) private var animateLocally
+
+    private func runToggle() {
+        if animateLocally { withAnimation(.snappy) { toggle() } } else { toggle() }
+    }
 
     /// The question as one plain line (web/headline.ts `plainLine`): heading and quote marks at a line's start,
     /// emphasis and backticks out, line breaks as spaces.
@@ -557,7 +562,7 @@ struct FoldedCard: View {
     @ViewBuilder private var doneLine: some View {
         if open {
             VStack(alignment: .leading, spacing: 8) {
-                Button(action: { withAnimation(.snappy) { toggle() } }) {
+                Button(action: runToggle) {
                     HStack {
                         Spacer()
                         Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkFaint)
@@ -577,7 +582,7 @@ struct FoldedCard: View {
                 return s.kind == "new" ? tr("{label} (new chat)", ["label": s.label]) : s.label
             }
             let note = answer?.note ?? ""
-            Button(action: { withAnimation(.snappy) { toggle() } }) {
+            Button(action: runToggle) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Image(systemName: "checkmark").font(.caption2.weight(.bold)).foregroundStyle(Palette.inkFaint)
@@ -605,9 +610,9 @@ struct FoldedCard: View {
     /// message below; a tap shows the whole card with its options (web: AskCard in Chat.tsx).
     @ViewBuilder private var askCard: some View {
         if open {
-            AskCard(event: event, owner: owner, answeredBy: answeredBy, answer: answer, fold: { withAnimation(.snappy) { toggle() } })
+            AskCard(event: event, owner: owner, answeredBy: answeredBy, answer: answer, fold: runToggle)
         } else {
-            Button(action: { withAnimation(.snappy) { toggle() } }) {
+            Button(action: runToggle) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Image(systemName: "questionmark").font(.caption2.weight(.bold)).foregroundStyle(Palette.inkFaint)

@@ -255,6 +255,8 @@ struct TaskChat: View {
     /// Only the newest rows render; older ones come in pages (small ones: a page is built at once in this plain VStack).
     private static let pageSize = 25
     @State private var shown = TaskChat.pageSize
+    @State private var rowActions = ChatRowActions()
+    @State private var mediaPresentation: ChatMediaPresentation?
     // While reading, grow the page with incoming rows. A moving suffix would evict rows above the
     // viewport and shift everything by their height, even with a perfectly stable scroll offset.
     @State private var rowsAtLeave: Int?
@@ -312,76 +314,63 @@ struct TaskChat: View {
     /// The task's prompt as the first message while the server's chat has no message of the person yet.
     private var firstMessage: ChatEvent? { d.firstMessage }
 
-    /// One row of the chat (a row inside a folded turn too).
-    @ViewBuilder private func chatRow(_ r: ChatRow, last: String?) -> some View {
-        switch r {
-        case let .event(e) where (e.kind == "ask" || e.kind == "done") && !e.id.hasPrefix(Self.localPrefix):
-            // Answered and closed cards (and older done cards) fold to one line.
-            FoldedCard(event: e, answer: e.kind == "done" ? d.doneAnswers[e.id] : d.askAnswers[e.id], open: unfolded.contains(e.id), owner: teammate?.name, answeredBy: d.answeredBy[e.id]) {
-                if unfolded.contains(e.id) { _ = unfolded.remove(e.id) } else { _ = unfolded.insert(e.id) }
-            }
-            .equatable()
-        case let .event(e) where e.id.hasPrefix(VoiceOutbox.prefix):
-            // A voice message on its way; one that finally failed offers Retry and Delete (its WAV is kept).
-            let item = d.voiceItems[e.id]
-            EventView(event: e, sending: item?.failed == nil, notSent: item?.failed,
-                      retry: item.map { it in { voiceOutbox.retry(it.id, store: store) } },
-                      discard: item.map { it in { withAnimation { voiceOutbox.discard(it.id) } } })
-            .equatable()
-        case let .event(e) where e.id.hasPrefix(Self.localPrefix):
-            // Same height as the sent message, so nothing moves when Dreamshift's copy replaces it.
-            EventView(event: e, sending: true).equatable()
-        case let .event(e):
-            let canReact = !store.offline && task?.status != "archived"
-            let reactMe = store.multiplayer ? store.me?.person : nil
-            let reactList = Reactions.applying(e.reactions, pending: model.pendingReacts[e.id] ?? [], who: reactMe)
-            let chips = Reactions.chips(reactList, me: reactMe)
-            let cite = d.cites[e.id]
-            let replyIds = d.replies[e.id] ?? []
-            EventView(event: e, author: d.authors[e.id], answeredBy: d.answeredBy[e.id], owner: teammate?.name,
-                      sendingNow: sendingNow.contains(e.id),
-                      liveQueue: task?.liveMessages ?? (task?.provider == nil || task?.provider == "claude"),
-                      busy: task?.busy == true,
-                      editingQueued: editingQueued.contains(e.id),
-                      sendNow: e.queued == true ? { queuedAction("send-now", e) } : nil,
-                      editQueued: e.queued == true && e.voice == nil && !(e.text ?? "").isEmpty ? { editQueuedMessage(e) } : nil,
-                      cancelQueued: e.queued == true ? { queuedAction("cancel-queued", e) } : nil,
-                      voiceBusy: voiceBusy.contains(e.id),
-                      voiceCancel: { voiceAction("voice-cancel", e) },
-                      voiceRetry: { voiceAction("voice-retry", e) },
-                      reply: d.quotable.contains(e.id) ? { startQuote(e) } : nil,
-                      showQuote: { q in showQuoted(q, reply: e.id) },
-                      fork: forkAction(e), rewind: rewindAction(e),
-                      canActNotice: activeNoticeIds.contains(e.id),
-                      onNoticeAction: handleNoticeAction,
-                      openTask: openTask,
-                      jobNameOf: { jobId in jobName(for: jobId) },
-                      onOpenSchedule: task?.workflow != nil ? { showBot = true } : nil,
-                      cite: cite,
-                      jumpToEvent: { id in jumpToEvent(id) },
-                      replyCount: replyIds.count,
-                      showReplies: replyIds.first.map { target in { jumpToEvent(target) } },
-                      reactionChips: chips,
-                      canReact: canReact,
-                      onReact: canReact ? { emoji, on in reactTo(e.id, emoji: emoji, on: on) } : nil,
-                      speaking: speaker.speakingId == e.id,
-                      onSpeak: e.kind == "assistant" ? { speaker.toggle(id: e.id, text: cite?.body ?? e.text ?? "") } : nil)
-            .equatable()
-            if canRunHere, e.kind == "assistant", let blocks = e.shellBlocks {
-                ShellButtons(blocks: blocks) { block in
-                    terminal = .init(body: ["kind": "block", "eventId": e.id, "block": block])
-                }
-            }
-        case let .tools(list): ToolGroup(tools: list, live: isWorking && r.id == last, developer: store.developer, taskId: taskId)
-        case let .fileOverlaps(alerts):
-            TurnFoldLine(label: tr("File overlap"), open: unfolded.contains(r.id)) {
-                if unfolded.contains(r.id) { _ = unfolded.remove(r.id) }
-                else { _ = unfolded.insert(r.id) }
-            } content: {
-                ForEach(alerts, id: \.id) { ActivityRow(event: $0, details: true) }
-            }
-        case .turn: EmptyView()
+    /// Shared context for normalizing `ChatRowInputs` per row (shared by the VStack and upcoming virtualized list).
+    private func makeRowContext(last: String?, activeFindId: String?) -> ChatRowContext {
+        ChatRowContext(
+            taskId: taskId,
+            lastRowId: last,
+            activeFindId: activeFindId,
+            isWorking: isWorking,
+            developer: store.developer,
+            offline: store.offline,
+            archived: task?.status == "archived",
+            multiplayer: store.multiplayer,
+            mePerson: store.me?.person,
+            teammateName: teammate?.name,
+            liveQueue: task?.liveMessages ?? (task?.provider == nil || task?.provider == "claude"),
+            busy: task?.busy == true,
+            hasSchedule: task?.workflow != nil,
+            canRunHere: canRunHere,
+            unfolded: unfolded,
+            sendingNow: sendingNow,
+            editingQueued: editingQueued,
+            voiceBusy: voiceBusy,
+            activeNoticeIds: activeNoticeIds,
+            speakingId: speaker.speakingId,
+            pendingReacts: model.pendingReacts,
+            loadedFolds: model.loadedFolds,
+            loadingFolds: model.loadingFolds,
+            derived: d,
+            canFork: { e in editable && task?.incognito != true && ChatHistory.message(e) },
+            canRewind: { e in editable && ChatHistory.checkpoint(task, e) },
+            jobName: { jobId in jobName(for: jobId) }
+        )
+    }
+
+    /// Rebinds stable `ChatRowActions` closures to the current `TaskChat` value so cells never compare closures.
+    private func bindRowActions() {
+        rowActions.toggle = { key in
+            if unfolded.contains(key) { _ = unfolded.remove(key) } else { _ = unfolded.insert(key) }
         }
+        rowActions.loadFold = { fid in Task { await model.loadFold(fid) } }
+        rowActions.retryVoice = { id in voiceOutbox.retry(id, store: store) }
+        rowActions.discardVoice = { id in withAnimation { voiceOutbox.discard(id) } }
+        rowActions.queuedAction = { act, e in queuedAction(act, e) }
+        rowActions.editQueued = { e in editQueuedMessage(e) }
+        rowActions.voiceAction = { act, e in voiceAction(act, e) }
+        rowActions.startQuote = { e in startQuote(e) }
+        rowActions.showQuoted = { q, reply in showQuoted(q, reply: reply) }
+        rowActions.fork = { e in branch(e.id) }
+        rowActions.rewind = { e in rewindTarget = ChatRewindTarget(messages: [e]) }
+        rowActions.noticeAction = { a in handleNoticeAction(a) }
+        rowActions.openTask = { id in openTask(id) }
+        rowActions.openSchedule = { showBot = true }
+        rowActions.jumpToEvent = { id in jumpToEvent(id) }
+        rowActions.react = { eid, emoji, on in reactTo(eid, emoji: emoji, on: on) }
+        rowActions.speak = { id, text in speaker.toggle(id: id, text: text) }
+        rowActions.runShell = { eid, block in terminal = .init(body: ["kind": "block", "eventId": eid, "block": block]) }
+        rowActions.showTurnFiles = { changed in turnChangesSheet = changed }
+        rowActions.openMedia = { paths, idx in mediaPresentation = ChatMediaPresentation(paths: paths, index: idx) }
     }
 
     private var activeNoticeIds: Set<String> {
@@ -495,9 +484,11 @@ struct TaskChat: View {
             if let previewBeside { markPreviewSeen(p.at); previewBeside(p.url) }
         }
         .fullScreenCover(isPresented: $showPreviews) { PreviewsSheet(previews: task?.effectiveLocalBrowserPages ?? [], api: store.api, taskId: taskId, start: previewStart) }
+        .fullScreenCover(item: $mediaPresentation) { m in MediaViewer(paths: m.paths, index: m.index) }
         // Links in the chat and on the cards: a path on the server opens its preview or says why it cannot (#1413).
         // One action for the chat's life (ChatModel): a new one on each build changed every message's environment.
         .environment(\.openURL, model.openURL { openLink($0) })
+        .environment(\.openChatMedia) { paths, idx in mediaPresentation = ChatMediaPresentation(paths: paths, index: idx) }
         .alert(tr("This file is on the server; ask the agent to open it in the local browser."), isPresented: $serverFileNote) {
             Button(tr("OK"), role: .cancel) {}
         }
@@ -622,6 +613,8 @@ struct TaskChat: View {
         let allRows = d.rows
         let findMatches = showFind ? ChatFind.matchingRowIds(in: allRows, query: findQuery) : []
         let activeFindId: String? = (showFind && findIndex >= 0 && findIndex < findMatches.count) ? findMatches[findIndex] : nil
+        let _ = bindRowActions()
+        let rowCtx = makeRowContext(last: allRows.last?.id, activeFindId: activeFindId)
         // The reply box sits below the chat, not in its bottom safe area: as a safe area inset, every height change of
         // the box (each new line typed, the keyboard) laid out every shown message again, ~250 ms per keystroke in a
         // long chat with its earlier pages loaded (CI typing probe). Below it, only the scroll view's frame changes.
@@ -644,41 +637,9 @@ struct TaskChat: View {
                                     loadEarlierIfNear()
                                 }
                         }
-                        let last = allRows.last?.id
                         ForEach(allRows.suffix(pageLength)) { r in
-                            VStack(alignment: .leading, spacing: 8) {
-                                switch r {
-                                case let .turn(id, inner, ms, stopped, foldId):
-                                    let shownInner = inner.isEmpty ? (foldId.flatMap { model.loadedFolds[$0] } ?? []) : inner
-                                    let isLoading = foldId.map { model.loadingFolds.contains($0) } ?? false
-                                    TurnFoldLine(label: TurnFold.label(ms: ms, stopped: stopped) { tr($0, $1) }, open: unfolded.contains(id), loading: isLoading) {
-                                        if unfolded.contains(id) {
-                                            _ = unfolded.remove(id)
-                                        } else {
-                                            _ = unfolded.insert(id)
-                                            if inner.isEmpty, let fid = foldId {
-                                                Task { await model.loadFold(fid) }
-                                            }
-                                        }
-                                    } content: {
-                                        ForEach(TurnFold.groupFileOverlaps(shownInner)) { chatRow($0, last: last) }
-                                    }
-                                default: chatRow(r, last: last)
-                                }
-                                if store.developer, let changed = model.d.turnFiles[r.id], !changed.isEmpty {
-                                    Button { turnChangesSheet = changed } label: {
-                                        HStack(spacing: 6) {
-                                            Image(systemName: "doc.badge.ellipsis").font(.system(size: 12))
-                                            Text(TurnFold.filesChangedLabel(changed.count) { tr($0, $1) }).font(.callout)
-                                        }
-                                        .foregroundStyle(Palette.inkFaint)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .id(r.id)
-                            .padding(activeFindId == r.id ? 4 : 0)
-                            .background(activeFindId == r.id ? Palette.prioritySoft : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            ChatRowCell(row: r, inputs: ChatRowInputs.make(for: r, in: rowCtx), actions: rowActions)
+                                .id(r.id)
                         }
                         // The agent's text while it writes (the push stream's `delta`): where its message will be. Only the
                         // bubble observes it; it follows the text to the end while the person is at the newest part.
@@ -2597,7 +2558,17 @@ struct SlashOutput: View {
 /// keeps from now on (the same row as on the web).
 struct CompactRow: View {
     let event: ChatEvent
-    @State private var open = false
+    var isOpen: Bool? = nil
+    var onToggle: (() -> Void)? = nil
+    @State private var localOpen = false
+    @Environment(\.chatRowAnimatesLocally) private var animateLocally
+
+    private var open: Bool { isOpen ?? localOpen }
+
+    private func toggleOpen() {
+        let work = { if let onToggle { onToggle() } else { localOpen.toggle() } }
+        if animateLocally { withAnimation(.snappy) { work() } } else { work() }
+    }
 
     private func size(_ n: Int?) -> String {
         guard let n else { return "?" }
@@ -2616,7 +2587,7 @@ struct CompactRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             // The row comes with the boundary, the summary follows: without one it is a plain line (no chevron).
-            Button { withAnimation(.snappy) { open.toggle() } } label: {
+            Button { toggleOpen() } label: {
                 HStack(spacing: 6) {
                     line
                     if event.summary != nil {
@@ -2712,6 +2683,11 @@ struct EventView: View {
     /// Read aloud state for assistant messages.
     var speaking = false
     var onSpeak: (() -> Void)? = nil
+    /// Lifted open / acted state for expandable rows inside reusable cells (nil: local `@State` fallback).
+    var rowOpen: Bool? = nil
+    var onToggleOpen: (() -> Void)? = nil
+    var noticeActed: Bool? = nil
+    var onMarkActed: (() -> Void)? = nil
 
     var body: some View {
         switch event.kind {
@@ -2719,14 +2695,14 @@ struct EventView: View {
             if case .userMessage(let u) = event.item, let origin = u.origin {
                 switch origin.kind {
                 case .automation:
-                    AutomationRow(event: event, jobName: jobNameOf?(origin.jobId), onOpenSchedule: onOpenSchedule)
+                    AutomationRow(event: event, jobName: jobNameOf?(origin.jobId), onOpenSchedule: onOpenSchedule, isOpen: rowOpen, onToggle: onToggleOpen)
                 case .agent:
-                    AgentSentRow(event: event, taskTitle: OriginHelpers.senderTitle(in: event.text ?? "", fallback: tr("another task")))
+                    AgentSentRow(event: event, taskTitle: OriginHelpers.senderTitle(in: event.text ?? "", fallback: tr("another task")), isOpen: rowOpen, onToggle: onToggleOpen)
                 default:
-                    NoteRow(event: event)
+                    NoteRow(event: event, isOpen: rowOpen, onToggle: onToggleOpen)
                 }
             } else {
-                NoteRow(event: event)
+                NoteRow(event: event, isOpen: rowOpen, onToggle: onToggleOpen)
             }
         case "user":
             // A teammate's message (author set) sits on the left with its name on top; mine stay on the right (web/Chat.tsx).
@@ -2831,14 +2807,14 @@ struct EventView: View {
                 ActivityRow(event: event).frame(maxWidth: .infinity)
             }
         case "compact":
-            CompactRow(event: event)
+            CompactRow(event: event, isOpen: rowOpen, onToggle: onToggleOpen)
         case "orchestrator":
             // Notes join the step groups (ChatModel); a lone one is a group of one.
-            ToolGroup(tools: [event])
+            ToolGroup(tools: [event], isOpen: rowOpen, onToggle: onToggleOpen)
         case "command":
-            ToolGroup(tools: [event])
+            ToolGroup(tools: [event], isOpen: rowOpen, onToggle: onToggleOpen)
         case "status", "error":
-            NoteRow(event: event, canAct: canActNotice, onAction: onNoticeAction)
+            NoteRow(event: event, canAct: canActNotice, onAction: onNoticeAction, isOpen: rowOpen, onToggle: onToggleOpen, isActed: noticeActed, onMarkActed: onMarkActed)
         case "slash":
             SlashOutput(event: event)
         default:
@@ -2873,6 +2849,7 @@ extension EventView: Equatable {
             && (a.openTask == nil) == (b.openTask == nil) && (a.onOpenSchedule == nil) == (b.onOpenSchedule == nil)
             && (a.jumpToEvent == nil) == (b.jumpToEvent == nil) && (a.showReplies == nil) == (b.showReplies == nil)
             && (a.onReact == nil) == (b.onReact == nil) && (a.onSpeak == nil) == (b.onSpeak == nil)
+            && a.rowOpen == b.rowOpen && a.noticeActed == b.noticeActed
     }
 }
 
@@ -3160,6 +3137,7 @@ struct RefText: View {
     // Not observed: the store's every change (each list poll) built every chip again. Only its api is needed, on load.
     @State private var thumbs: [Int: UIImage] = [:]
     @State private var open: Int?
+    @Environment(\.openChatMedia) private var openChatMedia
 
     var body: some View {
         WordFlow {
@@ -3185,7 +3163,9 @@ struct RefText: View {
 
     private func chip(_ n: Int) -> some View {
         Button {
-            if let p = refs[n], let i = paths.firstIndex(of: p) { open = i }
+            if let p = refs[n], let i = paths.firstIndex(of: p) {
+                if let openChatMedia { openChatMedia(paths, i) } else { open = i }
+            }
         } label: {
             HStack(spacing: 4) {
                 Group {
@@ -3259,8 +3239,13 @@ struct MediaList: View {
     /// A caption per file instead of its name (a decision stack card's "Before" / "After"; "" for none). With two or
     /// more captioned ones they stand side by side when there is room, else one below the other (web Chat.tsx MediaList).
     var captions: [String]? = nil
-    /// The image or video open full screen (its index in `paths`).
+    /// The image or video open full screen (its index in `paths`, fallback when no chat-level presenter is set).
     @State private var open: Int?
+    @Environment(\.openChatMedia) private var openChatMedia
+
+    private func showMedia(_ index: Int) {
+        if let openChatMedia { openChatMedia(paths, index) } else { open = index }
+    }
 
     private func caption(_ i: Int) -> String? {
         guard let c = captions?[safe: i]?.trimmingCharacters(in: .whitespacesAndNewlines), !c.isEmpty else { return nil }
@@ -3288,7 +3273,7 @@ struct MediaList: View {
             .task {
                 guard let i = UserDefaults.standard.string(forKey: "demoViewer"), let n = Int(i), paths.indices.contains(n) else { return }
                 try? await Task.sleep(for: .seconds(2))
-                if !MediaViewer.demoShown { open = n }
+                if !MediaViewer.demoShown { showMedia(n) }
             }
             #endif
         }
@@ -3299,9 +3284,9 @@ struct MediaList: View {
     @ViewBuilder private func items(side: Bool) -> some View {
         ForEach(Array(paths.enumerated()), id: \.element) { i, p in
             if side {
-                MediaView(path: p, caption: caption(i)) { open = i }.frame(minWidth: 150, idealWidth: 150, maxWidth: .infinity)
+                MediaView(path: p, caption: caption(i)) { showMedia(i) }.frame(minWidth: 150, idealWidth: 150, maxWidth: .infinity)
             } else {
-                MediaView(path: p, caption: caption(i)) { open = i }
+                MediaView(path: p, caption: caption(i)) { showMedia(i) }
             }
         }
     }

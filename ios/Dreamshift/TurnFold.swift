@@ -382,10 +382,11 @@ struct TurnFoldLine<Content: View>: View {
     var loading: Bool = false
     let toggle: () -> Void
     @ViewBuilder let content: () -> Content
+    @Environment(\.chatRowAnimatesLocally) private var animateLocally
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Button { withAnimation(.snappy) { toggle() } } label: {
+            Button { if animateLocally { withAnimation(.snappy) { toggle() } } else { toggle() } } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
                     Text(label).font(.callout).lineLimit(1)

@@ -260,14 +260,25 @@ struct ToolStepRow: View {
     var live = false
     var developer = false
     var taskId: String? = nil
-    @State private var open = false
+    /// Lifted open state for virtualized cells (nil: local `@State` fallback for standalone callers).
+    var isOpen: Bool? = nil
+    var onToggle: (() -> Void)? = nil
+    @State private var localOpen = false
     @State private var copiedInput = false
+    @Environment(\.chatRowAnimatesLocally) private var animateLocally
+
+    private var open: Bool { isOpen ?? localOpen }
+
+    private func toggleOpen() {
+        let work = { if let onToggle { onToggle() } else { localOpen.toggle() } }
+        if animateLocally { withAnimation(.snappy) { work() } } else { work() }
+    }
 
     var body: some View {
         let failed = ToolSteps.failed(event)
         let running = live && ToolSteps.running(event)
         VStack(alignment: .leading, spacing: 4) {
-            Button { if opens { withAnimation(.snappy) { open.toggle() } } } label: {
+            Button { if opens { toggleOpen() } } label: {
                 HStack(spacing: 6) {
                     Image(systemName: event.kind == "command" ? "terminal" : event.kind == "orchestrator" ? "arrow.triangle.branch" : ToolSteps.symbol(event.icon))
                         .font(.caption.weight(.medium)).frame(width: 15)
@@ -397,17 +408,34 @@ struct ToolGroup: View {
     var live = false
     var developer = false
     var taskId: String? = nil
-    @State private var open = false
+    /// Lifted open state for virtualized cells (nil: local `@State` fallback).
+    var isOpen: Bool? = nil
+    var onToggle: (() -> Void)? = nil
+    var openSteps: Set<String>? = nil
+    var onToggleStep: ((String) -> Void)? = nil
+    @State private var localOpen = false
     @ObservedObject private var l10n = L10n.shared
+    @Environment(\.chatRowAnimatesLocally) private var animateLocally
+
+    private var open: Bool { isOpen ?? localOpen }
+
+    private func toggleOpen() {
+        let work = { if let onToggle { onToggle() } else { localOpen.toggle() } }
+        if animateLocally { withAnimation(.snappy) { work() } } else { work() }
+    }
 
     var body: some View {
         if tools.count == 1, let only = tools.first {
-            ToolStepRow(event: only, live: live, developer: developer, taskId: taskId)
+            ToolStepRow(
+                event: only, live: live, developer: developer, taskId: taskId,
+                isOpen: openSteps.map { $0.contains(only.id) } ?? isOpen,
+                onToggle: onToggleStep.map { fn in { fn(only.id) } } ?? onToggle
+            )
         } else {
             let added = tools.reduce(0) { $0 + ($1.added ?? 0) }
             let removed = tools.reduce(0) { $0 + ($1.removed ?? 0) }
             VStack(alignment: .leading, spacing: 4) {
-                Button { withAnimation(.snappy) { open.toggle() } } label: {
+                Button { toggleOpen() } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.right").font(.caption2.weight(.bold)).rotationEffect(.degrees(open ? 90 : 0))
                         Text(title).font(.callout).lineLimit(1)
@@ -423,7 +451,11 @@ struct ToolGroup: View {
                 if open {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(Array(tools.enumerated()), id: \.element.id) { i, t in
-                            ToolStepRow(event: t, live: live && i == tools.count - 1, developer: developer, taskId: taskId)
+                            ToolStepRow(
+                                event: t, live: live && i == tools.count - 1, developer: developer, taskId: taskId,
+                                isOpen: openSteps?.contains(t.id),
+                                onToggle: onToggleStep.map { fn in { fn(t.id) } }
+                            )
                         }
                     }
                     .padding(.leading, 15)
