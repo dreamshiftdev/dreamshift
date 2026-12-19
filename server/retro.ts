@@ -20,7 +20,8 @@ import { isServer } from './mode.ts';
 import { linkedServer } from './linkedserver.ts';
 import { careForJob, loadCare } from './care.ts';
 import { dayMessages } from './memoryday.ts';
-import { computerChannel, serverUpdate } from './serverupdate.ts';
+import { serverUpdate } from './serverupdate.ts';
+import { thisComputerChannel } from './devices.ts';
 import { versionInfo } from './serverversion.ts';
 import { fileURLToPath } from 'node:url';
 import { defaultProvider, looksReady } from './modelready.ts';
@@ -286,7 +287,7 @@ export function nightSignals(owner: string | null, lastRunAt: number | undefined
     if (isServer()) {
       const u = serverUpdate();
       updateProblem = u.state === 'failed' || !!versionInfo(u.channel).behind?.stale;
-    } else updateProblem = !!versionInfo(computerChannel() ?? 'edge').behind?.stale;
+    } else updateProblem = !!versionInfo(thisComputerChannel()).behind?.stale;
   } catch {
     // no version info: nothing to say
   }
