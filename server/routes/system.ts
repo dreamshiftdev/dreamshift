@@ -16,6 +16,7 @@ import { recentFolders, subfolders } from '../folderpick.ts';
 import { getProvider, listProviders } from '../providers.ts';
 import { defaultProvider, modelsReady } from '../modelready.ts';
 import { claudeInstalled } from '../claudebin.ts';
+import { chromeInstalled } from '../chromeinstalled.ts';
 import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '../accounts.ts';
 import { broadcast, createTask, getEvents, getTask, listTasks } from '../store.ts';
 import { avatarState, avatarUrl, setUpload, withAvatars } from '../avatars.ts';
@@ -178,7 +179,7 @@ export function setupBase(ctx: Ctx) {
     name: ctxPerson(ctx)?.name ?? userName(),
     claude,
     login: cliLogin() ?? activeAccount(),
-    chrome: caps.chromeLocal && (fs.existsSync('/Applications/Google Chrome.app') || fs.existsSync(path.join(os.homedir(), 'Applications/Google Chrome.app'))),
+    chrome: caps.chromeLocal && chromeInstalled(),
     extension: profiles.some((p) => p.extension),
     profiles: profiles.map((p) => ({ name: p.name, email: p.email, extension: p.extension })),
     folders: folders(ctx).length,
