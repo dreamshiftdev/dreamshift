@@ -1483,12 +1483,14 @@ struct Pairing: Equatable {
     static func deleteToken(account: String) {
         keepToken(nil, account)
         SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] as CFDictionary)
+        keepToken(nil, account)
     }
 
     /// Every saved token (the last server removed).
     static func deleteAllTokens() {
         forgetTokens()
         SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary)
+        forgetTokens()
     }
 
     /// Servers.migrate: the one token of older builds (an item without an account) moves to `account`. Only called
@@ -1497,6 +1499,7 @@ struct Pairing: Equatable {
         forgetTokens()
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
         SecItemUpdate(q as CFDictionary, [kSecAttrAccount as String: account] as CFDictionary)
+        forgetTokens()
     }
 }
 

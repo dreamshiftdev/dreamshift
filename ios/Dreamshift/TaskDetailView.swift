@@ -473,6 +473,139 @@ struct TaskChat: View {
         var loaded: Bool
     }
     var body: some View {
+        withSheetsAndTasks(chatBody)
+        // A card that asks for a written answer: the reply box is its field (its placeholder says so). No keyboard by
+        // itself: on a phone it would cover the dock and the options.
+        // Leaving the task stops the pending "Up next" (it would open another task later).
+        // A page the agent opens while this chat is open (`ui` open_artifact): beside the chat on two pages, as the
+        // desktop app opens its pane; on one page the "Open preview" row at the bottom offers it until it is opened
+        // (PreviewSeen, #1413).
+        .onChange(of: taskId, initial: true) { _, id in previewOpenedAt = PreviewSeen.seen(id) }
+        .onChange(of: task?.effectiveLocalBrowserPages.first?.at, initial: true) { _, at in
+            guard let t = task else { return }
+            let newest = at ?? 0
+            guard let seen = seenPreviewAt else { seenPreviewAt = newest; return }
+            guard newest > seen, let p = t.effectiveLocalBrowserPages.first else { return }
+            seenPreviewAt = newest
+            if let previewBeside { markPreviewSeen(p.at); previewBeside(p.url) }
+        }
+        .fullScreenCover(isPresented: $showPreviews) { PreviewsSheet(previews: task?.effectiveLocalBrowserPages ?? [], api: store.api, taskId: taskId, start: previewStart) }
+        // Links in the chat and on the cards: a path on the server opens its preview or says why it cannot (#1413).
+        // One action for the chat's life (ChatModel): a new one on each build changed every message's environment.
+        .environment(\.openURL, model.openURL { openLink($0) })
+        .alert(tr("This file is on the server; ask the agent to open it in the local browser."), isPresented: $serverFileNote) {
+            Button(tr("OK"), role: .cancel) {}
+        }
+        .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: nil, taskId: taskId) } }
+        .task { await load(); await store.loadPlaces(); if loaded, let t = task, store.isUnread(t) { await store.markSeen(t, unread: false) } }
+        #if DEBUG
+        // Screenshots: `-demoPreviews 1` opens the task's previews once they are in (`-demoPreviewPage <n>` one of them).
+        .task {
+            guard UserDefaults.standard.bool(forKey: "demoPreviews") else { return }
+            var tries = 0
+            while (task?.effectiveLocalBrowserPages ?? []).isEmpty, tries < 40 { try? await Task.sleep(for: .milliseconds(250)); tries += 1 }
+            if let p = task?.effectiveLocalBrowserPages, !p.isEmpty {
+                let n = Int(UserDefaults.standard.string(forKey: "demoPreviewPage") ?? "")
+                openPreview(n.flatMap { p.indices.contains($0) ? p[$0].url : nil })
+            }
+        }
+        #endif
+        .onAppear {
+            startPoll()
+            model.setLinks { openLink($0) }
+            #if DEBUG
+            // Simulator walkthroughs: `-demoDraft <text>` fills the reply box, `-demoAttach <paths>` attaches files, `-demoSend 1` sends it after 2 s, `-demoDictation recording` shows that state.
+            let d = UserDefaults.standard
+            if let t = d.string(forKey: "demoDraft") { draft = t }
+            // `-demoAttach "/path/a.png,/path/b.pdf"`: attaches these files (uploads them) as the paperclip would.
+            if let list = d.string(forKey: "demoAttach"), files.isEmpty { files.addFiles(list.split(separator: ",").map { URL(fileURLWithPath: String($0)) }, api: store.api) }
+            if let t = d.string(forKey: "demoType") { // types the text letter by letter with the keyboard open, then sends with `-demoSend 1`
+                focused = true
+                Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    for c in t { draft.append(c); try? await Task.sleep(for: .milliseconds(90)) }
+                    if d.bool(forKey: "demoSend") { try? await Task.sleep(for: .seconds(0.6)); await sendDraft() }
+                }
+            } else if d.bool(forKey: "demoSend"), !Self.demoSent {
+                // Once per launch: the task that opens next ("Up next") must not send the same text.
+                Self.demoSent = true
+                Task { try? await Task.sleep(for: .seconds(2)); await sendDraft() }
+            }
+            if d.string(forKey: "demoDictation") == "recording" { dictation.state = .recording; dictation.level = 0.6 }
+            // `-demoVoice locked`: the recording state for screenshots (no microphone in the simulator).
+            if let v = d.string(forKey: "demoVoice") {
+                if v == "hint" { voice.showHint(for: 60) } else {
+                    voice.begin()
+                    voice.started = Date().addingTimeInterval(-7)
+                    for level in Self.demoVoiceLevels() { voice.push(level) }
+                    dictation.state = .recording
+                    dictation.level = 0.5
+                    switch v {
+                    case "cancel": voice.drag = CGSize(width: -70, height: 0)
+                    case "lock": voice.drag = CGSize(width: 0, height: -45)
+                    case "locked": voice.phase = .locked
+                    default: break
+                    }
+                }
+            }
+            if d.bool(forKey: "demoArchive"), !Self.demoArchived {
+                Self.demoArchived = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { archive() }
+            }
+            if let f = d.string(forKey: "demoDictateUI") {
+                Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    try? await dictation.playDemo(f)
+                    if d.bool(forKey: "demoSendWhileLive") {
+                        Dictation.demoLog("demo send while live, box: \(draft)")
+                        await sendDraft()
+                    } else if let t = await dictation.finish(api: store.api) { draft = t }
+                }
+            }
+            #endif
+        }
+        // Leaving the chat never ends a recording (VoiceRecorder): it goes on, and the RecordingPill shows it.
+        .onDisappear { speaker.stop(); model.stopPoll(); DictationJobs.shared.hide(taskId); VoiceRecorder.shared.hide(taskId) }
+        // A dictated text that is ready goes into the box while it shows (else into the saved draft, DictationJobs).
+        .onAppear {
+            files.onImageRemoved = { n in draftBox.text = ImageRefRules.dropRef(draftBox.text, n) }
+            DictationJobs.shared.show(taskId) { said in draft = LiveSpeech.join(draft, said) }
+            VoiceRecorder.shared.show(taskId)
+        }
+        // Back in front (from the background or another app): the poll may have stopped or hung on the old network,
+        // so it starts again and the chat loads at once (#1322).
+        .onChange(of: phase) { _, p in
+            guard p == .active else { return }
+            startPoll()
+            Task { @MainActor in await load() }
+        }
+        // The phone changed networks: load the chat at once and again while the new path forms (MeshNet.changed).
+        .onReceive(NotificationCenter.default.publisher(for: MeshNet.changed)) { _ in
+            startPoll()
+            Task { @MainActor in
+                for wait in [0.3, 1, 1.5, 2, 3] {
+                    try? await Task.sleep(for: .seconds(wait))
+                    await load()
+                    if error == nil { return }
+                }
+            }
+        }
+        // Shared into this task ("Share to…", SharePicker.swift): the files attached, the text in the box, ready for my message.
+        .onChange(of: store.sharedInto, initial: true) { _, s in takeShared(s) }
+    }
+
+    private func loadLimitOffers() async {
+        switchingProvider = nil
+        guard let t = task, t.pending == "limit", t.status == "input", t.incognito != true, t.limitLogin != true, own, let api = store.api else {
+            limitOffers = []
+            return
+        }
+        let away = t.place != nil && t.place != "mac"
+        if let offers = try? await api.limitOffers(for: t.provider, away: away), !Task.isCancelled { limitOffers = offers }
+    }
+
+    @ViewBuilder
+    private var chatBody: some View {
         // The height the screen gives (below the navigation bar, above the keyboard), never what the content asks for:
         // measured on the whole screen with onGeometryChange (ChatLayout), not with a GeometryReader around it, which
         // built the whole chat again on every height change (each frame while the keyboard moves).
@@ -828,6 +961,13 @@ struct TaskChat: View {
             // instead of sitting in a nested, folded "⋯" row.
             ToolbarItemGroup(placement: .secondaryAction) { menuItems }
         }
+    }
+
+    /// Sheets, alerts and background tasks attached to the chat view. Split out of `body` so the Swift type checker
+    /// does not time out on one giant modifier chain on busy CI runners.
+    @ViewBuilder
+    private func withSheetsAndTasks<V: View>(_ content: V) -> some View {
+        content
         .onAppear { visible = true }
         .onDisappear { visible = false }
         .modifier(ChatDelete(task: $deleting, store: store) { _ in if visible { close() } })
@@ -881,13 +1021,7 @@ struct TaskChat: View {
             if let list = try? await api.linearIssues(taskId), !Task.isCancelled { linearIssues = list }
         }
         .task(id: "\(taskId):\(task?.pending ?? ""):\(task?.status ?? ""):\(task?.provider ?? ""):\(task?.place ?? ""):\(own)") {
-            switchingProvider = nil
-            guard let t = task, t.pending == "limit", t.status == "input", t.incognito != true, t.limitLogin != true, own, let api = store.api else {
-                limitOffers = []
-                return
-            }
-            let away = t.place != nil && t.place != "mac"
-            if let offers = try? await api.limitOffers(for: t.provider, away: away), !Task.isCancelled { limitOffers = offers }
+            await loadLimitOffers()
         }
         #if DEBUG
         // Simulator shots: `-demoBotSheet 1` opens the Bot's page.
@@ -952,124 +1086,6 @@ struct TaskChat: View {
             }
             .presentationDetents([.medium, .large])
         }
-        // A card that asks for a written answer: the reply box is its field (its placeholder says so). No keyboard by
-        // itself: on a phone it would cover the dock and the options.
-        // Leaving the task stops the pending "Up next" (it would open another task later).
-        // A page the agent opens while this chat is open (`ui` open_artifact): beside the chat on two pages, as the
-        // desktop app opens its pane; on one page the "Open preview" row at the bottom offers it until it is opened
-        // (PreviewSeen, #1413).
-        .onChange(of: taskId, initial: true) { _, id in previewOpenedAt = PreviewSeen.seen(id) }
-        .onChange(of: task?.effectiveLocalBrowserPages.first?.at, initial: true) { _, at in
-            guard let t = task else { return }
-            let newest = at ?? 0
-            guard let seen = seenPreviewAt else { seenPreviewAt = newest; return }
-            guard newest > seen, let p = t.effectiveLocalBrowserPages.first else { return }
-            seenPreviewAt = newest
-            if let previewBeside { markPreviewSeen(p.at); previewBeside(p.url) }
-        }
-        .fullScreenCover(isPresented: $showPreviews) { PreviewsSheet(previews: task?.effectiveLocalBrowserPages ?? [], api: store.api, taskId: taskId, start: previewStart) }
-        // Links in the chat and on the cards: a path on the server opens its preview or says why it cannot (#1413).
-        // One action for the chat's life (ChatModel): a new one on each build changed every message's environment.
-        .environment(\.openURL, model.openURL { openLink($0) })
-        .alert(tr("This file is on the server; ask the agent to open it in the local browser."), isPresented: $serverFileNote) {
-            Button(tr("OK"), role: .cancel) {}
-        }
-        .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: nil, taskId: taskId) } }
-        .task { await load(); await store.loadPlaces(); if loaded, let t = task, store.isUnread(t) { await store.markSeen(t, unread: false) } }
-        #if DEBUG
-        // Screenshots: `-demoPreviews 1` opens the task's previews once they are in (`-demoPreviewPage <n>` one of them).
-        .task {
-            guard UserDefaults.standard.bool(forKey: "demoPreviews") else { return }
-            var tries = 0
-            while (task?.effectiveLocalBrowserPages ?? []).isEmpty, tries < 40 { try? await Task.sleep(for: .milliseconds(250)); tries += 1 }
-            if let p = task?.effectiveLocalBrowserPages, !p.isEmpty {
-                let n = Int(UserDefaults.standard.string(forKey: "demoPreviewPage") ?? "")
-                openPreview(n.flatMap { p.indices.contains($0) ? p[$0].url : nil })
-            }
-        }
-        #endif
-        .onAppear {
-            startPoll()
-            model.setLinks { openLink($0) }
-            #if DEBUG
-            // Simulator walkthroughs: `-demoDraft <text>` fills the reply box, `-demoAttach <paths>` attaches files, `-demoSend 1` sends it after 2 s, `-demoDictation recording` shows that state.
-            let d = UserDefaults.standard
-            if let t = d.string(forKey: "demoDraft") { draft = t }
-            // `-demoAttach "/path/a.png,/path/b.pdf"`: attaches these files (uploads them) as the paperclip would.
-            if let list = d.string(forKey: "demoAttach"), files.isEmpty { files.addFiles(list.split(separator: ",").map { URL(fileURLWithPath: String($0)) }, api: store.api) }
-            if let t = d.string(forKey: "demoType") { // types the text letter by letter with the keyboard open, then sends with `-demoSend 1`
-                focused = true
-                Task {
-                    try? await Task.sleep(for: .seconds(1.5))
-                    for c in t { draft.append(c); try? await Task.sleep(for: .milliseconds(90)) }
-                    if d.bool(forKey: "demoSend") { try? await Task.sleep(for: .seconds(0.6)); await sendDraft() }
-                }
-            } else if d.bool(forKey: "demoSend"), !Self.demoSent {
-                // Once per launch: the task that opens next ("Up next") must not send the same text.
-                Self.demoSent = true
-                Task { try? await Task.sleep(for: .seconds(2)); await sendDraft() }
-            }
-            if d.string(forKey: "demoDictation") == "recording" { dictation.state = .recording; dictation.level = 0.6 }
-            // `-demoVoice locked`: the recording state for screenshots (no microphone in the simulator).
-            if let v = d.string(forKey: "demoVoice") {
-                if v == "hint" { voice.showHint(for: 60) } else {
-                    voice.begin()
-                    voice.started = Date().addingTimeInterval(-7)
-                    for level in Self.demoVoiceLevels() { voice.push(level) }
-                    dictation.state = .recording
-                    dictation.level = 0.5
-                    switch v {
-                    case "cancel": voice.drag = CGSize(width: -70, height: 0)
-                    case "lock": voice.drag = CGSize(width: 0, height: -45)
-                    case "locked": voice.phase = .locked
-                    default: break
-                    }
-                }
-            }
-            if d.bool(forKey: "demoArchive"), !Self.demoArchived {
-                Self.demoArchived = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { archive() }
-            }
-            if let f = d.string(forKey: "demoDictateUI") {
-                Task {
-                    try? await Task.sleep(for: .seconds(1.5))
-                    try? await dictation.playDemo(f)
-                    if d.bool(forKey: "demoSendWhileLive") {
-                        Dictation.demoLog("demo send while live, box: \(draft)")
-                        await sendDraft()
-                    } else if let t = await dictation.finish(api: store.api) { draft = t }
-                }
-            }
-            #endif
-        }
-        // Leaving the chat never ends a recording (VoiceRecorder): it goes on, and the RecordingPill shows it.
-        .onDisappear { speaker.stop(); model.stopPoll(); DictationJobs.shared.hide(taskId); VoiceRecorder.shared.hide(taskId) }
-        // A dictated text that is ready goes into the box while it shows (else into the saved draft, DictationJobs).
-        .onAppear {
-            files.onImageRemoved = { n in draftBox.text = ImageRefRules.dropRef(draftBox.text, n) }
-            DictationJobs.shared.show(taskId) { said in draft = LiveSpeech.join(draft, said) }
-            VoiceRecorder.shared.show(taskId)
-        }
-        // Back in front (from the background or another app): the poll may have stopped or hung on the old network,
-        // so it starts again and the chat loads at once (#1322).
-        .onChange(of: phase) { _, p in
-            guard p == .active else { return }
-            startPoll()
-            Task { @MainActor in await load() }
-        }
-        // The phone changed networks: load the chat at once and again while the new path forms (MeshNet.changed).
-        .onReceive(NotificationCenter.default.publisher(for: MeshNet.changed)) { _ in
-            startPoll()
-            Task { @MainActor in
-                for wait in [0.3, 1, 1.5, 2, 3] {
-                    try? await Task.sleep(for: .seconds(wait))
-                    await load()
-                    if error == nil { return }
-                }
-            }
-        }
-        // Shared into this task ("Share to…", SharePicker.swift): the files attached, the text in the box, ready for my message.
-        .onChange(of: store.sharedInto, initial: true) { _, s in takeShared(s) }
     }
 
     private func takeShared(_ s: Store.SharedInto?) {
