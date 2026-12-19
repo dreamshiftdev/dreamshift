@@ -84,3 +84,8 @@ test('spokenMarks: a bracket or quote keeps the sentence end the person said aro
   assert.equal(spokenMarks('Klammer auf. siehe oben. Klammer zu'), '(siehe oben)');
   assert.equal(spokenMarks('Is it done question mark. Yes.'), 'Is it done? Yes.');
 });
+
+test('spokenMarks: Spanish and French names of marks', () => {
+  assert.equal(spokenMarks('¿Vienes mañana interrogación'), '¿Vienes mañana?');
+  assert.equal(spokenMarks('Bonjour ça va point final'), 'Bonjour ça va.');
+});

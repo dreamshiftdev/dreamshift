@@ -40,6 +40,18 @@ const MARKS: Mark[] = [
   { re: word('close bracket|close parenthesis', CLOSING), to: ')', named: EN_ONE },
   { re: word('Anführungszeichen unten|Anführungszeichen auf', OPENING), to: ' „' },
   { re: word('Anführungszeichen oben|Anführungszeichen zu', CLOSING), to: '“' },
+  { re: word('interrogación|signo de interrogación'), to: '?' },
+  { re: word('exclamación|signo de exclamación'), to: '!' },
+  { re: word('dos puntos'), to: ':' },
+  { re: word('punto y coma'), to: ';' },
+  { re: word('punto final'), to: '.' },
+  { re: word('nueva línea|salto de línea'), to: '\n' },
+  { re: word("point d'interrogation"), to: '?' },
+  { re: word("point d'exclamation"), to: '!' },
+  { re: word('deux points'), to: ':' },
+  { re: word('point-virgule'), to: ';' },
+  { re: word('point final'), to: '.' },
+  { re: word('nouvelle ligne'), to: '\n' },
 ];
 
 /** Whether the text names a mark only the clean-up model can tell from a normal word. */
