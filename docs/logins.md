@@ -211,7 +211,7 @@ through the residential IP, Always, and a Report to Dreamshift tickbox ([hard-si
     dialog is replaced, the phone shows the new command, and an approval signed for the old text is refused. A
     one-job ("every time") approval covers only the command it showed.
   - Every kind keeps at most 10 open requests per chat (a new one closes the oldest, `endedBy: replaced`); logins,
-    cards and SMS codes also take at most 4 new requests per chat in 10 minutes that the person did not approve.
+    cards and SMS codes also take at most 4 new requests per chat in 10 minutes that the person did not approve (when none of those is still open, the refusal says in how many minutes the chat may ask again).
   - At start, Dreamshift closes the open requests of chats that are gone or archived (unless a schedule of the chat
     still runs) and Mac guard requests for a Mac that is no longer paired (`closeAtStart` in
     `server/taskapprovals.ts`).

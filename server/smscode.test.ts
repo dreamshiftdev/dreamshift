@@ -170,6 +170,16 @@ test('an SMS code the person approved does not count against the 10-minute limit
   assert.doesNotThrow(() => sms.requestSms({ ...ctx, reason: 'r', site: 'more.de', host: 'more.de' }, base + 10));
 });
 
+test('a chat whose SMS codes were all denied is told when it may ask again', () => {
+  const base = Date.now();
+  for (let i = 0; i < sms.MAX_REQUESTS_10MIN; i++) {
+    const { req } = sms.requestSms({ ...ctx, reason: 'r', site: `s${i}.de`, host: `s${i}.de` }, base + i);
+    sms.denySms('alice', req.id, base + i);
+  }
+  assert.throws(() => sms.requestSms({ ...ctx, reason: 'r', site: 'more.de', host: 'more.de' }, base + 4 * 60_000), /Ask again in 6 minutes\./);
+  assert.throws(() => sms.requestSms({ ...ctx, reason: 'r', site: 'more.de', host: 'more.de' }, base + 9 * 60_000 + 30_000), /Ask again in 1 minute\./);
+});
+
 test('a fill that typed nothing keeps the code for the next call', async () => {
   const out = await flow.smsCode(ctx, { reason: 'Sign in to TK' }, deps());
   sms.approveSms('alice', out.waiting!, { code: CODE });
