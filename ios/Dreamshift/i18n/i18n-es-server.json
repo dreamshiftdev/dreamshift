@@ -62,6 +62,8 @@
   "Automatic: moved up to {provider} · {model} · {reason}": "Automático: subido a {provider} · {model} · {reason}",
   "Automatic: {provider} · {model} · {reason}": "Automático: {provider} · {model} · {reason}",
   "Back on {provider}: it has room again": "De vuelta en {provider}: vuelve a tener espacio",
+  "{provider}: the usage limit is over": "{provider}: el límite de uso ha terminado",
+  "The usage limit of {provider} is over. Continue where you stopped.": "El límite de uso de {provider} ha terminado. Continúa donde lo dejaste.",
   "Back to Workflows: nothing left to decide": "Volver a Flows: no queda nada por decidir",
   "Billed per use on your OpenAI organisation.": "Facturado por uso en tu organización de OpenAI.",
   "Block's open-source goose agent with the provider you set up in it (goose configure).": "El agente de código abierto goose de Block con el proveedor que configures en él (goose configure).",
