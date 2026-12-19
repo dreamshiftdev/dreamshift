@@ -47,6 +47,8 @@ test('search: all words, either word, accents, sender and dates, context, regex'
   assert.equal(log.searchChat('ann', { query: 'MULLER hotel' }, 'Ann').hits, 1);
   assert.equal(log.searchChat('ann', { query: 'tap', from: 'person' }, 'Ann').hits, 0);
   assert.equal(log.searchChat('ann', { query: 'tap', from: 'agent' }, 'Ann').hits, 1);
+  assert.equal(log.searchChat('ann', { query: 'seat (', regex: true, from: 'agent' }, 'Ann').hits, 0);
+  assert.equal(log.searchChat('ann', { query: 'seat (', from: 'agent' }, 'Ann').text, 'Invalid regular expression. Please correct your search pattern.');
   assert.equal(log.searchChat('ann', { query: 'flug', since: at('2026-12-01T00:00') }, 'Ann').hits, 0);
   const r = log.searchChat('ann', { query: 'TAP', context: 1 }, 'Ann');
   assert.match(r.text, /  2026-11-30 10:00 · Ann #1/);
