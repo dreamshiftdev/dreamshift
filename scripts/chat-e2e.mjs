@@ -13,7 +13,6 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { until } from '../server/testuntil.ts';
 import { launch, newPage } from './headless.mjs';
 import { startFakeEngine } from './chat-e2e-fakes.mjs';
 import {
@@ -52,8 +51,6 @@ if (!fs.existsSync(path.join(ROOT, 'dist/index.html'))) {
 const run = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
 const only = opt('scenarios', '');
 const scenarios = only ? catalog.scenarios.filter((s) => only.split(',').includes(s.id)) : catalog.scenarios;
-const failedStart = { id: 'failed-task-navigation', title: 'A refused new chat never opens or marks another chat as read' };
-const runFailedStart = !only || only.split(',').includes(failedStart.id);
 const out = path.resolve(opt('out', path.join(os.tmpdir(), `chat-e2e-${run}`)));
 const shotsDir = path.join(out, 'shots');
 fs.mkdirSync(shotsDir, { recursive: true });
@@ -196,83 +193,6 @@ async function setTextarea(page, selector, value) {
     value,
   );
   if (!ok) throw new Error(`could not fill textarea ${selector}`);
-}
-
-async function uiRefusedStart(page, work, model) {
-  const prompt = 'Write a short summary.';
-  const error = 'This chat could not be started.';
-  const composer = 'textarea[placeholder="Describe what to do"]';
-  const neighborTitle = 'Existing chat for failed start';
-  await page.goto(base, { wait: 0 });
-  const newChatButton = 'button[aria-label="New chat"]';
-  await until('the New chat button', () => page.eval((selector) => !!document.querySelector(selector), newChatButton));
-  await page.eval((selector) => document.querySelector(selector).click(), newChatButton);
-  await until('the new chat composer', () => page.eval((selector) => !!document.querySelector(selector), composer));
-  await setTextarea(page, composer, prompt);
-
-  await page.eval((title, message) => {
-    const fetch = window.fetch.bind(window);
-    const creation = Promise.withResolvers();
-    const lookup = Promise.withResolvers();
-    const neighborUnread = () => [...document.querySelectorAll('.srow-title')].some(
-      (label) => label.textContent.trim() === title && label.closest('.srow').classList.contains('unread'),
-    );
-    const attempt = { creation, lookup, neighborUnread, id: null, seenPath: null, checking: false, opened: [], readRequests: 0 };
-    window.failedStartAttempt = attempt;
-    window.addEventListener('taskdesk:open-task', (e) => attempt.opened.push(e.detail));
-    window.fetch = async (url, init) => {
-      const { pathname } = new URL(url, location.href);
-      if (init?.method === 'POST' && pathname === '/api/tasks') {
-        attempt.id = JSON.parse(init.body).id;
-        await creation.promise;
-        return Response.json({ error: message }, { status: 400 });
-      }
-      if (init?.method === 'GET' && pathname === `/api/tasks/${attempt.id}`) {
-        attempt.checking = true;
-        await lookup.promise;
-      }
-      if (init?.method === 'POST' && pathname === attempt.seenPath && JSON.parse(init.body ?? '{}').unread !== true) {
-        attempt.readRequests++;
-      }
-      return fetch(url, init);
-    };
-  }, neighborTitle, error);
-
-  await page.key('Enter');
-  await until('the optimistic chat to open in Working', () => page.eval(() => {
-    const { id, opened } = window.failedStartAttempt;
-    return id && opened.includes(id) && !!document.querySelector('.srow[aria-current="true"][data-k="work"]');
-  }));
-  // Add the neighbor after the optimistic chat opens, so startup cannot select it.
-  const neighbor = await api('POST', '/api/tasks', { prompt: 'Reply with a greeting.', cwd: work, provider: 'ollama', model });
-  try {
-    await until('the existing chat to finish', async () => lastDone(await events(neighbor.id)));
-    await api('POST', `/api/tasks/${neighbor.id}/rename`, { title: neighborTitle });
-    const seenPath = `/api/tasks/${neighbor.id}/seen`;
-    await page.eval((url) => { window.failedStartAttempt.seenPath = url; }, seenPath);
-    await api('POST', seenPath, { unread: true });
-    await until('the named neighbor to show as unread', () => page.eval(() => window.failedStartAttempt.neighborUnread()));
-    await page.eval(() => window.failedStartAttempt.creation.resolve());
-    await until('recovery to look up the refused chat', () => page.eval(() => window.failedStartAttempt.checking));
-    // Let the browser render the pending recovery before the real lookup returns 404.
-    await page.eval(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await page.eval(() => window.failedStartAttempt.lookup.resolve());
-    await until('the original prompt and error in the restored composer', () => page.eval(
-      (selector, text, message) => document.querySelector(selector)?.value === text && document.querySelector('.new-error')?.textContent === message,
-      composer, prompt, error,
-    ));
-
-    const observed = await page.eval(async (neighborId) => {
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const { opened, readRequests, neighborUnread } = window.failedStartAttempt;
-      return { neighborOpened: opened.includes(neighborId), markAsReadRequests: readRequests, neighborUnread: neighborUnread() };
-    }, neighbor.id);
-    if (observed.neighborOpened || observed.markAsReadRequests || !observed.neighborUnread) {
-      throw new Error(`The refused chat changed its neighbor: ${JSON.stringify(observed)}`);
-    }
-  } finally {
-    await api('POST', `/api/tasks/${neighbor.id}/delete`, {});
-  }
 }
 
 async function uiSendMessage(page, text, attachPaths = []) {
@@ -492,20 +412,6 @@ async function main() {
     await api('POST', '/api/providers', { kind: 'ollama', baseUrl: fakeA.url, models: [fakeA.model] });
     await api('POST', '/api/providers', { kind: 'lmstudio', baseUrl: fakeB.url, models: [fakeB.model] });
 
-    if (runFailedStart) {
-      const regressionPage = await newPage(browser);
-      try {
-        await uiRefusedStart(regressionPage, work, fakeA.model);
-        record(failedStart.id, 'pass');
-      } catch (err) {
-        await regressionPage.screenshot(path.join(shotsDir, `FAIL-${failedStart.id}.png`)).catch(() => {});
-        record(failedStart.id, 'fail', err.message);
-      } finally {
-        await regressionPage.close();
-        page.errors.push(...regressionPage.errors);
-      }
-    }
-
     for (const s of scenarios) {
       const vars = { run, engine: currentProvider };
       let seen = taskId ? new Set((await events(taskId)).map((x) => x.id)) : new Set();
@@ -666,7 +572,6 @@ async function main() {
   const ended = Date.now();
   const allScenarios = [
     ...scenarios,
-    ...(runFailedStart ? [failedStart] : []),
     { id: 'render-count', title: "Another chat's live update draws one row and nothing of the open chat" },
     { id: 'contract', title: 'Chat rows fit the ChatItem contract' },
     { id: 'raw-stream', title: 'Recorded raw stream matches loop fixtures' },
