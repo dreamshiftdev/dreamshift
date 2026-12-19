@@ -76,7 +76,9 @@ export const HOOKS = {
   },
 }
 
-const ours = (h, def) => typeof h?.command === 'string' && h.command.includes(path.basename(def.script))
+// The kit's entry, also from where the kit was before (another checkout, an AppImage mount, the claude-kit folder):
+// the script in a kit's hooks folder. A hook of your own with the same file name (~/.claude/hooks/pre-compact.mjs) is not.
+const ours = (h, def) => typeof h?.command === 'string' && h.command.replaceAll('\\', '/').includes(`kit/hooks/${path.basename(def.script)}`)
 const entry = def => ({ type: 'command', command: `'${NODE}' '${def.script}'`, timeout: def.timeout })
 
 /** The hook names the given profiles ask for, in order, without unknown ones (returned separately). */
