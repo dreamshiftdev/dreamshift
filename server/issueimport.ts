@@ -440,8 +440,16 @@ const SLASH_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/;
 /** Whether a column's d/d/yyyy dates put the day first (UK, Europe, India: 16/12/2026) rather than the month (US):
  *  one date whose first number cannot be a month, and none whose second one cannot, as a spreadsheet decides. */
 export function dayFirstDates(cells: string[]): boolean {
-  const slash = cells.map((c) => SLASH_DATE.exec(c.trim())).filter((m) => m !== null);
-  return slash.some((m) => +m[1] > 12) && !slash.some((m) => +m[2] > 12);
+  let dayFirst = false;
+  for (const cell of cells) {
+    const match = SLASH_DATE.exec(cell.trim());
+    if (!match) continue;
+    const [, first, second, year] = match.map(Number);
+    // Only a real date can decide the order. A valid US date still wins in a mixed column.
+    if (second > 12 && ymd(year, first, second)) return false;
+    if (first > 12 && ymd(year, second, first)) dayFirst = true;
+  }
+  return dayFirst;
 }
 
 /** A date in the exports' forms as YYYY-MM-DD: ISO, Jira's 16/Dec/26, US 12/16/2026 (16/12/2026 with `dayFirst`, see
