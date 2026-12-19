@@ -164,7 +164,6 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
     val cards = remember(rawCards, pending) { Stacks.applyPendingPicks(rawCards, pending) }
     var at by rememberSaveable(stack.id) { mutableStateOf<String?>(null) }
     var flushing by remember(stack.id) { mutableStateOf(false) }
-    var clock by remember(stack.id) { mutableStateOf(System.currentTimeMillis().toDouble()) }
     var leftOut by rememberSaveable(stack.id) { mutableStateOf(listOf<Int>()) }
     // The card on screen stays there while the stack changes under it (an answer brings another card back to its place).
     var pin by rememberSaveable(stack.id) { mutableStateOf<String?>(null) }
@@ -174,15 +173,6 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
     val monitorMode = allDecided && at == null
     val unsent = remember(cards) { Stacks.unsent(cards) }
     val dueAt = remember(cards) { Stacks.graceDueAt(cards) }
-    LaunchedEffect(dueAt) {
-        if (dueAt == null) return@LaunchedEffect
-        clock = System.currentTimeMillis().toDouble()
-        while (true) {
-            delay(250)
-            clock = System.currentTimeMillis().toDouble()
-        }
-    }
-    val graceSec = Stacks.graceCountdownSec(dueAt, clock)
     val pinned = pin?.takeIf { id -> cards.any { it.id == id && Stacks.waiting(it) } }
     val card = Stacks.current(cards, emptyList(), at ?: pinned)
     LaunchedEffect(card?.id, card?.state) { if (card != null && Stacks.waiting(card) && card.id != pin) pin = card.id }
@@ -455,7 +445,7 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
                 if (counts.failed > 0) tr("{n} failed", "n" to counts.failed) else "",
             ).filter { it.isNotEmpty() }.joinToString(" · "),
             sending = unsent.isNotEmpty(),
-            graceSec = graceSec,
+            dueAt = dueAt,
             flushing = flushing,
             onTarget = { openTarget() },
             onSkip = ::skip,
@@ -465,6 +455,28 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
             onFlush = ::flushNow,
         )
     }
+}
+
+/** "Sends in 4 s" while queued decisions wait out their 5 s. Its own composable with its own clock: the clock in
+ *  StackDockCard ticked the whole card (its Markdown, options and tiles) 4 times a second for the 5 s after every pick,
+ *  right while the next card came in. Here it ticks once a second and only this text recomposes. */
+@Composable
+private fun GraceCountdown(dueAt: Double?, flushing: Boolean, style: androidx.compose.ui.text.TextStyle) {
+    val p = LocalPalette.current
+    var now by remember { mutableStateOf(System.currentTimeMillis().toDouble()) }
+    LaunchedEffect(dueAt) {
+        if (dueAt == null) return@LaunchedEffect
+        now = System.currentTimeMillis().toDouble()
+        while (true) {
+            val rem = dueAt - System.currentTimeMillis()
+            if (rem <= 0) break
+            delay((rem % 1000).toLong().coerceAtLeast(20) + 5)
+            now = System.currentTimeMillis().toDouble()
+        }
+    }
+    val sec = Stacks.graceCountdownSec(dueAt, now)
+    if (flushing || sec <= 0) ShimmerText(tr("Sending to the agent…"), style = style)
+    else Text(tr("Sends in {s} s", "s" to sec), style = style, color = p.inkFaint)
 }
 
 /** The card's foot, centred: "Question or instructions" and Skip (or "Change answer" on a decided card), the tiles
@@ -483,7 +495,7 @@ private fun StackFoot(
     targetHere: Boolean,
     status: String,
     sending: Boolean,
-    graceSec: Int,
+    dueAt: Double?,
     flushing: Boolean,
     onTarget: () -> Unit,
     onSkip: () -> Unit,
@@ -521,8 +533,7 @@ private fun StackFoot(
             if (sending) {
                 Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
                     if (status.isNotEmpty()) Text(" · ", style = small, color = p.inkFaint)
-                    if (flushing || graceSec <= 0) ShimmerText(tr("Sending to the agent…"), style = small)
-                    else Text(tr("Sends in {s} s", "s" to graceSec), style = small, color = p.inkFaint)
+                    GraceCountdown(dueAt, flushing, small)
                 }
                 TextButton(
                     onClick = onFlush,

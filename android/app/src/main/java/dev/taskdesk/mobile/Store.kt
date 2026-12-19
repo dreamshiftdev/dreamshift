@@ -689,6 +689,29 @@ class Store(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
+    /** The saved copies (ChatCache): encoded off the main thread, written on it, and only while the same server is
+     *  current (its folder moves away with a switch, ServerFiles). Loads overlap, so only the newest one writes. Every
+     *  poll of the open chat used to encode and write the whole chat on the main thread, also when nothing changed. */
+    private var tasksSaveSeq = 0
+    private var eventsSaveSeq = 0
+    private var savedEvents: Pair<String, List<ChatEvent>>? = null
+
+    private suspend fun saveTasksOffMain(p: Pairing, list: List<TaskItem>) {
+        val seq = ++tasksSaveSeq
+        val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { cache.encodeTasks(list) }
+        if (seq == tasksSaveSeq && pairing.value == p) cache.saveTasksText(text)
+    }
+
+    private suspend fun saveEventsOffMain(p: Pairing, id: String, ev: List<ChatEvent>) {
+        val last = savedEvents
+        if (last != null && last.first == id && last.second == ev) return
+        val seq = ++eventsSaveSeq
+        val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { cache.encodeEvents(ev) }
+        if (seq != eventsSaveSeq || pairing.value != p) return
+        cache.saveEventsText(id, text)
+        savedEvents = id to ev
+    }
+
     /** Try again after a chat's first load failed (#1417): clears the error so placeholders show while it loads. */
     fun reloadChat() {
         if (openTask.value == null) return
@@ -806,7 +829,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 val hu = Priority.headsUp(list, headsUpKeys, headsUp.value, openTask.value, headsUpLater, System.currentTimeMillis().toDouble())
                 headsUpKeys = hu.keys
                 headsUp.value = hu.show
-                cache.saveTasks(list)
+                saveTasksOffMain(p, list)
             }
             loaded.value = true
             val list = tasks.value
@@ -845,7 +868,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                         chatLoaded.value = true
                         chatLoadError.value = null
                         chatLoggedError = null
-                        cache.saveEvents(id, ev)
+                        saveEventsOffMain(p, id, ev)
                     }
                 }
             }

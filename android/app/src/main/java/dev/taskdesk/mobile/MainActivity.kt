@@ -661,7 +661,9 @@ class MainActivity : ComponentActivity() {
                                     onRetryLoad = store::reloadChat,
                                     sharedIn = sharedInto?.takeIf { it.first == id }?.second,
                                     onSharedTaken = { store.sharedInto.value = null },
-                                    cards = cardActions(id) { u -> liveUrl = u.orEmpty() },
+                                    // Made once per chat: a new CardActions on every refresh of the task list (each step of a
+                                    // working agent) recomposed the whole open card, a decision stack too, while it was scrolled.
+                                    cards = remember(id) { cardActions(id) { u -> liveUrl = u.orEmpty() } },
                                     openBrowser = if (hasBrowser) ({ liveUrl = "" }) else null,
                                     openPreview = { pv -> preview = pv },
                                     // The Previews list's dev servers (not in the demo).

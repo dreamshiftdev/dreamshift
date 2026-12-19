@@ -311,11 +311,17 @@ class Api(private val pairing: Pairing) {
     /** Export as Markdown: the chat as the server renders it (GET /api/tasks/:id/export.md, web/exportmd.ts). */
     suspend fun exportMarkdown(id: String): String = send("/api/tasks/$id/export.md")
 
-    suspend fun events(id: String, folded: Boolean = false): List<ChatEvent> =
-        json.decodeFromString(ListSerializer(ChatEvent.serializer()), send("/api/tasks/$id/events" + if (folded) "?folded=1" else ""))
+    /** The whole chat, decoded off the main thread: the poll calls it from the main dispatcher, and a long chat's JSON
+     *  took several frames there on every load (the open chat stuttered while the agent worked). */
+    suspend fun events(id: String, folded: Boolean = false): List<ChatEvent> {
+        val text = send("/api/tasks/$id/events" + if (folded) "?folded=1" else "")
+        return withContext(Dispatchers.Default) { json.decodeFromString(ListSerializer(ChatEvent.serializer()), text) }
+    }
     /** The hidden events of one server-folded finished turn (loaded on demand when the user expands the fold). */
-    suspend fun foldEvents(id: String, fold: String): List<ChatEvent> =
-        json.decodeFromString(ListSerializer(ChatEvent.serializer()), send("/api/tasks/$id/events?fold=" + enc(fold)))
+    suspend fun foldEvents(id: String, fold: String): List<ChatEvent> {
+        val text = send("/api/tasks/$id/events?fold=" + enc(fold))
+        return withContext(Dispatchers.Default) { json.decodeFromString(ListSerializer(ChatEvent.serializer()), text) }
+    }
     /** One tool step's raw JSON input for "Copy the input as JSON" (mobile.ts slimEvents omits large inputs). */
     suspend fun toolInput(taskId: String, eventId: String): String {
         val raw = send("/api/tasks/${enc(taskId)}/events/${enc(eventId)}/input")
