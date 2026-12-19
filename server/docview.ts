@@ -401,7 +401,7 @@ function roundShown(n: number, dec: number): number {
  *  characters and plain ones such as a space. Not what formatNumber writes itself (a currency sign standing alone, the
  *  minus and brackets of a negative section, %, the commas that scale), nor padding (`_x`), fill (`*x`), colours or
  *  locales. Nothing for a section without digits. */
-function textAround(section: string, cur: string | undefined): [string, string, string] {
+function textAround(section: string, cur: string | undefined, parens = false): [string, string, string] {
   const parts: { text: string; digit?: boolean }[] = [];
   // Where the currency sign stands among the parts (`lead`: the text before it, "+" in "+$#,##0").
   let curAt = -1;
@@ -424,9 +424,9 @@ function textAround(section: string, cur: string | undefined): [string, string, 
     else {
       const c = ch === '\\' ? (section[++i] ?? '') : ch;
       if (curAt < 0 && c === cur) curAt = parts.length;
-      // A + shows as it is ("+0.0%" is +5.2%); the minus and brackets of a negative section, %, the point, the
-      // thousands comma and E are written by formatNumber itself.
-      if (!/[-()%,.Ee]/.test(c)) parts.push({ text: c });
+      // A + shows as it is ("+0.0%" is +5.2%); the minus of a negative section, %, the point, the thousands comma and
+      // E are written by formatNumber itself, and so are its brackets when they wrap the number (`parens` false).
+      if (!/[-%,.Ee]/.test(c) && (parens || !/[()]/.test(c))) parts.push({ text: c });
     }
   }
   const first = parts.findIndex((x) => x.digit);
@@ -509,6 +509,51 @@ function formatCellText(value: string, code: string | undefined): string {
   if (!value || !code || code === '@') return value;
   const section = textFormatSection(splitFormatSections(code));
   return section === undefined || /^general$/i.test(section.trim()) ? value : sectionText(section, value) ?? value;
+}
+
+/** The digits and the text between them when a section has text inside its digits ("000-00-0000", "(000) 000-0000",
+ *  "00000-0000"), from its first digit to its last; null for a section without such text, or with a point, %, E or a
+ *  thousands comma (those are formatted as before). Pure. */
+function digitPattern(section: string): ({ digit: string } | { text: string })[] | null {
+  const parts: ({ digit: string } | { text: string })[] = [];
+  for (let i = 0; i < section.length; i++) {
+    const ch = section[i]!;
+    if (ch === '"') {
+      const end = section.indexOf('"', i + 1);
+      if (end < 0) return null;
+      parts.push({ text: section.slice(i + 1, end) });
+      i = end;
+    } else if (ch === '[') {
+      const end = section.indexOf(']', i);
+      if (end < 0) return null;
+      i = end;
+    } else if (ch === '_' || ch === '*') i++;
+    else if (ch === '0' || ch === '#' || ch === '?') parts.push({ digit: ch });
+    else if (ch === '\\') parts.push({ text: section[++i] ?? '' });
+    else if (/[.%Ee,]/.test(ch)) return null;
+    else parts.push({ text: ch });
+  }
+  const first = parts.findIndex((x) => 'digit' in x);
+  const last = parts.findLastIndex((x) => 'digit' in x);
+  const inner = parts.slice(first, last + 1);
+  return first >= 0 && inner.some((x) => 'text' in x) ? inner : null;
+}
+
+/** Puts the digits into a pattern from digitPattern as Excel does: from the right, a `0` with no digit left shows 0,
+ *  a `#` nothing, a `?` a space; the text between always shows, and digits beyond the pattern stay in front
+ *  ("00000-0000" of 1234567890 is 123456-7890). Pure. */
+function fillPattern(digits: string, pattern: ({ digit: string } | { text: string })[]): string {
+  let left = digits;
+  let out = '';
+  for (let k = pattern.length - 1; k >= 0; k--) {
+    const p = pattern[k]!;
+    if ('text' in p) out = p.text + out;
+    else if (left) {
+      out = left.slice(-1) + out;
+      left = left.slice(0, -1);
+    } else out = (p.digit === '0' ? '0' : p.digit === '?' ? ' ' : '') + out;
+  }
+  return left + out;
 }
 
 /** A cell's number as Excel would show it with that format (the common cases: dates, times, decimals, thousands,
@@ -631,6 +676,9 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
       const [i, f] = s.split('.');
       s = i!.padStart(minInt, '0') + (f ? `.${f}` : '');
     }
+    // Text between the digits: a phone number, a Social Security number, ZIP+4 (Excel's Special formats).
+    const pattern = !maxDec && !thousands && !pct ? digitPattern(pick) : null;
+    if (pattern) s = fillPattern(s === '0' && !minInt ? '' : s, pattern);
     if (thousands) {
       const [i, f] = s.split('.');
       s = i!.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f ? `.${f}` : '');
@@ -639,13 +687,23 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   const cur = /\[\$([^\]-]+)/.exec(pick)?.[1] ?? /["]?([€$£¥₹])["]?/.exec(pick.replace(BRACKETS, ''))?.[1];
   // Text around the number stays: `0.0,"K"` is 1.2K, `0 "items"` 3 items, `"USD "#,##0` USD 1,234.
   if (pct) s += '%';
-  const [before, after, lead] = textAround(pick, cur);
+  // A negative section's brackets wrap the number when they stand around its digits ("(#,##0)"); a bracket inside the
+  // digits ("-(000) 000-0000") or of a positive section ("(000) 000-0000") is text.
+  // Its minus is written when it stands before the digits ("-#,##0"), not for a dash inside them.
+  const around = (t: string) => {
+    const plain = t.replace(/"[^"]*"/g, '').replace(BRACKETS, '').replace(/_./g, '').replace(/\\(.)/g, '$1');
+    const a = plain.search(/[0#?]/);
+    const b = Math.max(plain.lastIndexOf('0'), plain.lastIndexOf('#'), plain.lastIndexOf('?'));
+    return a < 0 ? { lead: plain, tail: '' } : { lead: plain.slice(0, a), tail: plain.slice(b + 1) };
+  };
+  const negSec = v < 0 && negativeSection ? around(negativeSection) : null;
+  const paren = !!negSec && negSec.lead.includes('(') && negSec.tail.includes(')');
+  const [before, after, lead] = textAround(pick, cur, !paren);
   s = before + s + after;
   // The sign goes where the format puts it: "+$#,##0" is +$1,234.
   if (cur && !(before + after).includes(cur)) s = pick.indexOf(cur) < pick.search(/[#0]/) ? `${lead}${cur}${s.slice(lead.length)}` : `${s} ${cur}`;
   const neg = v < 0 && !negativeSection;
-  const paren = v < 0 && negativeSection && /\(/.test(negativeSection);
-  return paren ? `(${s})` : neg || (v < 0 && negativeSection && !paren && /-/.test(negativeSection)) ? `-${s}` : s;
+  return paren ? `(${s})` : neg || (negSec && !paren && negSec.lead.includes('-')) ? `-${s}` : s;
 }
 
 type XfStyle = { fmt?: string; css: string; date?: boolean; align?: string; wrap?: boolean };
