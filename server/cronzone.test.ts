@@ -272,3 +272,25 @@ test('timeLabel: a day in another year names its year (a yearly job), in the zon
   assert.match(timeLabel(Date.UTC(2026, 11, 31, 23, 30), 'Europe/Berlin', now), /^Fri,? 1 Jan 2027, 00:30$/);
   assert.equal(timeLabel(Date.UTC(2026, 11, 31, 23, 30), 'UTC', now), 'Thu 31 Dec, 23:30');
 });
+
+test('New task Repeat checks the gap in the app zone or the person’s zone', async (t) => {
+  // At 15:00 UTC Lord Howe goes from 01:59 back to 01:30. Both 01:30 runs fall within an hour.
+  t.mock.method(Date, 'now', () => at('2027-04-03T14:00:00Z'));
+  const zone = 'Australia/Lord_Howe';
+  const cron = '30 * * * *';
+  assert.equal(checkCron(cron, undefined, 'UTC').ok, true);
+  assert.deepEqual(checkCron(cron, undefined, zone), { ok: false, why: 'often', gap: 30 * 60_000 });
+  const create = (tz?: string) => callApi(LOCAL_CTX, 'POST', '/api/tasks', {
+    prompt: 'Report', cwd: dir, provider: 'claude', model: 'opus', repeat: { cron }, tz,
+  });
+  const previous = getSettings().timeZone;
+  t.after(() => { saveSettings({ timeZone: previous ?? null }); });
+  saveSettings({ timeZone: 'UTC' });
+  const explicit = await create(zone);
+  assert.equal(explicit.status, 400);
+  assert.match(JSON.stringify(explicit.body), /at most once an hour/);
+  saveSettings({ timeZone: zone });
+  const fallback = await create();
+  assert.equal(fallback.status, 400);
+  assert.match(JSON.stringify(fallback.body), /at most once an hour/);
+});
