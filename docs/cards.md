@@ -225,7 +225,10 @@ On the iPhone, the one place in a chat that needs the person: pinned between the
   placeholder becomes the card's placeholder (else "Your answer…"), the web opens and focuses the reply box.
 - Remind options: one row of small bell chips under the options ("🔔 Fri 9:35"), not big buttons.
 - Commands and the server browser are rows of the card's list (see "One look for every card"); links and media stay on the card, compact. Commands run from both clients
-  (`card-command`); secret commands only on the web (they need the terminal).
+  (`card-command`); secret commands only on the web (they need the terminal). Once each command of the card ran (its
+  last run counts, with or without an error), the agent goes on with all results and exit codes: a card without options
+  is answered by that, a card with options stays open for them and the agent only gets the results (`afterCardCommand`
+  in `server/asks.ts`). A failure no longer leaves the card waiting for a rerun.
 - **Several questions** (`more` on ask_user, web/multiask.ts; iPhone `MultiAsk.swift`, Android `MultiAsk.kt`, the same cases in web/multiask.cases.json): one question at a time, radio buttons (or tick boxes with `multi`) and Other, then the decision stack's
   foot: Skip (S), Next / Submit (⌘↵), ← a tile per question → (← and → move too) and "Question 2 of 3". Other's text
   is typed in the reply box ("Your answer · …" chip); ↵ there takes it and moves on. Number keys pick on the shown question. Nothing goes out before Submit; then one message lists each question with its

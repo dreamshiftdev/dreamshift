@@ -447,7 +447,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
             }),
           )
           .optional()
-          .describe(`Commands ${n} runs in the embedded terminal, one by one. The card stays open until all of them ran with exit code 0; then you get one message with all results (no output of secret commands). A card with options stays open for them.`),
+          .describe(`Commands ${n} runs in the embedded terminal, one by one. Once each of them ran (with or without an error), the card closes and you get one message with all results and exit codes (no output of secret commands) and go on: fix a failure yourself or put up a new card. A card with options stays open for them; you get the results meanwhile.`),
         media: mediaSchema,
         approval: z
           .object({

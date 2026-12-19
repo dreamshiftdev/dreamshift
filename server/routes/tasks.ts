@@ -441,7 +441,7 @@ function setTaskModel(ctx: Ctx, task: Task, provider: string, model: string, bac
   activity(task.id, 'provider', `Model: ${modelLabel(p, model)}${back ? `; back to ${back} when it has room` : ''}`, { by: byOf(ctx, task.id) });
 }
 
-/** Run a command in the embedded terminal. `card`: the question card it belongs to; the card stays open until all its commands ran. */
+/** Run a command in the embedded terminal. `card`: the question card it belongs to; once each of its commands ran (success or not), the agent goes on. */
 function runCommand(ctx: Ctx, taskId: string, cmd: Command, card?: { askId: string; index: number }): string {
   const task = getTask(taskId);
   if (!task) throw new Error('No such chat');
