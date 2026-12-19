@@ -1851,19 +1851,25 @@ struct TaskChat: View {
     }
 
     /// A question on a stack card or one of its options (CardQA.swift): the agent answers into the card; the card
-    /// waits at the end of the queue meanwhile (Stacks.queue).
-    private func stackAsk(_ st: ChatEvent, _ c: StackCard, _ text: String, _ index: Int?) async throws {
-        guard let api = store.api else { return }
+    /// waits at the end of the queue meanwhile (Stacks.queue). Instructions on the whole card the server decides it
+    /// with (`decided`, Skip with the text as its note): true, and Undo like after a pick.
+    private func stackAsk(_ st: ChatEvent, _ c: StackCard, _ text: String, _ index: Int?) async throws -> Bool {
+        guard let api = store.api else { return false }
         if store.offline { throw APIError.viewOnly }
         var body: [String: Any] = ["stack": st.id, "card": c.id, "text": text]
         if let index { body["index"] = index }
         let (code, reply) = try await api.stackAction(taskId, "stack-ask", body: body)
+        let decided = code != 409 && reply.decided == true
         if let snap = reply.stack {
-            model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed))
+            model.patchStack(st.id, title: snap.title, cards: snap.cards, closed: .some(snap.closed), settled: decided ? c.id : nil)
         } else {
             _ = await load()
         }
         if code == 409 { throw APIError.http(409, reply.error ?? "") }
+        if decided {
+            store.show(tr("Decided {card}: {label}", ["card": c.id, "label": tr("Instructions only")]), undo: { Task { _ = try? await stackUndo(st, c) } }, reopen: nil, icon: "checkmark")
+        }
+        return decided
     }
 
     private func stackUndo(_ st: ChatEvent, _ c: StackCard) async throws -> String {

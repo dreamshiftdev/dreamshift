@@ -343,7 +343,8 @@ struct StackDockCard: View {
     let pick: (StackCard, Int, String?, [Int]) async throws -> StackPickOutcome
     let undo: (StackCard) async throws -> String
     /// A question on a card (the text; the option's index, nil for the whole card): the agent answers into the card.
-    let ask: (StackCard, String, Int?) async throws -> Void
+    /// True: the server read the text as instructions and decided the card with it (like a pick).
+    let ask: (StackCard, String, Int?) async throws -> Bool
     /// Flush queued picks inside the 5 s grace window immediately (`stack-flush`).
     var flush: () async throws -> Void = {}
     /// Close the stack without deciding the rest (optimistic: leaves the dock at once, rolls back on refusal).
@@ -736,8 +737,13 @@ struct StackDockCard: View {
         let askedId = c.id
         error = nil
         do {
-            try await ask(c, text, index)
+            let decided = try await ask(c, text, index)
             guard card?.id == askedId else { return true }
+            if decided {
+                info = nil
+                withAnimation(motion) { advanceTo(Stacks.next(cards, skipped: [], from: askedId)) }
+                return true
+            }
             let next = wasWaiting ? Stacks.next(cards, skipped: [], from: askedId) : nil
             if let next, next != askedId {
                 info = (askedId, tr("The agent’s reply will appear on the card."))

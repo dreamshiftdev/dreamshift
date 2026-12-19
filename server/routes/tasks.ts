@@ -1,7 +1,7 @@
 import { metrics } from '../goaltypes.ts';
 import { changeMetric, trackingJob } from '../botgoal.ts';
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
-import { closeStack, flushStackNow, pickCard, stackSnapshotOf, undoCard } from '../stackflow.ts';
+import { closeStack, flushStackNow, stacksOf, pickCard, stackSnapshotOf, undoCard } from '../stackflow.ts';
 import path from 'node:path';
 import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
 import { projectChats } from '../projectcontext.ts';
@@ -32,7 +32,8 @@ import { hubName, isServer } from '../mode.ts';
 import { can as engineCan, unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, looksReady, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
-import { askOnCard } from '../cardqaflow.ts';
+import { askOnCard, stackTextAsks } from '../cardqaflow.ts';
+import { SKIP, waiting } from '../stack.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
 import { addEvent, copyEvents, createTask, eventsPage, eventsSince, eventsVersion, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
@@ -1497,6 +1498,20 @@ export function register(router: Router) {
           const index = body.index === undefined || body.index === null || body.index === '' ? undefined : Number(body.index);
           const text = typeof body.text === 'string' ? body.text.slice(0, 2000) : undefined;
           const target = action === 'stack-ask' ? { stack: String(body.stack ?? ''), card: String(body.card ?? ''), index } : { cardId: String(body.cardId ?? ''), index };
+          // Text on a whole stack card that still waits ("Question or instructions"): a decision or an instruction
+          // ("Yes, follow your recommendation") decides the card like Skip with a note, read in any language by the
+          // small model (`stackTextAsks`); only a question back keeps it open for the agent's answer.
+          const typed = action === 'stack-ask' && index === undefined && !task.incognito ? (text ?? '').trim() : '';
+          if (typed) {
+            const stackId = String(body.stack ?? '');
+            const ev = stacksOf(task.id).find((e) => e.id === stackId && !e.closed);
+            const card = ev?.cards.find((c) => c.id === String(body.card ?? ''));
+            if (card && waiting(card) && !(await stackTextAsks(card, typed, (system, prompt) => askSmall(system, prompt, task)))) {
+              const r = pickCard(task.id, stackId, { card: card.id, option: SKIP, rev: card.rev, note: typed, ...(person ? { by: person } : {}) });
+              if (r.ok && (task.status === 'archived' || task.remindAt)) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
+              return r.ok ? json(res, 200, { ...r, decided: true }) : json(res, r.status, r);
+            }
+          }
           const asked = task.incognito ? null : askOnCard(task.id, target, text, who, person);
           if (!asked) {
             // Incognito (no taskdesk tools) and old cards: the plain Explain message, answered in the chat.

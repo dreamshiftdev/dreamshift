@@ -77,7 +77,8 @@ class StackActions(
     val pick: (stack: ChatEvent, card: StackCard, option: Int, note: String?, skip: List<Int>, done: (Stacks.PickOutcome) -> Unit) -> Unit,
     val undo: (stack: ChatEvent, card: StackCard, done: (String?, String?) -> Unit) -> Unit,
     val openUrl: (String) -> Unit,
-    val ask: (stack: ChatEvent, card: StackCard, text: String, index: Int?, done: (Boolean, String?) -> Unit) -> Unit = { _, _, _, _, _ -> },
+    /** `done(ok, error, decided)`: decided when the server read the text as instructions and decided the card with it. */
+    val ask: (stack: ChatEvent, card: StackCard, text: String, index: Int?, done: (Boolean, String?, Boolean) -> Unit) -> Unit = { _, _, _, _, _ -> },
     val flush: (stack: ChatEvent, done: (Boolean, String?) -> Unit) -> Unit = { _, _ -> },
     val close: (stack: ChatEvent) -> Unit = {},
     /** The app's toast with Undo, after a pick (web: record() in Stack.tsx). */
@@ -289,17 +290,24 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
         go(order[((index + direction) % order.size + order.size) % order.size].id)
     }
     /** A question or instructions on the card or one of its options: it goes to the agent, and the person goes on with
-     *  the next card; this one comes back with the answer (Stacks.queue). */
+     *  the next card; a question comes back with the answer (Stacks.queue). Instructions on the whole card the server
+     *  decides it with (`decided`, Skip with the text as its note): like a pick, with Undo. */
     fun ask(asked: StackCard, text: String, index: Int?, done: (Boolean) -> Unit) {
         val wasWaiting = Stacks.waiting(asked)
         error = null
-        a.ask(stack, asked, text, index) { ok, err ->
+        a.ask(stack, asked, text, index) { ok, err, decided ->
             if (!ok) {
                 if (nowShown == asked.id) error = err ?: tr("Did not go through.")
                 done(false)
                 return@ask
             }
             done(true)
+            if (decided) {
+                a.toast(tr("Decided {card}: {label}", "card" to asked.id, "label" to tr("Instructions only"))) { takeBack(nowCards.firstOrNull { it.id == asked.id } ?: asked) }
+                info = null
+                if (nowShown == asked.id) advanceTo(Stacks.next(nowCards, emptyList(), asked.id))
+                return@ask
+            }
             if (nowShown != asked.id) return@ask
             val next = if (wasWaiting) Stacks.next(nowCards, emptyList(), asked.id) else null
             if (next != null && next != asked.id) {

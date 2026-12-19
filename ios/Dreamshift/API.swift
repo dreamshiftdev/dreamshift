@@ -2392,6 +2392,8 @@ struct API {
         var ok: Bool?
         var error: String?
         var kind: String?
+        /// `stack-ask`: the server read the text as a decision or instructions and decided the card with it.
+        var decided: Bool?
         var card: StackCard?
         var stack: StackSnapshot?
     }

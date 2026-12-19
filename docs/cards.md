@@ -107,8 +107,13 @@ up as one **decision stack** instead (the `decisions` tool, `server/tools.ts`; r
   says what to do), so a card handed to its own chat never comes back. ← and → only move between the cards.
 - **Typing for a card:** a card has no text field of its own. "Question or instructions" (⌘I, Ctrl+I) and an option's
   "?" point the chat's reply box at the card (a chip above the text says where it goes, × or esc writes a normal message
-  again, `web/cardtarget.ts`). ↵ sends the text as a question on the card (`stack-ask`): the next card shows, this one
-  comes back with the agent's answer. An option or Skip picked while text waits takes it along as the note. Once every
+  again, `web/cardtarget.ts`). ↵ sends the text with `stack-ask`. On the whole card the server reads it first, in any
+  language: a "?" asks; else the task's small model says QUESTION or DECISION (no reading within 8 s, an error or an
+  unclear word: the server's word rule, `stackTextAsks` in `server/cardqaflow.ts`). A decision or an instruction ("Ja,
+  folg deiner Empfehlung") decides the card like Skip with the text as its note (`decided: true` in the reply; the
+  clients go on like after a pick, with Undo); a question goes to the agent: the next card shows, this one comes back
+  with the agent's answer. A question on an option ("?") always stays a question. An option or Skip picked while text
+  waits takes it along as the note. Once every
   card is decided, "Question on the stack" does the same for the stack. Older cards with `explain` and `risks` show them
   under the context.
 - **To the agent:** picks go out 5 s after the newest one (`GRACE_MS`), at most 15 s after the oldest waiting one

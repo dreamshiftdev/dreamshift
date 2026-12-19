@@ -513,7 +513,9 @@ export type StackPickReply = { ok: true; card: StackCard; stack?: StackSnapshot 
 export type StackUndoReply = { ok: true; kind: 'silent' | 'reopened' | 'ask'; card?: StackCard; stack?: StackSnapshot };
 export type StackFlushReply = { ok: true; flushed: number; stack?: StackSnapshot };
 export type StackCloseReply = { ok: true; already?: boolean; reopened?: boolean; stack?: StackSnapshot };
-export type StackAskReply = { ok: true; question?: CardQuestion; stack?: StackSnapshot };
+/** `decided`: the server read the text as a decision or instructions (not a question) and decided the card with it
+ *  (Skip with the text as its note), so the client goes on like after a pick. */
+export type StackAskReply = { ok: true; question?: CardQuestion; decided?: true; card?: StackCard; stack?: StackSnapshot };
 
 async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: number, key?: string): Promise<T> {
   if (method !== 'GET' && viewOnly) throw new Error(VIEW_ONLY);

@@ -1556,9 +1556,9 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** A question on a decision stack's card (`index` null: the whole card): the agent answers into the card, which
      *  waits at the end of the queue meanwhile (Stacks.queue). `done` receives `(ok, error)`. */
-    fun stackAsk(id: String, stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, text: String, index: Int?, done: (Boolean, String?) -> Unit = { _, _ -> }) {
-        if (offline.value) { done(false, tr("Offline: view only.")); return }
-        val p = pairing.value ?: run { done(false, tr("Did not go through.")); return }
+    fun stackAsk(id: String, stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, text: String, index: Int?, done: (Boolean, String?, Boolean) -> Unit = { _, _, _ -> }) {
+        if (offline.value) { done(false, tr("Offline: view only."), false); return }
+        val p = pairing.value ?: run { done(false, tr("Did not go through."), false); return }
         val body = buildMap<String, Any?> {
             put("stack", stack.id); put("card", card.id); put("text", text.trim())
             if (index != null) put("index", index)
@@ -1567,14 +1567,14 @@ class Store(app: Application) : AndroidViewModel(app) {
             try {
                 val (code, reply) = Api(p).stackAction(id, "stack-ask", body)
                 patchStackLocal(id, stack.id, reply)
-                if (code == 409) done(false, reply.error ?: tr("Did not go through."))
+                if (code == 409) done(false, reply.error ?: tr("Did not go through."), false)
                 else {
-                    done(true, null)
+                    done(true, null, reply.decided == true)
                     if (reply.stack == null) refreshNow()
                 }
             } catch (e: Exception) {
                 if (e !is ApiException) ErrorLog.add("stack-ask failed", e)
-                done(false, e.message ?: tr("Did not go through."))
+                done(false, e.message ?: tr("Did not go through."), false)
             }
         }
     }

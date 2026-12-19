@@ -202,13 +202,25 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
   };
 
   /** A question or instructions on the card or one of its options: it goes to the agent, and the person goes on with
-   *  the next card; this one comes back with the answer (web/stack.ts queueOf). */
+   *  the next card; a question comes back with the answer (web/stack.ts queueOf). Instructions on the whole card the
+   *  server decides it with (`decided`, Skip with the text as its note): like a pick, with Undo. */
   const ask = async (asked: StackCard, text: string, index?: number) => {
     const wasWaiting = waitingCard(asked);
     setError(null);
     try {
       const res = await api.stackAsk(task.id, stack.id, asked.id, text, index);
       syncFromPayload(res);
+      if (res.decided) {
+        record(tr("Decided {card}: {label}", { card: asked.id, label: tr("Instructions only") }), async () => {
+          const u = await api.stackUndo(task.id, stack.id, asked.id);
+          syncFromPayload(u);
+          setAt(null);
+          setPin(asked.id);
+        });
+        setInfo(null);
+        if (lastShown.current === asked.id) advanceTo(nextAfter(res.stack ?? effectiveStack, [], asked.id));
+        return true;
+      }
       if (lastShown.current !== asked.id) return true;
       const next = wasWaiting ? nextAfter(effectiveStack, [], asked.id) : null;
       if (next && next !== asked.id) {
