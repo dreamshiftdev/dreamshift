@@ -521,7 +521,8 @@ if { [ ! -e /usr/local/bin/dreamshift ] && [ ! -L /usr/local/bin/dreamshift ]; }
 else
   warn "/usr/local/bin/dreamshift is not Dreamshift's: left as it is (run $KIT_DIR/bin/dreamshift)"
 fi
-if [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -le 20270630 ]; then
+cli_compat_today="${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}"
+if [ "${cli_compat_today//-/}" -le 20270630 ]; then
   ln -sfn "$KIT_DIR/bin/taskdesk" /usr/local/bin/taskdesk
 elif [ "$(readlink /usr/local/bin/taskdesk 2>/dev/null)" = "$KIT_DIR/bin/taskdesk" ]; then
   rm -f /usr/local/bin/taskdesk

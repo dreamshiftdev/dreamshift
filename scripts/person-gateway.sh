@@ -40,8 +40,9 @@ out="$(as_u /usr/bin/node "$KIT/bin/dreamshift" _migrate 2>&1)" || fail "moving 
 [ -z "$out" ] || ok "$out"
 as_u mkdir -p "$H/.local/bin"
 # A file of the person's at either path stays.
+cli_compat_today="${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}"
 for n in dreamshift taskdesk; do
-  [ "$n" = taskdesk ] && [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -gt 20270630 ] && continue
+  [ "$n" = taskdesk ] && [ "${cli_compat_today//-/}" -gt 20270630 ] && continue
   l="$H/.local/bin/$n"
   if { [ ! -e "$l" ] && [ ! -L "$l" ]; } || case "$(readlink "$l" 2>/dev/null)" in */kit/bin/taskdesk | */kit/bin/dreamshift) true ;; *) false ;; esac; then
     as_u ln -sfn "$KIT/bin/$n" "$l"

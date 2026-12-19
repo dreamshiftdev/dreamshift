@@ -445,7 +445,8 @@ progress finishing
 DS_LINK="$HOME/.local/bin/dreamshift"
 TD_LINK="$HOME/.local/bin/taskdesk"
 if { [ ! -e "$DS_LINK" ] && [ ! -L "$DS_LINK" ]; } || ours "$DS_LINK" kit/bin/dreamshift; then mkdir -p "$HOME/.local/bin"; ln -sfn "$ROOT/kit/bin/dreamshift" "$DS_LINK"; fi
-if [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -le 20270630 ] && { [ ! -e "$TD_LINK" ] || ours "$TD_LINK" kit/bin/taskdesk; }; then
+cli_compat_today="${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}"
+if [ "${cli_compat_today//-/}" -le 20270630 ] && { [ ! -e "$TD_LINK" ] || ours "$TD_LINK" kit/bin/taskdesk; }; then
   mkdir -p "$HOME/.local/bin"; ln -sfn "$ROOT/kit/bin/taskdesk" "$TD_LINK"
 fi
 node "$ROOT/kit/bin/dreamshift" _migrate >"$HOME/.taskdesk/kit-migrate.log" 2>&1 || warn "Kit: moving the old settings failed, see ~/.taskdesk/kit-migrate.log"

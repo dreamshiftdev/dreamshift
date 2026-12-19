@@ -31,6 +31,22 @@ test('today: TASKDESK_COMPAT_TODAY sets another day (both forms), else the real 
   assert.equal(today({}, new Date('2026-12-17T23:30:00Z')), '2026-12-17')
 })
 
+test('the shell link installers honor both date formats at the CLI cutoff', () => {
+  for (const file of ['scripts/install.sh', 'scripts/install-server.sh', 'scripts/person-gateway.sh']) {
+    const script = read(file)
+    const setup = script.match(/^cli_compat_today=.*$/m)?.[0] ?? ''
+    const check = script.match(/\[ "[^"\r\n]+" -(le|gt) 20270630 \]/)
+    assert.ok(check, file)
+    for (const day of ['20270630', '2027-06-30', '20270701', '2027-07-01']) {
+      const env = { ...process.env, TASKDESK_COMPAT_TODAY: day }
+      const result = spawnSync('bash', ['-c', `${setup}\n${check[0]}`], { env, encoding: 'utf8' })
+      const lastDay = day.replaceAll('-', '') === '20270630'
+      assert.equal(result.stderr, '', `${file}: ${day}`)
+      assert.equal(result.status, (check[1] === 'le' ? lastDay : !lastDay) ? 0 : 1, `${file}: ${day}`)
+    }
+  }
+})
+
 test('shimHint: nothing before CLI_HINT_FROM, one line until CLI_COMPAT_UNTIL, then that it goes', () => {
   assert.equal(shimHint('2026-12-17'), '')
   assert.equal(shimHint('2027-04-30'), '')
