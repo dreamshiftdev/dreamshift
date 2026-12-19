@@ -292,6 +292,78 @@ test('slot script: a background child does not keep a released slot (#1770)', { 
   }
 });
 
+test('slot script: set -e failure and explicit exit still release the slot and markers on disk', { skip: !hasFlock }, async () => {
+  const slots = fs.mkdtempSync(path.join(dir, 'early-exit-'));
+  const markerFiles = () => fs.readdirSync(slots).filter((f) => f.startsWith('run.') || f.startsWith('wait.'));
+  const killBg = (pid: number) => {
+    try {
+      process.kill(pid);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e;
+    }
+  };
+
+  for (const [cmd, expectedCode] of [
+    ['set -e; sleep 30 </dev/null >/dev/null 2>&1 & echo $!; false', 1],
+    ['sleep 30 </dev/null >/dev/null 2>&1 & echo $!; exit 3', 3],
+  ] as const) {
+    const a = await sh(wrapHeavy(cmd, 1, 5, SCRIPT), { TASKDESK_HEAVY_DIR: slots });
+    const bg = Number(a.out.trim());
+    assert.ok(Number.isInteger(bg) && bg > 1, a.err || a.out);
+    try {
+      assert.equal(a.code, expectedCode, a.err);
+      process.kill(bg, 0);
+      assert.deepEqual(markerFiles(), [], 'run marker was removed from disk');
+      const b = await sh(wrapHeavy('echo next', 1, 0, SCRIPT), { TASKDESK_HEAVY_DIR: slots });
+      assert.equal(b.code, 0, b.err);
+      assert.equal(b.out.trim(), 'next');
+      assert.doesNotMatch(b.err, /waits for one/);
+    } finally {
+      killBg(bg);
+    }
+  }
+});
+
+test('slot script: SIGTERM releases the slot and removes run and wait markers on disk', { skip: !hasFlock }, async () => {
+  const slots = fs.mkdtempSync(path.join(dir, 'sigterm-'));
+  const markerFiles = () => fs.readdirSync(slots).filter((f) => f.startsWith('run.') || f.startsWith('wait.'));
+  const holder = spawn('bash', ['--norc', '-c', wrapHeavy('sleep 30 </dev/null >/dev/null 2>&1 & echo $!; wait', 1, 10, SCRIPT)], {
+    env: { ...process.env, TASKDESK_HEAVY_DIR: slots, TASKDESK_TASK: 'sig-hold' },
+  });
+  let bgOut = '';
+  holder.stdout.on('data', (d) => (bgOut += d));
+  await until('holder wrote run marker and bg pid', () => heavyMarks(slots).some((m) => m.kind === 'run') && Number(bgOut.trim()) > 1, 3000);
+  const bg = Number(bgOut.trim());
+
+  const waiter = spawn('bash', ['--norc', '-c', wrapHeavy('echo waited', 1, 30, SCRIPT)], {
+    env: { ...process.env, TASKDESK_HEAVY_DIR: slots, TASKDESK_TASK: 'sig-wait' },
+  });
+  await until('waiter wrote wait marker', () => heavyMarks(slots).some((m) => m.kind === 'wait'), 3000);
+
+  try {
+    const waiterDone = new Promise<NodeJS.Signals | null>((resolve) => waiter.on('close', (_code, sig) => resolve(sig)));
+    waiter.kill('SIGTERM');
+    assert.equal(await waiterDone, 'SIGTERM');
+    assert.deepEqual(markerFiles().filter((f) => f.startsWith('wait.')), []);
+
+    const holderDone = new Promise<NodeJS.Signals | null>((resolve) => holder.on('close', (_code, sig) => resolve(sig)));
+    holder.kill('SIGTERM');
+    assert.equal(await holderDone, 'SIGTERM');
+    assert.deepEqual(markerFiles(), []);
+
+    const next = await sh(wrapHeavy('echo free', 1, 0, SCRIPT), { TASKDESK_HEAVY_DIR: slots });
+    assert.equal(next.code, 0, next.err);
+    assert.equal(next.out.trim(), 'free');
+    assert.doesNotMatch(next.err, /waits for one/);
+  } finally {
+    try {
+      process.kill(bg);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e;
+    }
+  }
+});
+
 test('slot script: cd and variables of the command stay in the shell (Bash keeps its folder)', { skip: !hasFlock }, async () => {
   const r = await sh(`cd /; ${wrapHeavy('cd /tmp && X=1', 1, 5, SCRIPT)}; pwd; echo "x=$X"`);
   assert.equal(r.out.trim(), '/tmp\nx=1');
