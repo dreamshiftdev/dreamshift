@@ -45,22 +45,29 @@ const MARKS: Mark[] = [
 /** Whether the text names a mark only the clean-up model can tell from a normal word. */
 export const AMBIGUOUS_MARKS = /\b(komma|punkt|comma|period|full stop|bindestrich|dash|hyphen)\b/i;
 
-/** Spoken marks that cannot mean anything else become the mark itself; the letter after a sentence end or a new line
- *  becomes a capital. */
+// Put before each mark this file types, so the tidy-up below touches only those: a ? : ) or “ the transcription
+// already has (Apple dictation's “quotes”, a URL's ?q=, "(s)he") stays as it came. New lines are tidied either way.
+// Never in dictated text.
+const OURS = '\u0000';
+
+/** Spoken marks that cannot mean anything else become the mark itself; the letter after such a sentence end or new
+ *  line becomes a capital. ? ! : ; ( ) and “ that were already in the text are left as they are. */
 export function spokenMarks(text: string): string {
-  let out = text;
+  let out = text.replaceAll(OURS, '');
   // A comma or period whisper put between the article and the name ends the phrase: "Ich will die. Neue Zeile."
   const keep = (m: Mark, hit: string, before: string) => !!m.named && !/^[ \t]*[,.]/.test(hit) && m.named.test(before);
-  for (const m of MARKS) out = out.replace(m.re, (hit: string, at: number, all: string) => (keep(m, hit, all.slice(0, at)) ? hit : m.to));
+  const typed = (to: string) => to.replace(/^([ \t]*)/, `$1${OURS}`);
+  for (const m of MARKS) out = out.replace(m.re, (hit: string, at: number, all: string) => (keep(m, hit, all.slice(0, at)) ? hit : typed(m.to)));
   return (
     out
-      .replace(/[ \t]+\n/g, '\n')
+      .replace(/[ \t]+(?=\u0000?\n)/g, '')
       .replace(/\n[ \t]+/g, '\n')
-      .replace(/\(\s+/g, '(')
-      .replace(/([?!:;)“])(?=\p{L})/gu, '$1 ')
+      .replace(/\u0000\((?:\s|\u0000(?=\s))+/g, `${OURS}(`)
+      .replace(/(\u0000[?!:;)“])(?=\p{L})/gu, '$1 ')
       .replace(/ {2,}/g, ' ')
-      // A capital after a new line and after ? and !. Not at the start: the text may go on a sentence at the cursor.
-      .replace(/(\n|[?!] )(\p{Ll})/gu, (_, a: string, c: string) => a + c.toUpperCase())
+      // A capital after a new line and after a spoken ? or !. Not at the start: the text may go on a sentence at the cursor.
+      .replace(/(\n|\u0000[?!] )(\p{Ll})/gu, (_, a: string, c: string) => a + c.toUpperCase())
+      .replaceAll(OURS, '')
       .trim()
   );
 }

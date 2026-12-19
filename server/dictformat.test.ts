@@ -47,6 +47,22 @@ test('spokenMarks: a mark after a word that only looks like an article is still 
   assert.equal(spokenMarks('new line hello'), 'Hello');
 });
 
+test('spokenMarks: marks the transcription already has stay as they are', () => {
+  // Apple dictation types “ ” for a spoken quote; the German closing mark “ is the English opening one.
+  assert.equal(spokenMarks('She said “hello” and left'), 'She said “hello” and left');
+  assert.equal(spokenMarks('Open example.com/search?q=taskdesk please'), 'Open example.com/search?q=taskdesk please');
+  assert.equal(spokenMarks('Ask (s)he to check'), 'Ask (s)he to check');
+  assert.equal(spokenMarks('Call foo()bar then'), 'Call foo()bar then');
+  assert.equal(spokenMarks('Note:this works'), 'Note:this works');
+  assert.equal(spokenMarks('Is it done? maybe'), 'Is it done? maybe');
+  // A spoken mark in the same dictation is still tidied, the typed ones around it are not.
+  assert.equal(spokenMarks('She said “hello” new line thanks'), 'She said “hello”\nThanks');
+  assert.equal(spokenMarks('see example.com/a?b=c Fragezeichen ja'), 'see example.com/a?b=c? Ja');
+  assert.equal(spokenMarks('er sagte Anführungszeichen unten ja Anführungszeichen oben danke'), 'er sagte „ja“ danke');
+  // A new line is tidied however it came (Apple dictation types its own).
+  assert.equal(spokenMarks('first  \n  second'), 'first\nSecond');
+});
+
 test('applySnippets: a dictation that is only the cue becomes the text', () => {
   const s = [{ cue: 'mein Kalenderlink', text: 'https://cal.example/me' }];
   assert.deepEqual(applySnippets('Mein Kalenderlink.', s), { text: 'https://cal.example/me', used: ['mein Kalenderlink'] });
