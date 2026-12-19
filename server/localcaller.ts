@@ -82,17 +82,27 @@ export function classifyOne(pid: number, procs: ReadonlyMap<number, ProcInfo>, r
   const start = procs.get(pid);
   if (!start) return { kind: 'agent', task: null, why: 'its process could not be read', pid };
   let task: string | null = null;
+  /** A parent in the chain could not be read (it went away, or the read failed): not the person's own by proof. */
+  let broken = false;
   const seen = new Set<number>();
-  for (let p: ProcInfo | undefined = start, depth = 0; p && depth < MAX_DEPTH; p = procs.get(p.ppid), depth++) {
+  for (let p: ProcInfo | undefined = start, depth = 0; p && depth < MAX_DEPTH; depth++) {
     if (p.pid === r.self) return { kind: 'agent', task, why: 'started by Dreamshift', pid };
     if (r.personTerminals.has(p.pid)) return { kind: 'person', pid };
     if (!task && p.task && r.knownTask(p.task)) task = p.task;
     if (agentBrowser(p.cmd, r.agentDirs)) return { kind: 'agent', task, why: 'a browser Dreamshift runs for agents', pid };
     seen.add(p.pid);
     if (p.ppid <= 1 || seen.has(p.ppid)) break;
+    const next = procs.get(p.ppid);
+    if (!next) {
+      broken = true;
+      break;
+    }
+    p = next;
   }
   if (task) return { kind: 'agent', task, why: 'it carries the TASKDESK_TASK of a task', pid };
   if (start.cgroup && r.agentCgroups?.some((c) => inCgroup(start.cgroup as string, c))) return { kind: 'agent', task: null, why: "it runs in Dreamshift's own cgroup", pid };
+  // As when no process is found: an agent for this request, never the person by default.
+  if (broken) return { kind: 'agent', task: null, why: 'its process could not be read', pid };
   return { kind: 'person', pid };
 }
 

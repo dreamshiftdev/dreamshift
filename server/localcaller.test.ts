@@ -24,6 +24,12 @@ const SELF = 500;
 const rules = (o: Partial<Rules> = {}): Rules => ({ self: SELF, personTerminals: new Set(), knownTask: (id) => id === 't1', agentDirs: ['/home/me/.taskdesk', '/home/me/Library/Application Support/Taskdesk/chrome-profile'], ...o });
 const procs = (...list: Partial<ProcInfo>[]) => new Map(list.map((p) => [p.pid!, { ppid: 1, task: null, cmd: 'x', ...p } as ProcInfo]));
 
+test('a chain that breaks before its root is an agent (fails closed)', () => {
+  // The parent of 21 is gone (read too late): nothing proves this is the person's own process.
+  assert.equal(lc.classify([21], procs({ pid: 21, ppid: 20, cmd: 'curl' }), rules()).kind, 'agent');
+  // A chain that reaches the root (launchd, init) is the person's.
+  assert.equal(lc.classify([31], procs({ pid: 31, ppid: 30, cmd: 'curl' }, { pid: 30, ppid: 1, cmd: 'zsh' }), rules()).kind, 'person');
+});
 test('the person: not started by Dreamshift, no task of it, no agent browser (the desktop app, a browser, their own terminal)', () => {
   const t = procs({ pid: 10, ppid: 1, cmd: '/Applications/Taskdesk.app/Contents/MacOS/Taskdesk' }, { pid: 11, ppid: 10, cmd: 'Taskdesk Helper --type=utility --user-data-dir=/home/me/Library/Application Support/Taskdesk' });
   assert.deepEqual(lc.classify([11], t, rules()), { kind: 'person', pid: 11 });
