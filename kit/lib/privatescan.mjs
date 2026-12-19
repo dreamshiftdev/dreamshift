@@ -521,7 +521,12 @@ export function main(argv = process.argv.slice(2), env = process.env) {
         if (normalize(v).split(' ').length > DENY_WORDS)
           process.stderr.write(`private-scan: a value of more than ${DENY_WORDS} words is never found as a whole; add its parts instead\n`)
       const add = values.map(v => denyLine(v, label)).filter(l => !have.has(l.slice(7, 71)))
-      if (add.length) fs.appendFileSync(file, `${add.join('\n')}\n`, { mode: 0o600 })
+      // A file edited by hand may lack its final newline: the entry would join its last line and never match.
+      let lead = ''
+      try {
+        lead = /[^\n]$/.test(fs.readFileSync(file, 'utf8')) ? '\n' : ''
+      } catch {}
+      if (add.length) fs.appendFileSync(file, `${lead}${add.join('\n')}\n`, { mode: 0o600 })
       process.stdout.write(`${add.length} entr${add.length === 1 ? 'y' : 'ies'} added to ${file}\n`)
       return 0
     }

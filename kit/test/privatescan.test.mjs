@@ -246,3 +246,14 @@ test('mask: short values hide fully, longer ones keep two characters', () => {
   assert.equal(mask('abcdefghij'), 'ab********')
   assert.equal(mask('abcdefghijklmno'), 'ab********')
 })
+
+test('CLI deny-add: an entry added to a file without a final newline is found', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pscan-'))
+  const dl = path.join(dir, 'deny.txt')
+  fs.writeFileSync(dl, 're:zzz-never-[0-9]+') // written by hand, no newline at the end
+  const env = { ...process.env, TASKDESK_PRIVATE_DENYLIST: dl }
+  assert.equal(spawnSync(process.execPath, [CLI, 'deny-add', '--label=company'], { cwd: dir, env, input: `${STAFF_DOMAIN}\n`, encoding: 'utf8' }).status, 0)
+  const d = parseDenylist(fs.readFileSync(dl, 'utf8'))
+  assert.ok(scanText(`mail ops@${STAFF_DOMAIN}`, { config, deny: d }).some(f => f.rule === 'private-denylist'))
+  assert.deepEqual(scanText('zzz-never-42', { config, deny: d }).map(f => f.rule), ['private-denylist'])
+})
