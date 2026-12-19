@@ -52,6 +52,10 @@ test('search: all words, either word, accents, sender and dates, context, regex'
   assert.match(r.text, /  2026-11-30 10:00 · Ann #1/);
   assert.match(r.text, /> 2026-12-01 09:00 · You/);
   assert.equal(log.searchChat('ann', { query: 'seat \\d+C', regex: true }, 'Ann').hits, 1);
+  // A regular expression the agent typed wrong comes back as words, not as an exception.
+  const bad = log.searchChat('ann', { query: 'seat (', regex: true }, 'Ann');
+  assert.equal(bad.hits, 0);
+  assert.match(bad.text, /regular expression/);
   assert.equal(log.searchChat('ann', { query: 'zebra' }, 'Ann').text, 'No message matches.');
 });
 
