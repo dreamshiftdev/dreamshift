@@ -894,7 +894,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     if (jobs.length && !can(ctx, into, 'schedule')) return { status: 403, body: { error: deniedMessage(into, 'schedule') } };
     for (const job of jobs) {
       if (existing.some((j) => j.id === job.id)) return { status: 409, body: { error: 'These chats have a schedule with the same ID. Keep them separate.' } };
-      if (existing.some((j) => j.cron === job.cron)) return { status: 409, body: { error: `Both chats have a schedule at ${job.cron}. Change one of the times first.` } };
+      if (existing.some((j) => normalizeCron(j.cron) === normalizeCron(job.cron))) return { status: 409, body: { error: `Both chats have a schedule at ${job.cron}. Change one of the times first.` } };
     }
     patchEvent(task.id, card.id, { answered: true });
     // This task hands over and is archived with its chat and side chats; the other one goes on with both.
